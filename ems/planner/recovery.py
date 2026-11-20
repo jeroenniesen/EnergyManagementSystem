@@ -191,13 +191,7 @@ def build_catch_up_plan(
     returning MISSED). Pure — the caller validates, audits and installs the result."""
     assert plan.target_soc is not None and plan.deadline is not None
     target, deadline = plan.target_soc, plan.deadline
-    # A winter plan may cover several peaks while retaining the first peak as its
-    # plan-level deadline.  Recovery must retain the full horizon so cheap valley
-    # slots between peaks are not discarded.
-    discharge_starts = [s.start for s in plan.slots
-                        if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
-    if discharge_starts:
-        deadline = max(deadline, max(discharge_starts))
+    deadline = effective_recovery_deadline(plan) or deadline
     reserve = max(0.0, reserve_soc_pct)
 
     slot_kwh = stored_kwh_per_slot(max_charge_w, round_trip_efficiency)
@@ -388,6 +382,39 @@ def honest_partial_from_projection(
     )
 
 
+def effective_recovery_deadline(plan: Plan) -> datetime | None:
+    """Last moment recovery may still top up before the peaks this plan discharges into."""
+    deadline = plan.deadline
+    if deadline is None:
+        return None
+    peak_starts = [s.start for s in plan.slots
+                   if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
+    if peak_starts:
+        return max(deadline, max(peak_starts))
+    return deadline
+
+
+def warrant_car_session_catchup(
+    plan: Plan,
+    now: datetime,
+    soc_pct: float,
+    *,
+    margin_pp: float = 5.0,
+) -> bool:
+    """True when a car-charging session likely blocked a winter charge and we should replan now.
+
+    Used once per session end: still short of the plan target, and at least one expensive peak is
+    still ahead (incl. multi-peak evenings after a missed midday buy window).
+    """
+    if plan.strategy != "winter" or plan.target_soc is None:
+        return False
+    gap = plan.target_soc - soc_pct
+    if gap <= margin_pp:
+        return False
+    effective = effective_recovery_deadline(plan)
+    return effective is not None and now < effective
+
+
 def recover_if_needed(
     plan: Plan,
     now: datetime,
@@ -406,6 +433,7 @@ def recover_if_needed(
     degradation_eur_per_kwh: float = 0.0,
     risk_margin_eur_per_kwh: float = 0.0,
     max_buy_eur_per_kwh: float = 0.0,
+    car_session_catchup: bool = False,
 ) -> tuple[Plan, CompletionStatus, CatchUpResult | None]:
     """Pure control-loop entry point: return the plan to act on this cycle plus the diagnosis.
 
@@ -421,14 +449,18 @@ def recover_if_needed(
     exactly the failure the §8.11 B-22 gate also declines to touch for summer plans. Recovery never
     re-picks the season, so the §8.4 hysteresis counter is untouched."""
     status = check_charge_completion(plan, now, soc_pct, margin_pp=margin_pp)
+    effective_deadline = effective_recovery_deadline(plan)
+    if (car_session_catchup and enabled and plan.strategy == "winter"
+            and warrant_car_session_catchup(plan, now, soc_pct, margin_pp=margin_pp)
+            and not status.needs_recovery and effective_deadline is not None
+            and now < effective_deadline):
+        gap = plan.target_soc - soc_pct  # type: ignore[operator]
+        status = CompletionStatus(
+            MISSED, gap,
+            "car session ended — topping up in the cheapest remaining slots before the next peak",
+        )
     # A missed diagnosis is still useful for audit, but there is no safe recovery
     # once the applicable (latest, for multi-peak plans) deadline has passed.
-    effective_deadline = plan.deadline
-    if effective_deadline is not None:
-        peak_starts = [s.start for s in plan.slots
-                       if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
-        if peak_starts:
-            effective_deadline = max(effective_deadline, max(peak_starts))
     if (not enabled or not status.needs_recovery or plan.strategy != "winter"
             or effective_deadline is None or now >= effective_deadline):
         return plan, status, None

@@ -21,6 +21,7 @@ from ems.planner.recovery import (
     build_catch_up_plan,
     check_charge_completion,
     recover_if_needed,
+    warrant_car_session_catchup,
 )
 from ems.planner.rule_based import PlannerConfig
 from ems.planner.schedule import SLOT, Plan, PlanSlot
@@ -336,6 +337,30 @@ def test_recover_if_needed_missed_returns_catch_up_plan():
     out_plan, status, catch = _recover(30.0, plan, prices, T0 + 4 * SLOT)
     assert status.status == MISSED and catch is not None
     assert out_plan is catch.plan
+    assert any(s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET for s in out_plan.slots)
+
+
+def test_warrant_car_session_catchup_requires_shortfall_before_last_peak():
+    plan = _committed_plan(charge_idx=range(8, 12), target_soc=80.0)
+    assert warrant_car_session_catchup(plan, T0 + 10 * SLOT, 50.0)
+    assert not warrant_car_session_catchup(plan, T0 + 10 * SLOT, 79.0)
+    assert not warrant_car_session_catchup(plan, DEADLINE + SLOT, 50.0)
+
+
+def test_car_session_catchup_triggers_catch_up_when_behind_but_not_yet_missed():
+    # Still on the pace ramp (BEHIND) after a car session blocked the morning buys — force recovery
+    # so the cheapest remaining slots before the evening peak are picked up immediately.
+    plan = _committed_plan(charge_idx=range(8, 14), target_soc=80.0)
+    prices = [_price(i, 0.10 if i < 16 else 0.35) for i in range(32)]
+    now = T0 + 10 * SLOT
+    status_only = check_charge_completion(plan, now, 62.0, margin_pp=5.0)
+    assert status_only.status == BEHIND
+    out_plan, status, catch = _recover(
+        62.0, plan, prices, now, car_session_catchup=True,
+    )
+    assert status.status == MISSED
+    assert "car session ended" in status.reason
+    assert catch is not None
     assert any(s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET for s in out_plan.slots)
 
 
