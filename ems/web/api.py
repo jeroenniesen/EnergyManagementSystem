@@ -178,7 +178,9 @@ from ems.sources.base import Source
 from ems.sources.battery import BatteryDriver
 from ems.sources.forecast import SolarForecastSource, day_kwh_p50
 from ems.sources.indevolt import aggregate_soc
-from ems.sources.prices import MockPriceSource, PriceSlot, PriceSource, current_price
+from ems.sources.prices import (
+    MockPriceSource, PriceSlot, PriceSource, current_price, merge_price_window,
+)
 from ems.storage.audit import AuditStore
 from ems.storage.auth import AuthStore
 from ems.storage.cache import CacheStore
@@ -4443,17 +4445,15 @@ def create_app(
         return [w for w in windows if w["min_eur_per_kwh"] is not None]
 
     async def _window_price_slots(start_iso: str, end_iso: str) -> list:
-        """Prices for a PAST window. Uses the persisted `price_slots` (the recorder saves the curve
-        each cycle) so historical slots keep the price that was active then — the live feed only
-        carries the current day/tomorrow, which left yesterday's price bars blank. The live feed is
-        still included for any recent slot not yet persisted; build_past_story keys by slot start,
-        so overlaps are harmless (the stored value wins)."""
+        """Prices for a PAST window. Uses persisted `price_slots` for slots the live feed no longer
+        carries; on overlap the live Tibber curve wins over stale persisted rows (see
+        ``merge_price_window``)."""
         live = list(price_source.slots()) if price_source is not None else []
         if store is None:
             return live
         rows = await store.prices_between(start_iso, end_iso)
         stored = [PriceSlot(datetime.fromisoformat(r["start_ts"]), r["eur_per_kwh"]) for r in rows]
-        return live + stored
+        return merge_price_window(live, stored)
 
     async def _window_carbon_factor(
         start_iso: str, end_iso: str
