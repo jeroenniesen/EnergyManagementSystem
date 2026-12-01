@@ -227,6 +227,11 @@ class Recorder:
         self.last_success_at = self._clock()
         self.consecutive_failures = 0
         self.last_error = None
+        try:
+            from ems.runtime.heartbeat import touch_recorder
+            touch_recorder()
+        except Exception:
+            pass
 
     async def run(self, stop: asyncio.Event) -> None:
         """Periodic loop: wait `cycle_seconds` (or until `stop`), then record. The startup

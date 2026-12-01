@@ -1656,6 +1656,11 @@ class ControlService:
             outcomes.get("idempotent", 0),
             outcomes.get("dry_run", 0),
         )
+        try:
+            from ems.runtime.heartbeat import touch_control
+            touch_control()
+        except Exception:
+            pass
 
     def _planned_grid_charge_minutes(self, now: datetime) -> float:
         """Minutes of the plan slot covering `now` when that slot is a grid-charge, else 0.

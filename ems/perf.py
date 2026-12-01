@@ -45,6 +45,10 @@ PERF_BUDGETS: dict[str, float] = {
     # Replay / reporting
     "replay.run": 30_000,
     "report.build": 30_000,
+    # Daily maintenance (history loop)
+    "maintenance.maintain": 180_000,
+    "maintenance.materialize": 900_000,
+    "maintenance.backup": 3_600_000,
     # RSS ceiling (bytes)
     "memory.rss.peak": 350 * 1024 * 1024,
 }

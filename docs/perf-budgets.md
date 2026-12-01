@@ -22,6 +22,9 @@
 | store.control_state.write | - | 200 ms | control-state-store write |
 | replay.run | - | 30 s | `ems.replay.run_replay(...)` |
 | report.build | - | 30 s | `ems.reporting.build_report(...)` year/week assembly |
+| maintenance.maintain | - | 180 s | daily `PRAGMA wal_checkpoint(TRUNCATE)` + small steps |
+| maintenance.materialize | - | 900 s | observation/daily-energy materialization + large purges |
+| maintenance.backup | - | 3600 s | `VACUUM INTO` online backup |
 | memory.rss.peak | - | 350 MB | process RSS ceiling, sampled every 60 s |
 
 ## Over-budget behavior
