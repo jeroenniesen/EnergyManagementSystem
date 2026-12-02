@@ -44,7 +44,11 @@ from ems.cars import by_id as car_by_id
 from ems.clock import Clock, SystemClock
 from ems.confidence import plan_confidence
 from ems.config import yaml_forces_watch_only
-from ems.connection import live_writing_fields, watching_only_primary_reason, watch_only_block_reason
+from ems.connection import (
+    live_writing_fields,
+    watch_only_block_reason,
+    watching_only_primary_reason,
+)
 from ems.control.mode_controller import ModeController
 from ems.control.override import (
     MAX_MINUTES,
