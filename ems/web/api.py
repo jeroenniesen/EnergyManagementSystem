@@ -179,7 +179,11 @@ from ems.sources.battery import BatteryDriver
 from ems.sources.forecast import SolarForecastSource, day_kwh_p50
 from ems.sources.indevolt import aggregate_soc
 from ems.sources.prices import (
-    MockPriceSource, PriceSlot, PriceSource, current_price, merge_price_window,
+    MockPriceSource,
+    PriceSlot,
+    PriceSource,
+    current_price,
+    merge_price_window,
 )
 from ems.storage.audit import AuditStore
 from ems.storage.auth import AuthStore
@@ -1560,8 +1564,8 @@ def create_app(
                     cutoff = (_now_utc()
                               - timedelta(days=history_retention_days)).isoformat()
 
-                    async def _purge() -> None:
-                        deleted = await store.purge_older_than(cutoff)
+                    async def _purge(*, _cutoff: str = cutoff) -> None:
+                        deleted = await store.purge_older_than(_cutoff)
                         if deleted:
                             _log.info(
                                 "history retention: purged %d rows older than %d days",
@@ -1580,8 +1584,8 @@ def create_app(
                 obs_cutoff = (_now_utc()
                               - timedelta(days=OBSERVATION_RETENTION_DAYS)).isoformat()
 
-                async def _purge_obs() -> None:
-                    purged = await store.purge_observations_older_than(obs_cutoff)
+                async def _purge_obs(*, _obs_cutoff: str = obs_cutoff) -> None:
+                    purged = await store.purge_observations_older_than(_obs_cutoff)
                     if purged:
                         _log.info(
                             "observation retention: purged %d rows older than %d days",
@@ -1597,9 +1601,13 @@ def create_app(
                 # with observations — a forecast is only scorable against an actual we still keep).
                 nowcast_cutoff = (_now_utc() - timedelta(days=60)).isoformat()
 
-                async def _purge_ledger() -> None:
+                async def _purge_ledger(
+                    *,
+                    _obs_cutoff: str = obs_cutoff,
+                    _nowcast_cutoff: str = nowcast_cutoff,
+                ) -> None:
                     purged_ledger = await store.purge_ledger_older_than(
-                        obs_cutoff, nowcast_cutoff_iso=nowcast_cutoff,
+                        _obs_cutoff, nowcast_cutoff_iso=_nowcast_cutoff,
                     )
                     if purged_ledger:
                         _log.info(
