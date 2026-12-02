@@ -1001,7 +1001,9 @@ export const MODE_BLOCK_RECOVERY = {
     + "of zet ‘Let the system control the battery’ uit als je wilt blijven kijken.",
   more:
     "In config.yaml moeten dev.mode op live en control.dry_run op false staan; "
-    + "anders blijft alleen kijken geforceerd.",
+    + "anders blijft alleen kijken geforceerd. Als dat bestand al klopt maar de UI nog "
+    + "‘config forces watch-only’ toont (vaak met Wacht op herstart), doe Apply & restart — "
+    + "yaml en Control-toggles worden niet hot-reload.",
 } as const;
 
 /** TRD-02 (#367) — battery test card copy and gate helpers (Trading.tsx). */

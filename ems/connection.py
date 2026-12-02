@@ -26,13 +26,30 @@ _log = logging.getLogger("ems.connection")
 
 # Surfaced in diagnostics /api/status when config blocks an ON operational toggle (#136 F3).
 CONFIG_FORCED_DRY_RUN_REASON = (
-    "config forces watch-only (need dev.mode: live and control.dry_run: false in config.yaml, "
-    "then restart); UI operational is ON but the battery writer stays unarmed"
+    "config forces watch-only (this process loaded watch-only from config.yaml at startup — "
+    "need dev.mode: live and control.dry_run: false in the config.yaml EMS loads, then "
+    "Apply & restart; if that file already looks correct, only a restart is missing); "
+    "UI operational is ON but the battery writer stays unarmed"
+)
+
+# On-disk yaml already allows live, but boot still has config_dry_run True (not hot-reloaded).
+CONFIG_STALE_BOOT_FORCED_REASON = (
+    "config forces watch-only (config.yaml on disk already has dev.mode: live and "
+    "control.dry_run: false — Apply & restart to load it; UI cannot hot-reload yaml); "
+    "UI operational is ON but the battery writer stays unarmed"
 )
 
 # Settings-store watch-only floor (#171) — daily ops without editing config.yaml.
 SETTINGS_FORCED_DRY_RUN_REASON = (
     "Settings → Watch only is ON (turn it off under Control & safety, then Apply & restart); "
+    "UI operational is ON but the battery writer stays unarmed"
+)
+
+# Saved Watch only OFF / operational ON with NEEDS RESTART, while this process still has the
+# previous Settings floor — Settings toggles show desired state; arming uses boot values.
+SETTINGS_STALE_BOOT_FORCED_REASON = (
+    "Settings → Watch only was ON at startup (saved toggles already look armed with "
+    "Apply & restart pending — restart to apply; UI values are not live yet); "
     "UI operational is ON but the battery writer stays unarmed"
 )
 
@@ -44,10 +61,20 @@ MOCK_WATCH_REASON = (
     "config.yaml uses dev.mode: live"
 )
 CONFIG_WATCH_REASON = (
-    "config.yaml forces watch-only (set control.dry_run: false and dev.mode: live, then restart)"
+    "config.yaml forces watch-only (this process loaded watch-only at startup — set "
+    "control.dry_run: false and dev.mode: live in the config.yaml EMS loads, then Apply & "
+    "restart; if the file already looks correct, only a restart is missing)"
+)
+CONFIG_STALE_BOOT_WATCH_REASON = (
+    "config.yaml on disk already allows live writes — Apply & restart to load it "
+    "(this process still runs the old watch-only boot; yaml is not hot-reloaded)"
 )
 SETTINGS_WATCH_REASON = (
     "Settings → Watch only is ON — turn it off under Control & safety, then Apply & restart"
+)
+SETTINGS_STALE_BOOT_WATCH_REASON = (
+    "Apply & restart pending — Settings already saved Watch only OFF, but this process "
+    "still runs the previous boot values (saved ≠ live until restart)"
 )
 UNARMED_WATCH_REASON = (
     "Control is unarmed — turn on Settings → Let the system control the battery, "
@@ -93,19 +120,52 @@ def _would_otherwise_arm(eff: dict) -> bool:
     return bool(eff.get("connection.use_live_prices")) and bool(token)
 
 
-def watch_only_block_reason(eff: dict, *, config_dry_run: bool) -> str | None:
+def config_forced_reason(*, disk_config_dry_run: bool | None = None) -> str:
+    """Diagnostics detail when boot ``config_dry_run`` blocks an ON operational toggle."""
+    if disk_config_dry_run is False:
+        return CONFIG_STALE_BOOT_FORCED_REASON
+    return CONFIG_FORCED_DRY_RUN_REASON
+
+
+def config_watch_reason(*, disk_config_dry_run: bool | None = None) -> str:
+    """Primary Watching-only reason when boot ``config_dry_run`` is True."""
+    if disk_config_dry_run is False:
+        return CONFIG_STALE_BOOT_WATCH_REASON
+    return CONFIG_WATCH_REASON
+
+
+def watch_only_block_reason(
+    eff: dict,
+    *,
+    config_dry_run: bool,
+    disk_config_dry_run: bool | None = None,
+    boot_settings_dry_run: bool | None = None,
+    restart_pending: bool = False,
+) -> str | None:
     """Why writes stay off despite UI operational ON, or None if not that case.
 
     Distinguishes config.yaml / mock|replay (#136) from Settings watch-only (#171). Only reports
     when operational would otherwise have armed (live devices + Indevolt IP + live Tibber — #126).
     Used by diagnostics (warn when UI asks to control but a floor blocks). For the operator-facing
     Watching-only badge, prefer ``watching_only_primary_reason`` (#178).
+
+    ``disk_config_dry_run`` is the on-disk yaml floor (None if unread). When boot still forces
+    watch-only but disk already allows live, the reason tells the operator to restart instead of
+    re-editing the file. ``boot_settings_dry_run`` is the Settings floor captured at process start
+    (arming is not hot-reloaded); live ``eff`` may already show Watch only OFF with restart pending.
     """
     if not bool(eff.get("control.operational")) or not _would_otherwise_arm(eff):
         return None
     if config_dry_run:
-        return CONFIG_FORCED_DRY_RUN_REASON
-    if resolve_force_dry_run(eff, config_dry_run=False):
+        return config_forced_reason(disk_config_dry_run=disk_config_dry_run)
+    settings_floor = (
+        boot_settings_dry_run
+        if boot_settings_dry_run is not None
+        else resolve_force_dry_run(eff, config_dry_run=False)
+    )
+    if settings_floor:
+        if restart_pending and eff.get("control.dry_run") is False:
+            return SETTINGS_STALE_BOOT_FORCED_REASON
         return SETTINGS_FORCED_DRY_RUN_REASON
     return None
 
@@ -117,6 +177,9 @@ def watching_only_primary_reason(
     dry_run: bool,
     dev_mode: str = "live",
     lifecycle_state: str | None = None,
+    disk_config_dry_run: bool | None = None,
+    boot_settings_dry_run: bool | None = None,
+    restart_pending: bool = False,
 ) -> tuple[str | None, str | None]:
     """Primary cause for Watching-only / no battery writes (#178).
 
@@ -125,6 +188,10 @@ def watching_only_primary_reason(
 
     Priority (first match wins): mock/replay → config.yaml dry_run → Settings watch-only →
     unarmed (operational off) → no live devices → no live prices → observing grace.
+
+    Floor attribution uses boot-time values (``config_dry_run``, ``boot_settings_dry_run``) so a
+    saved-but-not-restarted Settings toggle cannot re-label a config.yaml floor or hide the
+    Settings floor behind a generic dry_run fallback.
     """
     if not dry_run:
         if lifecycle_state in ("observing", "inactive"):
@@ -134,8 +201,15 @@ def watching_only_primary_reason(
     if dev_mode in ("mock", "replay"):
         return "mock", MOCK_WATCH_REASON
     if config_dry_run:
-        return "config_dry_run", CONFIG_WATCH_REASON
-    if resolve_force_dry_run(eff, config_dry_run=False):
+        return "config_dry_run", config_watch_reason(disk_config_dry_run=disk_config_dry_run)
+    settings_floor = (
+        boot_settings_dry_run
+        if boot_settings_dry_run is not None
+        else resolve_force_dry_run(eff, config_dry_run=False)
+    )
+    if settings_floor:
+        if restart_pending and eff.get("control.dry_run") is False:
+            return "settings_dry_run", SETTINGS_STALE_BOOT_WATCH_REASON
         return "settings_dry_run", SETTINGS_WATCH_REASON
     if not bool(eff.get("control.operational")):
         return "unarmed", UNARMED_WATCH_REASON
