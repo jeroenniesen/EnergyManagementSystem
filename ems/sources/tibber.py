@@ -65,10 +65,11 @@ def _deserialize_slots(blob: str) -> list[PriceSlot]:
         return []
 
 ENDPOINT = "https://api.tibber.com/v1-beta/gql"
-# priceInfo without `resolution` defaults to HOURLY (Tibber changelog 2025-09-30): each entry is
-# {total (€/kWh), startsAt (ISO, tz-aware)} at :00. Parser expands to 4×15min; see #137.
+# NL day-ahead is quarter-hourly since the 2025-09-30 MTU change. Request QUARTER_HOURLY explicitly —
+# omitting `resolution` still yields HOURLY averages that we would splat across four identical
+# 15-min slots (wrong vs the Tibber app). Parser still accepts legacy hourly payloads (#137).
 PRICE_QUERY = (
-    "{viewer{homes{currentSubscription{priceInfo{"
+    "{viewer{homes{currentSubscription{priceInfo(resolution: QUARTER_HOURLY){"
     "today{total startsAt} tomorrow{total startsAt}}}}}}"
 )
 

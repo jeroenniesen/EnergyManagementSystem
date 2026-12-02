@@ -409,7 +409,11 @@ class ControlContext:
     # controller outcome, for the F1 observed-mode reconciliation)}.
     car_session: dict[str, Any] = field(default_factory=lambda: {
         "active": False, "setpoint_w": None, "commanded_at": None, "commands": 0,
-        "below_threshold_cycles": 0, "reserve_hold": False, "last_outcome": None})
+        "below_threshold_cycles": 0, "reserve_hold": False, "last_outcome": None,
+        "deferred_charge_cycles": 0})
+    # One-shot latch: the next plan_with_recovery should run winter catch-up after a car session
+    # that blocked planner grid-charge (deferral or discharge session).
+    car_catchup_box: dict[str, bool] = field(default_factory=lambda: {"pending": False})
     # Per-control-cycle cache of recent observation rows for the non-EV house-load prediction,
     # refreshed by the async control cycle ONLY while the car is charging (a bounded, cheap query).
     car_obs_box: dict[str, Any] = field(default_factory=lambda: {"rows": None, "at": None})
@@ -1195,6 +1199,7 @@ class ControlService:
                 CompletionStatus(NOT_APPLICABLE, 0.0, "battery level unknown"),
                 None,
             )
+        car_catchup = bool(self._ctx.car_catchup_box.pop("pending", False))
         recovered, status, catch = recover_if_needed(
             plan, now, soc_pct=soc, prices=prices,
             enabled=bool(self._settings["planner.recovery_enabled"]),
@@ -1205,6 +1210,7 @@ class ControlService:
             degradation_eur_per_kwh=float(self._settings["planner.degradation_eur_per_kwh"]),
             risk_margin_eur_per_kwh=float(self._settings["planner.risk_margin_eur_per_kwh"]),
             max_buy_eur_per_kwh=float(self._settings.get("planner.max_buy_eur_per_kwh", 0.0)),
+            car_session_catchup=car_catchup,
             **self.recovery_sizing(),
         )
         # B-22/B-16 interaction (#162): if the forward projection still can't hit the committed
@@ -1369,7 +1375,7 @@ class ControlService:
     def car_session_reset(self) -> None:
         self._ctx.car_session.update(active=False, setpoint_w=None, commanded_at=None, commands=0,
                                      below_threshold_cycles=0, reserve_hold=False,
-                                     last_outcome=None)
+                                     last_outcome=None, deferred_charge_cycles=0)
 
     def car_session_end_if_active(self, now: datetime) -> list[dict] | None:
         """If a car discharge session is active but this cycle is no longer a car discharge (car
@@ -1400,9 +1406,18 @@ class ControlService:
             _log.debug("car session: below-threshold cycle %d/%d — holding session open "
                       "(no end yet)", cycles, end_cycles)
             return None
+        blocked_plan_charge = (
+            int(self._ctx.car_session.get("deferred_charge_cycles") or 0) > 0
+            or int(self._ctx.car_session.get("commands") or 0) > 0
+        )
         self.car_session_reset()
+        if blocked_plan_charge:
+            self._ctx.car_catchup_box["pending"] = True
+            self._ctx.held_box["sig"] = None
+            self.invalidate_plan_cache()
         return [{"summary": "car session ended — resuming plan",
-                 "detail": {"event": "car_session_end"}}]
+                 "detail": {"event": "car_session_end",
+                            "car_catchup": blocked_plan_charge}}]
 
     def car_session_command(
         self, now: datetime, car_action: CarModeAction, target_soc, override_active, observed,
@@ -1641,6 +1656,11 @@ class ControlService:
             outcomes.get("idempotent", 0),
             outcomes.get("dry_run", 0),
         )
+        try:
+            from ems.runtime.heartbeat import touch_control
+            touch_control()
+        except Exception:
+            pass
 
     def _planned_grid_charge_minutes(self, now: datetime) -> float:
         """Minutes of the plan slot covering `now` when that slot is a grid-charge, else 0.
@@ -1766,6 +1786,9 @@ class ControlService:
                 # Already explained this deferral episode (deduped like a held decision).
                 return records
             self._ctx.held_box["sig"] = sig
+            self._ctx.car_session["deferred_charge_cycles"] = (
+                int(self._ctx.car_session.get("deferred_charge_cycles") or 0) + 1
+            )
             reason = ("car charging in progress — deferring grid-charge command to avoid Indevolt "
                       "write timeouts; will retry after session ends")
             return records + [{"summary": reason,

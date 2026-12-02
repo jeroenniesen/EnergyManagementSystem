@@ -323,6 +323,15 @@ def test_f2_defers_planner_grid_charge_during_active_car_session():
     assert controller.last_switch_at is None
 
 
+def test_f2_defer_counts_toward_catchup_on_session_end():
+    controller = _controlling_controller()
+    svc, ctx = _service(controller, car_charging=lambda now: True)
+    ctx.car_session["active"] = True
+    svc.effective_intent = lambda now: _CHARGE_INTENT
+    svc.control_tick(NOW)
+    assert ctx.car_session["deferred_charge_cycles"] == 1
+
+
 def test_f2_deferral_is_deduped_across_cycles():
     # Explainability-first, but not spammy: a long car+charge window audits the deferral ONCE, not a
     # row every cycle — mirroring how a recurring held/blocked decision is explained once.
@@ -349,6 +358,27 @@ def test_f2_manual_override_grid_charge_is_not_deferred():
     svc.control_tick(NOW)  # real effective_intent — the active override resolves to GRID_CHARGE
 
     assert controller.driver.current_mode() is PhysicalMode.CHARGE  # sent, NOT deferred
+
+
+def test_car_session_end_arms_catchup_and_invalidates_plan_cache():
+    controller = _controlling_controller()
+    car_on = {"v": True}
+    svc, ctx = _service(controller, car_charging=lambda now: car_on["v"])
+    ctx.car_session["active"] = True
+    ctx.car_session["commands"] = 2  # a real discharge session ran
+    ctx.plan_cache["key"] = "warm"
+    ctx.plan_cache["result"] = ("x", [], None)
+    svc._settings["control.car_session_end_cycles"] = 1
+    svc.effective_intent = lambda now: (
+        BatteryIntent.ALLOW_SELF_CONSUMPTION, "x", False, None, None, None, None,
+    )
+
+    car_on["v"] = False
+    records = svc.control_tick(NOW + timedelta(seconds=1))
+
+    assert any(r.get("detail", {}).get("car_catchup") is True for r in records)
+    assert ctx.car_catchup_box.get("pending") is True
+    assert ctx.plan_cache["key"] is None
 
 
 def test_f2_deferred_charge_is_issued_on_the_first_post_session_tick():

@@ -177,7 +177,7 @@ def test_source_uses_injected_transport():
     slots = src.slots()
     assert len(slots) == 12
     assert calls["token"] == "tok-123"
-    assert "priceInfo" in calls["body"]["query"]
+    assert "QUARTER_HOURLY" in calls["body"]["query"]
 
 
 def test_empty_token_returns_no_slots():

@@ -178,7 +178,9 @@ from ems.sources.base import Source
 from ems.sources.battery import BatteryDriver
 from ems.sources.forecast import SolarForecastSource, day_kwh_p50
 from ems.sources.indevolt import aggregate_soc
-from ems.sources.prices import MockPriceSource, PriceSlot, PriceSource, current_price
+from ems.sources.prices import (
+    MockPriceSource, PriceSlot, PriceSource, current_price, merge_price_window,
+)
 from ems.storage.audit import AuditStore
 from ems.storage.auth import AuthStore
 from ems.storage.cache import CacheStore
@@ -1120,6 +1122,9 @@ def create_app(
     history_retention_days: int = 90,
     history_purge_enabled: bool = True,
     history_backup_keep: int = 7,
+    # Exit the process when control+recorder make no progress for this long (launchd restart).
+    # 0 disables the stall watchdog (tests). Override: EMS_STALL_EXIT_SECONDS env.
+    runtime_stall_exit_seconds: float | None = None,
     web_auth_token: str | None = None,
     static_dir: str | Path | None = None,
     clock: Clock | None = None,
@@ -1451,6 +1456,11 @@ def create_app(
             except TimeoutError:
                 pass
             try:
+                from ems.runtime.heartbeat import touch_control
+                touch_control()
+            except Exception:
+                pass
+            try:
                 now = datetime.now(UTC)
                 intent, reason, override_active, tgt, pw, _val, car_action = (
                     await asyncio.to_thread(_effective_intent, now))
@@ -1509,6 +1519,28 @@ def create_app(
             if float(settings_cache.get("explainer.validate_hours", 0) or 0) > 0:
                 await _run_validation()  # already guarded + never raises
 
+    async def _maintenance_step(
+        step: str,
+        coro: Any,
+        *,
+        budget_key: str,
+    ) -> bool:
+        """Run one maintenance awaitable with a hard timeout (PERF_BUDGETS). On overrun: log and
+        return False so the next daily cycle retries — never wedge the event loop on VACUUM."""
+        from ems.perf import PERF_BUDGETS
+
+        limit_s = PERF_BUDGETS.get(budget_key, 600_000) / 1000.0
+        try:
+            await asyncio.wait_for(coro, timeout=limit_s)
+            return True
+        except TimeoutError:
+            _log.warning(
+                "history maintenance: %s exceeded %.0fs budget; skipping (retry tomorrow)",
+                step,
+                limit_s,
+            )
+            return False
+
     async def _maintenance_loop(stop: asyncio.Event) -> None:
         """Daily history maintenance for a 24/7 install: purge rows past the retention window,
         truncate the WAL / reclaim freed space, and take a rotated online DB backup (SPEC §11).
@@ -1527,32 +1559,72 @@ def create_app(
                 if history_purge_enabled and history_retention_days > 0:
                     cutoff = (_now_utc()
                               - timedelta(days=history_retention_days)).isoformat()
-                    deleted = await store.purge_older_than(cutoff)
-                    if deleted:
-                        _log.info("history retention: purged %d rows older than %d days",
-                                  deleted, history_retention_days)
-                await store.maintain()
+
+                    async def _purge() -> None:
+                        deleted = await store.purge_older_than(cutoff)
+                        if deleted:
+                            _log.info(
+                                "history retention: purged %d rows older than %d days",
+                                deleted,
+                                history_retention_days,
+                            )
+
+                    await _maintenance_step(
+                        "raw_retention_purge", _purge(), budget_key="maintenance.materialize",
+                    )
+                await _maintenance_step(
+                    "wal_maintain", store.maintain(), budget_key="maintenance.maintain",
+                )
+                # Rollups (observations / daily_energy / finance) live in `_rollup_loop` on main —
+                # do not re-materialize them here.
                 obs_cutoff = (_now_utc()
                               - timedelta(days=OBSERVATION_RETENTION_DAYS)).isoformat()
-                purged = await store.purge_observations_older_than(obs_cutoff)
-                if purged:
-                    _log.info("observation retention: purged %d rows older than %d days",
-                              purged, OBSERVATION_RETENTION_DAYS)
+
+                async def _purge_obs() -> None:
+                    purged = await store.purge_observations_older_than(obs_cutoff)
+                    if purged:
+                        _log.info(
+                            "observation retention: purged %d rows older than %d days",
+                            purged,
+                            OBSERVATION_RETENTION_DAYS,
+                        )
+
+                await _maintenance_step(
+                    "observation_retention_purge", _purge_obs(),
+                    budget_key="maintenance.materialize",
+                )
                 # Prediction ledger shares the 400-day horizon (purged by target_start, symmetric
                 # with observations — a forecast is only scorable against an actual we still keep).
                 nowcast_cutoff = (_now_utc() - timedelta(days=60)).isoformat()
-                purged_ledger = await store.purge_ledger_older_than(
-                    obs_cutoff, nowcast_cutoff_iso=nowcast_cutoff)
-                if purged_ledger:
-                    _log.info("forecast ledger retention: purged %d rows older than %d days",
-                              purged_ledger, OBSERVATION_RETENTION_DAYS)
+
+                async def _purge_ledger() -> None:
+                    purged_ledger = await store.purge_ledger_older_than(
+                        obs_cutoff, nowcast_cutoff_iso=nowcast_cutoff,
+                    )
+                    if purged_ledger:
+                        _log.info(
+                            "forecast ledger retention: purged %d rows older than %d days",
+                            purged_ledger,
+                            OBSERVATION_RETENTION_DAYS,
+                        )
+
+                await _maintenance_step(
+                    "forecast_ledger_purge", _purge_ledger(),
+                    budget_key="maintenance.materialize",
+                )
             except Exception as exc:
                 _log.warning("history maintenance failed (%s: %s); retrying next cycle",
                              type(exc).__name__, exc)
             # Backup is its OWN best-effort step (never raises): a failed backup must not skip the
             # retention/WAL work above, nor vice-versa. Runs after maintain() so it snapshots the
             # freshly-checkpointed DB.
-            await _run_backup(store, store.db_path, history_backup_keep, _backup_state, notifier)
+            await _maintenance_step(
+                "backup",
+                _run_backup(
+                    store, store.db_path, history_backup_keep, _backup_state, notifier,
+                ),
+                budget_key="maintenance.backup",
+            )
 
     async def _rollup_loop(stop: asyncio.Event) -> None:
         """Catch up at boot and at 00:10 site time, independently of maintenance."""
@@ -1758,6 +1830,13 @@ def create_app(
         rss_sampler = RssSampler(interval_seconds=60.0)
         await rss_sampler.start()
         rss_sampler_ref["sampler"] = rss_sampler
+        stall_raw = runtime_stall_exit_seconds
+        if stall_raw is None:
+            stall_raw = float(os.environ.get("EMS_STALL_EXIT_SECONDS") or 900.0)
+        from ems.runtime.heartbeat import start_stall_watchdog, touch_recorder
+        if recorder is not None:
+            touch_recorder()
+        start_stall_watchdog(stall_seconds=float(stall_raw))
         try:
             yield
         finally:
@@ -2716,7 +2795,12 @@ def create_app(
     def live() -> dict:
         # boot_id (I2): the client polls this after a 202 restart until a DIFFERENT boot_id answers,
         # proving the NEW process is up (a plain "alive" could be the old one mid-shutdown).
-        return {"status": "alive", "boot_id": app.state.boot_id}
+        from ems.runtime.heartbeat import snapshot as heartbeat_snapshot
+        return {
+            "status": "alive",
+            "boot_id": app.state.boot_id,
+            "progress": heartbeat_snapshot(),
+        }
 
     def _readiness(now: datetime) -> Readiness:
         """Layered readiness for a control system (energy review #7): alive / dashboard / sensing /
@@ -4443,17 +4527,15 @@ def create_app(
         return [w for w in windows if w["min_eur_per_kwh"] is not None]
 
     async def _window_price_slots(start_iso: str, end_iso: str) -> list:
-        """Prices for a PAST window. Uses the persisted `price_slots` (the recorder saves the curve
-        each cycle) so historical slots keep the price that was active then — the live feed only
-        carries the current day/tomorrow, which left yesterday's price bars blank. The live feed is
-        still included for any recent slot not yet persisted; build_past_story keys by slot start,
-        so overlaps are harmless (the stored value wins)."""
+        """Prices for a PAST window. Uses persisted `price_slots` for slots the live feed no longer
+        carries; on overlap the live Tibber curve wins over stale persisted rows (see
+        ``merge_price_window``)."""
         live = list(price_source.slots()) if price_source is not None else []
         if store is None:
             return live
         rows = await store.prices_between(start_iso, end_iso)
         stored = [PriceSlot(datetime.fromisoformat(r["start_ts"]), r["eur_per_kwh"]) for r in rows]
-        return live + stored
+        return merge_price_window(live, stored)
 
     async def _window_carbon_factor(
         start_iso: str, end_iso: str

@@ -16,8 +16,8 @@ SLOT = timedelta(minutes=15)
 SLOTS_PER_DAY = 96
 
 __all__ = [
-    "PriceSlot", "PriceSource", "MockPriceSource", "current_price", "price_for_hour", "SLOT",
-    "SLOTS_PER_DAY",
+    "PriceSlot", "PriceSource", "MockPriceSource", "current_price", "merge_price_window",
+    "price_for_hour", "SLOT", "SLOTS_PER_DAY",
 ]
 
 
@@ -80,3 +80,18 @@ def current_price(slots: list[PriceSlot], now: datetime) -> float | None:
         if s.start <= now < s.start + SLOT:
             return s.eur_per_kwh
     return None
+
+
+def merge_price_window(live: list[PriceSlot], stored: list[PriceSlot]) -> list[PriceSlot]:
+    """Merge persisted ``price_slots`` history with the live feed for a past UI window.
+
+    Stored rows fill slots the day-ahead feed no longer carries (e.g. yesterday). On overlap the
+    live curve wins so a corrected Tibber fetch replaces stale per-slot history still on disk from
+    the old hourly-expansion bug.
+    """
+    by_start: dict[datetime, PriceSlot] = {}
+    for p in stored:
+        by_start[p.start.astimezone(UTC)] = p
+    for p in live:
+        by_start[p.start.astimezone(UTC)] = p
+    return sorted(by_start.values(), key=lambda p: p.start)

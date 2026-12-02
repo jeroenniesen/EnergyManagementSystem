@@ -4,7 +4,9 @@ from zoneinfo import ZoneInfo
 from ems.sources.prices import (
     SLOTS_PER_DAY,
     MockPriceSource,
+    PriceSlot,
     current_price,
+    merge_price_window,
     price_for_hour,
 )
 
@@ -62,3 +64,22 @@ def test_slots_fall_back_day_strictly_increasing():
     # 2026-10-25 (EU fall back, 25-hour day).
     src = MockPriceSource(AMS, clock=_clock_at(datetime(2026, 10, 25, 0, 30, tzinfo=AMS)))
     _assert_complete_days_strictly_increasing(src.slots(), 100 + 96)
+
+
+def test_merge_price_window_live_wins_on_overlap():
+    t = datetime(2026, 11, 26, 10, 0, tzinfo=AMS)
+    stored = [PriceSlot(t, 0.40)]  # stale hourly-expansion history
+    live = [PriceSlot(t, 0.50)]  # corrected quarter-hour Tibber curve
+    merged = merge_price_window(live, stored)
+    assert len(merged) == 1
+    assert merged[0].eur_per_kwh == 0.50
+
+
+def test_merge_price_window_keeps_stored_only_slots():
+    t_live = datetime(2026, 11, 26, 12, 0, tzinfo=AMS)
+    t_hist = datetime(2026, 11, 25, 12, 0, tzinfo=AMS)
+    merged = merge_price_window(
+        [PriceSlot(t_live, 0.20)],
+        [PriceSlot(t_hist, 0.11)],
+    )
+    assert {s.eur_per_kwh for s in merged} == {0.20, 0.11}
