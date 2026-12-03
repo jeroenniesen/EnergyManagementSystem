@@ -65,7 +65,8 @@ def _deserialize_slots(blob: str) -> list[PriceSlot]:
         return []
 
 ENDPOINT = "https://api.tibber.com/v1-beta/gql"
-# NL day-ahead is quarter-hourly since the 2025-09-30 MTU change. Request QUARTER_HOURLY explicitly —
+# NL day-ahead is quarter-hourly since the 2025-09-30 MTU change. Request
+# QUARTER_HOURLY explicitly —
 # omitting `resolution` still yields HOURLY averages that we would splat across four identical
 # 15-min slots (wrong vs the Tibber app). Parser still accepts legacy hourly payloads (#137).
 PRICE_QUERY = (

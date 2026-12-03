@@ -114,6 +114,97 @@ def test_missed_off_ramp_late_in_window():
     assert s.status == MISSED and s.needs_recovery is True
 
 
+def test_future_charge_after_morning_deadline_is_not_missed():
+    """Regression: afternoon buy after an earlier plan.deadline must not be labeled MISSED.
+
+    Winter multi-peak plans keep ``plan.deadline`` on the first peak while DISCHARGE peaks (and
+    catch-up) run until the last peak. Completion must use that same effective horizon — otherwise
+    a 10:28 notification claims the still-future 11:30–11:45 window was already missed.
+    """
+    morning = T0 + 34 * SLOT  # 08:30
+    afternoon = T0 + 46 * SLOT  # 11:30
+    # Evening peak extends the recovery horizon past the afternoon buy.
+    plan = _committed_plan(
+        charge_idx=(46,), start_idx=40, end_idx=80, peak=(78,),
+        target_soc=80.0, deadline=morning,
+    )
+    now = T0 + 42 * SLOT + timedelta(minutes=13)  # ~10:28
+    assert afternoon > now
+    s = check_charge_completion(plan, now, 50.0)
+    assert s.status != MISSED, s.reason
+    assert s.needs_recovery is False
+    prices = [
+        PriceSlot(start=T0 + i * SLOT, eur_per_kwh=0.40 if i == 78 else 0.10)
+        for i in range(80)
+    ]
+    out, status, catch = recover_if_needed(
+        plan, now, soc_pct=50.0, prices=prices, usable_kwh=USABLE,
+        reserve_soc_pct=RESERVE, max_charge_w=MAX_CHARGE_W, round_trip_efficiency=RTE,
+    )
+    assert catch is None and out is plan
+    assert status.status != MISSED
+    # Defense in depth: catch-up notes must not name a still-future HH:MM as missed.
+    from ems.planner.recovery import _window_label, build_catch_up_plan
+    assert "11:30" not in _window_label(plan, now=now)
+    forced = build_catch_up_plan(
+        plan, now, soc_pct=50.0, prices=prices, usable_kwh=USABLE,
+        reserve_soc_pct=RESERVE, max_charge_w=MAX_CHARGE_W, round_trip_efficiency=RTE,
+    )
+    assert "11:30" not in forced.note
+
+
+def test_missed_when_no_charge_left_before_last_peak():
+    """After the morning deadline, with no buys left before the evening peak → still MISSED."""
+    morning = T0 + 34 * SLOT
+    plan = _committed_plan(
+        charge_idx=(), start_idx=40, end_idx=80, peak=(78,),
+        target_soc=80.0, deadline=morning,
+    )
+    now = T0 + 42 * SLOT  # 10:30, morning deadline already passed
+    s = check_charge_completion(plan, now, 50.0)
+    assert s.status == MISSED and s.needs_recovery is True
+    assert "19:30" in s.reason  # effective horizon, not the stale morning deadline
+
+
+def test_next_day_only_charge_does_not_block_same_day_catch_up():
+    """Tomorrow's overnight buy must not mark today's shortfall BEHIND / skip catch-up.
+
+    Live winter plans often already contain next-night cheap slots while ``plan.deadline`` is
+    still today's peak. Completion horizon is same-day peaks only; catch-up can still top up
+    before tonight.
+    """
+    today_peak = T0 + 68 * SLOT  # 17:00
+    tomorrow_charge = 24 * 4 + 14  # next day 03:30
+    tomorrow_peak = 24 * 4 + 75  # next day 18:45
+    peaks = (68, 69, tomorrow_peak)
+    plan = _committed_plan(
+        charge_idx=(tomorrow_charge,), start_idx=8, end_idx=tomorrow_peak + 2,
+        peak=peaks,
+        target_soc=80.0, deadline=today_peak,
+    )
+    now = T0 + 8 * SLOT  # 02:00
+    s = check_charge_completion(plan, now, 5.0)
+    assert s.status == MISSED and s.needs_recovery is True
+    prices = [
+        PriceSlot(
+            start=T0 + i * SLOT,
+            eur_per_kwh=0.40 if i in peaks else 0.10,
+        )
+        for i in range(tomorrow_peak + 2)
+    ]
+    out, status, catch = recover_if_needed(
+        plan, now, soc_pct=5.0, prices=prices, usable_kwh=USABLE,
+        reserve_soc_pct=RESERVE, max_charge_w=MAX_CHARGE_W, round_trip_efficiency=RTE,
+    )
+    assert status.status == MISSED
+    assert catch is not None
+    assert catch.slots_used > 0
+    assert any(
+        s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET and s.start.date() == now.date()
+        for s in out.slots
+    )
+
+
 # --------------------------------------------------------------------------------------------------
 # honest_partial_from_projection (#162)
 # --------------------------------------------------------------------------------------------------

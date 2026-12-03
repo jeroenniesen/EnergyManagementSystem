@@ -80,13 +80,26 @@ def _charge_slots(plan: Plan) -> list[PlanSlot]:
     return [s for s in plan.slots if s.intent is _CHARGE]
 
 
-def _window_label(plan: Plan) -> str:
-    """"02:00–04:00" from the plan's own charge slots, or a generic phrase when the plan committed
-    to a target but scheduled no charge slots at all (the arbitrage pool was priced out)."""
+def _window_label(plan: Plan, *, now: datetime | None = None) -> str:
+    """Human window phrase for recovery notes.
+
+    Timed labels are ``HH:MM–HH:MM charge window``. When ``now`` is set, prefer slots that have
+    already ended (truly missed) so a still-future afternoon buy is never described as missed.
+    Priced-out plans (no charge slots) use ``cheap charge window`` — note text says
+    ``missed the {label}`` and must not prefix another ``the`` / ``charge window``.
+    """
     charge = _charge_slots(plan)
     if not charge:
-        return "the cheap window"
-    return f"{min(s.start for s in charge):%H:%M}–{max(s.slot_end for s in charge):%H:%M}"
+        return "cheap charge window"
+    if now is not None:
+        elapsed = [s for s in charge if s.slot_end <= now]
+        if elapsed:
+            charge = elapsed
+        else:
+            # Still-future buys only — never put their HH:MM into a "missed …" sentence.
+            return "cheap charge window"
+    return (f"{min(s.start for s in charge):%H:%M}–"
+            f"{max(s.slot_end for s in charge):%H:%M} charge window")
 
 
 def check_charge_completion(
@@ -98,15 +111,22 @@ def check_charge_completion(
     charge slots existing — because the exact failure we care about is a plan that committed to a
     target but, priced out or knocked offline, has NO charge slots left before the deadline.
 
-    MISSED (⇒ recovery) means: still short of target by more than `margin_pp`, the deadline is
-    still ahead, and either the deadline has arrived OR nothing is scheduled to charge before it
-    OR we have clearly fallen off the pace ramp with little runway left. BEHIND is a short-but-
-    tolerated in-window lag (there is still enough planned charging ahead) and passes."""
+    MISSED (⇒ recovery) means: still short of target by more than `margin_pp`, and either the
+    recovery horizon has arrived OR nothing is scheduled to charge before it OR we have clearly
+    fallen off the pace ramp with little runway left. The horizon is
+    ``effective_recovery_deadline`` (last discharge peak, else ``plan.deadline``) — same bound
+    catch-up uses — so a still-future buy after an earlier morning deadline is NOT "missed".
+    BEHIND is a short-but-tolerated in-window lag (there is still enough planned charging ahead)
+    and passes."""
     target, deadline = plan.target_soc, plan.deadline
     if target is None or deadline is None:
         # No committed grid-charge target ⇒ nothing to recover (e.g. a no-trade or pure-solar plan
         # sets neither; only a plan that intends to charge toward a level by a time carries both).
         return CompletionStatus(NOT_APPLICABLE, 0.0, "no committed charge target to track")
+
+    # Align with build_catch_up_plan / recover_if_needed: multi-peak winter plans keep afternoon
+    # buys after the first (morning) deadline; those slots still count as scheduled charging.
+    horizon = effective_recovery_deadline(plan) or deadline
 
     gap = target - soc_pct
     if gap <= 1e-9:
@@ -116,31 +136,31 @@ def check_charge_completion(
         return CompletionStatus(ON_PACE, gap,
                                 f"within {margin_pp:.0f} pp of the {target:.0f}% target")
 
-    future_charge = [s for s in _charge_slots(plan) if s.slot_end > now and s.start < deadline]
-    if now >= deadline:
+    future_charge = [s for s in _charge_slots(plan) if s.slot_end > now and s.start < horizon]
+    if now >= horizon:
         return CompletionStatus(
             MISSED, gap,
-            f"deadline {deadline:%H:%M} passed still {gap:.0f} pp short of {target:.0f}%")
+            f"deadline {horizon:%H:%M} passed still {gap:.0f} pp short of {target:.0f}%")
     if not future_charge:
         return CompletionStatus(
             MISSED, gap,
             f"{gap:.0f} pp short of {target:.0f}% with nothing scheduled to charge before "
-            f"{deadline:%H:%M}")
+            f"{horizon:%H:%M}")
 
-    # Charge slots remain and the deadline is ahead — judge the pace. The tolerated gap ramps from
+    # Charge slots remain and the horizon is ahead — judge the pace. The tolerated gap ramps from
     # the full target (window start: any level is fine, charging hasn't happened) down to the margin
-    # (deadline: must be there). Falling below that ramp with little runway left ⇒ MISSED.
+    # (horizon: must be there). Falling below that ramp with little runway left ⇒ MISSED.
     window_start = min(s.start for s in _charge_slots(plan))
-    span = (deadline - window_start).total_seconds()
+    span = (horizon - window_start).total_seconds()
     frac = 0.0 if span <= 0 else max(0.0, min(1.0, (now - window_start).total_seconds() / span))
     tolerated = margin_pp + (1.0 - frac) * (target - margin_pp)
     if gap > tolerated:
         return CompletionStatus(
             MISSED, gap,
-            f"{gap:.0f} pp short of {target:.0f}% and off pace for {deadline:%H:%M}")
+            f"{gap:.0f} pp short of {target:.0f}% and off pace for {horizon:%H:%M}")
     return CompletionStatus(BEHIND, gap,
                             f"{gap:.0f} pp short of {target:.0f}%, still on the ramp to "
-                            f"{deadline:%H:%M}")
+                            f"{horizon:%H:%M}")
 
 
 @dataclass(frozen=True)
@@ -224,14 +244,16 @@ def build_catch_up_plan(
         key=lambda p: (p.eur_per_kwh, p.start),
     )
 
-    label = _window_label(plan)
+    # Prefer already-elapsed charge slots in the "missed …" phrase so a still-future buy is never
+    # named as the missed window (completion uses the same effective horizon as catch-up).
+    label = _window_label(plan, now=now)
     remaining_kwh = round(remaining_dc, 1)
     if len(candidates) >= n_needed:
         chosen = candidates[:n_needed]
         feasible, recovered_target, kwh_short = True, target, 0.0
         reason = (f"catch-up: missed {label} ({remaining_kwh:.1f} kWh short), using "
                   f"{n_needed} remaining cheap slot(s) to reach {target:.0f}% by {deadline:%H:%M}")
-        note = (f"EMS missed the {label} charge window, so it will top up in the cheapest "
+        note = (f"EMS missed the {label}, so it will top up in the cheapest "
                 f"{n_needed} slot(s) before {deadline:%H:%M}. Your battery is safe; nothing to do.")
     else:
         chosen = candidates
@@ -254,7 +276,7 @@ def build_catch_up_plan(
                 f"{recovered_target:.0f}% (not {target:.0f}%), {kwh_short:.1f} kWh short"
             )
             note = (
-                f"EMS missed the {label} charge window and can only partly catch up before "
+                f"EMS missed the {label} and can only partly catch up before "
                 f"{deadline:%H:%M} (about {kwh_short:.1f} kWh short of the {target:.0f}% "
                 f"target). Your battery is safe; it will charge as much as it economically can."
             )
@@ -383,12 +405,27 @@ def honest_partial_from_projection(
 
 
 def effective_recovery_deadline(plan: Plan) -> datetime | None:
-    """Last moment recovery may still top up before the peaks this plan discharges into."""
+    """Last moment recovery may still top up before the peaks this plan discharges into.
+
+    Only ``DISCHARGE_FOR_LOAD`` starts on the **same local calendar day** as ``plan.deadline``
+    extend the horizon. Same-day afternoon buys after a morning deadline still count; next-night
+    overnight buys / next-day peaks are a later commitment and must not suppress catch-up for
+    today's target (winter plans often already schedule tomorrow's cheap window in the same Plan).
+    """
     deadline = plan.deadline
     if deadline is None:
         return None
-    peak_starts = [s.start for s in plan.slots
-                   if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
+
+    def _local_date(dt: datetime):
+        if deadline.tzinfo is not None and dt.tzinfo is not None:
+            return dt.astimezone(deadline.tzinfo).date()
+        return dt.date()
+
+    deadline_day = _local_date(deadline)
+    peak_starts = [
+        s.start for s in plan.slots
+        if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD and _local_date(s.start) == deadline_day
+    ]
     if peak_starts:
         return max(deadline, max(peak_starts))
     return deadline
