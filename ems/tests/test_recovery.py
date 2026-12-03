@@ -114,6 +114,58 @@ def test_missed_off_ramp_late_in_window():
     assert s.status == MISSED and s.needs_recovery is True
 
 
+def test_future_charge_after_morning_deadline_is_not_missed():
+    """Regression: afternoon buy after an earlier plan.deadline must not be labeled MISSED.
+
+    Winter multi-peak plans keep ``plan.deadline`` on the first peak while DISCHARGE peaks (and
+    catch-up) run until the last peak. Completion must use that same effective horizon — otherwise
+    a 10:28 notification claims the still-future 11:30–11:45 window was already missed.
+    """
+    morning = T0 + 34 * SLOT  # 08:30
+    afternoon = T0 + 46 * SLOT  # 11:30
+    # Evening peak extends the recovery horizon past the afternoon buy.
+    plan = _committed_plan(
+        charge_idx=(46,), start_idx=40, end_idx=80, peak=(78,),
+        target_soc=80.0, deadline=morning,
+    )
+    now = T0 + 42 * SLOT + timedelta(minutes=13)  # ~10:28
+    assert afternoon > now
+    s = check_charge_completion(plan, now, 50.0)
+    assert s.status != MISSED, s.reason
+    assert s.needs_recovery is False
+    prices = [
+        PriceSlot(start=T0 + i * SLOT, eur_per_kwh=0.40 if i == 78 else 0.10)
+        for i in range(80)
+    ]
+    out, status, catch = recover_if_needed(
+        plan, now, soc_pct=50.0, prices=prices, usable_kwh=USABLE,
+        reserve_soc_pct=RESERVE, max_charge_w=MAX_CHARGE_W, round_trip_efficiency=RTE,
+    )
+    assert catch is None and out is plan
+    assert status.status != MISSED
+    # Defense in depth: catch-up notes must not name a still-future HH:MM as missed.
+    from ems.planner.recovery import _window_label, build_catch_up_plan
+    assert "11:30" not in _window_label(plan, now=now)
+    forced = build_catch_up_plan(
+        plan, now, soc_pct=50.0, prices=prices, usable_kwh=USABLE,
+        reserve_soc_pct=RESERVE, max_charge_w=MAX_CHARGE_W, round_trip_efficiency=RTE,
+    )
+    assert "11:30" not in forced.note
+
+
+def test_missed_when_no_charge_left_before_last_peak():
+    """After the morning deadline, with no buys left before the evening peak → still MISSED."""
+    morning = T0 + 34 * SLOT
+    plan = _committed_plan(
+        charge_idx=(), start_idx=40, end_idx=80, peak=(78,),
+        target_soc=80.0, deadline=morning,
+    )
+    now = T0 + 42 * SLOT  # 10:30, morning deadline already passed
+    s = check_charge_completion(plan, now, 50.0)
+    assert s.status == MISSED and s.needs_recovery is True
+    assert "19:30" in s.reason  # effective horizon, not the stale morning deadline
+
+
 # --------------------------------------------------------------------------------------------------
 # honest_partial_from_projection (#162)
 # --------------------------------------------------------------------------------------------------
