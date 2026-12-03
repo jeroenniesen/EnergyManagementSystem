@@ -6,7 +6,7 @@ import EMSControlCore
 //   (a) the full advisory charge-timing card (the shared CarPanel the dashboard shows compact),
 //       read from the dashboard snapshot's carPlan — a single fetched-every-cycle source;
 //   (b) "While the car charges" — the home BATTERY's behaviour during a charging session (master
-//       toggle + three modes + the fixed-watts stepper), saved immediately via POST /api/settings;
+//       toggle + four modes + the fixed-watts stepper), saved immediately via POST /api/settings;
 //   (c) the weekly-minimum schedule (ev.schedule), rendered read-first with native rows, edited +
 //       saved through the same immediate-save path;
 //   (d) a compact detected-sessions history (GET /api/car/sessions) with an honest empty state.

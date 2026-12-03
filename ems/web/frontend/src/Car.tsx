@@ -5,8 +5,8 @@
 //       advice, plug-in windows, the 48h timeline);
 //   (b) "While the car charges" (feat/car-charge-modes) — the home-BATTERY's behaviour during a
 //       charging session (a completely different concern from (a)'s advisory charge-timing plan):
-//       the master switch + three keyboard-accessible radio-card modes (hold / a fixed discharge
-//       wattage / match the predicted house load), moved out of Settings' "Control & safety" group
+//       the master switch + four keyboard-accessible radio-card modes (hold / only charge / a
+//       fixed discharge wattage / match the predicted house load), moved out of Settings' "Control & safety" group
 //       the same way the fields in (c) were moved out of its "Car" group. The master switch still
 //       saves immediately. The mode and wattage are a draft (#365): they join the sticky save bar
 //       in (c) and are posted only when the user presses Save, after one sentence that says what
@@ -47,16 +47,22 @@ type Values = Record<string, number | boolean | string>;
 const EV_KEYS = ["ev.car_id", "ev.battery_kwh", "ev.schedule"] as const;
 
 // --- "While the car charges" battery-mode section (feat/car-charge-modes) ----------------------
-// Mirrors ems/control/car_mode.py's three modes + ems/settings.py's defaults, so a partial/missing
+// Mirrors ems/control/car_mode.py's four modes + ems/settings.py's defaults, so a partial/missing
 // GET /api/settings response (or a fresh install) degrades to exactly the backend's own default
 // shape: hold selected, master on, 800 W.
-const CAR_MODE_ORDER: CarChargingMode[] = ["hold", "static_discharge", "match_home_load"];
+const CAR_MODE_ORDER: CarChargingMode[] = [
+  "hold",
+  "only_charge",
+  "static_discharge",
+  "match_home_load",
+];
 const CAR_MODE_DEFAULTS = { holdEnabled: true, mode: "hold" as CarChargingMode, dischargeW: 800 };
 
 type CarModeState = { holdEnabled: boolean; mode: CarChargingMode; dischargeW: number };
 
 const CAR_MODE_TITLE: Record<CarChargingMode, string> = {
   hold: "Hold the battery",
+  only_charge: "Only charge",
   static_discharge: "Help with a fixed power",
   match_home_load: "Cover the house automatically",
 };
@@ -68,6 +74,8 @@ function carModeDesc(key: CarChargingMode, houseLoadW: number | null): string {
   switch (key) {
     case "hold":
       return "The battery pauses; solar + grid cover the house and car. Safest, and the default.";
+    case "only_charge":
+      return "Holds the battery except during planned grid buy windows. No discharge while the car charges.";
     case "static_discharge":
       return "Discharges at the fixed wattage below while the car charges.";
     case "match_home_load":
@@ -124,7 +132,7 @@ function SessionsTable({ sessions }: { sessions: Session[] | null }) {
   );
 }
 
-// The three-radio-card picker + master toggle. Each card is a <button role="radio"> (roving
+// The four-radio-card picker + master toggle. Each card is a <button role="radio"> (roving
 // tabindex + arrow-key navigation, the same pattern as StrategyCard's segmented control) so the
 // wattage input can sit as a plain SIBLING of the button when static_discharge is selected —
 // nesting a real <input> inside a <button> would be invalid HTML. Space/Enter select the focused
@@ -560,7 +568,10 @@ export function CarView({
       const postedMode = changed["control.car_charging_battery_mode"];
       const postedWatts = changed["control.car_discharge_w"];
       if (
-        (postedMode === "hold" || postedMode === "static_discharge" || postedMode === "match_home_load") &&
+        (postedMode === "hold" ||
+          postedMode === "only_charge" ||
+          postedMode === "static_discharge" ||
+          postedMode === "match_home_load") &&
         typeof postedWatts === "number"
       ) {
         setCarMode((c) => ({ ...c, mode: postedMode, dischargeW: postedWatts }));

@@ -1,7 +1,7 @@
 // #365 — pure draft for "While the car charges". The radio cards and wattage stay local until
 // the Car view's existing save bar posts them; nothing here talks to the network.
 
-export type CarChargingMode = "hold" | "static_discharge" | "match_home_load";
+export type CarChargingMode = "hold" | "only_charge" | "static_discharge" | "match_home_load";
 
 export type CarBatteryDraft = {
   mode: CarChargingMode;
@@ -27,6 +27,8 @@ export function carBatteryConsequence(draft: CarBatteryDraft): string {
   switch (draft.mode) {
     case "hold":
       return "The home battery holds and does not discharge while the car charges.";
+    case "only_charge":
+      return "The home battery holds except during planned grid buy windows. No discharge while the car charges.";
     case "static_discharge":
       return `The home battery discharges at a fixed ${draft.dischargeW} W while the car charges.`;
     case "match_home_load":

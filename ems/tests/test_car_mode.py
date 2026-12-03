@@ -1,9 +1,9 @@
-"""Pure-core tests for the three car-charging battery behaviours (feat/car-charge-modes).
+"""Pure-core tests for the four car-charging battery behaviours (feat/car-charge-modes).
 
 `ems.control.car_mode` is pure — canned observation rows, no DB, no clock, no hardware. It carries
-the whole decision: what the battery should do while the car charges (hold / static discharge /
-match the house load) and — crucially — WHETHER to (re-)command it this cycle (the bounded
-re-command rule that keeps match-home-load a mode-switch, not a power-tracking loop).
+the whole decision: what the battery should do while the car charges (hold / only charge / static
+discharge / match the house load) and — crucially — WHETHER to (re-)command it this cycle (the
+bounded re-command rule that keeps match-home-load a mode-switch, not a power-tracking loop).
 """
 from datetime import UTC, datetime
 
@@ -104,6 +104,16 @@ def test_hold_mode_is_todays_car_guard_behaviour():
     # Today's car-guard wording, byte-for-byte in spirit.
     assert "car charging" in act.reason
     assert "won't discharge into the car" in act.reason
+
+
+def test_only_charge_mode_holds_and_never_discharges():
+    # Pure core: only_charge is a hold action (GRID_CHARGE passthrough lives in `_car_guard`).
+    act = _decide("only_charge")
+    assert act.action == "hold"
+    assert act.power_w is None
+    assert act.recommand is True
+    assert "planned grid buy" in act.reason
+    assert "no discharge" in act.reason.lower()
 
 
 def test_static_discharge_clamps_both_ends():

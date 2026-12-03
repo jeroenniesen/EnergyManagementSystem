@@ -13,6 +13,7 @@ import Foundation
 // different concern from the advisory charge-timing plan. Raw values match ems/control/car_mode.py.
 public enum CarChargingMode: String, CaseIterable, Equatable, Sendable {
     case hold
+    case onlyCharge = "only_charge"
     case staticDischarge = "static_discharge"
     case matchHomeLoad = "match_home_load"
 
@@ -20,6 +21,7 @@ public enum CarChargingMode: String, CaseIterable, Equatable, Sendable {
     public var title: String {
         switch self {
         case .hold: "Hold the battery"
+        case .onlyCharge: "Only charge"
         case .staticDischarge: "Help with a fixed power"
         case .matchHomeLoad: "Cover the house automatically"
         }
@@ -31,6 +33,8 @@ public enum CarChargingMode: String, CaseIterable, Equatable, Sendable {
         switch self {
         case .hold:
             return "The battery pauses; solar and grid cover the house and car. Safest, and the default."
+        case .onlyCharge:
+            return "Holds the battery except during planned grid buy windows. No discharge while the car charges."
         case .staticDischarge:
             return "Discharges at the fixed wattage below while the car charges."
         case .matchHomeLoad:

@@ -1,9 +1,13 @@
 """Home-battery behaviour WHILE THE CAR CHARGES — the pure decision core (feat/car-charge-modes).
 
-Three behaviours, chosen by `control.car_charging_battery_mode` (see `ems.settings`):
+Four behaviours, chosen by `control.car_charging_battery_mode` (see `ems.settings`):
 
 * ``hold``            — today's car-guard, byte-for-byte: the battery idles so it can't discharge
                         into the car; solar + grid cover the car. The safe default.
+* ``only_charge``     — hold except during planned grid-buy windows (`GRID_CHARGE_TO_TARGET` /
+                        catch-up). Never discharges; solar self-consumption charge stays blocked
+                        while the car is charging. The buy window itself is allowed by the caller
+                        (`_car_guard` leaves `GRID_CHARGE_TO_TARGET` untouched).
 * ``static_discharge``— the battery discharges at a fixed wattage. If that wattage is ABOVE the
                         actual house load, the surplus DOES flow to the car from the battery — a
                         deliberate choice the caller opts into (surfaced honestly in the reason).
@@ -41,11 +45,15 @@ _MATCH_FLOOR_W = 150.0     # match-mode never commands below the house floor
 _RESERVE_ENTER_PP = 1.0
 _RESERVE_RESUME_PP = 3.0
 
-# The car-guard wording, kept in lock-step with `ems.web.api._car_guard` so mode "hold" is today's
-# behaviour byte-for-byte.
+# The car-guard wording, kept in lock-step with `ControlDecisionEngine._car_guard`
+# (`ems/control/decision.py`) so mode "hold" is today's behaviour byte-for-byte.
 _HOLD_REASON = (
     "car charging — holding the battery so it won't discharge into the car "
     "(solar + grid cover the car)"
+)
+_ONLY_CHARGE_REASON = (
+    "car charging — holding the battery except during planned grid buy "
+    "(no discharge while the car charges)"
 )
 _RESERVE_REASON = "battery at reserve — holding; grid covers the car and house"
 _NOT_CHARGING_REASON = "car not charging — normal planning applies"
@@ -183,7 +191,11 @@ def decide_car_mode_action(
     if not car_charging:
         return CarModeAction("none", None, _NOT_CHARGING_REASON, recommand=False)
 
-    # "hold" (and any unknown/unsupported mode, defensively) = today's car-guard, applied per cycle.
+    # Non-discharge modes: hold every cycle. `only_charge` shares the hold *action* with `hold`
+    # (the caller still allows `GRID_CHARGE_TO_TARGET` through `_car_guard`); its reason names the
+    # planned-buy exception. Unknown/unsupported modes fall back to today's car-guard, defensively.
+    if mode == "only_charge":
+        return CarModeAction("hold", None, _ONLY_CHARGE_REASON, recommand=True)
     if mode not in _DISCHARGE_MODES:
         return CarModeAction("hold", None, _HOLD_REASON, recommand=True)
 

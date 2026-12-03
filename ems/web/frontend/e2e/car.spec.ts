@@ -374,6 +374,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await expect(page.getByTestId("car-battery-mode")).toBeVisible();
     await expect(page.getByTestId("car-mode-hold-toggle")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("car-mode-hold")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("car-mode-only_charge")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("car-mode-static_discharge")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("car-mode-match_home_load")).toHaveAttribute("aria-checked", "false");
     // The wattage input only mounts once static_discharge is actually selected.
@@ -382,6 +383,30 @@ test.describe("Car view — while the car charges (battery mode)", () => {
       "holds and does not discharge",
     );
     await expect(page.getByTestId("car-save")).toHaveCount(0);
+  });
+
+  test("Only charge card drafts until Save", async ({ page }) => {
+    let saved: Record<string, unknown> = {};
+    let posts = 0;
+    await mockSettings(page, {
+      "control.hold_battery_when_car_charging": true,
+      "control.car_charging_battery_mode": "hold",
+      "control.car_discharge_w": 800,
+    }, (body) => { saved = body; posts += 1; });
+    await mockCars(page);
+    await page.goto("/");
+    await page.getByTestId("nav-car").click();
+
+    await page.getByTestId("car-mode-only_charge").click();
+    await expect(page.getByTestId("car-mode-only_charge")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("car-mode-consequence")).toContainText("planned grid buy");
+    await expect(page.getByTestId("car-save")).toBeEnabled();
+    expect(posts).toBe(0);
+
+    await page.getByTestId("car-save").click();
+    await expect.poll(() => posts).toBe(1);
+    expect(saved["control.car_charging_battery_mode"]).toBe("only_charge");
+    expect(saved["control.car_discharge_w"]).toBe(800);
   });
 
   test("a radio tap does not POST; Save posts mode and wattage once", async ({ page }) => {
@@ -560,17 +585,24 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await page.goto("/");
     await page.getByTestId("nav-car").click();
 
+    // Order matches CAR_MODE_ORDER: hold → only_charge → static_discharge → match_home_load.
     const hold = page.getByTestId("car-mode-hold");
+    const onlyCharge = page.getByTestId("car-mode-only_charge");
     const staticOpt = page.getByTestId("car-mode-static_discharge");
     const matchOpt = page.getByTestId("car-mode-match_home_load");
 
     await expect(hold).toHaveAttribute("aria-checked", "true");
     await expect(hold).toHaveAttribute("tabindex", "0");
+    await expect(onlyCharge).toHaveAttribute("tabindex", "-1");
     await expect(staticOpt).toHaveAttribute("tabindex", "-1");
 
     // Arrow-right from the focused (selected) card moves focus AND selects the next one.
     await hold.focus();
     await hold.press("ArrowRight");
+    await expect(onlyCharge).toHaveAttribute("aria-checked", "true");
+    await expect(onlyCharge).toBeFocused();
+
+    await onlyCharge.press("ArrowRight");
     await expect(staticOpt).toHaveAttribute("aria-checked", "true");
     await expect(staticOpt).toBeFocused();
     await expect(page.getByTestId("car-mode-watts")).toBeVisible();
