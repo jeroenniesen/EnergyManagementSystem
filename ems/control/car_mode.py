@@ -45,8 +45,8 @@ _MATCH_FLOOR_W = 150.0     # match-mode never commands below the house floor
 _RESERVE_ENTER_PP = 1.0
 _RESERVE_RESUME_PP = 3.0
 
-# The car-guard wording, kept in lock-step with `ems.web.api._car_guard` so mode "hold" is today's
-# behaviour byte-for-byte.
+# The car-guard wording, kept in lock-step with `ControlDecisionEngine._car_guard`
+# (`ems/control/decision.py`) so mode "hold" is today's behaviour byte-for-byte.
 _HOLD_REASON = (
     "car charging — holding the battery so it won't discharge into the car "
     "(solar + grid cover the car)"

@@ -585,17 +585,24 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await page.goto("/");
     await page.getByTestId("nav-car").click();
 
+    // Order matches CAR_MODE_ORDER: hold → only_charge → static_discharge → match_home_load.
     const hold = page.getByTestId("car-mode-hold");
+    const onlyCharge = page.getByTestId("car-mode-only_charge");
     const staticOpt = page.getByTestId("car-mode-static_discharge");
     const matchOpt = page.getByTestId("car-mode-match_home_load");
 
     await expect(hold).toHaveAttribute("aria-checked", "true");
     await expect(hold).toHaveAttribute("tabindex", "0");
+    await expect(onlyCharge).toHaveAttribute("tabindex", "-1");
     await expect(staticOpt).toHaveAttribute("tabindex", "-1");
 
     // Arrow-right from the focused (selected) card moves focus AND selects the next one.
     await hold.focus();
     await hold.press("ArrowRight");
+    await expect(onlyCharge).toHaveAttribute("aria-checked", "true");
+    await expect(onlyCharge).toBeFocused();
+
+    await onlyCharge.press("ArrowRight");
     await expect(staticOpt).toHaveAttribute("aria-checked", "true");
     await expect(staticOpt).toBeFocused();
     await expect(page.getByTestId("car-mode-watts")).toBeVisible();
