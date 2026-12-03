@@ -467,7 +467,8 @@ def test_winter_daily_grid_charge_cap_is_12_kwh():
     assert len(charged) == 12
     dropped = [s for s in plan.slots if s.reason.startswith("Dagplafond")]
     assert dropped
-    assert all(s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION for s in dropped)
+    # Later expensive discharge remains → hold capped leftovers for the peak (not self-consume).
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in dropped)
     assert "Dagplafond 12 kWh bereikt" in dropped[0].reason
 
 

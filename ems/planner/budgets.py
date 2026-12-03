@@ -1,8 +1,11 @@
 """Daily grid-charge budget (#317) and shared EFC cycle budget (#318, audit F-05).
 
 `clamp_grid_charge` runs after a plan is built. It only removes grid-buying slots:
-slots that would push the local day over `max_daily_grid_charge_kwh` become
-`ALLOW_SELF_CONSUMPTION`. It never adds a charge slot and never writes to the battery.
+slots that would push the local day over `max_daily_grid_charge_kwh` stop buying.
+When a later ``DISCHARGE_FOR_LOAD`` (or ``EXPORT_FOR_PROFIT``) still remains, those
+slots become ``HOLD_RESERVE`` so already-bought cheap energy is not spent on
+cheap/shoulder house load before the peak; otherwise they become
+``ALLOW_SELF_CONSUMPTION``. It never adds a charge slot and never writes to the battery.
 
 Energy is grid energy (AC kWh bought), not DC energy stored in the pack. The "already
 bought today" figure is recomputed from history for the site-local calendar day
@@ -12,8 +15,9 @@ A missing counter (`None`) means today's cap is already reached: no further grid
 
 The shared cycle budget is also restrict-only. `clamp_cycle_budget` drops new
 grid-charge and export slots once today's equivalent full cycles would pass
-`max_cycles_per_day`. Unknown cycle history counts in-plan energy only and logs
-a warning; it does not by itself block the day.
+`max_cycles_per_day` (same hold-vs-self-use rule for dropped grid-charge slots).
+Unknown cycle history counts in-plan energy only and logs a warning; it does not by
+itself block the day.
 """
 from __future__ import annotations
 
@@ -150,17 +154,18 @@ def clamp_grid_charge(
     """Drop grid-charge slots that would exceed the local-day cap.
 
     ``already_bought_today_kwh is None`` means the counter could not be read. Today's cap is
-    treated as already reached: every grid-charge slot today becomes self-consumption with
+    treated as already reached: every grid-charge slot today stops buying with
     `UNKNOWN_COUNTER_REASON`. Later local days still get a fresh cap (the counter is today's).
     Discharge and self-consumption slots are left as they are.
 
     Slots are walked in plan order, per local calendar day. Today's budget is
     `cap − already bought`. Any other local day in the horizon gets a fresh `cap`
     (already-bought is today's counter only). Once a day is full, later charge slots
-    that day become `ALLOW_SELF_CONSUMPTION` with `cap_reason`. The running slot counts
-    only its remaining fraction, so the elapsed part (already in the counter) is not
-    bought again. When clamping removes buying and the plan already carries a buy-pool,
-    its state becomes ``cap``.
+    that day stop buying (``HOLD_RESERVE`` when a later peak discharge/export remains,
+    else ``ALLOW_SELF_CONSUMPTION``) with `cap_reason`. The running slot counts only its
+    remaining fraction, so the elapsed part (already in the counter) is not bought again.
+    When clamping removes buying and the plan already carries a buy-pool, its state
+    becomes ``cap``.
     """
     zone = tz or _SITE_TZ
     cap = float(cap_kwh)
@@ -183,6 +188,7 @@ def clamp_grid_charge(
     used: dict[date, float] = defaultdict(float)
     capped: set[date] = set()
     blocked = False
+    peak_after = _peak_starts_after(plan)
     new_slots: list[PlanSlot] = []
     for slot in plan.slots:
         if slot.intent is not BatteryIntent.GRID_CHARGE_TO_TARGET:
@@ -193,7 +199,7 @@ def clamp_grid_charge(
         budget = cap - (bought if day == today else 0.0)
         if day in capped or (unknown and day == today):
             blocked = True
-            new_slots.append(_as_self_consumption(slot, slot_reason))
+            new_slots.append(_drop_grid_charge(slot, slot_reason, peak_after=peak_after))
             continue
         quantum = slot_grid_kwh(slot, per_slot_kwh, now=now)
         if used[day] + quantum <= budget + _EPS:
@@ -202,7 +208,7 @@ def clamp_grid_charge(
             continue
         capped.add(day)
         blocked = True
-        new_slots.append(_as_self_consumption(slot, slot_reason))
+        new_slots.append(_drop_grid_charge(slot, slot_reason, peak_after=peak_after))
 
     if not blocked:
         return plan
@@ -353,6 +359,17 @@ def _plan_day(plan: Plan, tz: ZoneInfo) -> date:
     return created.astimezone(tz).date()
 
 
+_PEAK_INTENTS = frozenset({
+    BatteryIntent.DISCHARGE_FOR_LOAD,
+    BatteryIntent.EXPORT_FOR_PROFIT,
+})
+
+
+def _peak_starts_after(plan: Plan) -> frozenset[datetime]:
+    """Starts of peak-serving slots (house discharge or armed export)."""
+    return frozenset(s.start for s in plan.slots if s.intent in _PEAK_INTENTS)
+
+
 def _as_self_consumption(slot: PlanSlot, reason: str) -> PlanSlot:
     return replace(
         slot,
@@ -361,6 +378,33 @@ def _as_self_consumption(slot: PlanSlot, reason: str) -> PlanSlot:
         target_kwh=None,
         power_w=None,
     )
+
+
+def _as_hold_reserve(slot: PlanSlot, reason: str) -> PlanSlot:
+    return replace(
+        slot,
+        intent=BatteryIntent.HOLD_RESERVE,
+        reason=reason,
+        target_kwh=None,
+        power_w=None,
+    )
+
+
+def _drop_grid_charge(
+    slot: PlanSlot,
+    reason: str,
+    *,
+    peak_after: frozenset[datetime],
+) -> PlanSlot:
+    """Stop buying on this slot; hold for a later peak when one remains.
+
+    The daily / cycle caps must not rewrite leftover charge slots into
+    ``ALLOW_SELF_CONSUMPTION`` while a profitable peak is still ahead — that spends
+    already-bought valley energy on cheap overnight/shoulder load (live 2026-12-04).
+    """
+    if any(start > slot.start for start in peak_after):
+        return _as_hold_reserve(slot, reason)
+    return _as_self_consumption(slot, reason)
 
 
 def _parse_ts(value: object) -> datetime | None:
@@ -514,6 +558,7 @@ def clamp_cycle_budget(
     used_d: dict[date, float] = defaultdict(float)
     reason = cycle_budget_reason(limit)
     blocked = False
+    peak_after = _peak_starts_after(plan)
     new_slots: list[PlanSlot] = []
     for slot in plan.slots:
         if slot.intent not in _RESTRICTED:
@@ -532,7 +577,10 @@ def clamp_cycle_budget(
             new_slots.append(slot)
             continue
         blocked = True
-        new_slots.append(_as_self_consumption(slot, reason))
+        if slot.intent is BatteryIntent.GRID_CHARGE_TO_TARGET:
+            new_slots.append(_drop_grid_charge(slot, reason, peak_after=peak_after))
+        else:
+            new_slots.append(_as_self_consumption(slot, reason))
     if not blocked:
         return plan
     return replace(plan, slots=tuple(new_slots))
