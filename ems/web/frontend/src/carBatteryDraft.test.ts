@@ -17,6 +17,12 @@ describe("car battery draft (#365)", () => {
     );
   });
 
+  it("says only-charge holds except during planned grid buy", () => {
+    expect(carBatteryConsequence({ mode: "only_charge", dischargeW: 800 })).toBe(
+      "The home battery holds except during planned grid buy windows. No discharge while the car charges.",
+    );
+  });
+
   it("includes the fixed wattage the home battery will discharge", () => {
     expect(carBatteryConsequence({ mode: "static_discharge", dischargeW: 800 })).toBe(
       "The home battery discharges at a fixed 800 W while the car charges.",
@@ -92,6 +98,7 @@ describe("car battery draft (#365)", () => {
     expect(showAboveHouseWarning("static_discharge", 600, 600)).toBe(false);
     expect(showAboveHouseWarning("static_discharge", 900, null)).toBe(false);
     expect(showAboveHouseWarning("hold", 900, 600)).toBe(false);
+    expect(showAboveHouseWarning("only_charge", 900, 600)).toBe(false);
     expect(showAboveHouseWarning("match_home_load", 900, 600)).toBe(false);
     expect(showAboveHouseWarning("static_discharge", Number.NaN, 600)).toBe(false);
   });

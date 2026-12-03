@@ -527,6 +527,40 @@ def test_default_hold_mode_is_todays_behaviour_byte_for_byte(tmp_path):
     assert "won't discharge into the car" in b["plan_reason"]
 
 
+def test_only_charge_mode_holds_when_no_buy_window(tmp_path):
+    # Flat prices → self-consumption plan → only_charge forces HOLD (solar charge blocked too).
+    with TestClient(_decision_app(tmp_path, ev_w=3000.0)) as c:
+        b = _decision(c, "only_charge")
+    assert b["car_charging"] is True
+    assert b["intent"] == "hold_reserve"
+    assert b["desired_mode"] == "idle"
+    assert "planned grid buy" in b["plan_reason"]
+    assert "no discharge" in b["plan_reason"].lower()
+
+
+def test_only_charge_mode_allows_manual_grid_charge_buy_window(tmp_path):
+    # A planned/manual GRID_CHARGE_TO_TARGET buy must still apply under only_charge.
+    # Empty HistoryStore → daily grid-charge counter is 0 (not unknown), so the buy isn't blocked
+    # by the #317 unknown-counter fail-safe — same fixture shape as test_failsafe_api.
+    db = str(tmp_path / "ems.sqlite")
+    controller = ModeController(MockBatteryDriver(), Lifecycle(dry_run=True), dry_run=True)
+    app = create_app(
+        _CarSource(3000.0), dry_run=True, dev_mode="mock", tz=AMS,
+        price_source=_FlatPrices(), solar_forecast=MockSolarForecastSource(AMS),
+        controller=controller, settings_store=SettingsStore(db),
+        freshness=_fresh_tracker(), store=HistoryStore(db),
+        override_store=SettingsStore(db, table="runtime_state"),
+    )
+    with TestClient(app) as c:
+        c.post("/api/settings", json={"control.car_charging_battery_mode": "only_charge"})
+        c.post("/api/override", json={"intent": "grid_charge_to_target", "minutes": 30})
+        b = c.get("/api/decision").json()
+    assert b["car_charging"] is True
+    assert b["intent"] == "grid_charge_to_target"
+    assert b["desired_mode"] == "charge"
+    assert b["override_active"] is True
+
+
 def test_static_discharge_mode_commands_a_real_discharge(tmp_path):
     with TestClient(_decision_app(tmp_path, ev_w=3000.0)) as c:
         b = _decision(c, "static_discharge", **{"control.car_discharge_w": 1200})

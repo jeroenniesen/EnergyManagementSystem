@@ -102,6 +102,12 @@ final class CarTabModelsTests: XCTestCase {
         XCTAssertFalse(CarChargingMode.matchHomeLoad.detail(houseLoadW: nil).contains("~"))
     }
 
+    func testCarChargingModeOnlyChargeCopy() {
+        XCTAssertEqual(CarChargingMode.onlyCharge.title, "Only charge")
+        XCTAssertTrue(CarChargingMode.onlyCharge.detail(houseLoadW: nil).contains("planned grid buy"))
+        XCTAssertTrue(CarChargingMode.onlyCharge.detail(houseLoadW: nil).contains("No discharge"))
+    }
+
     // MARK: - CarSchedule parse / serialise
 
     func testScheduleRoundTripDefault() {
