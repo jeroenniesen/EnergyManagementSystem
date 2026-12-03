@@ -166,6 +166,45 @@ def test_missed_when_no_charge_left_before_last_peak():
     assert "19:30" in s.reason  # effective horizon, not the stale morning deadline
 
 
+def test_next_day_only_charge_does_not_block_same_day_catch_up():
+    """Tomorrow's overnight buy must not mark today's shortfall BEHIND / skip catch-up.
+
+    Live winter plans often already contain next-night cheap slots while ``plan.deadline`` is
+    still today's peak. Completion horizon is same-day peaks only; catch-up can still top up
+    before tonight.
+    """
+    today_peak = T0 + 68 * SLOT  # 17:00
+    tomorrow_charge = 24 * 4 + 14  # next day 03:30
+    tomorrow_peak = 24 * 4 + 75  # next day 18:45
+    peaks = (68, 69, tomorrow_peak)
+    plan = _committed_plan(
+        charge_idx=(tomorrow_charge,), start_idx=8, end_idx=tomorrow_peak + 2,
+        peak=peaks,
+        target_soc=80.0, deadline=today_peak,
+    )
+    now = T0 + 8 * SLOT  # 02:00
+    s = check_charge_completion(plan, now, 5.0)
+    assert s.status == MISSED and s.needs_recovery is True
+    prices = [
+        PriceSlot(
+            start=T0 + i * SLOT,
+            eur_per_kwh=0.40 if i in peaks else 0.10,
+        )
+        for i in range(tomorrow_peak + 2)
+    ]
+    out, status, catch = recover_if_needed(
+        plan, now, soc_pct=5.0, prices=prices, usable_kwh=USABLE,
+        reserve_soc_pct=RESERVE, max_charge_w=MAX_CHARGE_W, round_trip_efficiency=RTE,
+    )
+    assert status.status == MISSED
+    assert catch is not None
+    assert catch.slots_used > 0
+    assert any(
+        s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET and s.start.date() == now.date()
+        for s in out.slots
+    )
+
+
 # --------------------------------------------------------------------------------------------------
 # honest_partial_from_projection (#162)
 # --------------------------------------------------------------------------------------------------

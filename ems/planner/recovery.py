@@ -405,12 +405,27 @@ def honest_partial_from_projection(
 
 
 def effective_recovery_deadline(plan: Plan) -> datetime | None:
-    """Last moment recovery may still top up before the peaks this plan discharges into."""
+    """Last moment recovery may still top up before the peaks this plan discharges into.
+
+    Only ``DISCHARGE_FOR_LOAD`` starts on the **same local calendar day** as ``plan.deadline``
+    extend the horizon. Same-day afternoon buys after a morning deadline still count; next-night
+    overnight buys / next-day peaks are a later commitment and must not suppress catch-up for
+    today's target (winter plans often already schedule tomorrow's cheap window in the same Plan).
+    """
     deadline = plan.deadline
     if deadline is None:
         return None
-    peak_starts = [s.start for s in plan.slots
-                   if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
+
+    def _local_date(dt: datetime):
+        if deadline.tzinfo is not None and dt.tzinfo is not None:
+            return dt.astimezone(deadline.tzinfo).date()
+        return dt.date()
+
+    deadline_day = _local_date(deadline)
+    peak_starts = [
+        s.start for s in plan.slots
+        if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD and _local_date(s.start) == deadline_day
+    ]
     if peak_starts:
         return max(deadline, max(peak_starts))
     return deadline
