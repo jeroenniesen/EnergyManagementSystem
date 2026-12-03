@@ -213,7 +213,8 @@ def test_adaptive_daily_grid_charge_cap_is_12_kwh_and_marks_buy_pool():
     assert plan.buy_pool is not None and plan.buy_pool.state == "cap"
     dropped = [s for s in plan.slots if "Dagplafond" in s.reason]
     assert dropped
-    assert all(s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION for s in dropped)
+    # Peak discharge remains → hold capped leftovers for the expensive window.
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in dropped)
 
 
 def test_adaptive_refuses_charge_when_the_shared_cycle_budget_is_spent():

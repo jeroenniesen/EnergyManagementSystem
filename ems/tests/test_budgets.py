@@ -53,11 +53,32 @@ def test_clamp_never_exceeds_cap_and_names_the_reason():
     assert _kwh(plan) <= 12.0 + 1e-9
     assert _kwh(plan) == 12.0
     kept = [s for s in plan.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    # No later peak in this charge-only plan → leftover slots stay self-consumption.
     dropped = [s for s in plan.slots if s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION]
     assert len(kept) == 12 and len(dropped) == 8
     assert all(s.reason == cap_reason(12) for s in dropped)
     assert "Dagplafond 12 kWh bereikt" in dropped[0].reason
     assert all(s.reason == "charge: cheap" for s in kept)
+
+
+def test_clamp_holds_capped_slots_when_a_later_peak_remains():
+    """Cap must stop buying, not spend already-bought energy before the peak (2026-12-04)."""
+    t0 = datetime(2026, 12, 4, 0, 0, tzinfo=AMS)
+    charge = tuple(_charge(t0 + i * SLOT) for i in range(16))  # 16 kWh wanted, cap 12
+    peak = PlanSlot(
+        t0 + 32 * SLOT, BatteryIntent.DISCHARGE_FOR_LOAD,
+        "self-consumption: €0.90/kWh > break-even €0.55",
+    )
+    plan = clamp_grid_charge(
+        Plan(created_at=t0, slots=charge + (peak,), strategy="winter"),
+        0.0, 12.0, 1.0, tz=AMS,
+    )
+    assert _kwh(plan) == 12.0
+    held = [s for s in plan.slots if s.intent is BatteryIntent.HOLD_RESERVE]
+    assert len(held) == 4
+    assert all(s.reason == cap_reason(12) for s in held)
+    assert all(s.intent is not BatteryIntent.ALLOW_SELF_CONSUMPTION for s in held)
+    assert plan.slots[-1].intent is BatteryIntent.DISCHARGE_FOR_LOAD
 
 
 def test_negative_price_soak_slots_count_toward_the_cap():
@@ -118,6 +139,8 @@ def test_unknown_counter_blocks_todays_grid_charge(caplog):
     dropped = [s for s in plan.slots if s.reason == UNKNOWN_COUNTER_REASON]
     assert len(dropped) == 4
     assert dropped[0].reason == "Dagteller onbekend: niet laden van het net"
+    # Later discharge remains → hold the blocked charge window (do not self-consume it away).
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in dropped)
     assert any(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD and s.reason == "serve the house"
                for s in plan.slots)
     assert any(s.start == tomorrow.start and s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET
