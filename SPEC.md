@@ -421,7 +421,7 @@ Seasonal selection (`auto` / `summer` / `winter`) is **configurable** (calendar 
 4. **Discharge = serve load during expensive periods, *via the vendor's own self-consumption*** — not a per-cycle power-tracking loop (which §2 forbids). "Serve exactly the load" is achieved by letting the battery self-consume from storage (`DISCHARGE_FOR_LOAD` → `AUTO`; P1-zeroing — **CONFIRM@M1**, §6.5). **Forced discharge for grid export is a separate intent** (`EXPORT_FOR_PROFIT`, §8.3a), armed only by `control.allow_export_discharge`. If the probe finds the vendor does *not* serve-load in forced discharge, "discharge during the peak" degrades to keeping the battery in self-consumption (`AUTO`) drawing down storage, never a fixed-watt grid dump via `DISCHARGE_FOR_LOAD`.
 5. **SoC reservation before the evening peak.** The morning-peak discharge floor is **computed, not a magic number**: `evening_reserve_kwh` (DC) = the deficit in the evening `DISCHARGE_FOR_LOAD` cluster (the contiguous run whose local start is at or after 15:00), capped at usable energy above the reserve floor. The winter planner holds a pre-evening discharge slot (`HOLD_RESERVE`, reason `Ochtend ingehouden voor avondpiek`) as soon as taking that slot would leave projected energy below the floor + the remaining `evening_reserve_kwh`. Charge-window length, the buy pool and the horizon stay as sized — this only discharges less, and it does not add grid charge or export. The validator checks projected SoC entering that cluster and, when it is below floor + `evening_reserve_kwh` − 1 percentage point, adds finding `evening_reserve` at severity **warn** (the plan stays applicable). Dropping below the reserve floor itself stays `unsafe`. (Definition in [`docs/control-model.md`](docs/control-model.md) §4.)
 6. **Cycle budget.** Respect `max_cycles_per_day` / `max_cycles_per_month` for arbitrage **and trading** (shared budget), where **one equivalent full cycle = (kWh charged + kWh discharged) / (2 × `usable_kwh`)** (definition in [`docs/control-model.md`](docs/control-model.md) §4); once exhausted, stop trading for the period. Default `max_cycles_per_day` = **1.5**.
-7. **Hysteresis & no-trade mode.** On "barely profitable" days apply hysteresis (don't flip on a 1-cent wobble). If projected daily savings `< daily_min_savings_eur`, enter **no-trade mode** (`AUTO` all day) — the cycles aren't worth the wear. **Whole-day no-trade** applies to load-arbitrage **and** the trading overlay alike (no special "keep load, skip export" exception).
+7. **Hysteresis & no-trade mode.** On "barely profitable" days apply hysteresis (don't flip on a 1-cent wobble). If projected daily savings `< daily_min_savings_eur`, load-arbitrage drops uneconomic `GRID_CHARGE_TO_TARGET` slots (negative-price soak stays). The trading overlay treats the same floor as a **skip-T** gate only: when path T fails `daily_min`, keep seasonal path Z (winter/summer HOLD/DISCHARGE) and do **not** wipe the day to whole-day `AUTO` — that wipe spent stored valley energy on daytime load and missed evening peaks.
 8. Add forecast solar on top (reduces how much must be bought).
 
 ### 8.3a Trading strategy — path T vs path Z (opt-in, year-round)
@@ -439,7 +439,7 @@ Seasonal selection (`auto` / `summer` / `winter`) is **configurable** (calendar 
 6. **Slot policy `planner.export_mode`:** `peak_slice` (default) — planner picks discharge slots the same way it picks charge slots (optimal expensive windows, dwell-aware); `full_dump` — empty available surplus down to the SoC reserve across the peak window. Both are mode switches at `power_w`, not continuous control.
 7. **Caps:** `planner.max_export_kwh_per_day` — **0 / empty = no hard cap** (export down to SoC reserve only). `planner.min_export_kwh` skips tiny dumps (default 0.5). Shared `planner.max_cycles_per_day` (default 1.5) with load arbitrage.
 8. **Arming / dry-run:** planning may log `EXPORT_FOR_PROFIT` in dry-run; **live forced `DISCHARGE` writes** require `control.allow_export_discharge` **and** the existing two floors (`config.yaml`/`dev.mode` dry-run + Settings Watch only / `control.operational`). **New arms** (false→true on `control.allow_export_discharge`) also require a recorded **stap 2** (`trading.dry_run_reviewed_at` via `POST /api/trading/dry-run-reviewed` only — not via `POST /api/settings`); already-armed installs stay armed without migration (#339 / F-30). Optional **Test batterij** is not a gate (§9.1 / B-107).
-9. **Fail-safe:** `daily_min_savings` fail → whole-day no-trade (`AUTO`). Unsafe/stale data, missing `discharge` capability, or flag off → no export intent.
+9. **Fail-safe:** `daily_min_savings` fail on path T → skip trading (no `EXPORT_FOR_PROFIT`) and **keep seasonal Z**. Unsafe/stale data, missing `discharge` capability, or flag off → no export intent.
 
 > **Implemented status:** config/schema lock (B-103 / #209); intent + mapping + validator (B-105 / #211); planner T-vs-Z (B-104 / #210); UI/arming (B-106…B-108). Until those land, runtime behaviour remains summer/winter only.
 
@@ -607,7 +607,7 @@ arbitrage:
   degradation_cost_eur_per_kwh: 0.05  # battery wear allowance per kWh cycled
   risk_margin_eur_per_kwh: 0.02
   arbitrage_min_spread_eur: 0.12      # coarse floor / sanity bound (NOT the only test)
-  daily_min_savings_eur: 0.20         # below this projected saving -> whole-day no-trade (load + trading)
+  daily_min_savings_eur: 0.20         # below: drop uneconomic load-arb grid charge; trading skips T and keeps Z
   max_cycles_per_day: 1.5             # equivalent full cycles — SHARED by load-arbitrage + trading
   max_cycles_per_month: 30
   min_grid_charge_kwh: 0.5            # never schedule tiny inefficient grid charges (§8.10)
@@ -692,7 +692,7 @@ planner:
   min_export_kwh: 0.5                 # skip tiny dumps below this
   export_mode: peak_slice             # peak_slice (planner picks slots) | full_dump (empty to reserve)
   max_cycles_per_day: 1.5             # CANONICAL runtime cycle budget (overlays arbitrage.max_cycles_per_day)
-  daily_min_savings_eur: 0.20         # CANONICAL runtime twin (overlays arbitrage.daily_min_savings_eur); fail → whole-day no-trade
+  daily_min_savings_eur: 0.20         # CANONICAL runtime twin (overlays arbitrage.daily_min_savings_eur); load-arb drops grid charge; trading skip-T keeps Z
 
 ml:                        # OPTIONAL forecaster/optimizer layer — off on a plain Pi; full schema in docs/ml-layer.md
   enabled: false           # master switch; auto-true when a supported accelerator is detected

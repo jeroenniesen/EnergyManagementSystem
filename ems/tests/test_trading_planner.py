@@ -155,10 +155,9 @@ def test_spot_minus_tax_blocks_thin_or_negative_export():
     assert not any(s.intent is BatteryIntent.EXPORT_FOR_PROFIT for s in out.slots)
 
 
-def test_daily_min_savings_fail_whole_day_auto():
-    """Decision 9: daily_min fail → whole-day AUTO, not seasonal Z with load-arb."""
+def test_daily_min_savings_fail_keeps_seasonal_z():
+    """Decision 9: daily_min fail → skip trading, keep seasonal Z (do not wipe to AUTO)."""
     prices = _spread_day(cheap=0.05, peak=0.50)
-    z = _z_auto(prices, T0)
     z = Plan(
         created_at=T0,
         slots=tuple(
@@ -175,12 +174,14 @@ def test_daily_min_savings_fail_whole_day_auto():
     )
     diag = evaluate_trading(z, prices, T0, cfg, soc_pct=40.0)
     assert diag["would_trade"] is False
-    assert diag.get("whole_day_auto") is True or "daily_min" in diag["reason"]
+    assert "daily_min" in diag["reason"]
+    assert diag.get("keeps_seasonal_z") is True
+    assert diag.get("whole_day_auto") is not True
     out = maybe_apply_trading(z, prices, T0, cfg, soc_pct=40.0)
-    assert out.strategy == "auto"
-    assert all(s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION for s in out.slots)
-    assert not any(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD for s in out.slots)
+    assert out is z or out.strategy == "winter"
+    assert any(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD for s in out.slots)
     assert not any(s.intent is BatteryIntent.EXPORT_FOR_PROFIT for s in out.slots)
+    assert not all(s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION for s in out.slots)
 
 
 def test_cycle_budget_trims_or_blocks_trade():

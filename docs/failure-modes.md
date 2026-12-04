@@ -24,7 +24,7 @@
 | **Deploy / graceful restart mid GRID_CHARGE** | `shutdown_restore` → AUTO (#127); commitment persisted in control state (#177) | on next boot: **resume** CHARGE if deadline ahead, SoC &lt; target, armed, not dry-run, data not unsafe; else **abort with audited reason** (`commitment_aborted: dry_run` / `expired` / `unsafe` / …) — never a silent wipe | audit `charge_commitment` | keep live control through cheap windows; flip dry-run only after the window |
 | **DB unwritable / full** | write error | continue control on in-memory state; stop sampling | (log) | free space; `VACUUM`; restore backup |
 | **Max writes/day hit** | counter at cap | stop switching; hold current mode | (log) | resets next day |
-| **No-trade day (unprofitable)** | `net_benefit ≤ 0` or savings < `daily_min_savings_eur` | `AUTO` all day (by design, not an error) | (info) | re-evaluate next replan |
+| **No-trade / skip-T day (unprofitable)** | `net_benefit ≤ 0` or savings < `daily_min_savings_eur` | load-arb drops uneconomic grid charge; trading skips path T and **keeps seasonal Z** (no whole-day AUTO wipe) | (info) | re-evaluate next replan |
 | **SoC reading implausible (fresh)** | jump > `soc_max_jump_pct_per_5min`, or out of 0–100 | treat as stale → hold last safe mode; don't act on it | `meter_missing` | resume on a plausible read |
 | **ML model absent / GPU unavailable** | capability detection / load fails | run the **statistical baseline + `rule_based`** planner | `ml_fallback_active` | load model / GPU back |
 | **ML inference slow or low-confidence** | > `ml.inference_timeout_seconds`, or confidence < `confidence_min` | use last cached ML output or fall back to baseline (never blocks the control loop) | `ml_fallback_active` | next inference recovers |
