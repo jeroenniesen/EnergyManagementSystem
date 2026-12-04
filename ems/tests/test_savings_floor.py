@@ -151,9 +151,8 @@ def test_trading_daily_min_same_or_stricter(monkeypatch):
         "ems.planner.economics.estimate_plan_savings", lambda *_a, **_k: 0.01,
     )
     stricter = maybe_apply_trading(z, prices, trade_fx.T0, cfg, soc_pct=40.0)
-    assert stricter.strategy == "auto"
-    assert all(s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION for s in stricter.slots)
-    assert "daily_min" in stricter.slots[0].reason
+    # Known helper under daily_min skips trading but keeps seasonal Z.
+    assert stricter is z or stricter.strategy == z.strategy
     assert not any(s.intent is _CHARGE or s.intent is _EXPORT for s in stricter.slots)
 
     monkeypatch.setattr(
@@ -167,8 +166,9 @@ def test_trading_daily_min_same_or_stricter(monkeypatch):
         ),
         soc_pct=40.0,
     )
-    assert blocked.strategy == "auto"
-    assert "daily_min" in blocked.slots[0].reason
+    # Path-T daily_min fail also keeps Z (no EXPORT wipe to whole-day AUTO).
+    assert blocked is z or blocked.strategy == z.strategy
+    assert not any(s.intent is _EXPORT for s in blocked.slots)
 
 
 def test_negative_price_soak_is_not_blocked():

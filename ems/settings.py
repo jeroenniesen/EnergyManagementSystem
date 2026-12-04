@@ -548,8 +548,8 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     SettingsField(
         "planner.daily_min_savings_eur", "Min projected savings / day", "number", 0.20, "planner",
         help="Canonical runtime twin of arbitrage.daily_min_savings_eur (this key wins when set). "
-        "If projected daily savings are below this, enter whole-day no-trade (AUTO) — "
-        "applies to load-arbitrage and trading alike.",
+        "If projected daily savings are below this, load-arbitrage drops uneconomic grid charge; "
+        "trading skips path T and keeps the seasonal plan (does not wipe the day to AUTO).",
         min=0.0, max=10.0, step=0.05, unit="€", advanced=True,
     ),
     SettingsField(

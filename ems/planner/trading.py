@@ -271,21 +271,6 @@ def _price_horizon(prices: list[PriceSlot], now: datetime, cfg: TradingConfig) -
     return slice_price_horizon(prices, now, tz, fallback_slots=cfg.horizon_slots)
 
 
-def _all_auto_plan(prices: list[PriceSlot], now, cfg: TradingConfig, *, reason: str) -> Plan:
-    """Whole-day no-trade AUTO (decision 9) — no load-arbitrage, no export."""
-    horizon = _price_horizon(prices, now, cfg)
-    floor = cfg.reserve_soc_pct
-    slots = tuple(
-        PlanSlot(
-            p.start, BatteryIntent.ALLOW_SELF_CONSUMPTION,
-            f"{reason} (€{p.eur_per_kwh:.2f}/kWh)",
-            floor_soc=floor,
-        )
-        for p in horizon
-    )
-    return Plan(created_at=now, slots=slots, strategy="auto")
-
-
 def _build_path_t(
     prices: list[PriceSlot],
     now,
@@ -430,7 +415,7 @@ def _build_path_t(
     if t_eur < cfg.daily_min_savings_eur - 1e-9:
         return None, t_eur, existing_ac, (
             f"Geen handel: geprojecteerde besparing €{t_eur:.2f} < "
-            f"daily_min €{cfg.daily_min_savings_eur:.2f} — hele dag no-trade."
+            f"daily_min €{cfg.daily_min_savings_eur:.2f} — seizoensplan behouden."
         )
 
     target_soc = min(
@@ -485,13 +470,13 @@ def _shared_savings_block(
     load_w_by: dict[datetime, float] | None,
     cfg: TradingConfig,
 ) -> str | None:
-    """Whole-day no-trade when the shared helper is known and under daily_min.
+    """Skip trading (keep seasonal Z) when the shared helper is known and under daily_min.
 
     Path T's own `t_eur` gate still runs inside `_build_path_t`. This extra check
     only fires when that gate already passed and `estimate_plan_savings` returns
     a lower known figure — never when the estimate is unknown (None). Threshold
-    0 keeps today's behaviour. The reason keeps the `daily_min` / hele-dag marker
-    so the existing no-trade path stays whole-day AUTO.
+    0 turns the floor off. A known lower figure only blocks path T; it must not
+    wipe the seasonal plan to whole-day AUTO.
     """
     if cfg.daily_min_savings_eur <= 1e-12:
         return None
@@ -504,7 +489,7 @@ def _shared_savings_block(
         return None
     return (
         f"Geen handel: geprojecteerde besparing €{shared:.2f} < "
-        f"daily_min €{cfg.daily_min_savings_eur:.2f} — hele dag no-trade."
+        f"daily_min €{cfg.daily_min_savings_eur:.2f} — seizoensplan behouden."
     )
 
 
@@ -519,19 +504,18 @@ def maybe_apply_trading(
 ) -> Plan:
     """Overlay trading when enabled and path T beats path Z by ≥ min_extra_eur.
 
-    On `daily_min` failure → whole-day AUTO (decision 9). On T-vs-Z loss / unbuildable T
-    (except daily_min) → keep seasonal Z unchanged.
+    On `daily_min` failure (decision 9) → skip trading and keep seasonal Z unchanged
+    (do not wipe HOLD/DISCHARGE to whole-day AUTO). On T-vs-Z loss / unbuildable T →
+    keep seasonal Z unchanged.
     """
     if cfg is None or not cfg.enabled:
         return z_plan
-    t_plan, t_eur, existing_ac, skip = _build_path_t(prices, now, cfg, soc_pct=soc_pct)
+    t_plan, t_eur, existing_ac, _skip = _build_path_t(prices, now, cfg, soc_pct=soc_pct)
     if t_plan is None:
-        if "hele dag no-trade" in skip:
-            return _all_auto_plan(prices, now, cfg, reason=skip)
         return z_plan
     shared_block = _shared_savings_block(t_plan, prices, load_w_by, cfg)
     if shared_block:
-        return _all_auto_plan(prices, now, cfg, reason=shared_block)
+        return z_plan
     z_eur = score_z_plan(
         z_plan, prices, cfg, existing_ac_kwh=existing_ac, load_w_by=load_w_by,
     )
@@ -586,13 +570,13 @@ def evaluate_trading(
             return {
                 "enabled": True, "would_trade": False, "reason": shared_block,
                 "t_eur": t_eur, "z_eur": z_eur, "extra_eur": t_eur - z_eur,
-                "whole_day_auto": True,
+                "keeps_seasonal_z": True,
             }
     if t_plan is None:
         return {
             "enabled": True, "would_trade": False, "reason": skip,
             "t_eur": t_eur, "z_eur": z_eur, "extra_eur": t_eur - z_eur,
-            "whole_day_auto": "hele dag no-trade" in skip,
+            "keeps_seasonal_z": "daily_min" in skip or "seizoensplan behouden" in skip,
         }
     extra = t_eur - z_eur
     if extra < cfg.min_extra_eur - 1e-9:
