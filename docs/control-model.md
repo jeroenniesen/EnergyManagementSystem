@@ -198,7 +198,7 @@ ActionDecision:         plan_id/version, desired_intent, mapped_command, reason,
 
 ## 10. Missed-window recovery & charge completion
 
-- **Charge completion (5):** if actual SoC reaches `target_soc` before the charge window ends → transition `GRID_CHARGE_TO_TARGET → HOLD_RESERVE` (or `ALLOW_SELF_CONSUMPTION`) for the remainder. Don't keep forcing charge.
+- **Charge completion (5):** if actual SoC reaches `target_soc` before the charge window ends → transition `GRID_CHARGE_TO_TARGET → HOLD_RESERVE` (peak still ahead) or `ALLOW_SELF_CONSUMPTION` (otherwise) for the remainder. Don't keep forcing charge — including when an honest-partial (#162) target sits below measured SoC.
 - **Missed-window recovery (6)** — charge command failed or the Pi was down during the cheap window. On recovery, decide:
   1. **Deadline still reachable?** Compute remaining cheapest slots before the deadline.
   2. **Catch up** if the still-available slots clear the economics (winter) / a strong-solar morning won't cover it (summer).

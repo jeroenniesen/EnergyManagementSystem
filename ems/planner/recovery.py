@@ -14,9 +14,11 @@ Two pure pieces the control loop leans on when a committed grid-charge plan slip
    fantasy), with a note the wiring can surface.
 
 3. `honest_partial_from_projection(...)` — when a (fresh or recovered) winter grid-charge plan's
-   forward projection still falls >margin short of its committed target, lower `target_soc` to the
-   projected reachable value and keep the charge slots (best-effort). Prevents the B-22 gate from
-   forcing AUTO with zero charge (#162) while keeping the plan self-consistent.
+   forward projection still falls >margin short of its committed target, lower `target_soc` to
+   ``max(floor, measured SoC, projected reachable)`` and keep the charge slots (best-effort) when
+   the pack is still below that claim; skip noop charge slots when measured SoC already meets it.
+   Prevents the B-22 gate from forcing AUTO with zero charge (#162) while keeping the plan
+   self-consistent and never committing a target below live pack SoC.
 
 All are pure + deterministic (no I/O, no clock reads). Recovery only ever ADDS charging toward an
 already-committed target: the recovered `Plan` goes back through the SAME §8.11 validator
@@ -327,14 +329,19 @@ def honest_partial_from_projection(
     min_reserve_soc: float,
     min_target_soc: float = 0.0,
     margin_pp: float = 5.0,
+    soc_pct: float | None = None,
 ) -> Plan:
     """Lower unreachable winter grid-charge targets to the projected reachable SoC (#162).
 
     When the forward projection falls more than `margin_pp` short of a committed charge target by
     its deadline, keep every `GRID_CHARGE_TO_TARGET` slot (best-effort charge) but rewrite
-    plan- and slot-level `target_soc` to `max(floor, projected_reached)`. Returns `plan`
-    unchanged when there is nothing to resize (no projection, non-winter, no charge commitment,
-    or already reachable within the margin).
+    plan- and slot-level ``target_soc`` to ``max(floor, measured_soc, projected_reached)`` so the
+    committed target never sits below the live pack SoC. When measured SoC is already at/above
+    that projected level, drop the charge slots to HOLD (peak still ahead) or ALLOW — same
+    post-buy rule as the daily/cycle budget clamps — instead of leaving a noop GRID_CHARGE.
+
+    Returns `plan` unchanged when there is nothing to resize (no projection, non-winter, no charge
+    commitment, or already reachable within the margin).
 
     Pure — the caller still runs the §8.11 validator. A residual short-of-target finding is
     severity **warn** (not unsafe): never fail-safe to AUTO solely because the original target
@@ -353,8 +360,10 @@ def honest_partial_from_projection(
         return plan
 
     from ems.battery_limits import soc_control_floor
+    from ems.planner.budgets import hold_or_allow_after_buy
 
     floor = soc_control_floor(min_reserve_soc, min_target_soc=min_target_soc)
+    measured = float(soc_pct) if soc_pct is not None else None
     # Per-commitment reachable SoC (same grouping as validator check #6).
     commitments = {(s.deadline or plan.deadline,
                     s.target_soc if s.target_soc is not None else plan.target_soc)
@@ -368,8 +377,12 @@ def honest_partial_from_projection(
         reached = reached_values[-1]
         if reached >= target - margin_pp:
             continue
-        # Honest: commit only to what's projected reachable, never below reserve/device floor.
-        lowered[deadline] = max(floor, min(target, reached))
+        # Honest: commit only to what's projected reachable, never below reserve/device floor
+        # or the live pack SoC (a target under measured SoC is already complete).
+        floor_parts = [floor, min(target, reached)]
+        if measured is not None:
+            floor_parts.append(measured)
+        lowered[deadline] = max(floor_parts)
 
     if not lowered:
         return plan
@@ -381,6 +394,20 @@ def honest_partial_from_projection(
             if dl in lowered:
                 new_t = lowered[dl]
                 orig = s.target_soc if s.target_soc is not None else plan.target_soc
+                # Already at/above the reachable claim — skip the noop charge slot.
+                if measured is not None and measured + 1e-9 >= new_t:
+                    next_intent = hold_or_allow_after_buy(plan, after=s.start)
+                    skip_note = (
+                        f"{s.reason} — honest partial: skip charge "
+                        f"(SoC {measured:.0f}% ≥ projected {new_t:.0f}%; "
+                        f"was aiming for {orig:.0f}%)"
+                    )
+                    out.append(PlanSlot(
+                        s.start, next_intent, skip_note,
+                        target_soc=None, target_kwh=None, power_w=None,
+                        floor_soc=s.floor_soc, deadline=s.deadline, end=s.end,
+                    ))
+                    continue
                 note = (f"{s.reason} — honest partial: target lowered to {new_t:.0f}% "
                         f"(projection short of {orig:.0f}%)")
                 out.append(PlanSlot(

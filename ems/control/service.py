@@ -547,6 +547,8 @@ class ControlService:
             ),
             safety=self._safety,
             validate_plan=self._validate_plan_obj,
+            # Late-bind so tests that reassign `_current_soc` after construction still apply.
+            current_soc=lambda now: self._current_soc(now),
         )
         # B-74 / #84 slice 2: optional canonical DecisionReason builder (wired from api.py after
         # create_app aliases exist). When set, control-loop battery_decision audit rows carry the
@@ -1227,6 +1229,7 @@ class ControlService:
             recovered, projected,
             min_reserve_soc=floor,
             min_target_soc=device_min_target_soc(cap),
+            soc_pct=soc,
         )
         tp = getattr(self, "_cycle_throughput", None)
         c_kwh, d_kwh = tp if isinstance(tp, tuple) else (None, None)

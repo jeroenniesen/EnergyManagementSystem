@@ -370,6 +370,17 @@ def _peak_starts_after(plan: Plan) -> frozenset[datetime]:
     return frozenset(s.start for s in plan.slots if s.intent in _PEAK_INTENTS)
 
 
+def hold_or_allow_after_buy(plan: Plan, *, after: datetime) -> BatteryIntent:
+    """Post-buy / charge-complete intent: HOLD when a peak remains after `after`, else ALLOW.
+
+    Matches the daily-cap / cycle-budget drop rule (SPEC §8.12 charge completion + #435 spirit):
+    keep already-bought energy for the evening peak; otherwise release to self-consumption.
+    """
+    if any(start > after for start in _peak_starts_after(plan)):
+        return BatteryIntent.HOLD_RESERVE
+    return BatteryIntent.ALLOW_SELF_CONSUMPTION
+
+
 def _as_self_consumption(slot: PlanSlot, reason: str) -> PlanSlot:
     return replace(
         slot,
@@ -404,7 +415,7 @@ def _drop_grid_charge(
     """
     if any(start > slot.start for start in peak_after):
         return _as_hold_reserve(slot, reason)
-    return _as_self_consumption(slot, reason)
+    return _as_self_consumption(slot, reason)  # same rule as hold_or_allow_after_buy
 
 
 def _parse_ts(value: object) -> datetime | None:

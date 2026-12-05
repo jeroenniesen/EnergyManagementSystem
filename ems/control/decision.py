@@ -16,6 +16,7 @@ from ems.application.protocols import (
     PlanProvider,
     PlanValidator,
 )
+from ems.control.charge_completion import complete_grid_charge_if_target_met
 from ems.control.override import as_plan
 from ems.control.safety import SafetyValidator
 from ems.domain import BatteryIntent
@@ -36,6 +37,7 @@ class ControlDecisionEngine:
         allow_export_discharge: Callable[[], bool] | None = None,
         validate_plan: PlanValidator | None = None,
         safety: SafetyValidator | None = None,
+        current_soc: Callable[[datetime], float | None] | None = None,
     ):
         self._data_quality = data_quality
         self._car_mode_action = car_mode_action
@@ -43,6 +45,7 @@ class ControlDecisionEngine:
         self._settings = settings
         self._site_tz = site_tz
         self._allow_export_discharge = allow_export_discharge or (lambda: False)
+        self._current_soc = current_soc or (lambda _now: None)
         self._safety = safety or SafetyValidator(
             data_quality=data_quality, validate_plan=validate_plan or (lambda plan, now: plan)
         )
@@ -106,6 +109,7 @@ class ControlDecisionEngine:
         """Return the legacy seven-element effective-intent tuple."""
         cur = None
         val = None
+        plan_obj = None
         self.last_validator_rejected = False
         # Energy contract the override would command (filled below for charge/export intents).
         override_target_soc = override_power_w = None
@@ -132,6 +136,7 @@ class ControlDecisionEngine:
                 override, now,
                 target_soc=override_target_soc, power_w=override_power_w, floor_soc=floor,
             )
+            plan_obj = plan
             val = self._safety.validate(plan, now)
             if not val.ok and intent is not BatteryIntent.ALLOW_SELF_CONSUMPTION:
                 self.last_validator_rejected = True
@@ -173,10 +178,11 @@ class ControlDecisionEngine:
                     else:
                         return None, None, False, None, None, None, None
                 else:
-                    cur = pp[2].intent_at(now)
+                    plan_obj = pp[2]
+                    cur = plan_obj.intent_at(now)
                     if cur is None:
                         return None, None, False, None, None, None, None
-                    val = self._safety.validate(pp[2], now)
+                    val = self._safety.validate(plan_obj, now)
                     if not val.ok:
                         self.last_validator_rejected = True
                         top = next((f for f in val.findings if f.severity == "unsafe"), None)
@@ -228,4 +234,14 @@ class ControlDecisionEngine:
                 reason = suffix
             elif "plan-only" not in reason:
                 reason = f"{reason} — {suffix}"
+        # SPEC §8.12: measured SoC already at/above the charge target → do not write CHARGE
+        # (honest-partial can leave target ≪ pack SoC; remapping also stops commitment re-persist).
+        # Skip when a car discharge session owns the setpoint — that path is not a grid buy.
+        if car_action is None or car_action.action != "discharge":
+            intent, reason, target_soc, power_w = complete_grid_charge_if_target_met(
+                intent, reason, target_soc, power_w,
+                soc_pct=self._current_soc(now),
+                plan=plan_obj,
+                now=now,
+            )
         return intent, reason, override_active, target_soc, power_w, val, car_action

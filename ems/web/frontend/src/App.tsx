@@ -1354,7 +1354,7 @@ export function App() {
                 {decision.reason}
                 {decision.target_soc != null && (
                   <span className="decision-target" data-testid="decision-target">
-                    {" "}· aiming for {Math.round(decision.target_soc)}%
+                    {" "}· target SoC {Math.round(decision.target_soc)}%
                   </span>
                 )}
               </p>

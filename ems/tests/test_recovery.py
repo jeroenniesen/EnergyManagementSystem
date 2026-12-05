@@ -257,6 +257,41 @@ def test_honest_partial_leaves_reachable_plan_unchanged():
     assert honest_partial_from_projection(plan, proj, min_reserve_soc=RESERVE) is plan
 
 
+def test_honest_partial_target_never_below_measured_soc():
+    """Diagnose 2026-12-05: projected 24% while pack is 51% must not commit a sub-SoC target."""
+    from ems.planner.recovery import honest_partial_from_projection
+
+    plan = _committed_plan(charge_idx=range(8, 14), target_soc=88.0)
+    proj = [ProjectedSlot(s.start, s.intent, 24.0, 0, 0, 0, 0) for s in plan.slots]
+    resized = honest_partial_from_projection(
+        plan, proj, min_reserve_soc=RESERVE, soc_pct=51.0,
+    )
+    assert resized is not plan
+    assert resized.target_soc is not None
+    assert resized.target_soc >= 51.0 - 1e-6
+    # Charge slots skipped — already at/above the projected claim; peak still ahead → HOLD.
+    charge = [s for s in resized.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    assert charge == []
+    held = [s for s in resized.slots if s.intent is BatteryIntent.HOLD_RESERVE]
+    assert held
+    assert all("skip charge" in s.reason for s in held)
+
+
+def test_honest_partial_keeps_charge_when_measured_still_below_projected():
+    from ems.planner.recovery import honest_partial_from_projection
+
+    plan = _committed_plan(charge_idx=range(8, 14), target_soc=88.0)
+    proj = [ProjectedSlot(s.start, s.intent, 68.0, 0, 0, 0, 0) for s in plan.slots]
+    resized = honest_partial_from_projection(
+        plan, proj, min_reserve_soc=RESERVE, soc_pct=40.0,
+    )
+    assert resized.target_soc is not None
+    assert abs(resized.target_soc - 68.0) < 1e-6
+    charge = [s for s in resized.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    assert len(charge) == 6
+    assert all(s.target_soc == 68.0 for s in charge)
+
+
 def test_truly_unsafe_below_reserve_still_blocks():
     """Écht onveilig (projection under reserve) blijft fail-safe — #162 AC (b)."""
     plan = _committed_plan(charge_idx=range(8, 12), target_soc=80.0)
