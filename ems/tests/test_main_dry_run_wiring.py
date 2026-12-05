@@ -222,6 +222,28 @@ def test_status_exposes_primary_watching_cause():
     assert body["live_writing_state"] == "no"
 
 
+def test_status_stale_boot_when_disk_yaml_already_allows_live(tmp_path):
+    """Boot config_dry_run True + on-disk live/false → restart copy, not 'edit yaml'."""
+    from fastapi.testclient import TestClient
+
+    from ems.connection import CONFIG_STALE_BOOT_WATCH_REASON
+    from ems.sources.mock import MockSource
+    from ems.web.api import create_app
+
+    yaml_path = tmp_path / "config.yaml"
+    yaml_path.write_text("dev:\n  mode: live\ncontrol:\n  dry_run: false\n", encoding="utf-8")
+    app = create_app(
+        MockSource(), dry_run=True, config_dry_run=True, dry_run_block_reason=None,
+        config_path=yaml_path, dev_mode="live", tz=ZoneInfo("Europe/Amsterdam"),
+    )
+    with TestClient(app) as client:
+        body = client.get("/api/status").json()
+    assert body["dry_run_cause"] == "config_dry_run"
+    assert body["dry_run_reason"] == CONFIG_STALE_BOOT_WATCH_REASON
+    assert "already allows live" in body["dry_run_reason"]
+    assert "Apply & restart" in body["dry_run_reason"]
+
+
 def test_status_exposes_observing_grace_when_armed():
     """#178: when dry_run is False but lifecycle is still OBSERVING, reason = observing."""
     from datetime import UTC, datetime

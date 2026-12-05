@@ -71,6 +71,8 @@ def build_app():
     # wins over Settings (#136); missing Settings value ⇒ watch-only (#171 fail-safe).
     eff = effective_connection(str(db_path), cfg)
     force_dry_run = resolve_force_dry_run(eff, config_dry_run=cfg.dry_run)
+    # Settings floor alone (ignore yaml) — frozen for status copy when Settings change pre-restart.
+    boot_settings_dry_run = resolve_force_dry_run(eff, config_dry_run=False)
     # Shared sync httpx client for all outbound LAN/cloud I/O (Phase 1). Passed into wiring and
     # create_app; lifespan installs it as the process default and closes it on teardown.
     http_runtime = HttpRuntime()
@@ -82,8 +84,11 @@ def build_app():
         )
     )
     # Narrow reason for diagnostics (operational ON but a floor blocks). Broad primary cause for
-    # the Watching-only badge is computed live in /api/status (#178).
-    dry_run_block_reason = watch_only_block_reason(eff, config_dry_run=cfg.dry_run)
+    # the Watching-only badge is computed live in /api/status (#178). Disk peek + restart_pending
+    # refine this further inside create_app so a fixed-but-unreloaded yaml is not mislabeled.
+    dry_run_block_reason = watch_only_block_reason(
+        eff, config_dry_run=cfg.dry_run, boot_settings_dry_run=boot_settings_dry_run,
+    )
     # Register prices/forecast only when wired (issue #79) — avoids a permanent "missing" that
     # would force data_quality=degraded on a prices-less test harness.
     if price_source is not None:
@@ -122,6 +127,8 @@ def build_app():
         dry_run=dry_run,
         dry_run_block_reason=dry_run_block_reason,
         config_dry_run=bool(cfg.dry_run),
+        boot_settings_dry_run=boot_settings_dry_run,
+        config_path="config.yaml",
         dev_mode=dev_mode,
         tz=tz,
         store=store,

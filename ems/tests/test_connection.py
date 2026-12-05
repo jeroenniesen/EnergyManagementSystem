@@ -227,7 +227,9 @@ def test_resolve_force_dry_run_settings_and_config_floors():
 def test_watch_only_block_reason_distinguishes_config_vs_settings():
     from ems.connection import (
         CONFIG_FORCED_DRY_RUN_REASON,
+        CONFIG_STALE_BOOT_FORCED_REASON,
         SETTINGS_FORCED_DRY_RUN_REASON,
+        SETTINGS_STALE_BOOT_FORCED_REASON,
         watch_only_block_reason,
     )
 
@@ -238,10 +240,26 @@ def test_watch_only_block_reason_distinguishes_config_vs_settings():
     }
     yaml_force = effective_settings({**live, "control.dry_run": False})
     assert watch_only_block_reason(yaml_force, config_dry_run=True) == CONFIG_FORCED_DRY_RUN_REASON
+    # Disk already allows live — tell operator to restart, not re-edit yaml.
+    assert (
+        watch_only_block_reason(
+            yaml_force, config_dry_run=True, disk_config_dry_run=False,
+        )
+        == CONFIG_STALE_BOOT_FORCED_REASON
+    )
     settings_force = effective_settings({**live, "control.dry_run": True})
     assert (
         watch_only_block_reason(settings_force, config_dry_run=False)
         == SETTINGS_FORCED_DRY_RUN_REASON
+    )
+    # Saved Watch only OFF with restart pending, boot still had Settings floor.
+    saved_off = effective_settings({**live, "control.dry_run": False})
+    assert (
+        watch_only_block_reason(
+            saved_off, config_dry_run=False,
+            boot_settings_dry_run=True, restart_pending=True,
+        )
+        == SETTINGS_STALE_BOOT_FORCED_REASON
     )
     both_off = effective_settings({**live, "control.dry_run": False})
     assert watch_only_block_reason(both_off, config_dry_run=False) is None
@@ -272,10 +290,22 @@ def test_watching_only_primary_reason_priority():
     assert watching_only_primary_reason(
         effective_settings(live), config_dry_run=True, dry_run=True, dev_mode="live",
     ) == ("config_dry_run", CONFIG_WATCH_REASON)
+    from ems.connection import CONFIG_STALE_BOOT_WATCH_REASON, SETTINGS_STALE_BOOT_WATCH_REASON
+
+    assert watching_only_primary_reason(
+        effective_settings(live), config_dry_run=True, dry_run=True, dev_mode="live",
+        disk_config_dry_run=False,
+    ) == ("config_dry_run", CONFIG_STALE_BOOT_WATCH_REASON)
     assert watching_only_primary_reason(
         effective_settings({**live, "control.dry_run": True}),
         config_dry_run=False, dry_run=True, dev_mode="live",
     ) == ("settings_dry_run", SETTINGS_WATCH_REASON)
+    # Live settings_cache already Watch only OFF — still attribute boot Settings floor.
+    assert watching_only_primary_reason(
+        effective_settings(live),
+        config_dry_run=False, dry_run=True, dev_mode="live",
+        boot_settings_dry_run=True, restart_pending=True,
+    ) == ("settings_dry_run", SETTINGS_STALE_BOOT_WATCH_REASON)
     assert watching_only_primary_reason(
         effective_settings({**live, "control.operational": False}),
         config_dry_run=False, dry_run=True, dev_mode="live",
