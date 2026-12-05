@@ -51,7 +51,7 @@ def complete_grid_charge_if_target_met(
     if next_intent is BatteryIntent.HOLD_RESERVE:
         note = (
             f"charge complete — SoC {soc_pct:.0f}% ≥ target {float(target_soc):.0f}%; "
-            "holding for evening peak"
+            "holding for a later peak"
         )
     else:
         note = (

@@ -275,6 +275,8 @@ def test_honest_partial_target_never_below_measured_soc():
     held = [s for s in resized.slots if s.intent is BatteryIntent.HOLD_RESERVE]
     assert held
     assert all("skip charge" in s.reason for s in held)
+    # Reason names the projection (24%), not the floored commit target (51%).
+    assert all("projected 24%" in s.reason for s in held)
 
 
 def test_honest_partial_keeps_charge_when_measured_still_below_projected():

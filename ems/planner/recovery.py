@@ -20,12 +20,14 @@ Two pure pieces the control loop leans on when a committed grid-charge plan slip
    Prevents the B-22 gate from forcing AUTO with zero charge (#162) while keeping the plan
    self-consistent and never committing a target below live pack SoC.
 
-All are pure + deterministic (no I/O, no clock reads). Recovery only ever ADDS charging toward an
-already-committed target: the recovered `Plan` goes back through the SAME §8.11 validator
-(including the B-22 projection_short_of_target finding — severity **warn**, not unsafe, when
-charge remains) and the SAME control-layer caps/dwell — it bypasses nothing. It also never
-touches strategy selection, so the §8.4 seasonal hysteresis counter is untouched: recovery
-reshapes the CURRENT strategy's charge slots, it never re-picks summer vs winter.
+All are pure + deterministic (no I/O, no clock reads). Catch-up only ever ADDS charging toward an
+already-committed target; honest-partial may lower the claim and skip noop charge slots when
+measured SoC already meets the projected reachable level. The reshaped `Plan` goes back through
+the SAME §8.11 validator (including the B-22 projection_short_of_target finding — severity
+**warn**, not unsafe, when charge remains) and the SAME control-layer caps/dwell — it bypasses
+nothing. It also never touches strategy selection, so the §8.4 seasonal hysteresis counter is
+untouched: recovery reshapes the CURRENT strategy's charge slots, it never re-picks summer vs
+winter.
 
 Sizing reuses `charge_need.stored_kwh_per_slot` — the per-slot charge quantum is defined once.
 
@@ -368,7 +370,8 @@ def honest_partial_from_projection(
     commitments = {(s.deadline or plan.deadline,
                     s.target_soc if s.target_soc is not None else plan.target_soc)
                    for s in charge}
-    lowered: dict[datetime, float] = {}
+    # deadline → (commit_target, projected_reached) so skip notes can name the true projection.
+    lowered: dict[datetime, tuple[float, float]] = {}
     for deadline, target in commitments:
         reached_values = [p.soc_pct for p in projection
                           if p.start + timedelta(minutes=15) <= deadline]
@@ -382,7 +385,7 @@ def honest_partial_from_projection(
         floor_parts = [floor, min(target, reached)]
         if measured is not None:
             floor_parts.append(measured)
-        lowered[deadline] = max(floor_parts)
+        lowered[deadline] = (max(floor_parts), reached)
 
     if not lowered:
         return plan
@@ -392,14 +395,14 @@ def honest_partial_from_projection(
         if s.intent is _CHARGE:
             dl = s.deadline or plan.deadline
             if dl in lowered:
-                new_t = lowered[dl]
+                new_t, projected_reached = lowered[dl]
                 orig = s.target_soc if s.target_soc is not None else plan.target_soc
                 # Already at/above the reachable claim — skip the noop charge slot.
                 if measured is not None and measured + 1e-9 >= new_t:
                     next_intent = hold_or_allow_after_buy(plan, after=s.start)
                     skip_note = (
                         f"{s.reason} — honest partial: skip charge "
-                        f"(SoC {measured:.0f}% ≥ projected {new_t:.0f}%; "
+                        f"(SoC {measured:.0f}% ≥ projected {projected_reached:.0f}%; "
                         f"was aiming for {orig:.0f}%)"
                     )
                     out.append(PlanSlot(
@@ -420,10 +423,10 @@ def honest_partial_from_projection(
 
     plan_target = plan.target_soc
     if plan.deadline in lowered:
-        plan_target = lowered[plan.deadline]
+        plan_target = lowered[plan.deadline][0]
     else:
         # Multi-peak without a plan-level deadline match: most conservative lowered claim.
-        plan_target = min(lowered.values())
+        plan_target = min(t for t, _ in lowered.values())
 
     return replace(
         plan, slots=tuple(out), target_soc=plan_target,

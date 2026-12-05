@@ -239,10 +239,22 @@ class ControlDecisionEngine:
         # Only probe SoC on GRID_CHARGE — other intents must not add an extra current_sample read
         # (fault-injection / car-mode paths count exactly one SoC probe per tick).
         if intent is BatteryIntent.GRID_CHARGE_TO_TARGET:
+            before = intent
             intent, reason, target_soc, power_w = complete_grid_charge_if_target_met(
                 intent, reason, target_soc, power_w,
                 soc_pct=self._current_soc(now),
                 plan=plan_obj,
                 now=now,
             )
+            # Completion can turn GRID_CHARGE into ALLOW (no later peak). `_car_guard` skipped
+            # GRID_CHARGE earlier (deliberate buy-through), so re-run when we left charge — else
+            # ALLOW→AUTO can feed the car while it charges (Grok #437).
+            if intent is not before:
+                intent, reason, car_action = self._car_guard(
+                    now, intent, reason, current_setpoint_w=current_setpoint_w)
+                if car_action is not None and car_action.action == "discharge":
+                    power_w = car_action.power_w
+                    target_soc = self._settings["battery.min_reserve_soc"]
+                elif car_action is not None and car_action.action == "hold":
+                    target_soc = power_w = None
         return intent, reason, override_active, target_soc, power_w, val, car_action

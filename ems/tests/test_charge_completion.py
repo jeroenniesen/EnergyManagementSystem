@@ -4,9 +4,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from ems.control.car_mode import CarModeAction
 from ems.control.charge_commitment import ABORT_TARGET_REACHED, ChargeCommitment
 from ems.control.charge_completion import complete_grid_charge_if_target_met
+from ems.control.decision import ControlDecisionEngine
 from ems.control.mode_controller import ModeController
+from ems.control.override import NONE as OVERRIDE_NONE
 from ems.control.service import ControlContext, ControlService
 from ems.domain import BatteryIntent, PhysicalMode
 from ems.lifecycle import Lifecycle, OwnershipState
@@ -74,7 +77,7 @@ def test_complete_holds_when_peak_ahead():
     assert tgt is None and pw is None
     assert reason is not None and "charge complete" in reason
     assert "51%" in reason and "24%" in reason
-    assert "holding for evening peak" in reason
+    assert "holding for a later peak" in reason
 
 
 def test_complete_allows_when_no_peak_ahead():
@@ -157,6 +160,40 @@ def test_measured_above_target_skips_charge_write():
     assert all(w[0] is not PhysicalMode.CHARGE for w in driver.writes)
 
 
+def test_complete_with_car_charging_no_peak_holds_not_auto():
+    """Grok #437: completion → ALLOW with no later peak must re-hit car guard (no AUTO→car)."""
+    hold = CarModeAction(
+        action="hold", power_w=None,
+        reason="car charging — holding the battery", recommand=True,
+    )
+    engine = ControlDecisionEngine(
+        data_quality=lambda _now: "complete",
+        car_mode_action=lambda _now, current_setpoint_w=None: hold,
+        car_session_active=lambda: False,
+        settings={
+            "battery.min_reserve_soc": 10.0,
+            "battery.max_charge_w": 4800.0,
+            "battery.max_discharge_w": 4800.0,
+        },
+        current_soc=lambda _now: 51.0,
+        validate_plan=lambda _plan, _now: PlanValidation(status="valid"),
+    )
+    plan = _plan(target=24.0, with_peak=False)
+    intent, reason, _ov, tgt, pw, _val, car_action = engine.effective_intent(
+        NOW,
+        override=OVERRIDE_NONE,
+        current_plan=lambda _now: (None, None, plan),
+        price_horizon_status=None,
+        validate_plan=lambda _plan, _now: PlanValidation(status="valid"),
+    )
+    assert intent is BatteryIntent.HOLD_RESERVE
+    assert tgt is None and pw is None
+    # Ordinary car-hold returns car_action=None (session discharge only carries the action).
+    assert car_action is None
+    assert reason is not None and "holding the battery" in reason
+    assert intent is not BatteryIntent.ALLOW_SELF_CONSUMPTION
+
+
 def test_commitment_completes_once_no_repersist_spam():
     """After target_reached abort, planner GRID_CHARGE must not re-persist a commitment."""
     driver = _WritesDriver(PhysicalMode.CHARGE, armed=True)
@@ -190,3 +227,29 @@ def test_commitment_completes_once_no_repersist_spam():
     # Second tick must not spam another target_reached abort (commitment already gone).
     assert not any(ABORT_TARGET_REACHED in (r.get("detail") or {}).get("reason", "")
                    for r in second)
+
+
+def test_tick_car_charging_no_peak_writes_idle_not_auto_or_charge():
+    """Car charging + target already met + no later peak → HOLD/IDLE, never AUTO or CHARGE."""
+    driver = _WritesDriver(PhysicalMode.AUTO, armed=True)
+    lc = Lifecycle(dry_run=False, startup_grace_seconds=0.0)
+    ctl = ModeController(driver, lc, dry_run=False)
+    lc.start(NOW)
+    lc.mark_sensors_validated()
+    lc.mark_probe_ok()
+    lc.mark_plan_loaded()
+    lc.tick(NOW)
+    assert lc.state is OwnershipState.CONTROLLING
+
+    plan = _plan(target=24.0, with_peak=False)
+    svc, _ = _service(ctl, soc=51.0, plan=plan)
+    # Force the car-charging path (settings default hold_battery_when_car_charging=on).
+    svc._car_charging = lambda now: True
+    svc._settings["control.car_charging_battery_mode"] = "hold"
+    svc._settings["control.hold_battery_when_car_charging"] = True
+
+    svc.control_tick(NOW)
+    modes = [w[0] for w in driver.writes]
+    assert PhysicalMode.CHARGE not in modes
+    assert PhysicalMode.AUTO not in modes
+    assert PhysicalMode.IDLE in modes or modes == []  # IDLE write or already idle/idempotent
