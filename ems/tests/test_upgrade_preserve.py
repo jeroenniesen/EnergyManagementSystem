@@ -31,7 +31,13 @@ def preserve():
     return _load_helper()
 
 
-def _write_cfg(path: Path, *, mode: str = "mock", dry_run: bool = True, extra: dict | None = None) -> Path:
+def _write_cfg(
+    path: Path,
+    *,
+    mode: str = "mock",
+    dry_run: bool = True,
+    extra: dict | None = None,
+) -> Path:
     data = {
         "dev": {"mode": mode},
         "control": {"dry_run": dry_run, "cycle_seconds": 300},
@@ -100,11 +106,16 @@ def test_cli_snapshot_json(tmp_path: Path):
     assert data["control.dry_run"] is False
 
 
+def _upgrade_backup_entries() -> list[Path]:
+    root = REPO / "ems" / "data" / "upgrade-backups"
+    return list(root.glob("*")) if root.exists() else []
+
+
 def test_upgrade_sh_dry_run_smoke():
     """Smoke: upgrade.sh --dry-run exits 0 and does not create a backup dir."""
     script = REPO / "scripts" / "upgrade.sh"
     assert script.is_file()
-    before = list((REPO / "ems" / "data" / "upgrade-backups").glob("*")) if (REPO / "ems" / "data" / "upgrade-backups").exists() else []
+    before = _upgrade_backup_entries()
     proc = subprocess.run(
         ["bash", str(script), "--dry-run"],
         cwd=str(REPO),
@@ -114,5 +125,5 @@ def test_upgrade_sh_dry_run_smoke():
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert "Dry-run complete" in proc.stdout
-    after = list((REPO / "ems" / "data" / "upgrade-backups").glob("*")) if (REPO / "ems" / "data" / "upgrade-backups").exists() else []
+    after = _upgrade_backup_entries()
     assert after == before, "dry-run must not create upgrade-backups"
