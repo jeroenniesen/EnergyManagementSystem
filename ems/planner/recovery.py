@@ -20,13 +20,12 @@ Two pure pieces the control loop leans on when a committed grid-charge plan slip
    Prevents B-22 AUTO death-spirals (#162) and the 2026-12-05 nepladen (deadline 24% vs pack 51%).
 
 All are pure + deterministic (no I/O, no clock reads). Catch-up only ever ADDS charging toward an
-already-committed target; honest-partial may lower the claim and skip noop charge slots when
-measured SoC already meets the projected reachable level. The reshaped `Plan` goes back through
-the SAME §8.11 validator (including the B-22 projection_short_of_target finding — severity
-**warn**, not unsafe, when charge remains) and the SAME control-layer caps/dwell — it bypasses
-nothing. It also never touches strategy selection, so the §8.4 seasonal hysteresis counter is
-untouched: recovery reshapes the CURRENT strategy's charge slots, it never re-picks summer vs
-winter.
+already-committed target; honest-partial may lower the buy setpoint and skip noop charge slots
+when measured SoC already meets the buy-window peak. The reshaped `Plan` goes back through the
+SAME §8.11 validator (including the B-22 projection_short_of_target finding — severity **warn**,
+not unsafe, when charge remains) and the SAME control-layer caps/dwell — it bypasses nothing. It
+also never touches strategy selection, so the §8.4 seasonal hysteresis counter is untouched:
+recovery reshapes the CURRENT strategy's charge slots, it never re-picks summer vs winter.
 
 Sizing reuses `charge_need.stored_kwh_per_slot` — the per-slot charge quantum is defined once.
 
