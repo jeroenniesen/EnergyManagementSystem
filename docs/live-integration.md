@@ -97,12 +97,13 @@ dry-run / restarting after the cheap window ends when possible; see
 
 ### Migration (pre-#136 installs)
 
-Production often runs from the git checkout (`scripts/upgrade.sh` → `git pull --ff-only`). After
-this change, an operational Mac Mini / Pi whose tracked `config.yaml` still has `dev.mode: mock`
-and `control.dry_run: true` **silently becomes watch-only** on restart (safe). To keep live
-control across upgrade, set `dev.mode: live` and `control.dry_run: false` **before** upgrading
-(and keep live Tibber prices configured — #126). If you edited `config.yaml` locally, the comment
-change next to `dry_run` can make `git pull --ff-only` abort — resolve local edits first.
+Production often runs from the git checkout via `scripts/upgrade.sh` (config-preserving: backs up
+and restores operator `config.yaml`, then `git merge --ff-only` / tarball excluding that file and
+`ems/data/`). After the #136 floors, an operational Mac Mini / Pi whose **operator** `config.yaml`
+still has `dev.mode: mock` and `control.dry_run: true` **stays watch-only** on restart (safe). To
+keep live control across upgrade, set `dev.mode: live` and `control.dry_run: false` in your
+config **before** upgrading (and keep live Tibber prices configured — #126). Do not use a raw
+`git pull` on a dirty `config.yaml` — use `./scripts/upgrade.sh` (or `--dry-run` first).
 
 Once armed, extra guardrails still apply: idempotency (no write unless the mode actually changes),
 minimum dwell, a daily switch cap (failed writes count too), fail-safe to `AUTO` on unsafe data, and

@@ -42,14 +42,20 @@ cd EnergyManagementSystem
 
 ### Upgrading
 
-To update a running install to the latest version (rebuilds + restarts; **your data and settings are
-kept**), run:
+To update a running install (macOS or Linux) without losing configuration:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/upgrade.sh | bash
+# or from a checkout:  make upgrade   /   ./scripts/upgrade.sh
+# plan only:            ./scripts/upgrade.sh --dry-run
 ```
 
-(From a checkout you can also just `make upgrade`.)
+`upgrade.sh` **backs up** `config.yaml` (and any `*.local.yaml` / `secrets.yaml`) under
+`ems/data/upgrade-backups/<timestamp>/`, updates the code (`git pull --ff-only` or a tarball),
+**restores your operator `config.yaml`**, verifies live arming keys did not drift back to the
+tracked `mock` / `dry_run: true` starter, then rebuilds and restarts the LaunchAgent or
+`systemd --user` service. Runtime Settings in `ems/data/` (SQLite) are never touched by the
+pull/tarball. See `scripts/upgrade.sh --help`.
 
 ### Managing it
 
@@ -99,14 +105,13 @@ Nothing here needs an environment variable or a config file edit — it's all in
 
 ### Migration note (upgrade from pre-#136)
 
-If you already run live battery control from a git checkout (`make upgrade` / `git pull`):
+If you already run live battery control:
 
-1. Before upgrading, set `dev.mode: live` and `control.dry_run: false` in `config.yaml` if you want
-   to **keep** live control after restart. An untouched tracked config (`mock` + `dry_run: true`)
-   safely drops to watch-only — intentional fail-safe, not a silent live arm.
-2. This release edits comments next to `control.dry_run`. If you have **local edits** to
-   `config.yaml`, `git pull --ff-only` (used by `upgrade.sh`) can **abort** with "local changes
-   would be overwritten" — stash or merge those edits before upgrading.
+1. Keep `dev.mode: live` and `control.dry_run: false` in **your** `config.yaml`. An untouched
+   tracked starter (`mock` + `dry_run: true`) safely stays watch-only — intentional fail-safe.
+2. Use **`./scripts/upgrade.sh`** (not a raw `git pull`). It side-steps and restores operator
+   `config.yaml`, so local edits no longer abort the pull and are not replaced by the mock
+   starter. Backups land in `ems/data/upgrade-backups/`.
 
 ## Developing
 
