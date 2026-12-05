@@ -3208,8 +3208,9 @@ def create_app(
             # §8.11 plan validation (status + findings) so the UI can show why control is held —
             # reuse the result _effective_intent already computed (no second plan rebuild).
             "plan_validation": (val.to_dict() if val is not None else None),
-            # The energy amount travelling with the mode (energy review P2.4): the SoC the
-            # controller would aim for now (None for self-consumption/hold) → UI "aiming for X%".
+            # The energy amount travelling with the mode (energy review P2.4): plan/commitment
+            # target SoC for an active GRID_CHARGE (None for self-consumption/hold) → UI
+            # "target SoC X%" (not pack SoC — honest-partial can sit well below measured).
             "target_soc": tgt,
             # #177: active GRID_CHARGE commitment surviving restart (or null).
             "charge_commitment": (
