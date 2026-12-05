@@ -1152,8 +1152,9 @@ class ControlService:
         deterministic reshape — when a committed grid-charge window is missed and the deadline is
         still ahead, it re-routes the charge to the cheapest REMAINING slots toward the SAME target;
         otherwise it returns the plan untouched. After recovery, an unreachable commitment is
-        resized via `honest_partial_from_projection` (#162): lower `target_soc` to the projected
-        reachable value, keep charging — never fail-safe to AUTO solely for short-of-target.
+        resized via `honest_partial_from_projection` (#162 / #437): buy setpoint =
+        max(floor, measured, buy-window peak), keep charging while there is headroom — never
+        fail-safe to AUTO solely for short-of-target.
         The plan still passes through `validate_plan_obj` (§8.11; B-22 short-of-target is **warn**)
         and the control caps/dwell before any write — recovery bypasses nothing. Returns
         (now, prices, plan, status, catch).
@@ -1215,8 +1216,8 @@ class ControlService:
             car_session_catchup=car_catchup,
             **self.recovery_sizing(),
         )
-        # B-22/B-16 interaction (#162): if the forward projection still can't hit the committed
-        # target, lower target_soc to what's reachable and keep the charge slots (honest partial).
+        # B-22/B-16/#437: if remaining buy slots can't hit the committed target, size the buy
+        # setpoint from the GRID_CHARGE window peak (≥ measured), not SoC-at-deadline.
         # #245: never honest-partial below the device SoC write floor (Indevolt 5%). Prefer a
         # cached CapabilityReport on the driver; fall back to DEFAULT_MIN_TARGET_SOC_PCT.
         from ems.battery_limits import device_min_target_soc

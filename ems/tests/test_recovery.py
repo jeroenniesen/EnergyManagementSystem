@@ -284,7 +284,7 @@ def test_honest_partial_buy_setpoint_not_deadline_soc_after_drain():
     assert len(charge) == 1
     assert charge[0].target_soc == 58.0
     assert "buy target 58%" in charge[0].reason
-    assert "deadline projects" in charge[0].reason
+    assert "deadline projects 24%" in charge[0].reason  # drain figure ≠ buy setpoint
 
 
 def test_honest_partial_skips_only_when_buy_peak_at_or_below_measured():
