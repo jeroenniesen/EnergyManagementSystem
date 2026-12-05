@@ -13,12 +13,11 @@ Two pure pieces the control loop leans on when a committed grid-charge plan slip
    still short. Not enough hours left to reach the full target ⇒ an honest PARTIAL target (never a
    fantasy), with a note the wiring can surface.
 
-3. `honest_partial_from_projection(...)` — when a (fresh or recovered) winter grid-charge plan's
-   forward projection still falls >margin short of its committed target, lower `target_soc` to
-   ``max(floor, measured SoC, projected reachable)`` and keep the charge slots (best-effort) when
-   the pack is still below that claim; skip noop charge slots when measured SoC already meets it.
-   Prevents the B-22 gate from forcing AUTO with zero charge (#162) while keeping the plan
-   self-consistent and never committing a target below live pack SoC.
+3. `honest_partial_from_projection(...)` — when remaining buy slots cannot climb to the committed
+   target, lower the **buy setpoint** (`target_soc` / Indevolt P_SOC) to the max SoC during the
+   GRID_CHARGE cluster — ``max(floor, measured, buy_peak)`` — not SoC-at-deadline after later
+   drain. Keep charging while measured < buy peak; skip only when the buy window adds no kWh.
+   Prevents B-22 AUTO death-spirals (#162) and the 2026-12-05 nepladen (deadline 24% vs pack 51%).
 
 All are pure + deterministic (no I/O, no clock reads). Catch-up only ever ADDS charging toward an
 already-committed target; honest-partial may lower the claim and skip noop charge slots when
@@ -324,6 +323,20 @@ def build_catch_up_plan(
     )
 
 
+def _buy_window_peak_soc(
+    projection: list[ProjectedSlot],
+    charge_slots: list[PlanSlot],
+) -> float | None:
+    """Max end-of-slot SoC across the GRID_CHARGE buy cluster (Indevolt write setpoint basis).
+
+    Deliberately ignores SoC after later ALLOW/DISCHARGE toward the deadline — that value is a
+    deadline-commitment honesty signal, not a safe P_SOC while buy slots remain (#437 energy fix).
+    """
+    starts = {s.start for s in charge_slots}
+    values = [p.soc_pct for p in projection if p.start in starts]
+    return max(values) if values else None
+
+
 def honest_partial_from_projection(
     plan: Plan,
     projection: list[ProjectedSlot] | None,
@@ -333,26 +346,23 @@ def honest_partial_from_projection(
     margin_pp: float = 5.0,
     soc_pct: float | None = None,
 ) -> Plan:
-    """Lower unreachable winter grid-charge targets to the projected reachable SoC (#162).
+    """Lower unreachable winter grid-charge *buy setpoints* to the buy-window peak (#162 / #437).
 
-    When the forward projection falls more than `margin_pp` short of a committed charge target by
-    its deadline, keep every `GRID_CHARGE_TO_TARGET` slot (best-effort charge) but rewrite
-    plan- and slot-level ``target_soc`` to ``max(floor, measured_soc, projected_reached)`` so the
-    committed target never sits below the live pack SoC. When measured SoC is already at/above
-    that projected level, drop the charge slots to HOLD (peak still ahead) or ALLOW — same
-    post-buy rule as the daily/cycle budget clamps — instead of leaving a noop GRID_CHARGE.
+    When remaining ``GRID_CHARGE_TO_TARGET`` slots cannot climb to the committed target (projection
+    end-of-charge peak more than ``margin_pp`` short), keep those buy slots but rewrite plan- and
+    slot-level ``target_soc`` to the **max SoC during the buy cluster** — floored at reserve/device
+    and at measured pack SoC — so Indevolt ``P_SOC`` is a real charge ceiling (≥ measured), not the
+    SoC-at-deadline after further drain (2026-12-05 nepladen: deadline ~24% while pack ~51%).
+
+    Skip a buy slot only when that buy-window setpoint is already ≤ measured (no kWh left to add).
+    Deadline shortfall after later discharge may still warn via the §8.11 validator; it must not
+    collapse the live charge setpoint below measured while buy slots remain.
 
     Returns `plan` unchanged when there is nothing to resize (no projection, non-winter, no charge
-    commitment, or already reachable within the margin).
+    commitment, or buy-window peak already within the margin of target).
 
     Pure — the caller still runs the §8.11 validator. A residual short-of-target finding is
-    severity **warn** (not unsafe): never fail-safe to AUTO solely because the original target
-    was ambitious. Plans that would discharge below reserve remain unsafe via the separate
-    `projection_below_reserve` check.
-
-    #245: ``min_target_soc`` (device capability floor) is folded into the commit floor so an
-    honest-partial cannot land in 0–4% and trip ``target_below_capability_min`` while the
-    Indevolt writer would have silently floored the write.
+    severity **warn** (not unsafe). #245: ``min_target_soc`` folds into the commit floor.
     """
     if (projection is None or plan.strategy != "winter"
             or plan.target_soc is None or plan.deadline is None):
@@ -366,26 +376,28 @@ def honest_partial_from_projection(
 
     floor = soc_control_floor(min_reserve_soc, min_target_soc=min_target_soc)
     measured = float(soc_pct) if soc_pct is not None else None
-    # Per-commitment reachable SoC (same grouping as validator check #6).
+    # Per-commitment buy cluster (same grouping as validator check #6).
     commitments = {(s.deadline or plan.deadline,
                     s.target_soc if s.target_soc is not None else plan.target_soc)
                    for s in charge}
-    # deadline → (commit_target, projected_reached) so skip notes can name the true projection.
-    lowered: dict[datetime, tuple[float, float]] = {}
+    # deadline → (buy_setpoint, buy_peak, deadline_soc) for notes / skip decisions.
+    lowered: dict[datetime, tuple[float, float, float | None]] = {}
     for deadline, target in commitments:
-        reached_values = [p.soc_pct for p in projection
-                          if p.start + timedelta(minutes=15) <= deadline]
-        if not reached_values:
+        cluster = [s for s in charge if (s.deadline or plan.deadline) == deadline]
+        buy_peak = _buy_window_peak_soc(projection, cluster)
+        if buy_peak is None:
             continue
-        reached = reached_values[-1]
-        if reached >= target - margin_pp:
+        if buy_peak >= target - margin_pp:
             continue
-        # Honest: commit only to what's projected reachable, never below reserve/device floor
-        # or the live pack SoC (a target under measured SoC is already complete).
-        floor_parts = [floor, min(target, reached)]
+        # Charge write target: buy-window peak, never below measured / device floor.
+        floor_parts = [floor, min(target, buy_peak)]
         if measured is not None:
             floor_parts.append(measured)
-        lowered[deadline] = (max(floor_parts), reached)
+        buy_setpoint = max(floor_parts)
+        deadline_values = [p.soc_pct for p in projection
+                           if p.start + timedelta(minutes=15) <= deadline]
+        deadline_soc = deadline_values[-1] if deadline_values else None
+        lowered[deadline] = (buy_setpoint, buy_peak, deadline_soc)
 
     if not lowered:
         return plan
@@ -395,14 +407,16 @@ def honest_partial_from_projection(
         if s.intent is _CHARGE:
             dl = s.deadline or plan.deadline
             if dl in lowered:
-                new_t, projected_reached = lowered[dl]
+                new_t, buy_peak, deadline_soc = lowered[dl]
                 orig = s.target_soc if s.target_soc is not None else plan.target_soc
-                # Already at/above the reachable claim — skip the noop charge slot.
+                # No headroom left in this buy window — skip noop CHARGE (P_SOC ≤ measured).
                 if measured is not None and measured + 1e-9 >= new_t:
                     next_intent = hold_or_allow_after_buy(plan, after=s.start)
+                    dl_note = (f", deadline projects {deadline_soc:.0f}%"
+                               if deadline_soc is not None else "")
                     skip_note = (
                         f"{s.reason} — honest partial: skip charge "
-                        f"(SoC {measured:.0f}% ≥ projected {projected_reached:.0f}%; "
+                        f"(SoC {measured:.0f}% ≥ buy peak {buy_peak:.0f}%{dl_note}; "
                         f"was aiming for {orig:.0f}%)"
                     )
                     out.append(PlanSlot(
@@ -411,8 +425,10 @@ def honest_partial_from_projection(
                         floor_soc=s.floor_soc, deadline=s.deadline, end=s.end,
                     ))
                     continue
-                note = (f"{s.reason} — honest partial: target lowered to {new_t:.0f}% "
-                        f"(projection short of {orig:.0f}%)")
+                dl_note = (f", deadline projects {deadline_soc:.0f}%"
+                           if deadline_soc is not None else "")
+                note = (f"{s.reason} — honest partial: buy target {new_t:.0f}% "
+                        f"(buy peak {buy_peak:.0f}%{dl_note}; was {orig:.0f}%)")
                 out.append(PlanSlot(
                     s.start, s.intent, note,
                     target_soc=new_t, target_kwh=s.target_kwh, power_w=s.power_w,
@@ -425,8 +441,8 @@ def honest_partial_from_projection(
     if plan.deadline in lowered:
         plan_target = lowered[plan.deadline][0]
     else:
-        # Multi-peak without a plan-level deadline match: most conservative lowered claim.
-        plan_target = min(t for t, _ in lowered.values())
+        # Multi-peak without a plan-level deadline match: most conservative buy setpoint.
+        plan_target = min(t for t, _, _ in lowered.values())
 
     return replace(
         plan, slots=tuple(out), target_soc=plan_target,

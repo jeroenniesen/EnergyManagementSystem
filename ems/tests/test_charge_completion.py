@@ -135,7 +135,7 @@ def _service(controller, *, soc: float, plan: Plan):
 
 
 def test_measured_above_target_skips_charge_write():
-    """Diagnose 2026-12-05: SoC ~51% vs honest-partial target ~24% → no CHARGE write."""
+    """Safety net: SoC ~51% vs write-target ~24% → no CHARGE write (symptom floor)."""
     driver = _WritesDriver(PhysicalMode.AUTO, armed=True)
     lc = Lifecycle(dry_run=False, startup_grace_seconds=0.0)
     ctl = ModeController(driver, lc, dry_run=False)
@@ -158,6 +158,32 @@ def test_measured_above_target_skips_charge_write():
     assert ctl.charge_commitment is None
     # HOLD → IDLE write is fine; must not be CHARGE @ 24%.
     assert all(w[0] is not PhysicalMode.CHARGE for w in driver.writes)
+
+
+def test_cheap_buy_with_headroom_writes_charge_toward_buy_peak():
+    """2026-12-05 energy intent: measured 51%, buy setpoint 58% → real CHARGE, not HOLD."""
+    driver = _WritesDriver(PhysicalMode.AUTO, armed=True)
+    lc = Lifecycle(dry_run=False, startup_grace_seconds=0.0)
+    ctl = ModeController(driver, lc, dry_run=False)
+    lc.start(NOW)
+    lc.mark_sensors_validated()
+    lc.mark_probe_ok()
+    lc.mark_plan_loaded()
+    lc.tick(NOW)
+    assert lc.state is OwnershipState.CONTROLLING
+
+    plan = _plan(target=58.0, with_peak=True)
+    svc, _ = _service(ctl, soc=51.0, plan=plan)
+    intent, reason, _ov, tgt, pw, *_ = svc.effective_intent(NOW)
+    assert intent is BatteryIntent.GRID_CHARGE_TO_TARGET
+    assert tgt == 58.0
+    assert pw == 4800.0
+    assert reason is not None and "charge complete" not in reason
+
+    svc.control_tick(NOW)
+    charge_writes = [w for w in driver.writes if w[0] is PhysicalMode.CHARGE]
+    assert charge_writes
+    assert charge_writes[0][1] == 58.0  # P_SOC = buy peak, not deadline-drain SoC
 
 
 def test_complete_with_car_charging_no_peak_holds_not_auto():

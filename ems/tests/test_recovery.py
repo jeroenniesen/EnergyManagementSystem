@@ -257,26 +257,55 @@ def test_honest_partial_leaves_reachable_plan_unchanged():
     assert honest_partial_from_projection(plan, proj, min_reserve_soc=RESERVE) is plan
 
 
-def test_honest_partial_target_never_below_measured_soc():
-    """Diagnose 2026-12-05: projected 24% while pack is 51% must not commit a sub-SoC target."""
+def test_honest_partial_buy_setpoint_not_deadline_soc_after_drain():
+    """2026-12-05 10:45: buy climbs then day drains — setpoint is buy peak, not deadline SoC."""
     from ems.planner.recovery import honest_partial_from_projection
 
-    plan = _committed_plan(charge_idx=range(8, 14), target_soc=88.0)
-    proj = [ProjectedSlot(s.start, s.intent, 24.0, 0, 0, 0, 0) for s in plan.slots]
+    # One afternoon buy slot (idx 10), then ALLOW drain to ~24% by morning-style deadline.
+    plan = _committed_plan(charge_idx=(10,), target_soc=100.0)
+    proj = []
+    for i, s in enumerate(plan.slots):
+        if i < 10:
+            soc = 51.0
+        elif i == 10:
+            soc = 58.0  # end of cheap GRID_CHARGE buy
+        else:
+            # Drain toward deadline — must NOT become the Indevolt P_SOC.
+            soc = max(24.0, 58.0 - (i - 10) * 2.0)
+        proj.append(ProjectedSlot(s.start, s.intent, soc, 0, 0, 0, 0))
     resized = honest_partial_from_projection(
         plan, proj, min_reserve_soc=RESERVE, soc_pct=51.0,
     )
     assert resized is not plan
     assert resized.target_soc is not None
+    assert abs(resized.target_soc - 58.0) < 1e-6
     assert resized.target_soc >= 51.0 - 1e-6
-    # Charge slots skipped — already at/above the projected claim; peak still ahead → HOLD.
+    charge = [s for s in resized.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    assert len(charge) == 1
+    assert charge[0].target_soc == 58.0
+    assert "buy target 58%" in charge[0].reason
+    assert "deadline projects" in charge[0].reason
+
+
+def test_honest_partial_skips_only_when_buy_peak_at_or_below_measured():
+    """Flat buy-peak ≤ measured → no kWh to add; skip (HOLD with peak ahead)."""
+    from ems.planner.recovery import honest_partial_from_projection
+
+    plan = _committed_plan(charge_idx=range(8, 14), target_soc=88.0)
+    # Projection never climbs during charge (already at measured); deadline lower still.
+    proj = []
+    for i, s in enumerate(plan.slots):
+        soc = 51.0 if i <= 13 else 24.0
+        proj.append(ProjectedSlot(s.start, s.intent, soc, 0, 0, 0, 0))
+    resized = honest_partial_from_projection(
+        plan, proj, min_reserve_soc=RESERVE, soc_pct=51.0,
+    )
     charge = [s for s in resized.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
     assert charge == []
     held = [s for s in resized.slots if s.intent is BatteryIntent.HOLD_RESERVE]
     assert held
     assert all("skip charge" in s.reason for s in held)
-    # Reason names the projection (24%), not the floored commit target (51%).
-    assert all("projected 24%" in s.reason for s in held)
+    assert all("buy peak 51%" in s.reason for s in held)
 
 
 def test_honest_partial_keeps_charge_when_measured_still_below_projected():
