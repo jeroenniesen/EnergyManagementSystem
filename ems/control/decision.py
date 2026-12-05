@@ -236,8 +236,9 @@ class ControlDecisionEngine:
                 reason = f"{reason} — {suffix}"
         # SPEC §8.12: measured SoC already at/above the charge target → do not write CHARGE
         # (honest-partial can leave target ≪ pack SoC; remapping also stops commitment re-persist).
-        # Skip when a car discharge session owns the setpoint — that path is not a grid buy.
-        if car_action is None or car_action.action != "discharge":
+        # Only probe SoC on GRID_CHARGE — other intents must not add an extra current_sample read
+        # (fault-injection / car-mode paths count exactly one SoC probe per tick).
+        if intent is BatteryIntent.GRID_CHARGE_TO_TARGET:
             intent, reason, target_soc, power_w = complete_grid_charge_if_target_met(
                 intent, reason, target_soc, power_w,
                 soc_pct=self._current_soc(now),
