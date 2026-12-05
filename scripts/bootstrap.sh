@@ -18,17 +18,24 @@ BRANCH="main"
 
 say() { printf '\033[1;36m▸ %s\033[0m\n' "$*"; }
 
-if command -v git >/dev/null 2>&1; then
-  if [ -d "$TARGET/.git" ]; then
-    say "Updating the existing checkout in ${TARGET}…"
-    git -C "$TARGET" pull --ff-only
-  else
-    say "Cloning into ${TARGET}…"
-    git clone "$REPO_URL.git" "$TARGET"
+if [ -d "$TARGET" ] && { [ -d "$TARGET/.git" ] || [ -f "$TARGET/scripts/install.sh" ]; }; then
+  # Existing install → config-preserving upgrade (never a raw pull/tarball that clobbers
+  # operator config.yaml). Use on-disk upgrade only when the preserve helper is present;
+  # otherwise curl main so pre-preserve installs still get a safe upgrade path.
+  say "Existing install at ${TARGET} — upgrading (preserves config.yaml + ems/data)…"
+  export EMS_DIR="$TARGET"
+  if [ -f "$TARGET/scripts/upgrade_preserve.py" ] && [ -f "$TARGET/scripts/upgrade.sh" ]; then
+    exec bash "$TARGET/scripts/upgrade.sh" "$@"
   fi
+  curl -fsSL "$REPO_URL/raw/$BRANCH/scripts/upgrade.sh" | bash -s -- "$@"
+  exit $?
+fi
+
+if command -v git >/dev/null 2>&1; then
+  say "Cloning into ${TARGET}…"
+  git clone "$REPO_URL.git" "$TARGET"
 else
-  # No git (rare on macOS) — fetch a snapshot tarball instead. Your data dir (ems/data) is never in
-  # the tarball, so re-running this preserves your configuration.
+  # No git (rare on macOS) — fetch a snapshot tarball for a fresh install.
   say "git not found — downloading a snapshot into ${TARGET}…"
   mkdir -p "$TARGET"
   curl -fsSL "$REPO_URL/archive/refs/heads/$BRANCH.tar.gz" \

@@ -60,6 +60,24 @@ Full key list: `docs/config-reference.md` + `GET /api/settings` `schema[].applie
 3. Restart the EMS so connection settings reload. Confirm via `/health/ready` and the relevant freshness indicator going green.
 4. Revoke the old token at the provider.
 
+## Upgrading the install (macOS / Linux)
+
+Use the config-preserving upgrade — not a raw `git pull` (that can overwrite a live `config.yaml`
+with the tracked mock starter, or abort on local edits):
+
+```bash
+./scripts/upgrade.sh              # from the checkout
+# or: make upgrade
+# or: curl -fsSL …/scripts/upgrade.sh | bash
+./scripts/upgrade.sh --dry-run    # show plan only
+```
+
+It writes `ems/data/upgrade-backups/<UTC-timestamp>/config.yaml` (plus any `*.local.yaml` /
+`secrets.yaml`), updates code, restores operator arming keys (`dev.mode`, `control.dry_run`),
+rebuilds, and restarts the LaunchAgent or `systemd --user` unit. Settings in SQLite (`ems/data/`)
+stay put. Optional `--merge-keys` fills *missing* yaml keys from the new upstream starter
+(operator values always win; rewrites the file and drops comments).
+
 ## Back up & restore
 
 **Automatic (B-52):** the app snapshots its own DB daily — an online `VACUUM INTO` copy at
@@ -67,7 +85,7 @@ Full key list: `docs/config-reference.md` + `GET /api/settings` `schema[].applie
 `0` disables). Check it ran: `GET /api/diagnostics` → `storage.backup` (last time/size/ok).
 These snapshots live on the **same disk** — still copy the newest one off-machine on your own
 schedule, plus:
-- `config.yaml`
+- `config.yaml` (also snapshotted on every `./scripts/upgrade.sh`)
 - a note of **where** each secret lives (env/secret file path) — **not** the secret values
 
 **Restore:**

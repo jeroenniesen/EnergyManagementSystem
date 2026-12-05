@@ -5,7 +5,7 @@
 install:        ## One-command install + auto-start (macOS LaunchAgent or Linux systemd user service)
 	./scripts/install.sh
 
-upgrade:        ## Pull the latest version, rebuild, and restart (keeps your data)
+upgrade:        ## Pull latest, preserve config.yaml, rebuild, restart (keeps data + arming)
 	./scripts/upgrade.sh
 
 restart:        ## Restart the running app (needed after device/connection setting changes)
