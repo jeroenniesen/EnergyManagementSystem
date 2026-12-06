@@ -17,6 +17,7 @@ export const nl = {
   manage: {
     aria: "Beheeronderdelen",
     settings: "Instellingen",
+    golive: "Live gaan",
     system: "Systeem",
     audit: "Logboek",
     profile: "Profiel",

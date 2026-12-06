@@ -1,0 +1,117 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+
+// UX review PR 7 — "Live gaan": a read-only route from watching to live. Nothing here writes.
+const WATCHING = {
+  dry_run: true, dry_run_cause: "settings_dry_run", dry_run_reason: "Watch only",
+  live_writing: false, live_writing_state: "no", dev_mode: "live",
+};
+const LIVE = { ...WATCHING, dry_run: false, dry_run_cause: null, live_writing: true, live_writing_state: "yes" };
+
+async function mockStatus(page: Page, status: Record<string, unknown>) {
+  await page.route("**/api/status", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, ...status } });
+  });
+  await page.route("**/api/dashboard", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, status: { ...body.status, ...status } } });
+  });
+}
+
+async function mockSettings(page: Page, values: Record<string, unknown>, writes: string[]) {
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() !== "GET") writes.push(route.request().method());
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, values: { ...body.values, ...values } } });
+  });
+}
+
+const CF = (days: number, vsAuto: number) => ({
+  window: null, days_used: days, days_skipped: 0, days_missing_forecast: 0,
+  scenarios: {}, deltas: { planner_vs_no_battery: vsAuto + 6, planner_vs_auto: vsAuto }, note: "",
+});
+
+test.describe("Live gaan", () => {
+  test.afterEach(async ({ page }) => {
+    // Pages keep polling; don't let an in-flight route.fetch outlive the test.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
+  test("watching: evidence vs AUTO, acceptance progress and the open floors with links; no writes", async ({ page }) => {
+    const writes: string[] = [];
+    await mockStatus(page, WATCHING);
+    await mockSettings(page, { "control.dry_run": true, "control.operational": false }, writes);
+    await page.route("**/api/counterfactual**", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(CF(9, 2.4)) }),
+    );
+    await page.goto("/");
+    // Home nudge for a cause the resident can clear in Settings.
+    await expect(page.getByTestId("go-live-nudge")).toBeVisible();
+    await page.getByTestId("go-live-nudge-open").click();
+    await expect(page).toHaveURL(/#manage\/golive$/);
+    await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "watching");
+    await expect(page.getByTestId("go-live-evidence-text")).toContainText("€2.40 meer");
+    await expect(page.getByTestId("go-live-evidence")).toContainText("7 van 7 dagen vergeleken");
+    await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "yes");
+    await expect(page.getByTestId("go-live-cond-watch_only")).toHaveAttribute("data-ok", "false");
+    await expect(page.getByTestId("go-live-cond-operational")).toHaveAttribute("data-ok", "false");
+    const results = await new AxeBuilder({ page }).include("[data-testid='go-live']").analyze();
+    expect(results.violations).toEqual([]);
+    await page.getByTestId("go-live-cond-watch_only").getByRole("button").click();
+    await expect(page).toHaveURL(/#manage\/settings\/control/);
+    expect(writes).toEqual([]);
+  });
+
+  test("losing to AUTO or too few days does not suggest going live", async ({ page }) => {
+    await mockStatus(page, WATCHING);
+    await page.route("**/api/counterfactual**", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(CF(14, -1.1)) }),
+    );
+    await page.goto("/#manage/golive");
+    await expect(page.getByTestId("go-live-evidence-text")).toContainText("€1.10 minder");
+    await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "no");
+  });
+
+  test("live: a measured look-back instead of the checklist; no nudge on Home", async ({ page }) => {
+    await mockStatus(page, LIVE);
+    await page.route("**/api/finance**", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          period: "month", label: "x", partial: true, days: [],
+          totals: { saved_eur: 4, grid_cost_eur: 20, battery_cost_eur: 1, days_with_prices: 5, days_with_data: 5 },
+          vs_auto: { saved_eur: 3.45, label: "gesimuleerd", days_window: 90 },
+        }),
+      }),
+    );
+    await page.goto("/");
+    await expect(page.getByTestId("outcome-tiles")).toBeVisible();
+    await expect(page.getByTestId("go-live-nudge")).toHaveCount(0);
+    await page.goto("/#manage/golive");
+    await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "live");
+    await expect(page.getByTestId("go-live-retro-text")).toContainText("€3.45");
+    await expect(page.getByTestId("go-live-checklist")).toHaveCount(0);
+  });
+
+  test("the nudge can be dismissed for the session", async ({ page }) => {
+    await mockStatus(page, WATCHING);
+    await page.goto("/");
+    await page.getByTestId("go-live-nudge-dismiss").click();
+    await expect(page.getByTestId("go-live-nudge")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("outcome-tiles")).toBeVisible();
+    await expect(page.getByTestId("go-live-nudge")).toHaveCount(0);
+  });
+
+  test("demo: no nudge, the page says it's a demo", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("outcome-tiles")).toBeVisible();
+    await expect(page.getByTestId("go-live-nudge")).toHaveCount(0);
+    await page.goto("/#manage/golive");
+    await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "demo");
+  });
+});

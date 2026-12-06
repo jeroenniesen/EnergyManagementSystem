@@ -17,6 +17,7 @@ export const en: Strings = {
   manage: {
     aria: "Manage sections",
     settings: "Settings",
+    golive: "Go live",
     system: "System",
     audit: "Audit",
     profile: "Profile",

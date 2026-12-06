@@ -118,44 +118,84 @@ export const LIVE_WRITING_CAUSE = localized<Record<string, string>>({
   },
 });
 
-export const LIVE_WRITING_PANEL = {
-  title: "Live schrijven",
-  intro: "Alleen weergave. Dit paneel wijzigt geen instelling.",
-  met: "voldaan",
-  unmet: "ontbreekt",
-  openSection: "Naar sectie",
-} as const;
+export const LIVE_WRITING_PANEL = localized({
+  nl: {
+    title: "Live schrijven",
+    intro: "Alleen weergave. Dit paneel wijzigt geen instelling.",
+    met: "voldaan",
+    unmet: "ontbreekt",
+    openSection: "Naar sectie",
+  },
+  en: {
+    title: "Live writing",
+    intro: "Display only. This panel changes no setting.",
+    met: "met",
+    unmet: "missing",
+    openSection: "Go to section",
+  },
+});
 
-export const LIVE_WRITING_CONDITION: Record<
+type LiveWritingConditionCopy = Record<
   "yaml" | "watch_only" | "operational" | "devices" | "prices",
   { label: string; ok: string; fail: string }
-> = {
-  yaml: {
-    label: "config.yaml",
-    ok: "config.yaml laat live schrijven toe (dev.mode live, dry_run uit).",
-    fail: "config.yaml of demo/mock blokkeert schrijven. Pas config.yaml aan en herstart.",
+>;
+
+export const LIVE_WRITING_CONDITION = localized<LiveWritingConditionCopy>({
+  nl: {
+    yaml: {
+      label: "config.yaml",
+      ok: "config.yaml laat live schrijven toe (dev.mode live, dry_run uit).",
+      fail: "config.yaml of demo/mock blokkeert schrijven. Pas config.yaml aan en herstart.",
+    },
+    watch_only: {
+      label: "Alleen kijken",
+      ok: "Alleen kijken staat uit.",
+      fail: "Alleen kijken staat aan onder Control & safety.",
+    },
+    operational: {
+      label: "Bewapend",
+      ok: "Het systeem mag de batterij sturen.",
+      fail: "Niet bewapend. ‘Let the system control the battery’ staat uit.",
+    },
+    devices: {
+      label: "Live apparaten",
+      ok: "Live apparaten, P1-meter en batterij-IP zijn ingevuld.",
+      fail: "Geen live apparaten, P1-meter of batterij-IP.",
+    },
+    prices: {
+      label: "Live prijzen",
+      ok: "Live Tibber-prijzen en een token zijn ingesteld.",
+      fail: "Geen live prijzen of geen Tibber-token.",
+    },
   },
-  watch_only: {
-    label: "Alleen kijken",
-    ok: "Alleen kijken staat uit.",
-    fail: "Alleen kijken staat aan onder Control & safety.",
+  en: {
+    yaml: {
+      label: "config.yaml",
+      ok: "config.yaml allows live writing (dev.mode live, dry_run off).",
+      fail: "config.yaml or demo/mock blocks writing. Change config.yaml and restart.",
+    },
+    watch_only: {
+      label: "Watch only",
+      ok: "Watch only is off.",
+      fail: "Watch only is on under Control & safety.",
+    },
+    operational: {
+      label: "Armed",
+      ok: "The system may control the battery.",
+      fail: "Not armed. ‘Let the system control the battery’ is off.",
+    },
+    devices: {
+      label: "Live devices",
+      ok: "Live devices, P1 meter and battery IP are filled in.",
+      fail: "No live devices, P1 meter or battery IP.",
+    },
+    prices: {
+      label: "Live prices",
+      ok: "Live Tibber prices and a token are set.",
+      fail: "No live prices or no Tibber token.",
+    },
   },
-  operational: {
-    label: "Bewapend",
-    ok: "Het systeem mag de batterij sturen.",
-    fail: "Niet bewapend. ‘Let the system control the battery’ staat uit.",
-  },
-  devices: {
-    label: "Live apparaten",
-    ok: "Live apparaten, P1-meter en batterij-IP zijn ingevuld.",
-    fail: "Geen live apparaten, P1-meter of batterij-IP.",
-  },
-  prices: {
-    label: "Live prijzen",
-    ok: "Live Tibber-prijzen en een token zijn ingesteld.",
-    fail: "Geen live prijzen of geen Tibber-token.",
-  },
-};
+});
 
 /** Short labels for /api/status dry_run_cause (#178) — full text stays in dry_run_reason. */
 export const DRY_RUN_CAUSE_LABEL: Record<string, string> = {

@@ -22,7 +22,7 @@ export const SETTINGS_SECTION_IDS = [
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
 
 const VIEWS = ["dashboard", "insights", "opportunities", "car", "chat", "trading", "setup", "manage"] as const;
-const MANAGE_TABS = ["settings", "system", "audit", "profile"] as const;
+const MANAGE_TABS = ["settings", "golive", "system", "audit", "profile"] as const;
 
 export type AppView = (typeof VIEWS)[number];
 export type AppManageTab = (typeof MANAGE_TABS)[number];
@@ -97,7 +97,7 @@ export function serialiseAppHash(
   section?: string,
 ): string {
   if (view === "manage") {
-    if (tab === "system" || tab === "audit" || tab === "profile") return `manage/${tab}`;
+    if (tab === "golive" || tab === "system" || tab === "audit" || tab === "profile") return `manage/${tab}`;
     if (section) return `manage/settings/${encodeURIComponent(section)}`;
     return "manage";
   }

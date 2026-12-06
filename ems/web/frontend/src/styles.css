@@ -3460,3 +3460,25 @@ body {
 .todays-move-actions button, .todays-move-done button { min-height: 44px; }
 .todays-move-done { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .todays-move-done p { margin: 0; }
+
+/* ---- Live gaan (UX review PR 7) ---- */
+.go-live { display: grid; gap: 12px; }
+.go-live-stage { font-weight: 600; margin: 0; }
+.go-live-stage.stage-live { color: var(--green-text); }
+.go-live-block {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
+}
+.go-live-h { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.go-live-progress { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.go-live-progress progress { width: 160px; height: 10px; accent-color: var(--green); }
+.go-live-block .live-writing-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.go-live-open { min-height: 44px; margin-left: 8px; }
+.go-live-safety { margin: 0; }
+.go-live-nudge {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius);
+  padding: 10px 16px; margin: 12px 0;
+}
+.go-live-nudge p { margin: 0; }
+.go-live-nudge-actions { display: flex; gap: 8px; }
+.go-live-nudge-actions button { min-height: 44px; }
