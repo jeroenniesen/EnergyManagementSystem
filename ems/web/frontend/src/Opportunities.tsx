@@ -48,6 +48,10 @@ const T = localized({
       "Wat je nog kunt veranderen om minder te betalen. Bedragen zijn simulaties op je eigen recente meetdata — er verandert niets totdat jij het bevestigt.",
     loading: "Kansen worden doorgerekend — dit kan even duren…",
     error: "Kansen konden nu niet worden berekend. Probeer het later nog eens.",
+    tradingTitle: "Handelen op de stroombeurs",
+    tradingText:
+      "Voor gevorderden: de batterij laten terugleveren als de prijs hoog is. Staat standaard uit en vraagt je eigen bevestiging.",
+    tradingOpen: "Naar handelen",
     noHistory: "Nog geen meetgeschiedenis — kansen verschijnen zodra er een paar dagen data is.",
     none: "Geen kansen gevonden: je huidige instellingen deden het de afgelopen dagen al het best.",
     insufficient: "Nog te weinig vergelijkbare dagen om kansen door te rekenen — kijk over een paar dagen opnieuw.",
@@ -94,6 +98,10 @@ const T = localized({
       "What you could still change to pay less. Amounts are simulations on your own recent meter data — nothing changes until you confirm it.",
     loading: "Working out opportunities — this can take a moment…",
     error: "Opportunities couldn't be calculated right now. Please try again later.",
+    tradingTitle: "Trading on the power exchange",
+    tradingText:
+      "For advanced users: let the battery export when the price is high. Off by default and needs your own confirmation.",
+    tradingOpen: "Go to trading",
     noHistory: "No meter history yet — opportunities appear once there are a few days of data.",
     none: "No opportunities found: your current settings already did best over the last days.",
     insufficient: "Not enough comparable days yet to work out opportunities — check back in a few days.",
@@ -155,9 +163,12 @@ export function opportunityTitle(id: string): string {
 export function Opportunities({
   canOperate = true,
   onOpenSettings,
+  onOpenTrading,
 }: {
   canOperate?: boolean;
   onOpenSettings: (section: string) => void;
+  // Trading left the main nav (UX review PR 8); Kansen is its home now.
+  onOpenTrading?: () => void;
 }) {
   const [data, setData] = useState<OpportunitiesResp | null>(null);
   const [error, setError] = useState(false);
@@ -289,6 +300,16 @@ export function Opportunities({
       </div>
 
       <ConsumersCard />
+
+      {onOpenTrading && (
+        <div className="opp-trading" data-testid="opp-trading">
+          <h3 className="opp-trading-title">{T.tradingTitle}</h3>
+          <p className="fin-caveat">{T.tradingText}</p>
+          <button type="button" className="btn-ghost" data-testid="opp-open-trading" onClick={onOpenTrading}>
+            {T.tradingOpen} <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

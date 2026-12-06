@@ -125,9 +125,14 @@ test.describe("Manage view + hash routing", () => {
     await expect(systemTab).toHaveAttribute("tabindex", "-1");
 
     await settingsTab.focus();
-    // "Live gaan" (UX review PR 7) sits between Settings and System.
+    // "Inrichten" (UX review PR 8) follows Settings and keeps its #setup hash; then "Live gaan".
+    const setupTab = page.getByTestId("manage-tab-setup");
     const goLiveTab = page.getByTestId("manage-tab-golive");
     await settingsTab.press("ArrowRight");
+    await expect(setupTab).toHaveAttribute("aria-selected", "true");
+    await expect(setupTab).toBeFocused();
+    await expect(page).toHaveURL(/#setup$/);
+    await setupTab.press("ArrowRight");
     await expect(goLiveTab).toHaveAttribute("aria-selected", "true");
     await expect(goLiveTab).toBeFocused();
     await expect(page.getByTestId("go-live")).toBeVisible();

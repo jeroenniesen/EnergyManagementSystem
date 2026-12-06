@@ -72,7 +72,6 @@ import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
 import { SkyBackdrop } from "./SkyBackdrop";
 import { Advanced } from "./Advanced";
-import { Setup } from "./Setup";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
 import { isLang, localized, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
@@ -573,6 +572,10 @@ export function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
   const view = route.view;
   const manageTab = route.tab;
+  // Which of the five nav items owns the current view (UX review PR 8): Trading belongs to Kansen,
+  // Inrichten to Beheer; Chat (reached via the floating button) highlights nothing.
+  const navSection: ViewName | null =
+    view === "trading" ? "opportunities" : view === "setup" ? "manage" : view === "chat" ? null : view;
   // Which Settings section the hash asked to open (#manage/settings/<id>). Seeded from the URL so
   // a reload or a copied link opens that section. Reset whenever navigate() is called without one,
   // so a plain nav click never leaves a stale section behind. The hashchange listener keeps this
@@ -1070,71 +1073,49 @@ export function App() {
           </span>
         )}
         <NotificationBell canOperate={canOperate} />
+        {/* Five sections (UX review PR 8): Trading lives under Kansen, Inrichten under Beheer,
+            Chat is a floating button. Their hashes (#trading, #setup, #chat) are unchanged. */}
         <nav className="nav" aria-label={s.nav.aria}>
           <button
-            className={`nav-btn${view === "dashboard" ? " nav-active" : ""}`}
+            className={`nav-btn${navSection === "dashboard" ? " nav-active" : ""}`}
             onClick={() => navigate("dashboard")}
             data-testid="nav-dashboard"
-            aria-current={view === "dashboard" ? "page" : undefined}
+            aria-current={navSection === "dashboard" ? "page" : undefined}
           >
             {s.nav.dashboard}
           </button>
           <button
-            className={`nav-btn${view === "insights" ? " nav-active" : ""}`}
+            className={`nav-btn${navSection === "insights" ? " nav-active" : ""}`}
             onClick={() => navigate("insights")}
             data-testid="nav-insights"
-            aria-current={view === "insights" ? "page" : undefined}
+            aria-current={navSection === "insights" ? "page" : undefined}
           >
             {s.nav.insights}
           </button>
           <button
-            className={`nav-btn${view === "opportunities" ? " nav-active" : ""}`}
+            className={`nav-btn${navSection === "opportunities" ? " nav-active" : ""}`}
             onClick={() => navigate("opportunities")}
             data-testid="nav-opportunities"
-            aria-current={view === "opportunities" ? "page" : undefined}
+            aria-current={navSection === "opportunities" ? "page" : undefined}
           >
             {s.nav.opportunities}
           </button>
           <button
-            className={`nav-btn nav-btn-car${view === "car" ? " nav-active" : ""}`}
+            className={`nav-btn nav-btn-car${navSection === "car" ? " nav-active" : ""}`}
             onClick={() => navigate("car")}
             data-testid="nav-car"
-            aria-current={view === "car" ? "page" : undefined}
+            aria-current={navSection === "car" ? "page" : undefined}
           >
             <span className="car-dot" aria-hidden="true" />
             {s.nav.car}
           </button>
-          <button
-            className={`nav-btn${view === "chat" ? " nav-active" : ""}`}
-            onClick={() => navigate("chat")}
-            data-testid="nav-chat"
-            aria-current={view === "chat" ? "page" : undefined}
-          >
-            {s.nav.chat}
-          </button>
-          <button
-            className={`nav-btn${view === "trading" ? " nav-active" : ""}`}
-            onClick={() => navigate("trading")}
-            data-testid="nav-trading"
-            aria-current={view === "trading" ? "page" : undefined}
-          >
-            {s.nav.trading}
-          </button>
-          <button
-            className={`nav-btn${view === "setup" ? " nav-active" : ""}`}
-            onClick={() => navigate("setup")}
-            data-testid="nav-setup"
-            aria-current={view === "setup" ? "page" : undefined}
-          >
-            {s.nav.setup}
-          </button>
           {/* Manage folds the three ops surfaces (Settings · System · Audit) — "often used
               together and eat menu space" — behind one item with its own segmented sub-nav. */}
           <button
-            className={`nav-btn${view === "manage" ? " nav-active" : ""}`}
+            className={`nav-btn${navSection === "manage" ? " nav-active" : ""}`}
             onClick={() => navigate("manage")}
             data-testid="nav-manage"
-            aria-current={view === "manage" ? "page" : undefined}
+            aria-current={navSection === "manage" ? "page" : undefined}
           >
             {s.nav.manage}
           </button>
@@ -1324,14 +1305,10 @@ export function App() {
         />
       )}
 
-      {view === "setup" && (
-        <Setup onOpenSettings={(section) => navigate("manage", "settings", section)} />
-      )}
-
-      {view === "manage" && (
+      {(view === "manage" || view === "setup") && (
         <Manage
-          tab={manageTab}
-          onTab={(t, section) => navigate("manage", t, section)}
+          tab={view === "setup" ? "setup" : manageTab}
+          onTab={(t, section) => (t === "setup" ? navigate("setup") : navigate("manage", t, section))}
           onSettingsSaved={(v) => {
             setTheme((v["ui.theme"] as Theme) ?? "auto");
             setExportModelBanner(exportModelFromSettingsValues(v));
@@ -1354,9 +1331,18 @@ export function App() {
         <Opportunities
           canOperate={canOperate}
           onOpenSettings={(section) => navigate("manage", "settings", section)}
+          onOpenTrading={() => navigate("trading")}
         />
       )}
-      {view === "trading" && <TradingView canOperate={canOperate} />}
+      {view === "trading" && (
+        <>
+          <button type="button" className="btn-ghost trading-back" data-testid="trading-back"
+            onClick={() => navigate("opportunities")}>
+            <span aria-hidden="true">←</span> {s.nav.tradingBack}
+          </button>
+          <TradingView canOperate={canOperate} />
+        </>
+      )}
 
       {view === "car" && (
         // Lands on the Car section of Settings (feat/ux-batch-3's "ev" group) rather than just the
@@ -1595,6 +1581,16 @@ export function App() {
         </Modal>
       )}
       </main>
+      {/* Floating "Ask EMS" — chat left the main nav (UX review PR 8) but stays one tap away.
+          Hidden where a fixed save bar owns the bottom edge (Beheer, Auto) and on Chat itself.
+          Wrapped in its own landmark so no content sits outside one (axe "region"). */}
+      {view !== "manage" && view !== "setup" && view !== "car" && view !== "chat" && (
+        <aside className="chat-fab-wrap" aria-label={s.nav.chatFab}>
+          <button type="button" className="chat-fab" data-testid="nav-chat" onClick={() => navigate("chat")}>
+            <span aria-hidden="true">💬</span> {s.nav.chatFab}
+          </button>
+        </aside>
+      )}
       </div>
     </>
   );

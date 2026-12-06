@@ -89,3 +89,11 @@ describe("settings section hash (#368)", () => {
     ]);
   });
 });
+
+describe("Inrichten under Beheer (UX review PR 8)", () => {
+  it("keeps #setup as the hash for the Manage setup tab", () => {
+    expect(serialiseAppHash("manage", "setup")).toBe("setup");
+    expect(serialiseAppHash("setup")).toBe("setup");
+    expect(parseAppHash("#setup")).toEqual({ view: "setup", tab: "settings" });
+  });
+});

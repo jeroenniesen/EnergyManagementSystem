@@ -12,12 +12,15 @@ import { GoLive } from "./GoLive";
 import { useI18n } from "./i18n";
 import { Profile } from "./Profile";
 import { Settings } from "./Settings";
+import { Setup } from "./Setup";
 import { SystemView } from "./System";
 
-export type ManageTab = "settings" | "golive" | "system" | "audit" | "profile";
+// "setup" (Inrichten) joined Manage in the five-item nav (UX review PR 8); its hash stays #setup.
+export type ManageTab = "settings" | "setup" | "golive" | "system" | "audit" | "profile";
 
 const TABS: { key: ManageTab; testid: string }[] = [
   { key: "settings", testid: "manage-tab-settings" },
+  { key: "setup", testid: "manage-tab-setup" },
   { key: "golive", testid: "manage-tab-golive" },
   { key: "system", testid: "manage-tab-system" },
   { key: "audit", testid: "manage-tab-audit" },
@@ -115,6 +118,7 @@ export function Manage({
             identityAuth={identityAuth}
           />
         )}
+        {tab === "setup" && <Setup onOpenSettings={(section) => onTab("settings", section)} />}
         {tab === "golive" && <GoLive onOpenSettings={(section) => onTab("settings", section)} />}
         {tab === "system" && <SystemView onNavigate={onTab} />}
         {tab === "audit" && <AuditView />}
