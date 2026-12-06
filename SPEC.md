@@ -512,7 +512,7 @@ Each row carries a **human-readable reason** published to HA/UI. The control loo
 
 **Winter (profitable).** Solar 3 kWh (negligible); dip €0.09 (02–05), peaks €0.42 (07–09) & €0.48 (17–21). Profitability test clears with margin. Size charge to **serve the two peaks' load** (not "fill to 95%"); reserve enough at 09:00 for the evening peak; `IDLE` between; `AUTO` overnight. ≈ €3/day gross, minus losses + degradation — only run because `net_benefit_per_kwh > 0` and projected savings ≥ `daily_min_savings_eur`.
 
-**Winter (unprofitable).** Flat prices, spread €0.05; `net_benefit_per_kwh ≤ 0` → **no-trade mode**, `AUTO` all day. Reason published: "no arbitrage today: best net benefit −€0.02/kWh".
+**Winter (unprofitable).** Flat prices, spread €0.05; `net_benefit_per_kwh ≤ 0` → **no-trade mode**, `AUTO` all day. Reason published: "no arbitrage today: best net benefit −€0.02/kWh". Exception: when SoC is already above reserve and **today's** peak still beats *now*, midday replan **preserves** already-bought energy (HOLD→`DISCHARGE_FOR_LOAD` for today's peak cluster only) instead of wiping to whole-horizon `AUTO` — see `docs/control-model.md` (EMS-37 / EMS-39).
 
 ### 8.8 Safety & guardrails
 - **Min reserve SoC** never discharged below (e.g. 10%).

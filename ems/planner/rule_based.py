@@ -138,11 +138,24 @@ def _effective_import_price(p: PriceSlot, cfg: PlannerConfig) -> float:
     return p.eur_per_kwh + cfg.import_fee_eur_per_kwh
 
 
+def _fill_single_slot_holes(starts: set[datetime]) -> set[datetime]:
+    """Include a missing quarter-hour between two kept peaks (avoid 15 min IDLE flaps)."""
+    if len(starts) < 2:
+        return starts
+    ordered = sorted(starts)
+    out = set(starts)
+    for left, right in zip(ordered, ordered[1:], strict=False):
+        if left + 2 * SLOT == right:
+            out.add(left + SLOT)
+    return out
+
+
 def _preserve_bought_peak_starts(
     *,
     horizon: list[PriceSlot],
     by_price_desc: list[PriceSlot],
     cfg: PlannerConfig,
+    now: datetime,
     soc_pct: float,
     reserve_soc_pct: float,
     load_w_by: dict[datetime, float] | None,
@@ -152,10 +165,11 @@ def _preserve_bought_peak_starts(
     Midday replans after an overnight fill often see remaining valleys too dear versus the
     evening peak (live Mini 2026-12-06 ~13:00). The buy-arbitrage gate then empties
     ``discharge_set`` and historically collapsed to whole-horizon ALLOW, draining bought
-    SoC in vendor AUTO before the peak. When SoC is above reserve and the dearest loaded
-    window still beats *now* (plus risk hysteresis), keep only that peak *cluster* — slots
-    within risk of the max price — so HOLD→DISCHARGE preserves already-acquired kWh for
-    the real evening peak, not every slightly-dearer shoulder. Flat days stay no-trade.
+    SoC in vendor AUTO before the peak. When SoC is above reserve, keep **today's**
+    local-day peak cluster only — if that day's max still beats *now* (plus risk
+    hysteresis). Never band off tomorrow's global max (that IDLEd today's peak), and do
+    not HOLD overnight for tomorrow's uneconomic preserve peak (EMS-39). Flat days stay
+    no-trade.
     """
     if load_w_by is None or not horizon:
         return set()
@@ -163,23 +177,29 @@ def _preserve_bought_peak_starts(
         return set()
     now_price = _effective_import_price(horizon[0], cfg)
     risk = max(0.0, float(cfg.risk_margin_eur_per_kwh))
+    today = now.astimezone(cfg.site_tz).date()
+    # Only today's loaded slots — tomorrow must not steal the discharge_slots budget or
+    # the cluster max (EMS-39 / Grok #442).
     loaded: list[PriceSlot] = []
-    for p in by_price_desc[: cfg.discharge_slots]:
+    for p in by_price_desc:
+        if p.start.astimezone(cfg.site_tz).date() != today:
+            continue
         if load_w_by.get(p.start, 0.0) <= 1e-9:
             continue
         loaded.append(p)
+        if len(loaded) >= cfg.discharge_slots:
+            break
     if not loaded:
         return set()
-    peak_price = _effective_import_price(loaded[0], cfg)
-    # Peak must beat using the energy now; otherwise there is nothing to wait for.
-    if peak_price <= now_price + risk + 1e-9:
+    day_peak = max(_effective_import_price(p, cfg) for p in loaded)
+    if day_peak <= now_price + risk + 1e-9:
         return set()
-    # Keep the expensive cluster only (not every slot slightly above *now*).
-    cluster_floor = peak_price - risk
-    return {
+    cluster_floor = day_peak - risk
+    out = {
         p.start for p in loaded
         if _effective_import_price(p, cfg) + 1e-9 >= cluster_floor
     }
+    return _fill_single_slot_holes(out)
 
 
 def plan_rule_based(
@@ -275,6 +295,7 @@ def _plan_winter(
             horizon=horizon,
             by_price_desc=by_price_desc,
             cfg=cfg,
+            now=now,
             soc_pct=soc_pct,
             reserve_soc_pct=reserve_soc_pct,
             load_w_by=load_w_by,
@@ -385,10 +406,14 @@ def _plan_winter(
         elif p.start in discharge_set:
             intent = BatteryIntent.DISCHARGE_FOR_LOAD
             # Homeowner-facing: DISCHARGE_FOR_LOAD is vendor self-consumption, not a dump.
-            if preserve_bought:
+            if preserve_bought and not charge_set:
                 reason = (
                     f"self-consumption: use stored energy at €{p.eur_per_kwh:.2f}/kWh "
                     f"(new buy uneconomic; break-even €{breakeven:.2f})"
+                )
+            elif preserve_bought:
+                reason = (
+                    f"self-consumption: use stored energy at €{p.eur_per_kwh:.2f}/kWh"
                 )
             else:
                 reason = (

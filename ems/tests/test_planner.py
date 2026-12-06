@@ -2,6 +2,8 @@ import hashlib
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from ems.domain import BatteryIntent
 from ems.planner.reason import build_decision_reason
 from ems.planner.rule_based import PlannerConfig, late_pack_charge_starts, plan_rule_based
@@ -483,7 +485,7 @@ def test_midday_replan_preserves_bought_energy_for_evening_peak():
         )
         for p in prices
     }
-    # charge_slots=12 matches production defaults; with 8 the buy gate still clears.
+    # charge_slots=12 matches production; on this fixture preserve also binds at 8–10.
     cfg = PlannerConfig(
         degradation_eur_per_kwh=0.03,
         risk_margin_eur_per_kwh=0.01,
@@ -510,8 +512,74 @@ def test_midday_replan_preserves_bought_energy_for_evening_peak():
     pre_peak = [s for s in plan.slots if s.start < first_peak]
     assert pre_peak
     assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in pre_peak)
-    # Peak-preserving target keeps recovery inert without wiping HOLD (W-A2 spirit).
-    assert plan.target_soc is not None and plan.target_soc >= 80.0
+    peaks = [s for s in plan.slots if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
+    assert all("use stored energy" in s.reason and "new buy uneconomic" in s.reason for s in peaks)
+    # Shortfall 0 → peak-preserving target equals planning SoC (not a recovery footgun).
+    assert plan.target_soc == pytest.approx(87.0)
+
+
+def test_midday_preserve_keeps_today_when_tomorrow_peak_is_dearer():
+    """EMS-39 / Grok #442: tomorrow's max must not IDLE today's evening; preserve today only."""
+    from ems.planner.horizon import end_of_next_local_day
+
+    day = datetime(2026, 12, 6, tzinfo=AMS)
+    tomorrow = day + timedelta(days=1)
+    now = day.replace(hour=13, minute=0)
+    end = end_of_next_local_day(now, AMS)
+    assert end is not None
+    # Complete contiguous prices through end of next local day so #329 keeps tomorrow evening.
+    prices: list[PriceSlot] = []
+    t = day  # from local midnight so the series is contiguous
+    while t < end:
+        h = t.hour + t.minute / 60.0
+        if t.date() == day.date() and 17 <= h < 19:
+            eur = 0.53
+        elif t.date() == tomorrow.date() and 17 <= h < 19:
+            eur = 0.56  # dearer than today by > risk — global-max bug
+        else:
+            eur = 0.47
+        prices.append(PriceSlot(t, eur))
+        t += SLOT
+    load = {
+        p.start: (
+            2500.0
+            if 17 <= p.start.hour + p.start.minute / 60.0 < 20
+            else 400.0
+        )
+        for p in prices
+    }
+    cfg = PlannerConfig(
+        degradation_eur_per_kwh=0.05,
+        risk_margin_eur_per_kwh=0.02,
+        charge_slots=12,
+        discharge_slots=24,
+        horizon_slots=96,  # fallback unused when next-day series is complete
+        daily_min_savings_eur=0.20,
+    )
+    plan = plan_rule_based(
+        prices, now, cfg, soc_pct=87.0, load_w_by=load,
+        usable_kwh=10.8, reserve_soc_pct=5.0, max_charge_w=4000.0, max_discharge_w=4000.0,
+    )
+    today_peak = [
+        s for s in plan.slots
+        if s.start.date() == day.date() and 17 <= s.start.hour < 19
+    ]
+    assert today_peak
+    assert all(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD for s in today_peak), (
+        "today's €0.53 cluster must discharge, not HOLD for tomorrow's €0.56"
+    )
+    # Preserve is today-only: do not HOLD overnight / DISCHARGE tomorrow for uneconomic peak.
+    assert not any(
+        s.intent is BatteryIntent.DISCHARGE_FOR_LOAD and s.start.date() == tomorrow.date()
+        for s in plan.slots
+    )
+    overnight = [
+        s for s in plan.slots
+        if s.start.date() == day.date() and s.start.hour >= 19
+    ]
+    assert overnight and all(
+        s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION for s in overnight
+    )
 
 
 def test_midday_build_plan_floor_still_holds_bought_energy():
