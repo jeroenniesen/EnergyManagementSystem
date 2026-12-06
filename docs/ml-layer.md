@@ -32,6 +32,18 @@ The core defines three **ports**. The statistical and rule-based implementations
 
 The UI switch is on the settings page, token-protected, same-origin/CSRF-checked (same controls contract as `../SPEC.md` §9.1). The current planner mode is surfaced in the dashboard header alongside the ownership state.
 
+> **Shipped before M6 — non-ML shadow optimiser (advice only).** `ems/planner/optimizer.py` is a
+> pure-Python dynamic programme over SoC × last-action per 15-min slot (CHARGE / HOLD / SELF,
+> switch penalty, reserve floor as a hard state bound, terminal value for stored energy, daily
+> grid-charge cap via the shared clamp). It emits the ordinary `Plan` shape and runs in ~40 ms for
+> 192 slots. It is **not** registered in `planner.factory`: `planner.mode=advisory` still falls back
+> to `rule_based`, and nothing in the control loop reads this plan. It is surfaced read-only at
+> `GET /api/advisor/optimizer` (rule-based vs optimiser plan + projected € over the same window,
+> one continuous cost model) and measured historically by `python -m ems.backtest` (no battery /
+> auto / rule-based / optimiser / hindsight, KPI *money left on table* = rule-based − hindsight).
+> It is the natural non-ML `MlPlanner` stand-in for the advisory diff once a UI exists; making it
+> executable is a separate decision that must go through the §8.11 validator and dry-run.
+
 ---
 
 ## 3. "ML proposes, the validator disposes" — the core contract
