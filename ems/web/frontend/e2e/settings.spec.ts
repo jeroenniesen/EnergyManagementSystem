@@ -627,6 +627,93 @@ test.describe("EMS settings", () => {
       await expect(page.getByTestId("night-reserve-hints")).toHaveCount(0);
       await expect(page.locator("#set-battery\\.night_reserve_kwh")).toBeDisabled();
     });
+
+    test("EMS-42: saving strategy.mode to winter in the same visit locks night-reserve", async ({
+      page,
+    }) => {
+      let strategyActive = "summer";
+      let mode = "summer";
+      await page.route("**/api/settings", async (route) => {
+        if (route.request().method() === "GET") {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              schema: [
+                {
+                  key: "strategy.mode",
+                  label: "Strategy",
+                  type: "enum",
+                  default: "auto",
+                  group: "strategy",
+                  help: "",
+                  min: null,
+                  max: null,
+                  options: ["auto", "summer", "winter"],
+                  step: null,
+                  unit: "",
+                  advanced: false,
+                  applies: "live",
+                },
+                ...BATTERY_SCHEMA,
+              ],
+              values: {
+                "strategy.mode": mode,
+                "battery.min_reserve_soc": 10,
+                "battery.night_reserve_kwh": 2,
+                "battery.overnight_load_kwh": 6,
+              },
+            }),
+          });
+          return;
+        }
+        const body = route.request().postDataJSON() as Record<string, string>;
+        if (typeof body["strategy.mode"] === "string") {
+          mode = body["strategy.mode"];
+          strategyActive = mode === "auto" ? strategyActive : mode;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            values: {
+              "strategy.mode": mode,
+              "battery.min_reserve_soc": 10,
+              "battery.night_reserve_kwh": 2,
+              "battery.overnight_load_kwh": 6,
+            },
+          }),
+        });
+      });
+      await page.route("**/api/strategy", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            mode,
+            active: strategyActive,
+            auto: mode === "auto",
+            summary: strategyActive,
+            grid_topup: false,
+            max_topup_price: 0.1,
+          }),
+        });
+      });
+      await page.goto("/");
+      await page.getByTestId("nav-manage").click();
+      await page.getByTestId("group-battery").click();
+      await expect(page.getByTestId("night-reserve-hints")).toBeVisible();
+      await expect(page.locator("#set-battery\\.night_reserve_kwh")).toBeEnabled();
+
+      await page.getByTestId("group-strategy").click();
+      await page.locator("#set-strategy\\.mode").selectOption("winter");
+      await page.getByTestId("settings-save").click();
+      await expect(page.getByTestId("settings-saved")).toBeVisible();
+
+      await page.getByTestId("group-battery").click();
+      await expect(page.getByTestId("night-reserve-winter-inactive")).toBeVisible();
+      await expect(page.locator("#set-battery\\.night_reserve_kwh")).toBeDisabled();
+    });
   });
 
   test.describe("advisor 'Apply' (B-60)", () => {

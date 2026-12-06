@@ -793,8 +793,10 @@ export const HOME_NIGHT_RESERVE = {
   /** EMS-42: winter arbitrage does not size from night_reserve_kwh. */
   winterInactiveExplainer:
     "In de winterstrategie bepaalt EMS de laadhoeveelheid uit piekverbruik plus de "
-    + "minimumreserve — niet uit nacht-reserve. Deze schuif geldt weer bij de "
+    + "minimumreserve — niet uit nacht-reserve. Deze instelling geldt weer bij de "
     + "zomerstrategie (nachtcomfort) en blijft bewaard.",
+  winterCardLabel: "Nacht-reserve",
+  winterCardBadge: "Winter",
   overrideBadge: "Instelling overschrijft geleerd",
   planReason: (configured: number, learned: number) =>
     `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; EMS verwacht vannacht ongeveer `
