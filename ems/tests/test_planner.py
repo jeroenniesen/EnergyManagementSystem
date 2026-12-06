@@ -299,7 +299,9 @@ def test_winter_late_pack_shifts_charge_past_early_medium_cheap():
     plan = plan_rule_based(
         prices, day, PlannerConfig(charge_slots=12, discharge_slots=24),
         soc_pct=8.0, load_w_by=load, usable_kwh=10.8, reserve_soc_pct=10.0,
-        max_charge_w=4000.0,
+        # 4.5 kW discharge so the 4.5 kW peak load is fully servable (B6 caps per-slot
+        # need at max_discharge_w; with 4 kW the shortfall would be 9 slots).
+        max_charge_w=4000.0, max_discharge_w=4500.0,
     )
     charge = [s for s in plan.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
     assert len(charge) == 10, f"expected 10-slot late-pack window, got {len(charge)}"
@@ -335,11 +337,15 @@ def _control_signature(plan):
 
 
 def test_buy_pool_golden_plan_slots_unchanged_fixed_arbitrage():
-    """AC4: intents/targets unchanged on the fixed-count arbitrage fixture (#315)."""
+    """AC4: intents/targets pinned on the fixed-count arbitrage fixture (#315).
+
+    B1 (per-day discharge budget) re-pinned this: both days' €0.32 mornings and the
+    second evening's €0.45 hours now discharge instead of HOLD / ALLOW.
+    """
     plan = plan_rule_based(_arbitrage_prices(), MIDNIGHT)
     digest = hashlib.sha256(repr(_control_signature(plan)).encode()).hexdigest()
     assert digest == (
-        "9b6e9d29a18f6643836e02a5d6877db49079a59c292bac04a26bd02cf73ca2b1"
+        "a32d15c9470402b34f94d82343c1264a2364a203083d8c6403f5284d06c7f032"
     )
 
 
@@ -368,8 +374,10 @@ def test_buy_pool_golden_plan_slots_unchanged_late_pack_demand():
     )
     digest = hashlib.sha256(repr(_control_signature(plan)).encode()).hexdigest()
     # W-A1: pre-peak non-charge slots are HOLD_RESERVE (not ALLOW) when charge_set is sparse.
+    # B6 re-pinned this: 4.5 kW peak load is capped at the 4 kW discharge limit, so the
+    # window is 9 slots (12:45–14:45, target 88%) instead of 10 (target 98%).
     assert digest == (
-        "3b54ccfd498139dd8aafdc166c17e5121d53e297ed54903bd72928bc77c40d00"
+        "df527d1a75382ce1db297c4593c9ab3c24d9de70a66ae5012f9e490777d213c3"
     )
 
 
@@ -400,12 +408,14 @@ def test_empty_buy_pool_fixture_summary_in_decision_reason():
     assert f"{plan.buy_pool.cheapest_slot.eur_per_kwh:.2f}".replace(".", ",") in summary
     # Wall clock of the Amsterdam slot, not UTC.
     assert plan.buy_pool.cheapest_slot.start.strftime("%H:%M") in summary
-    assert "€0,27" in summary
+    assert "€0,34" in summary
     from ems.planner.economics import max_buy_for_peak
 
-    # Default PlannerConfig: peak €0.37, rte 0.90, wear €0.05, risk €0.02 → €0.27.
+    # Merit order (B4): nothing is bought, so the reported ceiling is what the dearest
+    # unmet peak could pay — €0.45, rte 0.90, wear €0.05, risk €0.02 → €0.34 — not the
+    # cheapest discharge slot (€0.37 → €0.27). €0.37 pre-peak still sits above it.
     assert plan.buy_pool.max_buy_eur_per_kwh == max_buy_for_peak(
-        0.37, rte=0.90, deg=0.05, risk=0.02,
+        0.45, rte=0.90, deg=0.05, risk=0.02,
     )
     assert summary.count("Geen koopmoment") == 1
     assert all("Geen koopmoment" not in s.reason for s in plan.slots)
@@ -513,7 +523,9 @@ def test_midday_replan_preserves_bought_energy_for_evening_peak():
     assert pre_peak
     assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in pre_peak)
     peaks = [s for s in plan.slots if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
-    assert all("use stored energy" in s.reason and "new buy uneconomic" in s.reason for s in peaks)
+    # B5: the gate is priced from the 1 h this plan would need, not a 3 h window, so the
+    # €0.53 peak now clears break-even outright (the pack already covers it — still no buy).
+    assert all(s.reason.startswith("self-consumption") for s in peaks)
     # Shortfall 0 → peak-preserving target equals planning SoC (not a recovery footgun).
     assert plan.target_soc == pytest.approx(87.0)
 

@@ -165,7 +165,8 @@ def test_late_pack_matches_winter_on_early_medium_plus_deep_valley():
     winter = plan_rule_based(
         prices, day, PlannerConfig(charge_slots=8, round_trip_efficiency=1.0),
         soc_pct=10.0, load_w_by=load, usable_kwh=10.0, reserve_soc_pct=10.0,
-        max_charge_w=4000.0,
+        # Winter caps per-slot need at max discharge (B6); 6 kW keeps the 6-slot window.
+        max_charge_w=4000.0, max_discharge_w=6000.0,
     )
     adaptive = plan_adaptive(
         prices, fc, day, soc_pct=10.0, load_w_by=load,

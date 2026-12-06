@@ -386,9 +386,11 @@ def _clamp_shared_cycles(
             winter_cfg.round_trip_efficiency, winter_cfg.site_tz,
         )
     else:
+        # B6: no load profile — size from the battery settings summer_cfg carries.
         src = winter_cfg
         usable, watts, rte, zone = (
-            10.0, 4000.0, winter_cfg.round_trip_efficiency, winter_cfg.site_tz,
+            summer_cfg.usable_kwh, summer_cfg.max_charge_w,
+            winter_cfg.round_trip_efficiency, winter_cfg.site_tz,
         )
     return clamp_cycle_budget(
         plan,
@@ -421,7 +423,7 @@ def _daily_cap_inputs(
         watts = adaptive_cfg.max_charge_w
     else:
         cfg = winter_cfg
-        watts = 4000.0
+        watts = summer_cfg.max_charge_w  # B6: configured power, not a fixed 4 kW
     return (
         cfg.already_bought_today_kwh,
         cfg.max_daily_grid_charge_kwh,

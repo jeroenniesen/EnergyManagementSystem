@@ -495,8 +495,8 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     ),
     SettingsField(
         "planner.discharge_slots", "Discharge window", "int", 24, "planner",
-        help="Most the battery will cover during expensive hours. Each step is 15 minutes, so "
-        "24 ≈ 6 hours.",
+        help="Most the battery will cover during expensive hours, per day. Each step is "
+        "15 minutes, so 24 ≈ 6 hours.",
         min=1, max=96, unit="× 15 min", advanced=True,
     ),
     SettingsField(
