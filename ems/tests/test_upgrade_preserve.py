@@ -140,8 +140,14 @@ def test_upgrade_sh_no_unbraced_var_glued_to_ellipsis():
     text = script.read_text(encoding="utf-8")
     # Unbraced $IDENT immediately followed by Unicode ellipsis (U+2026).
     anti = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\u2026")
-    hits = [f"L{i}: {line.rstrip()}" for i, line in enumerate(text.splitlines(), 1) if anti.search(line)]
-    assert not hits, "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
+    hits = [
+        f"L{i}: {line.rstrip()}"
+        for i, line in enumerate(text.splitlines(), 1)
+        if anti.search(line)
+    ]
+    assert not hits, (
+        "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
+    )
 
     # Positive check: braced BRANCH messages expand cleanly with set -u.
     probe = subprocess.run(
