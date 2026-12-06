@@ -498,6 +498,21 @@ test.describe("EMS settings", () => {
           await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
         }
       });
+      // Explicit summer so EMS-42 winter gate does not hide summer hints.
+      await page.route("**/api/strategy", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            mode: "summer",
+            active: "summer",
+            auto: false,
+            summary: "summer",
+            grid_topup: true,
+            max_topup_price: 0.1,
+          }),
+        });
+      });
       await page.route("**/api/advisor/reserve", async (route) => {
         await route.fulfill({
           status: 200,
@@ -541,6 +556,76 @@ test.describe("EMS settings", () => {
       await page.getByTestId("group-battery").click();
       await expect(page.getByTestId("night-reserve-learned")).toContainText("onvoldoende meetdata");
       await expect(page.getByTestId("night-reserve-example")).toContainText("2.0 kWh nacht-reserve");
+    });
+
+    test("EMS-42: winter active disables night-reserve control with peak+min-reserve explainer", async ({
+      page,
+    }) => {
+      await page.route("**/api/settings", async (route) => {
+        if (route.request().method() === "GET") {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              schema: BATTERY_SCHEMA,
+              values: {
+                "battery.min_reserve_soc": 10,
+                "battery.night_reserve_kwh": 2,
+                "battery.overnight_load_kwh": 6,
+              },
+            }),
+          });
+        } else {
+          await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+        }
+      });
+      await page.route("**/api/strategy", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            mode: "winter",
+            active: "winter",
+            auto: false,
+            summary: "winter",
+            grid_topup: false,
+            max_topup_price: 0.1,
+          }),
+        });
+      });
+      await page.route("**/api/advisor/reserve", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            advice: {
+              recommended_soc_pct: 55,
+              min_reserve_soc: 10,
+              current_night_reserve_kwh: 2,
+              current_target_soc_pct: 50,
+              night_demand_kwh: 5.5,
+              label: null,
+              reason: "mock",
+              automatic: false,
+            },
+            automatic: false,
+          }),
+        });
+      });
+      await page.goto("/");
+      await page.getByTestId("nav-manage").click();
+      await page.getByTestId("group-battery").click();
+
+      await expect(page.getByTestId("night-reserve-winter-inactive")).toBeVisible();
+      await expect(page.getByTestId("night-reserve-winter-inactive")).toContainText("piekverbruik");
+      await expect(page.getByTestId("night-reserve-winter-inactive")).toContainText(
+        "minimumreserve",
+      );
+      await expect(page.getByTestId("night-reserve-winter-inactive")).toContainText(
+        "niet uit nacht-reserve",
+      );
+      await expect(page.getByTestId("night-reserve-hints")).toHaveCount(0);
+      await expect(page.locator("#set-battery\\.night_reserve_kwh")).toBeDisabled();
     });
   });
 

@@ -161,6 +161,16 @@ describe("PlanStory rendering", () => {
     expect(withoutBadge).not.toContain('data-testid="plan-story-override-learned-badge"');
   });
 
+  test("EMS-42: omitting night-reserve props (winter) hides plan-reason line", () => {
+    const html = renderToStaticMarkup(createElement(PlanStory, {
+      story: storyData([], [storySlot(0)], 0),
+      nightReserveConfiguredKwh: null,
+      nightReserveLearnedKwh: null,
+    }));
+    expect(html).not.toContain('data-testid="plan-story-night-reserve-reason"');
+    expect(html).not.toContain("nacht-reserve");
+  });
+
   test("B-96: recent review renders as a collapsed plan-header disclosure", () => {
     const html = renderToStaticMarkup(createElement(PlanStory, {
       story: storyData([], [storySlot(0)], 0),

@@ -33,6 +33,7 @@ import {
   LIVE_WRITING_PANEL,
   learnedNightKwhFromAdvice,
   nightReserveComfortHours,
+  nightReserveUiActive,
   humanize,
 } from "./labels";
 import { attachNumberInputWheel, resolveNumberBlur } from "./numberInput";
@@ -486,6 +487,19 @@ export function NightReserveSettingsHint({
   );
 }
 
+/** EMS-42 — winter path does not size from night_reserve_kwh. */
+export function NightReserveWinterInactiveHint() {
+  return (
+    <p
+      className="advisor-hint"
+      role="status"
+      data-testid="night-reserve-winter-inactive"
+    >
+      {HOME_NIGHT_RESERVE.winterInactiveExplainer}
+    </p>
+  );
+}
+
 function SolarConfidenceHint({
   advice,
   currentPct,
@@ -634,6 +648,8 @@ export function Settings({
   const [impact, setImpact] = useState<Impact | null>(null);
   const [solarAdvice, setSolarAdvice] = useState<SolarConfidenceAdvice | null>(null);
   const [reserveAdvice, setReserveAdvice] = useState<ReserveAdvicePayload | null>(null);
+  /** Resolved season from /api/strategy — winter disables night-reserve control (EMS-42). */
+  const [strategyActive, setStrategyActive] = useState<string | null>(null);
   // True right after the solar-confidence hint's "Apply" is tapped, until: the field is edited
   // manually again, the pending edit is discarded, or it's saved (B-60) — see SolarConfidenceHint.
   const [solarAdviceApplied, setSolarAdviceApplied] = useState(false);
@@ -901,6 +917,23 @@ export function Settings({
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await apiFetch("/api/strategy");
+        if (!r.ok) return;
+        const b: { active?: string } = await r.json();
+        if (alive && typeof b.active === "string") setStrategyActive(b.active);
+      } catch {
+        /* best-effort — treat as non-winter until known */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   function set(key: string, v: number | boolean | string) {
     setEdited((prev) => ({ ...prev, [key]: v }));
     setStatus("idle");
@@ -1153,13 +1186,16 @@ export function Settings({
 
   function renderField(f: SettingField) {
     const highlighted = f.key === highlightKey ? " field-highlight" : "";
+    const nightReserveEditable = nightReserveUiActive(strategyActive);
+    const nightReserveWinterLocked =
+      f.key === "battery.night_reserve_kwh" && !nightReserveEditable;
     return (
       <div className={`field-with-hint${highlighted}`} key={f.key}>
         <Field
           field={f}
           value={edited[f.key]}
           error={errors[f.key]}
-          disabled={status === "saving" || !canOperate}
+          disabled={status === "saving" || !canOperate || nightReserveWinterLocked}
           secretSet={Boolean(values[`${f.key}.__set`])}
           restartPending={restartPendingKeys.has(f.key)}
           onChange={(v) => {
@@ -1197,15 +1233,19 @@ export function Settings({
           </p>
         )}
         {f.key === "battery.night_reserve_kwh" && (
-          <NightReserveSettingsHint
-            nightReserveKwh={Number(edited[f.key] ?? f.default)}
-            overnightLoadKwh={Number(
-              edited["battery.overnight_load_kwh"] ??
-                schema?.find((x) => x.key === "battery.overnight_load_kwh")?.default ??
-                6,
-            )}
-            learnedKwh={learnedNightKwhFromAdvice(reserveAdvice?.night_demand_kwh)}
-          />
+          nightReserveEditable ? (
+            <NightReserveSettingsHint
+              nightReserveKwh={Number(edited[f.key] ?? f.default)}
+              overnightLoadKwh={Number(
+                edited["battery.overnight_load_kwh"] ??
+                  schema?.find((x) => x.key === "battery.overnight_load_kwh")?.default ??
+                  6,
+              )}
+              learnedKwh={learnedNightKwhFromAdvice(reserveAdvice?.night_demand_kwh)}
+            />
+          ) : (
+            <NightReserveWinterInactiveHint />
+          )
         )}
         {f.key === "planner.solar_confidence" && solarAdvice && (
           <SolarConfidenceHint

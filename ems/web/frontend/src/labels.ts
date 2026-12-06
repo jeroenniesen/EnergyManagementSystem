@@ -790,11 +790,23 @@ export const HOME_NIGHT_RESERVE = {
   minReserveExplainer:
     "Minimumreserve is je noodrem — EMS laat de batterij hier niet onder zakken. "
     + "Nacht-reserve is extra comfort bovenop het verwachte nachtverbruik.",
+  /** EMS-42: winter arbitrage does not size from night_reserve_kwh. */
+  winterInactiveExplainer:
+    "In de winterstrategie bepaalt EMS de laadhoeveelheid uit piekverbruik plus de "
+    + "minimumreserve — niet uit nacht-reserve. Deze schuif geldt weer bij de "
+    + "zomerstrategie (nachtcomfort) en blijft bewaard.",
   overrideBadge: "Instelling overschrijft geleerd",
   planReason: (configured: number, learned: number) =>
     `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; EMS verwacht vannacht ongeveer `
     + `${learned.toFixed(1)} kWh nodig te hebben.`,
 } as const;
+
+/** True when night-reserve UI should be editable / advice-bearing (summer path). */
+export function nightReserveUiActive(
+  strategyActive: string | null | undefined,
+): boolean {
+  return strategyActive !== "winter";
+}
 
 /** Typical sunset→sunrise span for the comfort-hours example (matches overnight_load semantics). */
 export const NIGHT_RESERVE_COMFORT_HOURS = 12;

@@ -41,9 +41,11 @@ import {
   HOME_HERO,
   HOME_MORE_NEST,
   HOME_MORE_TOGGLE,
+  HOME_NIGHT_RESERVE,
   homeConfidenceReasonNl,
   homeHeadlineNl,
   humanize,
+  nightReserveUiActive,
   OUTCOME_LABEL,
   pickDeviceHealthAlert,
   SIGNAL_NAME,
@@ -356,6 +358,23 @@ function NightReserveAdvice({ advice }: { advice: ReserveAdvice }) {
         {advice.reason}
       </p>
       <p className="advisor-hint">Advice only — this never changes your settings.</p>
+    </section>
+  );
+}
+
+/** EMS-42: winter does not use night_reserve_kwh — explain instead of summer advice. */
+function NightReserveWinterNote() {
+  return (
+    <section className="charge-need reserve-advice" data-testid="reserve-advice-winter">
+      <div className="override-head">
+        <span className="metric-label">Night reserve</span>
+        <span className="badge badge-amber" data-testid="reserve-advice-winter-badge">
+          Winter
+        </span>
+      </div>
+      <p className="plan-reason" data-testid="reserve-advice-winter-reason">
+        {HOME_NIGHT_RESERVE.winterInactiveExplainer}
+      </p>
     </section>
   );
 }
@@ -1216,8 +1235,16 @@ export function App() {
             provenance={batteryPlan?.provenance}
             recentReview={story?.recent_review?.message ?? null}
             dataQuality={alertsData?.data_quality}
-            nightReserveConfiguredKwh={reserveAdvice?.current_night_reserve_kwh ?? null}
-            nightReserveLearnedKwh={reserveAdvice?.night_demand_kwh ?? null}
+            nightReserveConfiguredKwh={
+              nightReserveUiActive(strategy?.active)
+                ? (reserveAdvice?.current_night_reserve_kwh ?? null)
+                : null
+            }
+            nightReserveLearnedKwh={
+              nightReserveUiActive(strategy?.active)
+                ? (reserveAdvice?.night_demand_kwh ?? null)
+                : null
+            }
             buyPool={
               decision?.buy_pool
               ?? batteryPlan?.reason?.buy_pool
@@ -1333,7 +1360,9 @@ export function App() {
           <EnergyDistribution />
 
           {chargeNeed && <ChargeTarget n={chargeNeed} />}
-          {reserveAdvice && <NightReserveAdvice advice={reserveAdvice} />}
+          {nightReserveUiActive(strategy?.active)
+            ? (reserveAdvice && <NightReserveAdvice advice={reserveAdvice} />)
+            : <NightReserveWinterNote />}
 
           {decision && decision.outcome !== "unconfigured" && (
             <section className="decision" data-testid="decision">
