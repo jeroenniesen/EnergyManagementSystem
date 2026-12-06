@@ -136,7 +136,8 @@ SOLAR_SOAK_REASON_PREFIX = "Zon laadt de batterij"
 
 
 def is_solar_soak_slot(slot: PlanSlot | None) -> bool:
-    return slot is not None and (slot.reason or "").startswith(SOLAR_SOAK_REASON_PREFIX)
+    # ``in``, not ``startswith``: overlays (stale-meter "Voorzichtig: …") prefix the reason.
+    return slot is not None and SOLAR_SOAK_REASON_PREFIX in (slot.reason or "")
 
 # F-23 / #332: cautious planning when EV or grid meter freshness is uncertain.
 STALE_METER_PLAN_REASON = "Voorzichtig: meter verouderd"

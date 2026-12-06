@@ -456,6 +456,7 @@ def plan_rule_based(
         reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
         max_discharge_w=discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
         site_tz=cfg.site_tz, solar_w_by=(solar_w_by or None) if cfg.solar_aware else None,
+        hold_soaks_solar=False,
     )
 
 
@@ -660,6 +661,7 @@ def _plan_group_buys(
     value_of: Callable[[float], float],
     resident_cap_eur: float = 0.0,
     credit_between: Callable[[datetime | None, datetime], float] | None = None,
+    credit_after: datetime | None = None,
 ) -> _GroupBuys:
     """Grid buys for one day's peaks: the best of three window shapes (V5).
 
@@ -689,8 +691,10 @@ def _plan_group_buys(
         return credit_between(after, before) if credit_between is not None else 0.0
 
     # B3: P10 solar soaked before each group is free energy, available just before it.
+    # ``credit_after``: sun before it was already counted by an earlier group (today's soak
+    # must not be credited again to tomorrow's buy).
     solar: list[tuple[datetime | None, float]] = []
-    prev: datetime | None = None
+    prev: datetime | None = credit_after
     for g in groups:
         kwh = credit(prev, g[0])
         if kwh > 1e-9:
@@ -744,7 +748,7 @@ def _plan_group_buys(
             + [(g[0], 1, g, 0.0) for g in groups],
             key=lambda e: (e[0], e[1]),
         )
-        energy, targets, last_end = stored, {}, None
+        energy, targets, last_end = stored, {}, credit_after
         for _, kind, item, added in events:
             if kind == 1:
                 # The window setpoint excludes later sun: if the sun comes first, the
@@ -763,7 +767,7 @@ def _plan_group_buys(
     options: list[tuple[float, int, list[tuple[set[datetime], float]], float | None]] = []
 
     # Split: one window per group, chronological.
-    energy, prev_end = stored, None
+    energy, prev_end = stored, credit_after
     split: list[tuple[set[datetime], float]] = []
     split_ceiling: float | None = None
     for g in groups:
@@ -797,7 +801,7 @@ def _plan_group_buys(
     # Single window anywhere before the last group, sized for that group only: such a
     # window may land after the earlier group, so it must not buy for it.
     if len(groups) > 1:
-        energy, prev_end = stored, None
+        energy, prev_end = stored, credit_after
         for g in groups[:-1]:
             energy = min(capacity_kwh, energy + credit(prev_end, g[0]))
             energy = max(0.0, energy - sum(need_by.get(d, 0.0) for d in g))
@@ -1012,11 +1016,15 @@ def _plan_winter(
                 if t < before and (after is None or t > after)
             )
 
-        def group(cands: list[PriceSlot], peaks: set[datetime], avail: float) -> _GroupBuys:
+        def group(
+            cands: list[PriceSlot], peaks: set[datetime], avail: float,
+            credit_after: datetime | None = None,
+        ) -> _GroupBuys:
             # Soak slots charge from the sun already; never buy grid energy in them.
             cands = [p for p in cands if p.start not in soak_surplus]
             return _plan_group_buys(
                 candidates=cands, peaks=peaks, credit_between=credit_between,
+                credit_after=credit_after,
                 profitable=profitable, need_by=need_by,
                 price_at=price_at, avail_kwh=avail, capacity_kwh=capacity_kwh,
                 reserve_kwh=reserve_kwh, usable_kwh=usable_kwh, slot_kwh=slot_stored_kwh,
@@ -1041,7 +1049,7 @@ def _plan_winter(
             # those slots stopped at once and the overnight buy for tomorrow never happened.
             later_choice = group(
                 [p for p in horizon if last_today < p.start < max(later_peaks)],
-                later_peaks, today_choice.energy_after_kwh,
+                later_peaks, today_choice.energy_after_kwh, credit_after=last_today,
             )
             charge_set |= set(later_choice.starts)
             slot_target.update(later_choice.targets)
@@ -1171,7 +1179,7 @@ def _plan_winter(
         plan, start_soc_pct=soc_pct, load_w_by=load_w_by, usable_kwh=usable_kwh,
         reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
         max_discharge_w=max_discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
-        site_tz=cfg.site_tz, solar_w_by=solar or None,
+        site_tz=cfg.site_tz, solar_w_by=solar or None, hold_soaks_solar=False,
     )
 
 

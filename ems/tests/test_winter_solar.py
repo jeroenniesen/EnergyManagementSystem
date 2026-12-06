@@ -128,3 +128,69 @@ def test_peak_hold_latch_lets_a_solar_soak_through_and_stays_armed():
     # A plain ALLOW blip while latched is still remapped to HOLD (EMS-38 unchanged).
     intent, _, holding, _ = resolve_peak_hold_anti_flap(ALLOW, holding=True, **kwargs)
     assert intent is HOLD and holding
+
+
+# --- review follow-ups -----------------------------------------------------------------
+
+def test_todays_soak_is_not_credited_again_to_tomorrows_buy():
+    from datetime import timedelta
+
+    d0 = datetime(2026, 3, 2, tzinfo=AMS)
+    slots = [PriceSlot(d0 + timedelta(minutes=15 * k), PRICES[(k // 4) % 24])
+             for k in range(192)]
+    load = {p.start: float(LOAD[p.start.hour]) for p in slots}
+
+    def run(today_sun: bool):
+        solar = {
+            p.start: float(SOLAR_P10[p.start.hour])
+            if (today_sun or p.start.date() != d0.date()) else 0.0
+            for p in slots
+        }
+        plan = plan_rule_based(
+            slots, datetime(2026, 3, 2, 12, 1, tzinfo=AMS), PlannerConfig(solar_aware=True),
+            soc_pct=50.0, load_w_by=load, usable_kwh=10.8, reserve_soc_pct=10.0,
+            max_charge_w=4000.0, solar_w_by=solar,
+        )
+        return [s for s in plan.slots if s.intent is CHARGE and s.start.date() > d0.date()]
+
+    assert len(run(True)) == len(run(False)) > 0
+
+
+def test_winter_evening_reserve_does_not_model_standby_as_soaking():
+    from ems.planner.projection import apply_evening_reserve
+    from ems.planner.schedule import Plan, PlanSlot
+
+    day = datetime(2026, 3, 2, tzinfo=AMS)
+    sunny, late_morning = day.replace(hour=10), day.replace(hour=11)
+    ev1, ev2 = day.replace(hour=18), day.replace(hour=18, minute=15)
+    slots = (PlanSlot(sunny, HOLD, "h"), PlanSlot(late_morning, DISCHARGE, "m"),
+             PlanSlot(ev1, DISCHARGE, "e"), PlanSlot(ev2, DISCHARGE, "e"))
+    plan = Plan(created_at=day, slots=slots, strategy="winter")
+    kwargs = dict(start_soc_pct=30.0,
+                  load_w_by={sunny: 0.0, late_morning: 3000.0, ev1: 4000.0, ev2: 4000.0},
+                  usable_kwh=10.0, reserve_soc_pct=10.0, max_charge_w=4000.0,
+                  max_discharge_w=4000.0, round_trip_efficiency=1.0, site_tz=AMS,
+                  solar_w_by={sunny: 4000.0})
+    soaking = apply_evening_reserve(plan, **kwargs)
+    standby = apply_evening_reserve(plan, hold_soaks_solar=False, **kwargs)
+    assert soaking.slots[1].intent is DISCHARGE      # summer-style HOLD would refill
+    assert standby.slots[1].intent is HOLD           # winter standby does not
+
+
+def test_unstamped_p10_is_capped_at_sixty_percent_of_p50():
+    from ems.planner.strategy import _winter_commit_solar
+
+    t = NOW
+    got = _winter_commit_solar([
+        ForecastSlot(t, 1000.0, 1000.0, 1200.0, real_p10=False),   # Solcast fallback P10=P50
+        ForecastSlot(t.replace(hour=1), 300.0, 1000.0, 1200.0, real_p10=True),
+    ])
+    assert got[t] == 600.0
+    assert got[t.replace(hour=1)] == 300.0
+
+
+def test_soak_tag_survives_an_overlay_prefix():
+    from ems.planner.schedule import PlanSlot
+
+    slot = PlanSlot(NOW, ALLOW, f"Voorzichtig: meter verouderd — {SOLAR_SOAK_REASON_PREFIX}: …")
+    assert is_solar_soak_slot(slot)

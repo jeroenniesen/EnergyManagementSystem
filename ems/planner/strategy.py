@@ -266,8 +266,8 @@ def build_plan(
             # B3: commitments use the pessimistic P10 (SPEC §6.3); ignored unless the
             # opt-in planner.winter_solar_aware is on.
             solar_w_by=(
-                {f.start: max(0.0, float(f.p10_w)) for f in (forecast or [])}
-                if getattr(winter_cfg, "solar_aware", False) else None
+                _winter_commit_solar(forecast) if getattr(winter_cfg, "solar_aware", False)
+                else None
             ),
         )
     else:
@@ -306,6 +306,22 @@ def build_plan(
     return _apply_savings_floor(
         plan, prices, load_w_by, winter_cfg, adaptive_cfg,
     )
+
+
+# Without a provider-stamped P10 (#330), count at most this share of P50 — the same ratio
+# Forecast.Solar / mock synthesise, and stricter than a Solcast P10 that fell back to P50.
+_UNSTAMPED_P10_SHARE = 0.6
+
+
+def _winter_commit_solar(forecast: list[ForecastSlot] | None) -> dict[datetime, float]:
+    """Pessimistic solar per slot for winter commitments (B3): real P10, else ≤ 0.6 × P50."""
+    out: dict[datetime, float] = {}
+    for f in forecast or []:
+        p10 = max(0.0, float(f.p10_w))
+        if not getattr(f, "real_p10", False):
+            p10 = min(p10, _UNSTAMPED_P10_SHARE * max(0.0, float(f.p50_w)))
+        out[f.start] = p10
+    return out
 
 
 def _maybe_apply_must_charge(

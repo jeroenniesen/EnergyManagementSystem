@@ -99,15 +99,6 @@ def _current_slot_is_solar_soak(plan, now: datetime) -> bool:
     from ems.planner.reason import is_solar_soak_slot
 
     return is_solar_soak_slot(plan.intent_at(now))
-    from ems.planner.reason import is_solar_soak_slot
-
-    for slot in getattr(plan, "slots", ()) or ():
-        if slot.start <= now < slot.end_time() if hasattr(slot, "end_time") else (
-            slot.start <= now < slot.start + timedelta(minutes=15)
-        ):
-            return is_solar_soak_slot(slot)
-    return False
-
 
 
 class _CommandSuperseded(Exception):
