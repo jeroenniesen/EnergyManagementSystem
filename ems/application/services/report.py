@@ -24,11 +24,21 @@ class ReportService:
         finance = require_collaborator(self.context.finance_window, "finance_window")
         days = await finance(start, end, now_local)
 
-        def total(key: Literal["grid_cost_eur", "battery_cost_eur", "saved_eur",
-                               "grid_import_kwh", "grid_export_kwh",
-                               "solar_self_use_eur", "avoided_expensive_eur",
-                               "battery_contribution_eur",
-                               "saved_vs_auto_eur", "auto_cost_eur"]) -> float | None:
+        def total(
+            key: Literal[
+                "grid_cost_eur",
+                "battery_cost_eur",
+                "saved_eur",
+                "baseline_cost_eur",
+                "grid_import_kwh",
+                "grid_export_kwh",
+                "solar_self_use_eur",
+                "avoided_expensive_eur",
+                "battery_contribution_eur",
+                "saved_vs_auto_eur",
+                "auto_cost_eur",
+            ],
+        ) -> float | None:
             vals = [value for d in days if (value := d.get(key)) is not None]
             return round(sum(vals), 2) if vals else None
 
@@ -40,6 +50,9 @@ class ReportService:
             "grid_cost_eur": total("grid_cost_eur"),
             "battery_cost_eur": total("battery_cost_eur"),
             "saved_eur": total("saved_eur"),
+            # Same home without a battery, over the same priced slots (UX review: bill waterfall
+            # baseline → savings parts → grid cost + wear).
+            "baseline_cost_eur": total("baseline_cost_eur"),
             "solar_self_use_eur": total("solar_self_use_eur"),
             "avoided_expensive_eur": total("avoided_expensive_eur"),
             "battery_contribution_eur": total("battery_contribution_eur"),

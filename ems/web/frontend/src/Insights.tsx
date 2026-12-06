@@ -69,7 +69,7 @@ type Report = {
   tariff_warnings?: TariffWarning[];
 };
 
-type Period = "day" | "week" | "month" | "year";
+export type Period = "day" | "week" | "month" | "year";
 const PERIODS: Period[] = ["day", "week", "month", "year"];
 
 function ymd(dt: Date): string {
@@ -384,8 +384,11 @@ function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
   );
 }
 
-export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
-  const [period, setPeriod] = useState<Period>("day");
+export function Insights({
+  canOperate = true,
+  initialPeriod = "day",
+}: { canOperate?: boolean; initialPeriod?: Period } = {}) {
+  const [period, setPeriod] = useState<Period>(initialPeriod);
   const [anchor, setAnchor] = useState<string>(todayStr());
   const [report, setReport] = useState<Report | null>(null);
   const [prevReport, setPrevReport] = useState<Report | null>(null);
@@ -448,10 +451,11 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
   // direction stay sane.
   const sections: NavSection[] = [{ id: "insights-sec-week", label: T.nav.week }];
   if (report && hasData && f) {
+    // Money leads (UX review PR 4): what it cost and saved, before scores and energy detail.
+    sections.push({ id: "insights-sec-money", label: T.nav.money });
     sections.push({ id: "insights-sec-scores", label: T.nav.scores });
     sections.push({ id: "insights-sec-energy", label: T.nav.energy });
     if (report.gas) sections.push({ id: "insights-sec-gas", label: T.nav.gas });
-    sections.push({ id: "insights-sec-money", label: T.nav.money });
     sections.push({ id: "insights-sec-whatif", label: T.nav.whatif });
   }
   // #224 Appliances card stays on the page (below Insights h2 for heading-order) but is
@@ -543,6 +547,10 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
               {warning.message}
             </p>
           ))}
+          <div id="insights-sec-money">
+            <FinanceSection period={period} anchor={anchor} />
+          </div>
+
           {/* One consistent anatomy per card (B-37-style): ring | headline word | trend chip |
               ONE detail line. The full explanation lives behind the ring's own hover tooltip AND
               a "More" disclosure on the detail line (Settings' field-help idiom) — never as a
@@ -633,9 +641,8 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
             </div>
           </div>
 
-          {/* Page order stays exactly as it was (Gas before Money) — a restructure of the stack
-              is a separate loop's job; the nav below is ordered to MATCH this actual order so
-              the active-section tracking and the "next" direction of each tap stay sane. */}
+          {/* The nav above is ordered to MATCH this page order (money → scores → energy → gas)
+              so the active-section tracking and the "next" direction of each tap stay sane. */}
           {report.gas && (
             <div id="insights-sec-gas">
               <GasPanel gas={report.gas} partial={report.partial} />
@@ -650,9 +657,6 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
             </div>
           )}
 
-          <div id="insights-sec-money">
-            <FinanceSection period={period} anchor={anchor} />
-          </div>
         </>
       )}
 

@@ -12,6 +12,7 @@ def test_report_service_delegates_report_and_finance():
 
     async def finance(*args):
         return [{"saved_eur": 1.25, "grid_cost_eur": 2, "battery_cost_eur": 0.5,
+                 "baseline_cost_eur": 3.75,
                  "grid_import_kwh": 3, "grid_export_kwh": 1, "price_coverage": 1,
                  "has_data": True}]
 
@@ -22,6 +23,8 @@ def test_report_service_delegates_report_and_finance():
     assert asyncio.run(svc.report("day", now, now, "x", False, now)) == {"ok": True}
     result = asyncio.run(svc.finance(now, now, now, "day", "x", False))
     assert result["totals"]["saved_eur"] == 1.25
+    # Waterfall identity: baseline − saved = grid cost + wear.
+    assert result["totals"]["baseline_cost_eur"] == 3.75
     local = datetime(2026, 7, 28, 12, tzinfo=ZoneInfo("Europe/Amsterdam"))
     result = asyncio.run(svc.finance(local, local, local, "day", "x", False))
     assert result["window_start"] == "2026-07-28T10:00:00+00:00"
