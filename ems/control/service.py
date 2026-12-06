@@ -401,11 +401,13 @@ class ControlContext:
     # cleared on every idempotent decide, so it cannot own this dedupe).
     floor_anti_flap_box: dict[str, Any] = field(
         default_factory=lambda: {"holding": False, "audit_sig": None})
-    # Peak-hold anti-flap latch (EMS-38): above the floor band, keep HOLD while a later peak
-    # remains so morning HOLD↔ALLOW thrash cannot drain bought energy and burn commitment
-    # switches on catch-up CHARGE. Same audit_sig shape as floor_anti_flap_box.
+    # Peak-hold anti-flap latch (EMS-38): above the floor band, arm on planner HOLD with a later
+    # peak so morning HOLD↔ALLOW thrash cannot drain bought energy and burn commitment switches
+    # on catch-up CHARGE. Fresh ALLOW is never remapped (summer / fail-safe). `no_peak_streak`
+    # clears the latch after sustained no-peak cycles (#442 no-trade preserve). Same audit_sig
+    # shape as floor_anti_flap_box.
     peak_hold_anti_flap_box: dict[str, Any] = field(
-        default_factory=lambda: {"holding": False, "audit_sig": None})
+        default_factory=lambda: {"holding": False, "audit_sig": None, "no_peak_streak": 0})
     # Captured by control_tick after effective_intent returns so a control.overrun audit row can
     # attribute the breach to the value the tick reached (B-80 task 4 review). Read by
     # _handle_overrun. None when no tick has run yet (or the tick timed out before reaching
@@ -1873,31 +1875,48 @@ class ControlService:
             box["holding"] = holding
             if not holding:
                 box["audit_sig"] = None
-            # Peak-hold anti-flap (EMS-38): above the floor band, prefer HOLD while a later peak
-            # remains so HOLD↔ALLOW cannot drain bought energy and spend commitment switches on
-            # catch-up CHARGE. Skipped while the floor latch owns the band. GRID_CHARGE /
-            # DISCHARGE / EXPORT clear via resolve_peak_hold_anti_flap (non-HOLD/ALLOW intents).
+            # Peak-hold anti-flap (EMS-38): above the floor band, arm on planner HOLD with a later
+            # peak so HOLD↔ALLOW flaps cannot drain bought energy and spend commitment switches on
+            # catch-up CHARGE. Fresh ALLOW is never remapped (summer adaptive / fail-safe AUTO).
+            # Fail-safe / unsafe validation / incomplete prices clear the latch immediately.
+            # Skipped while the floor latch owns the band. GRID_CHARGE / DISCHARGE / EXPORT clear
+            # via resolve_peak_hold_anti_flap (non-HOLD/ALLOW intents).
             peak_box = self._ctx.peak_hold_anti_flap_box
             if not holding:
+                price_failsafe = (
+                    self._price_horizon_status is not None
+                    and not self._price_horizon_status.ok
+                )
+                peak_failsafe = (
+                    self._data_quality(now) == "unsafe"
+                    or (_v is not None and not _v.ok)
+                    or price_failsafe
+                    or getattr(self._decision_engine, "last_validator_rejected", False)
+                )
                 plan_for_peak = None
                 try:
                     pp = self.current_plan(now)
                     plan_for_peak = None if pp is None else pp[2]
                 except Exception:
                     _log.debug("peak-hold plan lookup failed (non-fatal)", exc_info=True)
-                intent, peak_note, peak_holding = resolve_peak_hold_anti_flap(
+                intent, peak_note, peak_holding, no_peak_streak = resolve_peak_hold_anti_flap(
                     intent,
                     soc_pct=soc_now,
                     min_reserve_soc=floor,
                     observed_mode=observed,
                     has_later_peak=plan_has_later_peak(plan_for_peak, now),
                     holding=bool(peak_box.get("holding")),
+                    no_peak_streak=int(peak_box.get("no_peak_streak") or 0),
+                    clear_after=self._intent_persistence_cycles(),
+                    failsafe=peak_failsafe,
                 )
                 peak_box["holding"] = peak_holding
+                peak_box["no_peak_streak"] = no_peak_streak
                 if not peak_holding:
                     peak_box["audit_sig"] = None
             else:
                 peak_box["holding"] = False
+                peak_box["no_peak_streak"] = 0
                 peak_box["audit_sig"] = None
             self._ctx.intended_mode_box["value"] = intent
         # decide() uses `observed` for the idempotency gate; its post-write CONFIRM re-reads the
@@ -1923,7 +1942,9 @@ class ControlService:
                 or self._controller.export_probe_active(now)
             ),
         )
-        commitment_used = int(getattr(self._controller, "commitment_switches_today", 0) or 0)
+        # Use the date-aware counter so yesterday's commitment count cannot delay today's first
+        # GRID_CHARGE (re-entry check runs before decide()'s midnight roll).
+        commitment_used = int(self._controller._effective_commitment_switches(now))
         commitment_cap = int(
             getattr(self._controller, "max_commitment_switches_per_day", 4) or 4)
         # Re-entry confirmation only while budget remains — a spent cap must still surface

@@ -108,42 +108,71 @@ def resolve_peak_hold_anti_flap(
     observed_mode: PhysicalMode | None,
     has_later_peak: bool,
     holding: bool,
+    no_peak_streak: int = 0,
+    clear_after: int = 2,
+    failsafe: bool = False,
     floor_resume_pp: float = _FLOOR_RESUME_PP,
-) -> tuple[BatteryIntent, str | None, bool]:
+) -> tuple[BatteryIntent, str | None, bool, int]:
     """Keep high-SoC energy on HOLD while a later peak remains — no HOLD↔ALLOW thrash (EMS-38).
 
-    Returns ``(effective_intent, reason_or_None, new_holding)``.
+    Returns ``(effective_intent, reason_or_None, new_holding, new_no_peak_streak)``.
 
-    Arms when SoC is **above** the floor anti-flap band, a later peak remains, and the planner
-    intent is HOLD or ALLOW. While latched, ALLOW is remapped to HOLD so vendor AUTO cannot drain
-    overnight buys and then burn ``commitment_switches`` on catch-up CHARGE. Real winter
+    **Winter-only latch, not a blanket ALLOW→HOLD.** Arms only when the planner already emits
+    ``HOLD_RESERVE`` with a later peak above the floor band (winter rule-based already HOLDs
+    before the evening peak). Fresh ``ALLOW_SELF_CONSUMPTION`` is never remapped — summer
+    adaptive solar-first / house-on-battery stay AUTO, and fail-safe / unsafe-plan ALLOW must
+    stay vendor self-consumption (SPEC §8.8 / §8.11). While latched, ALLOW flaps (including a
+    one-cycle no-trade plan blip) remap back to HOLD. Sustained no-peak for ``clear_after``
+    consecutive cycles releases so #442 no-trade preserve is not frozen into IDLE. Real winter
     transitions stay open: ``GRID_CHARGE_TO_TARGET``, ``DISCHARGE_FOR_LOAD``, and
-    ``EXPORT_FOR_PROFIT`` clear the latch and pass through. Unknown SoC / no peak / floor band →
-    no remap (floor latch owns empty-pack idle↔auto).
+    ``EXPORT_FOR_PROFIT`` clear the latch. ``failsafe=True`` clears immediately and never
+    remaps. ``observed_mode`` keeps the floor-style call shape for callers.
     """
+    if failsafe:
+        return intent, None, False, 0
     if intent not in _PEAK_HOLD_INTENTS:
-        return intent, None, False
-    if soc_pct is None or not has_later_peak:
-        return intent, None, False
+        return intent, None, False, 0
+    if soc_pct is None:
+        return intent, None, False, 0
 
     floor = float(min_reserve_soc)
     # Stay out of the floor latch band so the two remappers never fight.
     above_floor = soc_pct >= floor + floor_resume_pp
     if not above_floor:
-        return intent, None, False
+        return intent, None, False, 0
 
-    # Prefer HOLD while a peak remains: suppress ALLOW drain (and keep an existing HOLD latch).
-    if intent is BatteryIntent.ALLOW_SELF_CONSUMPTION:
+    # Planner HOLD with a later peak — arm (or refresh) the latch. Quiet: persistence / decide
+    # still perform the real winter charge→HOLD write when leaving AUTO/CHARGE.
+    if intent is BatteryIntent.HOLD_RESERVE and has_later_peak:
+        return BatteryIntent.HOLD_RESERVE, None, True, 0
+
+    # While latched, remap ALLOW → HOLD so HOLD↔ALLOW thrash (and brief no-trade blips) cannot
+    # drain bought energy in vendor AUTO. Fresh ALLOW (not latched) passes through unchanged —
+    # summer adaptive + intentional self-consumption must not be idled just because a later
+    # DISCHARGE_FOR_LOAD exists.
+    if holding and intent is BatteryIntent.ALLOW_SELF_CONSUMPTION:
         reason = (
             f"SoC {soc_pct:.0f}% held for a later peak (peak-hold anti-flap); "
             f"not switching hold_reserve↔self-consumption"
         )
-        return BatteryIntent.HOLD_RESERVE, reason, True
+        if has_later_peak:
+            return BatteryIntent.HOLD_RESERVE, reason, True, 0
+        streak = max(0, int(no_peak_streak)) + 1
+        if streak < max(1, int(clear_after)):
+            return BatteryIntent.HOLD_RESERVE, reason, True, streak
+        # Sustained no-peak → release (#442 no-trade / flat-day preserve).
+        return intent, None, False, 0
 
-    # Planner already HOLD — arm the latch so a later ALLOW flap remaps. Quiet: persistence /
-    # decide still perform the real winter charge→HOLD write when leaving AUTO/CHARGE.
-    # `observed_mode` / `holding` keep the floor-style call shape for callers.
-    return BatteryIntent.HOLD_RESERVE, None, True
+    # HOLD without a later peak: keep the latch briefly so a peak/no-peak plan flap cannot clear
+    # on the HOLD half-cycle, then release.
+    if holding and intent is BatteryIntent.HOLD_RESERVE and not has_later_peak:
+        streak = max(0, int(no_peak_streak)) + 1
+        if streak < max(1, int(clear_after)):
+            return BatteryIntent.HOLD_RESERVE, None, True, streak
+        return intent, None, False, 0
+
+    # Fresh ALLOW, or HOLD with no peak and not latched — pass through, do not arm.
+    return intent, None, False, 0
 
 
 class SafetyValidator:
