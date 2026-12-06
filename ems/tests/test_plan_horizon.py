@@ -314,8 +314,8 @@ def test_horizon_14_day_replay_counts_extra_afternoon_buy_slots():
                     pool_afternoon += 1
     # B1/B2/V5 (per-day discharge budget, merit-order ceiling, per-cluster windows):
     # more profitable buys land in the next-day afternoon valley and savings rise.
-    assert extra_afternoon == 18
+    assert extra_afternoon == 19
     assert pool_afternoon == 84
     assert savings_short == 0.0
-    assert round(savings_long, 2) == 33.39
+    assert round(savings_long, 2) == 36.06
 

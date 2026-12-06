@@ -153,9 +153,10 @@ def test_b6_peak_need_is_capped_at_discharge_power():
 def test_v5_midday_dip_refills_for_the_evening_and_morning_is_served():
     """V5: night window for the morning, cheaper midday window for the evening."""
     now = datetime(2026, 12, 7, 0, 1, tzinfo=AMS)
-    # On DAY_B the split is worth ~€0.06 — under the default €0.10 switch threshold.
+    # Default: the morning top-up is worth less than the €0.10 an extra window must earn,
+    # so one midday window serves the evening — never the dearer night (review s1/DAY_B).
     default = _plan(_day(DAY_B, 7), now, 15.0)
-    assert {s.start.astimezone(AMS).hour for s in _charges(default)} <= {3, 4}
+    assert {s.start.astimezone(AMS).hour for s in _charges(default)} <= {11, 12, 13, 14}
     plan = _plan(_day(DAY_B, 7), now, 15.0, PlannerConfig(split_window_min_saving_eur=0.0))
     night = [s for s in _charges(plan) if s.start.astimezone(AMS).hour < 7]
     midday = [s for s in _charges(plan) if 10 <= s.start.astimezone(AMS).hour < 16]
@@ -217,3 +218,85 @@ def test_projection_honours_each_charge_slots_own_target():
                           load_w_by={s.start: 0.0 for s in slots}, model=model)
     assert proj[1].soc_pct == pytest.approx(20.0)
     assert proj[2].soc_pct == pytest.approx(30.0)
+
+
+# --- review follow-ups -----------------------------------------------------------------
+
+def test_cheap_midday_dip_beats_a_dearer_night_for_the_evening():
+    """Review s1: night €0.26, midday €0.10 → buy midday (a lone split window used to force
+    the 'single' night window regardless of price)."""
+    hourly = [0.26] * 6 + [0.27, 0.31, 0.31, 0.29, 0.20, 0.10, 0.10, 0.10, 0.20, 0.30,
+                           0.40, 0.45, 0.45, 0.42, 0.35, 0.30, 0.29, 0.28]
+    plan = _plan(_day(hourly, 7), datetime(2026, 12, 7, 0, 1, tzinfo=AMS), 10.0)
+    hours = {s.start.astimezone(AMS).hour for s in _charges(plan)}
+    assert hours and hours <= {11, 12, 13}
+
+
+def test_catch_up_keeps_the_later_refill_window():
+    """Review s6: catching up the night window must not wipe the midday window."""
+    from ems.planner.recovery import recover_if_needed
+
+    hourly = [0.22, 0.21, 0.20, 0.20, 0.20, 0.21, 0.27, 0.36, 0.37, 0.30, 0.20, 0.12,
+              0.11, 0.11, 0.15, 0.30, 0.40, 0.45, 0.45, 0.42, 0.35, 0.30, 0.29, 0.28]
+    prices = _day(hourly, 7)
+    now = datetime(2026, 12, 7, 4, 1, tzinfo=AMS)
+    plan = _plan(prices, now, 12.0, PlannerConfig(split_window_min_saving_eur=0.0))
+    midday = {s.start for s in _charges(plan) if 10 <= s.start.astimezone(AMS).hour < 16}
+    assert midday, "fixture must produce a split plan"
+    recovered, _status, _catch = recover_if_needed(
+        plan, now, soc_pct=12.0, prices=prices, usable_kwh=10.8, reserve_soc_pct=10.0,
+        max_charge_w=4000.0, round_trip_efficiency=0.9, car_session_catchup=True,
+        site_tz=AMS, degradation_eur_per_kwh=0.05, risk_margin_eur_per_kwh=0.02,
+    )
+    kept = {s.start for s in _charges(recovered)}
+    assert midday <= kept
+    # Catch-up for the night window finishes before the morning peak.
+    first = [s for s in _charges(recovered) if s.start not in midday]
+    assert all(s.start.astimezone(AMS).hour < 7 for s in first)
+
+
+def test_morning_is_held_again_when_the_cap_removes_the_refill():
+    """Review s4b: the evening reserve re-checks after the daily cap trims the midday window."""
+    now = datetime(2026, 12, 7, 0, 1, tzinfo=AMS)
+    cfg = PlannerConfig(split_window_min_saving_eur=0.0, already_bought_today_kwh=9.0)
+    plan = _plan(_day(DAY_B, 7), now, 15.0, cfg)
+    assert _intent_at(plan, 7, 8, 0) is HOLD
+    assert _intent_at(plan, 7, 18, 0) is DISCHARGE
+
+
+def test_at_most_two_buy_windows_per_day():
+    hourly = [0.20, 0.20, 0.12, 0.12, 0.20, 0.30, 0.38, 0.40, 0.25, 0.12, 0.12, 0.30,
+              0.40, 0.42, 0.25, 0.12, 0.12, 0.30, 0.45, 0.45, 0.40, 0.30, 0.25, 0.22]
+    plan = _plan(_day(hourly, 7), datetime(2026, 12, 7, 0, 1, tzinfo=AMS), 10.0,
+                 PlannerConfig(split_window_min_saving_eur=0.0))
+    starts = sorted(s.start for s in _charges(plan, 7))
+    windows = 1 + sum(1 for a, b in zip(starts, starts[1:], strict=False)
+                      if b - a > timedelta(minutes=15))
+    assert starts and windows <= 2
+
+
+def test_zero_charge_power_does_not_crash():
+    plan = plan_rule_based(
+        _day(DAY_A, 7), datetime(2026, 12, 7, 0, 1, tzinfo=AMS), PlannerConfig(),
+        soc_pct=50.0, load_w_by={p.start: 500.0 for p in _day(DAY_A, 7)},
+        usable_kwh=10.8, reserve_soc_pct=10.0, max_charge_w=0.0,
+    )
+    assert not _charges(plan)
+
+
+def test_short_profitable_gaps_are_bridged_and_lone_quarters_dropped():
+    """Fewer AUTO↔IDLE writes: join ≤45 min profitable gaps, drop a lone 15-min slot."""
+    from ems.planner.rule_based import _bridge_profitable_gaps
+
+    t0 = datetime(2026, 12, 7, 17, 0, tzinfo=AMS)
+    q = timedelta(minutes=15)
+    horizon = [PriceSlot(t0 + i * q, 0.40) for i in range(16)]
+    horizon[10] = PriceSlot(t0 + 10 * q, 0.10)  # below break-even
+    horizon[12] = PriceSlot(t0 + 12 * q, 0.10)  # below break-even
+    chosen = {t0, t0 + q, t0 + 4 * q, t0 + 5 * q, t0 + 9 * q, t0 + 11 * q, t0 + 14 * q}
+    out = _bridge_profitable_gaps(chosen, horizon, PlannerConfig(), breakeven=0.30)
+    assert {t0 + 2 * q, t0 + 3 * q} <= out                 # 30-min profitable gap joined
+    assert {t0 + 6 * q, t0 + 7 * q, t0 + 8 * q} <= out     # 45-min profitable gap joined
+    assert t0 + 10 * q in out                              # 1-slot gap always joined
+    assert t0 + 12 * q not in out                          # unprofitable 2-slot gap kept
+    assert t0 + 14 * q not in out                          # lone quarter dropped

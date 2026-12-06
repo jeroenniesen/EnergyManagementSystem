@@ -294,6 +294,10 @@ def build_catch_up_plan(
                 target_soc=recovered_target, target_kwh=per_slot_kwh, power_w=max_charge_w,
                 floor_soc=reserve, deadline=deadline, end=s.end,
             ))
+        elif s.intent is _CHARGE and _later_commitment(s, plan):
+            # A split winter plan (V5) refills for a later peak in its own window with its own
+            # setpoint; catching up the first window must not wipe that refill.
+            out.append(s)
         elif s.intent is _CHARGE:
             # The plan's ORIGINAL charge slots are superseded by the catch-up set (they were the
             # missed/priced-out window, or a slot we didn't re-pick) — drop them to self-consumption
@@ -449,6 +453,14 @@ def honest_partial_from_projection(
     )
 
 
+def _later_commitment(slot: PlanSlot, plan: Plan) -> bool:
+    """A grid-charge slot that feeds a peak after the plan's own deadline (split window)."""
+    return (
+        slot.deadline is not None and plan.deadline is not None
+        and slot.deadline > plan.deadline
+    )
+
+
 def effective_recovery_deadline(plan: Plan) -> datetime | None:
     """Last moment recovery may still top up before the peaks this plan discharges into.
 
@@ -467,6 +479,15 @@ def effective_recovery_deadline(plan: Plan) -> datetime | None:
         return dt.date()
 
     deadline_day = _local_date(deadline)
+    # Split winter plan (V5): a later same-day window carries the later peaks' commitment, so
+    # catch-up for the first window must finish before the first peak, not top up afterwards
+    # for energy the morning can no longer use.
+    if any(
+        s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET and _later_commitment(s, plan)
+        and _local_date(s.deadline) == deadline_day
+        for s in plan.slots
+    ):
+        return deadline
     peak_starts = [
         s.start for s in plan.slots
         if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD and _local_date(s.start) == deadline_day

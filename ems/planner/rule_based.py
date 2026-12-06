@@ -277,6 +277,40 @@ def _top_profitable_per_day(
     return out
 
 
+_MAX_BRIDGE_SLOTS = 3  # bridge gaps up to 45 min inside a peak (quarter-hour price jitter)
+
+
+def _bridge_profitable_gaps(
+    starts: set[datetime], horizon: list[PriceSlot], cfg: PlannerConfig, breakeven: float,
+) -> set[datetime]:
+    """Fewer mode switches: join short gaps, drop lone 15-min discharge slots.
+
+    Quarter-hour prices jitter, so the per-day dearest-N pick can leave 15–45 min gaps
+    inside one expensive stretch, or a single dear quarter on its own. Each costs an
+    AUTO↔IDLE pair of writes (SPEC: < 10/day) for cents. A gap of up to 45 min is joined
+    when every gap slot clears break-even; a single-slot gap is always joined (its loss is
+    a fraction of a cent). A lone one-slot run is dropped when other discharge remains.
+    """
+    if len(starts) < 2:
+        return starts
+    price_at = {p.start: _effective_import_price(p, cfg) for p in horizon}
+    ordered = sorted(starts)
+    out = set(starts)
+    for left, right in zip(ordered, ordered[1:], strict=False):
+        gap = int(round((right - left) / SLOT)) - 1
+        if not 1 <= gap <= _MAX_BRIDGE_SLOTS:
+            continue
+        fill = [left + SLOT * (i + 1) for i in range(gap)]
+        if not all(t in price_at for t in fill):
+            continue
+        if gap == 1 or all(price_at[t] > breakeven for t in fill):
+            out.update(fill)
+    lone = {t for t in out if t - SLOT not in out and t + SLOT not in out}
+    if lone and len(out) > len(lone):
+        out -= lone
+    return out
+
+
 def _select_winter_discharge_starts(
     *,
     horizon: list[PriceSlot],
@@ -338,10 +372,11 @@ def _select_winter_discharge_starts(
                 continue
             merged.add(p.start)
             used[day] += 1
-        return merged, today_cluster, preserve_bought
+        return _bridge_profitable_gaps(merged, horizon, cfg, breakeven), today_cluster, \
+            preserve_bought
 
     if profitable:
-        return profitable, set(), False
+        return _bridge_profitable_gaps(profitable, horizon, cfg, breakeven), set(), False
 
     # No profitable peak anywhere — last-chance preserve of bought energy for today.
     preserved = _preserve_bought_peak_starts(
@@ -398,11 +433,21 @@ def plan_rule_based(
         ac_grid_kwh_per_slot(max_charge_w),
         tz=cfg.site_tz,
     )
-    return clamp_cycle_budget(
+    clamped = clamp_cycle_budget(
         capped, cfg.charged_today_kwh, cfg.discharged_today_kwh,
         cfg.max_cycles_per_day, usable_kwh,
         round_trip_efficiency=cfg.round_trip_efficiency,
         charge_fallback_w=max_charge_w, tz=cfg.site_tz,
+    )
+    if clamped is plan or load_w_by is None:
+        return clamped
+    # The evening reserve credits a planned midday refill (V5). When the daily cap or the
+    # cycle budget just removed that refill, re-check so the morning is held for the evening.
+    return apply_evening_reserve(
+        clamped, start_soc_pct=soc_pct, load_w_by=load_w_by, usable_kwh=usable_kwh,
+        reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
+        max_discharge_w=discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
+        site_tz=cfg.site_tz,
     )
 
 
@@ -545,6 +590,49 @@ def _headroom_slots(capacity_kwh: float, energy_kwh: float, slot_kwh: float) -> 
     return math.ceil(room / slot_kwh - 1e-9) if slot_kwh > 0 else 0
 
 
+def _merge_clusters(clusters: list[list[datetime]], max_groups: int) -> list[list[datetime]]:
+    """Merge the closest neighbouring clusters until at most ``max_groups`` remain."""
+    out = [list(c) for c in clusters]
+    while len(out) > max(1, max_groups):
+        gaps = [out[i + 1][0] - out[i][-1] for i in range(len(out) - 1)]
+        i = gaps.index(min(gaps))
+        out[i:i + 2] = [out[i] + out[i + 1]]
+    return out
+
+
+def _allocated_value(
+    sources: list[tuple[datetime | None, float]],
+    pieces: list[tuple[datetime, float, float]],
+    value_of: Callable[[float], float],
+) -> float:
+    """Best € from energy ``sources`` (available_from, kWh; None = already stored) spent on
+    demand ``pieces`` (slot start, price, DC kWh).
+
+    Energy can only serve a slot after it was stored. Greedy by price (dearest first), each
+    piece drawing on the *latest* eligible source, is optimal for these nested availabilities.
+    """
+    order = sorted(
+        range(len(sources)),
+        key=lambda i: (sources[i][0] is not None, sources[i][0] or datetime.min),
+    )
+    srcs = [sources[i] for i in order]
+    left = [max(0.0, k) for _, k in srcs]
+    total = 0.0
+    for start, price, kwh in sorted(pieces, key=lambda p: (-p[1], p[0])):
+        need = kwh
+        for i in range(len(srcs) - 1, -1, -1):
+            if need <= 1e-12:
+                break
+            when = srcs[i][0]
+            if (when is not None and when >= start) or left[i] <= 1e-12:
+                continue
+            take = min(left[i], need)
+            left[i] -= take
+            need -= take
+            total += value_of(price) * take
+    return total
+
+
 def _plan_group_buys(
     *,
     candidates: list[PriceSlot],
@@ -564,32 +652,33 @@ def _plan_group_buys(
     value_of: Callable[[float], float],
     resident_cap_eur: float = 0.0,
 ) -> _GroupBuys:
-    """Grid buys for one day's peaks: per-cluster windows, merged when nearly as cheap (V5).
+    """Grid buys for one day's peaks: the best of three window shapes (V5).
 
-    *Split*: walking the clusters (morning, evening) in time order, each buys in the cheapest
-    slots before it (a later cluster only in the valley after the previous one), sized to its
-    own profitable deficit after the energy it inherits, and capped at the pack's headroom.
-    *Single*: one window before the first cluster for the whole day's profitable deficit,
-    also capped at headroom. Single wins unless split covers more or saves ``min_saving_eur``
-    (each extra window costs mode switches). Buys never exceed what fits in the pack — slots
-    beyond headroom used to spend the daily grid-charge cap without storing anything.
+    * **split** — walking at most two peak groups (morning, evening) in time order, each buys
+      in the cheapest slots before it (the second only in the valley after the first),
+      sized to its own profitable deficit after the energy it inherits;
+    * **single before the first peak** — the classic night fill for the whole day;
+    * **single before the last peak** — one window anywhere before the last group (e.g. a
+      midday dip that only serves the evening).
+
+    Every shape is scored with the same chronological model (energy serves a slot only after
+    it is stored; dearest slots first) minus its purchase cost; each extra window must earn
+    ``min_saving_eur`` (writes). Buys never exceed the pack's headroom — slots beyond it used
+    to spend the daily grid-charge cap without storing anything.
     """
-    clusters = _clusters(peaks)
+    groups = _merge_clusters(_clusters(peaks), 2)
     usable = max(1e-9, usable_kwh)
+    shape = tuple(tuple(c) for c in groups)
+    pieces = [
+        (d, price_at[d], need_by.get(d, 0.0))
+        for g in groups for d in g if d in profitable and need_by.get(d, 0.0) > 1e-12
+    ]
+    stored = max(0.0, avail_kwh)
+    baseline = _allocated_value([(None, stored)], pieces, value_of)
+    dc_per_ac = slot_kwh / ac_kwh_per_slot if ac_kwh_per_slot > 0 else 0.0
 
     def pct(energy: float) -> float:
         return min(100.0, (reserve_kwh + energy) / usable * 100.0)
-
-    def covered_value(demand: list[tuple[float, float]], added: float) -> float:
-        """€ avoided by ``added`` DC kWh spent on the dearest pieces of ``demand``."""
-        left, total = added, 0.0
-        for price, kwh in sorted(demand, key=lambda d: -d[0]):
-            take = min(left, kwh)
-            total += value_of(price) * take
-            left -= take
-            if left <= 1e-12:
-                break
-        return total
 
     def buy(cands: list[PriceSlot], demand: list[tuple[float, float]], headroom: int):
         # Resident cap (#324) removes dearer candidates up front; the merit ceiling stays the
@@ -601,82 +690,108 @@ def _plan_group_buys(
         )
         n = min(n, headroom)
         if not n or ceil_ is None:
-            return set(), ceil_
+            return set(), None
         max_buy = economics.apply_max_buy_cap(ceil_, resident_cap_eur)
         return late_pack_charge_starts(cands, n, price_of=price_of, max_buy=max_buy), ceil_
 
-    # --- split: chronological, per cluster -------------------------------------------
-    energy = max(0.0, avail_kwh)
-    chosen: set[datetime] = set()
-    windows: list[tuple[frozenset[datetime], float]] = []
-    targets: dict[datetime, float] = {}
-    min_ceiling: float | None = None
-    prev_end: datetime | None = None
-    split_value = 0.0
-    for cluster in clusters:
-        uncovered, _ = _cover_with_stored(cluster, need_by, price_at, energy)
-        demand = [(price_at[d], k) for d, k in uncovered if d in profitable]
+    def demand_after(starts: list[datetime], energy: float) -> list[tuple[float, float]]:
+        uncovered, _ = _cover_with_stored(starts, need_by, price_at, energy)
+        return [(price_at[d], k) for d, k in uncovered if d in profitable]
+
+    def score(windows: list[tuple[set[datetime], float]]) -> float:
+        bought = [w for w in windows if w[0]]
+        if not bought:
+            return 0.0
+        sources: list[tuple[datetime | None, float]] = [(None, stored)]
+        cost = 0.0
+        for slots, added in bought:
+            # One source per window, available from its last slot (conservative).
+            sources.append((max(slots) + SLOT, added))
+            # The setpoint stops the last slot early: pay only for the AC actually drawn.
+            ac_left = added / dc_per_ac if dc_per_ac > 0 else 0.0
+            for t in sorted(slots):
+                take = min(ac_kwh_per_slot, ac_left)
+                cost += price_at[t] * take
+                ac_left -= take
+        gain = _allocated_value(sources, pieces, value_of) - baseline - cost
+        return gain - min_saving_eur * (len(bought) - 1)
+
+    def walk(windows: list[tuple[set[datetime], float]]):
+        """Chronological setpoints and energy left after the last group."""
+        events = sorted(
+            [(min(w), 0, w, added) for w, added in windows if w]
+            + [(g[0], 1, g, 0.0) for g in groups],
+            key=lambda e: (e[0], e[1]),
+        )
+        energy, targets = stored, {}
+        for _, kind, item, added in events:
+            if kind == 0:
+                add = min(added, len(item) * slot_kwh, max(0.0, capacity_kwh - energy))
+                for t in item:
+                    targets[t] = pct(energy + add)
+                energy += add
+            else:
+                energy = max(0.0, energy - sum(need_by.get(d, 0.0) for d in item))
+        return targets, energy
+
+    options: list[tuple[float, int, list[tuple[set[datetime], float]], float | None]] = []
+
+    # Split: one window per group, chronological.
+    energy, prev_end = stored, None
+    split: list[tuple[set[datetime], float]] = []
+    split_ceiling: float | None = None
+    for g in groups:
+        demand = demand_after(g, energy)
         cands = [
             p for p in candidates
-            if p.start < cluster[0] and (prev_end is None or p.start > prev_end)
+            if p.start < g[0] and (prev_end is None or p.start > prev_end)
         ]
-        prev_end = cluster[-1]
-        starts, ceil_c = buy(cands, demand, _headroom_slots(capacity_kwh, energy, slot_kwh))
+        starts, ceil_g = buy(cands, demand, _headroom_slots(capacity_kwh, energy, slot_kwh))
         added = min(
             sum(k for _, k in demand), len(starts) * slot_kwh, max(0.0, capacity_kwh - energy),
         )
-        for st in starts:
-            targets[st] = pct(energy + added)
-        split_value += covered_value(demand, added)
-        chosen |= starts
-        windows.append((frozenset(starts), added))
-        if starts and ceil_c is not None:
-            min_ceiling = ceil_c if min_ceiling is None else min(min_ceiling, ceil_c)
-        energy = max(0.0, energy + added - sum(need_by.get(d, 0.0) for d in cluster))
-    split_energy_after = energy
-    split_used = sum(1 for w, _ in windows if w)
-    split_cost = sum(price_at[s] for s in chosen) * ac_kwh_per_slot
+        split.append((starts, added))
+        if starts and ceil_g is not None:
+            split_ceiling = ceil_g if split_ceiling is None else min(split_ceiling, ceil_g)
+        energy = max(0.0, energy + added - sum(need_by.get(d, 0.0) for d in g))
+        prev_end = g[-1]
+    if len(groups) > 1:
+        options.append((score(split), 2, split, split_ceiling))
 
-    # --- single: one window before the first cluster ---------------------------------
-    first_start = clusters[0][0] if clusters else None
-    single_cands = [p for p in candidates if first_start is not None and p.start < first_start]
-    uncovered_all, _ = _cover_with_stored(sorted(peaks), need_by, price_at, avail_kwh)
-    single_demand = [(price_at[d], k) for d, k in uncovered_all if d in profitable]
-    single, ceil_single = buy(
-        single_cands, single_demand, _headroom_slots(capacity_kwh, avail_kwh, slot_kwh),
-    )
-    single_added = min(
-        sum(k for _, k in single_demand), len(single) * slot_kwh,
-        max(0.0, capacity_kwh - avail_kwh),
-    )
-    single_cost = sum(price_at[s] for s in single) * ac_kwh_per_slot
-    single_net = covered_value(single_demand, single_added) - single_cost
-    split_net = split_value - split_cost
-    # Net € (avoided import after losses/wear minus purchase), not cost alone: a split that
-    # is cheaper only because it buys less must not win.
-    use_single = split_used <= 1 or single_net + min_saving_eur + 1e-9 >= split_net
-    shape = tuple(tuple(c) for c in clusters)
-    if use_single:
-        if split_used == 1 and not single:
-            # Only a later cluster has a buy (e.g. midday top-up for the evening).
-            return _GroupBuys(
-                starts=frozenset(chosen), n=len(chosen), ceiling=min_ceiling, split=False,
-                windows=tuple(w for w in windows if w[0]), clusters=shape,
-                targets=targets, energy_after_kwh=split_energy_after,
-            )
-        energy = max(0.0, avail_kwh) + single_added
-        for cluster in clusters:
-            energy = max(0.0, energy - sum(need_by.get(d, 0.0) for d in cluster))
-        target = pct(max(0.0, avail_kwh) + single_added)
+    # Single window before the first group, sized for the whole day's deficit.
+    all_demand = demand_after(sorted(peaks), stored)
+    cands = [p for p in candidates if p.start < groups[0][0]]
+    starts, ceil_s = buy(cands, all_demand, _headroom_slots(capacity_kwh, stored, slot_kwh))
+    added = min(sum(k for _, k in all_demand), len(starts) * slot_kwh,
+                max(0.0, capacity_kwh - stored))
+    options.append((score([(starts, added)]), 0, [(starts, added)], ceil_s))
+    # Single window anywhere before the last group, sized for that group only: such a
+    # window may land after the earlier group, so it must not buy for it.
+    if len(groups) > 1:
+        energy = stored
+        for g in groups[:-1]:
+            energy = max(0.0, energy - sum(need_by.get(d, 0.0) for d in g))
+        last_demand = demand_after(groups[-1], energy)
+        cands = [p for p in candidates if p.start < groups[-1][0]]
+        starts, ceil_s = buy(cands, last_demand, _headroom_slots(capacity_kwh, energy, slot_kwh))
+        added = min(sum(k for _, k in last_demand), len(starts) * slot_kwh,
+                    max(0.0, capacity_kwh - energy))
+        options.append((score([(starts, added)]), 1, [(starts, added)], ceil_s))
+
+    best = max(options, key=lambda o: (o[0], -o[1])) if options else None
+    if best is None or best[0] <= 1e-9:
         return _GroupBuys(
-            starts=frozenset(single), n=len(single), ceiling=ceil_single, split=False,
-            windows=((frozenset(single), single_added),), clusters=shape,
-            targets={st: target for st in single}, energy_after_kwh=energy,
+            starts=frozenset(), n=0, ceiling=None, split=False, windows=(), clusters=shape,
+            targets={}, energy_after_kwh=walk([])[1],
         )
+    _, rank, windows, ceiling = best
+    bought = [(frozenset(w), a) for w, a in windows if w]
+    targets, energy_after = walk([(set(w), a) for w, a in bought])
+    starts = frozenset().union(*(w for w, _ in bought))
     return _GroupBuys(
-        starts=frozenset(chosen), n=len(chosen), ceiling=min_ceiling, split=True,
-        windows=tuple(w for w in windows if w[0]), clusters=shape,
-        targets=targets, energy_after_kwh=split_energy_after,
+        starts=starts, n=len(starts), ceiling=ceiling, split=len(bought) > 1,
+        windows=tuple(bought), clusters=shape, targets=targets,
+        energy_after_kwh=energy_after,
     )
 
 
@@ -856,7 +971,10 @@ def _plan_winter(
         pool = [p for p in pre_peak if price_of(p) <= max_buy]
         shortfall_dc = sum(k for _, k in demand_today) + sum(k for _, k in demand_later)
         # Instrumentation reports the *need* in slots (as before), not how many pay.
-        n_need = math.ceil(shortfall_dc / slot_stored_kwh) if shortfall_dc > 1e-9 else 0
+        n_need = (
+            math.ceil(shortfall_dc / slot_stored_kwh)
+            if shortfall_dc > 1e-9 and slot_stored_kwh > 0 else 0
+        )
         buy_pool = build_buy_pool_info(
             pre_peak=pre_peak,
             pool=pool,
