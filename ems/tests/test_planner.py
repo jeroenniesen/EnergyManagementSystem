@@ -455,6 +455,126 @@ def test_full_soc_empty_charge_set_still_holds_before_evening_peak():
     assert all("hold cheap energy for the coming peak" in s.reason for s in pre_peak)
 
 
+def test_midday_replan_preserves_bought_energy_for_evening_peak():
+    """Live Mini 2026-12-06 ~13:00: high SoC + evening peak must not wipe to all-ALLOW.
+
+    Overnight energy is already in the pack. Remaining midday valleys are too dear for a
+    *new* buy versus break-even, but the €0.53 peak still beats draining now at ~€0.43.
+    Collapsing to whole-horizon ALLOW spends bought kWh before the peak.
+    """
+    day = datetime(2026, 12, 6, tzinfo=AMS)
+    now = day.replace(hour=13, minute=0)
+    prices: list[PriceSlot] = []
+    for i in range(96):
+        t = day + i * SLOT
+        h = t.hour + t.minute / 60.0
+        if 17 <= h < 19:
+            eur = 0.5347
+        elif 13 <= h < 17:
+            eur = 0.432 + (h - 13) * 0.01
+        else:
+            eur = 0.45
+        prices.append(PriceSlot(t, eur))
+    load = {
+        p.start: (
+            2500.0
+            if p.start.date() == day.date() and 17 <= p.start.hour + p.start.minute / 60.0 < 20
+            else 400.0
+        )
+        for p in prices
+    }
+    # charge_slots=12 matches production defaults; with 8 the buy gate still clears.
+    cfg = PlannerConfig(
+        degradation_eur_per_kwh=0.03,
+        risk_margin_eur_per_kwh=0.01,
+        charge_slots=12,
+        discharge_slots=24,
+        horizon_slots=96,
+        daily_min_savings_eur=0.20,
+    )
+    plan = plan_rule_based(
+        prices, now, cfg, soc_pct=87.0, load_w_by=load,
+        usable_kwh=10.8, reserve_soc_pct=5.0, max_charge_w=4000.0, max_discharge_w=4000.0,
+    )
+    assert not any(
+        s.intent is BatteryIntent.ALLOW_SELF_CONSUMPTION and "no-trade" in s.reason
+        for s in plan.slots
+    ), "must not collapse bought energy to whole-horizon no-trade ALLOW"
+    assert not any(s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET for s in plan.slots)
+    peak_starts = {
+        s.start for s in plan.slots if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD
+    }
+    assert peak_starts
+    assert min(peak_starts).hour >= 17
+    first_peak = min(peak_starts)
+    pre_peak = [s for s in plan.slots if s.start < first_peak]
+    assert pre_peak
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in pre_peak)
+    # Peak-preserving target keeps recovery inert without wiping HOLD (W-A2 spirit).
+    assert plan.target_soc is not None and plan.target_soc >= 80.0
+
+
+def test_midday_build_plan_floor_still_holds_bought_energy():
+    """Same 13:00 shape through build_plan + daily_min floor — HOLD then evening DISCHARGE."""
+    from ems.planner.adaptive import AdaptiveConfig
+    from ems.planner.strategy import build_plan
+    from ems.planner.summer import SummerConfig
+
+    day = datetime(2026, 12, 6, tzinfo=AMS)
+    now = day.replace(hour=13, minute=0)
+    prices = []
+    for i in range(96):
+        t = day + i * SLOT
+        h = t.hour + t.minute / 60.0
+        if 17 <= h < 19:
+            eur = 0.5347
+        elif 13 <= h < 17:
+            eur = 0.432 + (h - 13) * 0.01
+        else:
+            eur = 0.45
+        prices.append(PriceSlot(t, eur))
+    load = {
+        p.start: (
+            2500.0
+            if p.start.date() == day.date() and 17 <= p.start.hour + p.start.minute / 60.0 < 20
+            else 400.0
+        )
+        for p in prices
+    }
+    plan = build_plan(
+        "winter",
+        prices=prices,
+        forecast=[],
+        now=now,
+        soc_pct=87.0,
+        winter_cfg=PlannerConfig(
+            degradation_eur_per_kwh=0.03,
+            risk_margin_eur_per_kwh=0.01,
+            charge_slots=12,
+            discharge_slots=24,
+            horizon_slots=96,
+            daily_min_savings_eur=0.20,
+        ),
+        summer_cfg=SummerConfig(usable_kwh=10.8, target_soc_pct=80.0),
+        load_w_by=load,
+        adaptive_cfg=AdaptiveConfig(
+            usable_kwh=10.8,
+            reserve_soc_pct=5.0,
+            degradation_eur_per_kwh=0.03,
+            risk_margin_eur_per_kwh=0.01,
+            max_charge_w=4000.0,
+        ),
+    )
+    assert not any("no-trade" in s.reason for s in plan.slots)
+    assert not any(s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET for s in plan.slots)
+    peaks = [s for s in plan.slots if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
+    assert peaks and min(s.start for s in peaks).hour >= 17
+    first_peak = min(s.start for s in peaks)
+    assert all(
+        s.intent is BatteryIntent.HOLD_RESERVE for s in plan.slots if s.start < first_peak
+    )
+
+
 def test_short_cheap_pool_stays_open_not_daily_cap():
     """A partial cheap window is ``open``. ``cap`` is the daily kWh ceiling (#317), not this."""
     t0 = datetime(2026, 10, 16, 6, 0, tzinfo=AMS)
