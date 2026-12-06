@@ -23,9 +23,11 @@ All of the above is **advisory only** — it recommends a plug-in window, never 
 
 Separately from the Car-card charge *advice*, the **winter battery planner** may surface a known EV-import day in slot reasons (`ems/planner/ev_load.py` → `expected_ev_kwh` into `_plan_winter` reasons only). It does **not** inflate house-battery shortfall / `n_charge` / `target_soc` (pack cannot feed the car). Sources (fail-soft): `skip_today`, manual `ev.expected_day_kwh` / `ev.day_hint`, schedule-enabled weekday (configured schedule owns off-days), or same-weekday `daily_energy.ev_kwh` history when the schedule is default all-off. Slot reasons include `EV load expected ~X kWh`.
 
-This is an **advice/forecast bridge** so arbitrage is not surprised by 30+ kWh car import. It:
+This is an **advice/forecast bridge** for operator awareness on EV-import days (W-B1 —
+house-battery buy sizing stays on peak house load only). It:
 
 - **does not** write to Tesla/OCPP/charger hardware,
+- **does not** inflate winter shortfall / `n_charge` / `target_soc`,
 - **does not** unblock B-17 / #105 (charger control) or B-71 / #106 (peak-protect EV optimizer),
 - **does not** change the car-guard or the single battery writer.
 

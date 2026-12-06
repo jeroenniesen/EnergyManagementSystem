@@ -1,4 +1,4 @@
-"""EV exogenous estimate for winter sizing (#181) — pure, fail-soft, no hardware."""
+"""EV exogenous estimate for winter advisory reasons (#181 / W-B1) — pure, fail-soft."""
 from __future__ import annotations
 
 import json
@@ -103,8 +103,8 @@ def test_skip_today_false_leaves_priority_unchanged():
 
 
 def test_configured_schedule_off_day_blocks_same_weekday_history():
-    """W-B1: Tue-only schedule must not let Friday history invent an EV advisory day."""
-    # NOW is Monday 2026-01-12; enable Tuesday only.
+    """W-B1: a Tue-only schedule must not let same-weekday (Mon) history invent an EV day."""
+    # NOW is Monday 2026-01-12; enable Tuesday only → Monday is an off-day.
     sched = default_schedule()
     sched["tue"]["enabled"] = True
     rows = [
@@ -118,6 +118,22 @@ def test_configured_schedule_off_day_blocks_same_weekday_history():
     assert est.expected_kwh == 0.0
     assert est.source == "none"
     assert "schedule" in est.reason.lower()
+
+
+def test_configured_schedule_on_day_beats_larger_history_median():
+    """Enabled schedule day uses typical charge_kwh, not a larger same-weekday median."""
+    sched = default_schedule()
+    sched["mon"]["enabled"] = True
+    rows = [
+        {"date": "2025-12-29", "ev_kwh": 28.0},
+        {"date": "2026-01-05", "ev_kwh": 32.0},
+    ]
+    est = estimate_ev_exogenous_kwh(
+        now=NOW, tz=AMS, typical_charge_kwh=18.0,
+        schedule_raw=json.dumps(sched), daily_ev_rows=rows,
+    )
+    assert est.source == "schedule"
+    assert est.expected_kwh == 18.0
 
 
 def test_default_all_off_schedule_still_allows_history():

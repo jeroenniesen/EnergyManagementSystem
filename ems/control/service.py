@@ -2590,7 +2590,7 @@ class ControlService:
             async with self._ctx.control_lock:
                 now = self._clock.now_utc()
                 await self.refresh_car_obs(now)  # warm house-load prediction before the (sync) tick
-                await self.refresh_ev_daily(now)  # warm EV-day history for winter sizing (#181)
+                await self.refresh_ev_daily(now)  # warm EV-day history for winter advisory (#181)
                 if cycle_token is None:
                     # Single-admission: reserve the cycle slot SYNCHRONOUSLY before spawning the
                     # worker. If a prior tick worker is still outstanding (e.g. it timed out and

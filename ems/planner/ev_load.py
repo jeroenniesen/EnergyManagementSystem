@@ -1,7 +1,7 @@
-"""Expected EV exogenous load for winter UI / slot reasons (#181 / SPEC §4.5 / W-B1).
+"""Expected EV exogenous load for winter slot reasons (#181 / SPEC §4.5 / W-B1).
 
 The learned house baseline deliberately excludes EV charging (`non_ev_load_w`). This module
-estimates today's expected car import for **advice only** (plan slot reasons / Car UI). Winter
+estimates today's expected car import for **advice only** (plan slot reasons / explain). Winter
 buy sizing must **not** use the estimate for shortfall / `n_charge` / `target_soc` — the house
 battery cannot feed the car. It never commands a charger or the car (B-17 / #105 stays blocked;
 see `docs/v2-ev-control.md`).
