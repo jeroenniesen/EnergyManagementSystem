@@ -309,6 +309,20 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     assert sentinel.read_bytes() == b"sqlite-sentinel"
     assert (install / "config.yaml").read_text(encoding="utf-8") == live_cfg
 
+    # Conflicted stash pop must not leave UU / <<<<<<< for install.sh (Grok #453).
+    unmerged = _git(install, "diff", "--name-only", "--diff-filter=U")
+    assert unmerged.stdout.strip() == "", unmerged.stdout
+    merged_upgrade = (install / "scripts" / "upgrade.sh").read_text(encoding="utf-8")
+    assert "<<<<<<<" not in merged_upgrade
+    assert "upstream-v2" in merged_upgrade
+    bash_n = subprocess.run(
+        ["bash", "-n", str(install / "scripts" / "upgrade.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bash_n.returncode == 0, bash_n.stderr or bash_n.stdout
+
     backups = sorted((install / "ems" / "data" / "upgrade-backups").glob("*"))
     assert backups, "expected an upgrade-backups/<ts> directory"
     manifest = (backups[-1] / "MANIFEST.txt").read_text(encoding="utf-8")

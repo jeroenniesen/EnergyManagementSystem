@@ -332,6 +332,9 @@ stash_or_backup_dirty_tree() {
 
 # After merge + operator config restore: pop autostash / report leftovers.
 # Always re-assert operator config.yaml so a stash pop cannot clobber live arming.
+# On stash-pop conflict: reset tracked files to the ff tip (stash kept) so install.sh
+# never runs against <<<<<<< markers — then restore operator config and refuse install
+# if any unmerged paths remain.
 restore_dirty_tree_after_merge() {
   if [ "${DIRTY_STASH_CREATED}" = 1 ]; then
     local stash_ref=""
@@ -345,9 +348,12 @@ restore_dirty_tree_after_merge() {
       if git stash pop "${stash_ref}"; then
         ok "Restored local changes from ${stash_ref}"
       else
-        warn "Stash pop had conflicts — entry kept. Review leftovers, then drop when resolved:
-  git stash list   # look for: $DIRTY_STASH_MESSAGE
+        warn "Stash pop had conflicts — resetting tracked files to HEAD (stash kept).
+  Re-apply manually from: git stash list  # look for: $DIRTY_STASH_MESSAGE
   Status snapshot: $BACKUP_DIR/pre-merge-dirty-status.txt"
+        # Clears UU / conflict markers. Does not touch ignored ems/data or untracked secrets.
+        # Must run BEFORE restoring operator config.yaml (reset would replace it with starter).
+        git reset --hard HEAD
       fi
     else
       warn "Autostash entry not found (already applied?). See git stash list /
@@ -358,9 +364,18 @@ restore_dirty_tree_after_merge() {
   (not auto-merged). Compare and re-apply manually if still needed."
   fi
 
-  # Operator config always wins over anything a stash pop restored.
+  # Operator config always wins over anything a stash pop / reset restored.
   if [ -f "$BACKUP_DIR/config.yaml" ]; then
     cp -p "$BACKUP_DIR/config.yaml" "$CONFIG"
+  fi
+
+  local unmerged=""
+  unmerged="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+  if [ -n "${unmerged}" ]; then
+    die "Unmerged paths remain after dirty-tree restore — refusing install:
+  ${unmerged}
+  Config backup: $BACKUP_DIR/config.yaml
+  Clear with: git reset --hard HEAD && cp -p \"$BACKUP_DIR/config.yaml\" \"$CONFIG\""
   fi
 }
 
