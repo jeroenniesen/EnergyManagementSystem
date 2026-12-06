@@ -405,6 +405,19 @@ def build_automation_bounds(
         value=switches,
         setting_key="control.max_switches_per_day",
     ))
+    commitment = _num(settings, "control.max_commitment_switches_per_day")
+    bounds.append(_bound(
+        id="max_commitment_switches_per_day",
+        label="Max commitment switches per day",
+        explanation=(
+            "Separate daily limit for planned cheap grid-charge writes, so a spent "
+            "routine switch budget cannot block charging."
+        ),
+        status="known" if commitment is not None else "unknown",
+        display=f"{commitment:.0f}" if commitment is not None else "Unknown",
+        value=commitment,
+        setting_key="control.max_commitment_switches_per_day",
+    ))
     dwell = _num(settings, "control.min_dwell_seconds")
     bounds.append(_bound(
         id="min_dwell_seconds",

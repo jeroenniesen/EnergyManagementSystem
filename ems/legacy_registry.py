@@ -212,7 +212,10 @@ LEGACY_REGISTRY: tuple[LegacyEntry, ...] = (
             "Pre-#309 routine-vs-commitment split used a reserve carved from the shared daily cap; "
             "commitment writes now use control.max_commitment_switches_per_day instead."
         ),
-        usage_signal="Settings schema still exposes the key; ModeController ignores it.",
+        usage_signal=(
+            "SETTINGS_SCHEMA still validates/loads the key (show_in_settings=False); "
+            "ModeController ignores it."
+        ),
         removal_trigger=(
             "Remove from SETTINGS_SCHEMA and docs after no production DB still stores the key "
             "(or one full release with migration note)."
