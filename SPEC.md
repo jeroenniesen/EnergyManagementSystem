@@ -641,7 +641,7 @@ strategy:
 control:
   cycle_seconds: 300
   max_mode_switches_per_day: 10
-  max_commitment_switches_per_day: 4   # GRID_CHARGE commitment writes; separate from routine cap (#309)
+  max_commitment_switches_per_day: 6   # GRID_CHARGE commitment writes; separate from routine cap (#309); buffer beside EMS-38 flap dampening
   replan_times: ["13:15", "06:00"]
   dry_run: true            # NEW control logic ships in dry-run first (§14)
   min_replan_interval_seconds: 600   # cap replan churn (§8.11)

@@ -953,7 +953,7 @@ def test_cap_block_of_planned_grid_charge_counts_then_clears():
     plan = Plan(created_at=start, slots=(slot,), strategy="winter",
                 target_soc=80.0, deadline=start + 4 * SLOT)
     controller = _controlling_controller()
-    controller.commitment_switches_today = 4  # settings default commitment cap
+    controller.commitment_switches_today = 6  # settings default commitment cap
     svc, _ctx = _service(controller)
     svc.effective_intent = lambda now: _CHARGE
     svc.current_plan = lambda now=None: (now or start, [], plan)
