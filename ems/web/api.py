@@ -6321,7 +6321,7 @@ def create_app(
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(
-        ctx, build_plan_now=_build_plan_now, current_soc=_current_soc, load_by=_load_by,
+        ctx, current_plan=_current_plan, current_soc=_current_soc, load_by=_load_by,
         planner_cfg=control.planner_cfg, adaptive_cfg=control.adaptive_cfg,
         bought_today=control.bought_today_for,
     ))

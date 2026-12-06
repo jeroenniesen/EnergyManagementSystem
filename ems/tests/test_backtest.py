@@ -79,3 +79,16 @@ def test_cli_runs(tmp_path, capsys):
     _make_db(db)
     assert main(["--db", db, "--days", "1", "--set", "strategy.mode=winter"]) == 0
     assert "money left on table" in capsys.readouterr().out
+
+
+def test_cli_fails_cleanly_on_missing_db_or_table(tmp_path, capsys):
+    import sqlite3
+
+    from ems.backtest import main
+
+    assert main(["--db", str(tmp_path / "missing.sqlite")]) == 2
+    empty = tmp_path / "empty.sqlite"
+    sqlite3.connect(empty).close()
+    assert main(["--db", str(empty)]) == 2
+    err = capsys.readouterr().err
+    assert "database not found" in err and "cannot read history" in err

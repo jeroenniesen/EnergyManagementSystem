@@ -15,6 +15,9 @@ stored prices, all priced with ONE continuous battery/cost model
 
 KPI: ``money_left_on_table = rule_based − hindsight`` (per day and summed), together with
 ``rule_based − optimizer`` (what switching planners would have saved with the same knowledge).
+Hindsight is an *approximate* bound, not a strict lower bound: the DP optimises with a switch
+penalty and a horizon that runs past day end, while the evaluation truncates at day end — a
+day can show a small negative figure.
 
 Costs are ``bill + wear − value of energy left above reserve at day end`` so a plan that simply
 ends the day emptier does not look cheaper; the end-of-day energy is valued with the optimiser's
@@ -31,10 +34,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent
@@ -347,7 +352,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     cfg = ReplayConfig.from_settings(_parse_overrides(args.set), tz=ZoneInfo(args.tz))
-    result = backtest_range(args.db, args.days, cfg)
+    if not Path(args.db).is_file():
+        print(f"backtest: database not found: {args.db}", file=sys.stderr)
+        return 2
+    try:
+        result = backtest_range(args.db, args.days, cfg)
+    except sqlite3.Error as exc:
+        print(f"backtest: cannot read history from {args.db}: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(result, indent=2) if args.json else format_table(result))
     return 0
 

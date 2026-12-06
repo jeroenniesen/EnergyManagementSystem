@@ -38,7 +38,7 @@ Pure + no I/O. Pure Python (no numpy): ~200 levels × 3 actions × 192 slots.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
 from zoneinfo import ZoneInfo
@@ -516,6 +516,3 @@ def optimizer_config_from(
         site_tz=winter_cfg.site_tz,
     )
 
-
-def with_hold_solar(cfg: OptimizerConfig, allow: bool) -> OptimizerConfig:
-    return replace(cfg, hold_allows_solar_charge=bool(allow))

@@ -141,7 +141,7 @@ These fields do **not** arm writes. Watch-only (`config.yaml`, Settings, `contro
 
 ## EMS planner advice (read-only, never applied)
 
-- `GET /api/advisor/optimizer` → `{automatic:false, applied:false, available, comparison:{rule_based, optimizer, optimizer_saves_eur, terminal_value_eur_per_kwh, window_slots}, optimizer_plan[], rule_based_plan[]}`. Both plans priced with one continuous model over the optimiser's horizon; end-of-window stored energy valued at the terminal price (`adjusted_eur`).
+- `GET /api/advisor/optimizer` → `{automatic:false, applied:false, available, comparison:{rule_based, optimizer, optimizer_saves_eur, terminal_value_eur_per_kwh, window_slots}, optimizer_plan[], rule_based_plan[]}`. Both plans priced with one continuous model over the optimiser's horizon; end-of-window stored energy valued at the terminal price (`adjusted_eur`). The rule-based side is the **applied** plan (`current_plan`, recovery included — no rebuild, no control-state side effects); the answer is memoised for 60 s. `EXPORT_FOR_PROFIT` is priced as AUTO, so on a trading day the saving is overstated. `GET /api/advisor/battery-economics` adds `basis_note`: RTE is measured on `battery_power_w` and reads high if that is DC-side.
 - `GET /api/advisor/battery-economics?purchase_eur=&warranty_cycles=&end_of_life_pct=70&calendar_life_years=&cycles_per_year=` → configured vs measured round-trip efficiency (last 14 days of `raw_samples`; `rte:null` + reason when the window cannot support it) and an optional wear-cost suggestion. Never writes settings.
 
 ## Home Assistant (the EMS talks to HA) — planned, not yet implemented

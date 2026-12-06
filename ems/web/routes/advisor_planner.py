@@ -25,12 +25,17 @@ from ems.web.context import AppContext, history_row_cap
 _log = logging.getLogger(__name__)
 
 _RTE_WINDOW_DAYS = 14
+_MEMO_TTL = timedelta(seconds=60)
+_RTE_BASIS_NOTE = (
+    "Gemeten op battery_power_w. Is dat aan de DC-kant gemeten, dan ligt de schatting te hoog "
+    "(richting 1,0): controleer dat eerst voordat je de instelling aanpast."
+)
 
 
 def build_router(
     ctx: AppContext,
     *,
-    build_plan_now: Callable[[datetime], Any],
+    current_plan: Callable[[datetime], Any],
     current_soc: Callable[[datetime], float | None],
     load_by: Callable[[list[datetime]], dict[datetime, float]],
     planner_cfg: Callable[[], Any],
@@ -38,18 +43,23 @@ def build_router(
     bought_today: Callable[[datetime], float | None],
 ) -> APIRouter:
     router = APIRouter()
+    memo: dict[str, Any] = {"at": None, "body": None}
 
     @router.get("/api/advisor/optimizer")
     async def advisor_optimizer() -> dict:
-        """Shadow optimiser vs rule-based plan for the current horizon. Display only."""
+        """Shadow optimiser vs the plan the controller acts on. Display only."""
         now = datetime.now(UTC)
         base: dict[str, Any] = {"automatic": False, "applied": False}
+        # Each call runs the DP; reuse the last answer for a minute (any VIEW client can poll).
+        if memo["at"] is not None and now - memo["at"] < _MEMO_TTL and memo["body"]:
+            return memo["body"]
         try:
-            # Same call (on the loop, not a thread) as the trading evaluation endpoint: the
-            # control service's plan cache is not thread-safe.
-            built = build_plan_now(now)
+            # The memoised, applied plan (recovery included) — the same read /api/plan does.
+            # Not build_plan_now: that mutates control-service state (price-horizon status,
+            # backup→live plan-cache clear) from a GET without the plan lock.
+            built = current_plan(now)
         except Exception:
-            _log.debug("advisor optimizer: rule-based plan build failed", exc_info=True)
+            _log.debug("advisor optimizer: current plan lookup failed", exc_info=True)
             built = None
         soc = current_soc(now)
         if built is None or soc is None:
@@ -82,7 +92,9 @@ def build_router(
         except Exception:
             _log.warning("advisor optimizer: comparison failed", exc_info=True)
             return {**base, "available": False, "reason": "Vergelijking mislukt (zie log)."}
-        return {**base, "available": True, "strategy": rule_plan.strategy, **result}
+        body = {**base, "available": True, "strategy": rule_plan.strategy, **result}
+        memo["at"], memo["body"] = now, body
+        return body
 
     @router.get("/api/advisor/battery-economics")
     async def advisor_battery_economics(
@@ -110,6 +122,7 @@ def build_router(
                     estimate_rte_from_raw, rows, usable_kwh=usable,
                 )).to_dict()
                 measured["window_days"] = _RTE_WINDOW_DAYS
+                measured["basis_note"] = _RTE_BASIS_NOTE
             except Exception:
                 _log.debug("battery economics: RTE estimate failed", exc_info=True)
                 measured = None
