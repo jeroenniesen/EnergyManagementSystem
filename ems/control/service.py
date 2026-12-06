@@ -54,7 +54,12 @@ from ems.control.mode_controller import ModeController
 from ems.control.override import NONE as OVERRIDE_NONE
 from ems.control.override import Override
 from ems.control.reconciliation import CommandReconciliation
-from ems.control.safety import SafetyValidator, resolve_floor_anti_flap
+from ems.control.safety import (
+    SafetyValidator,
+    plan_has_later_peak,
+    resolve_floor_anti_flap,
+    resolve_peak_hold_anti_flap,
+)
 from ems.domain import BatteryIntent, CapabilityReport, PhysicalMode
 from ems.freshness import stale_flags
 from ems.lifecycle import Lifecycle, OwnershipState
@@ -395,6 +400,11 @@ class ControlContext:
     # latch across cycles; `audit_sig` dedupes the "why not switching" audit row (held_box is
     # cleared on every idempotent decide, so it cannot own this dedupe).
     floor_anti_flap_box: dict[str, Any] = field(
+        default_factory=lambda: {"holding": False, "audit_sig": None})
+    # Peak-hold anti-flap latch (EMS-38): above the floor band, keep HOLD while a later peak
+    # remains so morning HOLD↔ALLOW thrash cannot drain bought energy and burn commitment
+    # switches on catch-up CHARGE. Same audit_sig shape as floor_anti_flap_box.
+    peak_hold_anti_flap_box: dict[str, Any] = field(
         default_factory=lambda: {"holding": False, "audit_sig": None})
     # Captured by control_tick after effective_intent returns so a control.overrun audit row can
     # attribute the breach to the value the tick reached (B-80 task 4 review). Read by
@@ -1848,19 +1858,48 @@ class ControlService:
         # Manual overrides are never remapped. Runs before intent-persistence so the latched intent
         # is what persistence / decide see. See resolve_floor_anti_flap for AUTO-vs-idle choice.
         floor_note: str | None = None
+        peak_note: str | None = None
         if not override_active:
+            soc_now = self._current_soc(now)
+            floor = float(self._settings["battery.min_reserve_soc"])
             box = self._ctx.floor_anti_flap_box
             intent, floor_note, holding = resolve_floor_anti_flap(
                 intent,
-                soc_pct=self._current_soc(now),
-                min_reserve_soc=float(self._settings["battery.min_reserve_soc"]),
+                soc_pct=soc_now,
+                min_reserve_soc=floor,
                 observed_mode=observed,
                 holding=bool(box.get("holding")),
             )
             box["holding"] = holding
-            self._ctx.intended_mode_box["value"] = intent
             if not holding:
                 box["audit_sig"] = None
+            # Peak-hold anti-flap (EMS-38): above the floor band, prefer HOLD while a later peak
+            # remains so HOLD↔ALLOW cannot drain bought energy and spend commitment switches on
+            # catch-up CHARGE. Skipped while the floor latch owns the band. GRID_CHARGE /
+            # DISCHARGE / EXPORT clear via resolve_peak_hold_anti_flap (non-HOLD/ALLOW intents).
+            peak_box = self._ctx.peak_hold_anti_flap_box
+            if not holding:
+                plan_for_peak = None
+                try:
+                    pp = self.current_plan(now)
+                    plan_for_peak = None if pp is None else pp[2]
+                except Exception:
+                    _log.debug("peak-hold plan lookup failed (non-fatal)", exc_info=True)
+                intent, peak_note, peak_holding = resolve_peak_hold_anti_flap(
+                    intent,
+                    soc_pct=soc_now,
+                    min_reserve_soc=floor,
+                    observed_mode=observed,
+                    has_later_peak=plan_has_later_peak(plan_for_peak, now),
+                    holding=bool(peak_box.get("holding")),
+                )
+                peak_box["holding"] = peak_holding
+                if not peak_holding:
+                    peak_box["audit_sig"] = None
+            else:
+                peak_box["holding"] = False
+                peak_box["audit_sig"] = None
+            self._ctx.intended_mode_box["value"] = intent
         # decide() uses `observed` for the idempotency gate; its post-write CONFIRM re-reads the
         # device fresh, so a stale observation only risks a redundant idempotent write. `manual` (an
         # active operator override) and `priority` (a SAFETY action — the car-guard hold while the
@@ -1872,10 +1911,10 @@ class ControlService:
         # Intent-persistence anti-flap (07-12 starvation incident — see _confirm_routine_intent).
         # A ROUTINE (non-AUTO) mode change must persist a few cycles before it commands the battery,
         # so a transient auto<->idle flap can't burn the daily cap and starve a committed charge.
-        # EXEMPT — act immediately, exactly as before: a manual override (override_active), a
-        # car-charging safety context (priority), a committed grid-charge (commitment), and any
-        # return-to-AUTO / fail-safe (a desired AUTO is never held — mirrors _gate). Only when a
-        # switch is actually PENDING (desired differs from the observed mode) is it worth holding.
+        # First overnight GRID_CHARGE still acts immediately (commitment_switches_today == 0).
+        # Later catch-up CHARGE re-entries (EMS-38) use the same persistence so one-cycle
+        # HOLD↔CHARGE flaps cannot burn max_commitment_switches_per_day. Still EXEMPT: manual
+        # override, car-charging safety (priority), and return-to-AUTO / fail-safe.
         cycles = self._intent_persistence_cycles()
         desired = intent_to_mode(
             intent,
@@ -1884,10 +1923,24 @@ class ControlService:
                 or self._controller.export_probe_active(now)
             ),
         )
+        commitment_used = int(getattr(self._controller, "commitment_switches_today", 0) or 0)
+        commitment_cap = int(
+            getattr(self._controller, "max_commitment_switches_per_day", 4) or 4)
+        # Re-entry confirmation only while budget remains — a spent cap must still surface
+        # `cap_reached` from decide() (not look like intent_pending).
+        commitment_reentry = (
+            commitment
+            and desired is PhysicalMode.CHARGE
+            and observed is not None
+            and observed is not PhysicalMode.CHARGE
+            and 0 < commitment_used < commitment_cap
+        )
         routine_pending = (
-            cycles > 1 and not override_active and not priority and not commitment
+            cycles > 1 and not override_active and not priority
             and desired is not PhysicalMode.AUTO
-            and (observed is None or desired is not observed))
+            and (observed is None or desired is not observed)
+            and (not commitment or commitment_reentry)
+        )
         if routine_pending:
             hold = self._confirm_routine_intent(intent, desired, cycles)
             if hold is not None:  # observe this cycle; a later cycle acts once it persists
@@ -1906,9 +1959,10 @@ class ControlService:
             # never follows). So this logs "command sent" / "FAILED", not a premature "confirmed".
             held["sig"] = None  # an action happened — re-explain any future hold afresh
             self._ctx.floor_anti_flap_box["audit_sig"] = None
+            self._ctx.peak_hold_anti_flap_box["audit_sig"] = None
             before = observed.value if observed is not None else "unknown"
             accepted = dec.applied
-            reason = floor_note or dec.reason
+            reason = floor_note or peak_note or dec.reason
             records.append({
                 "summary": (f"Battery mode {before} → {dec.desired_mode.value} — "
                             + ("command sent" if accepted else f"command FAILED ({dec.reason})")),
@@ -1937,9 +1991,9 @@ class ControlService:
             drift = self.cluster_drift_record(dec.desired_mode, towers)
             if drift is not None:
                 records.append(drift)
-            # Floor anti-flap suppressed a hold↔auto switch: explain once why we are NOT acting
-            # (CLAUDE.md explainability). Deduped on floor_anti_flap_box — held_box is cleared
-            # above on every idempotent, so it cannot own this row.
+            # Floor / peak-hold anti-flap suppressed a hold↔auto switch: explain once why we are
+            # NOT acting (CLAUDE.md explainability). Deduped on the latch boxes — held_box is
+            # cleared above on every idempotent, so it cannot own these rows.
             if floor_note:
                 sig = ("floor_anti_flap", dec.desired_mode.value)
                 if self._ctx.floor_anti_flap_box.get("audit_sig") != sig:
@@ -1949,6 +2003,16 @@ class ControlService:
                         "detail": {"desired_mode": dec.desired_mode.value,
                                    "intent": str(dec.intent),
                                    "outcome": "floor_anti_flap", "reason": floor_note,
+                                   "override_active": override_active}})
+            elif peak_note:
+                sig = ("peak_hold_anti_flap", dec.desired_mode.value)
+                if self._ctx.peak_hold_anti_flap_box.get("audit_sig") != sig:
+                    self._ctx.peak_hold_anti_flap_box["audit_sig"] = sig
+                    records.append({
+                        "summary": f"Battery NOT switched — {peak_note}",
+                        "detail": {"desired_mode": dec.desired_mode.value,
+                                   "intent": str(dec.intent),
+                                   "outcome": "peak_hold_anti_flap", "reason": peak_note,
                                    "override_active": override_active}})
         elif dec.outcome == "unconfirmed":
             # The write TIMED OUT (device slow/unreachable) — we did NOT revert (the device likely

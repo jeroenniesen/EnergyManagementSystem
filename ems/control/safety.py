@@ -19,6 +19,27 @@ _FLOOR_ROUTINE_INTENTS = frozenset({
 })
 _FLOOR_SAFE_MODES = frozenset({PhysicalMode.AUTO, PhysicalMode.IDLE})
 
+# Peak-hold anti-flap (EMS-38 / Mini 2026-12-06): after overnight buy, HOLD↔ALLOW thrash at high
+# SoC drained the pack in vendor AUTO and re-triggered catch-up GRID_CHARGE until the commitment
+# switch budget hit 4/4 — afternoon HOLD/charge then could not apply. Opposite of the floor latch:
+# prefer HOLD (idle) while a later peak remains and SoC is well above reserve. Floor band is
+# owned by resolve_floor_anti_flap; this latch only arms above floor+resume.
+_PEAK_HOLD_INTENTS = frozenset({
+    BatteryIntent.HOLD_RESERVE,
+    BatteryIntent.ALLOW_SELF_CONSUMPTION,
+})
+_PEAK_INTENTS = frozenset({
+    BatteryIntent.DISCHARGE_FOR_LOAD,
+    BatteryIntent.EXPORT_FOR_PROFIT,
+})
+
+
+def plan_has_later_peak(plan: Plan | None, now: datetime) -> bool:
+    """True when a DISCHARGE_FOR_LOAD / EXPORT_FOR_PROFIT slot starts after ``now``."""
+    if plan is None or not getattr(plan, "slots", None):
+        return False
+    return any(s.intent in _PEAK_INTENTS and s.start > now for s in plan.slots)
+
 
 def resolve_floor_anti_flap(
     intent: BatteryIntent,
@@ -77,6 +98,52 @@ def resolve_floor_anti_flap(
             f"the single floor-safe mode (anti-flap; prefer AUTO over idle at the floor)"
         )
     return latched, reason, True
+
+
+def resolve_peak_hold_anti_flap(
+    intent: BatteryIntent,
+    *,
+    soc_pct: float | None,
+    min_reserve_soc: float,
+    observed_mode: PhysicalMode | None,
+    has_later_peak: bool,
+    holding: bool,
+    floor_resume_pp: float = _FLOOR_RESUME_PP,
+) -> tuple[BatteryIntent, str | None, bool]:
+    """Keep high-SoC energy on HOLD while a later peak remains — no HOLD↔ALLOW thrash (EMS-38).
+
+    Returns ``(effective_intent, reason_or_None, new_holding)``.
+
+    Arms when SoC is **above** the floor anti-flap band, a later peak remains, and the planner
+    intent is HOLD or ALLOW. While latched, ALLOW is remapped to HOLD so vendor AUTO cannot drain
+    overnight buys and then burn ``commitment_switches`` on catch-up CHARGE. Real winter
+    transitions stay open: ``GRID_CHARGE_TO_TARGET``, ``DISCHARGE_FOR_LOAD``, and
+    ``EXPORT_FOR_PROFIT`` clear the latch and pass through. Unknown SoC / no peak / floor band →
+    no remap (floor latch owns empty-pack idle↔auto).
+    """
+    if intent not in _PEAK_HOLD_INTENTS:
+        return intent, None, False
+    if soc_pct is None or not has_later_peak:
+        return intent, None, False
+
+    floor = float(min_reserve_soc)
+    # Stay out of the floor latch band so the two remappers never fight.
+    above_floor = soc_pct >= floor + floor_resume_pp
+    if not above_floor:
+        return intent, None, False
+
+    # Prefer HOLD while a peak remains: suppress ALLOW drain (and keep an existing HOLD latch).
+    if intent is BatteryIntent.ALLOW_SELF_CONSUMPTION:
+        reason = (
+            f"SoC {soc_pct:.0f}% held for a later peak (peak-hold anti-flap); "
+            f"not switching hold_reserve↔self-consumption"
+        )
+        return BatteryIntent.HOLD_RESERVE, reason, True
+
+    # Planner already HOLD — arm the latch so a later ALLOW flap remaps. Quiet: persistence /
+    # decide still perform the real winter charge→HOLD write when leaving AUTO/CHARGE.
+    # `observed_mode` / `holding` keep the floor-style call shape for callers.
+    return BatteryIntent.HOLD_RESERVE, None, True
 
 
 class SafetyValidator:
