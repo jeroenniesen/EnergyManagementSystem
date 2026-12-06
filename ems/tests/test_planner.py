@@ -308,13 +308,14 @@ def test_winter_late_pack_shifts_charge_past_early_medium_cheap():
     assert last == expect_last, (
         f"10-slot cost-min window must end 14:45, got {last:%H:%M}"
     )
-    # 12:00 and 12:15 stay ALLOW_SELF_CONSUMPTION (outside the packed window).
+    # 12:00 and 12:15 stay out of the packed charge window (HOLD for the later peak — W-A1).
     by_start = {s.start: s for s in plan.slots}
     for hhmm in ((12, 0), (12, 15)):
         t = datetime(2026, 10, 5, hhmm[0], hhmm[1], tzinfo=AMS)
-        assert by_start[t].intent is BatteryIntent.ALLOW_SELF_CONSUMPTION, (
+        assert by_start[t].intent is not BatteryIntent.GRID_CHARGE_TO_TARGET, (
             f"{t:%H:%M} must not be GRID_CHARGE (early medium-cheap left out)"
         )
+        assert by_start[t].intent is BatteryIntent.HOLD_RESERVE
     # Contiguous window (mode-switch model still: intent + target + deadline, no power loop).
     starts = sorted(s.start for s in charge)
     assert all(starts[i] + SLOT == starts[i + 1] for i in range(len(starts) - 1))
@@ -361,8 +362,9 @@ def test_buy_pool_golden_plan_slots_unchanged_late_pack_demand():
         max_charge_w=4000.0,
     )
     digest = hashlib.sha256(repr(_control_signature(plan)).encode()).hexdigest()
+    # W-A1: pre-peak non-charge slots are HOLD_RESERVE (not ALLOW) when charge_set is sparse.
     assert digest == (
-        "1ecb2fd66948725ff0f6c4d044c230d5b056b785a2467b461f987a314d51c89e"
+        "3b54ccfd498139dd8aafdc166c17e5121d53e297ed54903bd72928bc77c40d00"
     )
 
 
@@ -423,6 +425,31 @@ def test_buy_pool_not_needed_when_nothing_to_buy_and_absent_without_prices():
     empty = plan_rule_based([], t0, PlannerConfig())
     assert empty.slots == ()
     assert empty.buy_pool is None
+
+
+def test_full_soc_empty_charge_set_still_holds_before_evening_peak():
+    """W-A1: overnight fill → n_charge=0 → HOLD bridge before the peak (not daytime ALLOW)."""
+    t0 = datetime(2026, 10, 16, 6, 0, tzinfo=AMS)
+    prices = (
+        [PriceSlot(t0 + i * SLOT, 0.10) for i in range(20)]
+        + [PriceSlot(t0 + 20 * SLOT + i * SLOT, 0.50) for i in range(8)]
+    )
+    load = {p.start: (800.0 if p.eur_per_kwh >= 0.40 else 200.0) for p in prices}
+    plan = plan_rule_based(
+        prices, t0, PlannerConfig(horizon_slots=28), soc_pct=100.0, load_w_by=load,
+        usable_kwh=10.8, reserve_soc_pct=10.0, max_charge_w=4000.0, max_discharge_w=4000.0,
+    )
+    assert plan.buy_pool is not None and plan.buy_pool.state == "not_needed"
+    assert not any(s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET for s in plan.slots)
+    peak_starts = {
+        s.start for s in plan.slots if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD
+    }
+    assert peak_starts
+    first_peak = min(peak_starts)
+    pre_peak = [s for s in plan.slots if s.start < first_peak]
+    assert pre_peak
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in pre_peak)
+    assert all("hold cheap energy for the coming peak" in s.reason for s in pre_peak)
 
 
 def test_short_cheap_pool_stays_open_not_daily_cap():

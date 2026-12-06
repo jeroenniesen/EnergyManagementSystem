@@ -105,8 +105,14 @@ def project_energy(
             # Hold charge for a coming peak: never discharge, but soak free solar surplus.
             battery_w = -min(-net, max_charge_ac) if net < 0 else 0.0
         elif ps.intent is BatteryIntent.EXPORT_FOR_PROFIT:
-            # Deliberate export — never soak surplus like vendor AUTO (#312 / F-21 contrast).
-            battery_w = min(net, max_discharge_ac) if net > 0 else 0.0
+            # Forced discharge toward power_w / max_discharge_w; SoC floor already bounds
+            # max_discharge_ac. Grid absorbs anything beyond house load — matches trading
+            # `_slot_export_ac_kwh` scoring (full slot AC). Never soak surplus (#312 / F-21).
+            power_cap = model.max_discharge_w
+            slot_power = getattr(ps, "power_w", None)
+            if slot_power is not None and slot_power > 0:
+                power_cap = min(power_cap, float(slot_power))
+            battery_w = min(power_cap, max_discharge_ac)
         elif ps.intent is BatteryIntent.DISCHARGE_FOR_LOAD:
             # Peak self-consumption: cover deficit; soak solar surplus like AUTO (#312 / F-21).
             if net > 0:

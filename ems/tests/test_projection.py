@@ -138,11 +138,36 @@ def test_discharge_for_load_surplus_charges_like_self_consumption():
 
 
 def test_export_for_profit_does_not_charge_surplus():
-    """F-21 contrast: deliberate export keeps surplus on the grid."""
+    """F-21 contrast: deliberate export keeps surplus on the grid (never soaks)."""
     out = _run(_slots(BatteryIntent.EXPORT_FOR_PROFIT), start_soc_pct=50.0,
                solar=2000.0, load=500.0)
-    assert out[0].battery_w == 0.0
-    assert out[0].grid_w < 0
+    # W-A3: forced dump still discharges at max power; surplus + export both leave on the grid.
+    assert out[0].battery_w == 4000.0
+    assert out[0].grid_w < 0  # load − solar − battery = 500 − 2000 − 4000 = −5500
+
+
+def test_export_for_profit_drains_beyond_house_load():
+    """W-A3: EXPORT projects up to max_discharge_w (SoC-floor bounded), not only house deficit."""
+    out = _run(_slots(BatteryIntent.EXPORT_FOR_PROFIT), start_soc_pct=50.0, load=500.0)
+    assert out[0].battery_w == 4000.0  # full dump, not min(500, max)
+    assert out[0].grid_w == 500.0 - 4000.0  # house covered; rest exported
+    # 4 kW × 0.25 h = 1 kWh from a 10 kWh pack → −10 pp (rte=1).
+    assert out[0].soc_pct == pytest.approx(40.0)
+
+    # power_w on the slot can tighten the dump below the model max.
+    capped = [
+        PlanSlot(T0, BatteryIntent.EXPORT_FOR_PROFIT, "", power_w=2000.0),
+    ]
+    out_cap = _run(capped, start_soc_pct=50.0, load=500.0)
+    assert out_cap[0].battery_w == 2000.0
+    assert out_cap[0].soc_pct == pytest.approx(45.0)
+
+    # At the reserve floor there is nothing to export.
+    at_floor = _run(
+        _slots(BatteryIntent.EXPORT_FOR_PROFIT), start_soc_pct=10.0, load=500.0,
+    )
+    assert at_floor[0].battery_w == 0.0
+    assert at_floor[0].grid_w == 500.0
 
 
 def test_round_trip_efficiency_loss_on_charge():

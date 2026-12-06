@@ -66,17 +66,32 @@ def _charge_slots(plan: Plan) -> list[PlanSlot]:
 def test_projected_ten_cents_drops_grid_charge_and_names_daily_min():
     plan = _plan(_prices(1), 0.20)
     assert not _charge_slots(plan)
-    reasons = [s.reason for s in plan.slots if s.reason.startswith("Geen laden")]
-    assert reasons
-    assert reasons[0] == format_savings_floor_reason(0.10, 0.20)
-    assert "daily_min" in reasons[0]
-    assert "€0,10" in reasons[0] and "€0,20" in reasons[0]
+    dropped = [s for s in plan.slots if s.reason.startswith("Geen laden")]
+    assert dropped
+    assert dropped[0].reason == format_savings_floor_reason(0.10, 0.20)
+    assert "daily_min" in dropped[0].reason
+    assert "€0,10" in dropped[0].reason and "€0,20" in dropped[0].reason
+    # W-A2: peak remains → HOLD (not ALLOW) so already-bought / shoulder energy is kept.
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in dropped)
     assert any(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD for s in plan.slots)
     summary = build_decision_reason(
-        plan, plan_reason=reasons[0], summary=reasons[0],
+        plan, plan_reason=dropped[0].reason, summary=dropped[0].reason,
     ).summary
-    assert summary == reasons[0]
+    assert summary == dropped[0].reason
     assert "daily_min" in summary
+
+
+def test_savings_floor_drops_charge_to_allow_when_no_peak_remains():
+    """W-A2: without a later peak, the floor may release dropped buys to ALLOW."""
+    charge = PlanSlot(T0, _CHARGE, "charge", floor_soc=10.0, power_w=4000.0)
+    plan = Plan(created_at=T0, slots=(charge,), strategy="winter")
+    prices = [PriceSlot(T0, 0.05)]
+    out = apply_daily_savings_floor(
+        plan, prices, None, 50.0, 0.90, 0.05, 0.02, 0.0,
+    )
+    assert out.slots[0].intent is BatteryIntent.ALLOW_SELF_CONSUMPTION
+    assert out.slots[0].reason.startswith("Geen laden")
+    assert out.slots[0].floor_soc == 10.0
 
 
 def test_projected_thirty_cents_leaves_the_plan_unchanged():
