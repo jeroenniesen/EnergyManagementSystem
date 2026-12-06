@@ -484,6 +484,7 @@ def _shared_savings_block(
         plan, prices, load_w_by,
         cfg.round_trip_efficiency, cfg.degradation_eur_per_kwh,
         cfg.risk_margin_eur_per_kwh, cfg.import_fee_eur_per_kwh,
+        max_discharge_w=cfg.max_discharge_w,
     )
     if shared is None or shared + 1e-9 >= cfg.daily_min_savings_eur:
         return None

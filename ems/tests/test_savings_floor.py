@@ -169,9 +169,12 @@ def test_winter_adaptive_and_trading_call_the_same_helper(monkeypatch):
     calls: list[str] = []
     real = estimate_plan_savings
 
-    def spy(plan, prices, load_w_by, rte, deg, risk, import_fee):
+    def spy(plan, prices, load_w_by, rte, deg, risk, import_fee, max_discharge_w=None):
         calls.append(getattr(plan, "strategy", None) or "plan")
-        return real(plan, prices, load_w_by, rte, deg, risk, import_fee)
+        return real(
+            plan, prices, load_w_by, rte, deg, risk, import_fee,
+            max_discharge_w=max_discharge_w,
+        )
 
     monkeypatch.setattr("ems.planner.economics.estimate_plan_savings", spy)
     _plan(_prices(1), 0.20)
@@ -310,6 +313,77 @@ def test_historical_day_savings_figure_unchanged():
     assert estimate_daily_savings_eur(plan, by_start) == 0.08
     slots = [PriceSlot(t0, 0.10), PriceSlot(t1, 0.40)]
     assert estimate_plan_savings(plan, slots, None, 0.90, 0.05, 0.02, 0.0) == 0.08
+
+
+def test_estimate_plan_savings_uses_load_not_fixed_kw():
+    """W-B2: floor helper passes load through — low house load can fall under daily_min."""
+    t0 = datetime(2026, 1, 15, 0, 0, tzinfo=replay_fx.UTZ)
+    t1 = t0 + timedelta(minutes=15)
+    plan = Plan(
+        created_at=t0,
+        slots=(
+            PlanSlot(t0, _CHARGE, "charge"),
+            PlanSlot(t1, BatteryIntent.DISCHARGE_FOR_LOAD, "discharge"),
+        ),
+    )
+    slots = [PriceSlot(t0, 0.10), PriceSlot(t1, 0.40)]
+    # Fixed 1.5 kW path → €0.08; 400 W load → 0.1 kWh → €0.02.
+    assert estimate_plan_savings(plan, slots, None, 0.90, 0.05, 0.02, 0.0) == 0.08
+    load = {t1: 400.0}
+    assert estimate_plan_savings(
+        plan, slots, load, 0.90, 0.05, 0.02, 0.0, max_discharge_w=4000.0,
+    ) == 0.02
+    # Floor with load-shaped €0.02 < €0.20 drops the buy (HOLD while peak remains).
+    floored = apply_daily_savings_floor(
+        plan, slots, load, 0.20, 0.90, 0.05, 0.02, 0.0, max_discharge_w=4000.0,
+    )
+    assert not _charge_slots(floored)
+    assert floored.slots[0].intent is BatteryIntent.HOLD_RESERVE
+    assert "daily_min" in floored.slots[0].reason
+    # Same plan without load keeps the buy under a €0.05 floor (legacy €0.08 clears it).
+    kept = apply_daily_savings_floor(
+        plan, slots, None, 0.05, 0.90, 0.05, 0.02, 0.0,
+    )
+    assert _charge_slots(kept)
+
+
+def test_winter_floor_coherent_with_peak_load_sizing():
+    """W-B2: winter demand-sized plan + floor use the same load basis for € scoring."""
+    t0 = datetime(2026, 1, 10, 12, 0, tzinfo=replay_fx.UTZ)
+    # Long cheap valley + short peak so charge_slots=12 never pulls peak into break-even.
+    prices = [
+        PriceSlot(t0 + i * SLOT, 0.08 if i < 12 else 0.55) for i in range(16)
+    ]
+    # Modest evening load (800 W) — well below the old fixed 1.5 kW assumption.
+    # soc=10% (at reserve) so peak demand forces a grid buy.
+    load = {t0 + i * SLOT: (300.0 if i < 12 else 800.0) for i in range(16)}
+    fc = [ForecastSlot(t0 + i * SLOT, 0.0, 0.0, 0.0) for i in range(16)]
+    winter = PlannerConfig(
+        charge_slots=8, discharge_slots=4, horizon_slots=16, daily_min_savings_eur=0.0,
+    )
+    bare = build_plan(
+        "winter", prices=prices, forecast=fc, now=t0, soc_pct=10.0,
+        winter_cfg=winter, summer_cfg=_summer(), load_w_by=load,
+        adaptive_cfg=AdaptiveConfig(usable_kwh=10.0, reserve_soc_pct=10.0),
+    )
+    assert _charge_slots(bare), "baseline winter plan should still buy for the peak"
+    projected = estimate_plan_savings(
+        bare, prices, load, 0.90, 0.05, 0.02, 0.0, max_discharge_w=4000.0,
+    )
+    legacy = estimate_plan_savings(bare, prices, None, 0.90, 0.05, 0.02, 0.0)
+    assert projected is not None and legacy is not None
+    # Load-shaped score is strictly below the fixed-1.5 kW overclaim.
+    assert projected < legacy
+    # Floor keyed off the load-shaped figure: set minimum between the two.
+    mid = (projected + legacy) / 2.0
+    floored = build_plan(
+        "winter", prices=prices, forecast=fc, now=t0, soc_pct=10.0,
+        winter_cfg=replace(winter, daily_min_savings_eur=mid),
+        summer_cfg=_summer(), load_w_by=load,
+        adaptive_cfg=AdaptiveConfig(usable_kwh=10.0, reserve_soc_pct=10.0),
+    )
+    assert not _charge_slots(floored)
+    assert any(s.reason.startswith("Geen laden") for s in floored.slots)
 
 
 def test_direct_apply_keeps_plan_when_estimate_is_missing():
