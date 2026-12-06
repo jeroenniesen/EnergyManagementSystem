@@ -346,6 +346,7 @@ def apply_evening_reserve(
     round_trip_efficiency: float,
     site_tz,
     solar_w_by: dict[datetime, float] | None = None,
+    hold_soaks_solar: bool = True,
 ) -> Plan:
     """Hold morning discharge once it would spend the evening reserve (#326).
 
@@ -408,7 +409,11 @@ def apply_evening_reserve(
             ) / eta / dh * 1000.0
             battery_w = -min(max_charge_ac, room_to_target_ac)
         elif slot.intent is BatteryIntent.HOLD_RESERVE:
-            battery_w = -min(-net, max_charge_ac) if net < 0.0 else 0.0
+            # Live HOLD_RESERVE is standby (IDLE): it soaks nothing. Callers that model the
+            # summer "build toward sunset" hold keep the default.
+            battery_w = (
+                -min(-net, max_charge_ac) if net < 0.0 and hold_soaks_solar else 0.0
+            )
         elif slot.intent is BatteryIntent.EXPORT_FOR_PROFIT:
             battery_w = min(net, max_discharge_ac) if net > 0.0 else 0.0
         elif net > 0.0:

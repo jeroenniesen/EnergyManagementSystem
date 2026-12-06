@@ -92,6 +92,15 @@ from ems.tariffs import setting_price_includes_all_fees
 _log = logging.getLogger("ems.recorder")
 
 
+def _current_slot_is_solar_soak(plan, now: datetime) -> bool:
+    """True when the plan slot covering ``now`` is a deliberate winter solar soak (B3)."""
+    if plan is None or not hasattr(plan, "intent_at"):
+        return False
+    from ems.planner.reason import is_solar_soak_slot
+
+    return is_solar_soak_slot(plan.intent_at(now))
+
+
 class _CommandSuperseded(Exception):
     """Internal control-flow signal: this cycle lost the command-generation race."""
 
@@ -834,6 +843,7 @@ class ControlService:
             max_daily_grid_charge_kwh=float(s.get("planner.max_daily_grid_charge_kwh", 12.0)),
             max_cycles_per_day=float(s.get("planner.max_cycles_per_day", 1.5)),
             daily_min_savings_eur=float(s.get("planner.daily_min_savings_eur", 0.20)),
+            solar_aware=bool(s.get("planner.winter_solar_aware", False)),
             max_buy_eur_per_kwh=float(s.get("planner.max_buy_eur_per_kwh", 0.0)),
             site_tz=self._site_tz,
         )
@@ -1909,6 +1919,7 @@ class ControlService:
                     no_peak_streak=int(peak_box.get("no_peak_streak") or 0),
                     clear_after=self._intent_persistence_cycles(),
                     failsafe=peak_failsafe,
+                    solar_soak=_current_slot_is_solar_soak(plan_for_peak, now),
                 )
                 peak_box["holding"] = peak_holding
                 peak_box["no_peak_streak"] = no_peak_streak
