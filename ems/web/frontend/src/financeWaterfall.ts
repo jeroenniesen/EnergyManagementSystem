@@ -52,8 +52,44 @@ export function buildWaterfall(t: WaterfallTotals): Waterfall | null {
   };
 }
 
-/** Bar geometry as % of the largest bill (baseline or actual), for a CSS-only waterfall. */
-export function barScale(w: Waterfall): (eur: number) => number {
-  const max = Math.max(w.baseline, w.gridCost + w.wear, 0.01);
-  return (eur: number) => Math.max(0, Math.min(100, (Math.abs(eur) / max) * 100));
+export type Bar = { left: number; width: number };
+
+export type WaterfallBars = {
+  baseline: Bar;
+  steps: Bar[];
+  paid: Bar;
+  /** Position of €0 on the axis (%), > 0 when any value runs below zero (net export credit). */
+  zero: number;
+};
+
+/** Bar geometry (% of the track) on ONE signed axis covering every running total, so negative
+ * bills (net export credit) sit left of €0 and no bar can leave its track. */
+export function waterfallBars(w: Waterfall): WaterfallBars {
+  const points = [0, w.baseline, w.gridCost + w.wear];
+  let running = w.baseline;
+  for (const s of w.steps) {
+    running -= s.eur;
+    points.push(running);
+  }
+  const lo = Math.min(...points);
+  const hi = Math.max(...points);
+  const span = Math.max(hi - lo, 0.01);
+  const pos = (v: number) => ((v - lo) / span) * 100;
+  const between = (a: number, b: number): Bar => {
+    const left = pos(Math.min(a, b));
+    const width = Math.max(1, pos(Math.max(a, b)) - left);
+    return { left: Math.min(left, 100 - width), width };
+  };
+  running = w.baseline;
+  const steps = w.steps.map((s) => {
+    const before = running;
+    running -= s.eur;
+    return between(before, running);
+  });
+  return {
+    baseline: between(0, w.baseline),
+    steps,
+    paid: between(0, w.gridCost + w.wear),
+    zero: pos(0),
+  };
 }

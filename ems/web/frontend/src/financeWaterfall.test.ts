@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { barScale, buildWaterfall } from "./financeWaterfall";
+import { buildWaterfall, waterfallBars } from "./financeWaterfall";
 
 const base = {
   baseline_cost_eur: 60,
@@ -42,11 +42,42 @@ describe("buildWaterfall", () => {
     ).toBeNull();
   });
 
-  it("scales bars against the larger bill and clamps", () => {
-    const scale = barScale(buildWaterfall(base)!);
-    expect(scale(60)).toBe(100);
-    expect(scale(30)).toBe(50);
-    expect(scale(-6)).toBe(10);
-    expect(scale(1000)).toBe(100);
+  it("lays bars out on one axis for a normal (positive) bill", () => {
+    const b = waterfallBars(buildWaterfall(base)!);
+    expect(b.zero).toBe(0);
+    expect(b.baseline).toEqual({ left: 0, width: 100 });
+    // First saving runs from 60 down to 52.
+    expect(b.steps[0].left).toBeCloseTo((52 / 60) * 100, 6);
+    expect(b.steps[0].width).toBeCloseTo((8 / 60) * 100, 6);
+    expect(b.paid.width).toBeCloseTo((47 / 60) * 100, 6);
+  });
+
+  const inside = (bar: { left: number; width: number }) =>
+    bar.left >= -1e-9 && bar.left + bar.width <= 100 + 1e-9;
+
+  it("keeps every bar inside the track with negative bills and a negative first step", () => {
+    // Net export: both bills negative (credit), solar part slightly negative under net metering.
+    const w = buildWaterfall({
+      baseline_cost_eur: -10, grid_cost_eur: -14, battery_cost_eur: 1, saved_eur: 3,
+      solar_self_use_eur: -0.5, avoided_expensive_eur: 3, battery_contribution_eur: 0.5,
+    })!;
+    const b = waterfallBars(w);
+    expect(b.zero).toBeGreaterThan(90); // €0 at the right: everything is credit
+    for (const bar of [b.baseline, b.paid, ...b.steps]) expect(inside(bar)).toBe(true);
+    // A credit is drawn LEFT of €0, not as a positive bill from the left edge.
+    expect(b.paid.left + b.paid.width).toBeCloseTo(b.zero, 6);
+  });
+
+  it("draws a bill that turns into a credit across €0", () => {
+    const w = buildWaterfall({
+      baseline_cost_eur: 2, grid_cost_eur: -3.2, battery_cost_eur: 0.2, saved_eur: 5,
+      solar_self_use_eur: 1, avoided_expensive_eur: 4, battery_contribution_eur: 0,
+    })!;
+    const b = waterfallBars(w);
+    expect(b.zero).toBeCloseTo(60, 6); // axis −3 … +2
+    expect(b.baseline.left).toBeCloseTo(60, 6);
+    expect(b.paid.left).toBeCloseTo(0, 6);
+    expect(b.paid.width).toBeCloseTo(60, 6);
+    for (const bar of [b.baseline, b.paid, ...b.steps]) expect(inside(bar)).toBe(true);
   });
 });

@@ -2876,7 +2876,8 @@ body {
 .fin-wf-label { grid-area: label; }
 .fin-wf-detail { display: block; color: var(--muted); font-size: 12px; }
 .fin-wf-val { grid-area: val; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-.fin-wf-track { grid-area: track; position: relative; height: 8px; border-radius: 4px; background: var(--line); }
+.fin-wf-track { grid-area: track; position: relative; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.fin-wf-zero { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--text); opacity: 0.5; z-index: 1; }
 .fin-wf-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
 .fin-wf-bar.is-total { background: var(--muted); }
 .fin-wf-bar.is-saving { background: var(--green); }

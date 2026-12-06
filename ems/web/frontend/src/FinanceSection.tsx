@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
-import { barScale, buildWaterfall, type Waterfall, type WaterfallStepKey } from "./financeWaterfall";
+import { buildWaterfall, waterfallBars, type Waterfall, type WaterfallStepKey } from "./financeWaterfall";
 import { eur } from "./format";
 import { locale, localized } from "./i18n";
 
@@ -393,9 +393,10 @@ export function FinanceSection({ period, anchor }: { period: string; anchor: str
 /** Bill waterfall: baseline bar, one floating bar per savings part, then what you paid.
  * Text carries every figure (bars are decorative, aria-hidden). */
 function WaterfallView({ w }: { w: Waterfall }) {
-  const scale = barScale(w);
-  let running = w.baseline;
+  const bars = waterfallBars(w);
   const paid = w.gridCost + w.wear;
+  const zeroLine =
+    bars.zero > 0 ? <span className="fin-wf-zero" style={{ left: `${bars.zero}%` }} /> : null;
   return (
     <div className="fin-waterfall" data-testid="fin-waterfall">
       <h4 className="fin-wf-title">{T.wfTitle}</h4>
@@ -404,13 +405,12 @@ function WaterfallView({ w }: { w: Waterfall }) {
           <span className="fin-wf-label">{T.wfBaseline}</span>
           <span className="fin-wf-val">{eur(w.baseline)}</span>
           <span className="fin-wf-track" aria-hidden="true">
-            <span className="fin-wf-bar is-total" style={{ left: 0, width: `${scale(w.baseline)}%` }} />
+            {zeroLine}
+            <span className="fin-wf-bar is-total" style={{ left: `${bars.baseline.left}%`, width: `${bars.baseline.width}%` }} />
           </span>
         </li>
-        {w.steps.map((step) => {
-          const before = running;
-          running -= step.eur;
-          const lo = Math.min(before, running);
+        {w.steps.map((step, i) => {
+          const bar = bars.steps[i];
           return (
             <li className="fin-wf-row" data-testid={STEP_TESTID[step.key]} key={step.key}>
               <span className="fin-wf-label">{T.wfStep[step.key]}</span>
@@ -418,9 +418,10 @@ function WaterfallView({ w }: { w: Waterfall }) {
                 {step.eur >= 0 ? `−${eur(step.eur)}` : `+${eur(-step.eur)}`}
               </span>
               <span className="fin-wf-track" aria-hidden="true">
+                {zeroLine}
                 <span
                   className={`fin-wf-bar ${step.eur >= 0 ? "is-saving" : "is-cost"}`}
-                  style={{ left: `${scale(Math.max(0, lo))}%`, width: `${Math.max(1, scale(step.eur))}%` }}
+                  style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
                 />
               </span>
             </li>
@@ -437,7 +438,12 @@ function WaterfallView({ w }: { w: Waterfall }) {
           </span>
           <span className="fin-wf-val">{eur(paid)}</span>
           <span className="fin-wf-track" aria-hidden="true">
-            <span className="fin-wf-bar is-total" style={{ left: 0, width: `${scale(paid)}%` }} />
+            {zeroLine}
+            {/* A net credit (paid < €0) reads as money back, not as a bill. */}
+            <span
+              className={`fin-wf-bar ${paid < 0 ? "is-saving" : "is-total"}`}
+              style={{ left: `${bars.paid.left}%`, width: `${bars.paid.width}%` }}
+            />
           </span>
         </li>
       </ol>
