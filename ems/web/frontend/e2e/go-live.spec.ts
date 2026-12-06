@@ -55,7 +55,7 @@ test.describe("Live gaan", () => {
     await expect(page).toHaveURL(/#manage\/golive$/);
     await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "watching");
     await expect(page.getByTestId("go-live-evidence-text")).toContainText("€2.40 meer");
-    await expect(page.getByTestId("go-live-evidence")).toContainText("7 van 7 dagen vergeleken");
+    await expect(page.getByTestId("go-live-evidence")).toContainText("7 van 7 dagen nagespeeld");
     await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "yes");
     await expect(page.getByTestId("go-live-cond-watch_only")).toHaveAttribute("data-ok", "false");
     await expect(page.getByTestId("go-live-cond-operational")).toHaveAttribute("data-ok", "false");
@@ -93,8 +93,27 @@ test.describe("Live gaan", () => {
     await expect(page.getByTestId("go-live-nudge")).toHaveCount(0);
     await page.goto("/#manage/golive");
     await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "live");
-    await expect(page.getByTestId("go-live-retro-text")).toContainText("€3.45");
+    await expect(page.getByTestId("go-live-retro-text")).toContainText("€3.45 meer");
+    // Honest window: the rolling 90-day comparison, not "since you went live".
+    await expect(page.getByTestId("go-live-retro")).toContainText("laatste 90 dagen");
     await expect(page.getByTestId("go-live-checklist")).toHaveCount(0);
+  });
+
+  test("armed but not writing: the server's reason, not 'only watching'", async ({ page }) => {
+    await mockStatus(page, {
+      ...WATCHING, dry_run: false, dry_run_cause: null, live_writing_state: "no",
+      dry_run_reason: "Battery unreachable",
+    });
+    await mockSettings(page, { "control.dry_run": false, "control.operational": true }, []);
+    await page.route("**/api/counterfactual**", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(CF(14, 0)) }),
+    );
+    await page.goto("/#manage/golive");
+    await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "blocked");
+    await expect(page.getByTestId("go-live-reason")).toContainText("Battery unreachable");
+    // Exactly equal to AUTO is no reason to switch.
+    await expect(page.getByTestId("go-live-evidence-text")).toContainText("ongeveer hetzelfde");
+    await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "no");
   });
 
   test("the nudge can be dismissed for the session", async ({ page }) => {

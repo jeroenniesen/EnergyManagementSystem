@@ -1,18 +1,29 @@
 // "Live gaan" tab (UX review PR 7) — a guided, READ-ONLY route from watching to live control:
-//  1. where you are (demo / watching / starting / live),
-//  2. what EMS would have earned while you watched (a replay simulation, /api/counterfactual),
-//     against a multi-day acceptance bar (CLAUDE.md: dry-run before every live strategy),
+//  1. where you are (unknown / demo / watching / blocked / starting / live) + the server's reason,
+//  2. a REPLAY of the current settings over recorded days (/api/counterfactual) against a
+//     multi-day bar — a supporting signal, not a log of dry-run decisions (said in the copy),
 //  3. the floors that still block live writing, each linking to the exact setting,
-//  4. once live: what it measured since (vs the battery's own AUTO, /api/finance vs_auto).
+//  4. once live: the rolling 90-day comparison with a simulated AUTO (/api/finance vs_auto),
+//     labelled as such — it is not "since you went live".
 // It NEVER arms anything: every floor is still changed in Settings or config.yaml.
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { eur } from "./format";
-import { ACCEPTANCE_DAYS, dryRunEvidence, goLiveStage, type Counterfactual } from "./goLiveModel";
+import {
+  ACCEPTANCE_DAYS,
+  direction,
+  dryRunEvidence,
+  goLiveStage,
+  type Counterfactual,
+  type Direction,
+} from "./goLiveModel";
 import { localized } from "./i18n";
 import { LIVE_WRITING_PANEL } from "./labels";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
+
+const dagen = (n: number) => `${n} ${n === 1 ? "dag" : "dagen"}`;
+const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
 const T = localized({
   nl: {
@@ -21,28 +32,48 @@ const T = localized({
     intro:
       "Van meekijken naar echt sturen, in je eigen tempo. Deze pagina verandert niets — je zet elke stap zelf in Instellingen.",
     stage: {
+      unknown: "De status van EMS is nog niet bekend.",
       demo: "Je bekijkt een demo. Koppel je eigen apparaten om te beginnen.",
       watching: "EMS kijkt nu alleen mee en stuurt de batterij niet.",
+      blocked: "‘Alleen kijken’ staat uit, maar EMS stuurt de batterij nog niet.",
       starting: "EMS start op en controleert sensoren en plan (1–2 min).",
       live: "EMS stuurt de batterij nu live.",
     },
-    evidenceTitle: "Wat EMS had opgeleverd terwijl je meekeek",
-    evidence: (n: number, vsAuto: string, vsNone: string) =>
-      `De afgelopen ${n} ${n === 1 ? "dag" : "dagen"} had het plan ${vsAuto} meer opgeleverd dan de standaardstand van de batterij, en ${vsNone} ten opzichte van geen batterij.`,
-    evidenceLoss: (n: number, v: string) =>
-      `De afgelopen ${n} ${n === 1 ? "dag" : "dagen"} had het plan ${v} minder opgeleverd dan de standaardstand van de batterij. Live gaan levert nu waarschijnlijk niets op.`,
-    simulation: "Simulatie op je eigen meetdata — er is niets aan de batterij veranderd.",
-    progress: (n: number, of: number) => `${Math.min(n, of)} van ${of} dagen vergeleken`,
-    ready: "Genoeg dagen vergeleken en het plan doet het minstens zo goed: je kunt live gaan.",
-    notReady: (of: number) =>
-      `Kijk liever eerst ${of} dagen mee en vergelijk het plan met wat er echt gebeurde.`,
-    forecastGap: "Er ontbreekt een zonverwachting voor de gemeten dagen — vergelijken kan nog niet.",
-    noEvidence: "Nog geen meetdagen om mee te vergelijken.",
+    reason: (r: string) => `Reden: ${r}`,
+    evidenceTitle: "Wat je huidige instellingen hadden opgeleverd",
+    vsAuto: {
+      more: (v: string) => `${v} meer dan de standaardstand van de batterij`,
+      less: (v: string) => `${v} minder dan de standaardstand van de batterij`,
+      same: () => "ongeveer hetzelfde als de standaardstand van de batterij",
+    } as Record<Direction, (v: string) => string>,
+    vsNone: {
+      more: (v: string) => `${v} meer dan zonder batterij`,
+      less: (v: string) => `${v} minder dan zonder batterij`,
+      same: () => "ongeveer hetzelfde als zonder batterij",
+    } as Record<Direction, (v: string) => string>,
+    evidence: (n: number, a: string, b: string) =>
+      `Nagespeeld over de afgelopen ${dagen(n)}: ${a}, en ${b}.`,
+    simulation:
+      "Dit is een simulatie: je huidige instellingen nagespeeld op je eigen meetdata. Er is niets aan de batterij veranderd, en het is geen verslag van wat EMS tijdens het meekijken besloot.",
+    progress: (n: number, of: number) => `${Math.min(n, of)} van ${of} dagen nagespeeld`,
+    ready: "Genoeg dagen nagespeeld en het plan doet het duidelijk beter dan de standaardstand.",
+    notReady: (of: number) => `Voor een betrouwbaar beeld zijn minstens ${of} dagen meetdata nodig, met een duidelijke winst.`,
+    dwell: "Net je instellingen veranderd? Kijk dan eerst een paar dagen mee voordat je live gaat.",
+    forecastGap: "Er ontbreekt een zonverwachting voor de gemeten dagen — naspelen kan nog niet.",
+    noEvidence: "Nog geen meetdagen om na te spelen.",
     checklistTitle: "Wat nog moet gebeuren",
-    checklistDone: "Alle voorwaarden zijn voldaan.",
-    retroTitle: "Sinds je live bent",
-    retro: (v: string, label: string) => `${v} ten opzichte van de standaardstand van de batterij (${label}).`,
-    retroNone: "Nog geen gemeten vergelijking — die verschijnt na een paar dagen live sturen.",
+    checklistDone: "Alle voorwaarden in Instellingen zijn voldaan.",
+    checklistDoneBlocked: "Alle voorwaarden in Instellingen zijn voldaan — de reden hierboven zegt waarom EMS toch nog niet stuurt.",
+    retroTitle: "Vergeleken met de standaardstand (laatste 90 dagen)",
+    retro: (d: Direction, v: string) =>
+      d === "more"
+        ? `EMS leverde ${v} meer op dan de batterij in haar eigen standaardstand zou hebben gedaan.`
+        : d === "less"
+          ? `EMS leverde ${v} minder op dan de batterij in haar eigen standaardstand zou hebben gedaan.`
+          : "EMS leverde ongeveer hetzelfde op als de batterij in haar eigen standaardstand.",
+    retroCaveat:
+      "Gemeten kosten tegenover een gesimuleerde standaardstand, over de laatste 90 dagen — dagen waarop EMS alleen meekeek tellen mee.",
+    retroNone: "Nog geen vergelijking beschikbaar — die verschijnt na een paar dagen met meetdata.",
     safety:
       "Veilig terug: zet ‘Alleen kijken’ weer aan in Instellingen, dan valt de batterij terug op haar eigen stand.",
   },
@@ -52,32 +83,52 @@ const T = localized({
     intro:
       "From watching to real control, at your own pace. This page changes nothing — you take each step yourself in Settings.",
     stage: {
+      unknown: "EMS status isn't known yet.",
       demo: "You're looking at a demo. Connect your own devices to get started.",
       watching: "EMS is only watching and isn't controlling the battery.",
+      blocked: "‘Watch only’ is off, but EMS isn't controlling the battery yet.",
       starting: "EMS is starting and checking sensors and the plan (1–2 min).",
       live: "EMS is controlling the battery live.",
     },
-    evidenceTitle: "What EMS would have earned while you watched",
-    evidence: (n: number, vsAuto: string, vsNone: string) =>
-      `Over the last ${n} day${n === 1 ? "" : "s"} the plan would have earned ${vsAuto} more than the battery's own default, and ${vsNone} compared with no battery.`,
-    evidenceLoss: (n: number, v: string) =>
-      `Over the last ${n} day${n === 1 ? "" : "s"} the plan would have earned ${v} less than the battery's own default. Going live probably gains nothing right now.`,
-    simulation: "Simulation on your own meter data — nothing was changed on the battery.",
-    progress: (n: number, of: number) => `${Math.min(n, of)} of ${of} days compared`,
-    ready: "Enough days compared and the plan does at least as well: you can go live.",
-    notReady: (of: number) => `Better watch for ${of} days first and compare the plan with what really happened.`,
-    forecastGap: "A solar forecast is missing for the measured days — comparing isn't possible yet.",
-    noEvidence: "No measured days to compare yet.",
+    reason: (r: string) => `Reason: ${r}`,
+    evidenceTitle: "What your current settings would have earned",
+    vsAuto: {
+      more: (v: string) => `${v} more than the battery's own default`,
+      less: (v: string) => `${v} less than the battery's own default`,
+      same: () => "about the same as the battery's own default",
+    } as Record<Direction, (v: string) => string>,
+    vsNone: {
+      more: (v: string) => `${v} more than without a battery`,
+      less: (v: string) => `${v} less than without a battery`,
+      same: () => "about the same as without a battery",
+    } as Record<Direction, (v: string) => string>,
+    evidence: (n: number, a: string, b: string) => `Replayed over the last ${days(n)}: ${a}, and ${b}.`,
+    simulation:
+      "This is a simulation: your current settings replayed on your own meter data. Nothing was changed on the battery, and it isn't a record of what EMS decided while watching.",
+    progress: (n: number, of: number) => `${Math.min(n, of)} of ${of} days replayed`,
+    ready: "Enough days replayed and the plan clearly beats the battery's own default.",
+    notReady: (of: number) => `A reliable picture needs at least ${of} days of meter data, with a clear gain.`,
+    dwell: "Just changed your settings? Watch for a few days first before going live.",
+    forecastGap: "A solar forecast is missing for the measured days — replaying isn't possible yet.",
+    noEvidence: "No measured days to replay yet.",
     checklistTitle: "What's still needed",
-    checklistDone: "All conditions are met.",
-    retroTitle: "Since you went live",
-    retro: (v: string, label: string) => `${v} compared with the battery's own default (${label}).`,
-    retroNone: "No measured comparison yet — it appears after a few days of live control.",
+    checklistDone: "All conditions in Settings are met.",
+    checklistDoneBlocked: "All conditions in Settings are met — the reason above says why EMS still isn't controlling.",
+    retroTitle: "Compared with the default (last 90 days)",
+    retro: (d: Direction, v: string) =>
+      d === "more"
+        ? `EMS earned ${v} more than the battery in its own default mode would have.`
+        : d === "less"
+          ? `EMS earned ${v} less than the battery in its own default mode would have.`
+          : "EMS earned about the same as the battery in its own default mode.",
+    retroCaveat:
+      "Measured costs against a simulated default, over the last 90 days — days when EMS was only watching are included.",
+    retroNone: "No comparison available yet — it appears after a few days of meter data.",
     safety: "Safe way back: turn ‘Watch only’ on again in Settings and the battery falls back to its own mode.",
   },
 });
 
-type VsAuto = { saved_eur: number | null; label: string };
+type VsAuto = { saved_eur: number | null };
 
 async function getJson<V>(url: string): Promise<V | null> {
   try {
@@ -86,6 +137,10 @@ async function getJson<V>(url: string): Promise<V | null> {
   } catch {
     return null;
   }
+}
+
+function signed(dir: Direction, v: number, words: Record<Direction, (v: string) => string>): string {
+  return words[dir](eur(Math.abs(v)));
 }
 
 export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) => void }) {
@@ -97,16 +152,19 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [st, set, counter] = await Promise.all([
+      const [st, set] = await Promise.all([
         getJson<LiveWritingStatus>("/api/status"),
         getJson<{ values?: Record<string, unknown> }>("/api/settings"),
-        getJson<Counterfactual>("/api/counterfactual?days=14"),
       ]);
       if (!alive) return;
       setStatus(st);
       setValues(set?.values ?? null);
-      setCf(counter);
-      if (goLiveStage(st) === "live") {
+      const stage = goLiveStage(st);
+      // Only fetch what the stage shows: the 14-day replay is not free.
+      if (stage === "watching" || stage === "blocked") {
+        const counter = await getJson<Counterfactual>("/api/counterfactual?days=14");
+        if (alive) setCf(counter);
+      } else if (stage === "live") {
         const d = new Date();
         const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         const fin = await getJson<{ vs_auto?: VsAuto | null }>(`/api/finance?period=month&date=${ymd}`);
@@ -122,6 +180,8 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
   const ev = dryRunEvidence(cf);
   const rows = liveWritingConditions(values, status);
   const open = rows.filter((r) => !r.ok);
+  const reason = status?.dry_run_reason?.trim();
+  const showReason = (stage === "watching" || stage === "blocked") && !!reason;
 
   return (
     <section className="go-live" data-testid="go-live" aria-label={T.aria}>
@@ -130,8 +190,11 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
       <p className={`go-live-stage stage-${stage}`} data-testid="go-live-stage" data-stage={stage}>
         {T.stage[stage]}
       </p>
+      {showReason && (
+        <p className="fin-caveat" data-testid="go-live-reason">{T.reason(reason!)}</p>
+      )}
 
-      {stage !== "live" && stage !== "demo" && (
+      {(stage === "watching" || stage === "blocked") && (
         <div className="go-live-block" data-testid="go-live-evidence">
           <h3 className="go-live-h">{T.evidenceTitle}</h3>
           {!ev || (ev.daysUsed === 0 && !ev.forecastGap) ? (
@@ -142,9 +205,11 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
             <>
               {ev.vsAuto != null && ev.vsNone != null && (
                 <p data-testid="go-live-evidence-text">
-                  {ev.vsAuto >= 0
-                    ? T.evidence(ev.daysUsed, eur(ev.vsAuto), eur(ev.vsNone))
-                    : T.evidenceLoss(ev.daysUsed, eur(Math.abs(ev.vsAuto)))}
+                  {T.evidence(
+                    ev.daysUsed,
+                    signed(direction(ev.vsAuto), ev.vsAuto, T.vsAuto),
+                    signed(direction(ev.vsNone), ev.vsNone, T.vsNone),
+                  )}
                 </p>
               )}
               <p className="fin-caveat">{T.simulation}</p>
@@ -159,16 +224,17 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
               <p data-testid="go-live-verdict" data-ready={ev.supportsLive ? "yes" : "no"}>
                 {ev.supportsLive ? T.ready : T.notReady(ACCEPTANCE_DAYS)}
               </p>
+              <p className="fin-caveat">{T.dwell}</p>
             </>
           )}
         </div>
       )}
 
-      {stage !== "live" && (
+      {stage !== "live" && stage !== "unknown" && stage !== "demo" && (
         <div className="go-live-block" data-testid="go-live-checklist">
           <h3 className="go-live-h">{T.checklistTitle}</h3>
           {open.length === 0 ? (
-            <p>{T.checklistDone}</p>
+            <p data-testid="go-live-checklist-done">{stage === "blocked" ? T.checklistDoneBlocked : T.checklistDone}</p>
           ) : (
             <ul className="live-writing-list">
               {rows.map((row) => (
@@ -195,14 +261,19 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
         <div className="go-live-block" data-testid="go-live-retro">
           <h3 className="go-live-h">{T.retroTitle}</h3>
           {vsAuto?.saved_eur != null ? (
-            <p data-testid="go-live-retro-text">{T.retro(eur(vsAuto.saved_eur), vsAuto.label)}</p>
+            <>
+              <p data-testid="go-live-retro-text">
+                {T.retro(direction(vsAuto.saved_eur), eur(Math.abs(vsAuto.saved_eur)))}
+              </p>
+              <p className="fin-caveat">{T.retroCaveat}</p>
+            </>
           ) : (
             <p className="fin-caveat">{T.retroNone}</p>
           )}
         </div>
       )}
 
-      {stage !== "demo" && <p className="fin-caveat go-live-safety">{T.safety}</p>}
+      {stage !== "demo" && stage !== "unknown" && <p className="fin-caveat go-live-safety">{T.safety}</p>}
     </section>
   );
 }

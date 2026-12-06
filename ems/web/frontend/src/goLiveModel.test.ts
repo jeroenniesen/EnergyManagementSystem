@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dryRunEvidence, goLiveStage, shouldNudgeGoLive } from "./goLiveModel";
+import { direction, dryRunEvidence, goLiveStage, shouldNudgeGoLive } from "./goLiveModel";
 
 describe("goLiveStage / shouldNudgeGoLive", () => {
   it("classifies demo, starting, live and watching", () => {
@@ -9,8 +9,17 @@ describe("goLiveStage / shouldNudgeGoLive", () => {
     expect(goLiveStage({ live_writing_state: "starting" })).toBe("starting");
     expect(goLiveStage({ live_writing_state: "yes", live_writing: true })).toBe("live");
     // "yes" without live_writing true is not trusted as live (fail-safe).
-    expect(goLiveStage({ live_writing_state: "yes", live_writing: false })).toBe("watching");
-    expect(goLiveStage(null)).toBe("watching");
+    expect(goLiveStage({ live_writing_state: "yes", live_writing: false, dry_run: true })).toBe("watching");
+    // Unknown status asserts nothing (no "isn't controlling" claim while loading / unreachable).
+    expect(goLiveStage(null)).toBe("unknown");
+  });
+
+  it("separates armed-but-not-writing from watch-only", () => {
+    expect(goLiveStage({ dev_mode: "live", dry_run: true, dry_run_cause: "settings_dry_run" })).toBe("watching");
+    expect(goLiveStage({ dev_mode: "live", dry_run: false, dry_run_cause: "unarmed" })).toBe("watching");
+    // Watch only off, but safety not ready → the server's reason, not "only watching".
+    expect(goLiveStage({ dev_mode: "live", dry_run: false, dry_run_cause: null, live_writing_state: "no" })).toBe("blocked");
+    expect(goLiveStage({ live_writing_state: "yes", live_writing: false, dry_run: false })).toBe("blocked");
   });
 
   it("nudges only for causes the resident can clear in the UI, never in demo", () => {
@@ -33,6 +42,16 @@ describe("dryRunEvidence", () => {
     expect(dryRunEvidence(cf(14, 3.2))!.supportsLive).toBe(true);
     expect(dryRunEvidence(cf(5, 3.2))!.supportsLive).toBe(false);
     expect(dryRunEvidence(cf(14, -0.8))!.supportsLive).toBe(false);
+    // Exactly equal to AUTO (or sub-cent) is no reason to switch.
+    expect(dryRunEvidence(cf(14, 0))!.supportsLive).toBe(false);
+    expect(dryRunEvidence(cf(14, 0.004))!.supportsLive).toBe(false);
+  });
+
+  it("words sub-cent differences as 'same'", () => {
+    expect(direction(1.2)).toBe("more");
+    expect(direction(-1.2)).toBe("less");
+    expect(direction(-0.004)).toBe("same");
+    expect(direction(0.004)).toBe("same");
   });
 
   it("is honest about a missing forecast and no data", () => {
