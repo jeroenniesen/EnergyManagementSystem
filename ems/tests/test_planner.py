@@ -181,33 +181,36 @@ def test_undercharge_commits_honest_partial_target_not_unreachable_shortfall():
     assert all(abs((s.target_soc or 0) - plan.target_soc) < 1e-6 for s in charge)
 
 
-def test_winter_ev_exogenous_raises_target_and_reason():
-    """#181: canned car-load (expected_ev_kwh) enlarges winter top-up vs the same house load alone.
-    Validator/guardrails spirit unchanged — still a normal demand-sized winter plan."""
+def test_winter_ev_exogenous_advisory_only_does_not_inflate_target():
+    """W-B1 / #181: EV exogenous stays in slot reasons but must not raise n_charge / target SoC.
+    House battery cannot feed the car (SPEC §4.5) — size buy for house peak load only."""
     t0 = datetime(2026, 1, 10, 12, 0, tzinfo=AMS)
     prices = [
         PriceSlot(t0 + i * timedelta(minutes=15), 0.10 if i < 12 else 0.40)
         for i in range(16)
     ]
-    # Modest evening peak (~3 kW × 1 h) so baseline shortfall is small; EV addend should clear.
+    # Modest evening peak (~3 kW × 1 h) with low SoC so house shortfall still needs a buy;
+    # a 20 kWh EV addend used to inflate n_charge / target SoC toward the day cap.
     load = {p.start: (200.0 if i < 12 else 3000.0) for i, p in enumerate(prices)}
     baseline = plan_rule_based(
-        prices, t0, PlannerConfig(), soc_pct=50.0, load_w_by=load,
+        prices, t0, PlannerConfig(), soc_pct=20.0, load_w_by=load,
         usable_kwh=10.0, reserve_soc_pct=10.0, max_charge_w=4000.0,
     )
     with_ev = plan_rule_based(
-        prices, t0, PlannerConfig(), soc_pct=50.0, load_w_by=load,
+        prices, t0, PlannerConfig(), soc_pct=20.0, load_w_by=load,
         usable_kwh=10.0, reserve_soc_pct=10.0, max_charge_w=4000.0,
         expected_ev_kwh=20.0,
     )
     assert baseline.target_soc is not None and with_ev.target_soc is not None
-    assert with_ev.target_soc > baseline.target_soc
-    charge = [s for s in with_ev.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
-    assert charge
-    assert any("EV load expected ~20 kWh" in s.reason for s in charge)
+    assert with_ev.target_soc == baseline.target_soc
+    base_charge = [s for s in baseline.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    ev_charge = [s for s in with_ev.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    assert len(ev_charge) == len(base_charge)
+    assert ev_charge
+    assert any("EV load expected ~20 kWh" in s.reason for s in ev_charge)
     # Fail-soft: 0 kWh matches baseline (no EV fragment in reasons).
     zero = plan_rule_based(
-        prices, t0, PlannerConfig(), soc_pct=50.0, load_w_by=load,
+        prices, t0, PlannerConfig(), soc_pct=20.0, load_w_by=load,
         usable_kwh=10.0, reserve_soc_pct=10.0, max_charge_w=4000.0,
         expected_ev_kwh=0.0,
     )

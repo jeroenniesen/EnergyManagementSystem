@@ -120,7 +120,7 @@ a drop-in for arbitrary inverters, fixed tariffs, or charger control.
 |---|---|
 | Measure car charging via HomeWizard kWh meter | **Yes** (optional meter) |
 | Dashboard / iOS “best window to plug in” advice | **Yes** — schedule + manual SoC anchor; recommends windows, **never actuates** |
-| Winter planner sizes battery plan for expected EV kWh | **Yes** (exogenous load estimate — advice/forecast bridge) |
+| Winter planner sizes battery plan for expected EV kWh | **No** (W-B1 — EV estimate is UI/reason advisory only; house peak load sizes the buy) |
 | Never discharge the home battery into the car | **Yes** (car-guard) |
 | Control Tesla / wallbox / OCPP / Charge Amps / … | **No** — deferred to v2 ([`v2-ev-control.md`](./v2-ev-control.md), still a placeholder) |
 

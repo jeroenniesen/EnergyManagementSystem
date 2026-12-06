@@ -19,9 +19,9 @@ Design: [`../docs/superpowers/specs/2026-07-12-ev-charging-design.md`](superpowe
 
 All of the above is **advisory only** — it recommends a plug-in window, never actuates a charger or the car, and shares no code with the battery writer (`ems/sources/battery.py`) or `ems/control/`; the existing car-guard (never discharge the home battery into the car, `../SPEC.md §4.5`) is untouched.
 
-### Winter EV exogenous sizing (#181) — advice-only bridge toward B-17
+### Winter EV exogenous (#181 / W-B1) — UI advice bridge toward B-17
 
-Separately from the Car-card charge *advice*, the **winter battery planner** may treat a known EV-import day as an exogenous load addend (`ems/planner/ev_load.py` → `expected_ev_kwh` into `_plan_winter` demand sizing). Sources (fail-soft): manual `ev.expected_day_kwh` / `ev.day_hint`, schedule-enabled weekday, or same-weekday `daily_energy.ev_kwh` history. Slot reasons include `EV load expected ~X kWh`.
+Separately from the Car-card charge *advice*, the **winter battery planner** may surface a known EV-import day in slot reasons (`ems/planner/ev_load.py` → `expected_ev_kwh` into `_plan_winter` reasons only). It does **not** inflate house-battery shortfall / `n_charge` / `target_soc` (pack cannot feed the car). Sources (fail-soft): `skip_today`, manual `ev.expected_day_kwh` / `ev.day_hint`, schedule-enabled weekday (configured schedule owns off-days), or same-weekday `daily_energy.ev_kwh` history when the schedule is default all-off. Slot reasons include `EV load expected ~X kWh`.
 
 This is an **advice/forecast bridge** so arbitrage is not surprised by 30+ kWh car import. It:
 
