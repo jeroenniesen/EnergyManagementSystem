@@ -3442,5 +3442,7 @@ body {
 .opp-actions { margin-top: 10px; }
 .opp-actions .btn-primary { min-height: 44px; }
 .opp-tried { margin: 8px 0 16px; }
-.opp-tried > summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
+.opp-tried > summary { cursor: pointer; color: var(--muted); padding: 12px 0; } /* keeps the native disclosure marker */
 .opp-calc { scroll-margin-top: 80px; }
+.opp-calc:focus { outline: none; }
+.opp-calc:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }

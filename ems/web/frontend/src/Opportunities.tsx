@@ -25,7 +25,13 @@ export type Opportunity = {
   trade_off?: string | null;
 };
 
-type Tried = { id: string; delta_eur: number | null; days_used: number; error?: boolean };
+type Tried = {
+  id: string;
+  delta_eur: number | null;
+  days_used: number;
+  error?: boolean;
+  reason?: "offered" | "superseded" | "loss" | "no_difference" | "too_few_days" | "error";
+};
 
 export type OpportunitiesResp = {
   window_days: number;
@@ -44,13 +50,16 @@ const T = localized({
     error: "Kansen konden nu niet worden berekend. Probeer het later nog eens.",
     noHistory: "Nog geen meetgeschiedenis — kansen verschijnen zodra er een paar dagen data is.",
     none: "Geen kansen gevonden: je huidige instellingen deden het de afgelopen dagen al het best.",
-    perYear: (v: string) => `≈ ${v} per jaar`,
-    perYearNote: "als de afgelopen dagen representatief zijn",
-    window: (v: string, n: number) => `Had de afgelopen ${n} ${n === 1 ? "dag" : "dagen"} ${v} gescheeld (simulatie).`,
+    insufficient: "Nog te weinig vergelijkbare dagen om kansen door te rekenen — kijk over een paar dagen opnieuw.",
+    failed: "Doorrekenen lukte nu niet. Er is niets vergeleken; probeer het later nog eens.",
+    windowHead: (v: string, n: number) => `≈ ${v} in ${n} ${n === 1 ? "dag" : "dagen"}`,
+    window: (n: number) => `Simulatie op je eigen meetdata van de afgelopen ${n} ${n === 1 ? "dag" : "dagen"}.`,
+    perYear: (v: string) =>
+      `Doorgetrokken ≈ ${v} per jaar — alleen als deze dagen representatief zijn; het seizoen telt mee.`,
     lowConfidence: "weinig data",
+    simStarted: "Simulator geopend voor deze kans.",
     simulate: "Reken door",
     toSettings: "Naar instellingen",
-    rank: (n: number) => `Kans ${n}`,
     titles: {
       export_model_unconfirmed: "Bevestig hoe je teruglevering wordt betaald",
       solar_confidence_up: "Vertrouw de zonverwachting meer",
@@ -71,7 +80,12 @@ const T = localized({
       buys_more: "Afweging: er wordt vaker van het net geladen, ook op dagen dat de zon het had gekund.",
     } as Record<string, string>,
     triedTitle: "Ook doorgerekend, zonder voordeel",
-    triedRow: (label: string, v: string | null) => (v == null ? `${label}: niet te berekenen` : `${label}: ${v}`),
+    triedWhy: {
+      loss: (v: string) => `had ${v} meer gekost`,
+      no_difference: () => "vrijwel geen verschil",
+      too_few_days: () => "nog te weinig dagen om te vergelijken",
+      error: () => "niet te berekenen",
+    } as Record<string, (v: string) => string>,
   },
   en: {
     aria: "Opportunities to pay less",
@@ -82,13 +96,16 @@ const T = localized({
     error: "Opportunities couldn't be calculated right now. Please try again later.",
     noHistory: "No meter history yet — opportunities appear once there are a few days of data.",
     none: "No opportunities found: your current settings already did best over the last days.",
-    perYear: (v: string) => `≈ ${v} per year`,
-    perYearNote: "if the last days are representative",
-    window: (v: string, n: number) => `Would have made ${v} difference over the last ${n} day${n === 1 ? "" : "s"} (simulation).`,
+    insufficient: "Not enough comparable days yet to work out opportunities — check back in a few days.",
+    failed: "Working this out failed right now. Nothing was compared; please try again later.",
+    windowHead: (v: string, n: number) => `≈ ${v} in ${n} day${n === 1 ? "" : "s"}`,
+    window: (n: number) => `Simulation on your own meter data from the last ${n} day${n === 1 ? "" : "s"}.`,
+    perYear: (v: string) =>
+      `Extrapolated ≈ ${v} per year — only if these days are representative; seasons matter.`,
     lowConfidence: "little data",
+    simStarted: "Simulator opened for this opportunity.",
     simulate: "Work it out",
     toSettings: "Go to settings",
-    rank: (n: number) => `Opportunity ${n}`,
     titles: {
       export_model_unconfirmed: "Confirm how your export is paid",
       solar_confidence_up: "Trust the solar forecast more",
@@ -109,7 +126,12 @@ const T = localized({
       buys_more: "Trade-off: it charges from the grid more often, also on days the sun could have done it.",
     } as Record<string, string>,
     triedTitle: "Also worked out, without a gain",
-    triedRow: (label: string, v: string | null) => (v == null ? `${label}: couldn't be calculated` : `${label}: ${v}`),
+    triedWhy: {
+      loss: (v: string) => `would have cost ${v} more`,
+      no_difference: () => "almost no difference",
+      too_few_days: () => "not enough days to compare yet",
+      error: () => "couldn't be calculated",
+    } as Record<string, (v: string) => string>,
   },
 });
 
@@ -141,9 +163,12 @@ export function Opportunities({
   const [error, setError] = useState(false);
   const [preset, setPreset] = useState<Preset | null>(null);
   const calcRef = useRef<HTMLDivElement>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [announce, setAnnounce] = useState("");
 
   useEffect(() => {
     let alive = true;
+    setError(false);
     apiFetch("/api/opportunities")
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -154,19 +179,25 @@ export function Opportunities({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reloadKey]);
 
   const simulate = (o: Opportunity) => {
     if (!o.overrides) return;
     setPreset({ key: `opportunity-${o.id}`, label: opportunityTitle(o.id), overrides: o.overrides });
+    setAnnounce(T.simStarted);
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    window.requestAnimationFrame(() =>
-      calcRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }),
-    );
+    window.requestAnimationFrame(() => {
+      calcRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      // Move keyboard / screen-reader focus to the simulator the result will appear in.
+      calcRef.current?.focus({ preventScroll: true });
+    });
   };
 
-  const offered = new Set(data?.items.map((i) => i.id) ?? []);
-  const tried = (data?.tried ?? []).filter((t) => !offered.has(t.id));
+  // Only genuinely "no gain" candidates — never superseded gains or offered ones.
+  const tried = (data?.tried ?? []).filter(
+    (t) => t.reason != null && t.reason !== "offered" && t.reason !== "superseded",
+  );
+  const hasSettingItem = data?.items.some((i) => i.kind === "setting") ?? false;
 
   return (
     <section className="opportunities" data-testid="opportunities" aria-label={T.aria}>
@@ -178,27 +209,39 @@ export function Opportunities({
       {data && data.note === "no_history" && (
         <p className="dist-msg" data-testid="opp-no-history">{T.noHistory}</p>
       )}
-      {data && data.note !== "no_history" && data.items.length === 0 && (
+      {data && !hasSettingItem && data.note === "no_gain" && (
         <p className="dist-msg" data-testid="opp-none">{T.none}</p>
       )}
+      {data && !hasSettingItem && data.note === "insufficient_history" && (
+        <p className="dist-msg" data-testid="opp-insufficient">{T.insufficient}</p>
+      )}
+      {data && !hasSettingItem && data.note === "replay_failed" && (
+        <p className="fin-caveat" data-testid="opp-failed">{T.failed}</p>
+      )}
+      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
 
       {data && data.items.length > 0 && (
         <ol className="opp-list" data-testid="opp-list">
-          {data.items.map((o, i) => (
-            <li key={o.id} className="opp-card" data-testid={`opp-${o.id}`} aria-label={T.rank(i + 1)}>
+          {data.items.map((o) => (
+            <li key={o.id} className="opp-card" data-testid={`opp-${o.id}`}>
               <div className="opp-head">
                 <h3 className="opp-title">{opportunityTitle(o.id)}</h3>
-                {o.annual_eur != null && (
-                  <span className="opp-annual" data-testid={`opp-${o.id}-annual`} title={T.perYearNote}>
-                    {T.perYear(eur(o.annual_eur))}
+                {o.delta_eur != null && o.days_used != null && (
+                  <span className="opp-annual" data-testid={`opp-${o.id}-window`}>
+                    {T.windowHead(eur(o.delta_eur), o.days_used)}
                   </span>
                 )}
               </div>
               <p className="opp-body">{opportunityBody(o)}</p>
               {o.delta_eur != null && o.days_used != null && (
                 <p className="opp-evidence" data-testid={`opp-${o.id}-evidence`}>
-                  {T.window(eur(o.delta_eur), o.days_used)}{" "}
+                  {T.window(o.days_used)}{" "}
                   {o.confidence === "low" && <span className="badge badge-muted">{T.lowConfidence}</span>}
+                </p>
+              )}
+              {o.annual_eur != null && o.annual_eur >= 5 && (
+                <p className="opp-evidence" data-testid={`opp-${o.id}-annual`}>
+                  {T.perYear(`€${Math.round(o.annual_eur)}`)}
                 </p>
               )}
               {o.trade_off && T.tradeOff[o.trade_off] && (
@@ -228,15 +271,21 @@ export function Opportunities({
           <ul>
             {tried.map((t) => (
               <li key={t.id}>
-                {T.triedRow(opportunityTitle(t.id), t.error || t.delta_eur == null ? null : eur(t.delta_eur))}
+                {opportunityTitle(t.id)}:{" "}
+                {(T.triedWhy[t.reason ?? "error"] ?? T.triedWhy.error)(eur(Math.abs(t.delta_eur ?? 0)))}
               </li>
             ))}
           </ul>
         </details>
       )}
 
-      <div ref={calcRef} className="opp-calc" data-testid="opp-calc">
-        <WhatIf canOperate={canOperate} initialPreset={preset} key={preset?.key ?? "none"} />
+      <div ref={calcRef} className="opp-calc" data-testid="opp-calc" tabIndex={-1}>
+        <WhatIf
+          canOperate={canOperate}
+          initialPreset={preset}
+          key={preset?.key ?? "none"}
+          onApplied={() => setReloadKey((k) => k + 1)}
+        />
       </div>
 
       <ConsumersCard />

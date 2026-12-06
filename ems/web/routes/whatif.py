@@ -283,8 +283,10 @@ def build_router(ctx: AppContext) -> APIRouter:
         cfg = ReplayConfig.from_settings(dict(ctx.settings_cache), tz=ctx.site_tz)
         return replay_range(ctx.store, days, cfg)
 
-    def _replay_ab(days: int, overrides: dict[str, Any]) -> RangeResult:
-        base = dict(ctx.settings_cache)
+    def _replay_ab(
+        days: int, overrides: dict[str, Any], base: dict[str, Any] | None = None
+    ) -> RangeResult:
+        base = dict(ctx.settings_cache) if base is None else base
         cfg_a = ReplayConfig.from_settings(base, tz=ctx.site_tz)
         cfg_b = ReplayConfig.from_settings({**base, **overrides}, tz=ctx.site_tz)
         return replay_range(ctx.store, days, cfg_a, cfg_b=cfg_b)
@@ -359,11 +361,10 @@ def build_router(ctx: AppContext) -> APIRouter:
         if ctx.store is None:
             return {"window_days": _OPP_WINDOW_DAYS, "items": [], "tried": [], "simulation": True,
                     "note": "no_history"}
-        relevant = repr(sorted(
-            (k, settings.get(k)) for k in (
-                *WHATIF_ALLOWED_KEYS, "prices.export_model_confirmed",
-            )
-        ))
+        # Key on the WHOLE settings snapshot: ReplayConfig reads many keys (strategy, battery,
+        # planner economics, tariffs), so any change must invalidate. The same snapshot feeds the
+        # replays below, so a save during the compute can never be cached under a stale key.
+        relevant = repr(sorted((k, repr(v)) for k, v in settings.items()))
         key = (datetime.now(ctx.site_tz).date().isoformat(), relevant)
         async with _opp_lock:
             cached = _opp_cache.get(key)
@@ -374,11 +375,15 @@ def build_router(ctx: AppContext) -> APIRouter:
                 clean, errors = validate_settings(overrides)
                 if errors:
                     raise ValueError(errors)
-                return build_whatif(_replay_ab(_OPP_WINDOW_DAYS, clean), clean, _OPP_WINDOW_DAYS)
+                return build_whatif(
+                    _replay_ab(_OPP_WINDOW_DAYS, clean, base=settings), clean, _OPP_WINDOW_DAYS
+                )
 
             payload = await asyncio.to_thread(build_opportunities, settings, _run)
-            _opp_cache.clear()  # one live entry: a new day / settings change replaces it
-            _opp_cache[key] = (time.monotonic(), payload)
+            # A replay error is often transient (busy history DB) — never pin it for 6 h.
+            if not payload.get("errors"):
+                _opp_cache.clear()  # one live entry: a new day / settings change replaces it
+                _opp_cache[key] = (time.monotonic(), payload)
             return payload
 
     return router

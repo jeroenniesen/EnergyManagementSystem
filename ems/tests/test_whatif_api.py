@@ -472,3 +472,47 @@ def test_opportunities_flags_an_unconfirmed_export_model_first(tmp_path):
     with TestClient(_app(db)) as c:
         body = c.get("/api/opportunities").json()
     assert body["items"][0]["id"] == "export_model_unconfirmed"
+
+
+def test_opportunities_does_not_cache_a_failed_replay(tmp_path, monkeypatch):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_winter_days(db, 4)
+    _seed_settings(db, {"strategy.mode": "winter", "prices.export_model_confirmed": True})
+    state = {"fail": True, "n": 0}
+    original = whatif_mod.replay_range
+
+    def flaky(*args, **kwargs):
+        state["n"] += 1
+        if state["fail"]:
+            raise RuntimeError("database is locked")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(whatif_mod, "replay_range", flaky)
+    with TestClient(_app(db)) as c:
+        first = c.get("/api/opportunities").json()
+        assert first["note"] == "replay_failed"
+        state["fail"] = False
+        second = c.get("/api/opportunities").json()
+    assert second.get("note") != "replay_failed"  # retried, not served from a pinned failure
+
+
+def test_opportunities_cache_invalidates_on_any_replay_setting(tmp_path, monkeypatch):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_winter_days(db, 4)
+    _seed_settings(db, {"strategy.mode": "winter", "prices.export_model_confirmed": True})
+    calls = {"n": 0}
+    original = whatif_mod.replay_range
+
+    def counting(*args, **kwargs):
+        calls["n"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(whatif_mod, "replay_range", counting)
+    with TestClient(_app(db)) as c:
+        c.get("/api/opportunities")
+        first = calls["n"]
+        # A tariff knob outside the what-if allow-list still changes every replay result.
+        r = c.post("/api/settings", json={"planner.degradation_eur_per_kwh": 0.07})
+        assert r.status_code == 200, r.text
+        c.get("/api/opportunities")
+    assert calls["n"] > first

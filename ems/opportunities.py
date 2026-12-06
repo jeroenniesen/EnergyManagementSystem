@@ -62,10 +62,15 @@ def candidates(settings: Mapping[str, Any]) -> list[Candidate]:
     return out
 
 
+def annualise_raw(delta_eur: float, days_used: int) -> float:
+    """Linear per-year extrapolation (unrounded — used for ranking)."""
+    return delta_eur / days_used * 365.0
+
+
 def annualise(delta_eur: float, days_used: int) -> float:
-    """Linear per-year extrapolation, rounded to €5 so it never reads as more precise than it is."""
-    per_year = delta_eur / days_used * 365.0
-    return float(round(per_year / 5.0) * 5)
+    """Per-year extrapolation rounded to €5 so it never reads as more precise than it is.
+    0 means "too small to extrapolate honestly" — the UI then shows only the window figure."""
+    return float(round(annualise_raw(delta_eur, days_used) / 5.0) * 5)
 
 
 def build_opportunities(
@@ -76,6 +81,8 @@ def build_opportunities(
     (`delta_eur`, `days_used`); injected so the ranking is unit-testable without a history DB."""
     items: list[dict[str, Any]] = []
     tried: list[dict[str, Any]] = []
+    errors = 0
+    compared = 0  # candidates with enough replayed days to be a real comparison
 
     if settings.get("prices.export_model_confirmed") is not True:
         # Every € figure depends on how export is paid — confirming it comes first.
@@ -90,17 +97,22 @@ def build_opportunities(
         try:
             result = run_whatif(cand.overrides)
         except Exception:  # a failed replay must not take the whole list down
-            tried.append({"id": cand.id, "delta_eur": None, "days_used": 0, "error": True})
+            errors += 1
+            tried.append({"id": cand.id, "delta_eur": None, "days_used": 0, "error": True,
+                          "reason": "error"})
             continue
         delta = result.get("delta_eur")
         days_used = int(result.get("days_used") or 0)
-        tried.append({"id": cand.id, "delta_eur": delta, "days_used": days_used})
-        if (
-            not isinstance(delta, (int, float))
-            or days_used < MIN_DAYS_USED
-            or delta < MIN_WINDOW_GAIN_EUR
-        ):
+        entry: dict[str, Any] = {"id": cand.id, "delta_eur": delta, "days_used": days_used}
+        tried.append(entry)
+        if not isinstance(delta, (int, float)) or days_used < MIN_DAYS_USED:
+            entry["reason"] = "too_few_days"
             continue
+        compared += 1
+        if delta < MIN_WINDOW_GAIN_EUR:
+            entry["reason"] = "loss" if delta <= -MIN_WINDOW_GAIN_EUR else "no_difference"
+            continue
+        entry["reason"] = "offered"
         items.append({
             "id": cand.id,
             "kind": "setting",
@@ -110,13 +122,14 @@ def build_opportunities(
             "days_used": days_used,
             "delta_eur": round(float(delta), 2),
             "annual_eur": annualise(float(delta), days_used),
+            "_rank": annualise_raw(float(delta), days_used),
             "confidence": "ok" if days_used >= CONFIDENT_DAYS else "low",
             "trade_off": cand.trade_off,
             "simulation": True,
         })
 
     # Checks first (they change how every € is computed), then by annual € descending.
-    items.sort(key=lambda it: (it["kind"] != "check", -(it.get("annual_eur") or 0.0)))
+    items.sort(key=lambda it: (it["kind"] != "check", -(it.get("_rank") or 0.0)))
     # Of two opposite moves on the same knob, keep only the better one (never "raise AND lower").
     seen_knobs: set[str] = set()
     ranked: list[dict[str, Any]] = []
@@ -124,13 +137,31 @@ def build_opportunities(
         knob = next(iter(it.get("overrides") or {}), None)
         if knob is not None:
             if knob in seen_knobs:
+                for t in tried:
+                    if t["id"] == it["id"]:
+                        t["reason"] = "superseded"  # a gain, but the opposite move gained more
                 continue
             seen_knobs.add(knob)
+        it.pop("_rank", None)
         ranked.append(it)
 
-    return {
+    # Why the list may be empty — so the UI never claims "already best" without a comparison.
+    note: str | None = None
+    if not any(it["kind"] == "setting" for it in ranked):
+        if errors and compared == 0:
+            note = "replay_failed"
+        elif compared == 0:
+            note = "insufficient_history"
+        else:
+            note = "no_gain"
+
+    out: dict[str, Any] = {
         "window_days": WINDOW_DAYS,
         "items": ranked,
         "tried": tried,
         "simulation": True,
+        "errors": errors,
     }
+    if note:
+        out["note"] = note
+    return out

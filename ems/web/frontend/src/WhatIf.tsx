@@ -184,10 +184,13 @@ function verdict(
 export function WhatIf({
   canOperate = true,
   initialPreset = null,
+  onApplied,
 }: {
   canOperate?: boolean;
   /** Opened from an opportunity: run this scenario straight away (still a simulation). */
   initialPreset?: Preset | null;
+  /** Called after a confirmed live apply (Kansen refreshes its list). */
+  onApplied?: () => void;
 } = {}) {
   const [counterfactual, setCounterfactual] = useState<Counterfactual | null>(null);
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(14);
@@ -284,6 +287,7 @@ export function WhatIf({
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         setConfirm(null);
         setApplyState("saved");
+        onApplied?.();
       })
       .catch(() => setApplyState("error"));
   };
@@ -359,7 +363,7 @@ export function WhatIf({
       </div>
 
       {loading && (
-        <p className="dist-msg" data-testid="whatif-loading">
+        <p className="dist-msg" data-testid="whatif-loading" role="status">
           {T.loading}
         </p>
       )}
@@ -371,7 +375,7 @@ export function WhatIf({
 
       {result && !loading && !error && activePreset && (
         <div className="whatif-result" data-testid="whatif-result">
-          <p className="whatif-verdict" data-testid="whatif-verdict">
+          <p className="whatif-verdict" data-testid="whatif-verdict" role="status" aria-live="polite">
             {verdict(
               activePreset,
               result.delta_eur,

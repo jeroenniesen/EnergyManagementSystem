@@ -20,9 +20,9 @@ const OPPS = {
     },
   ],
   tried: [
-    { id: "solar_confidence_up", delta_eur: 1.4, days_used: 14 },
-    { id: "solar_confidence_down", delta_eur: -0.6, days_used: 14 },
-    { id: "negative_price_soak", delta_eur: 0.3, days_used: 5 },
+    { id: "solar_confidence_up", delta_eur: 1.4, days_used: 14, reason: "offered" },
+    { id: "solar_confidence_down", delta_eur: -0.6, days_used: 14, reason: "loss" },
+    { id: "negative_price_soak", delta_eur: 0.3, days_used: 5, reason: "offered" },
   ],
 };
 
@@ -40,14 +40,22 @@ test.describe("Kansen (opportunities)", () => {
     const list = page.getByTestId("opp-list");
     await expect(list.locator("> li")).toHaveCount(3);
     await expect(list.locator("> li").first()).toHaveAttribute("data-testid", "opp-export_model_unconfirmed");
-    await expect(page.getByTestId("opp-solar_confidence_up-annual")).toHaveText("≈ €35.00 per jaar");
+    // Headline is the measured-window simulation; the yearly figure is a visible, caveated extrapolation.
+    await expect(page.getByTestId("opp-solar_confidence_up-window")).toHaveText("≈ €1.40 in 14 dagen");
+    await expect(page.getByTestId("opp-solar_confidence_up-evidence")).toContainText("Simulatie");
+    await expect(page.getByTestId("opp-solar_confidence_up-annual")).toContainText("≈ €35 per jaar");
+    await expect(page.getByTestId("opp-solar_confidence_up-annual")).toContainText("seizoen");
     await expect(page.getByTestId("opp-solar_confidence_up")).toContainText("80% naar 90%");
-    await expect(page.getByTestId("opp-solar_confidence_up-evidence")).toContainText("€1.40");
-    await expect(page.getByTestId("opp-solar_confidence_up-evidence")).toContainText("simulatie");
     await expect(page.getByTestId("opp-solar_confidence_up")).toContainText("Afweging");
     await expect(page.getByTestId("opp-negative_price_soak-evidence")).toContainText("weinig data");
     await page.getByTestId("opp-tried").locator("summary").click();
-    await expect(page.getByTestId("opp-tried")).toContainText("Wees voorzichtiger met de zonverwachting: −€0.60");
+    await expect(page.getByTestId("opp-tried")).toContainText(
+      "Wees voorzichtiger met de zonverwachting: had €0.60 meer gekost",
+    );
+    // Offered items never appear under "without a gain".
+    await expect(page.getByTestId("opp-tried")).not.toContainText("Laad bij negatieve prijzen");
+    const results = await new AxeBuilder({ page }).include("[data-testid='opportunities']").analyze();
+    expect(results.violations).toEqual([]);
   });
 
   test("'Reken door' runs that scenario in the simulator; nothing is written", async ({ page }) => {
@@ -69,7 +77,9 @@ test.describe("Kansen (opportunities)", () => {
     });
     await page.goto("/#opportunities");
     await page.getByTestId("opp-solar_confidence_up-simulate").click();
+    await expect(page.getByTestId("opp-calc")).toBeFocused();
     await expect(page.getByTestId("whatif-verdict")).toContainText("≈ €1.40 bespaard");
+    await expect(page.getByTestId("whatif-verdict")).toHaveAttribute("role", "status");
     expect(body).toEqual({ overrides: { "planner.solar_confidence": 90 }, days: 14 });
     expect(writes).toEqual([]);
   });
@@ -79,6 +89,25 @@ test.describe("Kansen (opportunities)", () => {
     await page.getByTestId("opp-export_model_unconfirmed-settings").click();
     await expect(page).toHaveURL(/#manage\/settings\/prices/);
   });
+
+  for (const [note, testId] of [
+    ["insufficient_history", "opp-insufficient"],
+    ["replay_failed", "opp-failed"],
+    ["no_gain", "opp-none"],
+  ] as const) {
+    test(`an empty list explains itself truthfully (${note})`, async ({ page }) => {
+      await page.unroute("**/api/opportunities");
+      await page.route("**/api/opportunities", (route) =>
+        route.fulfill({ status: 200, contentType: "application/json",
+          body: JSON.stringify({ window_days: 14, items: [], tried: [], note }) }),
+      );
+      await page.goto("/#opportunities");
+      await expect(page.getByTestId(testId)).toBeVisible();
+      for (const other of ["opp-insufficient", "opp-failed", "opp-none"].filter((t) => t !== testId)) {
+        await expect(page.getByTestId(other)).toHaveCount(0);
+      }
+    });
+  }
 
   test("is honest with no history and passes axe", async ({ page }) => {
     await page.unroute("**/api/opportunities");

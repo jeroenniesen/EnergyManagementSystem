@@ -84,3 +84,47 @@ def test_unconfirmed_export_model_comes_first_and_failures_do_not_break_the_list
     assert out["items"][0]["id"] == "export_model_unconfirmed"
     assert out["items"][0]["annual_eur"] is None
     assert any(t.get("error") for t in out["tried"])
+
+
+def test_note_explains_an_empty_list_truthfully():
+    # No comparison possible (too few days) is NOT "already best".
+    out = build_opportunities(BASE, _runner({k: (1.0, 2) for k in (
+        "planner.solar_confidence=90.0", "planner.solar_confidence=70.0",
+        "planner.negative_price_soak=True")}))
+    assert out["items"] == [] and out["note"] == "insufficient_history"
+    assert {t["reason"] for t in out["tried"]} == {"too_few_days"}
+
+    def boom(overrides):
+        raise RuntimeError("db locked")
+
+    out = build_opportunities(BASE, boom)
+    assert out["note"] == "replay_failed" and out["errors"] == 3
+
+    out = build_opportunities(BASE, _runner({}))  # every candidate compared, all ≈ €0
+    assert out["note"] == "no_gain"
+    assert {t["reason"] for t in out["tried"]} == {"no_difference"}
+
+
+def test_tried_reasons_mark_losses_and_superseded_gains():
+    run = _runner({
+        "planner.solar_confidence=90.0": (0.40, 14),
+        "planner.solar_confidence=70.0": (0.90, 14),
+        "planner.negative_price_soak=True": (-0.30, 14),
+    })
+    reasons = {t["id"]: t["reason"] for t in build_opportunities(BASE, run)["tried"]}
+    assert reasons == {
+        "solar_confidence_down": "offered",
+        "solar_confidence_up": "superseded",
+        "negative_price_soak": "loss",
+    }
+
+
+def test_ranking_uses_the_unrounded_yearly_figure():
+    # Both round to €5/yr; the larger raw gain must still rank first.
+    run = _runner({
+        "planner.solar_confidence=90.0": (0.15, 14),   # ≈ 3.9 → 5
+        "planner.solar_confidence=70.0": (-1.0, 14),
+        "planner.negative_price_soak=True": (0.25, 14),  # ≈ 6.5 → 5
+    })
+    ids = [it["id"] for it in build_opportunities(BASE, run)["items"]]
+    assert ids == ["negative_price_soak", "solar_confidence_up"]
