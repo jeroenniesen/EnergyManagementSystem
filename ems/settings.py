@@ -557,6 +557,14 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         min=0.0, max=10.0, step=0.05, unit="€", advanced=True,
     ),
     SettingsField(
+        "planner.winter_solar_aware", "Winter: use the sun", "bool", False, "planner",
+        help="Price-smart (winter) planning counts the pessimistic (P10) solar forecast: buys "
+        "less when the sun will cover part of a peak, and lets the battery soak up a sunny "
+        "surplus instead of sending it to the grid while it waits for the peak. Try it with "
+        "Watch only on first.",
+        advanced=True,
+    ),
+    SettingsField(
         "planner.validate_projection", "Keep plans honest about reachability", "bool", True,
         "planner",
         help="Before acting, the system checks whether the plan can really reach its target "

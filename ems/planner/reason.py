@@ -130,6 +130,14 @@ PRICE_FALLBACK_SAFETY_MESSAGE = "Geen live Tibber — inkopen uit (fail-safe)"
 # #326 / F-17+F-24: morning discharge held so the evening peak is not emptied.
 # /api/decision copies the active slot reason into DecisionReason.summary.
 EVENING_RESERVE_HOLD_REASON = "Ochtend ingehouden voor avondpiek"
+# B3: winter HOLD slots with a reliable (P10) solar surplus run vendor AUTO so the surplus
+# charges the pack instead of exporting while the battery sits in standby.
+SOLAR_SOAK_REASON_PREFIX = "Zon laadt de batterij"
+
+
+def is_solar_soak_slot(slot: PlanSlot | None) -> bool:
+    # ``in``, not ``startswith``: overlays (stale-meter "Voorzichtig: …") prefix the reason.
+    return slot is not None and SOLAR_SOAK_REASON_PREFIX in (slot.reason or "")
 
 # F-23 / #332: cautious planning when EV or grid meter freshness is uncertain.
 STALE_METER_PLAN_REASON = "Voorzichtig: meter verouderd"
