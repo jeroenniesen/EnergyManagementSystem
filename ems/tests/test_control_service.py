@@ -459,9 +459,10 @@ def test_repeated_unconfirmed_episode_records_one_incident_row_then_relogs_hourl
 # control.intent_persistence_cycles consecutive cycles before it commands the battery, so a
 # transient auto<->idle flap can never burn the daily switch cap and starve a committed grid-charge
 # (the 07-12 incident: 13 routine flaps exhausted the cap by 09:48, a COMMITTED charge then missed
-# its deadline by 66 min). EXEMPT — act immediately, exactly as today: a manual override, a
-# car-charging safety context, a committed GRID_CHARGE_TO_TARGET, and any return-to-AUTO / fail-safe
-# (AUTO is never held, mirroring the controller's _gate). 1 = legacy (no smoothing).
+# its deadline by 66 min). EXEMPT — act immediately: a manual override, a car-charging safety
+# context, the first GRID_CHARGE of the day, and any return-to-AUTO / fail-safe (AUTO is never
+# held, mirroring the controller's _gate). Later catch-up CHARGE re-entries use persistence
+# (EMS-38). 1 = legacy (no smoothing).
 # ==================================================================================================
 
 _HOLD = (BatteryIntent.HOLD_RESERVE, "hold reserve", False, None, None, None, None)
@@ -504,7 +505,8 @@ def test_transient_flap_never_issues_a_switch_or_burns_the_cap():
 
 
 def test_committed_grid_charge_is_never_held_for_persistence():
-    # A deadline-bearing commitment must not lose a cycle to smoothing.
+    # First deadline-bearing commitment of the day must not lose a cycle to smoothing.
+    # (Catch-up re-entry persistence is covered in test_peak_hold_anti_flap.py — EMS-38.)
     controller = _controlling_controller()  # AUTO
     svc, ctx = _service(controller)
     svc.effective_intent = lambda now: _CHARGE

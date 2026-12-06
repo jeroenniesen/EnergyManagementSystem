@@ -318,7 +318,8 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "control",
         help="Hard cap on mode writes for a committed grid-charge (GRID_CHARGE_TO_TARGET) per "
         "local day — independent of the routine cap above, so a spent routine budget cannot block "
-        "a planned cheap-charge window (#309).",
+        "a planned cheap-charge window (#309). Prefer fewer morning HOLD↔ALLOW / catch-up flaps "
+        "(peak-hold anti-flap + commitment re-entry confirmation) over raising this limit.",
         min=1, max=10, advanced=True, applies="live",
     ),
     SettingsField(
@@ -332,8 +333,9 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         help="How many control cycles a routine mode change (e.g. idle↔self-consumption) must "
         "persist before the battery is actually switched — so a brief flip-flop doesn't waste a "
         "switch from the daily budget. The first cycle observes, the rest confirm. 1 = switch "
-        "immediately (the original behaviour). Charging commitments, manual overrides, the "
-        "car-charging safety hold and returning to the safe automatic mode are never delayed.",
+        "immediately (the original behaviour). The first grid-charge of the day, manual overrides, "
+        "the car-charging safety hold and returning to the safe automatic mode are never delayed; "
+        "later catch-up charge re-entries use this same confirmation (EMS-38).",
         min=1, max=6, advanced=True,
     ),
     SettingsField(
