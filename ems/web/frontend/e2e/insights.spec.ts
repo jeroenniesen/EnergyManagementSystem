@@ -144,7 +144,7 @@ test.describe("Insights", () => {
       }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     const card = page.getByTestId("consumers-card");
     await expect(card).toBeVisible();
     const row = page.getByTestId("consumer-mock-washer-1");
@@ -1107,8 +1107,12 @@ const WHATIF_RESULT = {
   note: "This would have saved ≈ €0.84 over the last 14 measured days.",
 };
 
-test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-69)", () => {
+test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)", () => {
   test.beforeEach(async ({ page }) => {
+    await page.route("**/api/opportunities", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ window_days: 14, items: [], tried: [] }) }),
+    );
     await page.route("**/api/report**", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(REPORT) }),
     );
@@ -1119,12 +1123,12 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTERFACTUAL) }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     const panel = page.getByTestId("whatif-panel");
     await expect(panel).toBeVisible();
-    await expect(page.getByTestId("whatif-badge")).toContainText("simulation — nothing is changed");
-    await expect(page.getByTestId("whatif-counterfactual")).toContainText("beat no-battery by €17.90");
-    await expect(page.getByTestId("whatif-counterfactual")).toContainText("vendor-auto by €7.30");
+    await expect(page.getByTestId("whatif-badge")).toContainText("simulatie — er verandert niets");
+    await expect(page.getByTestId("whatif-counterfactual")).toContainText("€17.90 beter dan zonder batterij");
+    await expect(page.getByTestId("whatif-counterfactual")).toContainText("€7.30 beter dan de standaardstand");
   });
 
   test("stays useful when the counterfactual header can't load (best-effort)", async ({ page }) => {
@@ -1132,7 +1136,7 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       route.fulfill({ status: 503, contentType: "application/json", body: "{\"detail\":\"down\"}" }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await expect(page.getByTestId("whatif-panel")).toBeVisible();
     await expect(page.getByTestId("whatif-counterfactual")).toHaveCount(0);
     await expect(page.getByTestId("whatif-badge")).toBeVisible();
@@ -1161,10 +1165,10 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await expect(page.getByTestId("whatif-panel")).toBeVisible();
     await expect(page.getByTestId("whatif-counterfactual")).toHaveCount(0);
-    await expect(page.getByTestId("whatif-forecast-missing")).toContainText("solar forecast");
+    await expect(page.getByTestId("whatif-forecast-missing")).toContainText("solarverwachting");
     await expect(page.getByTestId("whatif-badge")).toBeVisible();
   });
 
@@ -1178,14 +1182,14 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(WHATIF_RESULT) });
     });
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     const chip = page.getByTestId("whatif-preset-negative-prices");
     await chip.click();
     await expect(chip).toHaveClass(/whatif-chip-active/);
     const verdict = page.getByTestId("whatif-verdict");
-    await expect(verdict).toContainText("Charge on negative prices");
-    await expect(verdict).toContainText("saved ≈ €0.84");
-    await expect(verdict).toContainText("14 measured days");
+    await expect(verdict).toContainText("Laden bij negatieve prijzen");
+    await expect(verdict).toContainText("≈ €0.84 bespaard");
+    await expect(verdict).toContainText("14 gemeten dagen");
     await expect(page.getByTestId("whatif-baseline")).toContainText("€24.20");
     await expect(page.getByTestId("whatif-variant")).toContainText("€23.36");
     expect(requestBody).toEqual({ overrides: { "planner.negative_price_soak": true }, days: 14 });
@@ -1199,14 +1203,14 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(WHATIF_RESULT) }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await page.getByTestId("whatif-preset-bigger-reserve").click();
     const table = page.getByTestId("whatif-per-day");
     await expect(table).toBeVisible();
     await expect(table.locator("tbody tr").first()).toBeHidden(); // collapsed <details>
     await table.locator("summary").click();
     await expect(table.locator("tbody tr")).toHaveCount(2);
-    await expect(table.locator("tbody tr").first()).toContainText("2026-07-01");
+    await expect(table.locator("tbody tr").first()).toContainText("1 jul");
   });
 
   test("shows a loading state while the replay runs, then the result", async ({ page }) => {
@@ -1218,14 +1222,14 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(WHATIF_RESULT) });
     });
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await page.getByTestId("whatif-preset-cautious-forecast").click();
     await expect(page.getByTestId("whatif-loading")).toBeVisible();
     await expect(page.getByTestId("whatif-verdict")).toBeVisible();
     await expect(page.getByTestId("whatif-loading")).toHaveCount(0);
   });
 
-  test("a calm failure message when the simulation errors, without breaking the rest of Insights", async ({
+  test("a calm failure message when the simulation errors, without breaking the rest of Kansen", async ({
     page,
   }) => {
     await page.route("**/api/counterfactual**", (route) =>
@@ -1235,10 +1239,10 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       route.fulfill({ status: 500, contentType: "application/json", body: "{\"detail\":\"boom\"}" }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await page.getByTestId("whatif-preset-post-2027-export").click();
-    await expect(page.getByTestId("whatif-error")).toContainText("try again in a moment");
-    await expect(page.getByTestId("score-grid")).toBeVisible();
+    await expect(page.getByTestId("whatif-error")).toContainText("probeer het zo nog eens");
+    await expect(page.getByTestId("opportunities")).toBeVisible();
   });
 
   test("switching the day window re-runs the active preset with the new window", async ({ page }) => {
@@ -1255,12 +1259,12 @@ test.describe("Insights: what-if scenario simulator (B-73) + counterfactual (B-6
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await page.getByTestId("whatif-preset-negative-prices").click();
     await expect(page.getByTestId("whatif-verdict")).toBeVisible();
     await page.getByTestId("whatif-days-30").click();
     await expect.poll(() => seenDays).toEqual([14, 30]);
-    await expect(page.getByTestId("whatif-verdict")).toContainText("30 measured days");
+    await expect(page.getByTestId("whatif-verdict")).toContainText("30 gemeten dagen");
   });
 });
 
@@ -1363,22 +1367,22 @@ test.describe("Insights: sticky in-page section nav", () => {
 
     await page.mouse.wheel(0, 900);
     await expect(nav).toBeVisible();
-    for (const id of ["week", "scores", "energy", "money", "whatif"]) {
+    // Money leads (PR 4); What-if and appliances moved to Kansen (PR 5).
+    for (const id of ["week", "money", "scores", "energy"]) {
       await expect(page.getByTestId(`insights-nav-${id}`)).toBeVisible();
     }
-    // #224 Appliances card is on the page but not a sticky-nav chip (short last
-    // section would steal aria-current from What-if at the bottom).
+    await expect(page.getByTestId("insights-nav-whatif")).toHaveCount(0);
     await expect(page.getByTestId("insights-nav-appliances")).toHaveCount(0);
     // REPORT (the base fixture) has no gas data -> no Gas link even though the nav is showing.
     await expect(page.getByTestId("insights-nav-gas")).toHaveCount(0);
 
     // Clicking a link scrolls to its section without touching the app's own hash-based router
     // (a real `#id` anchor would kick the whole app back to the dashboard — see viewFromHash).
-    await page.getByTestId("insights-nav-whatif").click();
+    await page.getByTestId("insights-nav-energy").click();
     await expect(page).toHaveURL(/#insights$/);
     await expect(page.getByTestId("nav-insights")).toHaveAttribute("aria-current", "page");
     await expect
-      .poll(async () => page.getByTestId("insights-nav-whatif").getAttribute("aria-current"))
+      .poll(async () => page.getByTestId("insights-nav-energy").getAttribute("aria-current"))
       .toBe("true");
   });
 

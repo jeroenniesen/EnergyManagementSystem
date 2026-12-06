@@ -29,7 +29,7 @@ HOT_API_PREFIXES: tuple[str, ...] = (
 
 # Path prefixes classified as B (batch).
 BATCH_API_PREFIXES: tuple[str, ...] = (
-    "/api/export/package", "/api/counterfactual", "/api/digest",
+    "/api/export/package", "/api/counterfactual", "/api/opportunities", "/api/digest",
     "/api/car/sessions", "/api/advisor/ev-charge",
 )
 

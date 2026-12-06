@@ -57,6 +57,7 @@ import { CarCard } from "./CarCard";
 import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
+import { Opportunities } from "./Opportunities";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
@@ -157,7 +158,7 @@ type AlertsResp = { data_quality: string; alerts: AlertItem[] };
 // The nav restructure (feat/ux-batch-3): five top-level views. Settings/System/Audit are no longer
 // top-level — they are sub-tabs of "manage" (see Manage.tsx + `ManageTab`). "car" is a first-class
 // view because the weekly schedule changes often and car config/insight was scattered before.
-type ViewName = "dashboard" | "insights" | "car" | "chat" | "trading" | "manage" | "setup";
+type ViewName = "dashboard" | "insights" | "opportunities" | "car" | "chat" | "trading" | "manage" | "setup";
 // A route is the top-level view plus, for "manage", which sub-tab is showing. The manage tab is
 // carried even on other views so returning to Manage can be deterministic, and so the hash router
 // (below) can round-trip `#manage/system` etc.
@@ -1082,6 +1083,14 @@ export function App() {
             {s.nav.insights}
           </button>
           <button
+            className={`nav-btn${view === "opportunities" ? " nav-active" : ""}`}
+            onClick={() => navigate("opportunities")}
+            data-testid="nav-opportunities"
+            aria-current={view === "opportunities" ? "page" : undefined}
+          >
+            {s.nav.opportunities}
+          </button>
+          <button
             className={`nav-btn nav-btn-car${view === "car" ? " nav-active" : ""}`}
             onClick={() => navigate("car")}
             data-testid="nav-car"
@@ -1332,6 +1341,12 @@ export function App() {
 
       {view === "chat" && <ChatPanel canOperate={canOperate} />}
 
+      {view === "opportunities" && (
+        <Opportunities
+          canOperate={canOperate}
+          onOpenSettings={(section) => navigate("manage", "settings", section)}
+        />
+      )}
       {view === "trading" && <TradingView canOperate={canOperate} />}
 
       {view === "car" && (

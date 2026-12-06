@@ -37,6 +37,8 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
+from ems.opportunities import WINDOW_DAYS as _OPP_WINDOW_DAYS
+from ems.opportunities import build_opportunities
 from ems.replay import DayResult, RangeResult, ReplayConfig, replay_range
 from ems.settings import validate_settings
 from ems.web.context import AppContext
@@ -47,6 +49,8 @@ from ems.web.context import AppContext
 _SCENARIOS = ("no_battery", "auto_selfuse", "planner")
 
 _CACHE_TTL_SECONDS = 15 * 60.0
+# Opportunities replay several A/B windows — recompute at most every 6 h per (day, settings).
+_OPP_CACHE_TTL_SECONDS = 6 * 60 * 60.0
 
 # The B-73 allow-list: only settings knobs a "what if" panel should ever be able to move.
 # Deliberately narrower than the full SETTINGS_BY_KEY schema (see the module docstring) — checked
@@ -272,13 +276,17 @@ def build_router(ctx: AppContext) -> APIRouter:
     # survive a restart; this is a plain per-worker memoisation of an expensive read). A fresh
     # closure per `build_router` call keeps it scoped to one app instance (and one test).
     _cache: dict[tuple[int, str], tuple[float, dict]] = {}
+    _opp_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+    _opp_lock = asyncio.Lock()
 
     def _replay_current(days: int) -> RangeResult:
         cfg = ReplayConfig.from_settings(dict(ctx.settings_cache), tz=ctx.site_tz)
         return replay_range(ctx.store, days, cfg)
 
-    def _replay_ab(days: int, overrides: dict[str, Any]) -> RangeResult:
-        base = dict(ctx.settings_cache)
+    def _replay_ab(
+        days: int, overrides: dict[str, Any], base: dict[str, Any] | None = None
+    ) -> RangeResult:
+        base = dict(ctx.settings_cache) if base is None else base
         cfg_a = ReplayConfig.from_settings(base, tz=ctx.site_tz)
         cfg_b = ReplayConfig.from_settings({**base, **overrides}, tz=ctx.site_tz)
         return replay_range(ctx.store, days, cfg_a, cfg_b=cfg_b)
@@ -342,5 +350,40 @@ def build_router(ctx: AppContext) -> APIRouter:
 
         result = await asyncio.to_thread(_replay_ab, days, clean)
         return build_whatif(result, clean, days)
+
+    @router.get("/api/opportunities")
+    async def opportunities_endpoint() -> dict:
+        """UX review PR 5: ranked "what could I still change to pay less?" — each € figure is a
+        read-only A/B replay of one economic setting vs the current settings (ems.opportunities).
+        Cached per (local day, relevant settings); a lock keeps concurrent requests from
+        replaying the same windows twice. Never writes settings."""
+        settings = dict(ctx.settings_cache)
+        if ctx.store is None:
+            return {"window_days": _OPP_WINDOW_DAYS, "items": [], "tried": [], "simulation": True,
+                    "note": "no_history"}
+        # Key on the WHOLE settings snapshot: ReplayConfig reads many keys (strategy, battery,
+        # planner economics, tariffs), so any change must invalidate. The same snapshot feeds the
+        # replays below, so a save during the compute can never be cached under a stale key.
+        relevant = repr(sorted((k, repr(v)) for k, v in settings.items()))
+        key = (datetime.now(ctx.site_tz).date().isoformat(), relevant)
+        async with _opp_lock:
+            cached = _opp_cache.get(key)
+            if cached is not None and (time.monotonic() - cached[0]) < _OPP_CACHE_TTL_SECONDS:
+                return cached[1]
+
+            def _run(overrides: dict[str, Any]) -> dict:
+                clean, errors = validate_settings(overrides)
+                if errors:
+                    raise ValueError(errors)
+                return build_whatif(
+                    _replay_ab(_OPP_WINDOW_DAYS, clean, base=settings), clean, _OPP_WINDOW_DAYS
+                )
+
+            payload = await asyncio.to_thread(build_opportunities, settings, _run)
+            # A replay error is often transient (busy history DB) — never pin it for 6 h.
+            if not payload.get("errors"):
+                _opp_cache.clear()  # one live entry: a new day / settings change replaces it
+                _opp_cache[key] = (time.monotonic(), payload)
+            return payload
 
     return router

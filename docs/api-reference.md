@@ -131,6 +131,19 @@ Optional fields on `StatusResponse` (`ems/web/models.py`). Older clients, includ
 
 These fields do **not** arm writes. Watch-only (`config.yaml`, Settings, `control.operational`) still wins; missing prices or an unknown capability report still leave the battery on its own AUTO mode.
 
+## EMS `GET /api/opportunities` — ranked savings opportunities (UX review)
+
+Read-only (VIEW tier). Response: `{window_days, simulation: true, items[], tried[], note?}`.
+`items` are ranked: `kind: "check"` first (e.g. `export_model_unconfirmed`, `annual_eur: null`),
+then `kind: "setting"` by `annual_eur` (linear per-year extrapolation of `delta_eur` over
+`days_used`, rounded to €5). A setting item carries `overrides`, `current`, `delta_eur`,
+`days_used`, `confidence` (`ok` | `low` < 7 days) and `trade_off` (`forecast_risk` | `buys_more` |
+null). `tried` lists every replayed candidate incl. those without a gain. `note: "no_history"`
+when no history store is configured. Cached in-process per (local day, relevant settings) for 6 h.
+
+`GET /api/finance` totals also carry `baseline_cost_eur` (same home without a battery, same priced
+slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill waterfall).
+
 ## EMS Trading portal (`GET /api/trading`, #339 / F-30)
 
 | Route | Tier | Notes |

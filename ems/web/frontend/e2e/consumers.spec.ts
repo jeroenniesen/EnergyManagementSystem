@@ -27,7 +27,7 @@ const REPORT = {
 };
 
 test.describe("Consumers start advice (#333)", () => {
-  test("shows start advice reason on Insights", async ({ page }) => {
+  test("shows start advice reason on Kansen", async ({ page }) => {
     await page.route("**/api/report**", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(REPORT) }),
     );
@@ -98,8 +98,8 @@ test.describe("Consumers start advice (#333)", () => {
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("insights")).toBeVisible();
+    await page.getByTestId("nav-opportunities").click();
+    await expect(page.getByTestId("opportunities")).toBeVisible();
     const tip = page.getByTestId("consumer-mock-washer-1-start-advice");
     await expect(tip).toBeVisible();
     await expect(tip).toContainText("Suggested start");
@@ -107,7 +107,7 @@ test.describe("Consumers start advice (#333)", () => {
     await expect(tip.getByText(/assuming 1 kWh/i)).toBeVisible();
   });
 
-  test("appliances card passes axe on Insights", async ({ page }) => {
+  test("appliances card passes axe on Kansen", async ({ page }) => {
     await page.route("**/api/report**", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(REPORT) }),
     );
@@ -175,8 +175,8 @@ test.describe("Consumers start advice (#333)", () => {
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("insights")).toBeVisible();
+    await page.getByTestId("nav-opportunities").click();
+    await expect(page.getByTestId("opportunities")).toBeVisible();
     await expect(page.getByTestId("consumers-card")).toBeVisible();
     const results = await new AxeBuilder({ page })
       .include("[data-testid='consumers-card']")
@@ -260,7 +260,7 @@ test.describe("Consumers start advice (#333)", () => {
       }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     const accept = page.getByRole("button", { name: "Ik start hier" });
     await expect(accept).toBeVisible();
     await accept.click();

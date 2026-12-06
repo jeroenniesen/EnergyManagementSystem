@@ -103,6 +103,7 @@ EXTRACTED_GET_ROUTES = [
     "/api/automation-bounds",          # what EMS may do (#246 / B-35 slice 1)
     "/api/consumers",                  # appliances insight (#224 / epic #222)
     "/api/counterfactual",             # whatif (B-69)
+    "/api/opportunities",              # whatif (UX review PR 5)
 ]
 EXTRACTED_WRITE_ROUTES = [
     "/api/car/soc",                    # car
