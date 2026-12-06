@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { en } from "./en";
-import { detectLang, locale, setLangForTests, strings } from "./index";
+import { detectLang, locale, localized, setLangForTests, strings } from "./index";
 import { nl } from "./nl";
 
 function shape(o: unknown): unknown {
@@ -31,5 +31,17 @@ describe("i18n", () => {
     setLangForTests("nl");
     expect(strings().nav.insights).toBe("Inzichten");
     expect(locale()).toBe("nl-NL");
+  });
+
+  it("localized() resolves per access and supports keys/spread", () => {
+    const L = localized({ nl: { a: "ja", b: (n: number) => `${n} dagen` }, en: { a: "yes", b: (n: number) => `${n} days` } });
+    setLangForTests("nl");
+    expect(L.a).toBe("ja");
+    expect(L.b(2)).toBe("2 dagen");
+    expect(Object.keys(L)).toEqual(["a", "b"]);
+    setLangForTests("en");
+    expect(L.a).toBe("yes");
+    expect({ ...L }.a).toBe("yes");
+    setLangForTests("nl");
   });
 });

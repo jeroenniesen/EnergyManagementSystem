@@ -40,7 +40,6 @@ import {
   HOME_CONFIDENCE_CHIP,
   HOME_HERO,
   HOME_MORE_NEST,
-  HOME_MORE_TOGGLE,
   HOME_NIGHT_RESERVE,
   homeConfidenceReasonNl,
   homeHeadlineNl,
@@ -71,7 +70,7 @@ import { SkyBackdrop } from "./SkyBackdrop";
 import { Advanced } from "./Advanced";
 import { Setup } from "./Setup";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
-import { isLang, useI18n } from "./i18n";
+import { isLang, localized, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
 
 type Status = {
@@ -285,7 +284,7 @@ function Modal({
             type="button"
             className="modal-close"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={HOME_DETAIL.close}
             data-testid="modal-close"
           >
             ×
@@ -297,31 +296,115 @@ function Modal({
   );
 }
 
+// Home detail copy (SPEC §9.1). Reasons/labels inside these cards come from the API.
+const HOME_DETAIL = localized({
+  nl: {
+    close: "Sluiten",
+    chargeTarget: "Laaddoel voor vannacht",
+    onTrack: "op schema",
+    need: (k: string) => `nog ${k} kWh nodig`,
+    barAria: (cur: string, tgt: string) => `Batterij op ${cur}%, doel ${tgt}%`,
+    target: (t: string) => `doel ${t}%`,
+    nightReserve: "Nacht-reserve",
+    yourSetting: "Jouw instelling:",
+    advice: "Advies:",
+    carry: "meenemen",
+    usualPlan: (p: string) => `(gebruikelijk plan ${p}%)`,
+    adviceOnly: "Alleen advies — dit verandert je instellingen nooit.",
+    houseLoad: "Huisverbruik",
+    houseLoadHint: "wat je huis nu gebruikt",
+    houseLoadTitle: "Alles wat je huis nu verbruikt, uit zon, batterij en net samen.",
+    grid: "Net",
+    fromGrid: "van het net",
+    toGrid: "naar het net",
+    gridTitle: "Stroom die van het net komt (inkopen) of terug het net op gaat (verkopen).",
+    solar: "Zon",
+    fromPanels: "van je panelen",
+    battery: "Batterij",
+    seeEach: "bekijk elke batterij →",
+    powering: "voedt het huis",
+    charging: "laadt op",
+    batteryTitleDetail: "Stroom uit de batterij naar het huis, of erin om te laden — klik om elke batterij te zien.",
+    batteryTitle: "Stroom uit de batterij naar het huis, of erin om te laden.",
+    homeUse: "Woningverbruik",
+    exclCar: "zonder de auto",
+    homeUseTitle: "Wat de woning gebruikt, zonder het laden van de auto.",
+    controller: "Regelaar",
+    targetSoc: (t: number) => ` · doel ${t}%`,
+    plan: "plan:",
+    aiTag: "Door AI verwoord op basis van de eigen beslissing van het systeem — de getallen zijn echt.",
+    dataStatus: "Datastatus",
+    dataStatusTitle: "Of elk stuk live data actueel is.",
+    dataQualityTitle: "Hoe actueel en volledig de data achter het plan is.",
+    perTowerPower: "Batterijvermogen — per toren",
+    perTower: "Batterij — per toren",
+  },
+  en: {
+    close: "Close",
+    chargeTarget: "Tonight's charge target",
+    onTrack: "on track",
+    need: (k: string) => `need ${k} kWh`,
+    barAria: (cur: string, tgt: string) => `Battery at ${cur}%, target ${tgt}%`,
+    target: (t: string) => `target ${t}%`,
+    nightReserve: "Night reserve",
+    yourSetting: "Your setting:",
+    advice: "Advice:",
+    carry: "carry",
+    usualPlan: (p: string) => `(usual plan ${p}%)`,
+    adviceOnly: "Advice only — this never changes your settings.",
+    houseLoad: "House load",
+    houseLoadHint: "what your home is using now",
+    houseLoadTitle: "Everything your home is drawing right now, from solar, battery and the grid combined.",
+    grid: "Grid",
+    fromGrid: "from the grid",
+    toGrid: "to the grid",
+    gridTitle: "Power flowing in from the grid (buying) or back out to it (selling).",
+    solar: "Solar",
+    fromPanels: "from your panels",
+    battery: "Battery",
+    seeEach: "see each battery →",
+    powering: "powering the house",
+    charging: "charging up",
+    batteryTitleDetail: "Power leaving the battery to run the house, or going in to charge it — click to see each battery.",
+    batteryTitle: "Power leaving the battery to run the house, or going in to charge it.",
+    homeUse: "Home use",
+    exclCar: "excluding the car",
+    homeUseTitle: "What the home uses, not counting car charging.",
+    controller: "Controller",
+    targetSoc: (t: number) => ` · target SoC ${t}%`,
+    plan: "plan:",
+    aiTag: "Phrased by AI from the system's own decision — the numbers are the real ones.",
+    dataStatus: "Data status",
+    dataStatusTitle: "Whether each piece of live data is current.",
+    dataQualityTitle: "How fresh and complete the data behind the plan is.",
+    perTowerPower: "Battery power — per tower",
+    perTower: "Battery — per tower",
+  },
+});
+
 function ChargeTarget({ n }: { n: ChargeNeed }) {
   return (
     <section className="charge-need" data-testid="charge-need">
       <div className="override-head">
-        <span className="metric-label">Tonight&apos;s charge target</span>
+        <span className="metric-label">{HOME_DETAIL.chargeTarget}</span>
         <span
           className={`badge ${n.on_track ? "badge-live" : "badge-amber"}`}
           data-testid="charge-need-status"
         >
-          {n.on_track ? "on track" : `need ${n.deficit_kwh.toFixed(1)} kWh`}
+          {n.on_track ? HOME_DETAIL.onTrack : HOME_DETAIL.need(n.deficit_kwh.toFixed(1))}
         </span>
       </div>
       <div
         className="charge-bar"
         role="img"
-        aria-label={`Battery at ${n.current_soc_pct.toFixed(0)}%, target ${n.target_soc_pct.toFixed(
-          0,
-        )}%`}
+        aria-label={HOME_DETAIL.barAria(n.current_soc_pct.toFixed(0), n.target_soc_pct.toFixed(0))}
       >
         <div className="charge-bar-fill" style={{ width: `${n.current_soc_pct}%` }} />
         <div
           className="charge-bar-target"
           // Clamp so the 2px marker stays visible inside the clipped bar at a 100% target.
           style={{ left: `min(${n.target_soc_pct}%, calc(100% - 2px))` }}
-          title={`target ${n.target_soc_pct.toFixed(0)}%`}
+          title={HOME_DETAIL.target(n.target_soc_pct.toFixed(0))}
         />
       </div>
       <p className="plan-reason" data-testid="charge-need-reason">
@@ -336,7 +419,7 @@ function NightReserveAdvice({ advice }: { advice: ReserveAdvice }) {
   return (
     <section className="charge-need reserve-advice" data-testid="reserve-advice">
       <div className="override-head">
-        <span className="metric-label">Night reserve</span>
+        <span className="metric-label">{HOME_DETAIL.nightReserve}</span>
         {advice.label && (
           <span className="badge badge-amber" data-testid="reserve-advice-label">
             {advice.label}
@@ -344,21 +427,22 @@ function NightReserveAdvice({ advice }: { advice: ReserveAdvice }) {
         )}
       </div>
       <p className="reserve-advice-row" data-testid="reserve-advice-current">
-        Your setting:{" "}
+        {HOME_DETAIL.yourSetting}{" "}
         <strong>{advice.current_night_reserve_kwh.toFixed(1)} kWh</strong>
         {" · "}
-        Advice: <strong>{advice.recommended_soc_pct.toFixed(0)}%</strong> carry
+        {HOME_DETAIL.advice} <strong>{advice.recommended_soc_pct.toFixed(0)}%</strong>{" "}
+        {HOME_DETAIL.carry}
         {advice.recommended_soc_pct !== advice.current_target_soc_pct && (
           <span className="reserve-advice-delta">
             {" "}
-            (usual plan {advice.current_target_soc_pct.toFixed(0)}%)
+            {HOME_DETAIL.usualPlan(advice.current_target_soc_pct.toFixed(0))}
           </span>
         )}
       </p>
       <p className="plan-reason" data-testid="reserve-advice-reason">
         {advice.reason}
       </p>
-      <p className="advisor-hint">Advice only — this never changes your settings.</p>
+      <p className="advisor-hint">{HOME_DETAIL.adviceOnly}</p>
     </section>
   );
 }
@@ -963,7 +1047,7 @@ export function App() {
             data-testid="data-quality"
             title={
               DATA_QUALITY[alertsData.data_quality]?.title ??
-              "How fresh and complete the data behind the plan is."
+              HOME_DETAIL.dataQualityTitle
             }
           >
             {DATA_QUALITY[alertsData.data_quality]?.label ?? humanize(alertsData.data_quality)}
@@ -1296,7 +1380,7 @@ export function App() {
           onToggle={(event) => setHomeMoreOpen(event.currentTarget.open)}
         >
           <summary className="home-more-toggle" data-testid="home-more-toggle" aria-expanded={homeMoreOpen}>
-            {HOME_MORE_TOGGLE}
+            {HOME_MORE_NEST.toggle}
           </summary>
           <div className="home-more-body" data-testid="home-more-body">
             <HomeScores
@@ -1332,44 +1416,44 @@ export function App() {
         <Advanced>
           <section className="grid" data-testid="detail-grid">
             <Metric
-              label="House load"
+              label={HOME_DETAIL.houseLoad}
               value={fmtW(status.house_load_w)}
-              hint="what your home is using now"
-              title="Everything your home is drawing right now, from solar, battery and the grid combined."
+              hint={HOME_DETAIL.houseLoadHint}
+              title={HOME_DETAIL.houseLoadTitle}
               icon="home"
             />
             <Metric
-              label="Grid"
+              label={HOME_DETAIL.grid}
               value={fmtW(status.grid_power_w)}
-              hint={status.grid_power_w >= 0 ? "from the grid" : "to the grid"}
-              title="Power flowing in from the grid (buying) or back out to it (selling)."
+              hint={status.grid_power_w >= 0 ? HOME_DETAIL.fromGrid : HOME_DETAIL.toGrid}
+              title={HOME_DETAIL.gridTitle}
               icon="grid"
             />
-            <Metric label="Solar" value={fmtW(status.solar_power_w)} hint="from your panels" icon="solar" />
+            <Metric label={HOME_DETAIL.solar} value={fmtW(status.solar_power_w)} hint={HOME_DETAIL.fromPanels} icon="solar" />
             <Metric
-              label="Battery"
+              label={HOME_DETAIL.battery}
               value={fmtW(status.battery_power_w)}
               hint={
                 batteryHasDetail
-                  ? "see each battery →"
+                  ? HOME_DETAIL.seeEach
                   : status.battery_power_w >= 0
-                    ? "powering the house"
-                    : "charging up"
+                    ? HOME_DETAIL.powering
+                    : HOME_DETAIL.charging
               }
               title={
                 batteryHasDetail
-                  ? "Power leaving the battery to run the house, or going in to charge it — click to see each battery."
-                  : "Power leaving the battery to run the house, or going in to charge it."
+                  ? HOME_DETAIL.batteryTitleDetail
+                  : HOME_DETAIL.batteryTitle
               }
               icon="bolt"
               onClick={batteryHasDetail ? () => setBatteryDetail("power") : undefined}
               testId="battery-power-tile"
             />
             <Metric
-              label="Home use"
+              label={HOME_DETAIL.homeUse}
               value={fmtW(status.non_ev_load_w)}
-              hint="excluding the car"
-              title="What the home uses, not counting car charging."
+              hint={HOME_DETAIL.exclCar}
+              title={HOME_DETAIL.homeUseTitle}
               icon="bulb"
             />
           </section>
@@ -1388,7 +1472,7 @@ export function App() {
           {decision && decision.outcome !== "unconfigured" && (
             <section className="decision" data-testid="decision">
               <div className="decision-head">
-                <span className="metric-label">Controller</span>
+                <span className="metric-label">{HOME_DETAIL.controller}</span>
                 {decision.car_charging && (
                   <span className="badge badge-car" data-testid="car-charging">
                     <Icon name="car" /> Car charging —{" "}
@@ -1404,17 +1488,17 @@ export function App() {
                 {decision.reason}
                 {decision.target_soc != null && (
                   <span className="decision-target" data-testid="decision-target">
-                    {" "}· target SoC {Math.round(decision.target_soc)}%
+                    {HOME_DETAIL.targetSoc(Math.round(decision.target_soc))}
                   </span>
                 )}
               </p>
               {decision.plan_reason && (
                 <p className="plan-reason">
-                  plan: {decision.explanation_source === "external_llm" && decision.plan_reason_explained
+                  {HOME_DETAIL.plan} {decision.explanation_source === "external_llm" && decision.plan_reason_explained
                     ? decision.plan_reason_explained
                     : decision.plan_reason}
                   {decision.explanation_source === "external_llm" && (
-                    <span className="ai-tag" title="Phrased by AI from the system's own decision — the numbers are the real ones.">
+                    <span className="ai-tag" title={HOME_DETAIL.aiTag}>
                       AI
                     </span>
                   )}
@@ -1427,8 +1511,8 @@ export function App() {
 
           {freshness && Object.keys(freshness).length > 0 && (
             <section className="freshness" data-testid="freshness">
-              <span className="freshness-title" title="Whether each piece of live data is current.">
-                Data status
+              <span className="freshness-title" title={HOME_DETAIL.dataStatusTitle}>
+                {HOME_DETAIL.dataStatus}
               </span>
               {Object.entries(freshness).map(([sig, st]) => (
                 <span
@@ -1450,7 +1534,7 @@ export function App() {
 
       {view === "dashboard" && batteryDetail && batteryHasDetail && (
         <Modal
-          title={batteryDetail === "power" ? "Battery power — per tower" : "Battery — per tower"}
+          title={batteryDetail === "power" ? HOME_DETAIL.perTowerPower : HOME_DETAIL.perTower}
           onClose={() => setBatteryDetail(null)}
           testId="battery-modal"
         >

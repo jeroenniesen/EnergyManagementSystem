@@ -1,3 +1,5 @@
+import { currentLang, localized } from "./i18n";
+
 // Plain-language labels for the backend's internal enums and signal keys, so a homeowner never
 // sees a raw token like "unsafe", "dry_run" or "solcast: stale". Each map has a humanize() fallback
 // so an unmapped value still reads as a phrase ("grid_charge_to_target" → "Grid charge to target")
@@ -15,64 +17,106 @@ export function humanize(token: string): string {
  * Does not say "the battery is safe" / "nothing changes" — the client cannot confirm AUTO.
  * B-98: Dutch-first on Home (same fold as "Laatst bekend").
  */
-export const EMS_UNREACHABLE = {
-  message: "EMS is niet bereikbaar vanaf dit apparaat.",
-  /** Failsafe intent only — not a live battery reading. No "network loss" claim: the client
-   * cannot tell EMS-down apart from a viewer-side network problem. */
-  ems_doing:
-    "In kijkmodus verandert EMS je batterij nooit. Na een schone stop gaat de batterij terug " +
-    "naar zelfgebruik; als EMS zelf uitvalt, blijft de laatste modus staan tot EMS terug is.",
-} as const;
+export const EMS_UNREACHABLE = localized({
+  nl: {
+    message: "EMS is niet bereikbaar vanaf dit apparaat.",
+    /** Failsafe intent only — not a live battery reading. No "network loss" claim: the client
+     * cannot tell EMS-down apart from a viewer-side network problem. */
+    ems_doing:
+      "In kijkmodus verandert EMS je batterij nooit. Na een schone stop gaat de batterij terug " +
+      "naar zelfgebruik; als EMS zelf uitvalt, blijft de laatste modus staan tot EMS terug is.",
+  },
+  en: {
+    message: "EMS can't be reached from this device.",
+    ems_doing:
+      "In watch-only mode EMS never changes your battery. After a clean stop the battery returns " +
+      "to self-consumption; if EMS itself fails, the last mode stays until EMS is back.",
+  },
+});
 
 /** Format the B-09 "last contact" line. `atMs` null → never reached (cold fail). */
 export function formatLaatstBekend(atMs: number | null): string {
   if (atMs == null || !Number.isFinite(atMs)) {
-    return "Laatst bekend —";
+    return currentLang() === "en" ? "Last known —" : "Laatst bekend —";
   }
   const d = new Date(atMs);
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  return `Laatst bekend ${hh}:${mm}`;
+  return currentLang() === "en" ? `Last known ${hh}:${mm}` : `Laatst bekend ${hh}:${mm}`;
 }
 
 type Labelled = { label: string; title: string };
 
 /** Run mode: is the system actually commanding the battery, or only watching? (B-98 Dutch-first) */
-export const RUN_MODE: Record<"dry" | "live", Labelled> = {
-  dry: {
-    label: "Alleen kijken",
-    title: "Het systeem toont wat het zou doen, maar verandert de batterij nooit.",
+export const RUN_MODE = localized<Record<"dry" | "live", Labelled>>({
+  nl: {
+    dry: {
+      label: "Alleen kijken",
+      title: "Het systeem toont wat het zou doen, maar verandert de batterij nooit.",
+    },
+    live: {
+      label: "Stuurt batterij",
+      title: "Het systeem schakelt de batterij actief tussen modi.",
+    },
   },
-  live: {
-    label: "Stuurt batterij",
-    title: "Het systeem schakelt de batterij actief tussen modi.",
+  en: {
+    dry: {
+      label: "Watch only",
+      title: "The system shows what it would do, but never changes the battery.",
+    },
+    live: {
+      label: "Controls battery",
+      title: "The system actively switches the battery between modes.",
+    },
   },
-};
+});
 
 /**
  * #314 / F-29 / F-47 — one topbar chip: is EMS writing to the battery, and if not, why.
  * Grace copy is deliberately different from Watch-only ("Alleen kijken" / Instellingen).
  */
-export const LIVE_WRITING = {
-  yes: "Live schrijven: JA",
-  no: "Live schrijven: NEE",
-  starting: "Opstarten (1–2 min) — nog niet sturend",
-  yesTitle: "EMS schrijft nu naar de batterij.",
-  noTitle: "EMS schrijft niet naar de batterij.",
-  startingTitle:
-    "Opstarten (1–2 min) — sensoren en het plan worden nog gecontroleerd; EMS stuurt nog niet.",
-} as const;
+export const LIVE_WRITING = localized({
+  nl: {
+    yes: "Live schrijven: JA",
+    no: "Live schrijven: NEE",
+    starting: "Opstarten (1–2 min) — nog niet sturend",
+    yesTitle: "EMS schrijft nu naar de batterij.",
+    noTitle: "EMS schrijft niet naar de batterij.",
+    startingTitle:
+      "Opstarten (1–2 min) — sensoren en het plan worden nog gecontroleerd; EMS stuurt nog niet.",
+  },
+  en: {
+    yes: "Live writing: YES",
+    no: "Live writing: NO",
+    starting: "Starting (1–2 min) — not controlling yet",
+    yesTitle: "EMS is writing to the battery now.",
+    noTitle: "EMS is not writing to the battery.",
+    startingTitle:
+      "Starting (1–2 min) — sensors and the plan are still being checked; EMS isn't controlling yet.",
+  },
+});
 
 /** Cause suffix after "Live schrijven: NEE — …". Unknown causes omit the suffix (fail-safe NEE). */
-export const LIVE_WRITING_CAUSE: Record<string, string> = {
-  mock: "demo",
-  config_dry_run: "config.yaml",
-  settings_dry_run: "Instellingen (Alleen kijken)",
-  unarmed: "niet bewapend",
-  no_live_prices: "geen live prijzen",
-  no_live_devices: "geen live apparaten",
-  dry_run: "alleen kijken",
-};
+export const LIVE_WRITING_CAUSE = localized<Record<string, string>>({
+  nl: {
+    mock: "demo",
+    config_dry_run: "config.yaml",
+    settings_dry_run: "Instellingen (Alleen kijken)",
+    unarmed: "niet bewapend",
+    no_live_prices: "geen live prijzen",
+    no_live_devices: "geen live apparaten",
+    dry_run: "alleen kijken",
+  },
+  en: {
+    mock: "demo",
+    config_dry_run: "config.yaml",
+    settings_dry_run: "Settings (Watch only)",
+    unarmed: "not armed",
+    no_live_prices: "no live prices",
+    no_live_devices: "no live devices",
+    dry_run: "watch only",
+  },
+});
 
 export const LIVE_WRITING_PANEL = {
   title: "Live schrijven",
@@ -129,50 +173,90 @@ export const DRY_RUN_CAUSE_LABEL: Record<string, string> = {
 export const DRY_RUN_CAUSE_FALLBACK = "oorzaak";
 
 /** Data source: real sensors vs. the built-in simulator. (B-98 Dutch-first next to Alles actueel) */
-export const DATA_SOURCE: Record<"live" | "sim", Labelled> = {
-  live: {
-    label: "Live sensoren",
-    title: "Meetwaarden komen van je echte meters en batterij.",
+export const DATA_SOURCE = localized<Record<"live" | "sim", Labelled>>({
+  nl: {
+    live: {
+      label: "Live sensoren",
+      title: "Meetwaarden komen van je echte meters en batterij.",
+    },
+    // Issue #79: short "Demo" so web + phone share the same glanceable word.
+    sim: {
+      label: "Demo",
+      title: "Meetwaarden komen van de ingebouwde simulator, niet van je huis.",
+    },
   },
-  // Issue #79: short "Demo" so web + phone share the same glanceable word.
-  sim: {
-    label: "Demo",
-    title: "Meetwaarden komen van de ingebouwde simulator, niet van je huis.",
+  en: {
+    live: {
+      label: "Live sensors",
+      title: "Readings come from your real meters and battery.",
+    },
+    sim: {
+      label: "Demo",
+      title: "Readings come from the built-in simulator, not your home.",
+    },
   },
-};
+});
 
 /** Overall data quality / system health → friendly phrase + explanation. (B-98 Dutch-first) */
-export const DATA_QUALITY: Record<string, Labelled> = {
-  complete: {
-    label: "Alles actueel",
-    title: "Alle sensoren en voorspellingen zijn bijgewerkt.",
+export const DATA_QUALITY = localized<Record<string, Labelled>>({
+  nl: {
+    complete: {
+      label: "Alles actueel",
+      title: "Alle sensoren en voorspellingen zijn bijgewerkt.",
+    },
+    degraded: {
+      // Issue #79: never "Gedegradeerd" — consumer phrase naming partial staleness.
+      label: "Deels verouderd",
+      title: "Sommige sensor- of voorspellingsdata is verouderd, dus het plan kan minder precies zijn.",
+    },
+    price_fallback: {
+      label: "Geen actuele prijzen",
+      title: "Actuele Tibber-prijzen ontbreken, dus er wordt een fallback-/demo-prijscurve gebruikt.",
+    },
+    unsafe: {
+      label: "Gepauzeerd — zelfgebruik",
+      title:
+        "Data ontbreekt of is verouderd, dus EMS zet de batterij terug naar zelfgebruik.",
+    },
   },
-  degraded: {
-    // Issue #79: never "Gedegradeerd" — consumer phrase naming partial staleness.
-    label: "Deels verouderd",
-    title: "Sommige sensor- of voorspellingsdata is verouderd, dus het plan kan minder precies zijn.",
+  en: {
+    complete: {
+      label: "All up to date",
+      title: "All sensors and forecasts are up to date.",
+    },
+    degraded: {
+      label: "Partly out of date",
+      title: "Some sensor or forecast data is out of date, so the plan may be less precise.",
+    },
+    price_fallback: {
+      label: "No current prices",
+      title: "Current Tibber prices are missing, so a fallback/demo price curve is used.",
+    },
+    unsafe: {
+      label: "Paused — self-consumption",
+      title: "Data is missing or out of date, so EMS returns the battery to self-consumption.",
+    },
   },
-  price_fallback: {
-    label: "Geen actuele prijzen",
-    title: "Actuele Tibber-prijzen ontbreken, dus er wordt een fallback-/demo-prijscurve gebruikt.",
-  },
-  unsafe: {
-    label: "Gepauzeerd — zelfgebruik",
-    title:
-      "Data ontbreekt of is verouderd, dus EMS zet de batterij terug naar zelfgebruik.",
-  },
-};
+});
 
 /** Dashboard consumer sources for the compact freshness strip (issue #79). */
 export const CONSUMER_SOURCES = ["battery", "grid", "prices", "forecast"] as const;
 export type ConsumerSource = (typeof CONSUMER_SOURCES)[number];
 
-export const CONSUMER_SOURCE_LABEL: Record<ConsumerSource, string> = {
-  battery: "Batterij",
-  grid: "P1-meter",
-  prices: "Prijzen",
-  forecast: "Zonvoorspelling",
-};
+export const CONSUMER_SOURCE_LABEL = localized<Record<ConsumerSource, string>>({
+  nl: {
+    battery: "Batterij",
+    grid: "P1-meter",
+    prices: "Prijzen",
+    forecast: "Zonvoorspelling",
+  },
+  en: {
+    battery: "Battery",
+    grid: "P1 meter",
+    prices: "Prices",
+    forecast: "Solar forecast",
+  },
+});
 
 export type DeviceHealthSummary = {
   badge: string;
@@ -232,19 +316,31 @@ export function pickDeviceHealthAlert<T extends { key: string }>(
 }
 
 /** Plain-language detail like "prijzen van 14:00". */
+const SOURCE_DETAIL_NAME = localized<Record<string, string>>({
+  nl: { battery: "batterij", grid: "P1-meter", prices: "prijzen", forecast: "zonvoorspelling" },
+  en: { battery: "battery", grid: "P1 meter", prices: "prices", forecast: "solar forecast" },
+});
+
 export function sourceDetail(key: string, hhmm: string | null | undefined): string {
-  const name =
-    key === "battery"
-      ? "batterij"
-      : key === "grid"
-        ? "P1-meter"
-        : key === "prices"
-          ? "prijzen"
-          : key === "forecast"
-            ? "zonvoorspelling"
-            : key;
-  return hhmm ? `${name} van ${hhmm}` : name;
+  const name = SOURCE_DETAIL_NAME[key] ?? key;
+  if (!hhmm) return name;
+  return currentLang() === "en" ? `${name} from ${hhmm}` : `${name} van ${hhmm}`;
 }
+
+const DEVICE_HEALTH_FALLBACK = localized({
+  nl: {
+    partlyStale: "Deels verouderd",
+    demoDetail: "Cijfers komen niet van jouw huis — dit is demodata.",
+    current: "Alles actueel",
+    currentDetail: "Batterij, P1-meter, prijzen en zonvoorspelling zijn bijgewerkt.",
+  },
+  en: {
+    partlyStale: "Partly out of date",
+    demoDetail: "These figures aren't from your home — this is demo data.",
+    current: "All up to date",
+    currentDetail: "Battery, P1 meter, prices and solar forecast are up to date.",
+  },
+});
 
 /**
  * Prefer the backend `device_health.summary` as source of truth.
@@ -279,7 +375,7 @@ export function summarizeDeviceHealth(
     const state = byKey.get(key)?.state ?? freshness?.[key];
     return {
       badge: "partially_stale",
-      label: "Deels verouderd",
+      label: DEVICE_HEALTH_FALLBACK.partlyStale,
       detail: sourceDetail(key, hhmm),
       severity: key === "grid" && state === "missing" ? "critical" : "warning",
     };
@@ -288,26 +384,35 @@ export function summarizeDeviceHealth(
     return {
       badge: "demo",
       label: "Demo",
-      detail: "Cijfers komen niet van jouw huis — dit is demodata.",
+      detail: DEVICE_HEALTH_FALLBACK.demoDetail,
       severity: "warning",
     };
   }
   return {
     badge: "current",
-    label: "Alles actueel",
-    detail: "Batterij, P1-meter, prijzen en zonvoorspelling zijn bijgewerkt.",
+    label: DEVICE_HEALTH_FALLBACK.current,
+    detail: DEVICE_HEALTH_FALLBACK.currentDetail,
     severity: "ok",
   };
 }
 
 /** Plain-language confidence behind the current plan, keyed by data-quality level. (B-98) */
-export const CONFIDENCE: Record<string, string> = {
-  complete: "Hoog vertrouwen — alle data is actueel.",
-  degraded: "Goed — sommige niet-kritische data is vertraagd of geschat.",
-  price_fallback: "Fallback-prijscurve in gebruik — prijsgebaseerde stappen zijn gepauzeerd.",
-  unsafe:
-    "Plan gepauzeerd tot batterij-/meterdata terug is; EMS mikt op zelfgebruik van de batterij.",
-};
+export const CONFIDENCE = localized<Record<string, string>>({
+  nl: {
+    complete: "Hoog vertrouwen — alle data is actueel.",
+    degraded: "Goed — sommige niet-kritische data is vertraagd of geschat.",
+    price_fallback: "Fallback-prijscurve in gebruik — prijsgebaseerde stappen zijn gepauzeerd.",
+    unsafe:
+      "Plan gepauzeerd tot batterij-/meterdata terug is; EMS mikt op zelfgebruik van de batterij.",
+  },
+  en: {
+    complete: "High confidence — all data is current.",
+    degraded: "Good — some non-critical data is delayed or estimated.",
+    price_fallback: "Fallback price curve in use — price-based steps are paused.",
+    unsafe:
+      "Plan paused until battery/meter data is back; EMS aims for battery self-consumption.",
+  },
+});
 
 /** System-view overall health badge (same palette as data quality). Sentence-case "Check" so this
  * chip and the per-check-row STATUS_LABEL ("Check") read as the same vocabulary — a shouty
@@ -320,25 +425,46 @@ export const SYSTEM_OVERALL: Record<string, Labelled> = {
 };
 
 /** Friendly names for the per-signal freshness keys. (B-98 Dutch-first) */
-export const SIGNAL_NAME: Record<string, string> = {
-  grid: "P1-meter",
-  solar: "Zonmeter",
-  soc: "Batterijniveau",
-  battery: "Batterij",
-  ev: "Autolader",
-  tibber_price: "Prijzen",
-  prices: "Prijzen",
-  solar_forecast: "Zonvoorspelling",
-  solcast: "Zonvoorspelling",
-  forecast: "Zonvoorspelling",
-};
+export const SIGNAL_NAME = localized<Record<string, string>>({
+  nl: {
+    grid: "P1-meter",
+    solar: "Zonmeter",
+    soc: "Batterijniveau",
+    battery: "Batterij",
+    ev: "Autolader",
+    tibber_price: "Prijzen",
+    prices: "Prijzen",
+    solar_forecast: "Zonvoorspelling",
+    solcast: "Zonvoorspelling",
+    forecast: "Zonvoorspelling",
+  },
+  en: {
+    grid: "P1 meter",
+    solar: "Solar meter",
+    soc: "Battery level",
+    battery: "Battery",
+    ev: "Car charger",
+    tibber_price: "Prices",
+    prices: "Prices",
+    solar_forecast: "Solar forecast",
+    solcast: "Solar forecast",
+    forecast: "Solar forecast",
+  },
+});
 
 /** Freshness states in plain words. (B-98 Dutch-first — DeviceHealth + Advanced) */
-export const FRESHNESS_STATE: Record<string, string> = {
-  fresh: "actueel",
-  stale: "vertraagd",
-  missing: "niet beschikbaar",
-};
+export const FRESHNESS_STATE = localized<Record<string, string>>({
+  nl: {
+    fresh: "actueel",
+    stale: "vertraagd",
+    missing: "niet beschikbaar",
+  },
+  en: {
+    fresh: "current",
+    stale: "delayed",
+    missing: "unavailable",
+  },
+});
 
 /** The dashboard's car badge (App.tsx), keyed by the controller's `desired_mode` (from
  * /api/decision) — feat/car-charge-modes made the badge mode-aware (hold / only_charge /
@@ -354,18 +480,32 @@ export const CAR_BADGE_SUFFIX: Record<string, string> = {
 export const CAR_BADGE_SUFFIX_DEFAULT = "battery held";
 
 /** Controller decision outcomes in plain words (every token the controller/API can emit). (B-98) */
-export const OUTCOME_LABEL: Record<string, string> = {
-  dry_run: "Alleen kijken",
-  not_controlling: "Alleen kijken",
-  applied: "Toegepast",
-  idempotent: "Geen wijziging nodig",
-  dwell: "Wachten voor omschakelen",
-  cap_reached: "Dagelijkse schakellimiet bereikt",
-  no_plan: "Nog geen plan",
-  unconfigured: "Niet ingesteld",
-  failed_recovered: "Hersteld — veilige modus",
-  failed_unrecovered: "Fout — veilige modus",
-};
+export const OUTCOME_LABEL = localized<Record<string, string>>({
+  nl: {
+    dry_run: "Alleen kijken",
+    not_controlling: "Alleen kijken",
+    applied: "Toegepast",
+    idempotent: "Geen wijziging nodig",
+    dwell: "Wachten voor omschakelen",
+    cap_reached: "Dagelijkse schakellimiet bereikt",
+    no_plan: "Nog geen plan",
+    unconfigured: "Niet ingesteld",
+    failed_recovered: "Hersteld — veilige modus",
+    failed_unrecovered: "Fout — veilige modus",
+  },
+  en: {
+    dry_run: "Watch only",
+    not_controlling: "Watch only",
+    applied: "Applied",
+    idempotent: "No change needed",
+    dwell: "Waiting before switching",
+    cap_reached: "Daily switch limit reached",
+    no_plan: "No plan yet",
+    unconfigured: "Not set up",
+    failed_recovered: "Recovered — safe mode",
+    failed_unrecovered: "Error — safe mode",
+  },
+});
 
 /** The battery's physical running mode, in plain words. */
 export const PHYSICAL_MODE: Record<string, string> = {
@@ -466,58 +606,101 @@ export const INTELLIGENCE_COPY: Record<string, { label: string; detail: string; 
  * Prefer this table over ad-hoc English strings on the Home fold. Keep Waarom? / Nu: as already
  * productized NL. Operator/planner tokens under Waarom? or provenance may stay English.
  */
-export const HOME_ACT = {
-  calm: "Niets te doen.",
-  override: "Handmatig sturen — stopt vanzelf, of wis hieronder.",
-  unsafe:
-    "EMS zet terug naar zelfgebruik tot meters weer kloppen — niets te doen.",
-  /** F-13 (#313): same copy as DecisionReason.safety_constraint.message on price_fallback. */
-  priceFallback: "Geen live Tibber — inkopen uit (fail-safe)",
-} as const;
+export const HOME_ACT = localized({
+  nl: {
+    calm: "Niets te doen.",
+    override: "Handmatig sturen — stopt vanzelf, of wis hieronder.",
+    unsafe:
+      "EMS zet terug naar zelfgebruik tot meters weer kloppen — niets te doen.",
+    /** F-13 (#313): same copy as DecisionReason.safety_constraint.message on price_fallback. */
+    priceFallback: "Geen live Tibber — inkopen uit (fail-safe)",
+  },
+  en: {
+    calm: "Nothing to do.",
+    override: "Manual control — ends by itself, or clear it below.",
+    unsafe:
+      "EMS returns to self-consumption until the meters add up again — nothing to do.",
+    priceFallback: "No live Tibber — buying off (fail-safe)",
+  },
+});
 
-export const HOME_CONFIDENCE_CHIP: Record<"high" | "medium" | "low", string> = {
-  high: "Hoog vertrouwen",
-  medium: "Gemiddeld vertrouwen",
-  low: "Laag vertrouwen",
-};
+export const HOME_CONFIDENCE_CHIP = localized<Record<"high" | "medium" | "low", string>>({
+  nl: {
+    high: "Hoog vertrouwen",
+    medium: "Gemiddeld vertrouwen",
+    low: "Laag vertrouwen",
+  },
+  en: {
+    high: "High confidence",
+    medium: "Medium confidence",
+    low: "Low confidence",
+  },
+});
 
-export const HOME_HERO = {
-  /** Calm synthesis fallback when on-track / reason / score are absent or jargon. */
-  fallback: "Batterij volgt het huidige plan.",
-  /** Dutch on-track phrasing when the API sends English on_track.message. */
-  onTrack: "Op schema voor het nachtdoel vanavond.",
-  behind: "Nog niet op het doel.",
-  runningTonight: "De batterij voedt vanavond de woning.",
-  demoLead: "Dit is een demo-huis.",
-  demoLink: "Gebruik mijn echte huis →",
-  demoDismissAria: "Nu sluiten",
-} as const;
+export const HOME_HERO = localized({
+  nl: {
+    /** Calm synthesis fallback when on-track / reason / score are absent or jargon. */
+    fallback: "Batterij volgt het huidige plan.",
+    /** Dutch on-track phrasing when the API sends English on_track.message. */
+    onTrack: "Op schema voor het nachtdoel vanavond.",
+    behind: "Nog niet op het doel.",
+    runningTonight: "De batterij voedt vanavond de woning.",
+    demoLead: "Dit is een demo-huis.",
+    demoLink: "Gebruik mijn echte huis →",
+    demoDismissAria: "Nu sluiten",
+  },
+  en: {
+    fallback: "Battery is following the current plan.",
+    onTrack: "On track for tonight's night target.",
+    behind: "Not at the target yet.",
+    runningTonight: "The battery powers the house tonight.",
+    demoLead: "This is a demo home.",
+    demoLink: "Use my real home →",
+    demoDismissAria: "Close for now",
+  },
+});
 
 /**
  * Small readiness.home_state headline set (ems/readiness.home_state) → Dutch for the Home fold.
  * Unknown English controlling phrases fall through the action-phrase map; last resort keeps tone
  * calm by preferring a short Dutch watching/attention line over raw EN.
  */
-export const HOME_HEADLINE = {
-  needsAttention: "Aandacht nodig — meter- of batterijdata ontbreekt",
-  manualControl: "Handmatige controle",
-  allGood: "Alles goed",
-  watching: "Aan het kijken",
-  toppingUp: "Batterij bijladen",
-  runningHouse: "De batterij voedt de woning",
-  holding: "Batterij vasthouden voor later",
-  batterySafe: "De batterij is veilig",
-  batteryRunningHouse: "de batterij voedt de woning",
-} as const;
+export const HOME_HEADLINE = localized({
+  nl: {
+    needsAttention: "Aandacht nodig — meter- of batterijdata ontbreekt",
+    manualControl: "Handmatige controle",
+    allGood: "Alles goed",
+    watching: "Aan het kijken",
+    toppingUp: "Batterij bijladen",
+    runningHouse: "De batterij voedt de woning",
+    holding: "Batterij vasthouden voor later",
+    batterySafe: "De batterij is veilig",
+    batteryRunningHouse: "de batterij voedt de woning",
+  },
+  en: {
+    needsAttention: "Needs attention — meter or battery data is missing",
+    manualControl: "Manual control",
+    allGood: "All good",
+    watching: "Watching",
+    toppingUp: "Topping up the battery",
+    runningHouse: "The battery is powering the house",
+    holding: "Holding the battery for later",
+    batterySafe: "The battery is safe",
+    batteryRunningHouse: "the battery is powering the house",
+  },
+});
 
-const _HOME_ACTION_PHRASE_NL: Record<string, string> = {
-  "topping up the battery": HOME_HEADLINE.toppingUp,
-  "running the house on your battery": HOME_HEADLINE.runningHouse,
-  "holding the battery for later": HOME_HEADLINE.holding,
-  "the battery is running the house": HOME_HEADLINE.batteryRunningHouse,
-  "the battery is safe": HOME_HEADLINE.batterySafe,
-  "your home": "je huis",
-};
+// Getter (not a constant): HOME_HEADLINE resolves per language, so build the map per call.
+function _homeActionPhrases(): Record<string, string> {
+  return {
+    "topping up the battery": HOME_HEADLINE.toppingUp,
+    "running the house on your battery": HOME_HEADLINE.runningHouse,
+    "holding the battery for later": HOME_HEADLINE.holding,
+    "the battery is running the house": HOME_HEADLINE.batteryRunningHouse,
+    "the battery is safe": HOME_HEADLINE.batterySafe,
+    "your home": currentLang() === "en" ? "your home" : "je huis",
+  };
+}
 
 function _titleCaseNl(phrase: string): string {
   if (!phrase) return phrase;
@@ -526,7 +709,7 @@ function _titleCaseNl(phrase: string): string {
 
 function _mapHomeActionPhrase(phrase: string): string | null {
   const key = phrase.trim().toLowerCase();
-  return _HOME_ACTION_PHRASE_NL[key] ?? null;
+  return _homeActionPhrases()[key] ?? null;
 }
 
 /** Map readiness.home_state.headline (EN) to Dutch for the hero verdict. */
@@ -572,6 +755,8 @@ export function homeHeadlineNl(headline: string | null | undefined): string {
 export function homeConfidenceReasonNl(reason: string | null | undefined): string | null {
   const r = (reason ?? "").trim();
   if (!r) return null;
+  // English UI: the API's own (English) reason is the right copy.
+  if (currentLang() === "en") return r;
 
   if (r.startsWith("Safety fallback active")) {
     return "Veiligheidsfallback actief — EMS houdt vast, plant niet.";
@@ -617,14 +802,22 @@ export function homeConfidenceReasonNl(reason: string | null | undefined): strin
   return r;
 }
 
-export const HOME_MORE_TOGGLE = "Meer van je huis";
 
-/** B-102: nested More-body sections — scannable, not a dump. */
-export const HOME_MORE_NEST = {
-  strategy: "Strategie",
-  manual: "Handmatig",
-  car: "Auto",
-} as const;
+/** B-102: "More about your home" toggle + nested More-body sections — scannable, not a dump. */
+export const HOME_MORE_NEST = localized({
+  nl: {
+    toggle: "Meer van je huis",
+    strategy: "Strategie",
+    manual: "Handmatig",
+    car: "Auto",
+  },
+  en: {
+    toggle: "More about your home",
+    strategy: "Strategy",
+    manual: "Manual",
+    car: "Car",
+  },
+});
 
 /** Resident must-charge override (#322). Copy is fixed — tests and the API share these strings. */
 export const MUST_CHARGE_OVERRIDE = {
@@ -638,106 +831,203 @@ export const MUST_CHARGE_OVERRIDE = {
   active: (pct: number, hhmm: string) => `Vul tot ${pct}% vóór ${hhmm}`,
 } as const;
 
-export const HOME_TILE = {
-  sectionAria: "Tot nu toe vandaag",
-  staleUpdated: "Verouderd · Bijgewerkt",
-  solarScore: {
-    label: "Zonnescore",
-    title: "Zonnescore vandaag",
-    unavailable: "Zonnescore niet beschikbaar",
+export const HOME_TILE = localized({
+  nl: {
+    sectionAria: "Tot nu toe vandaag",
+    staleUpdated: "Verouderd · Bijgewerkt",
+    solarScore: {
+      label: "Zonnescore",
+      title: "Zonnescore vandaag",
+      unavailable: "Zonnescore niet beschikbaar",
+    },
+    soc: {
+      label: "Batterijniveau",
+      title: "Batterijniveau nu",
+      unavailable: "Batterijniveau niet beschikbaar",
+    },
+    savings: {
+      label: "Bespaard",
+      title: "Besparing vandaag",
+      /** B-100: calm measuring value on the tile (not a bare em dash). */
+      measuringShort: "Nog meten",
+      measuring: "Besparing vandaag: nog meten",
+      /** B-100: calm framing when measured savings are ≤ €0 — never alarm copy. */
+      noBenefit: "Nog geen voordeel",
+      unavailable: "Besparing vandaag niet beschikbaar",
+    },
+    gridImport: {
+      label: "Netinvoer",
+      title: "Netinvoer vandaag",
+      unavailable: "Netinvoer vandaag niet beschikbaar",
+    },
   },
-  soc: {
-    label: "Batterijniveau",
-    title: "Batterijniveau nu",
-    unavailable: "Batterijniveau niet beschikbaar",
+  en: {
+    sectionAria: "Today so far",
+    staleUpdated: "Out of date · Updated",
+    solarScore: {
+      label: "Solar score",
+      title: "Solar score today",
+      unavailable: "Solar score unavailable",
+    },
+    soc: {
+      label: "Battery level",
+      title: "Battery level now",
+      unavailable: "Battery level unavailable",
+    },
+    savings: {
+      label: "Saved",
+      title: "Savings today",
+      measuringShort: "Still measuring",
+      measuring: "Savings today: still measuring",
+      noBenefit: "No benefit yet",
+      unavailable: "Savings today unavailable",
+    },
+    gridImport: {
+      label: "Grid import",
+      title: "Grid import today",
+      unavailable: "Grid import today unavailable",
+    },
   },
-  savings: {
-    label: "Bespaard",
-    title: "Besparing vandaag",
-    /** B-100: calm measuring value on the tile (not a bare em dash). */
-    measuringShort: "Nog meten",
-    measuring: "Besparing vandaag: nog meten",
-    /** B-100: calm framing when measured savings are ≤ €0 — never alarm copy. */
-    noBenefit: "Nog geen voordeel",
-    unavailable: "Besparing vandaag niet beschikbaar",
-  },
-  gridImport: {
-    label: "Netinvoer",
-    title: "Netinvoer vandaag",
-    unavailable: "Netinvoer vandaag niet beschikbaar",
-  },
-} as const;
+});
 
-export const HOME_EVENING_PEAK = {
-  trustMarker: "Batterij dekt de avondpiek",
-  chancePrefix: "Kans dat de batterij de avondpiek dekt:",
-  uncalibratedSuffix: " (standaardbanden tot er meer voorspellingsgeschiedenis is)",
-} as const;
+export const HOME_EVENING_PEAK = localized({
+  nl: {
+    trustMarker: "Batterij dekt de avondpiek",
+    chancePrefix: "Kans dat de batterij de avondpiek dekt:",
+    uncalibratedSuffix: " (standaardbanden tot er meer voorspellingsgeschiedenis is)",
+  },
+  en: {
+    trustMarker: "Battery covers the evening peak",
+    chancePrefix: "Chance the battery covers the evening peak:",
+    uncalibratedSuffix: " (default bands until there is more forecast history)",
+  },
+});
 
 /** PlanStory legend / header / axis / tip chrome (B-98). Chart geometry unchanged. */
-export const HOME_PLAN_STORY = {
-  recentReview: "Laatste 3 uur",
-  recordedBattery: "Gemeten",
-  forecastBattery: "Voorspelling",
-  unavailable: "Batterijplan niet beschikbaar.",
-  plannedWith: "Gepland met",
-  now: "nu",
-  tipRecorded: "gemeten",
-  tipForecast: "voorspelling",
-  tipBattery: "Batterijniveau",
-  tipPrice: "Prijs",
-  tipSolar: "Zon",
-  tipAction: "Actie",
-  tipGridFlow: "Netstroom",
-  tipImport: "invoer",
-  tipExport: "uitvoer",
-  loading: "Batterijplan wordt geladen.",
-  labelPrefix: "Batterijplan:",
-  noRecordedData: "Geen gemeten data",
-  noForecastData: "Geen voorspelling",
-  batteryAtNow: (pct: number) => `Batterij nu op ${pct}%.`,
-  batteryUnavailable: "Batterijniveau niet beschikbaar.",
-  nightTarget: (pct: number, by: string) =>
-    `Nachtdoel ${pct}%${by ? ` om ${by}` : ""}.`,
-  minReserve: (pct: number) => `Minimumreserve ${pct}%.`,
-  priceRange: (min: string, max: string) => `Prijs €${min}–€${max}`,
-  solarRange: (maxW: string) => `Zon 0–${maxW} W`,
-  reserveLabel: (pct: number) => `reserve ${pct}%`,
-  targetLabel: (pct: number) => `doel ${pct}%`,
-  /** B-102: subtle left-gutter SoC scale hint (not a second chart). */
-  socScale: (pct: number) => `${pct}%`,
-} as const;
+export const HOME_PLAN_STORY = localized({
+  nl: {
+    recentReview: "Laatste 3 uur",
+    recordedBattery: "Gemeten",
+    forecastBattery: "Voorspelling",
+    unavailable: "Batterijplan niet beschikbaar.",
+    plannedWith: "Gepland met",
+    now: "nu",
+    tipRecorded: "gemeten",
+    tipForecast: "voorspelling",
+    tipBattery: "Batterijniveau",
+    tipPrice: "Prijs",
+    tipSolar: "Zon",
+    tipAction: "Actie",
+    tipGridFlow: "Netstroom",
+    tipImport: "invoer",
+    tipExport: "uitvoer",
+    loading: "Batterijplan wordt geladen.",
+    labelPrefix: "Batterijplan:",
+    noRecordedData: "Geen gemeten data",
+    noForecastData: "Geen voorspelling",
+    batteryAtNow: (pct: number) => `Batterij nu op ${pct}%.`,
+    batteryUnavailable: "Batterijniveau niet beschikbaar.",
+    nightTarget: (pct: number, by: string) =>
+      `Nachtdoel ${pct}%${by ? ` om ${by}` : ""}.`,
+    minReserve: (pct: number) => `Minimumreserve ${pct}%.`,
+    priceRange: (min: string, max: string) => `Prijs €${min}–€${max}`,
+    solarRange: (maxW: string) => `Zon 0–${maxW} W`,
+    reserveLabel: (pct: number) => `reserve ${pct}%`,
+    targetLabel: (pct: number) => `doel ${pct}%`,
+    /** B-102: subtle left-gutter SoC scale hint (not a second chart). */
+    socScale: (pct: number) => `${pct}%`,
+  },
+  en: {
+    recentReview: "Last 3 hours",
+    recordedBattery: "Measured",
+    forecastBattery: "Forecast",
+    unavailable: "Battery plan unavailable.",
+    plannedWith: "Planned with",
+    now: "now",
+    tipRecorded: "measured",
+    tipForecast: "forecast",
+    tipBattery: "Battery level",
+    tipPrice: "Price",
+    tipSolar: "Solar",
+    tipAction: "Action",
+    tipGridFlow: "Grid flow",
+    tipImport: "import",
+    tipExport: "export",
+    loading: "Loading battery plan.",
+    labelPrefix: "Battery plan:",
+    noRecordedData: "No measured data",
+    noForecastData: "No forecast",
+    batteryAtNow: (pct: number) => `Battery at ${pct}% now.`,
+    batteryUnavailable: "Battery level unavailable.",
+    nightTarget: (pct: number, by: string) =>
+      `Night target ${pct}%${by ? ` by ${by}` : ""}.`,
+    minReserve: (pct: number) => `Minimum reserve ${pct}%.`,
+    priceRange: (min: string, max: string) => `Price €${min}–€${max}`,
+    solarRange: (maxW: string) => `Solar 0–${maxW} W`,
+    reserveLabel: (pct: number) => `reserve ${pct}%`,
+    targetLabel: (pct: number) => `target ${pct}%`,
+    socScale: (pct: number) => `${pct}%`,
+  },
+});
 
 /** #330 / F-18: Home plan label when committed grid charge was sized on a real P10. */
 export const COMMIT_SOLAR_P10_LABEL =
   "Lading gedimensioneerd op P10 (voorzichtige zon)";
 
 /** #315 / F-02+F-31: Home tile when EMS cannot grid-buy (empty buy pool). */
-export const HOME_MUST_CHARGE = {
-  title: "Voorzorgslading",
-} as const;
+export const HOME_MUST_CHARGE = localized({
+  nl: {
+    title: "Voorzorgslading",
+  },
+  en: {
+    title: "Precautionary charge",
+  },
+});
 
-export const HOME_WHY_NOT_BUY = {
-  title: "Waarom niet kopen?",
-  noChanceInHorizon: "Geen koopmoment in de prijzen van vandaag/morgen",
-  maxBuy: (eur: string) => `Max inkoopprijs ${eur}`,
-  residentLimit: (eur: string) => `Jouw limiet ${eur}`,
-  cheapest: (time: string, eur: string) => `Goedkoopste moment ${time} (${eur})`,
-  shortfall: (kwh: string) => `Tekort ${kwh}`,
-  nextChance: (time: string) => `Volgende kans ${time}`,
-} as const;
+export const HOME_WHY_NOT_BUY = localized({
+  nl: {
+    title: "Waarom niet kopen?",
+    noChanceInHorizon: "Geen koopmoment in de prijzen van vandaag/morgen",
+    maxBuy: (eur: string) => `Max inkoopprijs ${eur}`,
+    residentLimit: (eur: string) => `Jouw limiet ${eur}`,
+    cheapest: (time: string, eur: string) => `Goedkoopste moment ${time} (${eur})`,
+    shortfall: (kwh: string) => `Tekort ${kwh}`,
+    nextChance: (time: string) => `Volgende kans ${time}`,
+  },
+  en: {
+    title: "Why not buy?",
+    noChanceInHorizon: "No buying moment in today's/tomorrow's prices",
+    maxBuy: (eur: string) => `Max buy price ${eur}`,
+    residentLimit: (eur: string) => `Your limit ${eur}`,
+    cheapest: (time: string, eur: string) => `Cheapest moment ${time} (${eur})`,
+    shortfall: (kwh: string) => `Shortfall ${kwh}`,
+    nextChance: (time: string) => `Next chance ${time}`,
+  },
+});
 
 /** Plan/control SoC floor copy (#310 / audit F-16a). */
-export const HOME_BATTERY_FLOOR = {
-  line: (effective: number, reserveSetting: number, deviceMin: number) => {
-    const eff = Math.round(effective);
-    const dev = Math.round(deviceMin);
-    const res = Math.round(reserveSetting);
-    const reserveNote = eff === res && res > dev ? " (jouw reserve)" : "";
-    return `Vloer ${eff}%${reserveNote} · apparaat ≥ ${dev}%`;
+export const HOME_BATTERY_FLOOR = localized({
+  nl: {
+    line: (effective: number, reserveSetting: number, deviceMin: number) => {
+      const eff = Math.round(effective);
+      const dev = Math.round(deviceMin);
+      const res = Math.round(reserveSetting);
+      const reserveNote = eff === res && res > dev ? " (jouw reserve)" : "";
+      return `Vloer ${eff}%${reserveNote} · apparaat ≥ ${dev}%`;
+    },
+    belowReserve: "Onder je reserve",
   },
-  belowReserve: "Onder je reserve",
-} as const;
+  en: {
+    line: (effective: number, reserveSetting: number, deviceMin: number) => {
+      const eff = Math.round(effective);
+      const dev = Math.round(deviceMin);
+      const res = Math.round(reserveSetting);
+      const reserveNote = eff === res && res > dev ? " (your reserve)" : "";
+      return `Floor ${eff}%${reserveNote} · device ≥ ${dev}%`;
+    },
+    belowReserve: "Below your reserve",
+  },
+});
 
 export function isBelowReserveSoc(
   socPct: number | null | undefined,
@@ -750,58 +1040,108 @@ export function isBelowReserveSoc(
  * PlanStory action ribbon / legend labels (B-98). Aligned with decisionWhy "Nu: …" vocabulary
  * where the same action appears (laden / zelfconsumptie / vasthouden).
  */
-export const PLAN_ACTION_META: Record<
+export const PLAN_ACTION_META = localized<Record<
   "solar_charge" | "grid_charge" | "discharge" | "self_consume" | "hold" | "idle",
   { label: string; phrase: string }
-> = {
-  solar_charge: {
-    label: "Laden van zonnepanelen",
-    phrase: "Laadt van zonnepanelen",
+>>({
+  nl: {
+    solar_charge: {
+      label: "Laden van zonnepanelen",
+      phrase: "Laadt van zonnepanelen",
+    },
+    grid_charge: {
+      label: "Laden van het net",
+      phrase: "Laadt van het net",
+    },
+    discharge: {
+      label: "Zelfconsumptie",
+      phrase: "Voedt de woning",
+    },
+    self_consume: {
+      label: "Zelfconsumptie",
+      phrase: "Zelfconsumptie",
+    },
+    hold: {
+      label: "Vasthouden",
+      phrase: "Houdt vast",
+    },
+    idle: {
+      label: "Inactief",
+      phrase: "Staat stil",
+    },
   },
-  grid_charge: {
-    label: "Laden van het net",
-    phrase: "Laadt van het net",
+  en: {
+    solar_charge: {
+      label: "Charging from solar",
+      phrase: "Charging from solar",
+    },
+    grid_charge: {
+      label: "Charging from the grid",
+      phrase: "Charging from the grid",
+    },
+    discharge: {
+      label: "Self-consumption",
+      phrase: "Powering the house",
+    },
+    self_consume: {
+      label: "Self-consumption",
+      phrase: "Self-consumption",
+    },
+    hold: {
+      label: "Holding",
+      phrase: "Holding",
+    },
+    idle: {
+      label: "Idle",
+      phrase: "Idle",
+    },
   },
-  discharge: {
-    label: "Zelfconsumptie",
-    phrase: "Voedt de woning",
-  },
-  self_consume: {
-    label: "Zelfconsumptie",
-    phrase: "Zelfconsumptie",
-  },
-  hold: {
-    label: "Vasthouden",
-    phrase: "Houdt vast",
-  },
-  idle: {
-    label: "Inactief",
-    phrase: "Staat stil",
-  },
-};
+});
 
 /** Night-reserve Settings + PlanStory copy (#335, audit F-27 / F-34). Dutch; no "SoC" in UI. */
-export const HOME_NIGHT_RESERVE = {
-  learnedTonight: (kwh: number) => `Geleerd vannacht ≈ ${kwh.toFixed(1)} kWh`,
-  learnedUnavailable: "Geleerd vannacht: nog onvoldoende meetdata.",
-  configuredAside: (kwh: number) => `Jouw instelling: ${kwh.toFixed(1)} kWh`,
-  exampleHours: (reserveKwh: number, hours: number) =>
-    `Bij een nacht van 12 uur houdt ${reserveKwh.toFixed(1)} kWh nacht-reserve het huis nog ongeveer ${hours} uur aan.`,
-  minReserveExplainer:
-    "Minimumreserve is je noodrem — EMS laat de batterij hier niet onder zakken. "
-    + "Nacht-reserve is extra comfort bovenop het verwachte nachtverbruik.",
-  /** EMS-42: winter arbitrage does not size from night_reserve_kwh. */
-  winterInactiveExplainer:
-    "In de winterstrategie bepaalt EMS de laadhoeveelheid uit piekverbruik plus de "
-    + "minimumreserve — niet uit nacht-reserve. Deze instelling geldt weer bij de "
-    + "zomerstrategie (nachtcomfort) en blijft bewaard.",
-  winterCardLabel: "Nacht-reserve",
-  winterCardBadge: "Winter",
-  overrideBadge: "Instelling overschrijft geleerd",
-  planReason: (configured: number, learned: number) =>
-    `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; EMS verwacht vannacht ongeveer `
-    + `${learned.toFixed(1)} kWh nodig te hebben.`,
-} as const;
+export const HOME_NIGHT_RESERVE = localized({
+  nl: {
+    learnedTonight: (kwh: number) => `Geleerd vannacht ≈ ${kwh.toFixed(1)} kWh`,
+    learnedUnavailable: "Geleerd vannacht: nog onvoldoende meetdata.",
+    configuredAside: (kwh: number) => `Jouw instelling: ${kwh.toFixed(1)} kWh`,
+    exampleHours: (reserveKwh: number, hours: number) =>
+      `Bij een nacht van 12 uur houdt ${reserveKwh.toFixed(1)} kWh nacht-reserve het huis nog ongeveer ${hours} uur aan.`,
+    minReserveExplainer:
+      "Minimumreserve is je noodrem — EMS laat de batterij hier niet onder zakken. "
+      + "Nacht-reserve is extra comfort bovenop het verwachte nachtverbruik.",
+    /** EMS-42: winter arbitrage does not size from night_reserve_kwh. */
+    winterInactiveExplainer:
+      "In de winterstrategie bepaalt EMS de laadhoeveelheid uit piekverbruik plus de "
+      + "minimumreserve — niet uit nacht-reserve. Deze instelling geldt weer bij de "
+      + "zomerstrategie (nachtcomfort) en blijft bewaard.",
+    winterCardLabel: "Nacht-reserve",
+    winterCardBadge: "Winter",
+    overrideBadge: "Instelling overschrijft geleerd",
+    planReason: (configured: number, learned: number) =>
+      `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; EMS verwacht vannacht ongeveer `
+      + `${learned.toFixed(1)} kWh nodig te hebben.`,
+  },
+  en: {
+    learnedTonight: (kwh: number) => `Learned tonight ≈ ${kwh.toFixed(1)} kWh`,
+    learnedUnavailable: "Learned tonight: not enough measurements yet.",
+    configuredAside: (kwh: number) => `Your setting: ${kwh.toFixed(1)} kWh`,
+    exampleHours: (reserveKwh: number, hours: number) =>
+      `On a 12-hour night, ${reserveKwh.toFixed(1)} kWh of night reserve keeps the house running for about ${hours} more hours.`,
+    minReserveExplainer:
+      "The minimum reserve is your emergency brake — EMS never lets the battery drop below it. "
+      + "Night reserve is extra comfort on top of the expected overnight use.",
+    winterInactiveExplainer:
+      "In the winter strategy EMS sizes the charge from peak use plus the "
+      + "minimum reserve — not from night reserve. This setting applies again with the "
+      + "summer strategy (night comfort) and is kept.",
+    winterCardLabel: "Night reserve",
+    winterCardBadge: "Winter",
+    overrideBadge: "Setting overrides learned",
+    planReason: (configured: number, learned: number) =>
+      `Your night reserve is ${configured.toFixed(1)} kWh; EMS expects to need about `
+      + `${learned.toFixed(1)} kWh tonight.`,
+  },
+});
 
 /** True when night-reserve UI should be editable / advice-bearing (summer path). */
 export function nightReserveUiActive(
@@ -853,24 +1193,56 @@ export function learnedNightKwhFromAdvice(
 }
 
 /** Home banner + chip note when alert `charge_blocked_by_cap` is present (#316, audit F-01b). */
-export const CHARGE_BLOCKED_BY_CAP = {
-  banner: "Geplande lading geblokkeerd door de schakellimiet",
-  chipNote: "Geplande lading geblokkeerd door de schakellimiet",
-} as const;
+export const CHARGE_BLOCKED_BY_CAP = localized({
+  nl: {
+    banner: "Geplande lading geblokkeerd door de schakellimiet",
+    chipNote: "Geplande lading geblokkeerd door de schakellimiet",
+  },
+  en: {
+    banner: "Planned charge blocked by the switch limit",
+    chipNote: "Planned charge blocked by the switch limit",
+  },
+});
 
 /** #341 / audit F-11 — export model confirmation banner (Home + Settings, not topbar). */
-export const EXPORT_MODEL_BANNER = {
-  title: "Kies je exportmodel (saldering of vanaf 2027)",
-  body:
-    "Het standaardmodel rekent export als spot minus energiebelasting (klaar voor na 2027). " +
-    "Kies saldering alleen als je contract dat nog zo waardeert.",
-  saldering: "Ik saldeer nog (net-metering)",
-  from2027: "Vanaf 2027 (spot minus belasting)",
-  saving: "Opslaan…",
-} as const;
+export const EXPORT_MODEL_BANNER = localized({
+  nl: {
+    title: "Kies je exportmodel (saldering of vanaf 2027)",
+    body:
+      "Het standaardmodel rekent export als spot minus energiebelasting (klaar voor na 2027). " +
+      "Kies saldering alleen als je contract dat nog zo waardeert.",
+    saldering: "Ik saldeer nog (net-metering)",
+    from2027: "Vanaf 2027 (spot minus belasting)",
+    saving: "Opslaan…",
+  },
+  en: {
+    title: "Choose your export model (net metering or from 2027)",
+    body:
+      "The default model values export as spot minus energy tax (ready for after 2027). " +
+      "Only choose net metering if your contract still values export that way.",
+    saldering: "I still use net metering (saldering)",
+    from2027: "From 2027 (spot minus tax)",
+    saving: "Saving…",
+  },
+});
 
 /** Mismatch hint using digest/finance assumptions only — no invented euro amounts. */
 export function exportModelMismatchWarning(exportPriceModel: string): string | null {
+  if (currentLang() === "en") {
+    if (exportPriceModel === "spot_minus_tax") {
+      return (
+        "The current model follows 2027 — savings and trading may value export lower " +
+        "than net metering while you still use net metering."
+      );
+    }
+    if (exportPriceModel === "net_metering") {
+      return (
+        "The current model follows net metering — the weekly digest reminds you to review the " +
+        "export model before net metering is phased out around 2027."
+      );
+    }
+    return null;
+  }
   if (exportPriceModel === "spot_minus_tax") {
     return (
       "Het huidige model volgt 2027 — besparingen en handel kunnen export lager waarderen " +
@@ -887,11 +1259,40 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
 }
 
 /** Week digest panel — load/error copy (#369 INS-01). */
-export const WEEK_DIGEST = {
-  sectionTitle: "Je week",
-  loadError: "De weeksamenvatting kon niet worden geladen.",
-  retry: "Opnieuw",
-} as const;
+export const WEEK_DIGEST = localized({
+  nl: {
+    sectionTitle: "Je week",
+    loadError: "De weeksamenvatting kon niet worden geladen.",
+    retry: "Opnieuw",
+    chooseWeek: "Kies een week",
+    prevWeek: "Vorige week",
+    nextWeek: "Volgende week",
+    savedThisWeek: "bespaard deze week",
+    selfSufficient: "zelfvoorzienend",
+    fromSun: "van de zon",
+    adjustments: "batterij-aanpassingen",
+    actionsTitle: (switches: number, soaks: number, overrides: number) =>
+      `${switches} moduswissels · ${soaks} betaald om te laden · ${overrides} handmatig`,
+    bestDay: (date: string, eur: string) => `Beste dag: ${date} (${eur})`,
+    measured: (n: number, total: number) => `${n} van ${total} dagen gemeten`,
+  },
+  en: {
+    sectionTitle: "Your week",
+    loadError: "The weekly summary couldn't be loaded.",
+    retry: "Retry",
+    chooseWeek: "Choose a week",
+    prevWeek: "Previous week",
+    nextWeek: "Next week",
+    savedThisWeek: "saved this week",
+    selfSufficient: "self-sufficient",
+    fromSun: "from the sun",
+    adjustments: "battery adjustments",
+    actionsTitle: (switches: number, soaks: number, overrides: number) =>
+      `${switches} battery mode changes · ${soaks} paid-to-charge · ${overrides} manual`,
+    bestDay: (date: string, eur: string) => `Best day: ${date} (${eur})`,
+    measured: (n: number, total: number) => `${n} of ${total} days measured`,
+  },
+});
 
 /** Onboarding checklist (#369 SETP-02). */
 export const SETUP_CHECKLIST = {
@@ -906,25 +1307,43 @@ export const AUDIT_VIEW = {
 } as const;
 
 /** Week digest: negative savings days (audit F-49 / #325). */
-export const WEEK_DIGEST_NEGATIVE_DAY = {
-  sectionTitle: "Dagen met verlies",
-  unknownCause: "Oorzaak niet te bepalen",
-  expandDay: (date: string) => `Waarom verlies op ${date}?`,
-  settingHint: {
-    grid_charge_cost: "Tip: controleer of netladen / winter- of zomer-top-up nodig was.",
-    ev_import_during_hold:
-      "Tip: EV-laden tijdens vasthouden — kijk naar het laadschema en de auto-instellingen.",
-    expensive_peak_import:
-      "Tip: piekimport — nachtreserve en laadvensters beïnvloeden wanneer de batterij helpt.",
-    low_spread:
-      "Tip: bij krappe spreads laadt EMS soms niet — drempel staat bij Planner-instellingen.",
-    low_spread_spaarvloer:
-      "Tip: pas de spaarvloer (Min. verwachte besparing per dag) aan als je meer/minder handel wilt.",
+export const WEEK_DIGEST_NEGATIVE_DAY = localized({
+  nl: {
+    sectionTitle: "Dagen met verlies",
+    unknownCause: "Oorzaak niet te bepalen",
+    expandDay: (date: string) => `Waarom verlies op ${date}?`,
+    settingHint: {
+      grid_charge_cost: "Tip: controleer of netladen / winter- of zomer-top-up nodig was.",
+      ev_import_during_hold:
+        "Tip: EV-laden tijdens vasthouden — kijk naar het laadschema en de auto-instellingen.",
+      expensive_peak_import:
+        "Tip: piekimport — nachtreserve en laadvensters beïnvloeden wanneer de batterij helpt.",
+      low_spread:
+        "Tip: bij krappe spreads laadt EMS soms niet — drempel staat bij Planner-instellingen.",
+      low_spread_spaarvloer:
+        "Tip: pas de spaarvloer (Min. verwachte besparing per dag) aan als je meer/minder handel wilt.",
+    },
   },
-} as const;
+  en: {
+    sectionTitle: "Days with a loss",
+    unknownCause: "Cause can't be determined",
+    expandDay: (date: string) => `Why a loss on ${date}?`,
+    settingHint: {
+      grid_charge_cost: "Tip: check whether grid charging / winter or summer top-up was needed.",
+      ev_import_during_hold:
+        "Tip: EV charging while holding — look at the charging schedule and car settings.",
+      expensive_peak_import:
+        "Tip: peak import — night reserve and charge windows affect when the battery helps.",
+      low_spread:
+        "Tip: with tight spreads EMS sometimes doesn't charge — the threshold is in Planner settings.",
+      low_spread_spaarvloer:
+        "Tip: adjust the savings floor (Min. expected savings per day) if you want more/less trading.",
+    },
+  },
+});
 
 export function digestEurNl(v: number): string {
-  const abs = Math.abs(v).toLocaleString("nl-NL", {
+  const abs = Math.abs(v).toLocaleString(currentLang() === "en" ? "en-GB" : "nl-NL", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
@@ -941,12 +1360,20 @@ export const DAILY_GRID_CHARGE_CAP = {
 } as const;
 
 /** #337 / audit F-36 — one-click solar confidence from the week digest. */
-export const WEEK_DIGEST_APPLY = {
-  button: (pct: number) => `Pas ${pct}% toe`,
-  readonly: "Alleen-lezen: een reader kan deze instelling niet wijzigen.",
-  saved: "Opgeslagen. Het volgende plan gebruikt deze waarde.",
-  failed: "Opslaan mislukt — de instelling is niet gewijzigd.",
-} as const;
+export const WEEK_DIGEST_APPLY = localized({
+  nl: {
+    button: (pct: number) => `Pas ${pct}% toe`,
+    readonly: "Alleen-lezen: een reader kan deze instelling niet wijzigen.",
+    saved: "Opgeslagen. Het volgende plan gebruikt deze waarde.",
+    failed: "Opslaan mislukt — de instelling is niet gewijzigd.",
+  },
+  en: {
+    button: (pct: number) => `Apply ${pct}%`,
+    readonly: "Read-only: a reader can't change this setting.",
+    saved: "Saved. The next plan uses this value.",
+    failed: "Saving failed — the setting wasn't changed.",
+  },
+});
 
 /** #337 / audit F-38 — apply what-if overrides live after an old→new confirmation. */
 export const WHATIF_APPLY_LIVE = {

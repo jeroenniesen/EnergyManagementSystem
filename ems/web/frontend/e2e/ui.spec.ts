@@ -657,7 +657,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("story-footer")).toHaveCount(0);
     await expect(page.getByTestId("plan-story")).not.toContainText("Saved today");
     await expect(page.getByTestId("plan-story")).not.toContainText("Bespaard vandaag");
-    await expect(page.getByTestId("plan-story")).not.toContainText("see each battery");
+    await expect(page.getByTestId("plan-story")).not.toContainText("bekijk elke batterij");
     await expect(page.getByTestId("outcome-soc")).toContainText("55%");
     await expect(page.getByTestId("outcome-savings")).toContainText("€2.84");
   });
@@ -2320,7 +2320,7 @@ test.describe("EMS dashboard", () => {
     // The reconstructed house-load value (1.00 kW) lives with the detail metrics behind Advanced.
     await openAdvanced(page);
     const detail = page.getByTestId("detail-grid");
-    await expect(detail).toContainText("House load");
+    await expect(detail).toContainText("Huisverbruik");
     await expect(detail).toContainText("1.00 kW");
   });
 
@@ -3090,11 +3090,11 @@ test.describe("EMS dashboard", () => {
     // The power tile lives with the detail metrics behind Advanced.
     await openAdvanced(page);
     const tile = page.getByTestId("battery-power-tile");
-    await expect(tile).toContainText("see each battery");
+    await expect(tile).toContainText("bekijk elke batterij");
     await tile.click();
     const modal = page.getByTestId("battery-modal");
     await expect(modal).toBeVisible();
-    await expect(modal).toContainText("Battery power — per tower");
+    await expect(modal).toContainText("Batterijvermogen — per toren");
     // Per-tower power with direction: one charging ("in"), one discharging ("out").
     await expect(page.getByTestId("tower-chips")).toContainText("250 W in");
     await expect(page.getByTestId("tower-chips")).toContainText("600 W out");
@@ -3157,7 +3157,7 @@ test.describe("EMS dashboard", () => {
     await openAdvanced(page);
     const cn = page.getByTestId("charge-need");
     await expect(cn).toBeVisible();
-    await expect(cn).toContainText("Tonight's charge target");
+    await expect(cn).toContainText("Laaddoel voor vannacht");
     // MockSource SoC 55% vs default target ~84% -> a non-empty, explanatory reason.
     await expect(page.getByTestId("charge-need-reason")).not.toHaveText("");
     await expect(page.getByTestId("charge-need-status")).toBeVisible();
@@ -4268,8 +4268,8 @@ test.describe("EMS dashboard", () => {
     await expect(pill).toBeVisible();
     await expect(pill).toHaveAttribute("data-state", "early");
     await expect(pill.getByTestId("ring-co2")).toContainText("—");
-    await expect(pill).toContainText("The day's just starting");
-    await expect(page.getByTestId("home-scores-summary")).toContainText("day's just starting");
+    await expect(pill).toContainText("De dag is net begonnen");
+    await expect(page.getByTestId("home-scores-summary")).toContainText("De dag is net begonnen");
     // Early state nulls EVERY pill (a night reading is no verdict for any score).
     const best = page.getByTestId("score-card-best_price");
     await expect(best.getByTestId("ring-best_price")).toContainText("—");
@@ -4569,7 +4569,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("notif-bell")).toBeVisible();
     await expect(page.getByTestId("notif-unread-dot")).toHaveCount(0);
     await page.getByTestId("notif-bell").click();
-    await expect(page.getByTestId("notif-empty")).toContainText("No notifications yet.");
+    await expect(page.getByTestId("notif-empty")).toContainText("Nog geen meldingen.");
   });
 
   test("home shows the switch-cap banner when charge_blocked_by_cap is alerted", async ({ page }) => {

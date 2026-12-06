@@ -3,7 +3,13 @@
 // Insights tab. The report is fetched once by App (so the hero can synthesise the same summary line)
 // and passed in; the row stays hidden until there's data to show, so the home never renders empty.
 import { ScoreCard } from "./ScoreCard";
+import { localized } from "./i18n";
 import { homeSummary } from "./scoreCopy";
+
+const T = localized({
+  nl: { early: "De dag is net begonnen", aria: "Energiescores van vandaag", today: (p: boolean) => `Vandaag${p ? " tot nu toe" : ""}`, link: "Inzichten →" },
+  en: { early: "The day's just starting", aria: "Today's energy scores", today: (p: boolean) => `Today${p ? " so far" : ""}`, link: "Insights →" },
+});
 
 export type Score = { key: string; label: string; value: number | null; explanation: string };
 export type Report = {
@@ -32,7 +38,7 @@ export function HomeScores({
   // instead; real zeros on COMPLETED days still show (partial === false).
   const early = report.partial && (report.flows.home_kwh ?? 0) < 1.0;
   const summary = early
-    ? { tone: "neutral" as const, text: "The day's just starting" }
+    ? { tone: "neutral" as const, text: T.early }
     : homeSummary(report.scores);
 
   const scores = scoreKeys
@@ -41,10 +47,10 @@ export function HomeScores({
   if (scores.length === 0) return null;
 
   return (
-    <section className="home-scores" data-testid="home-scores" aria-label="Today's energy scores">
+    <section className="home-scores" data-testid="home-scores" aria-label={T.aria}>
       <div className="home-scores-head">
         <div className="home-scores-heading">
-          <span className="home-scores-title">Today{report.partial ? " so far" : ""}</span>
+          <span className="home-scores-title">{T.today(report.partial)}</span>
           {summary && (
             <span
               className={`home-scores-summary tone-${summary.tone}`}
@@ -66,7 +72,7 @@ export function HomeScores({
           data-testid="home-scores-more"
           onClick={onOpenDetail}
         >
-          Insights →
+          {T.link}
         </button>
       </div>
       <div className="home-scores-pills">

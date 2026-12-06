@@ -213,7 +213,7 @@ test.describe("Insights", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await expect(page.getByTestId("insights")).toBeVisible();
-    await expect(page.getByTestId("insights-headline")).toContainText("80% on your own");
+    await expect(page.getByTestId("insights-headline")).toContainText("80% op eigen zon");
     await expect(page.getByTestId("score-grid")).toBeVisible();
     // Three self-explaining 0-100 tiles.
     await expect(page.getByTestId("score-self_consumption-value")).toContainText("80");
@@ -221,11 +221,11 @@ test.describe("Insights", () => {
     await expect(page.getByTestId("score-best_price-value")).toContainText("75");
     await expect(page.getByTestId("score-co2")).toContainText("Avoided 60%");
     // Screen-reader label states the score in words (not just the visual "60/100").
-    await expect(page.getByTestId("score-co2")).toHaveAttribute("aria-label", /60 out of 100/);
+    await expect(page.getByTestId("score-co2")).toHaveAttribute("aria-label", /60 van 100/);
     // The flow amounts the user asked for (from solar/grid/battery → house/car).
     const flow = page.getByTestId("flow-report");
-    await expect(flow).toContainText("Solar");
-    await expect(flow).toContainText("Car");
+    await expect(flow).toContainText("Zon");
+    await expect(flow).toContainText("Auto");
     await expect(flow).toContainText("10.0 kWh"); // solar total
     await expect(page.getByTestId("error")).toHaveCount(0);
   });
@@ -245,12 +245,12 @@ test.describe("Insights", () => {
     // The reflective layer: a warm day summary + a band-aware headline + caption on each card.
     const summary = page.getByTestId("home-scores-summary");
     await expect(summary).toHaveAttribute("data-tone", "good"); // 80/60/75 → solid, not brilliant
-    await expect(summary).toContainText("solid energy day");
-    await expect(co2Card).toContainText("Cleaner than the grid");
+    await expect(summary).toContainText("prima energiedag");
+    await expect(co2Card).toContainText("Schoner dan het net");
     // The whole card is a button whose accessible name carries the score + copy.
     await expect(co2Card).toHaveAttribute(
       "aria-label",
-      /60 out of 100.*Cleaner than the grid/,
+      /60 van 100.*Schoner dan het net/,
     );
     // Tapping a card opens the Insights tab.
     await co2Card.click();
@@ -271,10 +271,10 @@ test.describe("Insights", () => {
     await page.getByTestId("home-more-toggle").click();
     const summary = page.getByTestId("home-scores-summary");
     await expect(summary).toHaveAttribute("data-tone", "great");
-    await expect(summary).toContainText("brilliant day");
+    await expect(summary).toContainText("topdag");
     // Every card reads as a win.
-    await expect(page.getByTestId("score-card-co2")).toContainText("Barely any fossil power");
-    await expect(page.getByTestId("score-card-best_price")).toContainText("Bought at the right times");
+    await expect(page.getByTestId("score-card-co2")).toContainText("Nauwelijks fossiele stroom");
+    await expect(page.getByTestId("score-card-best_price")).toContainText("Op de goede momenten gekocht");
   });
 
   // B-06: "you vs last {period}" — a small trend chip per score card, fetched via one extra,
@@ -295,7 +295,7 @@ test.describe("Insights", () => {
     await page.getByTestId("nav-insights").click();
     const trend = page.getByTestId("score-self_consumption-trend");
     await expect(trend).toBeVisible();
-    await expect(trend).toContainText("▲ +6 vs last day");
+    await expect(trend).toContainText("▲ +6 t.o.v. vorige dag");
   });
 
   test("B-06: shows a muted-amber down trend chip (never a red alarm) when this period is worse", async ({
@@ -315,7 +315,7 @@ test.describe("Insights", () => {
     await page.getByTestId("nav-insights").click();
     const trend = page.getByTestId("score-co2-trend");
     await expect(trend).toBeVisible();
-    await expect(trend).toContainText("▼ −4 vs last day");
+    await expect(trend).toContainText("▼ −4 t.o.v. vorige dag");
     await expect(trend).toHaveClass(/score-trend-down/);
     // Down is muted amber styling, not the app's red/error class.
     await expect(trend).not.toHaveClass(/error|alert|danger/);
@@ -393,7 +393,7 @@ test.describe("Insights", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("leak-warn")).toContainText("into the car");
+    await expect(page.getByTestId("leak-warn")).toContainText("naar de auto");
   });
 
   test("hides the gas panel when there's no gas data (report.gas is null)", async ({ page }) => {
@@ -429,7 +429,7 @@ test.describe("Insights", () => {
     await expect(page.getByTestId("gas-kwh")).toContainText("98 kWh");
     await expect(page.getByTestId("gas-eur")).toContainText("€14.00");
     await expect(page.getByTestId("gas-co2")).toContainText("17.8 kg");
-    await expect(gas).toContainText("Heating is typically the biggest energy cost left");
+    await expect(gas).toContainText("Verwarming is meestal de grootste energiekost");
   });
 });
 
@@ -698,20 +698,20 @@ test.describe("Insights: behavior chart + money", () => {
     await page.getByTestId("nav-insights").click();
     const chart = page.getByTestId("energy-behavior");
     await expect(chart).toBeVisible();
-    await expect(chart).toContainText("How your energy behaved");
+    await expect(chart).toContainText("Hoe je energie zich gedroeg");
     // Ingress and egress live in SEPARATE panels: in one mixed graph the grid trace is the sum
     // of the consumers, so a charging car and the grid drew exactly on top of each other.
     const consumption = page.getByTestId("behavior-consumption");
     const grid = page.getByTestId("behavior-grid");
     await expect(consumption).toBeVisible();
     await expect(grid).toBeVisible();
-    await expect(chart).toContainText("Used by the home");
-    await expect(chart).toContainText("Solar & grid");
+    await expect(chart).toContainText("Verbruikt door het huis");
+    await expect(chart).toContainText("Zon & net");
     // Identity is never color-alone: each panel's legend names its own series.
-    for (const name of ["House", "Car"]) {
+    for (const name of ["Huis", "Auto"]) {
       await expect(consumption.locator(".chart-legend")).toContainText(name);
     }
-    for (const name of ["Solar", "Grid in", "Grid out"]) {
+    for (const name of ["Zon", "Net in", "Net uit"]) {
       await expect(grid.locator(".chart-legend")).toContainText(name);
     }
     // A table view of the figures exists (accessibility relief for the chart).
@@ -907,7 +907,7 @@ test.describe("Insights: your week digest (B-58)", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("week-digest-coverage")).toContainText("5 of 7 days measured");
+    await expect(page.getByTestId("week-digest-coverage")).toContainText("5 van 7 dagen gemeten");
   });
 
   test("collapses to one line (the headline) and expands again", async ({ page }) => {
@@ -1048,10 +1048,10 @@ test.describe("Insights: day-just-starting honesty", () => {
     await page.route("**/api/report**", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(early) }));
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("insights-headline")).toContainText("day's just starting");
+    await expect(page.getByTestId("insights-headline")).toContainText("De dag is net begonnen");
     const card = page.getByTestId("score-self_consumption");
     await expect(card).toHaveAttribute("data-state", "early");
-    await expect(card).toContainText("Waiting for the sun");
+    await expect(card).toContainText("Wachten op de zon");
   });
 
   test("a COMPLETED zero day still shows its real zeros (honesty is day-scoped)", async ({ page }) => {
@@ -1059,7 +1059,7 @@ test.describe("Insights: day-just-starting honesty", () => {
     await page.route("**/api/report**", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(done) }));
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("insights-headline")).toContainText("You ran 0%");
+    await expect(page.getByTestId("insights-headline")).toContainText("Je draaide 0%");
     const card = page.getByTestId("score-self_consumption");
     await expect(card).not.toHaveAttribute("data-state", "early");
     await expect(card).toContainText("real explanation");
@@ -1283,7 +1283,7 @@ test.describe("Insights: score card anatomy (ring | headline | trend | one detai
     const selfCard = page.getByTestId("score-self_consumption");
     await expect(selfCard.getByTestId("score-self_consumption-value")).toBeVisible(); // ring
     await expect(page.getByTestId("score-self_consumption-headline")).toContainText(
-      "Mostly your own sun",
+      "Vooral je eigen zon",
     ); // headline word
     await expect(page.getByTestId("score-self_consumption-line")).toContainText(
       "Kept 80% of your solar on-site",
@@ -1307,10 +1307,10 @@ test.describe("Insights: score card anatomy (ring | headline | trend | one detai
     await expect(line).toContainText("Avoided 60% of a no-solar home's CO₂ (2 kg vs 4 kg).");
     await expect(line).not.toContainText("Gas heating");
     const more = page.getByTestId("score-co2").locator(".help-more");
-    await expect(more).toHaveText("More");
+    await expect(more).toHaveText("Meer");
     await more.click();
     await expect(line).toContainText("Gas heating is 35% of your footprint");
-    await expect(more).toHaveText("Less");
+    await expect(more).toHaveText("Minder");
     // The full explanation is ALSO available without tapping, via the ring's own hover tooltip.
     await expect(page.getByTestId("score-co2-value")).toHaveAttribute(
       "title", /Gas heating is 35% of your footprint/,
@@ -1329,11 +1329,11 @@ test.describe("Insights: score card anatomy (ring | headline | trend | one detai
     // The ring's own name badge uses the short alias ("Self-consump-tion" hyphenation bug, fixed
     // by shortening rather than fighting the CSS).
     const ring = page.getByTestId("score-self_consumption-value");
-    await expect(ring).toContainText("Self-use");
+    await expect(ring).toContainText("Eigen gebruik");
     await expect(ring).not.toContainText("Self-consumption");
     // Every other surface on the SAME card still uses the full label.
     const card = page.getByTestId("score-self_consumption");
-    await expect(card).toHaveAttribute("aria-label", /Self-consumption score/);
+    await expect(card).toHaveAttribute("aria-label", /Self-consumption-score/);
   });
 });
 

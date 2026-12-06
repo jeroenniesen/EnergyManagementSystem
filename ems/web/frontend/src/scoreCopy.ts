@@ -1,11 +1,13 @@
 // The reflective layer of the score rings (Don Norman's third level): the number tells you "how
 // much", this warm, band-aware copy tells you "how you're doing" — the bit that motivates. Kept
 // separate from the presentational ScoreRing so the wording can evolve without touching the gauge.
+import { currentLang, localized } from "./i18n";
 import { type Band, scoreBand } from "./ScoreRing";
 
 // A short status line under each ring — Oura-style ("Optimal" / "Pay attention"), but concrete to
 // the metric and always honest. "low" copy nudges without scolding.
-const CAPTIONS: Record<string, Record<Band, string>> = {
+const CAPTIONS = localized<Record<string, Record<Band, string>>>({
+  en: {
   self_consumption: {
     good: "Mostly your own sun",
     ok: "A good share self-made",
@@ -24,7 +26,28 @@ const CAPTIONS: Record<string, Record<Band, string>> = {
     low: "Bought at pricier hours",
     na: "No prices yet",
   },
-};
+  },
+  nl: {
+    self_consumption: {
+      good: "Vooral je eigen zon",
+      ok: "Flink deel zelf opgewekt",
+      low: "Ruimte voor meer zonnestroom",
+      na: "Nog geen zon gemeten",
+    },
+    co2: {
+      good: "Nauwelijks fossiele stroom",
+      ok: "Schoner dan het net",
+      low: "Leunt op het net",
+      na: "Nog niets gemeten",
+    },
+    best_price: {
+      good: "Op de goede momenten gekocht",
+      ok: "Redelijk ingekocht",
+      low: "Op duurdere uren gekocht",
+      na: "Nog geen prijzen",
+    },
+  },
+});
 
 export function scoreCaption(key: string, value: number | null): string | undefined {
   return CAPTIONS[key]?.[scoreBand(value)];
@@ -35,9 +58,10 @@ export function scoreCaption(key: string, value: number | null): string | undefi
 // Rather than fight the layout, the RING gets a short alias for the keys that need one; every
 // other surface (aria text, headline, explanation, the Insights card's own label) still uses the
 // full label the backend sends (ems/scores.py) — unaffected callers just get their label back.
-const RING_LABEL: Record<string, string> = {
-  self_consumption: "Self-use",
-};
+const RING_LABEL = localized<Record<string, string>>({
+  nl: { self_consumption: "Eigen gebruik", co2: "CO₂", best_price: "Prijs" },
+  en: { self_consumption: "Self-use" },
+});
 
 export function ringLabel(key: string, label: string): string {
   return RING_LABEL[key] ?? label;
@@ -45,7 +69,8 @@ export function ringLabel(key: string, label: string): string {
 
 // A fuller sentence for the home score cards (the line above the caption) — plain-language,
 // band-aware, and warm on a good day.
-const HEADLINES: Record<string, Record<Band, string>> = {
+const HEADLINES = localized<Record<string, Record<Band, string>>>({
+  en: {
   self_consumption: {
     good: "You're using the energy you generate.",
     ok: "A good share is your own energy.",
@@ -64,7 +89,28 @@ const HEADLINES: Record<string, Record<Band, string>> = {
     low: "You bought during pricier hours.",
     na: "No price data yet.",
   },
-};
+  },
+  nl: {
+    self_consumption: {
+      good: "Je gebruikt de energie die je opwekt.",
+      ok: "Een flink deel is je eigen energie.",
+      low: "De meeste stroom kwam vandaag van het net.",
+      na: "Nog geen energie gemeten.",
+    },
+    co2: {
+      good: "Lage uitstoot vandaag.",
+      ok: "Schoner dan het gemiddelde net.",
+      low: "Vandaag veel netstroom.",
+      na: "Nog niets gemeten.",
+    },
+    best_price: {
+      good: "Goede timing! Je kocht tegen de beste prijs.",
+      ok: "Redelijk ingekocht vandaag.",
+      low: "Je kocht tijdens duurdere uren.",
+      na: "Nog geen prijsdata.",
+    },
+  },
+});
 
 export function scoreHeadline(key: string, value: number | null): string | undefined {
   return HEADLINES[key]?.[scoreBand(value)];
@@ -91,7 +137,12 @@ type ScoreLike = { value: number | null };
 export function homeSummary(scores: ScoreLike[]): { tone: SummaryTone; text: string } | null {
   const vals = scores.map((s) => s.value).filter((v): v is number => v != null);
   if (vals.length === 0) return null;
-  if (vals.every((v) => v >= 80)) return { tone: "great", text: "A brilliant day for clean energy" };
-  if (vals.some((v) => v < 50)) return { tone: "grow", text: "A little room to do better today" };
-  return { tone: "good", text: "A solid energy day — keep it up" };
+  const en = currentLang() === "en";
+  if (vals.every((v) => v >= 80)) {
+    return { tone: "great", text: en ? "A brilliant day for clean energy" : "Een topdag voor schone energie" };
+  }
+  if (vals.some((v) => v < 50)) {
+    return { tone: "grow", text: en ? "A little room to do better today" : "Vandaag nog wat ruimte voor beter" };
+  }
+  return { tone: "good", text: en ? "A solid energy day — keep it up" : "Een prima energiedag — ga zo door" };
 }
