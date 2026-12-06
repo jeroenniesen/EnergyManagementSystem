@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -127,3 +128,31 @@ def test_upgrade_sh_dry_run_smoke():
     assert "Dry-run complete" in proc.stdout
     after = _upgrade_backup_entries()
     assert after == before, "dry-run must not create upgrade-backups"
+
+
+def test_upgrade_sh_no_unbraced_var_glued_to_ellipsis():
+    """Regression: `$BRANCH…` under `set -u` is unbound on macOS bash (EMS-34).
+
+    Bash may treat U+2026 as part of the parameter name when glued to `$IDENT`.
+    Prefer `${BRANCH}...` / `${BRANCH}…`. This scan is shellcheck-friendly CI guard.
+    """
+    script = REPO / "scripts" / "upgrade.sh"
+    text = script.read_text(encoding="utf-8")
+    # Unbraced $IDENT immediately followed by Unicode ellipsis (U+2026).
+    anti = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\u2026")
+    hits = [f"L{i}: {line.rstrip()}" for i, line in enumerate(text.splitlines(), 1) if anti.search(line)]
+    assert not hits, "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
+
+    # Positive check: braced BRANCH messages expand cleanly with set -u.
+    probe = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -euo pipefail; BRANCH=main; msg="Fetching origin/${BRANCH}..."; '
+            '[[ "$msg" == "Fetching origin/main..." ]]',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.returncode == 0, probe.stderr or probe.stdout

@@ -242,7 +242,9 @@ restore_operator_config() {
 }
 
 update_via_git() {
-  say "Fetching origin/$BRANCH…"
+  # Brace ${BRANCH}: under set -u, macOS bash can treat unbraced $BRANCH + U+2026
+  # ellipsis glued to the name as an unbound parameter. Keep the ellipsis literal.
+  say "Fetching origin/${BRANCH}..."
   git fetch --prune origin "$BRANCH"
 
   local cur
@@ -262,7 +264,7 @@ update_via_git() {
     git checkout "origin/$BRANCH" -- config.yaml
   fi
 
-  say "Fast-forward merge origin/$BRANCH…"
+  say "Fast-forward merge origin/${BRANCH}..."
   if ! git merge --ff-only "origin/$BRANCH"; then
     restore_operator_config
     die "git merge --ff-only origin/$BRANCH failed (diverged history?).
