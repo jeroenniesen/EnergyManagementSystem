@@ -8,6 +8,49 @@
 // keep identity off color alone.
 import { useMemo, useRef, useState } from "react";
 
+import { locale, localized } from "./i18n";
+
+const T = localized({
+  nl: {
+    summary: (h: string, c: string, i: string, e: string, so: string, partial: boolean) =>
+      `Energiegedrag: huis gebruikte ${h}, auto ${c}, ingekocht ${i}, teruggeleverd ${e}, zon ${so}${partial ? " tot nu toe" : ""}.`,
+    title: (partial: boolean) => `Hoe je energie zich gedroeg${partial ? " (tot nu toe)" : ""}`,
+    usedByHome: "Verbruikt door het huis",
+    usedAria: (h: string, c: string) => `Verbruikt door het huis: huis ${h}, auto ${c}.`,
+    solarGridTitle: "Zon & net",
+    solarGridAria: (so: string, i: string, e: string) => `Zon en net: zon ${so}, ingekocht ${i}, teruggeleverd ${e}.`,
+    house: "Huis",
+    car: "Auto",
+    carCharging: "Auto (laden)",
+    solar: "Zon",
+    gridIn: "Net in",
+    gridOut: "Net uit",
+    gridOutBelow: "Net uit (onder nul)",
+    figures: "Cijfers",
+    time: "Tijd",
+    date: "Datum",
+  },
+  en: {
+    summary: (h: string, c: string, i: string, e: string, so: string, partial: boolean) =>
+      `Energy behavior: house used ${h}, car ${c}, imported ${i}, exported ${e}, solar ${so}${partial ? " so far" : ""}.`,
+    title: (partial: boolean) => `How your energy behaved${partial ? " (so far)" : ""}`,
+    usedByHome: "Used by the home",
+    usedAria: (h: string, c: string) => `Used by the home: house ${h}, car ${c}.`,
+    solarGridTitle: "Solar & grid",
+    solarGridAria: (so: string, i: string, e: string) => `Solar and grid: solar ${so}, imported ${i}, exported ${e}.`,
+    house: "House",
+    car: "Car",
+    carCharging: "Car (charging)",
+    solar: "Solar",
+    gridIn: "Grid in",
+    gridOut: "Grid out",
+    gridOutBelow: "Grid out (below zero)",
+    figures: "Figures",
+    time: "Time",
+    date: "Date",
+  },
+});
+
 export type SeriesBucket = {
   start: string;
   grid_import_kwh: number;
@@ -37,9 +80,9 @@ const fmtKwh = (k: number) => `${k.toFixed(k >= 10 ? 0 : 1)} kWh`;
 function bucketLabel(iso: string, period: Period): string {
   const d = new Date(iso);
   if (period === "day")
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (period === "year") return d.toLocaleDateString([], { month: "short" });
-  return d.toLocaleDateString([], {
+    return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (period === "year") return d.toLocaleDateString(locale(), { month: "short" });
+  return d.toLocaleDateString(locale(), {
     weekday: period === "week" ? "short" : undefined,
     day: "numeric",
     month: period === "week" ? undefined : "short",
@@ -65,10 +108,10 @@ export function EnergyBehavior({ buckets, period, partial }: {
 
   if (sampled.length === 0) return null;
 
-  const summary =
-    `Energy behavior: house used ${fmtKwh(totals.house)}, car ${fmtKwh(totals.car)}, ` +
-    `imported ${fmtKwh(totals.imp)}, exported ${fmtKwh(totals.exp)}, solar ${fmtKwh(totals.solar)}` +
-    `${partial ? " so far" : ""}.`;
+  const summary = T.summary(
+    fmtKwh(totals.house), fmtKwh(totals.car), fmtKwh(totals.imp), fmtKwh(totals.exp),
+    fmtKwh(totals.solar), partial,
+  );
 
   const isDay = period === "day";
   const scale = isDay ? 4000 : 1; // day panels plot watts (kWh per 15 min → W); longer plot kWh
@@ -148,23 +191,23 @@ export function EnergyBehavior({ buckets, period, partial }: {
   );
 
   const tipRows = hover != null && buckets[hover] ? [
-    { label: "House", color: "var(--house)", v: buckets[hover].house_kwh },
-    { label: "Car", color: "var(--car)", v: buckets[hover].car_kwh },
-    { label: "Solar", color: "var(--summer)", v: buckets[hover].solar_kwh },
-    { label: "Grid in", color: "var(--winter)", v: buckets[hover].grid_import_kwh },
+    { label: T.house, color: "var(--house)", v: buckets[hover].house_kwh },
+    { label: T.car, color: "var(--car)", v: buckets[hover].car_kwh },
+    { label: T.solar, color: "var(--summer)", v: buckets[hover].solar_kwh },
+    { label: T.gridIn, color: "var(--winter)", v: buckets[hover].grid_import_kwh },
     ...(buckets[hover].grid_export_kwh > 0.001
-      ? [{ label: "Grid out", color: "var(--winter)", v: buckets[hover].grid_export_kwh }] : []),
+      ? [{ label: T.gridOut, color: "var(--winter)", v: buckets[hover].grid_export_kwh }] : []),
   ] : [];
 
   return (
     <div className="behavior" data-testid="energy-behavior">
-      <h3 className="card-title flow-title">How your energy behaved{partial ? " (so far)" : ""}</h3>
+      <h3 className="card-title flow-title">{T.title(partial)}</h3>
       <p className="sr-only">{summary}</p>
       <div className="behavior-wrap" ref={wrapRef}>
         <div data-testid="behavior-consumption">
-          <h4 className="behavior-panel-title">Used by the home</h4>
+          <h4 className="behavior-panel-title">{T.usedByHome}</h4>
           <svg viewBox={`0 0 ${W} ${H_A}`} className="behavior-svg" role="img"
-            aria-label={`Used by the home: house ${fmtKwh(totals.house)}, car ${fmtKwh(totals.car)}.`}
+            aria-label={T.usedAria(fmtKwh(totals.house), fmtKwh(totals.car))}
             onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
             {[maxA, maxA / 2, 0].map((t) => (
               <g key={t}>
@@ -213,16 +256,16 @@ export function EnergyBehavior({ buckets, period, partial }: {
           </svg>
           <div className="chart-legend" aria-hidden="true">
             <span className="legend-item"><span className="legend-dot"
-              style={{ background: "var(--house)" }} />House</span>
+              style={{ background: "var(--house)" }} />{T.house}</span>
             <span className="legend-item"><span className="legend-dot"
-              style={{ background: "var(--car)" }} />Car (charging)</span>
+              style={{ background: "var(--car)" }} />{T.carCharging}</span>
           </div>
         </div>
 
         <div data-testid="behavior-grid">
-          <h4 className="behavior-panel-title">Solar &amp; grid</h4>
+          <h4 className="behavior-panel-title">{T.solarGridTitle}</h4>
           <svg viewBox={`0 0 ${W} ${H_B}`} className="behavior-svg" role="img"
-            aria-label={`Solar and grid: solar ${fmtKwh(totals.solar)}, imported ${fmtKwh(totals.imp)}, exported ${fmtKwh(totals.exp)}.`}
+            aria-label={T.solarGridAria(fmtKwh(totals.solar), fmtKwh(totals.imp), fmtKwh(totals.exp))}
             onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
             {[maxUp, 0, ...(hasExp ? [-maxDown] : [])].map((t) => (
               <g key={t}>
@@ -282,11 +325,11 @@ export function EnergyBehavior({ buckets, period, partial }: {
           </svg>
           <div className="chart-legend" aria-hidden="true">
             <span className="legend-item"><span className="legend-dot"
-              style={{ background: "var(--summer)" }} />Solar</span>
+              style={{ background: "var(--summer)" }} />{T.solar}</span>
             <span className="legend-item"><span className="legend-dot"
-              style={{ background: "var(--winter)" }} />Grid in</span>
+              style={{ background: "var(--winter)" }} />{T.gridIn}</span>
             <span className="legend-item"><span className="legend-dot legend-dot-export" />
-              Grid out (below zero)</span>
+              {T.gridOutBelow}</span>
           </div>
         </div>
 
@@ -305,12 +348,12 @@ export function EnergyBehavior({ buckets, period, partial }: {
         )}
       </div>
       <details className="chart-table">
-        <summary>Figures</summary>
+        <summary>{T.figures}</summary>
         <div className="chart-table-scroll">
           <table>
             <thead>
-              <tr><th>{isDay ? "Time" : "Date"}</th><th>House</th><th>Car</th><th>Grid in</th>
-                <th>Grid out</th><th>Solar</th></tr>
+              <tr><th>{isDay ? T.time : T.date}</th><th>{T.house}</th><th>{T.car}</th>
+                <th>{T.gridIn}</th><th>{T.gridOut}</th><th>{T.solar}</th></tr>
             </thead>
             <tbody>
               {sampled.map((b) => (

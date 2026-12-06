@@ -62,6 +62,11 @@ export function currentLang(): Lang {
   return current;
 }
 
+/** Inline pick for sentence builders: `tr("Laadt nu", "Charging now")`. */
+export function tr(nl: string, en: string): string {
+  return current === "en" ? en : nl;
+}
+
 /** Test hook: switch the module-level language without a provider. */
 export function setLangForTests(lang: Lang): void {
   current = lang;
@@ -70,6 +75,26 @@ export function setLangForTests(lang: Lang): void {
 /** BCP-47 locale for Intl formatting of the active language. */
 export function locale(lang: Lang = current): string {
   return lang === "en" ? "en-GB" : "nl-NL";
+}
+
+/**
+ * A constant that follows the active language. Returns a read-only view whose properties resolve
+ * against `byLang[currentLang()]` on every access, so existing `FOO.bar` call sites keep working
+ * and pick up the language after a switch (the provider remounts the tree, re-running renders).
+ * Both variants must have the same shape (`en` is typed against `nl`).
+ */
+export function localized<T extends object>(byLang: { nl: T; en: NoInfer<T> }): T {
+  const pick = () => byLang[current] as T;
+  return new Proxy({} as T, {
+    get: (_t, key) => Reflect.get(pick(), key),
+    has: (_t, key) => Reflect.has(pick(), key),
+    ownKeys: () => Reflect.ownKeys(pick()),
+    getOwnPropertyDescriptor: (_t, key) => {
+      const d = Reflect.getOwnPropertyDescriptor(pick(), key);
+      return d ? { ...d, configurable: true } : undefined;
+    },
+    set: () => false,
+  });
 }
 
 type Ctx = {

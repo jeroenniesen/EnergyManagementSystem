@@ -29,6 +29,12 @@ test.describe("UI language (profile)", () => {
     expect(await page.evaluate(() => localStorage.getItem("ems.lang"))).not.toBe("en");
     await page.reload();
     await expect(page.getByTestId("nav-manage")).toHaveText("Manage");
+
+    // The journey screens follow: Home tiles and Insights read English.
+    await page.goto("/#dashboard");
+    await expect(page.getByTestId("outcome-savings")).toContainText("Saved");
+    await page.getByTestId("nav-insights").click();
+    await expect(page.getByTestId("insights")).toContainText("Your energy scores");
   });
 
   test("profile tab is reachable by hash and keeps a 44px target", async ({ page }) => {

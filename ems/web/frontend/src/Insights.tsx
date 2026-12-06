@@ -9,6 +9,7 @@ import { ConsumersCard } from "./ConsumersCard";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection } from "./FinanceSection";
 import { HeatingAdvice } from "./HeatingAdvice";
+import { localized } from "./i18n";
 import { scoreBand, ScoreRing } from "./ScoreRing";
 import { ringLabel, scoreCaption, splitExplanation } from "./scoreCopy";
 import { WeekDigest } from "./WeekDigest";
@@ -89,6 +90,107 @@ function shiftAnchor(anchor: string, period: Period, dir: number): string {
 
 const kwh = (n: number) => `${n.toFixed(1)} kWh`;
 
+const PERIOD_WORD = { day: ["dag", "day"], week: ["week", "week"], month: ["maand", "month"], year: ["jaar", "year"] };
+// Dutch needs the article per noun gender: "vorige week/maand" but "vorig jaar", "deze dag" but "dit jaar".
+const NL_PREV: Record<Period, string> = { day: "vorige dag", week: "vorige week", month: "vorige maand", year: "vorig jaar" };
+const NL_THIS: Record<Period, string> = { day: "deze dag", week: "deze week", month: "deze maand", year: "dit jaar" };
+
+// Insights copy (SPEC §9.1). Score labels/explanations and report labels come from the API.
+const T = localized({
+  nl: {
+    periodLabel: (p: Period) => ({ day: "Dag", week: "Week", month: "Maand", year: "Jaar" })[p],
+    periodWord: (p: Period) => PERIOD_WORD[p][0],
+    trendUp: (d: number, p: Period) => `▲ +${d} t.o.v. ${NL_PREV[p]}`,
+    trendDown: (d: number, p: Period) => `▼ −${d} t.o.v. ${NL_PREV[p]}`,
+    trendSame: (p: Period) => `· gelijk aan ${NL_PREV[p]}`,
+    early: "De dag is net begonnen — scores groeien mee met de zon.",
+    ranOwn: (ss: number) => `Je draaide ${ss}% op eigen zon + batterij`,
+    cutCo2: (co2: number, soFar: boolean) =>
+      ` en bespaarde ${co2}% van de CO₂ van een huis zonder zonnepanelen${soFar ? " tot nu toe" : ""}.`,
+    soFarDot: (soFar: boolean): string => (soFar ? " tot nu toe." : "."),
+    less: "Minder",
+    more: "Meer",
+    jump: "Naar sectie",
+    nav: { week: "Week", scores: "Scores", energy: "Energie", gas: "Gas", money: "Geld", whatif: "Wat als" },
+    gasTitle: (partial: boolean) => `Gas${partial ? " (tot nu toe)" : ""}`,
+    gasWindow: "verbruikt in deze periode",
+    gasKwh: "energie-equivalent",
+    gasCost: "kosten",
+    gasHint: "Verwarming is meestal de grootste energiekost die overblijft — zie de CO₂-score.",
+    gasYear: (m3: string, eur: number) => ` Bij ${m3} m³/dag is dat ongeveer €${eur}/jaar.`,
+    title: "Inzichten",
+    sub: "Je energiescores en waar elke kWh heen ging.",
+    periodAria: "Rapportageperiode",
+    chooseAria: "Kies een periode",
+    prev: "Vorige periode",
+    next: "Volgende periode",
+    loadError: "Dit rapport kon niet worden geladen.",
+    loading: "Laden…",
+    empty: (p: Period) => `Nog geen energie gemeten voor ${NL_THIS[p]}.`,
+    tariffNote: (included: boolean, imp: string, exp: string) =>
+      `Tariefaannames 2027: invoerkosten ${included ? "inbegrepen in het leveranciersbedrag" : `+€${imp}/kWh`}; exportkosten −€${exp}/kWh.`,
+    waitingSun: "Wachten op de zon",
+    buildsUp: "Scores groeien mee met de dag.",
+    ariaEarly: (label: string) => `${label}: de dag is net begonnen`,
+    ariaScore: (label: string, v: number | null) =>
+      `${label}: ${v == null ? "niet beschikbaar" : `${Math.round(v)} van 100`}`,
+    whereTitle: (partial: boolean) => `Waar je energie heen ging${partial ? " (tot nu toe)" : ""}`,
+    cameFrom: "Kwam van",
+    wentTo: "Ging naar",
+    flow: { solar: "Zon", grid: "Net", battery: "Batterij", house: "Huis", car: "Auto", exported: "Teruggeleverd", charged: "Batterij geladen" },
+    leak: (k: string) => `⚠ ${k} ging van de batterij naar de auto — de autobeveiliging hoort dit te voorkomen.`,
+    windowNote: (n: string) =>
+      `Stromen getoond voor de ${n} (oudere details worden niet bewaard); de scores hierboven gaan over het hele jaar.`,
+    sectionAria: "Inzichten en rapportage",
+  },
+  en: {
+    periodLabel: (p: Period) => ({ day: "Day", week: "Week", month: "Month", year: "Year" })[p],
+    periodWord: (p: Period) => PERIOD_WORD[p][1],
+    trendUp: (d: number, p: Period) => `▲ +${d} vs last ${PERIOD_WORD[p][1]}`,
+    trendDown: (d: number, p: Period) => `▼ −${d} vs last ${PERIOD_WORD[p][1]}`,
+    trendSame: (p: Period) => `· same as last ${PERIOD_WORD[p][1]}`,
+    early: "The day's just starting — scores build as the sun comes up.",
+    ranOwn: (ss: number) => `You ran ${ss}% on your own solar + battery`,
+    cutCo2: (co2: number, soFar: boolean) =>
+      ` and cut ${co2}% of a no-solar home's CO₂${soFar ? " so far" : ""}.`,
+    soFarDot: (soFar: boolean): string => (soFar ? " so far." : "."),
+    less: "Less",
+    more: "More",
+    jump: "Jump to section",
+    nav: { week: "Week", scores: "Scores", energy: "Energy", gas: "Gas", money: "Money", whatif: "What-if" },
+    gasTitle: (partial: boolean) => `Gas${partial ? " (so far)" : ""}`,
+    gasWindow: "used this window",
+    gasKwh: "energy-equivalent",
+    gasCost: "cost",
+    gasHint: "Heating is typically the biggest energy cost left — see the CO₂ score.",
+    gasYear: (m3: string, eur: number) => ` At ${m3} m³/day, that is roughly €${eur}/year.`,
+    title: "Insights",
+    sub: "Your energy scores and where every kWh went.",
+    periodAria: "Reporting period",
+    chooseAria: "Choose a period",
+    prev: "Previous period",
+    next: "Next period",
+    loadError: "Couldn't load this report.",
+    loading: "Loading…",
+    empty: (p: Period) => `No energy recorded for this ${PERIOD_WORD[p][1]} yet.`,
+    tariffNote: (included: boolean, imp: string, exp: string) =>
+      `2027 tariff assumptions: import fees ${included ? "included in the provider total" : `+€${imp}/kWh`}; export fees −€${exp}/kWh.`,
+    waitingSun: "Waiting for the sun",
+    buildsUp: "Scores build as the day fills in.",
+    ariaEarly: (label: string) => `${label}: the day's just starting`,
+    ariaScore: (label: string, v: number | null) =>
+      `${label} score: ${v == null ? "not available" : `${Math.round(v)} out of 100`}`,
+    whereTitle: (partial: boolean) => `Where your energy went${partial ? " (so far)" : ""}`,
+    cameFrom: "Came from",
+    wentTo: "Went to",
+    flow: { solar: "Solar", grid: "Grid", battery: "Battery", house: "House", car: "Car", exported: "Exported", charged: "Battery charged" },
+    leak: (k: string) => `⚠ ${k} went from the battery into the car — the car-guard should prevent this.`,
+    windowNote: (n: string) =>
+      `Flows shown for the ${n} (older detail isn’t kept); the scores above cover the full year.`,
+    sectionAria: "Insights and reporting",
+  },
+});
+
 // B-06: "you vs last {period}" — a small trend chip per score card. Reuses the same period-nav
 // date math (shiftAnchor) to fetch the SAME period one step back, then diffs each score by key.
 // Muted styling throughout: a worse score is never alarm-red, just a muted amber "▼".
@@ -103,9 +205,9 @@ function scoreTrend(score: Score, prevReport: Report | null): Trend | null {
 }
 
 function trendLabel(trend: Trend, period: Period): string {
-  if (trend.dir === "up") return `▲ +${trend.diff} vs last ${period}`;
-  if (trend.dir === "down") return `▼ −${Math.abs(trend.diff)} vs last ${period}`;
-  return `· same as last ${period}`;
+  if (trend.dir === "up") return T.trendUp(trend.diff, period);
+  if (trend.dir === "down") return T.trendDown(Math.abs(trend.diff), period);
+  return T.trendSame(period);
 }
 
 // A warm one-line summary of the window, synthesised from the flows + scores (goal A: motivation).
@@ -116,13 +218,12 @@ function isEarlyDay(period: string, report: Report, f: Flows): boolean {
 }
 
 function headline(report: Report, f: Flows, early: boolean): string {
-  if (early) return "The day's just starting — scores build as the sun comes up.";
+  if (early) return T.early;
   const ss = f.self_sufficiency_pct;
   if (ss == null) return "";
   const co2 = report.scores.find((s) => s.key === "co2")?.value;
-  const soFar = report.partial ? " so far" : "";
-  let line = `You ran ${Math.round(ss)}% on your own solar + battery`;
-  line += co2 != null ? ` and cut ${Math.round(co2)}% of a no-solar home's CO₂${soFar}.` : `${soFar}.`;
+  let line = T.ranOwn(Math.round(ss));
+  line += co2 != null ? T.cutCo2(Math.round(co2), report.partial) : T.soFarDot(report.partial);
   return line;
 }
 
@@ -162,7 +263,7 @@ function ScoreDetailLine({ text, testId }: { text: string; testId: string }) {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {open ? "Less" : "More"}
+        {open ? T.less : T.more}
       </button>
     </p>
   );
@@ -230,7 +331,7 @@ function SectionNav({ sections, activeId }: { sections: NavSection[]; activeId: 
   return (
     <nav
       className="insights-section-nav-bar"
-      aria-label="Jump to section"
+      aria-label={T.jump}
       data-testid="insights-section-nav"
     >
       <div className="insights-section-nav-inner">
@@ -254,20 +355,20 @@ function SectionNav({ sections, activeId }: { sections: NavSection[]; activeId: 
 function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
   return (
     <div className="gas-panel" data-testid="gas-panel">
-      <h3 className="card-title flow-title">Gas{partial ? " (so far)" : ""}</h3>
+      <h3 className="card-title flow-title">{T.gasTitle(partial)}</h3>
       <div className="gas-head">
         <span className="gas-dot" style={{ background: "var(--gas)" }} />
         <span className="gas-m3" data-testid="gas-m3">{gas.m3.toFixed(1)} m³</span>
-        <span className="gas-window">used this window</span>
+        <span className="gas-window">{T.gasWindow}</span>
       </div>
       <div className="gas-tiles">
         <div className="gas-tile" data-testid="gas-kwh">
           <div className="gas-tile-val">{gas.kwh_eq.toFixed(0)} kWh</div>
-          <div className="gas-tile-name">energy-equivalent</div>
+          <div className="gas-tile-name">{T.gasKwh}</div>
         </div>
         <div className="gas-tile" data-testid="gas-eur">
           <div className="gas-tile-val">€{gas.eur.toFixed(2)}</div>
-          <div className="gas-tile-name">cost</div>
+          <div className="gas-tile-name">{T.gasCost}</div>
         </div>
         <div className="gas-tile" data-testid="gas-co2">
           <div className="gas-tile-val">{gas.co2_kg.toFixed(1)} kg</div>
@@ -275,9 +376,9 @@ function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
         </div>
       </div>
       <p className="gas-hint">
-        Heating is typically the biggest energy cost left — see the CO₂ score.
+        {T.gasHint}
         {gas.daily_m3 != null && gas.annualized_eur != null &&
-          ` At ${gas.daily_m3.toFixed(1)} m³/day, that is roughly €${gas.annualized_eur}/year.`}
+          T.gasYear(gas.daily_m3.toFixed(1), gas.annualized_eur)}
       </p>
     </div>
   );
@@ -345,13 +446,13 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
   // Ordered to match the page's actual top-to-bottom order (Gas sits before Money in the stack
   // today — see the "no reordering" note below) so the active-section scan and each tap's
   // direction stay sane.
-  const sections: NavSection[] = [{ id: "insights-sec-week", label: "Week" }];
+  const sections: NavSection[] = [{ id: "insights-sec-week", label: T.nav.week }];
   if (report && hasData && f) {
-    sections.push({ id: "insights-sec-scores", label: "Scores" });
-    sections.push({ id: "insights-sec-energy", label: "Energy" });
-    if (report.gas) sections.push({ id: "insights-sec-gas", label: "Gas" });
-    sections.push({ id: "insights-sec-money", label: "Money" });
-    sections.push({ id: "insights-sec-whatif", label: "What-if" });
+    sections.push({ id: "insights-sec-scores", label: T.nav.scores });
+    sections.push({ id: "insights-sec-energy", label: T.nav.energy });
+    if (report.gas) sections.push({ id: "insights-sec-gas", label: T.nav.gas });
+    sections.push({ id: "insights-sec-money", label: T.nav.money });
+    sections.push({ id: "insights-sec-whatif", label: T.nav.whatif });
   }
   // #224 Appliances card stays on the page (below Insights h2 for heading-order) but is
   // intentionally omitted from sticky nav: a short last section steals aria-current at the
@@ -359,17 +460,17 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
   const { activeId, visible } = useSectionNav(sections);
 
   return (
-    <section className="insights" data-testid="insights" data-density-surface="insights" aria-label="Insights and reporting">
+    <section className="insights" data-testid="insights" data-density-surface="insights" aria-label={T.sectionAria}>
       {visible && sections.length > 1 && <SectionNav sections={sections} activeId={activeId} />}
       <div id="insights-sec-week">
         <WeekDigest canOperate={canOperate} />
       </div>
       <div className="insights-head">
         <div>
-          <h2 className="card-title">Insights</h2>
-          <p className="card-sub">Your energy scores and where every kWh went.</p>
+          <h2 className="card-title">{T.title}</h2>
+          <p className="card-sub">{T.sub}</p>
         </div>
-        <div className="period-picker" role="group" aria-label="Reporting period">
+        <div className="period-picker" role="group" aria-label={T.periodAria}>
           {PERIODS.map((p) => (
             <button
               key={p}
@@ -382,17 +483,17 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
                 setAnchor(todayStr());
               }}
             >
-              {p[0].toUpperCase() + p.slice(1)}
+              {T.periodLabel(p)}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="period-nav" role="group" aria-label="Choose a period">
+      <div className="period-nav" role="group" aria-label={T.chooseAria}>
         <button
           type="button"
           className="day-nav"
-          aria-label="Previous period"
+          aria-label={T.prev}
           data-testid="insights-prev"
           onClick={() => setAnchor((a) => shiftAnchor(a, period, -1))}
         >
@@ -404,7 +505,7 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
         <button
           type="button"
           className="day-nav"
-          aria-label="Next period"
+          aria-label={T.next}
           data-testid="insights-next"
           disabled={!!report?.partial}
           onClick={() => setAnchor((a) => shiftAnchor(a, period, 1))}
@@ -413,11 +514,11 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
         </button>
       </div>
 
-      {error && <p className="dist-msg">Couldn't load this report.</p>}
-      {!error && loading && !report && <p className="dist-msg">Loading…</p>}
+      {error && <p className="dist-msg">{T.loadError}</p>}
+      {!error && loading && !report && <p className="dist-msg">{T.loading}</p>}
       {report && !error && !hasData && (
         <p className="dist-msg" data-testid="insights-empty">
-          No energy recorded for this {period} yet.
+          {T.empty(period)}
         </p>
       )}
 
@@ -430,10 +531,11 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
           )}
           {report.tariff_policy && (
             <p className="insights-tariff-note" data-testid="tariff-policy-note">
-              2027 tariff assumptions: import fees {report.tariff_policy.price_includes_all_fees
-                ? "included in the provider total"
-                : `+€${report.tariff_policy.import_fee_eur_per_kwh.toFixed(3)}/kWh`}; export fees
-              {` −€${report.tariff_policy.export_fee_eur_per_kwh.toFixed(3)}/kWh`}.
+              {T.tariffNote(
+                report.tariff_policy.price_includes_all_fees,
+                report.tariff_policy.import_fee_eur_per_kwh.toFixed(3),
+                report.tariff_policy.export_fee_eur_per_kwh.toFixed(3),
+              )}
             </p>
           )}
           {report.tariff_warnings?.map((warning) => (
@@ -455,9 +557,9 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
             {report.scores.map((s) => {
               const early = isEarlyDay(period, report, f);
               const value = early ? null : s.value;
-              const headlineWord = early ? "Waiting for the sun" : (scoreCaption(s.key, s.value) ?? "—");
+              const headlineWord = early ? T.waitingSun : (scoreCaption(s.key, s.value) ?? "—");
               const trend = early ? null : scoreTrend(s, prevReport);
-              const detailText = early ? "Scores build as the day fills in." : s.explanation;
+              const detailText = early ? T.buildsUp : s.explanation;
               return (
               <div
                 key={s.key}
@@ -466,13 +568,7 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
                 data-testid={`score-${s.key}`}
                 data-state={early ? "early" : undefined}
                 role="group"
-                aria-label={
-                  early
-                    ? `${s.label}: the day's just starting`
-                    : `${s.label} score: ${
-                        s.value == null ? "not available" : `${Math.round(s.value)} out of 100`
-                      }`
-                }
+                aria-label={early ? T.ariaEarly(s.label) : T.ariaScore(s.label, s.value)}
               >
                 <ScoreRing
                   value={value}
@@ -507,33 +603,31 @@ export function Insights({ canOperate = true }: { canOperate?: boolean } = {}) {
 
             <div className="flow-report" data-testid="flow-report">
               <h3 className="card-title flow-title">
-                Where your energy went{report.partial ? " (so far)" : ""}
+                {T.whereTitle(report.partial)}
               </h3>
               <div className="flow-cols">
                 <div className="flow-col">
-                  <div className="flow-col-head">Came from</div>
-                  <FlowRow color="var(--summer)" label="Solar" val={f.solar_kwh} />
-                  <FlowRow color="var(--winter)" label="Grid" val={f.grid_import_kwh} />
-                  <FlowRow color="var(--accent)" label="Battery" val={f.battery_discharge_kwh} />
+                  <div className="flow-col-head">{T.cameFrom}</div>
+                  <FlowRow color="var(--summer)" label={T.flow.solar} val={f.solar_kwh} />
+                  <FlowRow color="var(--winter)" label={T.flow.grid} val={f.grid_import_kwh} />
+                  <FlowRow color="var(--accent)" label={T.flow.battery} val={f.battery_discharge_kwh} />
                 </div>
                 <div className="flow-col">
-                  <div className="flow-col-head">Went to</div>
-                  <FlowRow color="var(--text)" label="House" val={f.home_kwh} />
-                  <FlowRow color="var(--text)" label="Car" val={f.car_kwh} />
-                  <FlowRow color="var(--winter)" label="Exported" val={f.grid_export_kwh} />
-                  <FlowRow color="var(--accent)" label="Battery charged" val={f.battery_charge_kwh} />
+                  <div className="flow-col-head">{T.wentTo}</div>
+                  <FlowRow color="var(--text)" label={T.flow.house} val={f.home_kwh} />
+                  <FlowRow color="var(--text)" label={T.flow.car} val={f.car_kwh} />
+                  <FlowRow color="var(--winter)" label={T.flow.exported} val={f.grid_export_kwh} />
+                  <FlowRow color="var(--accent)" label={T.flow.charged} val={f.battery_charge_kwh} />
                 </div>
               </div>
               {f.car_guard_leak_kwh > 0.05 && (
                 <p className="flow-warn" data-testid="leak-warn">
-                  ⚠ {kwh(f.car_guard_leak_kwh)} went from the battery into the car — the car-guard
-                  should prevent this.
+                  {T.leak(kwh(f.car_guard_leak_kwh))}
                 </p>
               )}
               {f.window_note && (
                 <p className="flow-window-note" data-testid="flow-window-note">
-                  Flows shown for the {f.window_note} (older detail isn’t kept); the scores above
-                  cover the full year.
+                  {T.windowNote(f.window_note)}
                 </p>
               )}
             </div>

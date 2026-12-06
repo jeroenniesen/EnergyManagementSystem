@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   EveningPeakCoverageCard,
   EVENING_PEAK_COVERED_THRESHOLD,
-  EVENING_PEAK_TRUST_MARKER,
+  eveningPeakTrustMarker,
   applyEveningPeakTrustMarkerPolicy,
   formatPeakCoveragePct,
   isEveningPeakCovered,
@@ -129,14 +129,14 @@ describe("B-95 evening-peak single surface", () => {
   });
 
   it("exports the hero trust-marker string used by App", () => {
-    expect(EVENING_PEAK_TRUST_MARKER).toBe("Batterij dekt de avondpiek");
+    expect(eveningPeakTrustMarker()).toBe("Batterij dekt de avondpiek");
   });
 
   it("strips the covers chip when coverage is at risk (no stack with risk banner)", () => {
     const withApiChip = [
       "Reserve respected",
       "Battery covers the evening peak",
-      EVENING_PEAK_TRUST_MARKER,
+      eveningPeakTrustMarker(),
       "No grid top-up needed",
     ];
     expect(applyEveningPeakTrustMarkerPolicy(withApiChip, atRisk)).toEqual([
@@ -155,38 +155,38 @@ describe("B-95 evening-peak single surface", () => {
       applyEveningPeakTrustMarkerPolicy(["Reserve respected"], covered, {
         injectCoveredMarker: true,
       }),
-    ).toEqual(["Reserve respected", EVENING_PEAK_TRUST_MARKER]);
+    ).toEqual(["Reserve respected", eveningPeakTrustMarker()]);
     expect(
       applyEveningPeakTrustMarkerPolicy(
         ["Reserve respected", "Battery covers the evening peak"],
         covered,
         { injectCoveredMarker: true },
       ),
-    ).toEqual(["Reserve respected", EVENING_PEAK_TRUST_MARKER]);
+    ).toEqual(["Reserve respected", eveningPeakTrustMarker()]);
     expect(
       applyEveningPeakTrustMarkerPolicy(
-        ["Reserve respected", EVENING_PEAK_TRUST_MARKER],
+        ["Reserve respected", eveningPeakTrustMarker()],
         covered,
         { injectCoveredMarker: true },
       ),
-    ).toEqual(["Reserve respected", EVENING_PEAK_TRUST_MARKER]);
+    ).toEqual(["Reserve respected", eveningPeakTrustMarker()]);
   });
 
   it("collapses EN+NL covers chips to one Dutch marker when inject is off", () => {
     expect(
       applyEveningPeakTrustMarkerPolicy(
-        ["Reserve respected", "Battery covers the evening peak", EVENING_PEAK_TRUST_MARKER],
+        ["Reserve respected", "Battery covers the evening peak", eveningPeakTrustMarker()],
         covered,
         { injectCoveredMarker: false },
       ),
-    ).toEqual(["Reserve respected", EVENING_PEAK_TRUST_MARKER]);
+    ).toEqual(["Reserve respected", eveningPeakTrustMarker()]);
     expect(
       applyEveningPeakTrustMarkerPolicy(
         ["Reserve respected", "Battery covers the evening peak"],
         covered,
         { injectCoveredMarker: false },
       ),
-    ).toEqual(["Reserve respected", EVENING_PEAK_TRUST_MARKER]);
+    ).toEqual(["Reserve respected", eveningPeakTrustMarker()]);
     expect(
       applyEveningPeakTrustMarkerPolicy(["Reserve respected"], covered, {
         injectCoveredMarker: false,
@@ -195,7 +195,7 @@ describe("B-95 evening-peak single surface", () => {
   });
 
   it("leaves markers alone when coverage is unavailable", () => {
-    const markers = ["Reserve respected", EVENING_PEAK_TRUST_MARKER];
+    const markers = ["Reserve respected", eveningPeakTrustMarker()];
     expect(
       applyEveningPeakTrustMarkerPolicy(markers, {
         ...atRisk,

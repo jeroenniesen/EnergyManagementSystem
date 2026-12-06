@@ -235,35 +235,29 @@ export type PlanAction =
   | "hold"
   | "idle";
 
-export const ACTION_META: Record<
-  PlanAction,
-  { label: string; phrase: string; className: string }
-> = {
-  solar_charge: {
-    ...PLAN_ACTION_META.solar_charge,
-    className: "plan-story-legend-action action-solar_charge",
-  },
-  grid_charge: {
-    ...PLAN_ACTION_META.grid_charge,
-    className: "plan-story-legend-action action-grid_charge",
-  },
-  discharge: {
-    ...PLAN_ACTION_META.discharge,
-    className: "plan-story-legend-action action-discharge",
-  },
-  self_consume: {
-    ...PLAN_ACTION_META.self_consume,
-    className: "plan-story-legend-action action-self_consume",
-  },
-  hold: {
-    ...PLAN_ACTION_META.hold,
-    className: "plan-story-legend-action action-hold",
-  },
-  idle: {
-    ...PLAN_ACTION_META.idle,
-    className: "plan-story-legend-action action-idle",
-  },
-};
+type ActionMeta = { label: string; phrase: string; className: string };
+
+const PLAN_ACTIONS: readonly PlanAction[] = [
+  "solar_charge",
+  "grid_charge",
+  "discharge",
+  "self_consume",
+  "hold",
+  "idle",
+];
+
+/** Per-action label/phrase (localized) + legend class. Each entry is a getter so the label is
+ * read at access time and follows a language switch made after this module was imported. */
+export const ACTION_META = {} as Record<PlanAction, ActionMeta>;
+for (const action of PLAN_ACTIONS) {
+  Object.defineProperty(ACTION_META, action, {
+    enumerable: true,
+    get: (): ActionMeta => ({
+      ...PLAN_ACTION_META[action],
+      className: `plan-story-legend-action action-${action}`,
+    }),
+  });
+}
 
 export function canonicalAction(action: string): PlanAction {
   // Max-power export uses the same amber ribbon as house-power discharge; Nu/waarom keep the

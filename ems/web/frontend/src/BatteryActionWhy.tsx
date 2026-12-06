@@ -10,6 +10,7 @@ import {
   formatBatteryActionWhy,
   type DecisionReason,
 } from "./decisionWhy";
+import { tr } from "./i18n";
 
 export function BatteryActionWhy({
   currentAction,
@@ -34,7 +35,7 @@ export function BatteryActionWhy({
       ? formatBatteryActionWhy(reason, currentAction, { dryRun, overrideActive })
       : formatBatteryActionWhy(reason, "paused", { dryRun, overrideActive });
   const actionLabel = floorHold
-    ? "Op de vloer — huis op net"
+    ? tr("Op de vloer — huis op net", "At the floor — house on grid")
     : batteryActionLabel(currentAction, reason);
 
   return (
@@ -43,19 +44,19 @@ export function BatteryActionWhy({
       data-testid="battery-action-why"
       data-action={currentAction ?? "unknown"}
       data-dry-run={dryRun ? "true" : "false"}
-      aria-label={`Nu: ${actionLabel}`}
+      aria-label={`${tr("Nu", "Now")}: ${actionLabel}`}
     >
       <div className="battery-action-why-row">
         <span className="battery-action-why-label" data-testid="battery-action-label">
-          Nu: {actionLabel}
+          {tr("Nu", "Now")}: {actionLabel}
         </span>
         <details className="battery-action-why-details" data-testid="battery-action-why-details">
           <summary
             className="battery-action-why-toggle"
             data-testid="battery-action-why-toggle"
-            aria-label={`Waarom ${actionLabel}?`}
+            aria-label={tr(`Waarom ${actionLabel}?`, `Why ${actionLabel}?`)}
           >
-            Waarom?
+            {tr("Waarom?", "Why?")}
           </summary>
           {waarom && (
             <p className="battery-action-why-text" data-testid="battery-action-why-text">

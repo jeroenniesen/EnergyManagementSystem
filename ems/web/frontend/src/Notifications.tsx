@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { localized } from "./i18n";
 import { Icon } from "./icons";
+
+const T = localized({
+  nl: { title: "Meldingen", unread: (n: number) => `Meldingen — ${n} ongelezen`, markAll: "Alles gelezen", empty: "Nog geen meldingen." },
+  en: { title: "Notifications", unread: (n: number) => `Notifications — ${n} unread`, markAll: "Mark all read", empty: "No notifications yet." },
+});
 
 // B-20: the header bell — an in-app surface for the notification outbox (GET /api/notifications).
 // Best-effort, like the other dashboard polls: a failed fetch just leaves the last-known state.
@@ -98,7 +104,7 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
         type="button"
         className="notif-bell"
         data-testid="notif-bell"
-        aria-label={unread > 0 ? `Notifications — ${unread} unread` : "Notifications"}
+        aria-label={unread > 0 ? T.unread(unread) : T.title}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
@@ -109,11 +115,11 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
         <div
           className="notif-panel"
           role="dialog"
-          aria-label="Notifications"
+          aria-label={T.title}
           data-testid="notif-panel"
         >
           <div className="notif-panel-head">
-            <span className="metric-label">Notifications</span>
+            <span className="metric-label">{T.title}</span>
             {canOperate && (
               <button
                 type="button"
@@ -122,12 +128,12 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
                 disabled={unread === 0}
                 onClick={markAllRead}
               >
-                Mark all read
+                {T.markAll}
               </button>
             )}
           </div>
           {items.length === 0 ? (
-            <p className="notif-empty" data-testid="notif-empty">No notifications yet.</p>
+            <p className="notif-empty" data-testid="notif-empty">{T.empty}</p>
           ) : (
             <ul className="notif-list">
               {items.map((n) => (

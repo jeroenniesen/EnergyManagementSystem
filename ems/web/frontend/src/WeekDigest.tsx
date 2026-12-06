@@ -95,7 +95,7 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
 
   if (loading && !digest) {
     return (
-      <section className="week-digest" data-testid="week-digest" aria-label="Your week">
+      <section className="week-digest" data-testid="week-digest" aria-label={WEEK_DIGEST.sectionTitle}>
         <div className="week-digest-head">
           <span className="metric-label" data-testid="week-digest-section-title">
             {WEEK_DIGEST.sectionTitle}
@@ -108,7 +108,7 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
 
   if (error && !digest) {
     return (
-      <section className="week-digest" data-testid="week-digest" aria-label="Your week">
+      <section className="week-digest" data-testid="week-digest" aria-label={WEEK_DIGEST.sectionTitle}>
         <div className="week-digest-head">
           <span className="metric-label" data-testid="week-digest-section-title">
             {WEEK_DIGEST.sectionTitle}
@@ -138,7 +138,7 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
     (WEEK_DIGEST_NEGATIVE_DAY.settingHint as Record<string, string>)[key] ?? null;
 
   return (
-    <section className="week-digest" data-testid="week-digest" aria-label="Your week">
+    <section className="week-digest" data-testid="week-digest" aria-label={WEEK_DIGEST.sectionTitle}>
       <div className="week-digest-head">
         <button
           type="button"
@@ -152,11 +152,11 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
           </span>
           <span data-testid="week-digest-headline">{digest.headline}</span>
         </button>
-        <div className="week-nav" role="group" aria-label="Choose a week">
+        <div className="week-nav" role="group" aria-label={WEEK_DIGEST.chooseWeek}>
           <button
             type="button"
             className="day-nav"
-            aria-label="Previous week"
+            aria-label={WEEK_DIGEST.prevWeek}
             data-testid="week-digest-prev"
             disabled={!monday}
             onClick={() => step(-1)}
@@ -169,7 +169,7 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
           <button
             type="button"
             className="day-nav"
-            aria-label="Next week"
+            aria-label={WEEK_DIGEST.nextWeek}
             data-testid="week-digest-next"
             disabled={!monday}
             onClick={() => step(1)}
@@ -190,7 +190,7 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
             >
               {digest.saved_eur == null ? "—" : eur(digest.saved_eur)}
             </span>
-            <span className="week-digest-hero-label">saved this week</span>
+            <span className="week-digest-hero-label">{WEEK_DIGEST.savedThisWeek}</span>
           </div>
 
           <div className="week-digest-facts">
@@ -200,25 +200,25 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
                   ? "—"
                   : `${Math.round(digest.self_sufficiency_pct)}%`}
               </div>
-              <div className="week-digest-fact-name">self-sufficient</div>
+              <div className="week-digest-fact-name">{WEEK_DIGEST.selfSufficient}</div>
             </div>
             <div className="week-digest-fact" data-testid="week-digest-fact-solar">
               <div className="week-digest-fact-val">{digest.solar_kwh % 1 === 0 ? digest.solar_kwh.toFixed(0) : digest.solar_kwh.toFixed(1)} kWh</div>
-              <div className="week-digest-fact-name">from the sun</div>
+              <div className="week-digest-fact-name">{WEEK_DIGEST.fromSun}</div>
             </div>
             <div
               className="week-digest-fact"
               data-testid="week-digest-fact-actions"
-              title={`${digest.actions.mode_switches} battery mode changes · ${digest.actions.negative_soaks} paid-to-charge · ${digest.actions.overrides} manual`}
+              title={WEEK_DIGEST.actionsTitle(digest.actions.mode_switches, digest.actions.negative_soaks, digest.actions.overrides)}
             >
               <div className="week-digest-fact-val">{actionsTotal}</div>
-              <div className="week-digest-fact-name">battery adjustments</div>
+              <div className="week-digest-fact-name">{WEEK_DIGEST.adjustments}</div>
             </div>
           </div>
 
           {digest.best_day && (
             <p className="week-digest-best-day" data-testid="week-digest-best-day">
-              Best day: {digest.best_day.date} ({eur(digest.best_day.saved_eur)})
+              {WEEK_DIGEST.bestDay(digest.best_day.date, eur(digest.best_day.saved_eur))}
             </p>
           )}
 
@@ -329,7 +329,7 @@ export function WeekDigest({ canOperate = true }: { canOperate?: boolean } = {})
 
           {partial && (
             <p className="week-digest-coverage" data-testid="week-digest-coverage">
-              {digest.days_measured} of {digest.days_total} days measured
+              {WEEK_DIGEST.measured(digest.days_measured, digest.days_total)}
             </p>
           )}
         </div>

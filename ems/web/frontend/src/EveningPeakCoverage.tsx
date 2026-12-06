@@ -10,14 +10,16 @@
 
 import { HOME_EVENING_PEAK } from "./labels";
 
-/** Hero trust-marker when evening peak is covered (B-95 + B-98 Dutch-first). */
-export const EVENING_PEAK_TRUST_MARKER = HOME_EVENING_PEAK.trustMarker;
+/** Hero trust-marker when evening peak is covered (B-95 + B-98), in the active UI language.
+ * A function, not a constant: read at call time so a language switch after import is honoured. */
+export const eveningPeakTrustMarker = (): string => HOME_EVENING_PEAK.trustMarker;
 
-/** Legacy EN string still emitted by energy-story / api `_trust_markers` — strip or replace. */
+/** Both spellings the API or an earlier render can carry — strip or replace either. */
+const EVENING_PEAK_TRUST_MARKER_NL = "Batterij dekt de avondpiek";
 const EVENING_PEAK_TRUST_MARKER_EN = "Battery covers the evening peak";
 
 function isEveningPeakCoversChip(marker: string): boolean {
-  return marker === EVENING_PEAK_TRUST_MARKER || marker === EVENING_PEAK_TRUST_MARKER_EN;
+  return marker === EVENING_PEAK_TRUST_MARKER_NL || marker === EVENING_PEAK_TRUST_MARKER_EN;
 }
 
 /**
@@ -76,7 +78,7 @@ export function shouldShowEveningPeakCoverageCard(
 /**
  * B-95: keep evening-peak reassurance to one surface.
  *
- * The energy-story API appends {@link EVENING_PEAK_TRUST_MARKER} whenever any projected
+ * The energy-story API appends {@link eveningPeakTrustMarker} whenever any projected
  * slot is DISCHARGE_FOR_LOAD — that does **not** mean coverage ≥85%. When calibrated
  * coverage is available and below the covered threshold, strip that chip so it cannot
  * stack with the amber risk banner. When covered, optionally inject the marker so the
@@ -98,10 +100,10 @@ export function applyEveningPeakTrustMarkerPolicy(
   if (isEveningPeakCovered(coverage.probability)) {
     const hadChip = out.some(isEveningPeakCoversChip);
     const withoutLegacy = out.filter((marker) => !isEveningPeakCoversChip(marker));
-    // Always collapse EN/NL covers chips to a single Dutch marker. When inject is on,
+    // Always collapse EN/NL covers chips to a single marker in the UI language. When inject is on,
     // append even if the API omitted the chip so the hero owns one reassurance surface.
     if (opts.injectCoveredMarker || hadChip) {
-      withoutLegacy.push(EVENING_PEAK_TRUST_MARKER);
+      withoutLegacy.push(eveningPeakTrustMarker());
     }
     return withoutLegacy;
   }
