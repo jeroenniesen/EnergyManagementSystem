@@ -3446,3 +3446,17 @@ body {
 .opp-calc { scroll-margin-top: 80px; }
 .opp-calc:focus { outline: none; }
 .opp-calc:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* ---- Jouw zet vandaag (UX review PR 6) ---- */
+.todays-move {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 18px; box-shadow: var(--shadow); margin: 12px 0;
+}
+.todays-move-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 4px; text-transform: none; }
+.todays-move-main { font-size: 17px; font-weight: 600; margin: 2px 0; }
+.todays-move-saving { color: var(--green-text); margin: 2px 0; }
+.todays-move-assumption { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.todays-move-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.todays-move-actions button, .todays-move-done button { min-height: 44px; }
+.todays-move-done { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.todays-move-done p { margin: 0; }

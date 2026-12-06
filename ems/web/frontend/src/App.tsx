@@ -58,6 +58,7 @@ import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { Opportunities } from "./Opportunities";
+import { TodaysMove, useTodaysMove } from "./TodaysMove";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
@@ -553,6 +554,8 @@ export function App() {
   const [gridCostToday, setGridCostToday] = useState<number | null>(null);
   // Month-to-date / pace / yesterday / plan estimate — own slow refresh (MoneyCard).
   const money = useMoneySummary();
+  // "Jouw zet vandaag": cheapest window for a flexible appliance run (advice only).
+  const todaysMove = useTodaysMove();
   const [report, setReport] = useState<Report | null>(null);
   const emptyFreshness = (): TileFreshness => ({ updatedAt: null, stale: true });
   const [tileFreshness, setTileFreshness] = useState({
@@ -1298,6 +1301,7 @@ export function App() {
           }}
         />
       )}
+      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
 
       {/* Issue #79 / B-94: DeviceHealth — full strip when attention needed; quiet one-line
           disclosure when healthy so the first viewport keeps room for tiles + PlanStory. */}
