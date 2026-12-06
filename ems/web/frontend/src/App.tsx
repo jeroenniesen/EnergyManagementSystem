@@ -573,7 +573,7 @@ export function App() {
   const view = route.view;
   const manageTab = route.tab;
   // Which of the five nav items owns the current view (UX review PR 8): Trading belongs to Kansen,
-  // Inrichten to Beheer; Chat has its own floating button and highlights nothing.
+  // Inrichten to Beheer; Chat (reached via the floating button) highlights nothing.
   const navSection: ViewName | null =
     view === "trading" ? "opportunities" : view === "setup" ? "manage" : view === "chat" ? null : view;
   // Which Settings section the hash asked to open (#manage/settings/<id>). Seeded from the URL so
@@ -1338,7 +1338,7 @@ export function App() {
         <>
           <button type="button" className="btn-ghost trading-back" data-testid="trading-back"
             onClick={() => navigate("opportunities")}>
-            ← {s.nav.tradingBack}
+            <span aria-hidden="true">←</span> {s.nav.tradingBack}
           </button>
           <TradingView canOperate={canOperate} />
         </>
@@ -1582,17 +1582,14 @@ export function App() {
       )}
       </main>
       {/* Floating "Ask EMS" — chat left the main nav (UX review PR 8) but stays one tap away.
-          Not on Beheer: Settings' fixed save bar owns the bottom edge there. */}
-      {view !== "manage" && view !== "setup" && (
-      <button
-        type="button"
-        className={`chat-fab${view === "chat" ? " is-active" : ""}`}
-        data-testid="nav-chat"
-        aria-current={view === "chat" ? "page" : undefined}
-        onClick={() => navigate("chat")}
-      >
-        <span aria-hidden="true">💬</span> {s.nav.chatFab}
-      </button>
+          Hidden where a fixed save bar owns the bottom edge (Beheer, Auto) and on Chat itself.
+          Wrapped in its own landmark so no content sits outside one (axe "region"). */}
+      {view !== "manage" && view !== "setup" && view !== "car" && view !== "chat" && (
+        <aside className="chat-fab-wrap" aria-label={s.nav.chatFab}>
+          <button type="button" className="chat-fab" data-testid="nav-chat" onClick={() => navigate("chat")}>
+            <span aria-hidden="true">💬</span> {s.nav.chatFab}
+          </button>
+        </aside>
       )}
       </div>
     </>

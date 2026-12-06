@@ -13,7 +13,16 @@ test.describe("Five-item navigation", () => {
     await page.getByTestId("nav-chat").click();
     await expect(page).toHaveURL(/#chat$/);
     await expect(page.getByTestId("chat")).toBeVisible();
-    await expect(page.getByTestId("nav-chat")).toHaveAttribute("aria-current", "page");
+    // On Chat itself the floating button steps aside; the main nav marks nothing current.
+    await expect(page.getByTestId("nav-chat")).toHaveCount(0);
+    await expect(nav.locator("[aria-current='page']")).toHaveCount(0);
+  });
+
+  test("the floating chat button has its own landmark and stays off Auto (save bar)", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("complementary", { name: "Vraag EMS" }).getByTestId("nav-chat")).toBeVisible();
+    await page.goto("/#car");
+    await expect(page.getByTestId("nav-chat")).toHaveCount(0);
   });
 
   test("Kansen leads to trading and back", async ({ page }) => {
@@ -34,7 +43,12 @@ test.describe("Five-item navigation", () => {
     await expect(page.getByTestId("nav-manage")).toHaveAttribute("aria-current", "page");
     // No floating chat over Beheer's fixed save bar.
     await expect(page.getByTestId("nav-chat")).toHaveCount(0);
+  });
+
+  test("a cold load of #setup opens Beheer on the Inrichten tab", async ({ page }) => {
     await page.goto("/#setup");
     await expect(page.getByTestId("manage-tab-setup")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("setup-checklist")).toBeVisible();
+    await expect(page.getByTestId("nav-manage")).toHaveAttribute("aria-current", "page");
   });
 });

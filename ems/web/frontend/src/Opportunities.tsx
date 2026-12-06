@@ -306,7 +306,7 @@ export function Opportunities({
           <h3 className="opp-trading-title">{T.tradingTitle}</h3>
           <p className="fin-caveat">{T.tradingText}</p>
           <button type="button" className="btn-ghost" data-testid="opp-open-trading" onClick={onOpenTrading}>
-            {T.tradingOpen} →
+            {T.tradingOpen} <span aria-hidden="true">→</span>
           </button>
         </div>
       )}

@@ -3501,7 +3501,6 @@ body {
 }
 .chat-fab:hover { background: var(--panel-2); }
 .chat-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.chat-fab.is-active { border-color: var(--accent); }
 .app-main { padding-bottom: 72px; }
 .opp-trading { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .opp-trading-title { margin: 0 0 4px; font-size: 1rem; }
