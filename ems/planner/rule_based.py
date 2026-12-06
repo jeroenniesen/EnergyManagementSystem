@@ -154,8 +154,9 @@ def plan_rule_based(
     the reserve already in the pack, and the charge slots carry a target SoC + deadline. Without a
     load profile it falls back to the original fixed-count behaviour (no target).
 
-    `expected_ev_kwh` (#181 / SPEC §4.5) is an optional exogenous EV-day addend — advice/forecast
-    only; missing/0 is fail-soft (byte-identical to pre-#181 sizing). Never commands a charger.
+    `expected_ev_kwh` (#181 / SPEC §4.5 / W-B1) is an optional EV-day signal for **slot reasons /
+    UI advice only**. It must not raise winter shortfall, `n_charge`, or `target_soc` — the house
+    battery cannot feed the car. Missing/0 is fail-soft. Never commands a charger.
 
     With `cfg.negative_price_soak` (opt-in, default OFF) every sub-zero-priced slot is additionally
     turned into a charge slot afterwards — you are *paid* to consume — even outside a normal cheap
@@ -231,25 +232,25 @@ def _plan_winter(
     slot_stored_kwh = stored_kwh_per_slot(max_charge_w, cfg.round_trip_efficiency)
     per_slot_kwh = round(slot_stored_kwh, 3) if load_w_by is not None else None
     buy_pool = None
-    # Exogenous EV (#181): AC kWh to fold into winter demand sizing when known. Clamped ≥ 0;
-    # ignored when there is no load profile (fixed-count path has no demand target).
+    # Exogenous EV (#181 / W-B1): advisory only — surface in slot reasons when known. Clamped ≥ 0;
+    # never folded into shortfall / n_charge / target_soc (pack cannot feed the car, SPEC §4.5).
+    # Ignored for reasons when there is no load profile (fixed-count path has no EV UI hook here).
     ev_kwh = max(0.0, float(expected_ev_kwh or 0.0)) if load_w_by is not None else 0.0
     ev_reason = format_ev_load_reason(ev_kwh) if ev_kwh > 1e-9 else ""
     if load_w_by is not None:
         # Demand-sized: the energy the expensive window needs from the battery, above what's already
         # stored over reserve. Size the cheap-window charge (pre-peak) to exactly that shortfall.
-        # On an EV day, re-add the separately known EV import (§4.5) so top-up / peak readiness is
-        # not surprised by 30+ kWh car import — still advice-only, never charger control.
+        # House peak load only — EV import is exogenous and must not inflate the buy target (W-B1).
         reserve_kwh = reserve_soc_pct / 100.0 * usable_kwh
         avail_now_kwh = max(0.0, soc_pct / 100.0 * usable_kwh - reserve_kwh)
         peak_load_kwh = sum(load_w_by.get(d, 0.0) for d in discharge_set) * _DH / 1000.0
         # Sizing to LOAD: if the peak window has no house load to serve, there's nothing to shave —
         # don't discharge for price alone (this system doesn't export). Treat as no-trade.
-        # EV-only days with zero house peak load still no-trade on discharge; EV addend alone does
+        # EV-only days with zero house peak load still no-trade on discharge; EV alone does
         # not invent a peak to shave (battery does not feed the car — car-guard §4.5).
         if peak_load_kwh <= 1e-9:
             return _all_auto(horizon, now, "no-trade: no house load in the expensive window")
-        demand_kwh = peak_load_kwh + ev_kwh
+        demand_kwh = peak_load_kwh
         shortfall_dc = max(0.0, demand_kwh / eta - avail_now_kwh)
         slot_kwh = slot_stored_kwh
         n_charge = math.ceil(shortfall_dc / slot_kwh) if slot_kwh > 0 and shortfall_dc > 1e-9 else 0

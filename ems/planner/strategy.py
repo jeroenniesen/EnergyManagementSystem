@@ -245,8 +245,8 @@ def build_plan(
     deadline (energy review P1.2: no longer price-only), keeping its distinct charge-cheap/
     discharge-peaks character so the season choice still changes the plan.
 
-    `expected_ev_kwh` (#181) is winter-only exogenous EV load (SPEC §4.5 re-add); summer ignores it.
-    Fail-soft when 0 / missing — never charger control.
+    `expected_ev_kwh` (#181 / W-B1) is winter-only EV advisory (SPEC §4.5) for slot reasons —
+    not buy sizing; summer ignores it. Fail-soft when 0 / missing — never charger control.
 
     `trading_cfg` (E-11 / B-104): optional year-round T-vs-Z overlay. When enabled and path T beats
     path Z by ≥ min_extra_eur, the returned plan has strategy='trading' with EXPORT_FOR_PROFIT

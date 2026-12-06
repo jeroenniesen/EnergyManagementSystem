@@ -4333,7 +4333,7 @@ def create_app(
             # Learn the expected load from ~7 days of derived history (async DB read off the loop).
             drows = await store.recent_derived(2016) if store is not None else []
             rrows = await store.recent_raw(2016) if store is not None else []
-            # Warm EV daily history for winter exogenous sizing (#181) — fail-soft if store missing.
+            # Warm EV daily history for winter exogenous advisory (#181 / W-B1) — fail-soft.
             await control.refresh_ev_daily(now_wall)
 
             def _compute():

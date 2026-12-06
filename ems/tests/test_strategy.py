@@ -122,8 +122,8 @@ def test_winter_is_demand_sized_when_a_load_profile_is_present():
     assert plan.target_soc is not None and plan.deadline == t0 + 12 * SLOT
 
 
-def test_winter_build_plan_passes_expected_ev_kwh():
-    """#181: build_plan('winter', expected_ev_kwh=…) sizes a larger target than without EV."""
+def test_winter_build_plan_passes_expected_ev_kwh_advisory_only():
+    """W-B1 / #181: build_plan still surfaces EV in reasons; target/n_charge match house-only."""
     t0 = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
     prices = [PriceSlot(t0 + i * SLOT, 0.10 if i < 12 else 0.40) for i in range(16)]
     fc = [ForecastSlot(t0 + i * SLOT, 0.0, 0.0, 0.0) for i in range(16)]
@@ -136,7 +136,10 @@ def test_winter_build_plan_passes_expected_ev_kwh():
     base = build_plan("winter", **kwargs)
     with_ev = build_plan("winter", expected_ev_kwh=25.0, **kwargs)
     assert with_ev.target_soc is not None and base.target_soc is not None
-    assert with_ev.target_soc > base.target_soc
+    assert with_ev.target_soc == base.target_soc
+    base_n = sum(1 for s in base.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET)
+    ev_n = sum(1 for s in with_ev.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET)
+    assert ev_n == base_n
     assert any("EV load expected ~25 kWh" in s.reason for s in with_ev.slots)
 
 

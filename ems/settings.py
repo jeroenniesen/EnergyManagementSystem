@@ -776,15 +776,17 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     ),
     SettingsField(
         "ev.charge_kwh", "Typical energy to add", "number", 20.0, "ev",
-        help="Roughly how much energy a typical top-up adds. Also used as the winter-planner "
-        "EV-day size when the EV day hint or today's schedule day is on (#181 — advice only).",
+        help="Roughly how much energy a typical top-up adds. Also the typical kWh shown in "
+        "winter slot reasons when the EV day hint or today's schedule day is on "
+        "(#181 / W-B1 — advice only; does not raise house-battery buy sizing).",
         min=1.0, max=100.0, step=1.0, unit="kWh",
     ),
     SettingsField(
-        "ev.day_hint", "EV day hint (winter sizing)", "bool", False, "ev",
-        help="Mark today as an EV-import day so the winter planner sizes battery top-up / peak "
-        "readiness for ~ev.charge_kwh of car load (#181). Advice/forecast only — never controls "
-        "the charger. Off + no schedule/history ⇒ fail-soft (no EV addend).",
+        "ev.day_hint", "EV day hint (winter advice)", "bool", False, "ev",
+        help="Mark today as an EV-import day so winter slot reasons surface "
+        "~ev.charge_kwh of car load (#181 / W-B1). Does not raise house-battery buy sizing "
+        "(pack cannot feed the car). Advice only — never controls the charger. "
+        "Off + no schedule/history ⇒ fail-soft (no EV reason).",
     ),
     SettingsField(
         "ev.skip_date", "Skip EV load today", "text", "", "ev",
@@ -794,9 +796,10 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     ),
     SettingsField(
         "ev.expected_day_kwh", "Expected EV import today", "number", 0.0, "ev",
-        help="Optional manual override for today's expected car import (kWh). When > 0, the "
-        "winter planner uses this instead of the day hint / schedule / same-weekday history "
-        "(#181). 0 = auto. Advice only — no charger writes. Does not unblock B-17 / #105.",
+        help="Optional manual override for today's expected car import (kWh). When > 0, wins "
+        "over day hint / schedule / same-weekday history for winter EV advisory reasons "
+        "(#181 / W-B1). Does not raise house-battery n_charge / target SoC. 0 = auto. "
+        "Advice only — no charger writes. Does not unblock B-17 / #105.",
         min=0.0, max=100.0, step=1.0, unit="kWh", advanced=True,
     ),
     SettingsField(

@@ -103,7 +103,7 @@ def _summary(slots, price_by: dict[datetime, float]) -> str:
     if any(STALE_METER_PLAN_REASON in (s.reason or "") for s in slots):
         if STALE_METER_PLAN_REASON not in summary:
             summary = f"{STALE_METER_PLAN_REASON}. {summary}"
-    # Surface winter EV-day sizing (#181) when any slot already carries the deterministic reason.
+    # Surface winter EV-day advisory (#181 / W-B1) when any slot carries the deterministic reason.
     for s in slots:
         reason = getattr(s, "reason", "") or ""
         marker = "EV load expected ~"

@@ -423,7 +423,7 @@ class ControlContext:
     # Cached expected-load profile (learned async in _forward_projection) so the sync plan path can
     # feed the adaptive charger without its own DB read. None until the first projection runs.
     load_profile_box: dict[str, Any] = field(default_factory=lambda: {"profile": None})
-    # Cached daily_energy.ev_kwh rows for winter EV-exogenous sizing (#181). Warmed by
+    # Cached daily_energy.ev_kwh rows for winter EV-exogenous advisory (#181 / W-B1). Warmed by
     # refresh_ev_daily / _forward_projection; None ⇒ estimator fail-softs to 0 kWh.
     ev_daily_box: dict[str, Any] = field(default_factory=lambda: {"rows": None, "at": None})
     # SAF-01: one synchronous generation fence owns outstanding-work truth AND the physical command
@@ -1099,8 +1099,9 @@ class ControlService:
             return None
         forecast = self._solar_forecast.slots() if self._solar_forecast is not None else []
         load_by = self._load_by([p.start for p in prices])
-        # Winter EV exogenous (#181): re-add expected car import when known; summer ignores it
-        # inside build_plan. Fail-soft (0) when no hint/schedule/history.
+        # Winter EV exogenous (#181 / W-B1): pass expected car import for slot reasons / UI;
+        # summer ignores it inside build_plan. Buy sizing must not use it (pack ≠ car feed).
+        # Fail-soft (0) when no hint/schedule/history.
         ev_est = self.expected_ev_exogenous(now)
         expected_ev_kwh = (
             float(ev_est.expected_kwh) if strategy == "winter" else 0.0
@@ -2015,7 +2016,7 @@ class ControlService:
                        exc_info=True)
 
     async def refresh_ev_daily(self, now: datetime) -> None:
-        """Warm `ctx.ev_daily_box` with recent `daily_energy` rows for winter EV-exogenous sizing
+        """Warm `ctx.ev_daily_box` with recent `daily_energy` rows for winter EV-exogenous advisory
         (#181). Best-effort / fail-soft: a failed read keeps the last good rows; an empty box makes
         the estimator return 0 kWh (no EV addend). Never touches the battery or a charger."""
         if self._store is None:
@@ -2589,7 +2590,7 @@ class ControlService:
             async with self._ctx.control_lock:
                 now = self._clock.now_utc()
                 await self.refresh_car_obs(now)  # warm house-load prediction before the (sync) tick
-                await self.refresh_ev_daily(now)  # warm EV-day history for winter sizing (#181)
+                await self.refresh_ev_daily(now)  # warm EV-day history for winter advisory (#181)
                 if cycle_token is None:
                     # Single-admission: reserve the cycle slot SYNCHRONOUSLY before spawning the
                     # worker. If a prior tick worker is still outstanding (e.g. it timed out and

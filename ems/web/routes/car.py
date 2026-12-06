@@ -211,7 +211,7 @@ def build_router(ctx: AppContext) -> APIRouter:
 
     @router.post("/api/ev/skip-today")
     async def ev_skip_today(request: Request, body: dict | None = None) -> JSONResponse:
-        """No-EV-load day for winter sizing (#320 / F-28). Resets at local midnight."""
+        """No-EV-load day for winter advisory (#320 / F-28 / W-B1). Resets at local midnight."""
         body = body or {}
         skip = body.get("skip")
         if not isinstance(skip, bool):

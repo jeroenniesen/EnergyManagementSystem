@@ -1,16 +1,21 @@
-"""Expected EV exogenous load for the winter planner (#181 / SPEC §4.5).
+"""Expected EV exogenous load for winter slot reasons (#181 / SPEC §4.5 / W-B1).
 
-The learned house baseline deliberately excludes EV charging (`non_ev_load_w`). When the planner
-*knows* the car will charge today, SPEC §4.5 says to re-add that energy as a **separately known**
-quantity. This module estimates that quantity — advice/forecast only. It never commands a charger
-or the car (B-17 / #105 stays blocked; see `docs/v2-ev-control.md`).
+The learned house baseline deliberately excludes EV charging (`non_ev_load_w`). This module
+estimates today's expected car import for **advice only** (plan slot reasons / explain). Winter
+buy sizing must **not** use the estimate for shortfall / `n_charge` / `target_soc` — the house
+battery cannot feed the car. It never commands a charger or the car (B-17 / #105 stays blocked;
+see `docs/v2-ev-control.md`).
 
 Priority (first match wins), fail-soft to 0 kWh when nothing is known:
 
 1. Manual `expected_day_kwh` override (> 0)
 2. Manual `day_hint` → typical `charge_kwh`
 3. Day-type heuristic: today's weekday is enabled on the EV schedule → typical `charge_kwh`
-4. Same-weekday history median from `daily_energy.ev_kwh` (when enough significant samples)
+   (when any schedule day is enabled, an off-day stops here — no same-weekday history fallback)
+4. Same-weekday history median from `daily_energy.ev_kwh` (when enough significant samples;
+   only when the schedule has no enabled days / default opt-out)
+
+`skip_today` always wins (0 kWh) before the sources above.
 
 Pure + unit-testable — callers supply history rows and settings; no I/O here.
 """
@@ -30,7 +35,7 @@ _MIN_WEEKDAY_SAMPLES = 2
 
 @dataclass(frozen=True)
 class EvExogenousEstimate:
-    """How much EV import (AC kWh) the winter planner should size against today."""
+    """How much EV import (AC kWh) to surface as winter advisory today (not buy sizing)."""
 
     expected_kwh: float
     source: str  # manual | day_hint | schedule | same_weekday_history | skipped_today | none
@@ -46,6 +51,11 @@ class EvExogenousEstimate:
 
 def _none(reason: str = "no EV exogenous estimate") -> EvExogenousEstimate:
     return EvExogenousEstimate(expected_kwh=0.0, source="none", reason=reason)
+
+
+def _schedule_has_enabled_day(schedule: dict) -> bool:
+    """True when the operator opted any weekday on — schedule then owns EV-day signalling."""
+    return any(bool((schedule.get(d) or {}).get("enabled")) for d in DAYS)
 
 
 def _weekday_key(d: date) -> str:
@@ -97,9 +107,10 @@ def estimate_ev_exogenous_kwh(
     daily_ev_rows: list[dict] | None = None,
     skip_today: bool = False,
 ) -> EvExogenousEstimate:
-    """Estimate today's expected EV import (AC kWh) for winter demand sizing.
+    """Estimate today's expected EV import (AC kWh) for winter advisory reasons / UI.
 
     Never raises — corrupt inputs fail soft to 0 kWh with an explanatory `source="none"`.
+    Callers must not use the result to inflate house-battery buy sizing (W-B1).
     """
     try:
         local_today = now.astimezone(tz).date()
@@ -128,7 +139,7 @@ def estimate_ev_exogenous_kwh(
                 reason=f"EV load expected ~{manual:.0f} kWh (manual day override)",
             )
 
-    # 2) Manual "EV day" toggle → typical top-up size.
+    # 2) Manual "EV day" toggle → typical charge size (advisory).
     if day_hint and typical > 0.0:
         return EvExogenousEstimate(
             expected_kwh=typical,
@@ -137,6 +148,8 @@ def estimate_ev_exogenous_kwh(
         )
 
     # 3) Day-type heuristic from the weekly charge schedule (enabled today ⇒ expect a charge).
+    # When any weekday is opted in, the schedule owns EV-day signalling: an off-day does not
+    # fall through to same-weekday history (W-B1: Tue schedule must not lose to Fri history).
     try:
         schedule = parse_schedule(schedule_raw)
         day = schedule.get(_weekday_key(local_today)) or {}
@@ -146,10 +159,12 @@ def estimate_ev_exogenous_kwh(
                 source="schedule",
                 reason=f"EV load expected ~{typical:.0f} kWh (schedule day)",
             )
+        if _schedule_has_enabled_day(schedule):
+            return _none("no EV day on today's schedule")
     except Exception:
         pass  # fail-soft — schedule is advisory only
 
-    # 4) Same-weekday history from daily_energy.ev_kwh.
+    # 4) Same-weekday history from daily_energy.ev_kwh (default all-off schedule only).
     if daily_ev_rows:
         try:
             median = _median_same_weekday_ev(daily_ev_rows, today=local_today)

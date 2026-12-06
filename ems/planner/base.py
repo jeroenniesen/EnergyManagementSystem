@@ -42,8 +42,8 @@ class PlannerRequest:
     summer_cfg: SummerConfig
     load_w_by: dict[datetime, float] | None = None
     adaptive_cfg: AdaptiveConfig | None = None
-    # Winter-only (#181 / SPEC §4.5): expected EV import (AC kWh) re-added as exogenous load.
-    # 0 / missing = fail-soft (no EV day signal). Advice/forecast only — never charger control.
+    # Winter-only (#181 / SPEC §4.5 / W-B1): expected EV import (AC kWh) for slot reasons / UI.
+    # Must not inflate shortfall / n_charge / target_soc. 0 / missing = fail-soft.
     expected_ev_kwh: float = 0.0
     # E-11 / B-104: optional trading overlay (default None/disabled).
     trading_cfg: TradingConfig | None = None

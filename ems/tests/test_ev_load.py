@@ -1,4 +1,4 @@
-"""EV exogenous estimate for winter sizing (#181) — pure, fail-soft, no hardware."""
+"""EV exogenous estimate for winter advisory reasons (#181 / W-B1) — pure, fail-soft."""
 from __future__ import annotations
 
 import json
@@ -99,6 +99,53 @@ def test_skip_today_false_leaves_priority_unchanged():
         now=NOW, tz=AMS, skip_today=False, expected_day_kwh=30.0, day_hint=True,
     )
     assert est.source == "manual"
+    assert est.expected_kwh == 30.0
+
+
+def test_configured_schedule_off_day_blocks_same_weekday_history():
+    """W-B1: a Tue-only schedule must not let same-weekday (Mon) history invent an EV day."""
+    # NOW is Monday 2026-01-12; enable Tuesday only → Monday is an off-day.
+    sched = default_schedule()
+    sched["tue"]["enabled"] = True
+    rows = [
+        {"date": "2025-12-29", "ev_kwh": 28.0},  # Mon
+        {"date": "2026-01-05", "ev_kwh": 32.0},  # Mon
+    ]
+    est = estimate_ev_exogenous_kwh(
+        now=NOW, tz=AMS, typical_charge_kwh=20.0,
+        schedule_raw=json.dumps(sched), daily_ev_rows=rows,
+    )
+    assert est.expected_kwh == 0.0
+    assert est.source == "none"
+    assert "schedule" in est.reason.lower()
+
+
+def test_configured_schedule_on_day_beats_larger_history_median():
+    """Enabled schedule day uses typical charge_kwh, not a larger same-weekday median."""
+    sched = default_schedule()
+    sched["mon"]["enabled"] = True
+    rows = [
+        {"date": "2025-12-29", "ev_kwh": 28.0},
+        {"date": "2026-01-05", "ev_kwh": 32.0},
+    ]
+    est = estimate_ev_exogenous_kwh(
+        now=NOW, tz=AMS, typical_charge_kwh=18.0,
+        schedule_raw=json.dumps(sched), daily_ev_rows=rows,
+    )
+    assert est.source == "schedule"
+    assert est.expected_kwh == 18.0
+
+
+def test_default_all_off_schedule_still_allows_history():
+    """Default opt-out schedule (no days enabled) must not suppress history advisory."""
+    rows = [
+        {"date": "2025-12-29", "ev_kwh": 28.0},
+        {"date": "2026-01-05", "ev_kwh": 32.0},
+    ]
+    est = estimate_ev_exogenous_kwh(
+        now=NOW, tz=AMS, schedule_raw=json.dumps(default_schedule()), daily_ev_rows=rows,
+    )
+    assert est.source == "same_weekday_history"
     assert est.expected_kwh == 30.0
 
 
