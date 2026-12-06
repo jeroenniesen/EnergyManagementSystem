@@ -1407,16 +1407,28 @@ export const WEEK_DIGEST_APPLY = localized({
 });
 
 /** #337 / audit F-38 — apply what-if overrides live after an old→new confirmation. */
-export const WHATIF_APPLY_LIVE = {
-  button: "Gebruik deze knoppen live",
-  title: "Deze instellingen live gebruiken?",
-  confirm: "Bevestigen",
-  cancel: "Annuleren",
-  readonly: "Alleen-lezen: een reader kan deze instellingen niet live zetten.",
-  saved: "Opgeslagen. Het volgende plan gebruikt deze waarden.",
-  failed: "Opslaan mislukt — er is niets gewijzigd.",
-  loading: "Huidige waarden ophalen…",
-} as const;
+export const WHATIF_APPLY_LIVE = localized({
+  nl: {
+    button: "Gebruik deze knoppen live",
+    title: "Deze instellingen live gebruiken?",
+    confirm: "Bevestigen",
+    cancel: "Annuleren",
+    readonly: "Alleen-lezen: een reader kan deze instellingen niet live zetten.",
+    saved: "Opgeslagen. Het volgende plan gebruikt deze waarden.",
+    failed: "Opslaan mislukt — er is niets gewijzigd.",
+    loading: "Huidige waarden ophalen…",
+  },
+  en: {
+    button: "Use these settings live",
+    title: "Use these settings live?",
+    confirm: "Confirm",
+    cancel: "Cancel",
+    readonly: "Read-only: a reader can't put these settings live.",
+    saved: "Saved. The next plan uses these values.",
+    failed: "Saving failed — nothing was changed.",
+    loading: "Fetching current values…",
+  },
+});
 
 /** Resident max purchase price (#324, audit F-15). */
 export const MAX_BUY_PRICE_CAP = {

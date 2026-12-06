@@ -7,6 +7,7 @@ export const nl = {
     aria: "Weergaven",
     dashboard: "Dashboard",
     insights: "Inzichten",
+    opportunities: "Kansen",
     car: "Auto",
     chat: "Chat",
     trading: "Handelen",

@@ -420,3 +420,55 @@ def test_whatif_is_not_gated_by_write_auth(tmp_path):
     with TestClient(_app(db, token="s3cret")) as c:
         r = c.post("/api/whatif", json={"overrides": {}, "days": 2})
     assert r.status_code != 401
+
+
+# --------------------------------------------------------------------------------------------------
+# UX review PR 5 · GET /api/opportunities
+# --------------------------------------------------------------------------------------------------
+def test_opportunities_without_a_store_is_graceful(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    with TestClient(_app(db, with_store=False)) as c:
+        body = c.get("/api/opportunities").json()
+    assert body["items"] == [] and body["note"] == "no_history"
+
+
+def test_opportunities_replay_is_read_only_cached_and_reports_what_was_tried(tmp_path, monkeypatch):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_winter_days(db, 4)
+    _seed_settings(db, {"strategy.mode": "winter", "prices.export_model_confirmed": True})
+
+    calls = {"n": 0}
+    original = whatif_mod.replay_range
+
+    def counting(*args, **kwargs):
+        calls["n"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(whatif_mod, "replay_range", counting)
+
+    with TestClient(_app(db)) as c:
+        before = c.get("/api/settings").json()
+        first = c.get("/api/opportunities").json()
+        replays = calls["n"]
+        second = c.get("/api/opportunities").json()
+        after = c.get("/api/settings").json()
+
+    assert before == after  # opportunities never write settings
+    assert replays >= 1 and calls["n"] == replays  # second call served from the cache
+    assert first == second
+    assert first["simulation"] is True and first["window_days"] == 14
+    tried = {t["id"] for t in first["tried"]}
+    assert {"solar_confidence_up", "solar_confidence_down", "negative_price_soak"} <= tried
+    for item in first["items"]:
+        assert item["kind"] in {"check", "setting"}
+        if item["kind"] == "setting":
+            assert item["delta_eur"] > 0 and item["simulation"] is True
+            assert not any(k.startswith(("control.", "battery.min_reserve")) for k in item["overrides"])
+
+
+def test_opportunities_flags_an_unconfirmed_export_model_first(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_settings(db, {"strategy.mode": "winter"})
+    with TestClient(_app(db)) as c:
+        body = c.get("/api/opportunities").json()
+    assert body["items"][0]["id"] == "export_model_unconfirmed"

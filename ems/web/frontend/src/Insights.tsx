@@ -5,7 +5,6 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
-import { ConsumersCard } from "./ConsumersCard";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection } from "./FinanceSection";
 import { HeatingAdvice } from "./HeatingAdvice";
@@ -13,7 +12,6 @@ import { localized } from "./i18n";
 import { scoreBand, ScoreRing } from "./ScoreRing";
 import { ringLabel, scoreCaption, splitExplanation } from "./scoreCopy";
 import { WeekDigest } from "./WeekDigest";
-import { WhatIf } from "./WhatIf";
 
 type Score = {
   key: string;
@@ -111,7 +109,7 @@ const T = localized({
     less: "Minder",
     more: "Meer",
     jump: "Naar sectie",
-    nav: { week: "Week", scores: "Scores", energy: "Energie", gas: "Gas", money: "Geld", whatif: "Wat als" },
+    nav: { week: "Week", scores: "Scores", energy: "Energie", gas: "Gas", money: "Geld" },
     gasTitle: (partial: boolean) => `Gas${partial ? " (tot nu toe)" : ""}`,
     gasWindow: "verbruikt in deze periode",
     gasKwh: "energie-equivalent",
@@ -157,7 +155,7 @@ const T = localized({
     less: "Less",
     more: "More",
     jump: "Jump to section",
-    nav: { week: "Week", scores: "Scores", energy: "Energy", gas: "Gas", money: "Money", whatif: "What-if" },
+    nav: { week: "Week", scores: "Scores", energy: "Energy", gas: "Gas", money: "Money" },
     gasTitle: (partial: boolean) => `Gas${partial ? " (so far)" : ""}`,
     gasWindow: "used this window",
     gasKwh: "energy-equivalent",
@@ -456,7 +454,6 @@ export function Insights({
     sections.push({ id: "insights-sec-scores", label: T.nav.scores });
     sections.push({ id: "insights-sec-energy", label: T.nav.energy });
     if (report.gas) sections.push({ id: "insights-sec-gas", label: T.nav.gas });
-    sections.push({ id: "insights-sec-whatif", label: T.nav.whatif });
   }
   // #224 Appliances card stays on the page (below Insights h2 for heading-order) but is
   // intentionally omitted from sticky nav: a short last section steals aria-current at the
@@ -660,16 +657,7 @@ export function Insights({
         </>
       )}
 
-      {/* After Insights h2 (heading-order); before What-if when present (#224). */}
-      <div id="insights-sec-appliances">
-        <ConsumersCard />
-      </div>
-
-      {report && hasData && f && (
-        <div id="insights-sec-whatif">
-          <WhatIf canOperate={canOperate} />
-        </div>
-      )}
+      {/* What-if and the appliances card moved to Kansen (UX review PR 5). */}
     </section>
   );
 }

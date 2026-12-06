@@ -1,5 +1,5 @@
 // "What if?" scenario simulator (BACKLOG B-73) + the counterfactual savings header line (B-69).
-// Sits on the Insights tab near FinanceSection (see Insights.tsx): presets are replayed against
+// Sits on the Kansen (opportunities) view (see Opportunities.tsx): presets are replayed against
 // the SAME engine (ems/replay.py, B-77) the planner itself is graded against. POST /api/whatif
 // stays a pure simulation (see its "simulation": true field and ems/web/routes/whatif.py).
 // A separate explicit action, "Gebruik deze knoppen live", can write those same allow-listed
@@ -11,7 +11,77 @@ import { useEffect, useState } from "react";
 import { WHATIF_APPLY_HEADER, whatifLiveSettingsBody } from "./applyLive";
 import { apiFetch } from "./auth";
 import { eur } from "./format";
+import { locale, localized } from "./i18n";
 import { WHATIF_APPLY_LIVE } from "./labels";
+
+const T = localized({
+  nl: {
+    aria: "Wat-als-simulator",
+    title: "Wat als?",
+    badge: "simulatie — er verandert niets",
+    windowAria: "Simulatieperiode",
+    presetsAria: "Voorbeeldscenario's",
+    dayShort: (d: number) => `${d}d`,
+    loading: "Geschiedenis wordt opnieuw afgespeeld — dit kan even duren…",
+    error: "Die simulatie lukte nu niet — probeer het zo nog eens.",
+    current: "huidige instellingen",
+    withChange: "met deze wijziging",
+    dayByDay: "Per dag",
+    colDay: "Dag",
+    colCurrent: "Nu",
+    colChange: "Met wijziging",
+    noForecast: (n: number, label: string) =>
+      `Geen solarverwachting bewaard voor ${n} ${n === 1 ? "gemeten dag" : "gemeten dagen"} — "${label}" is niet te simuleren zonder dezelfde verwachting die het plan gebruikte.`,
+    notEnough: (label: string) => `Nog niet genoeg geschiedenis om "${label}" te simuleren.`,
+    window: (n: number) => `over de laatste ${n} ${n === 1 ? "gemeten dag" : "gemeten dagen"}`,
+    saved: (label: string, v: string, w: string) => `${label} had ≈ ${v} bespaard ${w}.`,
+    cost: (label: string, v: string, w: string) => `${label} had ≈ ${v} meer gekost ${w}.`,
+    same: (label: string, w: string) => `${label} had vrijwel niets uitgemaakt ${w}.`,
+    cfGap: (n: number) =>
+      `Geen solarverwachting bewaard voor ${n} ${n === 1 ? "gemeten dag" : "gemeten dagen"} — vergelijken kan niet zonder dezelfde verwachting die het plan gebruikte.`,
+    cfHeader: (n: number, vsNone: string, vsAuto: string) =>
+      `De afgelopen ${n === 1 ? "gemeten dag" : `${n} dagen`} deed je opstelling het ${vsNone} beter dan zonder batterij en ${vsAuto} beter dan de standaardstand van de batterij.`,
+    presets: {
+      "cautious-forecast": "Voorzichtiger zonverwachting (60%)",
+      "bigger-reserve": "Grotere reserve (30%)",
+      "negative-prices": "Laden bij negatieve prijzen",
+      "post-2027-export": "Terugleverregels na 2027",
+    } as Record<string, string>,
+  },
+  en: {
+    aria: "What if scenario simulator",
+    title: "What if?",
+    badge: "simulation — nothing is changed",
+    windowAria: "Simulation window",
+    presetsAria: "Preset scenarios",
+    dayShort: (d: number) => `${d}d`,
+    loading: "Replaying history — this can take a moment…",
+    error: "Couldn't run that simulation right now — try again in a moment.",
+    current: "current settings",
+    withChange: "with this change",
+    dayByDay: "Day by day",
+    colDay: "Day",
+    colCurrent: "Current",
+    colChange: "With change",
+    noForecast: (n: number, label: string) =>
+      `No day-ahead solar forecast on file for ${n} measured day${n === 1 ? "" : "s"} — can't simulate "${label}" without the same forecast the plan used.`,
+    notEnough: (label: string) => `Not enough recorded history yet to simulate "${label}".`,
+    window: (n: number) => `over the last ${n} measured day${n === 1 ? "" : "s"}`,
+    saved: (label: string, v: string, w: string) => `${label} would have saved ≈ ${v} ${w}.`,
+    cost: (label: string, v: string, w: string) => `${label} would have cost ≈ ${v} more ${w}.`,
+    same: (label: string, w: string) => `${label} would have made almost no difference ${w}.`,
+    cfGap: (n: number) =>
+      `No day-ahead solar forecast on file for ${n} measured day${n === 1 ? "" : "s"} — can't compare without the same forecast the plan used.`,
+    cfHeader: (n: number, vsNone: string, vsAuto: string) =>
+      `Over the last ${n === 1 ? "measured day" : `${n} days`} your setup beat no-battery by ${vsNone} and vendor-auto by ${vsAuto}.`,
+    presets: {
+      "cautious-forecast": "More cautious forecast (60%)",
+      "bigger-reserve": "Bigger reserve (30%)",
+      "negative-prices": "Charge on negative prices",
+      "post-2027-export": "Post-2027 export model",
+    } as Record<string, string>,
+  },
+});
 
 type ScenarioTotals = { cost_eur: number | null; import_kwh: number; export_kwh: number };
 
@@ -47,10 +117,11 @@ type WhatIfResult = {
   note: string;
 };
 
-type Preset = { key: string; label: string; overrides: Record<string, unknown> };
+export type Preset = { key: string; label: string; overrides: Record<string, unknown> };
 
 // Four presets from the backlog card (BACKLOG B-73), each mapped onto ONE allow-listed knob
 // (ems/web/routes/whatif.py's WHATIF_ALLOWED_KEYS) so every chip is a single, legible change.
+// Labels are read at render time (presetLabel) so they follow the UI language.
 const PRESETS: Preset[] = [
   {
     key: "cautious-forecast", label: "More cautious forecast (60%)",
@@ -71,6 +142,10 @@ const PRESETS: Preset[] = [
 ];
 
 const DAY_OPTIONS = [7, 14, 30] as const;
+
+function presetLabel(p: Preset): string {
+  return T.presets[p.key] ?? p.label;
+}
 
 type SettingsSchemaRow = { key: string; label?: string };
 
@@ -97,23 +172,23 @@ function verdict(
   daysUsed: number,
   daysMissingForecast = 0,
 ): string {
-  if (daysUsed === 0 && daysMissingForecast > 0) {
-    const plural = daysMissingForecast === 1 ? "" : "s";
-    return (
-      `No day-ahead solar forecast on file for ${daysMissingForecast} measured day${plural} — ` +
-      `can't simulate "${preset.label}" without the same forecast the plan used.`
-    );
-  }
-  if (delta == null || daysUsed === 0) {
-    return `Not enough recorded history yet to simulate "${preset.label}".`;
-  }
-  const window = `over the last ${daysUsed} measured day${daysUsed === 1 ? "" : "s"}`;
-  if (delta > 0.005) return `${preset.label} would have saved ≈ ${eur(delta)} ${window}.`;
-  if (delta < -0.005) return `${preset.label} would have cost ≈ ${eur(Math.abs(delta))} more ${window}.`;
-  return `${preset.label} would have made almost no difference ${window}.`;
+  const label = presetLabel(preset);
+  if (daysUsed === 0 && daysMissingForecast > 0) return T.noForecast(daysMissingForecast, label);
+  if (delta == null || daysUsed === 0) return T.notEnough(label);
+  const window = T.window(daysUsed);
+  if (delta > 0.005) return T.saved(label, eur(delta), window);
+  if (delta < -0.005) return T.cost(label, eur(Math.abs(delta)), window);
+  return T.same(label, window);
 }
 
-export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
+export function WhatIf({
+  canOperate = true,
+  initialPreset = null,
+}: {
+  canOperate?: boolean;
+  /** Opened from an opportunity: run this scenario straight away (still a simulation). */
+  initialPreset?: Preset | null;
+} = {}) {
   const [counterfactual, setCounterfactual] = useState<Counterfactual | null>(null);
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(14);
   const [activePreset, setActivePreset] = useState<Preset | null>(null);
@@ -136,6 +211,12 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (initialPreset) run(initialPreset, 14);
+    // Run once per opened opportunity; `run` is stable enough for this one-shot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPreset]);
 
   const run = (preset: Preset, runDays: number) => {
     setActivePreset(preset);
@@ -214,10 +295,7 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
   // planned as if there was no sun.
   const cfForecastGap =
     cfMissingForecast && cf
-      ? (cf.note ||
-        `No day-ahead solar forecast on file for ${cf.days_missing_forecast} measured ` +
-          `day${cf.days_missing_forecast === 1 ? "" : "s"} — can't compare without the same ` +
-          "forecast the plan used.")
+      ? T.cfGap(cf.days_missing_forecast ?? 0)
       : null;
   const cfHeader =
     !cfForecastGap &&
@@ -225,16 +303,15 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
     cf.days_used > 0 &&
     cf.deltas.planner_vs_no_battery != null &&
     cf.deltas.planner_vs_auto != null
-      ? `Over the last ${cf.days_used === 1 ? "measured day" : `${cf.days_used} days`} your setup beat no-battery by ` +
-        `${eur(cf.deltas.planner_vs_no_battery)} and vendor-auto by ${eur(cf.deltas.planner_vs_auto)}.`
+      ? T.cfHeader(cf.days_used, eur(cf.deltas.planner_vs_no_battery), eur(cf.deltas.planner_vs_auto))
       : null;
 
   return (
-    <section className="whatif" data-testid="whatif-panel" aria-label="What if scenario simulator">
+    <section className="whatif" data-testid="whatif-panel" aria-label={T.aria}>
       <div className="whatif-head">
-        <h3 className="card-title flow-title">What if?</h3>
+        <h3 className="card-title flow-title">{T.title}</h3>
         <span className="whatif-badge" data-testid="whatif-badge">
-          simulation — nothing is changed
+          {T.badge}
         </span>
       </div>
 
@@ -249,7 +326,7 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
         </p>
       )}
 
-      <div className="whatif-days" role="group" aria-label="Simulation window">
+      <div className="whatif-days" role="group" aria-label={T.windowAria}>
         {DAY_OPTIONS.map((d) => (
           <button
             key={d}
@@ -262,12 +339,12 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
               if (activePreset) run(activePreset, d);
             }}
           >
-            {d}d
+            {T.dayShort(d)}
           </button>
         ))}
       </div>
 
-      <div className="whatif-presets" role="group" aria-label="Preset scenarios">
+      <div className="whatif-presets" role="group" aria-label={T.presetsAria}>
         {PRESETS.map((p) => (
           <button
             key={p.key}
@@ -276,19 +353,19 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
             data-testid={`whatif-preset-${p.key}`}
             onClick={() => run(p, days)}
           >
-            {p.label}
+            {presetLabel(p)}
           </button>
         ))}
       </div>
 
       {loading && (
         <p className="dist-msg" data-testid="whatif-loading">
-          Replaying history — this can take a moment…
+          {T.loading}
         </p>
       )}
       {error && !loading && (
         <p className="fin-caveat" data-testid="whatif-error">
-          Couldn't run that simulation right now — try again in a moment.
+          {T.error}
         </p>
       )}
 
@@ -308,33 +385,33 @@ export function WhatIf({ canOperate = true }: { canOperate?: boolean } = {}) {
               <div className="fin-val">
                 {result.baseline.cost_eur == null ? "—" : eur(result.baseline.cost_eur)}
               </div>
-              <div className="fin-name">current settings</div>
+              <div className="fin-name">{T.current}</div>
             </div>
             <div className="fin-tile" data-testid="whatif-variant">
               <div className="fin-val">
                 {result.variant.cost_eur == null ? "—" : eur(result.variant.cost_eur)}
               </div>
-              <div className="fin-name">with this change</div>
+              <div className="fin-name">{T.withChange}</div>
             </div>
           </div>
           )}
           {result.days_used > 0 && result.per_day.length > 0 && (
             <details className="chart-table" data-testid="whatif-per-day">
-              <summary>Day by day</summary>
+              <summary>{T.dayByDay}</summary>
               <div className="chart-table-scroll">
                 <table>
                   <thead>
                     <tr>
-                      <th>Day</th>
-                      <th>Current</th>
-                      <th>With change</th>
+                      <th>{T.colDay}</th>
+                      <th>{T.colCurrent}</th>
+                      <th>{T.colChange}</th>
                       <th>Δ</th>
                     </tr>
                   </thead>
                   <tbody>
                     {result.per_day.map((d) => (
                       <tr key={d.date}>
-                        <td>{d.date}</td>
+                        <td>{new Date(`${d.date}T00:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" })}</td>
                         <td>{d.baseline_eur == null ? "—" : eur(d.baseline_eur)}</td>
                         <td>{d.variant_eur == null ? "—" : eur(d.variant_eur)}</td>
                         <td>{d.delta_eur == null ? "—" : eur(d.delta_eur)}</td>

@@ -7,6 +7,7 @@ export const en: Strings = {
     aria: "Views",
     dashboard: "Dashboard",
     insights: "Insights",
+    opportunities: "Opportunities",
     car: "Car",
     chat: "Chat",
     trading: "Trading",

@@ -3423,3 +3423,24 @@ body {
   .money-card-facts { text-align: left; }
   .money-card-facts li { white-space: normal; }
 }
+
+/* ---- Kansen / Opportunities (UX review PR 5) ---- */
+.opportunities {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 18px; box-shadow: var(--shadow);
+}
+.opp-intro { color: var(--muted); margin: 4px 0 14px; max-width: 70ch; }
+.opp-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
+.opp-card {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+}
+.opp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.opp-title { font-size: 16px; font-weight: 600; margin: 0; }
+.opp-annual { font-weight: 700; color: var(--green-text); font-variant-numeric: tabular-nums; }
+.opp-body { margin: 6px 0; }
+.opp-evidence, .opp-tradeoff { color: var(--muted); font-size: 13px; margin: 4px 0; }
+.opp-actions { margin-top: 10px; }
+.opp-actions .btn-primary { min-height: 44px; }
+.opp-tried { margin: 8px 0 16px; }
+.opp-tried > summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
+.opp-calc { scroll-margin-top: 80px; }

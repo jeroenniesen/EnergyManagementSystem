@@ -765,7 +765,8 @@ test.describe("EMS dashboard", () => {
     test(`${viewport.name} remaining-surface density inventory is repeatable`, async ({ page }) => {
       await page.setViewportSize(viewport);
       const baselines = {
-        insights: { cards: 3, charts: 0, badges: 0, numbers: 19 },
+        // 19 → 17: the What-if counterfactual and appliances card moved to Kansen (UX review PR 5).
+        insights: { cards: 3, charts: 0, badges: 0, numbers: 17 },
         manage: { cards: 1, charts: 0, badges: 0, numbers: 0 },
         car: { cards: 4, charts: 0, badges: 0, numbers: 1 },
         chat: { cards: 1, charts: 0, badges: 1, numbers: 0 },
@@ -4969,7 +4970,7 @@ test.describe("#337 one-click apply (F-36, F-38)", () => {
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-insights").click();
+    await page.getByTestId("nav-opportunities").click();
     await page.getByTestId("whatif-preset-cautious-forecast").click();
     await expect(page.getByTestId("whatif-verdict")).toBeVisible();
     await page.getByTestId("whatif-apply-live").click();
@@ -5038,6 +5039,8 @@ test.describe("#337 one-click apply (F-36, F-38)", () => {
     const digestBtn = page.getByTestId("week-digest-apply-solar");
     await expect(digestBtn).toBeDisabled();
     await expect(page.getByTestId("week-digest-apply-readonly")).toBeVisible();
+    // What-if lives on Kansen since UX review PR 5.
+    await page.getByTestId("nav-opportunities").click();
     await page.getByTestId("whatif-preset-cautious-forecast").click();
     const liveBtn = page.getByTestId("whatif-apply-live");
     await expect(liveBtn).toBeDisabled();
