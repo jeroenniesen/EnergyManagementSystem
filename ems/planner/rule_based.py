@@ -305,9 +305,19 @@ def _bridge_profitable_gaps(
             continue
         if gap == 1 or all(price_at[t] > breakeven for t in fill):
             out.update(fill)
+    # Drop a lone 15-min island only when the *same local day* still has other discharge.
+    # Cross-day "other discharge" must not erase today's sole seat — that is the EMS-47
+    # prefer-today failure mode (tonight's last / lone peak HOLDed for tomorrow).
     lone = {t for t in out if t - SLOT not in out and t + SLOT not in out}
-    if lone and len(out) > len(lone):
-        out -= lone
+    droppable = {
+        t for t in lone
+        if any(
+            u != t and u.astimezone(cfg.site_tz).date() == t.astimezone(cfg.site_tz).date()
+            for u in out
+        )
+    }
+    if droppable:
+        out -= droppable
     return out
 
 
