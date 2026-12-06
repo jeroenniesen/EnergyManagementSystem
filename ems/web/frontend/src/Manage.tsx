@@ -8,15 +8,18 @@
 import { useRef } from "react";
 
 import { AuditView } from "./AuditView";
+import { useI18n } from "./i18n";
+import { Profile } from "./Profile";
 import { Settings } from "./Settings";
 import { SystemView } from "./System";
 
-export type ManageTab = "settings" | "system" | "audit";
+export type ManageTab = "settings" | "system" | "audit" | "profile";
 
-const TABS: { key: ManageTab; label: string; testid: string }[] = [
-  { key: "settings", label: "Settings", testid: "manage-tab-settings" },
-  { key: "system", label: "System", testid: "manage-tab-system" },
-  { key: "audit", label: "Audit", testid: "manage-tab-audit" },
+const TABS: { key: ManageTab; testid: string }[] = [
+  { key: "settings", testid: "manage-tab-settings" },
+  { key: "system", testid: "manage-tab-system" },
+  { key: "audit", testid: "manage-tab-audit" },
+  { key: "profile", testid: "manage-tab-profile" },
 ];
 
 export function Manage({
@@ -27,6 +30,7 @@ export function Manage({
   canOperate = true,
   isAdmin = false,
   identityAuth = false,
+  user = null,
 }: {
   tab: ManageTab;
   // `section` is an optional second argument so this same callback can also carry a Settings
@@ -42,7 +46,10 @@ export function Manage({
   isAdmin?: boolean;
   // Identity auth active → hide the deprecated legacy shared-token knobs in Settings (design §8).
   identityAuth?: boolean;
+  // Signed-in user (identity auth) for the Profile tab; null in legacy shared-token mode.
+  user?: { username: string; role: string } | null;
 }) {
+  const { s } = useI18n();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const idx = Math.max(0, TABS.findIndex((t) => t.key === tab));
 
@@ -63,7 +70,7 @@ export function Manage({
       <nav
         className="manage-subnav"
         role="tablist"
-        aria-label="Manage sections"
+        aria-label={s.manage.aria}
         onKeyDown={onKeyDown}
       >
         {TABS.map((t, i) => (
@@ -82,7 +89,7 @@ export function Manage({
             data-testid={t.testid}
             onClick={() => onTab(t.key)}
           >
-            {t.label}
+            {s.manage[t.key]}
           </button>
         ))}
       </nav>
@@ -108,6 +115,7 @@ export function Manage({
         )}
         {tab === "system" && <SystemView onNavigate={onTab} />}
         {tab === "audit" && <AuditView />}
+        {tab === "profile" && <Profile user={user} identityAuth={identityAuth} />}
       </div>
     </section>
   );

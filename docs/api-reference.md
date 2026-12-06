@@ -157,3 +157,10 @@ These fields do **not** arm writes. Watch-only (`config.yaml`, Settings, `contro
 ## EMS web API — onboarding setup writes (#291)
 
 - **`POST /api/setup/settings`** — allowlisted settings for the setup wizard only (not a replacement for `POST /api/settings`). Body: JSON `{ "setting.key": value, … }`. Allowed keys: prefixes `battery.*`, `meters.*`, `prices.*`, `site.*`, `ev.*`, plus `connection.use_live_devices`. Device IP fields (`battery.indevolt_ip`, `battery.indevolt_ips_extra` entries, `meters.p1_ip`, `meters.solar_ip`, `meters.car_ip`) must be **RFC1918 private IPv4** literals (no hostnames, no public IPs, no empty disconnect). Response `200`: `{ "values": {…}, "restart_required": bool }` (same shape as settings save; secrets masked). Errors `422` with `errors` per key. **Auth tier: ADMIN** (interactive session or admin role); also listed in `OPERATE_PATHS` for the legacy shared-token write gate. Never accepts `control.*`, `web.*`, or keys outside the allowlist.
+
+## EMS `PATCH /api/auth/me/preferences` — personal UI language (SPEC §9.1)
+
+Body `{"language": "nl" | "en" | null}` → `{"ok": true, "language": …}`. VIEW tier (a reader may set their own
+language); applies only to the calling user. `null` clears the choice (the UI then follows the browser). The saved
+value is reported back as `user.language` on `GET /api/auth` and `language` on `GET /api/auth/me`. `422` for an
+unsupported language or a body without `language`.

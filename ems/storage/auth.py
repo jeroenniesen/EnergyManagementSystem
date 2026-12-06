@@ -46,9 +46,13 @@ CREATE TABLE IF NOT EXISTS users (
   role          TEXT NOT NULL CHECK(role IN ('reader','user','admin')),
   disabled      INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL,
-  last_login_at TEXT
+  last_login_at TEXT,
+  language      TEXT CHECK(language IS NULL OR language IN ('nl','en'))
 )
 """
+# UI languages a user can pick in their profile (SPEC §9.1). NULL = not chosen yet → the client
+# falls back to its own stored/browser language.
+VALID_LANGUAGES = frozenset({"nl", "en"})
 _TOKENS_DDL = """
 CREATE TABLE IF NOT EXISTS auth_tokens (
   id           INTEGER PRIMARY KEY,
@@ -215,6 +219,14 @@ class AuthStore:
                     "ALTER TABLE auth_tokens ADD COLUMN tier TEXT "
                     "CHECK(tier IS NULL OR tier IN ('view','operate','admin'))"
                 )
+            # UI language preference (per user profile): same idempotent ALTER pattern.
+            cur = await db.execute("PRAGMA table_info(users)")
+            ucols = {row[1] for row in await cur.fetchall()}
+            if "language" not in ucols:
+                await db.execute(
+                    "ALTER TABLE users ADD COLUMN language TEXT "
+                    "CHECK(language IS NULL OR language IN ('nl','en'))"
+                )
             await db.commit()
 
     # --- Users (Task 3) ---
@@ -248,6 +260,21 @@ class AuthStore:
 
     async def get_user_by_id(self, user_id: int) -> dict | None:
         return await self._get_user("id = ?", user_id)
+
+    async def get_language(self, user_id: int) -> str | None:
+        async with self._conn() as db:
+            cur = await db.execute("SELECT language FROM users WHERE id = ?", (user_id,))
+            row = await cur.fetchone()
+            return row[0] if row else None
+
+    async def set_language(self, user_id: int, language: str | None) -> None:
+        if language is not None and (
+            not isinstance(language, str) or language not in VALID_LANGUAGES
+        ):
+            raise ValueError(f"unsupported language: {language!r}")
+        async with self._write_conn() as db:
+            await db.execute("UPDATE users SET language=? WHERE id=?", (language, user_id))
+            await db.commit()
 
     async def set_password(self, user_id: int, password_hash: str) -> None:
         async with self._write_conn() as db:

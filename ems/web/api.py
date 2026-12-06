@@ -2889,11 +2889,20 @@ def create_app(
         # `authenticated`/`user` are truthful for an already-logged-in caller.
         if auth_store is not None:
             principal = await _resolve_principal(request)
+            language = None
+            if principal is not None:
+                # Presentation-only: a DB hiccup here must never break auth discovery (a 500
+                # would bounce a valid session to the login screen).
+                try:
+                    language = await auth_store.get_language(principal.user_id)
+                except Exception:
+                    _log.warning("auth discovery: language lookup failed", exc_info=True)
             return {
                 "required": True,
                 "authenticated": principal is not None,
                 "onboarding_needed": not app.state.users_exist,
-                "user": ({"username": principal.username, "role": principal.role}
+                "user": ({"username": principal.username, "role": principal.role,
+                          "language": language}
                          if principal is not None else None),
                 # Task 9: tells the client whether the onboarding form must show the
                 # shared-token field (anti-seizure — only relevant while onboarding is open

@@ -18,7 +18,13 @@ from fastapi.testclient import TestClient
 
 from ems.sources.mock import MockSource
 from ems.web.api import create_app
-from ems.web.authz import EXEMPT_PATHS, Tier, required_tier, requires_session
+from ems.web.authz import (
+    EXEMPT_PATHS,
+    SELF_PREFERENCE_PATHS,
+    Tier,
+    required_tier,
+    requires_session,
+)
 
 # Routes that STAY defined directly on the app in api.py (plus the health probes and the
 # /api/{rest} JSON-404 catch-all). Snapshot: if this set drifts, the split changed a route.
@@ -218,6 +224,7 @@ def test_every_mutating_route_is_write_gated_or_explicitly_exempt():
     # VIEW (so it demands OPERATE/ADMIN and a plain reader can never reach it), OR it is an
     # explicit, reviewed exemption — auth-exempt (authz.EXEMPT_PATHS: login/onboard/discovery), a
     # verified read-only POST (app.state.write_exempt_paths, guarded by the sibling test below), OR
+    # a personal-preference route (authz.SELF_PREFERENCE_PATHS: own UI language only), OR
     # a VIEW-tier self-account route that `authz.requires_session` restricts to an interactive
     # session token (Task 8: /api/auth/logout, /api/auth/password — any role may act on their OWN
     # account, but only from a resolved, session-kind principal; an unauthenticated caller still
@@ -226,7 +233,7 @@ def test_every_mutating_route_is_write_gated_or_explicitly_exempt():
     # A new mutating route that is none of these fails LOUDLY here with its path, so it can never
     # ship un-triaged past the auth choke point.
     app = create_app(MockSource(), dry_run=True, dev_mode="mock")
-    exempt = EXEMPT_PATHS | app.state.write_exempt_paths
+    exempt = EXEMPT_PATHS | app.state.write_exempt_paths | SELF_PREFERENCE_PATHS
     for path in _all_mutating_routes(app):
         assert (
             path in exempt

@@ -45,7 +45,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from ems.authn import dummy_verify, hash_password, hash_token, verify_password
-from ems.storage.auth import UsernameTaken
+from ems.storage.auth import VALID_LANGUAGES, UsernameTaken
 from ems.web.authz import role_rank, tier_rank
 from ems.web.context import AppContext
 from ems.web.ratelimit import LoginRateLimiter
@@ -223,7 +223,33 @@ def build_router(ctx: AppContext) -> APIRouter:
             "username": p.username, "role": p.role, "kind": p.kind,
             "restart_available": {"available": available, "reason": reason},
             "restart_pending": ctx.restart_pending(),
+            "language": await auth_store.get_language(p.user_id),
         }
+
+    @router.patch("/api/auth/me/preferences")
+    async def update_preferences(request: Request, body: dict | None = None) -> JSONResponse:
+        """Personal profile preferences (VIEW tier: a reader may pick their own UI language).
+        Only `language` today: "nl" | "en", or null to fall back to the browser language."""
+        body = body or {}
+        # Legacy shared-token mode has no user accounts (the legacy write gate doesn't cover this
+        # path either): there is no profile to store a preference on.
+        if auth_store is None:
+            return JSONResponse({"detail": "no user accounts"}, status_code=404)
+        p = request.scope.get("auth_principal")
+        if p is None:
+            return JSONResponse({"detail": "not authenticated"}, status_code=401)
+        if not isinstance(body, dict) or "language" not in body:
+            return JSONResponse({"detail": "nothing to update"}, status_code=422)
+        language = body.get("language")
+        if language is not None and (
+            not isinstance(language, str) or language not in VALID_LANGUAGES
+        ):
+            return JSONResponse(
+                {"detail": f"language must be one of {sorted(VALID_LANGUAGES)} or null"},
+                status_code=422,
+            )
+        await auth_store.set_language(p.user_id, language)
+        return JSONResponse({"ok": True, "language": language})
 
     @router.post("/api/auth/password")
     async def change_password(request: Request, body: dict | None = None) -> JSONResponse:

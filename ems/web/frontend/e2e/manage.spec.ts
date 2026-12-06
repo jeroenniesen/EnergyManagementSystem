@@ -135,16 +135,22 @@ test.describe("Manage view + hash routing", () => {
     await expect(auditTab).toBeFocused();
     await expect(page.getByTestId("audit")).toBeVisible();
 
-    // Wraps from the last tab back to the first.
+    const profileTab = page.getByTestId("manage-tab-profile");
     await auditTab.press("ArrowRight");
+    await expect(profileTab).toHaveAttribute("aria-selected", "true");
+    await expect(profileTab).toBeFocused();
+    await expect(page.getByTestId("profile")).toBeVisible();
+
+    // Wraps from the last tab back to the first.
+    await profileTab.press("ArrowRight");
     await expect(settingsTab).toHaveAttribute("aria-selected", "true");
     await expect(settingsTab).toBeFocused();
     await expect(page.getByTestId("settings")).toBeVisible();
 
     // ArrowLeft moves the other way.
     await settingsTab.press("ArrowLeft");
-    await expect(auditTab).toHaveAttribute("aria-selected", "true");
-    await expect(auditTab).toBeFocused();
+    await expect(profileTab).toHaveAttribute("aria-selected", "true");
+    await expect(profileTab).toBeFocused();
   });
 
   test("each sub-tab exposes ARIA tab/tabpanel wiring", async ({ page }) => {
