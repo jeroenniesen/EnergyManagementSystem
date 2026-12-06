@@ -299,7 +299,8 @@ def test_short_profitable_gaps_are_bridged_and_lone_quarters_dropped():
     assert {t0 + 6 * q, t0 + 7 * q, t0 + 8 * q} <= out     # 45-min profitable gap joined
     assert t0 + 10 * q in out                              # 1-slot gap always joined
     assert t0 + 12 * q not in out                          # unprofitable 2-slot gap kept
-    assert t0 + 14 * q not in out                          # lone quarter dropped (same day has more)
+    # Lone quarter dropped when the same day still has other discharge.
+    assert t0 + 14 * q not in out
 
 
 def test_lone_tonight_peak_not_dropped_when_tomorrow_has_discharge():
@@ -315,10 +316,11 @@ def test_lone_tonight_peak_not_dropped_when_tomorrow_has_discharge():
     tomorrow = [datetime(2026, 12, 7, 7, 0, tzinfo=AMS) + i * q for i in range(8)]
     # Horizon covers both days so gap fill has prices.
     start = datetime(2026, 12, 6, 18, 0, tzinfo=AMS)
-    horizon = [
-        PriceSlot(start + i * q, 0.55 if (start + i * q) == tonight or (start + i * q) in tomorrow else 0.20)
-        for i in range(80)
-    ]
+
+    def _price(t: datetime) -> float:
+        return 0.55 if t == tonight or t in tomorrow else 0.20
+
+    horizon = [PriceSlot(start + i * q, _price(start + i * q)) for i in range(80)]
     out = _bridge_profitable_gaps({tonight, *tomorrow}, horizon, PlannerConfig(), breakeven=0.30)
     assert tonight in out, "tonight's sole discharge seat must survive cross-day bridge"
     assert set(tomorrow) <= out
