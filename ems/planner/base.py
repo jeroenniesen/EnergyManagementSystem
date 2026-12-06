@@ -102,10 +102,12 @@ def stale_meter_projection_model(
         return model, solar_w_by, load_w_by
     cfg = request.winter_cfg
     usable = request.summer_cfg.usable_kwh
+    # B6: the battery's configured power (summer_cfg mirrors battery.max_charge_w), not 4 kW.
+    watts = float(request.summer_cfg.max_charge_w)
     model = BatteryModel(
         usable_kwh=usable,
-        max_charge_w=4000.0,
-        max_discharge_w=4000.0,
+        max_charge_w=watts,
+        max_discharge_w=watts,
         round_trip_efficiency=cfg.round_trip_efficiency,
         reserve_soc_pct=base_reserve_soc_pct,
     )

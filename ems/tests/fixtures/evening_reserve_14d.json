@@ -43,10 +43,10 @@
     "expected_after_326": {
         "days_soc_18_below_floor_plus_1kwh": 0,
         "reserve_breaches": 0,
-        "soc_kwh_at_18": 10.0,
-        "planner_cost_eur": 163.08111615002628,
+        "soc_kwh_at_18": 8.589466384404115,
+        "planner_cost_eur": 139.73289828535917,
         "auto_cost_eur": 210.599608456823,
-        "savings_eur": 47.51849230679673,
-        "savings_difference_eur": 30.845637
+        "savings_eur": 70.86671017146383,
+        "savings_difference_eur": 54.193855
     }
 }

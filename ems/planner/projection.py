@@ -51,6 +51,14 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def _slot_target_kwh(slot, default_kwh: float, usable_kwh: float) -> float:
+    """Grid-charge ceiling for one slot: its own ``target_soc`` when set, else the default."""
+    own = getattr(slot, "target_soc", None)
+    if own is None:
+        return default_kwh
+    return _clamp(float(own), 0.0, 100.0) / 100.0 * usable_kwh
+
+
 def project_energy(
     plan_slots: Iterable,
     *,
@@ -99,7 +107,10 @@ def project_energy(
 
         if ps.intent is BatteryIntent.GRID_CHARGE_TO_TARGET:
             # Charge at full power, but only up to the night-carry target (don't over-buy).
-            room_to_target_ac = max(0.0, target_kwh - soc_kwh) / eta / dh * 1000.0
+            # A slot's own setpoint wins — it is what the controller writes (split windows).
+            room_to_target_ac = max(
+                0.0, _slot_target_kwh(ps, target_kwh, usable) - soc_kwh,
+            ) / eta / dh * 1000.0
             battery_w = -min(max_charge_ac, room_to_target_ac)
         elif ps.intent is BatteryIntent.HOLD_RESERVE:
             # Hold charge for a coming peak: never discharge, but soak free solar surplus.
@@ -223,14 +234,23 @@ def _evening_clusters(slots: Iterable) -> list[list]:
 def evening_discharge_slots(slots: Iterable, site_tz) -> tuple[tuple, datetime | None]:
     """Evening discharge cluster: a run whose local start is at or after 15:00.
 
+    Only runs on the local day of the first such run count (the next evening).
     Returns ``(slots, evening_start)``. ``evening_start`` is the first slot of the
     earliest such run. Runs that begin before 15:00 local stay morning peaks.
     """
     evening: list = []
+    evening_day = None
     for group in _evening_clusters(slots):
         local = group[0].start.astimezone(site_tz)
-        if (local.hour, local.minute) >= (15, 0):
-            evening.extend(group)
+        if (local.hour, local.minute) < (15, 0):
+            continue
+        # Only the *next* evening: with a horizon through tomorrow (#329) summing tonight's
+        # and tomorrow's evenings doubled the reserve and held today's whole morning peak.
+        if evening_day is None:
+            evening_day = local.date()
+        elif local.date() != evening_day:
+            break
+        evening.extend(group)
     if not evening:
         return (), None
     return tuple(evening), evening[0].start
@@ -283,6 +303,35 @@ def evening_reserve_kwh(
     floor_kwh = reserve_soc_pct / 100.0 * usable_kwh
     cap = max(0.0, usable_kwh - floor_kwh)
     return min(total, cap), evening_start
+
+
+def _evening_energy_after(
+    slots,
+    *,
+    after: datetime,
+    evening_start: datetime,
+    soc_after_kwh: float,
+    default_target_kwh: float,
+    usable_kwh: float,
+    max_charge_w: float,
+    eta: float,
+    dh: float,
+) -> float:
+    """Energy expected at the evening start when a morning slot is spent (V5).
+
+    Grid-charge slots between this slot and the evening refill toward their setpoint, so a
+    planned midday top-up means the morning peak need not be held for the evening. Without
+    such slots this is just ``soc_after_kwh`` (the original #326 rule).
+    """
+    refill = [
+        s for s in slots
+        if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET and after < s.start < evening_start
+    ]
+    if not refill:
+        return soc_after_kwh
+    capacity = len(refill) * max(0.0, max_charge_w) * eta * dh / 1000.0
+    ceiling = max(_slot_target_kwh(s, default_target_kwh, usable_kwh) for s in refill)
+    return max(soc_after_kwh, min(ceiling, soc_after_kwh + capacity))
 
 
 def apply_evening_reserve(
@@ -344,13 +393,19 @@ def apply_evening_reserve(
         ):
             discharge_w = min(net, max_discharge_ac)
             slot_dc = discharge_w / eta * dh / 1000.0
-            if soc_kwh - slot_dc < floor_kwh + need:
+            if _evening_energy_after(
+                plan.slots, after=slot.start, evening_start=evening_start,
+                soc_after_kwh=soc_kwh - slot_dc, default_target_kwh=target_kwh,
+                usable_kwh=usable, max_charge_w=max_charge_w, eta=eta, dh=dh,
+            ) < floor_kwh + need:
                 hold_this = True
                 battery_w = 0.0
             else:
                 battery_w = discharge_w
         elif slot.intent is BatteryIntent.GRID_CHARGE_TO_TARGET:
-            room_to_target_ac = max(0.0, target_kwh - soc_kwh) / eta / dh * 1000.0
+            room_to_target_ac = max(
+                0.0, _slot_target_kwh(slot, target_kwh, usable) - soc_kwh,
+            ) / eta / dh * 1000.0
             battery_w = -min(max_charge_ac, room_to_target_ac)
         elif slot.intent is BatteryIntent.HOLD_RESERVE:
             battery_w = -min(-net, max_charge_ac) if net < 0.0 else 0.0
