@@ -259,7 +259,12 @@ def _fixture_prices() -> dict:
 
 
 def test_horizon_14_day_replay_counts_extra_afternoon_buy_slots():
-    """Synthetic 14-day prices: savings delta and extra 14:00–16:00 buy slots."""
+    """Synthetic 14-day prices: savings delta and extra 14:00–16:00 buy slots.
+
+    EMS-47 packs later-day valley buys after today's last peak (prefer-today
+    commitment sizing), so afternoon extras / pool / savings differ from the
+    pre-prefer-today single late-pack window.
+    """
     by_date = _fixture_prices()
     dates = sorted(by_date)
     extra_afternoon = 0
@@ -307,8 +312,8 @@ def test_horizon_14_day_replay_counts_extra_afternoon_buy_slots():
                     and price.eur_per_kwh <= ceiling + 1e-9
                 ):
                     pool_afternoon += 1
-    assert extra_afternoon == 7
-    assert pool_afternoon == 88
+    assert extra_afternoon == 15
+    assert pool_afternoon == 76
     assert savings_short == 0.0
-    assert round(savings_long, 2) == 23.31
+    assert round(savings_long, 2) == 24.41
 
