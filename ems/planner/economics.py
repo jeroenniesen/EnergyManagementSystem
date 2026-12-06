@@ -251,6 +251,10 @@ def apply_daily_savings_floor(
     Reserve (`floor_soc`) is copied unchanged. Must-charge (#323) slots are exempt
     from this rewrite; manual override (#322) is applied later by the decision
     engine, not as a plan-slot kind here.
+
+    When the floor removes every remaining `GRID_CHARGE_TO_TARGET` slot, clear
+    plan-level `target_soc` so missed-window recovery (`check_charge_completion`
+    → `NOT_APPLICABLE`) cannot put buy slots back after an intentional no-buy.
     """
     if minimum_eur <= 1e-12:
         return plan
@@ -277,4 +281,8 @@ def apply_daily_savings_floor(
         slots.append(_drop_grid_charge(slot, reason, peak_after=peak_after))
     if not changed:
         return plan
-    return replace(plan, slots=tuple(slots))
+    out = replace(plan, slots=tuple(slots))
+    # No buy left → drop the committed charge target so recover_if_needed stays inert.
+    if not any(s.intent is _CHARGE for s in out.slots):
+        out = replace(out, target_soc=None)
+    return out
