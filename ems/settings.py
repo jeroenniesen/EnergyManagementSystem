@@ -314,12 +314,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         min=1, max=20,
     ),
     SettingsField(
-        "control.max_commitment_switches_per_day", "Max commitment switches/day", "int", 4,
+        "control.max_commitment_switches_per_day", "Max commitment switches/day", "int", 6,
         "control",
         help="Hard cap on mode writes for a committed grid-charge (GRID_CHARGE_TO_TARGET) per "
         "local day — independent of the routine cap above, so a spent routine budget cannot block "
-        "a planned cheap-charge window (#309). Prefer fewer morning HOLD↔ALLOW / catch-up flaps "
-        "(peak-hold anti-flap + commitment re-entry confirmation) over raising this limit.",
+        "a planned cheap-charge window (#309). Default 6 is a small buffer beside peak-hold "
+        "anti-flap + commitment re-entry confirmation (EMS-38 / #443); those flaps stay dampened.",
         min=1, max=10, advanced=True, applies="live",
     ),
     SettingsField(

@@ -69,7 +69,7 @@ class ModeController:
         dry_run: bool,
         allow_export_discharge: bool = False,
         max_switches_per_day: int = 10,
-        max_commitment_switches_per_day: int = 4,
+        max_commitment_switches_per_day: int = 6,
         commitment_reserve: int = 0,
         min_dwell_seconds: float = 600.0,
         tz: ZoneInfo | None = None,

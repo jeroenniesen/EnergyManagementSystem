@@ -125,7 +125,7 @@ def apply_control_settings(controller: ModeController, settings: dict[str, Any])
     """Push live `control.*` limits onto the ModeController (preserves switch counters)."""
     controller.max_switches_per_day = int(settings["control.max_switches_per_day"])
     controller.max_commitment_switches_per_day = int(
-        settings.get("control.max_commitment_switches_per_day", 4))
+        settings.get("control.max_commitment_switches_per_day", 6))
     controller.min_dwell = timedelta(seconds=float(settings["control.min_dwell_seconds"]))
     controller.allow_export_discharge = bool(
         settings.get("control.allow_export_discharge", False))
@@ -1925,7 +1925,7 @@ class ControlService:
         )
         commitment_used = int(getattr(self._controller, "commitment_switches_today", 0) or 0)
         commitment_cap = int(
-            getattr(self._controller, "max_commitment_switches_per_day", 4) or 4)
+            getattr(self._controller, "max_commitment_switches_per_day", 6) or 6)
         # Re-entry confirmation only while budget remains — a spent cap must still surface
         # `cap_reached` from decide() (not look like intent_pending).
         commitment_reentry = (

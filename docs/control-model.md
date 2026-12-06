@@ -39,7 +39,7 @@ Notes:
 - **Peak-hold anti-flap (EMS-38 / SPEC §8.8):** the **inverse** band — SoC **above** the floor latch, with a later `DISCHARGE_FOR_LOAD` / `EXPORT_FOR_PROFIT` still in the plan. Morning `HOLD`↔`ALLOW` thrash after an overnight buy drained the pack in vendor AUTO and re-fired catch-up `GRID_CHARGE` until `commitment_switches_today` hit the daily cap (Mini 2026-12-06: 4/4 by midday). Behaviour (`resolve_peak_hold_anti_flap`):
   1. While latched, remap `ALLOW_SELF_CONSUMPTION` → `HOLD_RESERVE` (prefer idle; do not spend bought kWh on daytime load before the peak).
   2. Real winter transitions stay open: `GRID_CHARGE_TO_TARGET`, `DISCHARGE_FOR_LOAD`, and `EXPORT_FOR_PROFIT` clear the latch and pass through.
-  3. **Commitment re-entry persistence:** the first `GRID_CHARGE` of the day still commands immediately; later catch-up CHARGE writes (when `commitment_switches_today > 0` and the device is not already charging) must persist `control.intent_persistence_cycles` like routine switches — prefer fewer flaps over raising `max_commitment_switches_per_day`.
+  3. **Commitment re-entry persistence:** the first `GRID_CHARGE` of the day still commands immediately; later catch-up CHARGE writes (when `commitment_switches_today > 0` and the device is not already charging) must persist `control.intent_persistence_cycles` like routine switches. Keep this dampening even with `max_commitment_switches_per_day` default 6 (buffer, not a substitute for fewer flaps).
 
 ## 3. Preconditions (checked before every overriding action)
 

@@ -140,7 +140,7 @@ def test_control_dry_run_setting_defaults_fail_safe():
 def test_anti_flap_control_knob_defaults():
     d = defaults()
     assert d["control.intent_persistence_cycles"] == 2
-    assert d["control.max_commitment_switches_per_day"] == 4
+    assert d["control.max_commitment_switches_per_day"] == 6
     assert d["control.commitment_reserve"] == 3  # deprecated key, still loads
     assert SETTINGS_BY_KEY["control.intent_persistence_cycles"].type == "int"
     assert SETTINGS_BY_KEY["control.intent_persistence_cycles"].min == 1
