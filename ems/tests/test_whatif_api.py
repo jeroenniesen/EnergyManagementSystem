@@ -463,7 +463,9 @@ def test_opportunities_replay_is_read_only_cached_and_reports_what_was_tried(tmp
         assert item["kind"] in {"check", "setting"}
         if item["kind"] == "setting":
             assert item["delta_eur"] > 0 and item["simulation"] is True
-            assert not any(k.startswith(("control.", "battery.min_reserve")) for k in item["overrides"])
+            assert not any(
+                k.startswith(("control.", "battery.min_reserve")) for k in item["overrides"]
+            )
 
 
 def test_opportunities_flags_an_unconfirmed_export_model_first(tmp_path):
