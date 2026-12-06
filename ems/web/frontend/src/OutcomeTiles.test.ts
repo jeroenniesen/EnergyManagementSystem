@@ -8,7 +8,7 @@ import { HOME_TILE } from "./labels";
 
 const report: Report = {
   partial: false,
-  flows: { has_data: true, grid_import_kwh: 3.2 },
+  flows: { has_data: true, grid_import_kwh: 3.2, solar_self_consumption_pct: 80 },
   scores: [
     {
       key: "self_consumption",

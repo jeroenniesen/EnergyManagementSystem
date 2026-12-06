@@ -3366,3 +3366,35 @@ body {
 .seg-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .profile .field-hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
 .profile .field-error { margin: 0; color: var(--error); font-size: 0.85rem; }
+
+/* Money-first Home (UX review PR 3): month-to-date savings is the first number on Home. */
+.money-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 8px 20px;
+  align-items: center; margin: 0 0 12px; padding: 14px 18px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.money-card-main {
+  display: grid; gap: 2px; text-align: left; font: inherit; color: var(--text);
+  background: none; border: 0; padding: 0; cursor: pointer; min-height: 44px; min-width: 0;
+}
+.money-card-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.money-card-main:hover .money-card-value { text-decoration: underline; text-underline-offset: 4px; }
+.money-card-label { color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.money-card-value {
+  font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.money-card-value.is-good { color: var(--green-text); }
+.money-card-value.is-calm { color: var(--text); font-size: 1.15rem; }
+.money-card-none { color: var(--muted); font-size: 0.95rem; }
+.money-card-days { color: var(--muted); font-size: 0.75rem; }
+.money-card-facts {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: 4px;
+  font-size: 0.85rem; color: var(--muted); text-align: right;
+}
+.money-card-facts li { white-space: nowrap; }
+@media (max-width: 640px) {
+  .money-card { grid-template-columns: minmax(0, 1fr); }
+  .money-card-facts { text-align: left; }
+  .money-card-facts li { white-space: normal; }
+}

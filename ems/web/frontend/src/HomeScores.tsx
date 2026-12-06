@@ -18,6 +18,7 @@ export type Report = {
     has_data: boolean;
     home_kwh?: number;
     grid_import_kwh?: number;
+    solar_self_consumption_pct?: number | null;
   };
   scores: Score[];
 };

@@ -56,6 +56,7 @@ import { OverrideCard } from "./Override";
 import { CarCard } from "./CarCard";
 import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
+import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
@@ -547,6 +548,10 @@ export function App() {
   // fetch (OutcomeTiles show "—" / measuring; a later failure keeps the last-known value,
   // same best-effort convention as the other polled cards below).
   const [savedToday, setSavedToday] = useState<SavedToday | null>(null);
+  // Money-first Home: measured € paid for grid energy today (same /api/finance day call).
+  const [gridCostToday, setGridCostToday] = useState<number | null>(null);
+  // Month-to-date / pace / yesterday / plan estimate — own slow refresh (MoneyCard).
+  const money = useMoneySummary();
   const [report, setReport] = useState<Report | null>(null);
   const emptyFreshness = (): TileFreshness => ({ updatedAt: null, stale: true });
   const [tileFreshness, setTileFreshness] = useState({
@@ -770,8 +775,9 @@ export function App() {
       // show measuring (—) instead of inventing a number.
       fill(
         `/api/finance?period=day&date=${todayStr()}`,
-        (v: { totals?: { saved_eur: number | null } }) => {
+        (v: { totals?: { saved_eur: number | null; grid_cost_eur?: number | null } }) => {
           const eurVal = v?.totals?.saved_eur;
+          setGridCostToday(v?.totals?.grid_cost_eur ?? null);
           setSavedToday(eurVal == null ? { status: "measuring" } : { status: "measured", eur: eurVal });
           setTileFreshness((current) => ({
             ...current,
@@ -934,6 +940,7 @@ export function App() {
     onTrackMessage: story?.on_track?.message,
     scoreSummary: summary?.text,
     priceFallback: priceFallbackActive,
+    expectedTodayEur: money?.expectedToday ?? null,
   });
   const heroTone = priceFallbackActive ? "watching" : (home?.tone ?? "watching");
   // B-98 fix: confidence reason under the chip is Dutch-mapped; hide unmapped EN API copy.
@@ -1268,6 +1275,11 @@ export function App() {
         </section>
       )}
 
+      {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
+      {view === "dashboard" && !error && (
+        <MoneyCard summary={money} onOpen={() => navigate("insights")} />
+      )}
+
       {/* Issue #79 / B-94: DeviceHealth — full strip when attention needed; quiet one-line
           disclosure when healthy so the first viewport keeps room for tiles + PlanStory. */}
       {view === "dashboard" && !error && (freshness || deviceHealth) && (
@@ -1326,6 +1338,8 @@ export function App() {
             onOpenFinance={() => navigate("insights")}
             onOpenBattery={batteryHasDetail ? () => setBatteryDetail("soc") : undefined}
             freshness={tileFreshness}
+            expectedToday={money?.expectedToday ?? null}
+            gridCostToday={gridCostToday}
           />
           {/* B-101 / B-87: PlanStory is the first major visual after tiles — Nu/Waarom and
               evening-peak sit below the chart, not between tiles and chart. */}
