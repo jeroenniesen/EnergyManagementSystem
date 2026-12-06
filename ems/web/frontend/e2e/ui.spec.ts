@@ -4306,6 +4306,8 @@ test.describe("EMS dashboard", () => {
 
     await page.getByTestId("money-card-open").click();
     await expect(page).toHaveURL(/#insights/);
+    // The card summarises the month, so Insights opens on the month view.
+    await expect(page.getByTestId("period-month")).toHaveAttribute("aria-pressed", "true");
   });
 
   test("money card frames a negative month calmly and shows a negative grid cost as money back", async ({ page }) => {

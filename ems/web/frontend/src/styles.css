@@ -2860,6 +2860,30 @@ body {
 @media (max-width: 560px) {
   .fin-tiles { flex-direction: column; }
 }
+/* UX review PR 4: one headline + bill waterfall (bars decorative; text carries the figures). */
+.fin-headline { margin: 4px 0 2px; }
+.fin-val-lg { font-size: 30px; line-height: 1.15; }
+.fin-waterfall {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; margin: 10px 0;
+}
+.fin-wf-title { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+.fin-wf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fin-wf-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label val" "track track";
+  column-gap: 12px; row-gap: 4px; font-size: 13px;
+}
+.fin-wf-label { grid-area: label; }
+.fin-wf-detail { display: block; color: var(--muted); font-size: 12px; }
+.fin-wf-val { grid-area: val; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.fin-wf-track { grid-area: track; position: relative; height: 8px; border-radius: 4px; background: var(--line); }
+.fin-wf-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.fin-wf-bar.is-total { background: var(--muted); }
+.fin-wf-bar.is-saving { background: var(--green); }
+.fin-wf-bar.is-cost { background: var(--amber); }
+.fin-wf-row.is-result { border-top: 1px solid var(--line); padding-top: 8px; }
+.fin-more { margin-top: 10px; }
+.fin-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; min-height: 44px; display: flex; align-items: center; }
 
 /* ---- Insights: gas panel (m³ → kWh-equivalent → € → CO₂) ---- */
 .gas-panel {

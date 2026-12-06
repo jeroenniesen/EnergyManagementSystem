@@ -665,7 +665,7 @@ const FINANCE = {
     grid_import_kwh: 7.4, grid_export_kwh: 2.0,
   }],
   totals: {
-    grid_cost_eur: 1.42, battery_cost_eur: 0.11, saved_eur: 0.78,
+    grid_cost_eur: 1.42, battery_cost_eur: 0.11, saved_eur: 0.78, baseline_cost_eur: 2.31,
     solar_self_use_eur: 0.20, avoided_expensive_eur: 0.50, battery_contribution_eur: 0.08,
     grid_import_kwh: 7.4, grid_export_kwh: 2.0, days_with_prices: 1, days_with_data: 1,
     days_with_coverage_gap: 0, days_without_data: 0,
@@ -735,17 +735,26 @@ test.describe("Insights: behavior chart + money", () => {
     const fin = page.getByTestId("finance-section");
     await expect(fin).toBeVisible();
     await expect(page.getByTestId("fin-saved")).toContainText("€0.78");
+    await expect(fin).toContainText("gemeten, na slijtage");
+    await expect(page.getByTestId("fin-baseline")).toContainText("zonder batterij");
+    // Bill waterfall: without battery → savings parts → what you paid (power + wear).
+    await expect(page.getByTestId("fin-waterfall")).toBeVisible();
+    await expect(page.getByTestId("fin-wf-baseline")).toContainText("€2.31");
+    await expect(page.getByTestId("fin-solar-self-use")).toContainText("−€0.20");
+    await expect(page.getByTestId("fin-avoided-expensive")).toContainText("−€0.50");
+    await expect(page.getByTestId("fin-battery-contribution")).toContainText("−€0.08");
+    await expect(page.getByTestId("fin-avoided-expensive")).toContainText("Niet ingekocht in dure uren");
+    await expect(page.getByTestId("fin-wf-paid")).toContainText("€1.53");
     await expect(page.getByTestId("fin-grid")).toContainText("€1.42");
     await expect(page.getByTestId("fin-wear")).toContainText("€0.11");
-    await expect(fin).toContainText("measured, after wear");
-    await expect(page.getByTestId("fin-baseline")).toContainText("without a battery");
-    await expect(page.getByTestId("fin-breakdown")).toBeVisible();
-    await expect(page.getByTestId("fin-solar-self-use")).toContainText("€0.20");
-    await expect(page.getByTestId("fin-avoided-expensive")).toContainText("€0.50");
-    await expect(page.getByTestId("fin-battery-contribution")).toContainText("€0.08");
-    await expect(page.getByTestId("fin-avoided-expensive")).toContainText("not bought at expensive");
     await expect(fin).not.toContainText("vermeden piekprijs");
     await expect(fin).not.toContainText("peak-price");
+    // Money leads Insights: the finance section comes before the score grid.
+    const finBox = await fin.boundingBox();
+    const scoresBox = await page.getByTestId("score-grid").boundingBox();
+    expect(finBox!.y).toBeLessThan(scoresBox!.y);
+    // The vs-AUTO comparison is one tap deeper, not competing with the headline.
+    await expect(page.getByTestId("fin-vs-auto")).toBeHidden();
   });
 
   test("shows gesimuleerd EMS-vs-AUTO tile including negative outcomes (#131)", async ({ page }) => {
@@ -768,11 +777,12 @@ test.describe("Insights: behavior chart + money", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await page.getByTestId("period-month").click();
+    await page.getByTestId("fin-more").locator("summary").click();
     const tile = page.getByTestId("fin-vs-auto");
     await expect(tile).toBeVisible();
     await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("−€1.25");
     await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("gesimuleerd");
-    await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("last 90 days");
+    await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("laatste 90 dagen");
     const note = page.getByTestId("fin-vs-auto-note");
     await expect(note).toContainText("0.90");
     await expect(note).toContainText("50 W");
@@ -815,8 +825,8 @@ test.describe("Insights: behavior chart + money", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await page.getByTestId("period-month").click();
-    await expect(page.getByTestId("fin-caveat")).toContainText("Coverage gap");
-    await expect(page.getByTestId("fin-caveat")).toContainText("gaps");
+    await expect(page.getByTestId("fin-caveat")).toContainText("Dekking onvolledig");
+    await expect(page.getByTestId("fin-caveat")).toContainText("gaten");
     await expect(page.getByTestId("fin-bar-gap-2026-06-02")).toHaveCount(1);
   });
 
@@ -837,7 +847,7 @@ test.describe("Insights: behavior chart + money", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("fin-caveat")).toContainText("No price history recorded yet");
+    await expect(page.getByTestId("fin-caveat")).toContainText("Nog geen prijshistorie vastgelegd");
     await expect(page.getByTestId("fin-saved")).toHaveCount(0); // never invent a € figure
   });
 
@@ -852,7 +862,7 @@ test.describe("Insights: behavior chart + money", () => {
     await page.goto("/#insights");
     await expect(page.getByTestId("score-grid")).toBeVisible();
     await expect(page.getByTestId("energy-behavior")).toBeVisible();
-    await expect(page.getByTestId("fin-error")).toContainText("Money history could not be loaded");
+    await expect(page.getByTestId("fin-error")).toContainText("Geldhistorie kon niet worden geladen");
   });
 });
 

@@ -61,7 +61,7 @@ import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
 import { TradingView } from "./Trading";
-import { Insights } from "./Insights";
+import { Insights, type Period as InsightsPeriod } from "./Insights";
 import { HomeScores, type Report } from "./HomeScores";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
@@ -673,7 +673,11 @@ export function App() {
   // bare `navigate("manage")` opens the Settings sub-tab and the hash stays #manage. `section`
   // deep-links a Settings section (`#manage/settings/<id>`, e.g. "planner", "ev"); omitting it
   // clears any section a previous deep-link left pending.
+  // The Home money card opens Insights on the month it summarises; other entries start on "day".
+  const [insightsPeriod, setInsightsPeriod] = useState<InsightsPeriod>("day");
+
   function navigate(next: ViewName, tab: ManageTab = "settings", section?: string) {
+    if (next === "insights" && view !== "insights") setInsightsPeriod("day");
     const hash = serialiseAppHash(next, next === "manage" ? tab : "settings", section);
     if (window.location.hash.replace(/^#\/?/, "") !== hash) {
       window.location.hash = hash;
@@ -1277,7 +1281,13 @@ export function App() {
 
       {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
       {view === "dashboard" && !error && (
-        <MoneyCard summary={money} onOpen={() => navigate("insights")} />
+        <MoneyCard
+          summary={money}
+          onOpen={() => {
+            navigate("insights");
+            setInsightsPeriod("month");
+          }}
+        />
       )}
 
       {/* Issue #79 / B-94: DeviceHealth — full strip when attention needed; quiet one-line
@@ -1316,7 +1326,9 @@ export function App() {
         />
       )}
 
-      {view === "insights" && <Insights canOperate={canOperate} />}
+      {view === "insights" && (
+        <Insights key={insightsPeriod} canOperate={canOperate} initialPeriod={insightsPeriod} />
+      )}
 
       {view === "chat" && <ChatPanel canOperate={canOperate} />}
 
