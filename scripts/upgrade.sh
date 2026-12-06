@@ -16,6 +16,9 @@
 # What it does
 #   1. Back up config (+ local secrets) under ems/data/upgrade-backups/<timestamp>/
 #   2. Update code (git pull --ff-only, or tarball) without clobbering that config
+#      — if the working tree has staged/unstaged tracked edits (e.g. a dirty
+#        scripts/upgrade.sh), stash or backup them first so ff-only merge can proceed,
+#        then restore/report leftovers. Never discards live config.yaml or ems/data/.
 #   3. Restore operator config.yaml; verify arming keys did not drift to mock
 #   4. Rebuild dashboard + sync Python env + restart LaunchAgent / systemd --user
 #
@@ -41,6 +44,10 @@ DRY_RUN=0
 NO_RESTART=0
 MERGE_KEYS=0
 INSTALL_ARGS=()
+# Dirty-tree autostash state — always set so `set -u` is safe even when unused.
+DIRTY_STASH_CREATED=0
+DIRTY_STASH_MESSAGE=""
+DIRTY_BACKUP_DIR=""
 
 say()  { printf '\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m✓ %s\033[0m\n' "$*"; }
@@ -190,6 +197,10 @@ if [ "$DRY_RUN" = 1 ]; then
   [ -f "$CONFIG" ] && run_preserve snapshot "$CONFIG" || true
   if [ -d "$TARGET/.git" ] && command -v git >/dev/null 2>&1; then
     say "Would: git fetch + ff-only merge of origin/$BRANCH (config.yaml side-stepped then restored)"
+    # Tracked dirty only (--untracked-files=no): never treat ems/data as blocking.
+    if [ -n "$(git -C "$TARGET" status --porcelain --untracked-files=no 2>/dev/null || true)" ]; then
+      say "Would: stash/backup staged+unstaged tracked edits before ff-merge, then restore/report"
+    fi
   else
     say "Would: download tarball refs/heads/$BRANCH and rsync excluding config.yaml + ems/data"
   fi
@@ -241,6 +252,133 @@ restore_operator_config() {
   shopt -u nullglob
 }
 
+# Porcelain for tracked paths only. Untracked (ems/data, secrets, .env) stay put.
+tracked_dirty_status() {
+  git status --porcelain --untracked-files=no
+}
+
+# Copy dirty tracked paths into BACKUP_DIR/dirty-workdir, then reset them so
+# ff-only merge can proceed. Never touches config.yaml (already aside) or ems/data/.
+backup_and_clear_dirty_tracked() {
+  DIRTY_BACKUP_DIR="$BACKUP_DIR/dirty-workdir"
+  mkdir -p "$DIRTY_BACKUP_DIR"
+  local line path
+  while IFS= read -r line || [ -n "${line}" ]; do
+    [ -z "${line}" ] && continue
+    # Porcelain: first two cols are XY status; path follows.
+    path="${line:3}"
+    # Rename/copy: "XY old -> new"
+    case "$path" in
+      *' -> '*) path="${path##* -> }" ;;
+    esac
+    # Strip optional porcelain quotes
+    path="${path#\"}"
+    path="${path%\"}"
+    [ -z "${path}" ] && continue
+    [ "${path}" = "config.yaml" ] && continue
+    case "${path}" in
+      ems/data|ems/data/*) continue ;;
+    esac
+    if [ -e "$TARGET/$path" ] || [ -L "$TARGET/$path" ]; then
+      mkdir -p "$DIRTY_BACKUP_DIR/$(dirname "$path")"
+      cp -a "$TARGET/$path" "$DIRTY_BACKUP_DIR/$path"
+    fi
+    # Clear index + worktree for this path (portable: no `git restore` required).
+    git reset HEAD -- "$path" >/dev/null 2>&1 || true
+    git checkout HEAD -- "$path" >/dev/null 2>&1 || true
+  done <<EOF
+$(tracked_dirty_status || true)
+EOF
+  echo "dirty_workdir_backup=$DIRTY_BACKUP_DIR" >> "$BACKUP_DIR/MANIFEST.txt"
+  ok "Backed up dirty tracked files → $DIRTY_BACKUP_DIR"
+}
+
+# Stash (preferred) or backup+clear tracked dirt so ff-only merge is not blocked
+# by a staged scripts/upgrade.sh (Mini tip 1037a6a) or similar local edits.
+stash_or_backup_dirty_tree() {
+  local dirty
+  dirty="$(tracked_dirty_status || true)"
+  if [ -z "${dirty}" ]; then
+    return 0
+  fi
+
+  say "Local tracked changes detected — preserving before ff-merge..."
+  printf '%s\n' "$dirty" > "$BACKUP_DIR/pre-merge-dirty-status.txt"
+  echo "pre_merge_dirty=1" >> "$BACKUP_DIR/MANIFEST.txt"
+
+  DIRTY_STASH_MESSAGE="ems-upgrade-autostash ${TS}"
+  # No -u / --include-untracked: never scoop ems/data, secrets, or .env.
+  if git stash push -m "$DIRTY_STASH_MESSAGE" --quiet; then
+    if [ -z "$(tracked_dirty_status || true)" ]; then
+      DIRTY_STASH_CREATED=1
+      echo "dirty_stash_message=$DIRTY_STASH_MESSAGE" >> "$BACKUP_DIR/MANIFEST.txt"
+      ok "Stashed local tracked changes ($DIRTY_STASH_MESSAGE)"
+      return 0
+    fi
+    warn "git stash left tracked dirt — falling back to dirty-workdir backup"
+  else
+    warn "git stash failed — falling back to dirty-workdir backup"
+  fi
+
+  backup_and_clear_dirty_tracked
+  if [ -n "$(tracked_dirty_status || true)" ]; then
+    restore_operator_config
+    die "Could not clear tracked local changes for ff-only merge.
+  Dirty status saved at: $BACKUP_DIR/pre-merge-dirty-status.txt
+  File backup (if any): ${DIRTY_BACKUP_DIR:-"(none)"}
+  Config backup: $BACKUP_DIR/config.yaml"
+  fi
+}
+
+# After merge + operator config restore: pop autostash / report leftovers.
+# Always re-assert operator config.yaml so a stash pop cannot clobber live arming.
+# On stash-pop conflict: reset tracked files to the ff tip (stash kept) so install.sh
+# never runs against <<<<<<< markers — then restore operator config and refuse install
+# if any unmerged paths remain.
+restore_dirty_tree_after_merge() {
+  if [ "${DIRTY_STASH_CREATED}" = 1 ]; then
+    local stash_ref=""
+    # Match our message; take the newest hit.
+    stash_ref="$(
+      git stash list --format='%gd %s' 2>/dev/null \
+        | awk -v m="$DIRTY_STASH_MESSAGE" 'index($0, m) { print $1; exit }'
+    )"
+    if [ -n "${stash_ref}" ]; then
+      say "Restoring pre-upgrade local changes from ${stash_ref}..."
+      if git stash pop "${stash_ref}"; then
+        ok "Restored local changes from ${stash_ref}"
+      else
+        warn "Stash pop had conflicts — resetting tracked files to HEAD (stash kept).
+  Re-apply manually from: git stash list  # look for: $DIRTY_STASH_MESSAGE
+  Status snapshot: $BACKUP_DIR/pre-merge-dirty-status.txt"
+        # Clears UU / conflict markers. Does not touch ignored ems/data or untracked secrets.
+        # Must run BEFORE restoring operator config.yaml (reset would replace it with starter).
+        git reset --hard HEAD
+      fi
+    else
+      warn "Autostash entry not found (already applied?). See git stash list /
+  $BACKUP_DIR/pre-merge-dirty-status.txt"
+    fi
+  elif [ -n "${DIRTY_BACKUP_DIR}" ] && [ -d "$DIRTY_BACKUP_DIR" ]; then
+    warn "Pre-upgrade dirty tracked files backed up at $DIRTY_BACKUP_DIR
+  (not auto-merged). Compare and re-apply manually if still needed."
+  fi
+
+  # Operator config always wins over anything a stash pop / reset restored.
+  if [ -f "$BACKUP_DIR/config.yaml" ]; then
+    cp -p "$BACKUP_DIR/config.yaml" "$CONFIG"
+  fi
+
+  local unmerged=""
+  unmerged="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+  if [ -n "${unmerged}" ]; then
+    die "Unmerged paths remain after dirty-tree restore — refusing install:
+  ${unmerged}
+  Config backup: $BACKUP_DIR/config.yaml
+  Clear with: git reset --hard HEAD && cp -p \"$BACKUP_DIR/config.yaml\" \"$CONFIG\""
+  fi
+}
+
 update_via_git() {
   # Brace ${BRANCH}: under set -u, macOS bash can treat unbraced $BRANCH + U+2026
   # ellipsis glued to the name as an unbound parameter. Keep the ellipsis literal.
@@ -251,8 +389,20 @@ update_via_git() {
   cur="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
 
   # Move operator config aside so checkout/merge cannot abort on local edits and cannot
-  # leave the tracked mock starter in place after the upgrade.
+  # leave the tracked mock starter in place after the upgrade. Do this *before*
+  # stashing so operator config.yaml is never part of the autostash payload.
   side_step_config
+
+  # Rematerialize HEAD's tracked starter at config.yaml so the aside does not look
+  # like a worktree deletion to `git stash` / porcelain. Operator bytes are already
+  # safe in $BACKUP_DIR/config.yaml and are restored after the merge.
+  if git show HEAD:config.yaml >/dev/null 2>&1; then
+    git checkout HEAD -- config.yaml
+  fi
+
+  # Staged/unstaged tracked dirt (e.g. scripts/upgrade.sh) blocks ff-only merge —
+  # stash or backup it now. Untracked ems/data stays untouched.
+  stash_or_backup_dirty_tree
 
   if [ "$cur" != "$BRANCH" ] && [ "$cur" != "HEAD" ]; then
     warn "Checkout is on '$cur' — switching to '$BRANCH' for the upgrade"
@@ -267,15 +417,19 @@ update_via_git() {
   say "Fast-forward merge origin/${BRANCH}..."
   if ! git merge --ff-only "origin/$BRANCH"; then
     restore_operator_config
+    # Leave autostash in place for the operator; do not drop on merge failure.
     die "git merge --ff-only origin/$BRANCH failed (diverged history?).
   Resolve manually, then re-run. Your config backup is at:
-    $BACKUP_DIR/config.yaml"
+    $BACKUP_DIR/config.yaml
+  Autostash (if any): $DIRTY_STASH_MESSAGE
+  Dirty snapshot: $BACKUP_DIR/pre-merge-dirty-status.txt"
   fi
 
   if [ -f "$CONFIG" ]; then
     cp -p "$CONFIG" "$UPSTREAM_STARTER"
   fi
   restore_operator_config
+  restore_dirty_tree_after_merge
 }
 
 update_via_tarball() {

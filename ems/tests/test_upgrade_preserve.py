@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -162,3 +163,172 @@ def test_upgrade_sh_no_unbraced_var_glued_to_ellipsis():
         check=False,
     )
     assert probe.returncode == 0, probe.stderr or probe.stdout
+
+
+def test_upgrade_sh_declares_dirty_tree_helpers():
+    """Guard: dirty/staged handling must stay wired (Mini tip 1037a6a regression)."""
+    text = (REPO / "scripts" / "upgrade.sh").read_text(encoding="utf-8")
+    for needle in (
+        "DIRTY_STASH_CREATED=0",
+        "stash_or_backup_dirty_tree",
+        "restore_dirty_tree_after_merge",
+        "tracked_dirty_status",
+        "--untracked-files=no",
+    ):
+        assert needle in text, f"missing dirty-tree helper/wiring: {needle}"
+
+
+def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def _seed_minimal_install(root: Path, *, upgrade_body: str, config_body: str) -> None:
+    """Bare-bones tree that upgrade.sh's git path can drive (stub install.sh)."""
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
+    (root / "ems" / "data").mkdir(parents=True, exist_ok=True)
+    (root / "scripts" / "upgrade.sh").write_text(upgrade_body, encoding="utf-8")
+    # Stub preserve helper — avoids needing PyYAML in a bare fixture tree.
+    (root / "scripts" / "upgrade_preserve.py").write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "cmd = sys.argv[1] if len(sys.argv) > 1 else ''\n"
+        "if cmd == 'snapshot':\n"
+        "    print(json.dumps({'dev.mode': 'live', 'control.dry_run': False}))\n"
+        "    raise SystemExit(0)\n"
+        "if cmd in ('verify', 'merge-missing'):\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(2)\n",
+        encoding="utf-8",
+    )
+    (root / "scripts" / "install.sh").write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\necho stub-install ok\n",
+        encoding="utf-8",
+    )
+    (root / "scripts" / "install.sh").chmod(0o755)
+    (root / "config.yaml").write_text(config_body, encoding="utf-8")
+    (root / "VERSION.txt").write_text("v1\n", encoding="utf-8")
+
+
+def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
+    """Reproduce Mini failure: staged local scripts/upgrade.sh must not block ff-only.
+
+    tip 1037a6a: progress lines ran, then ff-only merge aborted on a dirty staged
+    upgrade.sh and the operator fell back to a manual install. After this fix the
+    script stashes tracked dirt, merges, restores operator config, and exits 0.
+    """
+    remote = tmp_path / "remote.git"
+    install = tmp_path / "install"
+    remote.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+
+    work = tmp_path / "seed"
+    work.mkdir()
+    _git(work, "init", "-b", "main")
+    _git(work, "config", "user.email", "ems-test@example.com")
+    _git(work, "config", "user.name", "EMS Test")
+    _git(work, "remote", "add", "origin", str(remote))
+
+    starter_cfg = (
+        "dev:\n  mode: mock\ncontrol:\n  dry_run: true\n"
+        "sources:\n  mode: mock\nprices:\n  provider: mock\n"
+    )
+    live_cfg = (
+        "dev:\n  mode: live\ncontrol:\n  dry_run: false\n"
+        "sources:\n  mode: mock\nprices:\n  provider: mock\n"
+    )
+    upgrade_v1 = (
+        "#!/usr/bin/env bash\n# Upgrade a RUNNING install\necho placeholder-v1\n"
+    )
+    upgrade_v2 = (
+        "#!/usr/bin/env bash\n"
+        "# Upgrade a RUNNING install (upstream-v2)\n"
+        "echo placeholder-v2\n"
+    )
+    dirty_local = (
+        "#!/usr/bin/env bash\n"
+        "# Upgrade a RUNNING install (local-staged-dirt)\n"
+        "echo placeholder-dirty\n"
+    )
+    _seed_minimal_install(work, upgrade_body=upgrade_v1, config_body=starter_cfg)
+    _git(work, "add", "-A")
+    _git(work, "commit", "-m", "seed v1")
+    _git(work, "push", "-u", "origin", "main")
+
+    (work / "scripts" / "upgrade.sh").write_text(upgrade_v2, encoding="utf-8")
+    (work / "VERSION.txt").write_text("v2\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-m", "upstream v2")
+    _git(work, "push", "origin", "main")
+    upstream_sha = _git(work, "rev-parse", "HEAD").stdout.strip()
+
+    _git(tmp_path, "clone", str(remote), str(install))
+    _git(install, "config", "user.email", "ems-test@example.com")
+    _git(install, "config", "user.name", "EMS Test")
+    _git(install, "reset", "--hard", "HEAD~1")
+    assert (install / "VERSION.txt").read_text(encoding="utf-8") == "v1\n"
+
+    (install / "config.yaml").write_text(live_cfg, encoding="utf-8")
+    sentinel = install / "ems" / "data" / "ems.sqlite"
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.write_bytes(b"sqlite-sentinel")
+
+    (install / "scripts" / "upgrade.sh").write_text(dirty_local, encoding="utf-8")
+    _git(install, "add", "scripts/upgrade.sh")
+    porcelain = _git(install, "status", "--porcelain", "--untracked-files=no")
+    assert "scripts/upgrade.sh" in porcelain.stdout
+
+    # Run tip upgrade.sh from the repo under test; EMS_DIR selects the clone.
+    tip_script = REPO / "scripts" / "upgrade.sh"
+    proc = subprocess.run(
+        ["bash", str(tip_script), "--no-restart"],
+        cwd=str(install),
+        env={**os.environ, "EMS_DIR": str(install)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    assert proc.returncode == 0, combined
+    assert "stub-install ok" in proc.stdout
+    assert (
+        "Stashed local tracked changes" in combined
+        or "dirty-workdir" in combined
+    )
+    assert (install / "VERSION.txt").read_text(encoding="utf-8") == "v2\n"
+    head = _git(install, "rev-parse", "HEAD").stdout.strip()
+    assert head == upstream_sha
+    restored = yaml.safe_load((install / "config.yaml").read_text(encoding="utf-8"))
+    assert restored["dev"]["mode"] == "live"
+    assert restored["control"]["dry_run"] is False
+    assert sentinel.read_bytes() == b"sqlite-sentinel"
+    assert (install / "config.yaml").read_text(encoding="utf-8") == live_cfg
+
+    # Conflicted stash pop must not leave UU / <<<<<<< for install.sh (Grok #453).
+    unmerged = _git(install, "diff", "--name-only", "--diff-filter=U")
+    assert unmerged.stdout.strip() == "", unmerged.stdout
+    merged_upgrade = (install / "scripts" / "upgrade.sh").read_text(encoding="utf-8")
+    assert "<<<<<<<" not in merged_upgrade
+    assert "upstream-v2" in merged_upgrade
+    bash_n = subprocess.run(
+        ["bash", "-n", str(install / "scripts" / "upgrade.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bash_n.returncode == 0, bash_n.stderr or bash_n.stdout
+
+    backups = sorted((install / "ems" / "data" / "upgrade-backups").glob("*"))
+    assert backups, "expected an upgrade-backups/<ts> directory"
+    manifest = (backups[-1] / "MANIFEST.txt").read_text(encoding="utf-8")
+    assert "config.yaml" in manifest
+    assert "pre_merge_dirty=1" in manifest
+    assert (backups[-1] / "pre-merge-dirty-status.txt").is_file()
+    assert (
+        "dirty_stash_message=" in manifest or "dirty_workdir_backup=" in manifest
+    )
