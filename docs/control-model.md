@@ -40,7 +40,7 @@ Notes:
   1. **Arm only** when the planner already emits `HOLD_RESERVE` with a later `DISCHARGE_FOR_LOAD` / `EXPORT_FOR_PROFIT`. Fresh `ALLOW_SELF_CONSUMPTION` is **never** remapped — summer adaptive solar-first / house-on-battery stay AUTO, and fail-safe / unsafe-plan ALLOW must stay vendor self-consumption.
   2. **While latched**, remap `ALLOW` → `HOLD` (including a one-cycle no-trade plan blip). Sustained no-peak for `control.intent_persistence_cycles` consecutive cycles **releases** so #442 no-trade / flat-day preserve is not frozen into IDLE. Fail-safe / unsafe validation clears immediately.
   3. Real winter transitions stay open: `GRID_CHARGE_TO_TARGET`, `DISCHARGE_FOR_LOAD`, and `EXPORT_FOR_PROFIT` clear the latch and pass through.
-  4. **Commitment re-entry persistence:** the first `GRID_CHARGE` of the **local** day still commands immediately (use the date-aware commitment counter so yesterday's count cannot delay today's first charge); later catch-up CHARGE writes (when today's commitment count `> 0` and the device is not already charging) must persist `control.intent_persistence_cycles` like routine switches — prefer fewer flaps over raising `max_commitment_switches_per_day`.
+  4. **Commitment re-entry persistence:** the first `GRID_CHARGE` of the **local** day still commands immediately (use the date-aware commitment counter so yesterday's count cannot delay today's first charge); later catch-up CHARGE writes (when today's commitment count `> 0` and the device is not already charging) must persist `control.intent_persistence_cycles` like routine switches. Keep this dampening even with `max_commitment_switches_per_day` default 6 (buffer, not a substitute for fewer flaps).
 
 ## 3. Preconditions (checked before every overriding action)
 

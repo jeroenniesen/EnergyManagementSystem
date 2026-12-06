@@ -469,12 +469,13 @@ def test_spent_commitment_cap_surfaces_cap_reached():
     controller.driver.apply(PhysicalMode.IDLE)
     controller.last_requested_action = PhysicalMode.IDLE
     controller.last_confirmed_action = PhysicalMode.IDLE
-    controller.commitment_switches_today = 4
+    cap = int(controller.max_commitment_switches_per_day)  # default 6 after #445
+    controller.commitment_switches_today = cap
     controller._counter_date = NOW.astimezone(TZ).date()
     svc, _ctx = _service(controller, soc=86.0)
     svc._settings["control.intent_persistence_cycles"] = 2
     svc.effective_intent = lambda now: _CHARGE
     rows = svc.control_tick(NOW)
     assert controller.driver.current_mode() is PhysicalMode.IDLE
-    assert controller.commitment_switches_today == 4
+    assert controller.commitment_switches_today == cap
     assert rows and rows[0]["detail"]["outcome"] == "cap_reached"
