@@ -917,6 +917,17 @@ export function Settings({
     };
   }, []);
 
+  async function refreshStrategyActive() {
+    try {
+      const r = await apiFetch("/api/strategy");
+      if (!r.ok) return;
+      const b: { active?: string } = await r.json();
+      if (typeof b.active === "string") setStrategyActive(b.active);
+    } catch {
+      /* best-effort — treat as non-winter until known */
+    }
+  }
+
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -1126,6 +1137,11 @@ export function Settings({
       setArmConfirming(false);
       setStatus("saved");
       setBoundsRefreshKey((k) => k + 1);
+      // EMS-42 follow-up: season can change in this same Settings visit — refresh resolved
+      // active so the night-reserve lock tracks winter/summer without remounting Manage.
+      if ("strategy.mode" in changed) {
+        await refreshStrategyActive();
+      }
       if (restartGroups.length) {
         setRestartPending((prev) => new Set([...prev, ...restartGroups]));
         setRestartPendingKeys((prev) => new Set([...prev, ...restartKeys]));

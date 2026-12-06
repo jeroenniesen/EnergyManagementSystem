@@ -97,7 +97,11 @@ describe("nightReserveUiActive (EMS-42)", () => {
     expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/piekverbruik/);
     expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/minimumreserve/);
     expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/niet uit nacht-reserve/);
+    expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/Deze instelling/);
+    expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).not.toMatch(/schuif/i);
     expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).not.toMatch(/SoC/i);
+    expect(HOME_NIGHT_RESERVE.winterCardLabel).toBe("Nacht-reserve");
+    expect(HOME_NIGHT_RESERVE.winterCardBadge).toBe("Winter");
     const html = renderToStaticMarkup(createElement(NightReserveWinterInactiveHint));
     expect(html).toContain('data-testid="night-reserve-winter-inactive"');
     expect(html).toContain(HOME_NIGHT_RESERVE.winterInactiveExplainer);

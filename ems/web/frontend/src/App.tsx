@@ -367,9 +367,9 @@ function NightReserveWinterNote() {
   return (
     <section className="charge-need reserve-advice" data-testid="reserve-advice-winter">
       <div className="override-head">
-        <span className="metric-label">Night reserve</span>
+        <span className="metric-label">{HOME_NIGHT_RESERVE.winterCardLabel}</span>
         <span className="badge badge-amber" data-testid="reserve-advice-winter-badge">
-          Winter
+          {HOME_NIGHT_RESERVE.winterCardBadge}
         </span>
       </div>
       <p className="plan-reason" data-testid="reserve-advice-winter-reason">
@@ -1359,7 +1359,11 @@ export function App() {
 
           <EnergyDistribution />
 
-          {chargeNeed && <ChargeTarget n={chargeNeed} />}
+          {/* Charge-need card is the summer overnight budget (load + night_reserve + floor).
+              Hide it in winter so it does not contradict the peak+min-reserve explainer. */}
+          {nightReserveUiActive(strategy?.active) && chargeNeed && (
+            <ChargeTarget n={chargeNeed} />
+          )}
           {nightReserveUiActive(strategy?.active)
             ? (reserveAdvice && <NightReserveAdvice advice={reserveAdvice} />)
             : <NightReserveWinterNote />}
