@@ -35,7 +35,8 @@ def test_automation_bounds_lists_core_rows(tmp_path):
     for need in (
         "battery_writes", "watch_only", "operational", "min_reserve_soc",
         "night_reserve_kwh", "max_charge_w", "max_discharge_w",
-        "grid_fuse", "grid_limit_w", "export_armed",
+        "grid_fuse", "grid_limit_w", "max_switches_per_day",
+        "max_commitment_switches_per_day", "export_armed",
     ):
         assert need in ids, need
     for row in body["bounds"]:

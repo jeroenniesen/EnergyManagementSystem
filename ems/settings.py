@@ -318,17 +318,17 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     SettingsField(
         "control.max_commitment_switches_per_day", "Max commitment switches/day", "int", 6,
         "control",
-        help="Hard cap on mode writes for a committed grid-charge (GRID_CHARGE_TO_TARGET) per "
-        "local day — independent of the routine cap above, so a spent routine budget cannot block "
-        "a planned cheap-charge window (#309). Default 6 is a small buffer beside peak-hold "
-        "anti-flap + commitment re-entry confirmation (EMS-38 / #443); those flaps stay dampened.",
-        min=1, max=10, advanced=True, applies="live",
+        help="Hard cap on battery writes for a planned cheap grid-charge window per local day. "
+        "Separate from Max mode switches/day above, so routine flaps cannot block charging. "
+        "Floor 2, ceiling 12. Default 6 leaves a small buffer — prefer Confirm before switching "
+        "and Min dwell to cut flaps rather than raising this.",
+        min=2, max=12, applies="live",
     ),
     SettingsField(
         "control.commitment_reserve", "Switches reserved for charging", "int", 3, "control",
         help="Deprecated — no longer affects control (#309). Kept so existing settings load; use "
         "Max commitment switches/day instead.",
-        min=0, max=10, advanced=True,
+        min=0, max=10, advanced=True, show_in_settings=False,
     ),
     SettingsField(
         "control.intent_persistence_cycles", "Confirm before switching", "int", 2, "control",

@@ -203,9 +203,24 @@ def test_control_settings_applied_to_controller_live(tmp_path):
     )
     with TestClient(app) as c:
         c.post("/api/settings", json={"control.max_switches_per_day": 3,
+                                      "control.max_commitment_switches_per_day": 8,
                                       "control.allow_export_discharge": True})
         assert controller.max_switches_per_day == 3
+        assert controller.max_commitment_switches_per_day == 8
         assert controller.allow_export_discharge is True
+
+
+def test_commitment_switch_cap_rejects_out_of_bounds_and_leaves_controller(tmp_path):
+    controller = ModeController(MockBatteryDriver(), Lifecycle(dry_run=True), dry_run=True)
+    app = _app(tmp_path, controller=controller)
+    with TestClient(app) as c:
+        r = c.post("/api/settings", json={"control.max_commitment_switches_per_day": 1})
+        assert r.status_code == 422
+        assert "control.max_commitment_switches_per_day" in r.json()["errors"]
+        r = c.post("/api/settings", json={"control.max_commitment_switches_per_day": 13})
+        assert r.status_code == 422
+        assert "control.max_commitment_switches_per_day" in r.json()["errors"]
+    assert controller.max_commitment_switches_per_day == 6
 
 
 def test_battery_power_settings_applied_to_controller_driver_live(tmp_path):

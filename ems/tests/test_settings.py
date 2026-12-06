@@ -145,8 +145,26 @@ def test_anti_flap_control_knob_defaults():
     assert SETTINGS_BY_KEY["control.intent_persistence_cycles"].type == "int"
     assert SETTINGS_BY_KEY["control.intent_persistence_cycles"].min == 1
     field = SETTINGS_BY_KEY["control.max_commitment_switches_per_day"]
-    assert field.type == "int" and field.min == 1 and field.max == 10
+    assert field.type == "int" and field.min == 2 and field.max == 12
+    assert field.advanced is False and field.applies == "live"
+    assert field.show_in_settings is True
     assert SETTINGS_BY_KEY["control.commitment_reserve"].type == "int"
+    assert SETTINGS_BY_KEY["control.commitment_reserve"].show_in_settings is False
+
+
+def test_max_commitment_switches_bounds():
+    """EMS-49: operator-facing commitment budget is 2–12 (default 6)."""
+    clean, errors = validate_settings({"control.max_commitment_switches_per_day": 2})
+    assert errors == {} and clean["control.max_commitment_switches_per_day"] == 2
+    clean, errors = validate_settings({"control.max_commitment_switches_per_day": 12})
+    assert errors == {} and clean["control.max_commitment_switches_per_day"] == 12
+    _c, errors = validate_settings({"control.max_commitment_switches_per_day": 1})
+    assert "control.max_commitment_switches_per_day" in errors
+    _c, errors = validate_settings({"control.max_commitment_switches_per_day": 13})
+    assert "control.max_commitment_switches_per_day" in errors
+    assert "control.max_commitment_switches_per_day" in {
+        r["key"] for r in schema_json()
+    }
 
 
 def test_grid_limit_setting_default():
@@ -225,6 +243,10 @@ def test_schema_json_shape():
     # Trading owns confirm-to-arm; the key stays valid but is not a Manage checkbox.
     assert "control.allow_export_discharge" in SETTINGS_BY_KEY
     assert "control.allow_export_discharge" not in shown
+    # Deprecated commitment_reserve loads/validates but is hidden; use max_commitment_switches.
+    assert "control.commitment_reserve" in SETTINGS_BY_KEY
+    assert "control.commitment_reserve" not in shown
+    assert "control.max_commitment_switches_per_day" in shown
     theme = next(r for r in rows if r["key"] == "ui.theme")
     assert theme["type"] == "enum"
     assert theme["options"] == ["auto", "dark", "light"]
