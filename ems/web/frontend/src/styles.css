@@ -3458,4 +3458,5 @@ body {
 .todays-move-assumption { color: var(--muted); font-size: 12px; margin: 6px 0; }
 .todays-move-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .todays-move-actions button, .todays-move-done button { min-height: 44px; }
-.todays-move-done { margin: 4px 0; }
+.todays-move-done { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.todays-move-done p { margin: 0; }

@@ -57,3 +57,24 @@ describe("moveIcs", () => {
     expect(ics.split("\r\n")[0]).toBe("BEGIN:VCALENDAR");
   });
 });
+
+describe("review fixes", () => {
+  it("treats fixed_backup slots as gaps, never as advice", () => {
+    const live = curve(Array(8).fill(0.3));
+    const backup = curve(Array(8).fill(0.01), new Date("2026-12-06T12:00:00Z")).map((s) => ({
+      ...s, origin: "fixed_backup",
+    }));
+    expect(findMove({ slots: [...live, ...backup], now: T0 }).kind).toBe("now");
+  });
+
+  it("folds long UTF-8 lines at 75 octets with a leading-space continuation", async () => {
+    const { foldIcsLine } = await import("./moveWindow");
+    const line = `DESCRIPTION:${"≈€ ".repeat(30)}`;
+    const folded = foldIcsLine(line);
+    const enc = new TextEncoder();
+    for (const part of folded.split("\r\n")) expect(enc.encode(part).length).toBeLessThanOrEqual(75);
+    expect(folded.split("\r\n").slice(1).every((p) => p.startsWith(" "))).toBe(true);
+    expect(folded.replace(/\r\n /g, "")).toBe(line);
+    expect(foldIcsLine("SHORT")).toBe("SHORT");
+  });
+});

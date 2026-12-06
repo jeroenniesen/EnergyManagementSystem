@@ -12,7 +12,7 @@ export const HORIZON_MS = 24 * 60 * 60 * 1000;
 export const MIN_SAVING_EUR = 0.05;
 const SLOT_MS = 15 * 60 * 1000;
 
-export type PriceSlot = { start: string; eur_per_kwh: number };
+export type PriceSlot = { start: string; eur_per_kwh: number; origin?: string };
 
 export type Move =
   | { kind: "shift"; start: Date; end: Date; avgEur: number; nowAvgEur: number; savingEur: number }
@@ -45,6 +45,8 @@ export function findMove(input: { slots: PriceSlot[]; now: Date; fixedBackup?: b
   // The quarter-hour we are in counts as "now" (a run started now uses it).
   const nowSlot = Math.floor(nowMs / SLOT_MS) * SLOT_MS;
   const slots = input.slots
+    // Defence in depth: a fixed-backup slot is display-only (price_quality.py) — it becomes a gap.
+    .filter((s) => s.origin !== "fixed_backup")
     .map((s) => ({ t: new Date(s.start).getTime(), p: s.eur_per_kwh }))
     .filter((s) => Number.isFinite(s.t) && Number.isFinite(s.p) && s.t >= nowSlot && s.t < nowMs + HORIZON_MS)
     .sort((a, b) => a.t - b.t);
@@ -60,15 +62,38 @@ export function findMove(input: { slots: PriceSlot[]; now: Date; fixedBackup?: b
     }
     return { kind: "shift", ...span(best), avgEur: best.avg, nowAvgEur: startNow.avg, savingEur: saving };
   }
-  // No full window starting right now (gap in prices) — offer the cheapest one without a € claim.
+  // No full window starting right now (gap in prices): no honest "vs now" comparison exists, so
+  // no advice at all rather than a € claim without a baseline.
   return { kind: "none" };
 }
 
 /** A tiny local calendar file for the reminder (no service, nothing leaves the device). */
+/** RFC 5545 §3.1: fold content lines at 75 octets (UTF-8), continuation lines start with a space. */
+export function foldIcsLine(line: string): string {
+  const enc = new TextEncoder();
+  const parts: string[] = [];
+  let cur = "";
+  let curBytes = 0;
+  for (const ch of line) {
+    const b = enc.encode(ch).length;
+    const limit = parts.length === 0 ? 75 : 74; // continuation lines carry a leading space
+    if (curBytes + b > limit) {
+      parts.push(cur);
+      cur = "";
+      curBytes = 0;
+    }
+    cur += ch;
+    curBytes += b;
+  }
+  parts.push(cur);
+  return parts.join("\r\n ");
+}
+
 export function moveIcs(move: Extract<Move, { kind: "shift" | "now" }>, title: string, body: string): string {
   const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-  const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
-  return [
+  const esc = (t: string) =>
+    t.replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => `\\${c}`).replace(/\r?\n|\r/g, "\\n");
+  const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//HEMS//Jouw zet vandaag//NL",
@@ -86,6 +111,6 @@ export function moveIcs(move: Extract<Move, { kind: "shift" | "now" }>, title: s
     "END:VALARM",
     "END:VEVENT",
     "END:VCALENDAR",
-    "",
-  ].join("\r\n");
+  ];
+  return lines.map(foldIcsLine).join("\r\n") + "\r\n";
 }

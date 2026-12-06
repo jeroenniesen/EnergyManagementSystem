@@ -1301,7 +1301,7 @@ export function App() {
           }}
         />
       )}
-      {view === "dashboard" && !error && <TodaysMove move={todaysMove} />}
+      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
 
       {/* Issue #79 / B-94: DeviceHealth — full strip when attention needed; quiet one-line
           disclosure when healthy so the first viewport keeps room for tiles + PlanStory. */}

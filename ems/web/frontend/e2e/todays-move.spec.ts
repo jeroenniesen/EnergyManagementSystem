@@ -52,10 +52,33 @@ test.describe("Jouw zet vandaag", () => {
     await expect(page.getByTestId("todays-move-window")).toBeVisible();
   });
 
+  test("labels a window that falls tomorrow as tomorrow", async ({ page }) => {
+    // Expensive until 04:00 UTC tomorrow (05:00 Amsterdam), then cheap: the best window is tomorrow.
+    const firstCheap = (24 - 9 + 4) * 4; // 09:00 UTC today → 04:00 UTC tomorrow
+    await mockPrices(page, [...Array(firstCheap).fill(0.32), ...Array(8).fill(0.05)]);
+    await page.goto("/");
+    await expect(page.getByTestId("todays-move-window")).toContainText("morgen tussen 05:00 en 07:00");
+  });
+
+  test("'done' clears itself at midnight without a reload", async ({ page }) => {
+    await page.clock.install({ time: NOW });
+    // 40 h of prices: expensive now and tomorrow morning, a cheap block in each afternoon.
+    const day = [...Array(16).fill(0.32), ...Array(8).fill(0.12), ...Array(72).fill(0.32)];
+    await mockPrices(page, [...day, ...day.slice(0, 64)]);
+    await page.goto("/");
+    await page.getByTestId("todays-move-mark-done").click();
+    await expect(page.getByTestId("todays-move-done")).toBeVisible();
+    await page.clock.fastForward("15:00:00"); // → 01:07 Amsterdam next day; the minute tick fires
+    await expect(page.getByTestId("todays-move-done")).toHaveCount(0);
+    await expect(page.getByTestId("todays-move-window")).toBeVisible();
+  });
+
   test("says now is fine when later isn't meaningfully cheaper", async ({ page }) => {
     await mockPrices(page, Array(32).fill(0.25));
     await page.goto("/");
     await expect(page.getByTestId("todays-move-now")).toBeVisible();
+    // No calendar reminder for "now" — its alarm would already be in the past.
+    await expect(page.getByTestId("todays-move-remind")).toHaveCount(0);
   });
 
   test("stays away on the fixed backup price curve (no real prices)", async ({ page }) => {
