@@ -6,8 +6,9 @@ import {
   HOME_NIGHT_RESERVE,
   nightReserveComfortHours,
   nightReserveOverridesLearned,
+  nightReserveUiActive,
 } from "./labels";
-import { NightReserveSettingsHint } from "./Settings";
+import { NightReserveSettingsHint, NightReserveWinterInactiveHint } from "./Settings";
 
 describe("nightReserveOverridesLearned (#335)", () => {
   test("no badge within 25% relative difference", () => {
@@ -80,5 +81,25 @@ describe("night reserve Settings copy fixtures (#335)", () => {
     expect(HOME_NIGHT_RESERVE.minReserveExplainer).toMatch(/noodrem/);
     expect(HOME_NIGHT_RESERVE.minReserveExplainer).toMatch(/comfort/);
     expect(HOME_NIGHT_RESERVE.minReserveExplainer).not.toMatch(/SoC/i);
+  });
+});
+
+describe("nightReserveUiActive (EMS-42)", () => {
+  test("winter disables night-reserve UI; summer/auto/unknown stay active", () => {
+    expect(nightReserveUiActive("winter")).toBe(false);
+    expect(nightReserveUiActive("summer")).toBe(true);
+    expect(nightReserveUiActive("auto")).toBe(true);
+    expect(nightReserveUiActive(null)).toBe(true);
+    expect(nightReserveUiActive(undefined)).toBe(true);
+  });
+
+  test("winter inactive hint names peak load + minimum reserve, not night-reserve lever", () => {
+    expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/piekverbruik/);
+    expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/minimumreserve/);
+    expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).toMatch(/niet uit nacht-reserve/);
+    expect(HOME_NIGHT_RESERVE.winterInactiveExplainer).not.toMatch(/SoC/i);
+    const html = renderToStaticMarkup(createElement(NightReserveWinterInactiveHint));
+    expect(html).toContain('data-testid="night-reserve-winter-inactive"');
+    expect(html).toContain(HOME_NIGHT_RESERVE.winterInactiveExplainer);
   });
 });

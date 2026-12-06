@@ -218,7 +218,9 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     ),
     SettingsField(
         "battery.night_reserve_kwh", "Night reserve", "number", 2.0, "battery",
-        help="Extra buffer to hold for the night, on top of the expected load.",
+        help="Extra summer comfort buffer on top of expected overnight load. Not used by the "
+        "winter arbitrage planner — that sizes from peak load + minimum reserve. The UI "
+        "disables this control while winter is active (EMS-42).",
         min=0.0, max=20.0, step=0.5, unit="kWh",
     ),
     SettingsField(
