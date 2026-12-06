@@ -44,9 +44,9 @@
         "days_soc_18_below_floor_plus_1kwh": 0,
         "reserve_breaches": 0,
         "soc_kwh_at_18": 10.0,
-        "planner_cost_eur": 163.45004854371257,
+        "planner_cost_eur": 163.08111615002628,
         "auto_cost_eur": 210.599608456823,
-        "savings_eur": 47.14955991311044,
-        "savings_difference_eur": 30.476705
+        "savings_eur": 47.51849230679673,
+        "savings_difference_eur": 30.845637
     }
 }

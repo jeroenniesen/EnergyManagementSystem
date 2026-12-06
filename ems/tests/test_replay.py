@@ -710,11 +710,12 @@ def test_marked_floor_hold_at_reserve_passes_validator():
 def test_replay_14_winter_days_keep_more_energy_for_18():
     """#326 AC4: 14 winter days — fewer evenings under floor+1 kWh, no extra breaches.
 
-    Savings versus the pre-#326 baseline are +30.476705 EUR. #326 still holds the
-    morning peak for the dearer evening cluster. The daily-cap hold keeps the
-    post-cap €0.05 tail (Dagplafond → HOLD_RESERVE) from draining that pack, so
-    SoC entering 18:00 is the full 10 kWh. Before-figures were measured on this
-    fixture with the pre-#326 planner.
+    Savings versus the pre-#326 baseline are +30.845637 EUR (W-A1 HOLD bridge
+    without requiring a prior charge_set adds a little more evening preservation
+    than #326 alone). #326 still holds the morning peak for the dearer evening
+    cluster. The daily-cap hold keeps the post-cap €0.05 tail (Dagplafond →
+    HOLD_RESERVE) from draining that pack, so SoC entering 18:00 is the full
+    10 kWh. Before-figures were measured on this fixture with the pre-#326 planner.
     """
     import json
     from pathlib import Path

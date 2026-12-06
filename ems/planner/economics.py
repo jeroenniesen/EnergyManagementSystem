@@ -14,6 +14,7 @@ from typing import Protocol
 
 from ems.domain import BatteryIntent
 from ems.economics import EconomicSnapshot
+from ems.planner.budgets import _drop_grid_charge, _peak_starts_after
 from ems.planner.reason import is_must_charge_slot
 from ems.planner.schedule import Plan, PlanSlot
 from ems.savings import estimate_daily_savings_eur
@@ -243,10 +244,17 @@ def apply_daily_savings_floor(
 
     `minimum_eur <= 0` is off (the plan is returned unchanged). None from
     `estimate_plan_savings` is unknown and also leaves the plan unchanged.
-    Only `GRID_CHARGE_TO_TARGET` at a non-negative price is rewritten to
-    `ALLOW_SELF_CONSUMPTION`. Negative-price soak stays. Reserve (`floor_soc`)
-    is copied unchanged. Must-charge (#323) slots are exempt from this rewrite; manual override
-    (#322) is applied later by the decision engine, not as a plan-slot kind here.
+    Only `GRID_CHARGE_TO_TARGET` at a non-negative price is rewritten — to
+    `HOLD_RESERVE` when a later peak discharge/export remains, else
+    `ALLOW_SELF_CONSUMPTION` (same rule as daily-cap / cycle-budget drops via
+    `_drop_grid_charge` / `hold_or_allow_after_buy`). Negative-price soak stays.
+    Reserve (`floor_soc`) is copied unchanged. Must-charge (#323) slots are exempt
+    from this rewrite; manual override (#322) is applied later by the decision
+    engine, not as a plan-slot kind here.
+
+    When the floor removes every remaining `GRID_CHARGE_TO_TARGET` slot, clear
+    plan-level `target_soc` so missed-window recovery (`check_charge_completion`
+    → `NOT_APPLICABLE`) cannot put buy slots back after an intentional no-buy.
     """
     if minimum_eur <= 1e-12:
         return plan
@@ -257,6 +265,7 @@ def apply_daily_savings_floor(
         return plan
     reason = format_savings_floor_reason(projected, minimum_eur)
     price_by = _price_map(prices)
+    peak_after = _peak_starts_after(plan)
     changed = False
     slots: list[PlanSlot] = []
     for slot in plan.slots:
@@ -269,13 +278,11 @@ def apply_daily_savings_floor(
             slots.append(slot)
             continue
         changed = True
-        slots.append(replace(
-            slot,
-            intent=BatteryIntent.ALLOW_SELF_CONSUMPTION,
-            reason=reason,
-            target_kwh=None,
-            power_w=None,
-        ))
+        slots.append(_drop_grid_charge(slot, reason, peak_after=peak_after))
     if not changed:
         return plan
-    return replace(plan, slots=tuple(slots))
+    out = replace(plan, slots=tuple(slots))
+    # No buy left → drop the committed charge target so recover_if_needed stays inert.
+    if not any(s.intent is _CHARGE for s in out.slots):
+        out = replace(out, target_soc=None)
+    return out

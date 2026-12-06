@@ -330,7 +330,10 @@ def _plan_winter(
             )
             if ev_reason:
                 reason = f"{reason}; {ev_reason}"
-        elif has_later_discharge and any(c < p.start for c in charge_set):
+        elif has_later_discharge:
+            # HOLD whenever a profitable peak remains — independent of charge_set (#435 spirit /
+            # W-A1). After an overnight fill, shortfall→0 → empty charge_set; without this
+            # bridge daytime ALLOW would drain bought SoC before the evening cluster.
             intent = BatteryIntent.HOLD_RESERVE
             reason = f"hold cheap energy for the coming peak (now €{p.eur_per_kwh:.2f}/kWh)"
             if ev_reason:

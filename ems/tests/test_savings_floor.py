@@ -66,17 +66,83 @@ def _charge_slots(plan: Plan) -> list[PlanSlot]:
 def test_projected_ten_cents_drops_grid_charge_and_names_daily_min():
     plan = _plan(_prices(1), 0.20)
     assert not _charge_slots(plan)
-    reasons = [s.reason for s in plan.slots if s.reason.startswith("Geen laden")]
-    assert reasons
-    assert reasons[0] == format_savings_floor_reason(0.10, 0.20)
-    assert "daily_min" in reasons[0]
-    assert "€0,10" in reasons[0] and "€0,20" in reasons[0]
+    dropped = [s for s in plan.slots if s.reason.startswith("Geen laden")]
+    assert dropped
+    assert dropped[0].reason == format_savings_floor_reason(0.10, 0.20)
+    assert "daily_min" in dropped[0].reason
+    assert "€0,10" in dropped[0].reason and "€0,20" in dropped[0].reason
+    # W-A2: peak remains → HOLD (not ALLOW) so already-bought / shoulder energy is kept.
+    assert all(s.intent is BatteryIntent.HOLD_RESERVE for s in dropped)
     assert any(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD for s in plan.slots)
     summary = build_decision_reason(
-        plan, plan_reason=reasons[0], summary=reasons[0],
+        plan, plan_reason=dropped[0].reason, summary=dropped[0].reason,
     ).summary
-    assert summary == reasons[0]
+    assert summary == dropped[0].reason
     assert "daily_min" in summary
+
+
+def test_savings_floor_drops_charge_to_allow_when_no_peak_remains():
+    """W-A2: without a later peak, the floor may release dropped buys to ALLOW."""
+    charge = PlanSlot(T0, _CHARGE, "charge", floor_soc=10.0, power_w=4000.0)
+    plan = Plan(created_at=T0, slots=(charge,), strategy="winter", target_soc=80.0)
+    prices = [PriceSlot(T0, 0.05)]
+    out = apply_daily_savings_floor(
+        plan, prices, None, 50.0, 0.90, 0.05, 0.02, 0.0,
+    )
+    assert out.slots[0].intent is BatteryIntent.ALLOW_SELF_CONSUMPTION
+    assert out.slots[0].reason.startswith("Geen laden")
+    assert out.slots[0].floor_soc == 10.0
+    # Every buy dropped → clear committed target so recovery cannot re-arm charge.
+    assert out.target_soc is None
+
+
+def test_savings_floor_clears_target_so_recovery_cannot_recharge():
+    """Floor drop → HOLD + no target_soc; recover_if_needed must not put GRID_CHARGE back."""
+    from ems.planner.recovery import NOT_APPLICABLE, recover_if_needed
+
+    peak = T0 + 8 * SLOT
+    deadline = peak
+    plan = Plan(
+        created_at=T0,
+        slots=(
+            PlanSlot(
+                T0, _CHARGE, "charge", target_soc=80.0, power_w=4000.0,
+                floor_soc=10.0, deadline=deadline,
+            ),
+            PlanSlot(T0 + SLOT, BatteryIntent.ALLOW_SELF_CONSUMPTION, "mid"),
+            PlanSlot(peak, BatteryIntent.DISCHARGE_FOR_LOAD, "peak"),
+        ),
+        strategy="winter",
+        target_soc=80.0,
+        deadline=deadline,
+    )
+    prices = [
+        PriceSlot(T0, 0.05),
+        PriceSlot(T0 + SLOT, 0.12),
+        PriceSlot(peak, _PEAK),
+    ]
+    floored = apply_daily_savings_floor(
+        plan, prices, None, 50.0, 0.90, 0.05, 0.02, 0.0,
+    )
+    assert not _charge_slots(floored)
+    assert floored.slots[0].intent is BatteryIntent.HOLD_RESERVE
+    assert floored.target_soc is None
+    assert any(s.intent is BatteryIntent.DISCHARGE_FOR_LOAD for s in floored.slots)
+
+    out, status, catch = recover_if_needed(
+        floored, T0 + SLOT,
+        soc_pct=40.0,
+        prices=prices,
+        usable_kwh=10.0,
+        reserve_soc_pct=10.0,
+        max_charge_w=4000.0,
+        round_trip_efficiency=0.90,
+        enabled=True,
+    )
+    assert status.status == NOT_APPLICABLE
+    assert catch is None
+    assert out is floored or out.target_soc is None
+    assert not any(s.intent is _CHARGE for s in out.slots)
 
 
 def test_projected_thirty_cents_leaves_the_plan_unchanged():
@@ -223,7 +289,10 @@ def test_savings_floor_is_restrict_only():
         assert after.floor_soc == before.floor_soc
         assert (after.floor_soc or 0.0) + 1e-9 >= (before.floor_soc or 0.0)
     assert not _charge_slots(floored)
-    assert floored.target_soc == bare.target_soc
+    # Restrict-only on slots/reserve; clearing the committed buy target when no
+    # GRID_CHARGE remains is required so missed-window recovery cannot re-arm buys.
+    assert bare.target_soc is not None
+    assert floored.target_soc is None
 
 
 def test_historical_day_savings_figure_unchanged():
