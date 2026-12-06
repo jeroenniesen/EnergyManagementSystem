@@ -112,6 +112,7 @@ def resolve_peak_hold_anti_flap(
     clear_after: int = 2,
     failsafe: bool = False,
     floor_resume_pp: float = _FLOOR_RESUME_PP,
+    solar_soak: bool = False,
 ) -> tuple[BatteryIntent, str | None, bool, int]:
     """Keep high-SoC energy on HOLD while a later peak remains — no HOLD↔ALLOW thrash (EMS-38).
 
@@ -126,7 +127,9 @@ def resolve_peak_hold_anti_flap(
     consecutive cycles releases so #442 no-trade preserve is not frozen into IDLE. Real winter
     transitions stay open: ``GRID_CHARGE_TO_TARGET``, ``DISCHARGE_FOR_LOAD``, and
     ``EXPORT_FOR_PROFIT`` clear the latch. ``failsafe=True`` clears immediately and never
-    remaps. ``observed_mode`` keeps the floor-style call shape for callers.
+    remaps. ``solar_soak=True`` (B3: the planner deliberately runs AUTO so a P10 solar surplus
+    charges the pack) passes ALLOW through and keeps the latch armed for the HOLD after it.
+    ``observed_mode`` keeps the floor-style call shape for callers.
     """
     if failsafe:
         return intent, None, False, 0
@@ -150,6 +153,8 @@ def resolve_peak_hold_anti_flap(
     # drain bought energy in vendor AUTO. Fresh ALLOW (not latched) passes through unchanged —
     # summer adaptive + intentional self-consumption must not be idled just because a later
     # DISCHARGE_FOR_LOAD exists.
+    if holding and intent is BatteryIntent.ALLOW_SELF_CONSUMPTION and solar_soak:
+        return intent, None, True, 0
     if holding and intent is BatteryIntent.ALLOW_SELF_CONSUMPTION:
         reason = (
             f"SoC {soc_pct:.0f}% held for a later peak (peak-hold anti-flap); "

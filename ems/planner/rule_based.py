@@ -16,7 +16,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -28,6 +28,7 @@ from ems.planner.charge_need import stored_kwh_per_slot
 from ems.planner.ev_load import format_ev_load_reason
 from ems.planner.horizon import slice_price_horizon
 from ems.planner.projection import apply_evening_reserve
+from ems.planner.reason import SOLAR_SOAK_REASON_PREFIX
 from ems.planner.schedule import SLOT, Plan, PlanSlot
 from ems.sources.prices import PriceSlot
 
@@ -122,6 +123,11 @@ class PlannerConfig:
     # V5: split today's buy into one window per peak cluster only when that saves at least
     # this much versus one window before the first peak (each extra window costs switches).
     split_window_min_saving_eur: float = 0.10
+    # B3 (opt-in, planner.winter_solar_aware): use the P10 solar forecast — net it off peak
+    # need, credit surplus that charges the pack before a peak, and run vendor AUTO instead
+    # of standby during HOLD slots with at least ``solar_soak_min_w`` of P10 surplus.
+    solar_aware: bool = False
+    solar_soak_min_w: float = 250.0
     site_tz: ZoneInfo = field(default_factory=lambda: ZoneInfo("Europe/Amsterdam"))
 
 
@@ -403,6 +409,7 @@ def plan_rule_based(
     max_charge_w: float = 4000.0,
     expected_ev_kwh: float = 0.0,
     max_discharge_w: float | None = None,
+    solar_w_by: dict[datetime, float] | None = None,
 ) -> Plan:
     """Winter arbitrage: charge the cheap window, discharge the profitable peaks. When a load
     profile + battery sizing are supplied it is **demand-sized** (energy review P1.2): the cheap-
@@ -423,6 +430,7 @@ def plan_rule_based(
         prices, now, cfg, soc_pct=soc_pct, load_w_by=load_w_by, usable_kwh=usable_kwh,
         reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
         expected_ev_kwh=expected_ev_kwh, max_discharge_w=discharge_w,
+        solar_w_by=solar_w_by if cfg.solar_aware else None,
     )
     if cfg.negative_price_soak:
         plan = _soak_negative(plan, prices, cfg, max_charge_w=max_charge_w)
@@ -447,7 +455,7 @@ def plan_rule_based(
         clamped, start_soc_pct=soc_pct, load_w_by=load_w_by, usable_kwh=usable_kwh,
         reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
         max_discharge_w=discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
-        site_tz=cfg.site_tz,
+        site_tz=cfg.site_tz, solar_w_by=(solar_w_by or None) if cfg.solar_aware else None,
     )
 
 
@@ -651,6 +659,7 @@ def _plan_group_buys(
     ac_kwh_per_slot: float,
     value_of: Callable[[float], float],
     resident_cap_eur: float = 0.0,
+    credit_between: Callable[[datetime | None, datetime], float] | None = None,
 ) -> _GroupBuys:
     """Grid buys for one day's peaks: the best of three window shapes (V5).
 
@@ -674,8 +683,20 @@ def _plan_group_buys(
         for g in groups for d in g if d in profitable and need_by.get(d, 0.0) > 1e-12
     ]
     stored = max(0.0, avail_kwh)
-    baseline = _allocated_value([(None, stored)], pieces, value_of)
     dc_per_ac = slot_kwh / ac_kwh_per_slot if ac_kwh_per_slot > 0 else 0.0
+
+    def credit(after: datetime | None, before: datetime) -> float:
+        return credit_between(after, before) if credit_between is not None else 0.0
+
+    # B3: P10 solar soaked before each group is free energy, available just before it.
+    solar: list[tuple[datetime | None, float]] = []
+    prev: datetime | None = None
+    for g in groups:
+        kwh = credit(prev, g[0])
+        if kwh > 1e-9:
+            solar.append((g[0] - SLOT, kwh))
+        prev = g[-1]
+    baseline = _allocated_value([(None, stored), *solar], pieces, value_of)
 
     def pct(energy: float) -> float:
         return min(100.0, (reserve_kwh + energy) / usable * 100.0)
@@ -702,7 +723,7 @@ def _plan_group_buys(
         bought = [w for w in windows if w[0]]
         if not bought:
             return 0.0
-        sources: list[tuple[datetime | None, float]] = [(None, stored)]
+        sources: list[tuple[datetime | None, float]] = [(None, stored), *solar]
         cost = 0.0
         for slots, added in bought:
             # One source per window, available from its last slot (conservative).
@@ -723,8 +744,13 @@ def _plan_group_buys(
             + [(g[0], 1, g, 0.0) for g in groups],
             key=lambda e: (e[0], e[1]),
         )
-        energy, targets = stored, {}
+        energy, targets, last_end = stored, {}, None
         for _, kind, item, added in events:
+            if kind == 1:
+                # The window setpoint excludes later sun: if the sun comes first, the
+                # setpoint is simply met sooner.
+                energy = min(capacity_kwh, energy + credit(last_end, item[0]))
+                last_end = item[-1]
             if kind == 0:
                 add = min(added, len(item) * slot_kwh, max(0.0, capacity_kwh - energy))
                 for t in item:
@@ -741,6 +767,7 @@ def _plan_group_buys(
     split: list[tuple[set[datetime], float]] = []
     split_ceiling: float | None = None
     for g in groups:
+        energy = min(capacity_kwh, energy + credit(prev_end, g[0]))
         demand = demand_after(g, energy)
         cands = [
             p for p in candidates
@@ -758,8 +785,10 @@ def _plan_group_buys(
     if len(groups) > 1:
         options.append((score(split), 2, split, split_ceiling))
 
-    # Single window before the first group, sized for the whole day's deficit.
-    all_demand = demand_after(sorted(peaks), stored)
+    # Single window before the first group, sized for the whole day's deficit (net of the
+    # sun soaked before the last group — e.g. a midday surplus after the morning).
+    solar_total = sum(k for _, k in solar)
+    all_demand = demand_after(sorted(peaks), min(capacity_kwh, stored + solar_total))
     cands = [p for p in candidates if p.start < groups[0][0]]
     starts, ceil_s = buy(cands, all_demand, _headroom_slots(capacity_kwh, stored, slot_kwh))
     added = min(sum(k for _, k in all_demand), len(starts) * slot_kwh,
@@ -768,9 +797,12 @@ def _plan_group_buys(
     # Single window anywhere before the last group, sized for that group only: such a
     # window may land after the earlier group, so it must not buy for it.
     if len(groups) > 1:
-        energy = stored
+        energy, prev_end = stored, None
         for g in groups[:-1]:
+            energy = min(capacity_kwh, energy + credit(prev_end, g[0]))
             energy = max(0.0, energy - sum(need_by.get(d, 0.0) for d in g))
+            prev_end = g[-1]
+        energy = min(capacity_kwh, energy + credit(prev_end, groups[-1][0]))
         last_demand = demand_after(groups[-1], energy)
         cands = [p for p in candidates if p.start < groups[-1][0]]
         starts, ceil_s = buy(cands, last_demand, _headroom_slots(capacity_kwh, energy, slot_kwh))
@@ -795,6 +827,45 @@ def _plan_group_buys(
     )
 
 
+def _solar_soak_slots(
+    horizon: list[PriceSlot],
+    discharge_set: set[datetime],
+    *,
+    load_w_by: dict[datetime, float],
+    solar_w_by: dict[datetime, float],
+    min_w: float,
+    tz: ZoneInfo,
+) -> dict[datetime, float]:
+    """HOLD-eligible slots with a reliable solar surplus → surplus W (B3).
+
+    A slot qualifies when the P10 forecast beats house load by ``min_w``. Per local day only
+    the longest contiguous run of at least 30 min is kept, so a soak adds at most one
+    IDLE→AUTO→IDLE pair of mode switches per day.
+    """
+    runs: list[list[datetime]] = []
+    for p in horizon:
+        if p.start in discharge_set:
+            continue
+        surplus = max(0.0, solar_w_by.get(p.start, 0.0)) - max(0.0, load_w_by.get(p.start, 0.0))
+        if surplus < min_w:
+            continue
+        if runs and p.start - runs[-1][-1] == SLOT:
+            runs[-1].append(p.start)
+        else:
+            runs.append([p.start])
+    best: dict[object, list[datetime]] = {}
+    for run in runs:
+        if len(run) < 2:
+            continue
+        day = run[0].astimezone(tz).date()
+        if len(run) > len(best.get(day, [])):
+            best[day] = run
+    return {
+        t: max(0.0, solar_w_by.get(t, 0.0)) - max(0.0, load_w_by.get(t, 0.0))
+        for run in best.values() for t in run
+    }
+
+
 def _plan_winter(
     prices: list[PriceSlot],
     now: datetime,
@@ -807,6 +878,7 @@ def _plan_winter(
     max_charge_w: float,
     expected_ev_kwh: float = 0.0,
     max_discharge_w: float = 4000.0,
+    solar_w_by: dict[datetime, float] | None = None,
 ) -> Plan:
     """Base winter arbitrage plan (no soak): profitability gate, demand- or fixed-count charge."""
     horizon = slice_price_horizon(
@@ -816,6 +888,11 @@ def _plan_winter(
         return Plan(created_at=now, slots=(), strategy="winter")
 
     by_price_desc = sorted(horizon, key=lambda p: -_effective_import_price(p, cfg))
+    solar = solar_w_by or {}
+    # B3: peak need is house load net of the P10 solar forecast (solar first serves load).
+    need_load = load_w_by
+    if solar and load_w_by is not None:
+        need_load = {t: max(0.0, w - max(0.0, solar.get(t, 0.0))) for t, w in load_w_by.items()}
     # Break-even gate for discharge selection (B5). Pass 1 prices a charge window of
     # ``charge_slots``; with a load profile, pass 2 re-prices it from the slots this plan
     # actually needs (at least 1 h), so a small need is not priced as if it had to buy a
@@ -838,7 +915,7 @@ def _plan_winter(
     if load_w_by is not None and discharge_set:
         avail_now_kwh = max(0.0, (soc_pct - reserve_soc_pct) / 100.0 * usable_kwh)
         need_dc = sum(
-            _slot_need_dc(load_w_by, d, max_discharge_w=max_discharge_w, eta=eta)
+            _slot_need_dc(need_load, d, max_discharge_w=max_discharge_w, eta=eta)
             for d in discharge_set
         )
         n_est = (
@@ -881,6 +958,7 @@ def _plan_winter(
     floor = reserve_soc_pct if load_w_by is not None else None
     per_slot_kwh = round(slot_stored_kwh, 3) if load_w_by is not None else None
     slot_target: dict[datetime, float] = {}
+    soak_surplus: dict[datetime, float] = {}
     buy_pool = None
     # Exogenous EV (#181 / W-B1): advisory only — surface in slot reasons when known. Clamped ≥ 0;
     # never folded into shortfall / n_charge / target_soc (pack cannot feed the car, SPEC §4.5).
@@ -903,7 +981,7 @@ def _plan_winter(
         ceiling_of = _ceiling_fn(cfg)
         price_at = {p.start: price_of(p) for p in horizon}
         need_by = {
-            d: _slot_need_dc(load_w_by, d, max_discharge_w=max_discharge_w, eta=eta)
+            d: _slot_need_dc(need_load, d, max_discharge_w=max_discharge_w, eta=eta)
             for d in discharge_set
         }
         later_peaks = discharge_set - sizing_peaks
@@ -921,9 +999,25 @@ def _plan_winter(
             return (price - deg_risk) * eta
         ac_per_slot = ac_grid_kwh_per_slot(max_charge_w)
 
+        soak_surplus = _solar_soak_slots(
+            horizon, discharge_set, load_w_by=load_w_by, solar_w_by=solar,
+            min_w=cfg.solar_soak_min_w, tz=cfg.site_tz,
+        ) if solar else {}
+
+        def credit_between(after: datetime | None, before: datetime) -> float:
+            """DC kWh the P10 surplus stores in soak slots strictly between two times."""
+            return sum(
+                min(w, max_charge_w) * _DH / 1000.0 * eta
+                for t, w in soak_surplus.items()
+                if t < before and (after is None or t > after)
+            )
+
         def group(cands: list[PriceSlot], peaks: set[datetime], avail: float) -> _GroupBuys:
+            # Soak slots charge from the sun already; never buy grid energy in them.
+            cands = [p for p in cands if p.start not in soak_surplus]
             return _plan_group_buys(
-                candidates=cands, peaks=peaks, profitable=profitable, need_by=need_by,
+                candidates=cands, peaks=peaks, credit_between=credit_between,
+                profitable=profitable, need_by=need_by,
                 price_at=price_at, avail_kwh=avail, capacity_kwh=capacity_kwh,
                 reserve_kwh=reserve_kwh, usable_kwh=usable_kwh, slot_kwh=slot_stored_kwh,
                 ceiling_of=ceiling_of, price_of=price_of,
@@ -1057,6 +1151,18 @@ def _plan_winter(
             intent = BatteryIntent.ALLOW_SELF_CONSUMPTION
             reason = f"self-consumption (€{p.eur_per_kwh:.2f}/kWh)"
         out.append(PlanSlot(p.start, intent, reason, floor_soc=floor))
+    if load_w_by is not None and solar:
+        out = [
+            replace(
+                s, intent=BatteryIntent.ALLOW_SELF_CONSUMPTION,
+                reason=(
+                    f"{SOLAR_SOAK_REASON_PREFIX}: verwacht zonne-overschot "
+                    f"~{soak_surplus[s.start]:.0f} W (P10); standby zou het terugleveren"
+                ),
+            )
+            if s.intent is BatteryIntent.HOLD_RESERVE and s.start in soak_surplus else s
+            for s in out
+        ]
     plan = Plan(created_at=now, slots=tuple(out), strategy="winter", target_soc=target_soc,
                 deadline=first_peak, buy_pool=buy_pool)
     # #326: keep the evening cluster's deficit above the floor. Charge sizing above is
@@ -1065,7 +1171,7 @@ def _plan_winter(
         plan, start_soc_pct=soc_pct, load_w_by=load_w_by, usable_kwh=usable_kwh,
         reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
         max_discharge_w=max_discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
-        site_tz=cfg.site_tz,
+        site_tz=cfg.site_tz, solar_w_by=solar or None,
     )
 
 

@@ -263,6 +263,12 @@ def build_plan(
             prices, now, winter_cfg, soc_pct=soc_pct, load_w_by=load_w_by,
             usable_kwh=adaptive_cfg.usable_kwh, reserve_soc_pct=adaptive_cfg.reserve_soc_pct,
             max_charge_w=adaptive_cfg.max_charge_w, expected_ev_kwh=expected_ev_kwh,
+            # B3: commitments use the pessimistic P10 (SPEC §6.3); ignored unless the
+            # opt-in planner.winter_solar_aware is on.
+            solar_w_by=(
+                {f.start: max(0.0, float(f.p10_w)) for f in (forecast or [])}
+                if getattr(winter_cfg, "solar_aware", False) else None
+            ),
         )
     else:
         plan = plan_rule_based(prices, now, winter_cfg, expected_ev_kwh=expected_ev_kwh)
