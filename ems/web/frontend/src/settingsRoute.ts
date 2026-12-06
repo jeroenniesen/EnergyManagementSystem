@@ -22,7 +22,7 @@ export const SETTINGS_SECTION_IDS = [
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
 
 const VIEWS = ["dashboard", "insights", "car", "chat", "trading", "setup", "manage"] as const;
-const MANAGE_TABS = ["settings", "system", "audit"] as const;
+const MANAGE_TABS = ["settings", "system", "audit", "profile"] as const;
 
 export type AppView = (typeof VIEWS)[number];
 export type AppManageTab = (typeof MANAGE_TABS)[number];
@@ -89,7 +89,7 @@ export function parseAppHash(hash: string): ParsedAppHash {
 /**
  * Canonical hash without the leading '#'.
  * A settings section is `#manage/settings/<id>`. Bare Manage stays `#manage` so existing
- * bookmarks keep working. System and audit ignore a section argument.
+ * bookmarks keep working. System, audit and profile ignore a section argument.
  */
 export function serialiseAppHash(
   view: AppView,
@@ -97,7 +97,7 @@ export function serialiseAppHash(
   section?: string,
 ): string {
   if (view === "manage") {
-    if (tab === "system" || tab === "audit") return `manage/${tab}`;
+    if (tab === "system" || tab === "audit" || tab === "profile") return `manage/${tab}`;
     if (section) return `manage/settings/${encodeURIComponent(section)}`;
     return "manage";
   }

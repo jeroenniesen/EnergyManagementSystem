@@ -1,0 +1,34 @@
+import type { Strings } from "./nl";
+
+// English UI strings — must mirror nl.ts key-for-key (typed as `Strings`).
+export const en: Strings = {
+  appTitle: "Smart Energy Manager",
+  nav: {
+    aria: "Views",
+    dashboard: "Dashboard",
+    insights: "Insights",
+    car: "Car",
+    chat: "Chat",
+    trading: "Trading",
+    setup: "Setup",
+    manage: "Manage",
+  },
+  manage: {
+    aria: "Manage sections",
+    settings: "Settings",
+    system: "System",
+    audit: "Audit",
+    profile: "Profile",
+  },
+  profile: {
+    title: "Profile",
+    signedInAs: (user: string, role: string) => `Signed in as ${user} (${role})`,
+    roles: { reader: "viewer", user: "user", admin: "admin" },
+    languageLabel: "Language",
+    languageHint: "Applies to your account only. Other users pick their own language.",
+    languageHintShared: "Stored in this browser (no user accounts are set up).",
+    saved: "Saved",
+    saveFailed: "Couldn't save — please try again.",
+  },
+  languages: { nl: "Nederlands", en: "English" },
+};

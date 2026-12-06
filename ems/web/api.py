@@ -2892,7 +2892,8 @@ def create_app(
                 "required": True,
                 "authenticated": principal is not None,
                 "onboarding_needed": not app.state.users_exist,
-                "user": ({"username": principal.username, "role": principal.role}
+                "user": ({"username": principal.username, "role": principal.role,
+                          "language": await auth_store.get_language(principal.user_id)}
                          if principal is not None else None),
                 # Task 9: tells the client whether the onboarding form must show the
                 # shared-token field (anti-seizure — only relevant while onboarding is open

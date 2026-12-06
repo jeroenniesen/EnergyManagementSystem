@@ -71,6 +71,7 @@ import { SkyBackdrop } from "./SkyBackdrop";
 import { Advanced } from "./Advanced";
 import { Setup } from "./Setup";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
+import { isLang, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
 
 type Status = {
@@ -390,7 +391,7 @@ type AuthState = {
   authenticated: boolean;
   onboarding_needed: boolean;
   shared_token_required: boolean;
-  user: { username: string; role: string } | null;
+  user: { username: string; role: string; language?: string | null } | null;
 } | null;
 
 // Invite-accept route (auth slice 2 web, design §7): `/#/accept-invite?code=<raw>` must be
@@ -421,6 +422,13 @@ export function App() {
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth]);
+  // UI language: adopt the signed-in user's saved profile language (SPEC §9.1). The provider
+  // remounts the app on a switch; after that remount the languages match, so this settles.
+  const { s, setLang, lang } = useI18n();
+  const profileLang = auth?.user?.language;
+  useEffect(() => {
+    if (isLang(profileLang) && profileLang !== lang) void setLang(profileLang);
+  }, [profileLang, lang, setLang]);
   // Central 401 handler (Task 11): apiFetch already clears the (now-invalid) token on any 401 —
   // this just re-resolves auth, which falls back to <Login/> once `auth.authenticated` flips false.
   useEffect(() => {
@@ -919,7 +927,7 @@ export function App() {
       <SkyBackdrop compact={view !== "dashboard"} />
       <div className="app">
       <header className="topbar">
-        <h1>Smart Energy Manager</h1>
+        <h1>{s.appTitle}</h1>
         <span
           className={`badge ${writingChip.state === "yes" ? "badge-live" : "badge-dryrun"}`}
           data-testid="run-mode-badge"
@@ -954,14 +962,14 @@ export function App() {
           </span>
         )}
         <NotificationBell canOperate={canOperate} />
-        <nav className="nav" aria-label="Views">
+        <nav className="nav" aria-label={s.nav.aria}>
           <button
             className={`nav-btn${view === "dashboard" ? " nav-active" : ""}`}
             onClick={() => navigate("dashboard")}
             data-testid="nav-dashboard"
             aria-current={view === "dashboard" ? "page" : undefined}
           >
-            Dashboard
+            {s.nav.dashboard}
           </button>
           <button
             className={`nav-btn${view === "insights" ? " nav-active" : ""}`}
@@ -969,7 +977,7 @@ export function App() {
             data-testid="nav-insights"
             aria-current={view === "insights" ? "page" : undefined}
           >
-            Insights
+            {s.nav.insights}
           </button>
           <button
             className={`nav-btn nav-btn-car${view === "car" ? " nav-active" : ""}`}
@@ -978,7 +986,7 @@ export function App() {
             aria-current={view === "car" ? "page" : undefined}
           >
             <span className="car-dot" aria-hidden="true" />
-            Car
+            {s.nav.car}
           </button>
           <button
             className={`nav-btn${view === "chat" ? " nav-active" : ""}`}
@@ -986,7 +994,7 @@ export function App() {
             data-testid="nav-chat"
             aria-current={view === "chat" ? "page" : undefined}
           >
-            Chat
+            {s.nav.chat}
           </button>
           <button
             className={`nav-btn${view === "trading" ? " nav-active" : ""}`}
@@ -994,7 +1002,7 @@ export function App() {
             data-testid="nav-trading"
             aria-current={view === "trading" ? "page" : undefined}
           >
-            Trading
+            {s.nav.trading}
           </button>
           <button
             className={`nav-btn${view === "setup" ? " nav-active" : ""}`}
@@ -1002,7 +1010,7 @@ export function App() {
             data-testid="nav-setup"
             aria-current={view === "setup" ? "page" : undefined}
           >
-            Inrichten
+            {s.nav.setup}
           </button>
           {/* Manage folds the three ops surfaces (Settings · System · Audit) — "often used
               together and eat menu space" — behind one item with its own segmented sub-nav. */}
@@ -1012,7 +1020,7 @@ export function App() {
             data-testid="nav-manage"
             aria-current={view === "manage" ? "page" : undefined}
           >
-            Manage
+            {s.nav.manage}
           </button>
         </nav>
       </header>
@@ -1201,6 +1209,7 @@ export function App() {
           canOperate={canOperate}
           isAdmin={isAdmin}
           identityAuth={role !== null}
+          user={auth.user}
         />
       )}
 

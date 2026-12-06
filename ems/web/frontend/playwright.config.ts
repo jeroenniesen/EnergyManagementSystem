@@ -43,7 +43,9 @@ export default defineConfig({
   // CI runners are UTC; local machines may differ. PlanStory.tsx formats timestamp-derived labels in
   // the browser's local zone, and ui.spec.ts asserts deterministic local-time action windows.
   // Pin the browser zone so those assertions describe the same instants on every host.
-  use: { trace: "on-first-retry", timezoneId: "Europe/Amsterdam" },
+  // Pin the browser language too: the UI picks Dutch or English from the browser when no profile
+  // language is saved (SPEC §9.1), and the specs assert the Dutch copy.
+  use: { trace: "on-first-retry", timezoneId: "Europe/Amsterdam", locale: "nl-NL" },
   reporter: [["list"]],
   projects: [
     // Onboards the first admin on the app server (migrates EMS_WEB_TOKEN into an admin access token).
