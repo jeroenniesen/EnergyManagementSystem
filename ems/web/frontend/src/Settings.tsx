@@ -187,8 +187,8 @@ const GROUP_HINT: Record<string, string> = {
   planner: "Arbitrage maths — these apply as soon as you save; the next plan uses them (active now).",
   ai: "Optional. Off by default. Turn on to get natural-language explanations and the chat — a tiny, "
     + "redacted summary is sent to MiniMax; never your address, history or tokens.",
-  access: "Optional. Set a token to require it for saving/control. Then enter the same token in the "
-    + "Access box at the top of this page to authorise this browser. Blank = open on your LAN.",
+  access: "Optional. Set a token to require it for saving/control. Blank = open on your LAN. "
+    + "When signed in, log out and manage API tokens from this page.",
   ui: "How the dashboard looks.",
   reporting: "CO₂ accounting factors and the gas price used by the Insights tab.",
   notify: "Optional. Off by default. Get a real push to your phone via ntfy (ntfy.sh or "
@@ -198,6 +198,26 @@ const GROUP_HINT: Record<string, string> = {
     + "in the car — advisory only, the EMS never controls the car. Schedule & car choice live in "
     + "the Car tab.",
 };
+
+/** Identity-auth Access blurb — shared by the section hint and settings search chrome matching. */
+const ACCESS_IDENTITY_HINT =
+  "Manage who can sign in, log out of this browser, and mint access tokens "
+  + "for widgets and scripts. Every request already requires a signed-in "
+  + "user or an access token.";
+
+/**
+ * Extra Access chrome searchable when signed in (Account / API tokens live there; legacy
+ * web.auth_token fields are hidden under identity auth so field search alone would drop the
+ * section for every query). Keep these short and intentional — do not pin Access for unrelated
+ * searches like "efficiency".
+ */
+const ACCESS_SIGNED_IN_SEARCH_TERMS = [
+  "account",
+  "log out",
+  "logout",
+  "api token",
+  "api tokens",
+] as const;
 
 // Fields moved OUT of Settings into the Car tab: the weekly schedule, the car picker, and the
 // battery capacity the picker autofills (feat/ux-batch-3); plus, since feat/car-charge-modes, the
@@ -215,7 +235,8 @@ const CAR_TAB_KEYS = new Set([
 // implicitly always-on and the shared token is migrated into an access token at onboarding (design
 // §8). They stay in the backend schema for compat, but the UI hides them from the "access" section
 // so they aren't mistaken for live controls. They are filtered at RENDER (not out of `schema`), so
-// the "access" section itself stays in the nav (its admin Users/Invites panel + logout live there).
+// the "access" section itself stays in the nav (Account logout, API tokens, and admin Users/
+// Invites all live in that section's content pane — not above the Settings menu).
 const LEGACY_SHARED_TOKEN_KEYS = new Set(["web.auth_token", "web.require_auth"]);
 
 // First sentence of the help (always shown) + the remainder (behind a "More" disclosure). Splits
@@ -1057,6 +1078,22 @@ export function Settings({
       .map((f) => f.key);
   }
 
+  /** Title / hint / signed-in Access chrome — independent of hidden legacy schema fields. */
+  function sectionChromeMatches(group: string): boolean {
+    const q = search.trim().toLowerCase();
+    if (!q) return false;
+    const title = (GROUP_TITLE[group] ?? group).toLowerCase();
+    if (title.includes(q)) return true;
+    const hint = (
+      group === "access" && identityAuth ? ACCESS_IDENTITY_HINT : (GROUP_HINT[group] ?? "")
+    ).toLowerCase();
+    if (hint.includes(q)) return true;
+    if (group === "access" && auth?.authenticated) {
+      return ACCESS_SIGNED_IN_SEARCH_TERMS.some((term) => term.includes(q));
+    }
+    return false;
+  }
+
   function openSection(group: string, highlight: string | null = null) {
     setActiveSection(group);
     setMobileList(false);
@@ -1178,9 +1215,12 @@ export function Settings({
 
   // Build the navigation: known sections under their headers + any unknown/future group appended
   // under "App". Only sections actually present in the schema are shown —
-  // except Appliances (#263): wizard-only, no schema fields, always listed.
+  // except Appliances (#263): wizard-only, no schema fields, always listed; and Access when the
+  // user is signed in (Account / API tokens live there even if legacy shared-token fields are
+  // hidden under identity auth).
   const present = new Set(schema.map((f) => f.group));
   present.add("consumers");
+  if (auth?.authenticated) present.add("access");
   const known = new Set(NAV_GROUPS.flatMap((g) => g.sections));
   const unknown = [...present].filter((g) => !known.has(g));
   const navGroups = NAV_GROUPS.map((g, i) => ({
@@ -1193,8 +1233,18 @@ export function Settings({
 
   const q = search.trim().toLowerCase();
   const matchCount: Record<string, number> = {};
-  if (q) for (const s of orderedSections) matchCount[s] = matchedKeys(s).length;
-  const visibleSections = q ? orderedSections.filter((s) => matchCount[s] > 0) : orderedSections;
+  const chromeMatch: Record<string, boolean> = {};
+  if (q) {
+    for (const s of orderedSections) {
+      matchCount[s] = matchedKeys(s).length;
+      chromeMatch[s] = sectionChromeMatches(s);
+    }
+  }
+  // Field matches drive the nav count badge; chrome matches keep sections like Access visible
+  // when their only schema fields are hidden under identity auth (Account / API tokens chrome).
+  const visibleSections = q
+    ? orderedSections.filter((s) => matchCount[s] > 0 || chromeMatch[s])
+    : orderedSections;
 
   // Effective active section: keep the selection valid, else fall back to the first section.
   const active =
@@ -1311,34 +1361,6 @@ export function Settings({
       data-mobile={mobileList ? "list" : "section"}
       data-density-surface="manage"
     >
-      {auth?.authenticated && (
-        <div className="settings-access-bar" data-testid="settings-access">
-          <h2 className="settings-group-title">Account</h2>
-          <p className="settings-group-hint">
-            Signed in. Log out to end this browser&apos;s session — machine/access tokens (widgets,
-            scripts) are minted and revoked separately and are unaffected.
-          </p>
-          <button
-            className="btn-ghost"
-            data-testid="logout"
-            onClick={async () => {
-              await apiFetch("/api/auth/logout", { method: "POST" });
-              clearToken();
-              location.reload();
-            }}
-          >
-            Log out
-          </button>
-        </div>
-      )}
-
-      {/* API tokens (auth slice 3 web, design §5/§7): every logged-in role manages its OWN tokens
-          — visible regardless of canOperate/isAdmin (mirrors AdminAccess's admin-only gating
-          above, but the opposite: this one is deliberately role-agnostic). The component itself
-          renders a session-only manage UI or a quiet sign-in hint (fetches its own kind via
-          GET /api/auth/me) — see AccountTokens.tsx. */}
-      {auth?.authenticated && <AccountTokens />}
-
       <ExportModelConfirmBanner
         values={exportModelFromSettingsValues(values)}
         onSaved={(patch) => {
@@ -1544,14 +1566,36 @@ export function Settings({
                   {(() => {
                     const hint =
                       active === "access" && identityAuth
-                        ? "Manage who can sign in and the access tokens for widgets and scripts. "
-                          + "Every request already requires a signed-in user or an access token."
+                        ? ACCESS_IDENTITY_HINT
                         : GROUP_HINT[active];
                     return hint ? <p className="settings-section-hint">{hint}</p> : null;
                   })()}
                 </div>
               </header>
 
+              {/* Account + API tokens live inside Access & security (not above the Settings menu).
+                  Every logged-in role manages its OWN tokens — role-agnostic, unlike AdminAccess. */}
+              {active === "access" && auth?.authenticated && (
+                <div className="settings-access-bar" data-testid="settings-access">
+                  <h2 className="settings-group-title">Account</h2>
+                  <p className="settings-group-hint">
+                    Signed in. Log out to end this browser&apos;s session — machine/access tokens
+                    (widgets, scripts) are minted and revoked separately and are unaffected.
+                  </p>
+                  <button
+                    className="btn-ghost"
+                    data-testid="logout"
+                    onClick={async () => {
+                      await apiFetch("/api/auth/logout", { method: "POST" });
+                      clearToken();
+                      location.reload();
+                    }}
+                  >
+                    Log out
+                  </button>
+                </div>
+              )}
+              {active === "access" && auth?.authenticated && <AccountTokens />}
               {active === "access" && isAdmin && <AdminAccess />}
 
               {/* #246 / B-35 slice 1: read-only "what EMS may do" before editable control fields. */}

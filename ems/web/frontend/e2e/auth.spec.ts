@@ -55,8 +55,10 @@ test("onboarding then login then logout", async ({ page }) => {
   // rather than a specific card — the calm-dashboard keeps the plan behind a collapsed disclosure.
   await expect(page.getByTestId("nav-manage")).toBeVisible();
 
-  // Logged in → Manage → Settings: the retired paste-token box is gone, replaced by Logout.
+  // Logged in → Manage → Access & security: Account logout lives in that section (not above the
+  // Settings menu). The retired paste-token box stays gone.
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("group-access").click();
   await expect(page.getByTestId("access-token")).toHaveCount(0);
   await page.getByTestId("logout").click();
   await expect(page.getByTestId("login")).toBeVisible();
@@ -101,8 +103,12 @@ test("invite-accept creates a new account and logs it in", async ({ page, reques
   expect(okResp.ok()).toBe(true);
   await expect(page.getByTestId("nav-manage")).toBeVisible();
 
-  // The invite carried role "user" (not admin) — the admin-only Access & security panel is absent.
+  // The invite carried role "user" (not admin): Access still shows Account + API tokens, but not
+  // the admin Users/Invites panel.
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("group-access").click();
+  await expect(page.getByTestId("account-tokens")).toBeVisible();
+  await expect(page.getByTestId("logout")).toBeVisible();
   await expect(page.getByTestId("admin-users")).toHaveCount(0);
 });
 
@@ -126,14 +132,17 @@ test("account tokens: mint shows the raw once, works as a bearer, revoke kills i
   );
 
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("group-access").click();
   const panel = page.getByTestId("account-tokens");
   await expect(panel).toBeVisible();
   // A session-kind principal (interactive login, not a machine token) gets the manage UI, not the
   // sign-in hint that gates a machine/access-token caller (see the "app" project test).
   await expect(page.getByTestId("account-tokens-hint")).toHaveCount(0);
 
-  await page.getByLabel("Name").fill("test-token");
-  await page.getByRole("button", { name: "Create" }).click();
+  // Scope to the tokens panel: Access also mounts Admin "Create invite", and Playwright's
+  // getByRole name match would otherwise hit both Create buttons (strict-mode violation).
+  await panel.getByLabel("Name").fill("test-token");
+  await panel.getByRole("button", { name: "Create", exact: true }).click();
 
   // The raw is shown exactly once, right after minting.
   const minted = page.getByTestId("account-token-minted");
@@ -143,7 +152,7 @@ test("account tokens: mint shows the raw once, works as a bearer, revoke kills i
 
   // Copy button works (falls back gracefully if clipboard permissions are unavailable in CI —
   // same convention as admin.spec.ts's invite-link copy test).
-  await page.getByRole("button", { name: "Copy" }).click();
+  await panel.getByRole("button", { name: "Copy" }).click();
 
   // It shows up in the list.
   const list = page.getByTestId("account-tokens-list");
@@ -182,14 +191,17 @@ test("account tokens: tier selector defaults to read-only and minted tokens show
     );
 
     await page.getByTestId("nav-manage").click();
-    await expect(page.getByTestId("account-tokens")).toBeVisible();
+    await page.getByTestId("group-access").click();
+    const panel = page.getByTestId("account-tokens");
+    await expect(panel).toBeVisible();
 
     const tier = page.getByTestId("account-token-tier");
     await expect(tier).toBeVisible();
     await expect(tier).toHaveValue("view"); // default read-only
 
-    await page.getByLabel("Name").fill("e2e read-only token");
-    await page.getByRole("button", { name: "Create" }).click();
+    // Scope to the tokens panel — Admin "Create invite" shares the Access page.
+    await panel.getByLabel("Name").fill("e2e read-only token");
+    await panel.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByTestId("account-token-minted")).toBeVisible();
 
     // the new row carries a Read-only badge

@@ -41,6 +41,8 @@ test.describe("EMS settings", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    // Account / API tokens live under Access & security — not above the Settings menu.
+    await page.getByTestId("group-access").click();
     const panel = page.getByTestId("account-tokens");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("account-tokens-hint")).toBeVisible();
@@ -119,6 +121,9 @@ test.describe("EMS settings", () => {
     await expect(s).toContainText("Energy meters (HomeWizard)");
     await expect(s).toContainText("Your setup");
     await expect(s).toContainText("How it runs");
+    // Account / API tokens must not clutter the top of Settings — they live under Access.
+    await expect(page.getByTestId("account-tokens")).toHaveCount(0);
+    await expect(page.getByTestId("settings-access")).toHaveCount(0);
     // Opening a section shows its fields in the (single-column) content pane.
     await page.getByTestId("group-meters").click();
     await expect(page.getByTestId("field-meters.p1_ip")).toBeVisible();
@@ -218,6 +223,31 @@ test.describe("EMS settings", () => {
     // Esc clears the search.
     await page.getByTestId("settings-search").press("Escape");
     await expect(page.getByTestId("settings-search")).toHaveValue("");
+  });
+
+  // EMS-50 / PR #451 Grok: under identity auth, Access has no visible schema fields, so field
+  // search alone would drop group-access for every query — including "token" / "log out" that
+  // should still find Account logout + API tokens now that they live in that section.
+  test("signed-in search still finds Access for token and log out", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("nav-manage").click();
+    const search = page.getByTestId("settings-search");
+
+    await search.fill("token");
+    await expect(page.getByTestId("group-access")).toBeVisible();
+
+    await search.fill("log out");
+    await expect(page.getByTestId("group-access")).toBeVisible();
+    await page.getByTestId("group-access").click();
+    await expect(page.getByTestId("account-tokens")).toBeVisible();
+    // App project is an access-token caller → hint, not mint UI; logout still present.
+    await expect(page.getByTestId("account-tokens-hint")).toBeVisible();
+    await expect(page.getByTestId("logout")).toBeVisible();
+
+    // Unrelated queries must not pin Access forever.
+    await search.fill("efficiency");
+    await expect(page.getByTestId("group-access")).toHaveCount(0);
+    await expect(page.getByTestId("group-planner")).toBeVisible();
   });
 
   test("the sticky save bar appears on edit with the change count and saves", async ({ page }) => {
