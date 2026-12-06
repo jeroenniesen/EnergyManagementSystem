@@ -84,6 +84,8 @@ test.describe("reader read-only mode", () => {
     await expect(page.getByTestId("admin-invites")).toHaveCount(0);
 
     // Chat: input + send disabled, with a hint explaining why (the FAQ quick-answers still work).
+    // The floating chat button isn't shown on Beheer (UX review PR 8) — leave via Vandaag.
+    await page.getByTestId("nav-dashboard").click();
     await page.getByTestId("nav-chat").click();
     await expect(page.getByTestId("chat-input")).toBeDisabled();
 

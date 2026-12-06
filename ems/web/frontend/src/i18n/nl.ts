@@ -5,7 +5,7 @@ export const nl = {
   appTitle: "Smart Energy Manager",
   nav: {
     aria: "Weergaven",
-    dashboard: "Dashboard",
+    dashboard: "Vandaag",
     insights: "Inzichten",
     opportunities: "Kansen",
     car: "Auto",
@@ -13,10 +13,13 @@ export const nl = {
     trading: "Handelen",
     setup: "Inrichten",
     manage: "Beheer",
+    chatFab: "Vraag EMS",
+    tradingBack: "Terug naar Kansen",
   },
   manage: {
     aria: "Beheeronderdelen",
     settings: "Instellingen",
+    setup: "Inrichten",
     golive: "Live gaan",
     system: "Systeem",
     audit: "Logboek",

@@ -5,7 +5,7 @@ export const en: Strings = {
   appTitle: "Smart Energy Manager",
   nav: {
     aria: "Views",
-    dashboard: "Dashboard",
+    dashboard: "Today",
     insights: "Insights",
     opportunities: "Opportunities",
     car: "Car",
@@ -13,10 +13,13 @@ export const en: Strings = {
     trading: "Trading",
     setup: "Setup",
     manage: "Manage",
+    chatFab: "Ask EMS",
+    tradingBack: "Back to Opportunities",
   },
   manage: {
     aria: "Manage sections",
     settings: "Settings",
+    setup: "Setup",
     golive: "Go live",
     system: "System",
     audit: "Audit",
