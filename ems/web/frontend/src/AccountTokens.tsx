@@ -1,5 +1,5 @@
 // Account "API tokens" panel (auth slice 3 web, design §5/§7): long-lived ACCESS token mint/list/
-// revoke. Rendered in Settings.tsx's "Account" bar, beside the logout button — visible to EVERY
+// revoke. Rendered inside Settings → Access & security (beside Account logout), visible to EVERY
 // signed-in role (design §5's tier table: any role, reader included, manages its OWN tokens; this
 // is deliberately NOT gated on `canOperate`/`isAdmin` the way AdminAccess is).
 //

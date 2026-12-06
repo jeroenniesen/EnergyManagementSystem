@@ -55,8 +55,10 @@ test("onboarding then login then logout", async ({ page }) => {
   // rather than a specific card — the calm-dashboard keeps the plan behind a collapsed disclosure.
   await expect(page.getByTestId("nav-manage")).toBeVisible();
 
-  // Logged in → Manage → Settings: the retired paste-token box is gone, replaced by Logout.
+  // Logged in → Manage → Access & security: Account logout lives in that section (not above the
+  // Settings menu). The retired paste-token box stays gone.
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("group-access").click();
   await expect(page.getByTestId("access-token")).toHaveCount(0);
   await page.getByTestId("logout").click();
   await expect(page.getByTestId("login")).toBeVisible();
@@ -126,6 +128,7 @@ test("account tokens: mint shows the raw once, works as a bearer, revoke kills i
   );
 
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("group-access").click();
   const panel = page.getByTestId("account-tokens");
   await expect(panel).toBeVisible();
   // A session-kind principal (interactive login, not a machine token) gets the manage UI, not the
@@ -182,6 +185,7 @@ test("account tokens: tier selector defaults to read-only and minted tokens show
     );
 
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-access").click();
     await expect(page.getByTestId("account-tokens")).toBeVisible();
 
     const tier = page.getByTestId("account-token-tier");

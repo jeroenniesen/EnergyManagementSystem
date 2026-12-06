@@ -41,6 +41,8 @@ test.describe("EMS settings", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    // Account / API tokens live under Access & security — not above the Settings menu.
+    await page.getByTestId("group-access").click();
     const panel = page.getByTestId("account-tokens");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("account-tokens-hint")).toBeVisible();
@@ -119,6 +121,9 @@ test.describe("EMS settings", () => {
     await expect(s).toContainText("Energy meters (HomeWizard)");
     await expect(s).toContainText("Your setup");
     await expect(s).toContainText("How it runs");
+    // Account / API tokens must not clutter the top of Settings — they live under Access.
+    await expect(page.getByTestId("account-tokens")).toHaveCount(0);
+    await expect(page.getByTestId("settings-access")).toHaveCount(0);
     // Opening a section shows its fields in the (single-column) content pane.
     await page.getByTestId("group-meters").click();
     await expect(page.getByTestId("field-meters.p1_ip")).toBeVisible();
