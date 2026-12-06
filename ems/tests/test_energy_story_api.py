@@ -209,8 +209,10 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
     # feed won't produce, so seeing it proves the stored history is used.
     #
     # After #431, live wins on overlap (corrected Tibber vs stale hourly-expanded rows). Seed a
-    # slot still inside the past-24h window but *before* today's local midnight so MockPriceSource
-    # no longer carries it — stored must fill in.
+    # slot inside the past-24h window but *before* today's local midnight so MockPriceSource
+    # (today midnight → +2 days) no longer carries it — stored must fill in.
+    # Pin relative to *now*, not a fixed "midnight−2h": after ~22:00 local that fixed stamp
+    # falls outside the rolling 24h cutoff and the evening CI flake appears.
     import asyncio
     from datetime import UTC, datetime, timedelta
 
@@ -218,8 +220,19 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
     from ems.load_model import reconstruct
 
     db = str(tmp_path / "ems.sqlite")
-    midnight_local = datetime.now(AMS).replace(hour=0, minute=0, second=0, microsecond=0)
-    old = (midnight_local - timedelta(hours=2)).astimezone(UTC)
+    now_local = datetime.now(AMS)
+    midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    # Safely inside [now−24h, now) and normally before today's midnight (outside live mock).
+    old_local = (now_local - timedelta(hours=23, minutes=45)).replace(second=0, microsecond=0)
+    old_local = old_local.replace(minute=(old_local.minute // 15) * 15)
+    # Late evening: now−23h45 can land after midnight → still in live mock. Drop live horizon
+    # so stored history is the only source for that slot.
+    price_source = (
+        MockPriceSource(AMS)
+        if old_local < midnight
+        else MockPriceSource(AMS, horizon_slots=0)
+    )
+    old = old_local.astimezone(UTC)
 
     async def seed():
         st = HistoryStore(db)
@@ -231,7 +244,7 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
 
     asyncio.run(seed())
     app = create_app(MockSource(), dry_run=True, dev_mode="mock", tz=AMS,
-                     store=HistoryStore(db), price_source=MockPriceSource(AMS),
+                     store=HistoryStore(db), price_source=price_source,
                      solar_forecast=MockSolarForecastSource(AMS), settings_store=SettingsStore(db))
     with TestClient(app) as c:
         b = c.get("/api/energy-story?window=past").json()

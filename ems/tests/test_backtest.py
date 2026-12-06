@@ -43,12 +43,14 @@ def test_backtest_day_orders_scenarios_sensibly():
     day = backtest_day(series, cfg=CFG)
     assert day.data_ok and set(day.scenarios) == set(SCENARIOS)
     cost = {k: v["adjusted_eur"] for k, v in day.scenarios.items()}
-    # No solar: auto ≈ no battery; the hindsight optimum is never worse than the rule plan,
-    # and the optimizer equals hindsight when the (empty) solar forecast is exact.
-    assert cost["hindsight"] <= cost["rule_based"] + 1e-6
-    assert cost["hindsight"] <= cost["auto"] + 1e-6
+    # No solar → optimizer == hindsight. Hindsight beats (or ties) vendor AUTO / no-battery.
+    # Rule-based can land a few cents *under* hindsight on adjusted_eur: the DP plans past
+    # day-end with a switch penalty while evaluation truncates at midnight (module docstring).
     assert abs(cost["optimizer"] - cost["hindsight"]) < 1e-6
-    assert day.money_left_on_table_eur >= -1e-6
+    assert cost["hindsight"] <= cost["auto"] + 1e-6
+    assert cost["hindsight"] <= cost["no_battery"] + 1e-6
+    assert cost["rule_based"] < cost["no_battery"]
+    assert day.money_left_on_table_eur >= -0.05
 
 
 def _make_db(path: str) -> None:
