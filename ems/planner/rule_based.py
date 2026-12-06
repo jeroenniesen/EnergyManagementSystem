@@ -3,8 +3,11 @@
 Charge a cost-minimal late-packed contiguous window before the peak, discharge the expensive
 peaks — but ONLY when the spread beats round-trip losses + degradation + a risk margin (the
 profitability test). On a flat/low-spread day it returns no-trade (all ALLOW_SELF_CONSUMPTION).
-Demand-sized plans carry target SoC + deadline on each charge slot; the fixed-count path (no
-load profile) keeps the original count-based behaviour without targets.
+When SoC is already above reserve and a *new* buy no longer clears, a midday replan still
+preserves already-bought energy for the evening peak cluster (HOLD→DISCHARGE) instead of
+wiping to whole-horizon ALLOW. Demand-sized plans carry target SoC + deadline on each charge
+slot; the fixed-count path (no load profile) keeps the original count-based behaviour without
+targets.
 """
 from __future__ import annotations
 
@@ -135,6 +138,50 @@ def _effective_import_price(p: PriceSlot, cfg: PlannerConfig) -> float:
     return p.eur_per_kwh + cfg.import_fee_eur_per_kwh
 
 
+def _preserve_bought_peak_starts(
+    *,
+    horizon: list[PriceSlot],
+    by_price_desc: list[PriceSlot],
+    cfg: PlannerConfig,
+    soc_pct: float,
+    reserve_soc_pct: float,
+    load_w_by: dict[datetime, float] | None,
+) -> set[datetime]:
+    """Peaks to serve from energy already above reserve when a *new* buy no longer clears.
+
+    Midday replans after an overnight fill often see remaining valleys too dear versus the
+    evening peak (live Mini 2026-12-06 ~13:00). The buy-arbitrage gate then empties
+    ``discharge_set`` and historically collapsed to whole-horizon ALLOW, draining bought
+    SoC in vendor AUTO before the peak. When SoC is above reserve and the dearest loaded
+    window still beats *now* (plus risk hysteresis), keep only that peak *cluster* — slots
+    within risk of the max price — so HOLD→DISCHARGE preserves already-acquired kWh for
+    the real evening peak, not every slightly-dearer shoulder. Flat days stay no-trade.
+    """
+    if load_w_by is None or not horizon:
+        return set()
+    if soc_pct <= reserve_soc_pct + 1e-9:
+        return set()
+    now_price = _effective_import_price(horizon[0], cfg)
+    risk = max(0.0, float(cfg.risk_margin_eur_per_kwh))
+    loaded: list[PriceSlot] = []
+    for p in by_price_desc[: cfg.discharge_slots]:
+        if load_w_by.get(p.start, 0.0) <= 1e-9:
+            continue
+        loaded.append(p)
+    if not loaded:
+        return set()
+    peak_price = _effective_import_price(loaded[0], cfg)
+    # Peak must beat using the energy now; otherwise there is nothing to wait for.
+    if peak_price <= now_price + risk + 1e-9:
+        return set()
+    # Keep the expensive cluster only (not every slot slightly above *now*).
+    cluster_floor = peak_price - risk
+    return {
+        p.start for p in loaded
+        if _effective_import_price(p, cfg) + 1e-9 >= cluster_floor
+    }
+
+
 def plan_rule_based(
     prices: list[PriceSlot],
     now: datetime,
@@ -221,9 +268,21 @@ def _plan_winter(
         p.start for p in by_price_desc[: cfg.discharge_slots]
         if _effective_import_price(p, cfg) > breakeven
     }
+    # True when peaks are kept only to spend already-bought energy (new buy uneconomic).
+    preserve_bought = False
     if not discharge_set:
-        # No profitable peak -> no-trade: never cycle the battery for nothing (SPEC §8.3).
-        return _all_auto(horizon, now, "no-trade: spread below break-even")
+        discharge_set = _preserve_bought_peak_starts(
+            horizon=horizon,
+            by_price_desc=by_price_desc,
+            cfg=cfg,
+            soc_pct=soc_pct,
+            reserve_soc_pct=reserve_soc_pct,
+            load_w_by=load_w_by,
+        )
+        if not discharge_set:
+            # No profitable peak and nothing worth holding → no-trade (SPEC §8.3).
+            return _all_auto(horizon, now, "no-trade: spread below break-even")
+        preserve_bought = True
 
     first_peak = min(discharge_set)
     eta = math.sqrt(max(1e-6, min(1.0, cfg.round_trip_efficiency)))
@@ -326,9 +385,15 @@ def _plan_winter(
         elif p.start in discharge_set:
             intent = BatteryIntent.DISCHARGE_FOR_LOAD
             # Homeowner-facing: DISCHARGE_FOR_LOAD is vendor self-consumption, not a dump.
-            reason = (
-                f"self-consumption: €{p.eur_per_kwh:.2f}/kWh > break-even €{breakeven:.2f}"
-            )
+            if preserve_bought:
+                reason = (
+                    f"self-consumption: use stored energy at €{p.eur_per_kwh:.2f}/kWh "
+                    f"(new buy uneconomic; break-even €{breakeven:.2f})"
+                )
+            else:
+                reason = (
+                    f"self-consumption: €{p.eur_per_kwh:.2f}/kWh > break-even €{breakeven:.2f}"
+                )
             if ev_reason:
                 reason = f"{reason}; {ev_reason}"
         elif has_later_discharge:
