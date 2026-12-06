@@ -151,19 +151,20 @@ def estimate_plan_savings(
     deg: float,
     risk: float,
     import_fee: float,
+    max_discharge_w: float | None = None,
 ) -> float | None:
     """Projected net € of executing `plan`.
 
-    Load-arbitrage reuses `ems.savings.estimate_daily_savings_eur` (same charge-worst,
-    fixed discharge energy, same rounding). Export slots add a breakeven credit on top
-    so a trading plan is not scored as €0. `load_w_by` is the shared signature with
-    path Z; the published savings figure does not scale with it, and a missing profile
-    is not an unknown estimate.
+    Load-arbitrage reuses `ems.savings.estimate_daily_savings_eur` (same charge-worst
+    delivered cost, same rounding). When ``load_w_by`` is present, discharge energy is
+    house load capped by ``max_discharge_w`` — matching winter peak sizing / evening
+    reserve — not the legacy fixed 1.5 kW. Export slots add a breakeven credit on top
+    so a trading plan is not scored as €0. A missing profile falls back to the fixed-kW
+    estimate and is not an unknown.
 
     Returns None when a charge, discharge or export slot has no price — callers must
     leave the plan unchanged. A plan with no such slots is a known €0, not unknown.
     """
-    del load_w_by  # signature shared with trading path Z; see docstring
     if plan is None or not plan.slots or not prices:
         return None
     price_by = _price_map(prices)
@@ -178,6 +179,8 @@ def estimate_plan_savings(
         degradation_eur_per_kwh=float(deg),
         risk_margin_eur_per_kwh=float(risk),
         tariff_policy=policy,
+        load_w_by=load_w_by,
+        max_discharge_w=max_discharge_w,
     )
     export_eur = _export_net_eur(
         plan, price_by, rte=float(rte), deg=float(deg), risk=float(risk),
@@ -239,6 +242,7 @@ def apply_daily_savings_floor(
     deg: float,
     risk: float,
     import_fee: float,
+    max_discharge_w: float | None = None,
 ) -> Plan:
     """Drop grid-charge slots when the known projection is under `minimum_eur`.
 
@@ -260,6 +264,7 @@ def apply_daily_savings_floor(
         return plan
     projected = estimate_plan_savings(
         plan, prices, load_w_by, rte, deg, risk, import_fee,
+        max_discharge_w=max_discharge_w,
     )
     if projected is None or projected + 1e-9 >= minimum_eur:
         return plan

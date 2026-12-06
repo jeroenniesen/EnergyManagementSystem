@@ -344,13 +344,18 @@ def _apply_savings_floor(
         rte = adaptive_cfg.round_trip_efficiency
         deg = adaptive_cfg.degradation_eur_per_kwh
         risk = adaptive_cfg.risk_margin_eur_per_kwh
+        # Winter plan_rule_based uses max_charge_w as discharge when max_discharge_w
+        # is omitted; AdaptiveConfig has no separate discharge field.
+        max_discharge_w = float(adaptive_cfg.max_charge_w)
     else:
         rte = winter_cfg.round_trip_efficiency
         deg = winter_cfg.degradation_eur_per_kwh
         risk = winter_cfg.risk_margin_eur_per_kwh
+        max_discharge_w = None
     return apply_daily_savings_floor(
         plan, prices, load_w_by, minimum, rte, deg, risk,
         float(getattr(winter_cfg, "import_fee_eur_per_kwh", 0.0) or 0.0),
+        max_discharge_w=max_discharge_w,
     )
 
 
