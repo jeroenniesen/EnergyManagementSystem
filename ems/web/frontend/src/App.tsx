@@ -27,8 +27,7 @@ import {
 } from "./ExportModelConfirmBanner";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
-  CAR_BADGE_SUFFIX,
-  CAR_BADGE_SUFFIX_DEFAULT,
+  CAR_BADGE,
   CHARGE_BLOCKED_BY_CAP,
   DATA_QUALITY,
   DATA_SOURCE,
@@ -1475,8 +1474,8 @@ export function App() {
                 <span className="metric-label">{HOME_DETAIL.controller}</span>
                 {decision.car_charging && (
                   <span className="badge badge-car" data-testid="car-charging">
-                    <Icon name="car" /> Car charging —{" "}
-                    {CAR_BADGE_SUFFIX[decision.desired_mode ?? ""] ?? CAR_BADGE_SUFFIX_DEFAULT}
+                    <Icon name="car" /> {CAR_BADGE.prefix}{" "}
+                    {CAR_BADGE.suffix[decision.desired_mode ?? ""] ?? CAR_BADGE.suffixDefault}
                   </span>
                 )}
               </div>

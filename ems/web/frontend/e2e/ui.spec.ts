@@ -3008,7 +3008,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await openAdvanced(page);
-    await expect(page.getByTestId("car-charging")).toContainText("Car charging");
+    await expect(page.getByTestId("car-charging")).toContainText("Auto laadt");
     await expect(page.getByTestId("decision")).toContainText("won't discharge into the car");
   });
 

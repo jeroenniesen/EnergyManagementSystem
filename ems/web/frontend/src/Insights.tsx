@@ -91,15 +91,18 @@ function shiftAnchor(anchor: string, period: Period, dir: number): string {
 const kwh = (n: number) => `${n.toFixed(1)} kWh`;
 
 const PERIOD_WORD = { day: ["dag", "day"], week: ["week", "week"], month: ["maand", "month"], year: ["jaar", "year"] };
+// Dutch needs the article per noun gender: "vorige week/maand" but "vorig jaar", "deze dag" but "dit jaar".
+const NL_PREV: Record<Period, string> = { day: "vorige dag", week: "vorige week", month: "vorige maand", year: "vorig jaar" };
+const NL_THIS: Record<Period, string> = { day: "deze dag", week: "deze week", month: "deze maand", year: "dit jaar" };
 
 // Insights copy (SPEC §9.1). Score labels/explanations and report labels come from the API.
 const T = localized({
   nl: {
     periodLabel: (p: Period) => ({ day: "Dag", week: "Week", month: "Maand", year: "Jaar" })[p],
     periodWord: (p: Period) => PERIOD_WORD[p][0],
-    trendUp: (d: number, p: Period) => `▲ +${d} t.o.v. vorige ${PERIOD_WORD[p][0]}`,
-    trendDown: (d: number, p: Period) => `▼ −${d} t.o.v. vorige ${PERIOD_WORD[p][0]}`,
-    trendSame: (p: Period) => `· gelijk aan vorige ${PERIOD_WORD[p][0]}`,
+    trendUp: (d: number, p: Period) => `▲ +${d} t.o.v. ${NL_PREV[p]}`,
+    trendDown: (d: number, p: Period) => `▼ −${d} t.o.v. ${NL_PREV[p]}`,
+    trendSame: (p: Period) => `· gelijk aan ${NL_PREV[p]}`,
     early: "De dag is net begonnen — scores groeien mee met de zon.",
     ranOwn: (ss: number) => `Je draaide ${ss}% op eigen zon + batterij`,
     cutCo2: (co2: number, soFar: boolean) =>
@@ -123,14 +126,14 @@ const T = localized({
     next: "Volgende periode",
     loadError: "Dit rapport kon niet worden geladen.",
     loading: "Laden…",
-    empty: (p: Period) => `Nog geen energie gemeten voor deze ${PERIOD_WORD[p][0]}.`,
+    empty: (p: Period) => `Nog geen energie gemeten voor ${NL_THIS[p]}.`,
     tariffNote: (included: boolean, imp: string, exp: string) =>
       `Tariefaannames 2027: invoerkosten ${included ? "inbegrepen in het leveranciersbedrag" : `+€${imp}/kWh`}; exportkosten −€${exp}/kWh.`,
     waitingSun: "Wachten op de zon",
     buildsUp: "Scores groeien mee met de dag.",
     ariaEarly: (label: string) => `${label}: de dag is net begonnen`,
     ariaScore: (label: string, v: number | null) =>
-      `${label}-score: ${v == null ? "niet beschikbaar" : `${Math.round(v)} van 100`}`,
+      `${label}: ${v == null ? "niet beschikbaar" : `${Math.round(v)} van 100`}`,
     whereTitle: (partial: boolean) => `Waar je energie heen ging${partial ? " (tot nu toe)" : ""}`,
     cameFrom: "Kwam van",
     wentTo: "Ging naar",

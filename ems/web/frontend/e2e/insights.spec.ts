@@ -1333,7 +1333,7 @@ test.describe("Insights: score card anatomy (ring | headline | trend | one detai
     await expect(ring).not.toContainText("Self-consumption");
     // Every other surface on the SAME card still uses the full label.
     const card = page.getByTestId("score-self_consumption");
-    await expect(card).toHaveAttribute("aria-label", /Self-consumption-score/);
+    await expect(card).toHaveAttribute("aria-label", /Self-consumption: /);
   });
 });
 

@@ -472,12 +472,25 @@ export const FRESHNESS_STATE = localized<Record<string, string>>({
  * car-session mapping is active (`intent_to_mode(..., car_session=True)`, SPEC §7.1) — the operator
  * picked `static_discharge`/`match_home_load` and the battery is actually covering the house.
  * `desired_mode: "charge"` is a planned grid buy that passed the car guard (hold or only_charge).
- * Fall back to CAR_BADGE_SUFFIX_DEFAULT for idle/auto and anything unmapped. */
-export const CAR_BADGE_SUFFIX: Record<string, string> = {
-  discharge: "battery covering the house",
-  charge: "planned grid charge",
-};
-export const CAR_BADGE_SUFFIX_DEFAULT = "battery held";
+ * Fall back to `suffixDefault` for idle/auto and anything unmapped. */
+export const CAR_BADGE = localized({
+  nl: {
+    prefix: "Auto laadt —",
+    suffix: {
+      discharge: "batterij dekt het huis",
+      charge: "geplande netlading",
+    } as Record<string, string>,
+    suffixDefault: "batterij vastgehouden",
+  },
+  en: {
+    prefix: "Car charging —",
+    suffix: {
+      discharge: "battery covering the house",
+      charge: "planned grid charge",
+    } as Record<string, string>,
+    suffixDefault: "battery held",
+  },
+});
 
 /** Controller decision outcomes in plain words (every token the controller/API can emit). (B-98) */
 export const OUTCOME_LABEL = localized<Record<string, string>>({
@@ -716,6 +729,8 @@ function _mapHomeActionPhrase(phrase: string): string | null {
 export function homeHeadlineNl(headline: string | null | undefined): string {
   const h = (headline ?? "").trim();
   if (!h) return HOME_HEADLINE.watching;
+  // English UI: the API headline is already English — show it as-is (no remapping/title-casing).
+  if (currentLang() === "en") return h;
 
   if (h.startsWith("Needs attention")) return HOME_HEADLINE.needsAttention;
   if (h === "You're in manual control") return HOME_HEADLINE.manualControl;

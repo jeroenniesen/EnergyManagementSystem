@@ -5,9 +5,13 @@
 // B-98 fix: raw English story/reason text stays out of the hero the same way jargon does —
 // prefer Dutch HOME_HERO on-track / behind / fallback phrasing.
 
+import { currentLang } from "./i18n";
 import { HOME_ACT, HOME_HERO } from "./labels";
 
-const FALLBACK = HOME_HERO.fallback;
+ 
+/** The backend's own fail-safe text (DecisionReason.safety_constraint.message) — fixed Dutch,
+ * independent of the UI language; matched here, then shown as the localized HOME_ACT label. */
+const BACKEND_PRICE_FALLBACK = "Geen live Tibber — inkopen uit (fail-safe)";
 
 /** Operator / planner-internal copy that must not appear in the hero synthesis. */
 export function isPlannerJargon(text: string): boolean {
@@ -67,9 +71,13 @@ export function localizeHeroPhrase(candidate: string | null | undefined): string
     return stripTrail(HOME_HERO.runningTonight);
   }
 
-  if (lower === HOME_ACT.priceFallback.toLowerCase()) {
+  if (lower === BACKEND_PRICE_FALLBACK.toLowerCase() || lower === HOME_ACT.priceFallback.toLowerCase()) {
     return HOME_ACT.priceFallback;
   }
+
+  // English UI: the API's own English copy is already in the right language — pass it through
+  // (planner jargon was filtered above). Dutch UI keeps failing closed below.
+  if (currentLang() === "en") return trimmed;
 
   // Fail closed: unmapped English (and unknown copy) never enters the hero fold.
   // Do not treat unknown strings as "already Dutch" — fall through to HOME_HERO.fallback.
@@ -95,6 +103,6 @@ export function buildHeroSynthesis(opts: {
     localizeHeroPhrase(opts.onTrackMessage) ??
     localizeHeroPhrase(opts.currentReason) ??
     localizeHeroPhrase(opts.scoreSummary) ??
-    FALLBACK
+    HOME_HERO.fallback
   );
 }

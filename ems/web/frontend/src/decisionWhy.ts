@@ -107,7 +107,7 @@ export type DecisionReason = {
 };
 
 /**
- * Homeowner "Nu: …" labels. `discharge` is self-consumption (Indevolt covering house load),
+ * Homeowner "Nu: …" labels — English (ACTION_LABEL_EN) and Dutch (ACTION_LABEL_NL) below. `discharge` is self-consumption (Indevolt covering house load),
  * not a forced full-power dump — that is `full_speed_discharge`.
  */
 const ACTION_LABEL_EN: Record<string, string> = {

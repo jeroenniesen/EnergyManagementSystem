@@ -12,7 +12,7 @@ const T = localized({
     early: "De dag is net begonnen",
     spokenEarly: (l: string) => `${l}: de dag is net begonnen — scores groeien mee met de zon. Open Inzichten`,
     spoken: (l: string, v: number | null, rest: string) =>
-      `${l}-score: ${v == null ? "niet beschikbaar" : `${Math.round(v)} van 100`}${rest} — open Inzichten`,
+      `${l}: ${v == null ? "niet beschikbaar" : `${Math.round(v)} van 100`}${rest} — open Inzichten`,
   },
   en: {
     early: "The day's just starting",

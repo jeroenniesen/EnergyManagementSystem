@@ -25,7 +25,7 @@ describe("journey screens follow the UI language", () => {
     setLangForTests("en");
     expect(HOME_TILE.savings.label).toBe("Saved");
     expect(HOME_ACT.calm).toBe("Nothing to do.");
-    expect(homeHeadlineNl("All good — topping up the battery")).toBe("All good — Topping up the battery");
+    expect(homeHeadlineNl("All good — topping up the battery")).toBe("All good — topping up the battery");
     expect(frameSavedToday({ status: "measuring" } as never).value).toBe("Still measuring");
     expect(formatLaatstBekend(null)).toBe("Last known —");
   });
@@ -45,6 +45,36 @@ describe("journey screens follow the UI language", () => {
     expect(scoreCaption("co2", 90)).toBe("Barely any fossil power");
     expect(formatBatteryActionWhy(reason, "grid_charge", { dryRun: false })).toBe(
       "EMS is charging from the grid now. Expected benefit ≈ €0.42.",
+    );
+  });
+});
+
+describe("module-level copy follows a language switch made after import (review fix)", () => {
+  afterEach(() => setLangForTests("nl"));
+
+  it("plan action labels, trust marker and hero fallback are read at call time", async () => {
+    const { ACTION_META } = await import("../planStoryModel");
+    const { eveningPeakTrustMarker } = await import("../EveningPeakCoverage");
+    const { buildHeroSynthesis } = await import("../heroSynthesis");
+    expect(ACTION_META.grid_charge.label).toBe("Laden van het net");
+    expect(eveningPeakTrustMarker()).toBe("Batterij dekt de avondpiek");
+    setLangForTests("en");
+    expect(ACTION_META.grid_charge.label).not.toBe("Laden van het net");
+    expect(ACTION_META.grid_charge.className).toBe("plan-story-legend-action action-grid_charge");
+    expect("hold" in ACTION_META).toBe(true);
+    expect(eveningPeakTrustMarker()).toBe("Battery covers the evening peak");
+    expect(buildHeroSynthesis({})).toBe("Battery is following the current plan.");
+  });
+
+  it("English UI passes API copy through and still recognises the backend fail-safe text", async () => {
+    const { buildHeroSynthesis } = await import("../heroSynthesis");
+    setLangForTests("en");
+    expect(homeHeadlineNl("Watching your home")).toBe("Watching your home");
+    expect(buildHeroSynthesis({ currentReason: "Charging from the grid at €0.12" })).toBe(
+      "Charging from the grid at €0.12",
+    );
+    expect(buildHeroSynthesis({ currentReason: "Geen live Tibber — inkopen uit (fail-safe)" })).toBe(
+      HOME_ACT.priceFallback,
     );
   });
 });
