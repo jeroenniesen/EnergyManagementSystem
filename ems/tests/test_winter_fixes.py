@@ -299,4 +299,53 @@ def test_short_profitable_gaps_are_bridged_and_lone_quarters_dropped():
     assert {t0 + 6 * q, t0 + 7 * q, t0 + 8 * q} <= out     # 45-min profitable gap joined
     assert t0 + 10 * q in out                              # 1-slot gap always joined
     assert t0 + 12 * q not in out                          # unprofitable 2-slot gap kept
-    assert t0 + 14 * q not in out                          # lone quarter dropped
+    # Lone quarter dropped when the same day still has other discharge.
+    assert t0 + 14 * q not in out
+
+
+def test_lone_tonight_peak_not_dropped_when_tomorrow_has_discharge():
+    """EMS-47: bridge must not erase today's sole seat just because tomorrow has peaks.
+
+    Prefer-today seats a lone expensive island tonight; dropping it for tomorrow's cluster
+    HOLDs through tonight (Mini evening regression). Same-day lone jitter may still drop.
+    """
+    from ems.planner.rule_based import _bridge_profitable_gaps
+
+    tonight = datetime(2026, 12, 6, 18, 45, tzinfo=AMS)
+    q = timedelta(minutes=15)
+    tomorrow = [datetime(2026, 12, 7, 7, 0, tzinfo=AMS) + i * q for i in range(8)]
+    # Horizon covers both days so gap fill has prices.
+    start = datetime(2026, 12, 6, 18, 0, tzinfo=AMS)
+
+    def _price(t: datetime) -> float:
+        return 0.55 if t == tonight or t in tomorrow else 0.20
+
+    horizon = [PriceSlot(start + i * q, _price(start + i * q)) for i in range(80)]
+    out = _bridge_profitable_gaps({tonight, *tomorrow}, horizon, PlannerConfig(), breakeven=0.30)
+    assert tonight in out, "tonight's sole discharge seat must survive cross-day bridge"
+    assert set(tomorrow) <= out
+
+    # Full planner: lone €0.55 island tonight + tomorrow morning peak → DISCHARGE tonight.
+    day = datetime(2026, 12, 6, tzinfo=AMS)
+    prices, load = [], {}
+    for i in range(192):
+        t = day + i * q
+        if t == tonight:
+            price, lw = 0.55, 1800.0
+        elif t.day == 7 and 7 <= t.hour < 10:
+            price, lw = 0.56, 1200.0
+        elif t.hour < 5:
+            price, lw = 0.14, 350.0
+        else:
+            price, lw = 0.22, 400.0
+        prices.append(PriceSlot(t, price))
+        load[t] = lw
+    plan = plan_rule_based(
+        prices, datetime(2026, 12, 6, 18, 30, tzinfo=AMS), PlannerConfig(),
+        soc_pct=40.0, load_w_by=load, usable_kwh=10.8, reserve_soc_pct=10.0,
+        max_charge_w=4000.0,
+    )
+    slot = next(s for s in plan.slots if s.start == tonight)
+    assert slot.intent is DISCHARGE, (
+        f"tonight lone peak must DISCHARGE_FOR_LOAD, got {slot.intent.value}: {slot.reason}"
+    )
