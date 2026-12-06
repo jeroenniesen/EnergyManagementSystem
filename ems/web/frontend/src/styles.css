@@ -3385,6 +3385,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .money-card-value.is-good { color: var(--green-text); }
+.money-card-value.is-calm { color: var(--text); font-size: 1.15rem; }
 .money-card-none { color: var(--muted); font-size: 0.95rem; }
 .money-card-days { color: var(--muted); font-size: 0.75rem; }
 .money-card-facts {

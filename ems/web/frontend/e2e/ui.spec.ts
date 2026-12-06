@@ -4221,7 +4221,7 @@ test.describe("EMS dashboard", () => {
         contentType: "application/json",
         body: JSON.stringify({
           partial: true,
-          flows: { has_data: true, home_kwh: 5.1, grid_import_kwh: 3.2 },
+          flows: { has_data: true, home_kwh: 5.1, grid_import_kwh: 3.2, solar_self_consumption_pct: 91 },
           scores: [
             {
               key: "self_consumption",
@@ -4258,7 +4258,14 @@ test.describe("EMS dashboard", () => {
     const monthMock = await mockRoute(page, "**/api/finance?period=month&date=*", (route) =>
       route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({ totals: { saved_eur: 9.3, grid_cost_eur: 40, days_with_data: 9 } }),
+        body: JSON.stringify({
+          totals: { saved_eur: 9.3, grid_cost_eur: 40, days_with_data: 10 },
+          // 9 completed days at €1.00 + today's partial €0.30 (excluded from the pace).
+          days: [
+            ...Array.from({ length: 9 }, (_, i) => ({ day: `2026-03-0${i + 1}`, saved_eur: 1 })),
+            { day: "2026-03-10", saved_eur: 0.3 },
+          ],
+        }),
       }),
     );
     await mockRoute(page, "**/api/finance?period=day&date=*", (route) =>
@@ -4286,18 +4293,40 @@ test.describe("EMS dashboard", () => {
     const card = page.getByTestId("money-card");
     await expect(card).toBeVisible();
     await expect(page.getByTestId("money-card-mtd")).toHaveText("€9.30 bespaard");
-    // 9.30 over 9 measured days × 31 days in March ≈ €32.
-    await expect(page.getByTestId("money-card-pace")).toContainText("€32.00");
+    // €1.00 per completed day × 31 days in March.
+    await expect(page.getByTestId("money-card-pace")).toContainText("€31.00");
     await expect(page.getByTestId("money-card-yesterday")).toContainText("€1.05");
     await expect(page.getByTestId("money-card-expected")).toContainText("€0.42");
     await expect(page.getByTestId("money-card-expected")).toContainText("schatting");
-    // Tiles: € before kWh, and the measured share of own solar used.
+    // Tiles: net power cost in € before kWh, and the measured share of own solar used.
+    await expect(page.getByTestId("outcome-grid-import")).toContainText("Stroomkosten");
     await expect(page.getByTestId("outcome-grid-import")).toContainText("€0.87");
     await expect(page.getByTestId("outcome-solar-score")).toContainText("75%");
     monthMock.assertRequested();
 
     await page.getByTestId("money-card-open").click();
     await expect(page).toHaveURL(/#insights/);
+  });
+
+  test("money card frames a negative month calmly and shows a negative grid cost as money back", async ({ page }) => {
+    await mockRoute(page, "**/api/finance?period=month&date=*", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ totals: { saved_eur: -0.4, days_with_data: 2 }, days: [] }),
+      }),
+    );
+    await mockRoute(page, "**/api/finance?period=day&date=*", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ totals: { saved_eur: -0.1, grid_cost_eur: -0.85 } }),
+      }),
+    );
+    await page.goto("/");
+    await expect(page.getByTestId("money-card-mtd")).toHaveText("Nog geen voordeel deze maand");
+    await expect(page.getByTestId("money-card-mtd")).not.toContainText("−");
+    await expect(page.getByTestId("money-card-yesterday")).toHaveText("Gisteren geen voordeel");
+    await expect(page.getByTestId("money-card-pace")).toHaveCount(0);
+    await expect(page.getByTestId("outcome-grid-import")).toContainText("€0.85 terug");
   });
 
   test("money card says amounts are coming when nothing is recorded this month", async ({ page }) => {

@@ -111,18 +111,29 @@ export function OutcomeTiles({
   freshness: { report: TileFreshness; status: TileFreshness; finance: TileFreshness };
   /** Plan estimate for today (shown, labelled, while savings are still measuring). */
   expectedToday?: number | null;
-  /** Measured € paid for grid energy today (money-first: euros before kWh). */
+  /** Measured NET grid cost today (import cost − export credit) from /api/finance. */
   gridCostToday?: number | null;
 }) {
-  // "Own solar used": the measured share of solar kept on-site; fall back to the score value.
-  const solarPct =
-    report?.flows?.solar_self_consumption_pct ??
-    report?.scores.find((score) => score.key === "self_consumption")?.value ??
-    null;
+  // "Own solar used": only the measured share of solar kept on-site. No fallback to the
+  // self-consumption score — without sun that score carries self-sufficiency instead.
+  const solarPct = report?.flows?.solar_self_consumption_pct ?? null;
   const gridImport = report?.flows?.grid_import_kwh;
   const gridKwh = gridImport == null ? null : `${gridImport.toFixed(1)} kWh`;
-  const gridValue =
-    gridCostToday != null ? eur(gridCostToday) : gridKwh ?? "—";
+  // Money-first: net power cost in € when finance has it (negative = earned back), else kWh bought.
+  const grid =
+    gridCostToday != null
+      ? {
+          label: HOME_TILE.gridImport.costLabel,
+          value: gridCostToday < 0 ? HOME_TILE.gridImport.earnedBack(eur(-gridCostToday)) : eur(gridCostToday),
+          title: HOME_TILE.gridImport.costTitle(gridKwh),
+          freshness: freshness.finance,
+        }
+      : {
+          label: HOME_TILE.gridImport.label,
+          value: gridKwh ?? "—",
+          title: gridKwh == null ? HOME_TILE.gridImport.unavailable : HOME_TILE.gridImport.title(gridKwh),
+          freshness: freshness.report,
+        };
   const savings = frameSavedToday(savedToday, expectedToday);
   const savingsTone =
     savings.tone === "measuring" || savings.tone === "none"
@@ -169,11 +180,11 @@ export function OutcomeTiles({
       />
       <OutcomeTile
         testId="outcome-grid-import"
-        label={HOME_TILE.gridImport.label}
-        value={gridValue}
-        title={gridKwh == null ? HOME_TILE.gridImport.unavailable : HOME_TILE.gridImport.title(gridKwh)}
+        label={grid.label}
+        value={grid.value}
+        title={grid.title}
         onOpen={gridKwh == null && gridCostToday == null ? undefined : onOpenInsights}
-        freshness={freshness.report}
+        freshness={grid.freshness}
         icon={<TileIcon name="grid" testId="outcome-grid-import-icon" />}
       />
     </section>

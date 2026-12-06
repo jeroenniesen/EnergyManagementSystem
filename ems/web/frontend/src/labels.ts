@@ -880,6 +880,10 @@ export const HOME_TILE = localized({
       label: "Ingekocht",
       title: (kwh: string) => `Stroom van het net vandaag: ${kwh}`,
       unavailable: "Inkoop vandaag niet beschikbaar",
+      costLabel: "Stroomkosten",
+      earnedBack: (eur: string) => `${eur} terug`,
+      costTitle: (kwh: string | null) =>
+        `Netto vandaag: inkoop min teruglevering${kwh ? ` · ${kwh} van het net` : ""}`,
     },
   },
   en: {
@@ -909,6 +913,10 @@ export const HOME_TILE = localized({
       label: "Bought",
       title: (kwh: string) => `Power from the grid today: ${kwh}`,
       unavailable: "Purchases today unavailable",
+      costLabel: "Power cost",
+      earnedBack: (eur: string) => `${eur} back`,
+      costTitle: (kwh: string | null) =>
+        `Net today: purchases minus export${kwh ? ` · ${kwh} from the grid` : ""}`,
     },
   },
 });

@@ -4,8 +4,9 @@
 //
 // Honesty rules (B-03b / B-100): measured and estimated figures are never mixed. Month-to-date and
 // yesterday come from /api/finance (measured); "expected today" comes from /api/savings (a plan
-// estimate) and is always labelled as such. A projection needs at least MIN_DAYS_FOR_PACE measured
-// days, otherwise it is omitted rather than extrapolated from a single day.
+// estimate) and is always labelled as such. The pace uses only COMPLETED days that carry a €
+// figure (today's partial day and price-less days would drag it down); it needs at least
+// MIN_DAYS_FOR_PACE of them and is only shown when positive.
 
 export const MIN_DAYS_FOR_PACE = 3;
 
@@ -15,12 +16,15 @@ export type FinanceTotals = {
   days_with_data: number;
 };
 
+/** Per-day rows from /api/finance (only what the pace needs). */
+export type FinanceDay = { day: string; saved_eur: number | null };
+
 export type MoneySummary = {
   /** Measured € saved this month so far; null until a day of prices exists. */
   monthToDate: number | null;
-  /** Measured days behind monthToDate. */
+  /** Completed days with a € figure this month (today's partial day excluded). */
   daysMeasured: number;
-  /** Linear pace to the end of the month; null when too few measured days. */
+  /** Linear pace to the end of the month; null when too few completed days or not positive. */
   projection: number | null;
   /** Measured € saved yesterday (null when unknown). */
   yesterday: number | null;
@@ -32,19 +36,29 @@ export function daysInMonth(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
 }
 
+function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function buildMoneySummary(input: {
   month: FinanceTotals | null;
+  monthDays?: FinanceDay[] | null;
   yesterday: FinanceTotals | null;
   expectedToday: number | null | undefined;
   now: Date;
 }): MoneySummary {
   const mtd = input.month?.saved_eur ?? null;
-  const days = input.month?.days_with_data ?? 0;
+  const today = ymd(input.now);
+  const full = (input.monthDays ?? []).filter(
+    (d): d is { day: string; saved_eur: number } => d.day < today && d.saved_eur != null,
+  );
+  const days = full.length;
   let projection: number | null = null;
   if (mtd != null && days >= MIN_DAYS_FOR_PACE) {
-    const total = daysInMonth(input.now);
-    // Never project below what is already measured, and never beyond the month length.
-    projection = Math.max(mtd, (mtd / days) * total);
+    const perDay = full.reduce((a, d) => a + d.saved_eur, 0) / days;
+    // Never project below what is already measured; a pace is only a promise when positive.
+    const p = Math.max(mtd, perDay * daysInMonth(input.now));
+    projection = p > 0 ? p : null;
   }
   const yesterday = input.yesterday?.saved_eur ?? null;
   const est = input.expectedToday;
