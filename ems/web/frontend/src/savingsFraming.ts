@@ -29,7 +29,10 @@ export function isCalmNoBenefit(eurVal: number): boolean {
   return eurVal <= 0;
 }
 
-export function frameSavedToday(savedToday: SavedToday | null): SavingsFrame {
+export function frameSavedToday(
+  savedToday: SavedToday | null,
+  expectedToday: number | null = null,
+): SavingsFrame {
   if (savedToday == null) {
     return {
       value: "—",
@@ -41,6 +44,16 @@ export function frameSavedToday(savedToday: SavedToday | null): SavingsFrame {
   }
 
   if (savedToday.status === "measuring") {
+    // Money-first Home: while measuring, show the plan's estimate (labelled) instead of a blank.
+    if (expectedToday != null && Number.isFinite(expectedToday) && expectedToday > 0) {
+      return {
+        value: HOME_TILE.savings.expectedShort(eur(expectedToday)),
+        title: HOME_TILE.savings.expectedTitle,
+        tone: "measuring",
+        icon: "euro",
+        openFinance: false,
+      };
+    }
     return {
       value: HOME_TILE.savings.measuringShort,
       title: HOME_TILE.savings.measuring,

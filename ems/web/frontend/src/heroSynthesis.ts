@@ -6,9 +6,9 @@
 // prefer Dutch HOME_HERO on-track / behind / fallback phrasing.
 
 import { currentLang } from "./i18n";
+import { eur } from "./format";
 import { HOME_ACT, HOME_HERO } from "./labels";
 
- 
 /** The backend's own fail-safe text (DecisionReason.safety_constraint.message) — fixed Dutch,
  * independent of the UI language; matched here, then shown as the localized HOME_ACT label. */
 const BACKEND_PRICE_FALLBACK = "Geen live Tibber — inkopen uit (fail-safe)";
@@ -95,14 +95,23 @@ export function buildHeroSynthesis(opts: {
   onTrackMessage?: string | null;
   scoreSummary?: string | null;
   priceFallback?: boolean;
+  /** Plan estimate for today (money-first Home); only enriches the calm fallback. */
+  expectedTodayEur?: number | null;
 }): string {
   if (opts.priceFallback) {
     return HOME_ACT.priceFallback;
   }
-  return (
+  const line =
     localizeHeroPhrase(opts.onTrackMessage) ??
     localizeHeroPhrase(opts.currentReason) ??
     localizeHeroPhrase(opts.scoreSummary) ??
-    HOME_HERO.fallback
-  );
+    HOME_HERO.fallback;
+  const est = opts.expectedTodayEur;
+  if (
+    stripTrail(line) === stripTrail(HOME_HERO.fallback) &&
+    est != null && Number.isFinite(est) && est > 0
+  ) {
+    return HOME_HERO.fallbackWithBenefit(eur(est));
+  }
+  return line;
 }

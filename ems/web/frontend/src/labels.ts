@@ -657,6 +657,8 @@ export const HOME_HERO = localized({
     /** Dutch on-track phrasing when the API sends English on_track.message. */
     onTrack: "Op schema voor het nachtdoel vanavond.",
     behind: "Nog niet op het doel.",
+    /** Calm fallback enriched with the plan's € estimate for today (money-first Home). */
+    fallbackWithBenefit: (eur: string) => `Batterij volgt het plan — verwacht voordeel vandaag ≈ ${eur}.`,
     runningTonight: "De batterij voedt vanavond de woning.",
     demoLead: "Dit is een demo-huis.",
     demoLink: "Gebruik mijn echte huis →",
@@ -666,6 +668,7 @@ export const HOME_HERO = localized({
     fallback: "Battery is following the current plan.",
     onTrack: "On track for tonight's night target.",
     behind: "Not at the target yet.",
+    fallbackWithBenefit: (eur: string) => `Battery is following the plan — expected benefit today ≈ ${eur}.`,
     runningTonight: "The battery powers the house tonight.",
     demoLead: "This is a demo home.",
     demoLink: "Use my real home →",
@@ -851,9 +854,9 @@ export const HOME_TILE = localized({
     sectionAria: "Tot nu toe vandaag",
     staleUpdated: "Verouderd · Bijgewerkt",
     solarScore: {
-      label: "Zonnescore",
-      title: "Zonnescore vandaag",
-      unavailable: "Zonnescore niet beschikbaar",
+      label: "Eigen zon gebruikt",
+      title: "Deel van je zonnestroom dat je vandaag zelf gebruikte (in plaats van terugleverde)",
+      unavailable: "Eigen zonnegebruik niet beschikbaar",
     },
     soc: {
       label: "Batterijniveau",
@@ -869,20 +872,23 @@ export const HOME_TILE = localized({
       /** B-100: calm framing when measured savings are ≤ €0 — never alarm copy. */
       noBenefit: "Nog geen voordeel",
       unavailable: "Besparing vandaag niet beschikbaar",
+      /** Measuring, but the plan has an estimate: show it, clearly as an expectation. */
+      expectedShort: (eur: string) => `≈ ${eur} verwacht`,
+      expectedTitle: "Besparing vandaag: nog meten — dit is de verwachting van het plan",
     },
     gridImport: {
-      label: "Netinvoer",
-      title: "Netinvoer vandaag",
-      unavailable: "Netinvoer vandaag niet beschikbaar",
+      label: "Ingekocht",
+      title: (kwh: string) => `Stroom van het net vandaag: ${kwh}`,
+      unavailable: "Inkoop vandaag niet beschikbaar",
     },
   },
   en: {
     sectionAria: "Today so far",
     staleUpdated: "Out of date · Updated",
     solarScore: {
-      label: "Solar score",
-      title: "Solar score today",
-      unavailable: "Solar score unavailable",
+      label: "Own solar used",
+      title: "Share of your solar power you used yourself today (instead of exporting it)",
+      unavailable: "Own solar use unavailable",
     },
     soc: {
       label: "Battery level",
@@ -896,11 +902,13 @@ export const HOME_TILE = localized({
       measuring: "Savings today: still measuring",
       noBenefit: "No benefit yet",
       unavailable: "Savings today unavailable",
+      expectedShort: (eur: string) => `≈ ${eur} expected`,
+      expectedTitle: "Savings today: still measuring — this is the plan's expectation",
     },
     gridImport: {
-      label: "Grid import",
-      title: "Grid import today",
-      unavailable: "Grid import today unavailable",
+      label: "Bought",
+      title: (kwh: string) => `Power from the grid today: ${kwh}`,
+      unavailable: "Purchases today unavailable",
     },
   },
 });
