@@ -350,7 +350,7 @@ def test_estimate_plan_savings_uses_load_not_fixed_kw():
 def test_winter_floor_coherent_with_peak_load_sizing():
     """W-B2: winter demand-sized plan + floor use the same load basis for € scoring."""
     t0 = datetime(2026, 1, 10, 12, 0, tzinfo=replay_fx.UTZ)
-    # Long cheap valley + short peak so charge_slots=12 never pulls peak into break-even.
+    # Long cheap valley + short peak; charge_slots=8 never pulls peak into break-even.
     prices = [
         PriceSlot(t0 + i * SLOT, 0.08 if i < 12 else 0.55) for i in range(16)
     ]
