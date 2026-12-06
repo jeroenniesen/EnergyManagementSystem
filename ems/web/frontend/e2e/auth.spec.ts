@@ -103,8 +103,12 @@ test("invite-accept creates a new account and logs it in", async ({ page, reques
   expect(okResp.ok()).toBe(true);
   await expect(page.getByTestId("nav-manage")).toBeVisible();
 
-  // The invite carried role "user" (not admin) — the admin-only Access & security panel is absent.
+  // The invite carried role "user" (not admin): Access still shows Account + API tokens, but not
+  // the admin Users/Invites panel.
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("group-access").click();
+  await expect(page.getByTestId("account-tokens")).toBeVisible();
+  await expect(page.getByTestId("logout")).toBeVisible();
   await expect(page.getByTestId("admin-users")).toHaveCount(0);
 });
 

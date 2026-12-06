@@ -199,6 +199,26 @@ const GROUP_HINT: Record<string, string> = {
     + "the Car tab.",
 };
 
+/** Identity-auth Access blurb — shared by the section hint and settings search chrome matching. */
+const ACCESS_IDENTITY_HINT =
+  "Manage who can sign in, log out of this browser, and mint access tokens "
+  + "for widgets and scripts. Every request already requires a signed-in "
+  + "user or an access token.";
+
+/**
+ * Extra Access chrome searchable when signed in (Account / API tokens live there; legacy
+ * web.auth_token fields are hidden under identity auth so field search alone would drop the
+ * section for every query). Keep these short and intentional — do not pin Access for unrelated
+ * searches like "efficiency".
+ */
+const ACCESS_SIGNED_IN_SEARCH_TERMS = [
+  "account",
+  "log out",
+  "logout",
+  "api token",
+  "api tokens",
+] as const;
+
 // Fields moved OUT of Settings into the Car tab: the weekly schedule, the car picker, and the
 // battery capacity the picker autofills (feat/ux-batch-3); plus, since feat/car-charge-modes, the
 // "while the car charges" battery-mode master switch, mode picker and discharge wattage — now their
@@ -1058,6 +1078,22 @@ export function Settings({
       .map((f) => f.key);
   }
 
+  /** Title / hint / signed-in Access chrome — independent of hidden legacy schema fields. */
+  function sectionChromeMatches(group: string): boolean {
+    const q = search.trim().toLowerCase();
+    if (!q) return false;
+    const title = (GROUP_TITLE[group] ?? group).toLowerCase();
+    if (title.includes(q)) return true;
+    const hint = (
+      group === "access" && identityAuth ? ACCESS_IDENTITY_HINT : (GROUP_HINT[group] ?? "")
+    ).toLowerCase();
+    if (hint.includes(q)) return true;
+    if (group === "access" && auth?.authenticated) {
+      return ACCESS_SIGNED_IN_SEARCH_TERMS.some((term) => term.includes(q));
+    }
+    return false;
+  }
+
   function openSection(group: string, highlight: string | null = null) {
     setActiveSection(group);
     setMobileList(false);
@@ -1197,8 +1233,18 @@ export function Settings({
 
   const q = search.trim().toLowerCase();
   const matchCount: Record<string, number> = {};
-  if (q) for (const s of orderedSections) matchCount[s] = matchedKeys(s).length;
-  const visibleSections = q ? orderedSections.filter((s) => matchCount[s] > 0) : orderedSections;
+  const chromeMatch: Record<string, boolean> = {};
+  if (q) {
+    for (const s of orderedSections) {
+      matchCount[s] = matchedKeys(s).length;
+      chromeMatch[s] = sectionChromeMatches(s);
+    }
+  }
+  // Field matches drive the nav count badge; chrome matches keep sections like Access visible
+  // when their only schema fields are hidden under identity auth (Account / API tokens chrome).
+  const visibleSections = q
+    ? orderedSections.filter((s) => matchCount[s] > 0 || chromeMatch[s])
+    : orderedSections;
 
   // Effective active section: keep the selection valid, else fall back to the first section.
   const active =
@@ -1520,9 +1566,7 @@ export function Settings({
                   {(() => {
                     const hint =
                       active === "access" && identityAuth
-                        ? "Manage who can sign in, log out of this browser, and mint access tokens "
-                          + "for widgets and scripts. Every request already requires a signed-in "
-                          + "user or an access token."
+                        ? ACCESS_IDENTITY_HINT
                         : GROUP_HINT[active];
                     return hint ? <p className="settings-section-hint">{hint}</p> : null;
                   })()}
