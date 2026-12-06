@@ -59,6 +59,8 @@ import { Manage, type ManageTab } from "./Manage";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { Opportunities } from "./Opportunities";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
+import { GoLiveNudge } from "./GoLive";
+import { shouldNudgeGoLive } from "./goLiveModel";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
@@ -1302,6 +1304,9 @@ export function App() {
         />
       )}
       {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
+      {view === "dashboard" && !error && (
+        <GoLiveNudge show={shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
+      )}
 
       {/* Issue #79 / B-94: DeviceHealth — full strip when attention needed; quiet one-line
           disclosure when healthy so the first viewport keeps room for tiles + PlanStory. */}

@@ -8,15 +8,17 @@
 import { useRef } from "react";
 
 import { AuditView } from "./AuditView";
+import { GoLive } from "./GoLive";
 import { useI18n } from "./i18n";
 import { Profile } from "./Profile";
 import { Settings } from "./Settings";
 import { SystemView } from "./System";
 
-export type ManageTab = "settings" | "system" | "audit" | "profile";
+export type ManageTab = "settings" | "golive" | "system" | "audit" | "profile";
 
 const TABS: { key: ManageTab; testid: string }[] = [
   { key: "settings", testid: "manage-tab-settings" },
+  { key: "golive", testid: "manage-tab-golive" },
   { key: "system", testid: "manage-tab-system" },
   { key: "audit", testid: "manage-tab-audit" },
   { key: "profile", testid: "manage-tab-profile" },
@@ -113,6 +115,7 @@ export function Manage({
             identityAuth={identityAuth}
           />
         )}
+        {tab === "golive" && <GoLive onOpenSettings={(section) => onTab("settings", section)} />}
         {tab === "system" && <SystemView onNavigate={onTab} />}
         {tab === "audit" && <AuditView />}
         {tab === "profile" && <Profile user={user} identityAuth={identityAuth} />}
