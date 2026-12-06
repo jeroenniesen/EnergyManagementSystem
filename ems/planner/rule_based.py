@@ -501,20 +501,25 @@ def _plan_winter(
         max_buy = economics.apply_max_buy_cap(max_buy, cfg.max_buy_eur_per_kwh)
         pre_peak = [p for p in horizon if p.start < last_need]
         pool = [p for p in pre_peak if _effective_import_price(p, cfg) <= max_buy]
-        price_of = lambda p: _effective_import_price(p, cfg)
         if last_today is not None and later_peaks:
             pre_today = [p for p in pre_peak if p.start < last_today]
             # Valley / overnight for later peaks: only after today's last peak so afternoon
             # catch-up cannot buy for tomorrow while tonight's deadline is still open.
             pre_later = [p for p in pre_peak if p.start > last_today]
             charge_set = late_pack_charge_starts(
-                pre_today, n_today, price_of=price_of, max_buy=max_buy,
+                pre_today, n_today,
+                price_of=lambda p: _effective_import_price(p, cfg),
+                max_buy=max_buy,
             ) | late_pack_charge_starts(
-                pre_later, n_later, price_of=price_of, max_buy=max_buy,
+                pre_later, n_later,
+                price_of=lambda p: _effective_import_price(p, cfg),
+                max_buy=max_buy,
             )
         else:
             charge_set = late_pack_charge_starts(
-                pre_peak, n_charge, price_of=price_of, max_buy=max_buy,
+                pre_peak, n_charge,
+                price_of=lambda p: _effective_import_price(p, cfg),
+                max_buy=max_buy,
             )
         buy_pool = build_buy_pool_info(
             pre_peak=pre_peak,
@@ -524,7 +529,7 @@ def _plan_winter(
             max_buy_eur_per_kwh=max_buy,
             auto_max_buy_eur_per_kwh=auto_max_buy,
             resident_cap_eur_per_kwh=cfg.max_buy_eur_per_kwh,
-            price_of=price_of,
+            price_of=lambda p: _effective_import_price(p, cfg),
         )
         # Honest partial (#162): commit only to the DC the chosen cheap slots can actually store.
         # Plan-level target_soc follows *today's* reachable buy only — later valley slots may
