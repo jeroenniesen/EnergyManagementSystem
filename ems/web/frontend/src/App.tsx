@@ -402,6 +402,9 @@ function isAcceptInviteHash(hash: string): boolean {
   return /^#\/?accept-invite(\?|$)/.test(hash);
 }
 
+// Which signed-in user's profile language has been adopted (see App). Module-level on purpose.
+const adoptedProfileFor: { user: string | null } = { user: null };
+
 export function App() {
   // Auth gate (Task 10). Kept as plain hooks at the top, unconditionally called on every render —
   // the gating itself happens ONLY in the final JSX below (never via an early `return` mid-function),
@@ -422,13 +425,18 @@ export function App() {
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth]);
-  // UI language: adopt the signed-in user's saved profile language (SPEC §9.1). The provider
-  // remounts the app on a switch; after that remount the languages match, so this settles.
+  // UI language: adopt the signed-in user's saved profile language (SPEC §9.1) once per signed-in
+  // user — never on later auth refreshes, because a switch remounts the app (open edits would be
+  // lost). Same-device changes go through Profile → setLang directly. The ref lives at module
+  // level so it survives the remount the adoption itself triggers.
   const { s, setLang, lang } = useI18n();
   const profileLang = auth?.user?.language;
+  const username = auth?.user?.username ?? null;
   useEffect(() => {
-    if (isLang(profileLang) && profileLang !== lang) void setLang(profileLang);
-  }, [profileLang, lang, setLang]);
+    if (username == null || adoptedProfileFor.user === username) return;
+    adoptedProfileFor.user = username;
+    if (isLang(profileLang) && profileLang !== lang) void setLang(profileLang, { adopt: true });
+  }, [username, profileLang, lang, setLang]);
   // Central 401 handler (Task 11): apiFetch already clears the (now-invalid) token on any 401 —
   // this just re-resolves auth, which falls back to <Login/> once `auth.authenticated` flips false.
   useEffect(() => {

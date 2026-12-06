@@ -268,7 +268,9 @@ class AuthStore:
             return row[0] if row else None
 
     async def set_language(self, user_id: int, language: str | None) -> None:
-        if language is not None and language not in VALID_LANGUAGES:
+        if language is not None and (
+            not isinstance(language, str) or language not in VALID_LANGUAGES
+        ):
             raise ValueError(f"unsupported language: {language!r}")
         async with self._write_conn() as db:
             await db.execute("UPDATE users SET language=? WHERE id=?", (language, user_id))

@@ -105,6 +105,9 @@ def effective_rank(role: str, kind: str, token_tier: str | None) -> int:
 
 
 def required_tier(path: str, method: str) -> Tier:
+    # Checked first so no future prefix rule can silently re-tier a personal-preference route.
+    if path in SELF_PREFERENCE_PATHS:
+        return Tier.VIEW
     if path.startswith(_ADMIN_PREFIXES) or path in ADMIN_PATHS:
         return Tier.ADMIN
     if path in OPERATE_PATHS and method.upper() in _MUTATING_METHODS:

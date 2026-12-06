@@ -27,7 +27,6 @@ export const en: Strings = {
     languageLabel: "Language",
     languageHint: "Applies to your account only. Other users pick their own language.",
     languageHintShared: "Stored in this browser (no user accounts are set up).",
-    saved: "Saved",
     saveFailed: "Couldn't save — please try again.",
   },
   languages: { nl: "Nederlands", en: "English" },

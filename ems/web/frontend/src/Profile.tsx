@@ -37,8 +37,8 @@ export function Profile({
         </p>
       )}
       <fieldset className="profile-lang" aria-describedby="profile-lang-hint">
-        <legend className="field-label">{s.profile.languageLabel}</legend>
-        <div className="seg-control" role="radiogroup">
+        <legend className="field-label" id="profile-lang-legend">{s.profile.languageLabel}</legend>
+        <div className="seg-control" role="radiogroup" aria-labelledby="profile-lang-legend">
           {LANGS.map((l) => (
             <label key={l} className={`seg-option${lang === l ? " active" : ""}`}>
               <input

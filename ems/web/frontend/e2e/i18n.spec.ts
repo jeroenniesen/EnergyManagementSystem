@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 // SPEC §9.1: Dutch + English, picked per user in Manage → Profile and saved to the profile.
-// The app server is shared across specs (workers: 1), so this spec always restores Dutch.
+// The app server is shared across specs (workers: 1), so this spec restores the admin's profile to
+// "no language chosen" (null) — the state it started in — so later specs keep testing detection.
 test.describe("UI language (profile)", () => {
   test.afterEach(async ({ request }) => {
-    await request.patch("/api/auth/me/preferences", { data: { language: "nl" } });
+    await request.patch("/api/auth/me/preferences", { data: { language: null } });
   });
 
   test("switching to English relabels the app and is saved to the profile", async ({ page, request }) => {
@@ -23,8 +24,9 @@ test.describe("UI language (profile)", () => {
     const me = await (await request.get("/api/auth")).json();
     expect(me.user.language).toBe("en");
 
-    // A fresh page load (new browser storage not needed — the profile wins) stays English.
-    await page.evaluate(() => localStorage.removeItem("ems.lang"));
+    // A saved profile choice is not written to this browser (shared devices keep their own
+    // language), yet a reload still comes up English because the profile is adopted.
+    expect(await page.evaluate(() => localStorage.getItem("ems.lang"))).not.toBe("en");
     await page.reload();
     await expect(page.getByTestId("nav-manage")).toHaveText("Manage");
   });

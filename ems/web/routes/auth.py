@@ -231,11 +231,19 @@ def build_router(ctx: AppContext) -> APIRouter:
         """Personal profile preferences (VIEW tier: a reader may pick their own UI language).
         Only `language` today: "nl" | "en", or null to fall back to the browser language."""
         body = body or {}
+        # Legacy shared-token mode has no user accounts (the legacy write gate doesn't cover this
+        # path either): there is no profile to store a preference on.
+        if auth_store is None:
+            return JSONResponse({"detail": "no user accounts"}, status_code=404)
         p = request.scope.get("auth_principal")
-        if "language" not in body:
+        if p is None:
+            return JSONResponse({"detail": "not authenticated"}, status_code=401)
+        if not isinstance(body, dict) or "language" not in body:
             return JSONResponse({"detail": "nothing to update"}, status_code=422)
         language = body.get("language")
-        if language is not None and language not in VALID_LANGUAGES:
+        if language is not None and (
+            not isinstance(language, str) or language not in VALID_LANGUAGES
+        ):
             return JSONResponse(
                 {"detail": f"language must be one of {sorted(VALID_LANGUAGES)} or null"},
                 status_code=422,

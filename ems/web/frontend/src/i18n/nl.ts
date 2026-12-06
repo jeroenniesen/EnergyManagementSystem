@@ -29,7 +29,6 @@ export const nl = {
       "Geldt alleen voor jouw account. Andere gebruikers kiezen hun eigen taal.",
     languageHintShared:
       "Opgeslagen in deze browser (er zijn geen gebruikersaccounts ingesteld).",
-    saved: "Opgeslagen",
     saveFailed: "Opslaan mislukt — probeer het opnieuw.",
   },
   languages: { nl: "Nederlands", en: "English" },

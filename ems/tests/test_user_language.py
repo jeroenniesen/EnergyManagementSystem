@@ -104,3 +104,44 @@ def test_preferences_validation(tmp_path):
         assert c.patch("/api/auth/me/preferences", json={"language": None},
                        headers=h).status_code == 200
         assert c.patch("/api/auth/me/preferences", json={"language": "nl"}).status_code == 401
+
+
+def test_non_string_language_is_422_not_500(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    _seed(db, "u", "user")
+    with TestClient(_app(db)) as c:
+        h = _login(c, "u")
+        for bad in (["en"], {"x": 1}, 3):
+            assert c.patch("/api/auth/me/preferences", json={"language": bad},
+                           headers=h).status_code == 422
+
+
+def test_legacy_mode_without_accounts_is_404(tmp_path):
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock")
+    with TestClient(app) as c:
+        assert c.patch("/api/auth/me/preferences", json={"language": "en"}).status_code == 404
+
+
+def test_discovery_survives_language_lookup_failure(tmp_path, monkeypatch):
+    db = str(tmp_path / "ems.sqlite")
+    _seed(db, "u", "user")
+    store = AuthStore(db)
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock",
+                     settings_store=SettingsStore(db), auth_store=store)
+
+    async def _boom(_uid):
+        raise RuntimeError("db busy")
+
+    with TestClient(app) as c:
+        h = _login(c, "u")
+        monkeypatch.setattr(store, "get_language", _boom)
+        body = c.get("/api/auth", headers=h).json()
+        assert body["authenticated"] is True
+        assert body["user"]["language"] is None
+
+
+def test_self_preference_paths_are_explicitly_view_and_not_session_only():
+    from ems.web.authz import SELF_PREFERENCE_PATHS, Tier, required_tier, requires_session
+    for path in SELF_PREFERENCE_PATHS:
+        assert required_tier(path, "PATCH") == Tier.VIEW
+        assert requires_session(path) is False

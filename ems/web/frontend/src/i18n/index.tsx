@@ -75,8 +75,13 @@ export function locale(lang: Lang = current): string {
 type Ctx = {
   lang: Lang;
   s: Strings;
-  /** Switch language; `persist` also saves it to the signed-in user's profile. */
-  setLang: (lang: Lang, opts?: { persist?: boolean }) => Promise<boolean>;
+  /**
+   * Switch language. `persist` saves it to the signed-in user's profile (and NOT to this browser,
+   * so the next person on a shared device keeps their own language); without it the choice is
+   * remembered in this browser (legacy shared-token mode). `adopt` applies a profile language
+   * without storing anything locally.
+   */
+  setLang: (lang: Lang, opts?: { persist?: boolean; adopt?: boolean }) => Promise<boolean>;
 };
 
 const I18nContext = createContext<Ctx>({
@@ -88,9 +93,9 @@ const I18nContext = createContext<Ctx>({
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(current);
 
-  const apply = useCallback((next: Lang) => {
+  const apply = useCallback((next: Lang, store: boolean) => {
     current = next;
-    writeStored(next);
+    if (store) writeStored(next);
     setLangState(next);
   }, []);
 
@@ -99,7 +104,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [lang]);
 
   const setLang = useCallback(
-    async (next: Lang, opts?: { persist?: boolean }) => {
+    async (next: Lang, opts?: { persist?: boolean; adopt?: boolean }) => {
       if (opts?.persist) {
         // Save to the profile BEFORE switching: the switch remounts the app, which re-reads
         // /api/auth — applying first would let that read race the PATCH and revert the choice.
@@ -114,7 +119,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
           return false;
         }
       }
-      if (next !== current) apply(next);
+      if (next !== current) apply(next, !opts?.persist && !opts?.adopt);
       return true;
     },
     [apply],
