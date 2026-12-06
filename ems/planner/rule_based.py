@@ -190,6 +190,22 @@ def _peak_cluster_starts(
     return _fill_single_slot_holes(out)
 
 
+def _all_today_loaded_slots(
+    horizon: list[PriceSlot],
+    *,
+    cfg: PlannerConfig,
+    now: datetime,
+    load_w_by: dict[datetime, float],
+) -> list[PriceSlot]:
+    """Every remaining today loaded slot (for spread floor — not truncated to discharge_slots)."""
+    today = now.astimezone(cfg.site_tz).date()
+    return [
+        p for p in horizon
+        if p.start.astimezone(cfg.site_tz).date() == today
+        and load_w_by.get(p.start, 0.0) > 1e-9
+    ]
+
+
 def _preserve_bought_peak_starts(
     *,
     horizon: list[PriceSlot],
@@ -218,16 +234,22 @@ def _preserve_bought_peak_starts(
     if soc_pct <= reserve_soc_pct + 1e-9:
         return set()
     risk = max(0.0, float(cfg.risk_margin_eur_per_kwh))
-    loaded = _today_loaded_slots(
-        by_price_desc, cfg=cfg, now=now, load_w_by=load_w_by,
+    # Spread vs *all* remaining loaded today (not the dearest-N truncation) so a long
+    # uneconomic plateau still sees cheaper shoulder load and preserves (Grok #449).
+    all_loaded = _all_today_loaded_slots(
+        horizon, cfg=cfg, now=now, load_w_by=load_w_by,
     )
-    if not loaded:
+    if not all_loaded:
         return set()
-    day_peak = max(_effective_import_price(p, cfg) for p in loaded)
-    day_floor = min(_effective_import_price(p, cfg) for p in loaded)
+    day_peak = max(_effective_import_price(p, cfg) for p in all_loaded)
+    day_floor = min(_effective_import_price(p, cfg) for p in all_loaded)
     # Flat remaining day → nothing worth reserving energy for.
     if day_peak <= day_floor + risk + 1e-9:
         return set()
+    # Cluster membership still uses the dearest-N loaded band (discharge budget).
+    loaded = _today_loaded_slots(
+        by_price_desc, cfg=cfg, now=now, load_w_by=load_w_by,
+    )
     return _peak_cluster_starts(loaded, cfg=cfg)
 
 
@@ -241,13 +263,13 @@ def _select_winter_discharge_starts(
     soc_pct: float,
     reserve_soc_pct: float,
     load_w_by: dict[datetime, float] | None,
-) -> tuple[set[datetime], bool]:
+) -> tuple[set[datetime], set[datetime], bool]:
     """Pick discharge starts, preferring today's remaining peak over a dearer tomorrow.
 
     Global top-``discharge_slots`` alone can be entirely tomorrow (live Mini 2026-12-06:
     tomorrow morning €0.56 × 6 h filled the budget and HOLDed through tonight's €0.53).
     Always seat **today's** profitable / preserve cluster first, then fill the budget from
-    later profitable slots. Returns ``(discharge_set, preserve_bought)``.
+    later profitable slots. Returns ``(discharge_set, today_cluster, preserve_bought)``.
     """
     profitable = {
         p.start for p in by_price_desc[: cfg.discharge_slots]
@@ -287,10 +309,10 @@ def _select_winter_discharge_starts(
                 break
             if _effective_import_price(p, cfg) > breakeven:
                 merged.add(p.start)
-        return merged, preserve_bought
+        return merged, today_cluster, preserve_bought
 
     if profitable:
-        return profitable, False
+        return profitable, set(), False
 
     # No profitable peak anywhere — last-chance preserve of bought energy for today.
     preserved = _preserve_bought_peak_starts(
@@ -302,7 +324,7 @@ def _select_winter_discharge_starts(
         reserve_soc_pct=reserve_soc_pct,
         load_w_by=load_w_by,
     )
-    return preserved, bool(preserved)
+    return preserved, set(preserved), bool(preserved)
 
 
 def plan_rule_based(
@@ -389,7 +411,7 @@ def _plan_winter(
     by_price_desc = sorted(horizon, key=lambda p: -_effective_import_price(p, cfg))
     # Prefer today's remaining peak so a dearer tomorrow cannot consume the whole
     # discharge_slots budget and HOLD through tonight (EMS-47 / Mini 2026-12-06).
-    discharge_set, preserve_bought = _select_winter_discharge_starts(
+    discharge_set, _today_cluster, preserve_bought = _select_winter_discharge_starts(
         horizon=horizon,
         by_price_desc=by_price_desc,
         cfg=cfg,
@@ -403,7 +425,20 @@ def _plan_winter(
         # No profitable peak and nothing worth holding → no-trade (SPEC §8.3).
         return _all_auto(horizon, now, "no-trade: spread below break-even")
 
-    first_peak = min(discharge_set)
+    # Commitment / recovery deadline tracks *all of today's* peaks in the set (morning +
+    # evening), not only the dearest cluster band — same-day dual peaks still size together
+    # (#326). Next-day fill stays out of target_soc so recover_if_needed cannot afternoon
+    # GRID_CHARGE for tomorrow while tonight's deadline is open (Grok #449 / Mini).
+    if load_w_by is not None:
+        today = now.astimezone(cfg.site_tz).date()
+        today_peaks = {
+            s for s in discharge_set
+            if s.astimezone(cfg.site_tz).date() == today
+        }
+    else:
+        today_peaks = set()
+    sizing_peaks = today_peaks if today_peaks else discharge_set
+    first_peak = min(sizing_peaks)
     eta = math.sqrt(max(1e-6, min(1.0, cfg.round_trip_efficiency)))
     target_soc: float | None = None
     floor = reserve_soc_pct if load_w_by is not None else None
@@ -421,28 +456,43 @@ def _plan_winter(
         # House peak load only — EV import is exogenous and must not inflate the buy target (W-B1).
         reserve_kwh = reserve_soc_pct / 100.0 * usable_kwh
         avail_now_kwh = max(0.0, soc_pct / 100.0 * usable_kwh - reserve_kwh)
-        peak_load_kwh = sum(load_w_by.get(d, 0.0) for d in discharge_set) * _DH / 1000.0
-        # Sizing to LOAD: if the peak window has no house load to serve, there's nothing to shave —
-        # don't discharge for price alone (this system doesn't export). Treat as no-trade.
-        # EV-only days with zero house peak load still no-trade on discharge; EV alone does
-        # not invent a peak to shave (battery does not feed the car — car-guard §4.5).
-        if peak_load_kwh <= 1e-9:
+        # All discharge slots must have *some* house load (else price-only export shave).
+        total_peak_load_kwh = (
+            sum(load_w_by.get(d, 0.0) for d in discharge_set) * _DH / 1000.0
+        )
+        if total_peak_load_kwh <= 1e-9:
             return _all_auto(horizon, now, "no-trade: no house load in the expensive window")
-        demand_kwh = peak_load_kwh
-        shortfall_dc = max(0.0, demand_kwh / eta - avail_now_kwh)
+        # Commit target_soc to *today's* peak need only when today_cluster is seated — tomorrow's
+        # load must not inflate the buy target while deadline is still tonight (Mini afternoon
+        # GRID_CHARGE via recover_if_needed). Later peaks still get valley buys packed *after*
+        # today's last peak (B-30).
+        today_load_kwh = (
+            sum(load_w_by.get(d, 0.0) for d in sizing_peaks) * _DH / 1000.0
+        )
+        later_peaks = discharge_set - sizing_peaks
+        later_load_kwh = (
+            sum(load_w_by.get(d, 0.0) for d in later_peaks) * _DH / 1000.0
+        )
+        today_shortfall_dc = max(0.0, today_load_kwh / eta - avail_now_kwh)
+        remain_after_today = max(
+            0.0, avail_now_kwh + today_shortfall_dc - today_load_kwh / eta,
+        )
+        later_shortfall_dc = max(0.0, later_load_kwh / eta - remain_after_today)
         slot_kwh = slot_stored_kwh
-        n_charge = math.ceil(shortfall_dc / slot_kwh) if slot_kwh > 0 and shortfall_dc > 1e-9 else 0
-        # Pool = every slot before the LAST profitable peak that is strictly worth buying — i.e.
-        # charge + round-trip losses + wear + risk still undercut the cheapest peak it would
-        # displace. NOT just the window before the FIRST peak: replanned while a peak is already
-        # in progress that window is empty, and a profitable valley BETWEEN peaks (buy €0.14
-        # midday, cover the €0.30 evening) would be skipped entirely (B-30, seen live 2026-07-02).
-        # n_charge caps the result; late-pack picks the cost-minimal contiguous window (not
-        # earliest-of-cheapest-set) so max-power execution does not fill early medium-cheap hours
-        # when a deeper valley still lies ahead of the peak deadline.
+        n_today = (
+            math.ceil(today_shortfall_dc / slot_kwh)
+            if slot_kwh > 0 and today_shortfall_dc > 1e-9 else 0
+        )
+        n_later = (
+            math.ceil(later_shortfall_dc / slot_kwh)
+            if slot_kwh > 0 and later_shortfall_dc > 1e-9 else 0
+        )
+        shortfall_dc = today_shortfall_dc + later_shortfall_dc
+        n_charge = n_today + n_later
+        # Pool / max_buy: every slot before the LAST peak (today and later) — B-30 valley
+        # between peaks must stay shoppable. late-pack then splits today vs post-today windows.
         last_need = max(discharge_set)
-        # Buy ceiling is the shared inverse of breakeven (F-08/F-10): the dearest pre-peak price
-        # that still undercuts the cheapest profitable peak after losses, wear and risk.
+        last_today = max(sizing_peaks) if sizing_peaks else None
         peak_price = min(
             _effective_import_price(p, cfg) for p in horizon if p.start in discharge_set
         )
@@ -451,11 +501,21 @@ def _plan_winter(
         max_buy = economics.apply_max_buy_cap(max_buy, cfg.max_buy_eur_per_kwh)
         pre_peak = [p for p in horizon if p.start < last_need]
         pool = [p for p in pre_peak if _effective_import_price(p, cfg) <= max_buy]
-        charge_set = late_pack_charge_starts(
-            pre_peak, n_charge,
-            price_of=lambda p: _effective_import_price(p, cfg),
-            max_buy=max_buy,
-        )
+        price_of = lambda p: _effective_import_price(p, cfg)
+        if last_today is not None and later_peaks:
+            pre_today = [p for p in pre_peak if p.start < last_today]
+            # Valley / overnight for later peaks: only after today's last peak so afternoon
+            # catch-up cannot buy for tomorrow while tonight's deadline is still open.
+            pre_later = [p for p in pre_peak if p.start > last_today]
+            charge_set = late_pack_charge_starts(
+                pre_today, n_today, price_of=price_of, max_buy=max_buy,
+            ) | late_pack_charge_starts(
+                pre_later, n_later, price_of=price_of, max_buy=max_buy,
+            )
+        else:
+            charge_set = late_pack_charge_starts(
+                pre_peak, n_charge, price_of=price_of, max_buy=max_buy,
+            )
         buy_pool = build_buy_pool_info(
             pre_peak=pre_peak,
             pool=pool,
@@ -464,12 +524,16 @@ def _plan_winter(
             max_buy_eur_per_kwh=max_buy,
             auto_max_buy_eur_per_kwh=auto_max_buy,
             resident_cap_eur_per_kwh=cfg.max_buy_eur_per_kwh,
-            price_of=lambda p: _effective_import_price(p, cfg),
+            price_of=price_of,
         )
         # Honest partial (#162): commit only to the DC the chosen cheap slots can actually store.
-        # A full shortfall target with too few slots trips B-22 and used to fail-safe to AUTO —
-        # leaving an empty battery uncharged. Prefer best-effort charge to a reachable target.
-        stored_dc = min(shortfall_dc, len(charge_set) * slot_kwh)
+        # Plan-level target_soc follows *today's* reachable buy only — later valley slots may
+        # still appear in charge_set (B-30) without raising the recovery commitment (Grok #449).
+        today_charge = (
+            {s for s in charge_set if last_today is None or s < last_today}
+            if last_today is not None else charge_set
+        )
+        stored_dc = min(today_shortfall_dc, len(today_charge) * slot_kwh)
         if len(pool) < n_charge:  # not enough cheap room before the last peak → under-charge
             _log.warning("winter planner under-charge: need %d cheap pre-peak slots, only %d "
                          "available (shortfall %.2f kWh) — targeting reachable %.2f kWh "

@@ -806,6 +806,90 @@ def test_dec6_midday_to_evening_build_plan_arc():
     assert not any("no-trade" in s.reason for s in evening.slots)
 
 
+def test_dec6_midday_recovery_does_not_afternoon_grid_charge():
+    """Grok #449: tomorrow fill must not raise target_soc → recover_if_needed afternoon buy."""
+    from ems.planner.recovery import recover_if_needed
+
+    day, prices, load = _dec6_mini_horizon_prices()
+    cfg = PlannerConfig(
+        degradation_eur_per_kwh=0.03,
+        risk_margin_eur_per_kwh=0.01,
+        charge_slots=12,
+        discharge_slots=24,
+        horizon_slots=96,
+        daily_min_savings_eur=0.20,
+    )
+    for hour, minute, soc in ((13, 0, 94.0), (14, 0, 86.0)):
+        now = day.replace(hour=hour, minute=minute)
+        plan = plan_rule_based(
+            prices, now, cfg, soc_pct=soc, load_w_by=load,
+            usable_kwh=10.8, reserve_soc_pct=5.0,
+            max_charge_w=4000.0, max_discharge_w=4000.0,
+        )
+        assert plan.target_soc == pytest.approx(soc)
+        assert plan.deadline is not None and plan.deadline.date() == day.date()
+        recovered, status, catch = recover_if_needed(
+            plan, now, soc_pct=soc, prices=prices, usable_kwh=10.8,
+            reserve_soc_pct=5.0, max_charge_w=4000.0, round_trip_efficiency=0.9,
+            degradation_eur_per_kwh=0.03, risk_margin_eur_per_kwh=0.01,
+        )
+        assert not status.needs_recovery
+        assert catch is None
+        afternoon_buy = [
+            s for s in recovered.slots
+            if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET
+            and s.start.date() == day.date()
+            and s.start >= now
+            and s.start.hour < 17
+        ]
+        assert not afternoon_buy, (
+            f"no afternoon GRID_CHARGE at {now}: {[s.start for s in afternoon_buy]}"
+        )
+
+
+def test_long_uneconomic_plateau_still_preserves_when_cheaper_load_remains():
+    """Grok #449: day_floor from all remaining loaded today — 6 h plateau must not wipe."""
+    from ems.planner.horizon import end_of_next_local_day
+
+    day = datetime(2026, 12, 6, tzinfo=AMS)
+    now = day.replace(hour=13, minute=0)
+    end = end_of_next_local_day(now, AMS)
+    assert end is not None
+    prices: list[PriceSlot] = []
+    t = day
+    while t < end:
+        h = t.hour + t.minute / 60.0
+        # Exactly discharge_slots=24 of uneconomic peak; cheaper load remains after.
+        if t.date() == day.date() and 17 <= h < 23:
+            eur = 0.53
+        else:
+            eur = 0.45
+        prices.append(PriceSlot(t, eur))
+        t += SLOT
+    load = {p.start: 800.0 for p in prices}  # loaded through the cheap shoulder too
+    plan = plan_rule_based(
+        prices, now,
+        PlannerConfig(
+            degradation_eur_per_kwh=0.05,
+            risk_margin_eur_per_kwh=0.02,
+            charge_slots=12,
+            discharge_slots=24,
+            horizon_slots=96,
+            daily_min_savings_eur=0.20,
+        ),
+        soc_pct=87.0, load_w_by=load,
+        usable_kwh=10.8, reserve_soc_pct=5.0,
+        max_charge_w=4000.0, max_discharge_w=4000.0,
+    )
+    assert not any("no-trade" in s.reason for s in plan.slots)
+    peaks = [s for s in plan.slots if s.intent is BatteryIntent.DISCHARGE_FOR_LOAD]
+    assert peaks and min(s.start for s in peaks).hour >= 17
+    first_peak = min(s.start for s in peaks)
+    assert all(
+        s.intent is BatteryIntent.HOLD_RESERVE for s in plan.slots if s.start < first_peak
+    )
+
+
 def test_short_cheap_pool_stays_open_not_daily_cap():
     """A partial cheap window is ``open``. ``cap`` is the daily kWh ceiling (#317), not this."""
     t0 = datetime(2026, 10, 16, 6, 0, tzinfo=AMS)
