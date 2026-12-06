@@ -207,6 +207,10 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
     # Prices are persisted each cycle; the past story must read them so yesterday's price bars
     # aren't blank once the LIVE feed has dropped that (old) slot. Stored 0.11 is a value the mock
     # feed won't produce, so seeing it proves the stored history is used.
+    #
+    # After #431, live wins on overlap (corrected Tibber vs stale hourly-expanded rows). Seed a
+    # slot still inside the past-24h window but *before* today's local midnight so MockPriceSource
+    # no longer carries it — stored must fill in.
     import asyncio
     from datetime import UTC, datetime, timedelta
 
@@ -214,7 +218,8 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
     from ems.load_model import reconstruct
 
     db = str(tmp_path / "ems.sqlite")
-    old = (datetime.now(UTC) - timedelta(hours=20)).replace(minute=0, second=0, microsecond=0)
+    midnight_local = datetime.now(AMS).replace(hour=0, minute=0, second=0, microsecond=0)
+    old = (midnight_local - timedelta(hours=2)).astimezone(UTC)
 
     async def seed():
         st = HistoryStore(db)
