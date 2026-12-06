@@ -212,6 +212,7 @@ from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
 from ems.web.ratelimit import FixedWindowRateLimiter
 from ems.web.routes.accuracy import build_router as build_accuracy_router
+from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
 from ems.web.routes.auth import build_router as build_auth_router
 from ems.web.routes.automation_bounds import build_router as build_automation_bounds_router
 from ems.web.routes.car import build_router as build_car_router
@@ -6318,6 +6319,12 @@ def create_app(
                   build_notify_router, build_export_router, build_accuracy_router,
                   build_whatif_router, build_reserve_advice_router):
         app.include_router(build(ctx))
+    # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
+    app.include_router(build_advisor_planner_router(
+        ctx, current_plan=_current_plan, current_soc=_current_soc, load_by=_load_by,
+        planner_cfg=control.planner_cfg, adaptive_cfg=control.adaptive_cfg,
+        bought_today=control.bought_today_for,
+    ))
     # #246 / B-35 slice 1: controller lifecycle + cached CapabilityReport only (no probe-on-GET).
     app.include_router(build_automation_bounds_router(
         ctx, controller=controller, config_dry_run=config_dry_run,
