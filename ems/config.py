@@ -41,6 +41,30 @@ class Config:
     web_auth_token: str = ""
 
 
+def yaml_forces_watch_only(path: str | Path) -> bool | None:
+    """Return whether on-disk config.yaml would force watch-only, or None if unreadable.
+
+    Mirrors ``load_config`` floors: ``control.dry_run`` truthiness and ``dev.mode`` mock/replay.
+    Used by /api/status + diagnostics to tell "file still wrong" from "file already allows live
+    but this process still runs the old boot" — yaml is not hot-reloaded.
+    """
+    try:
+        data = yaml.safe_load(Path(path).read_text()) or {}
+    except OSError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    dev = data.get("dev", {}) or {}
+    control = data.get("control", {}) or {}
+    if not isinstance(dev, dict) or not isinstance(control, dict):
+        return None
+    dev_mode = dev.get("mode", "mock")
+    dry_run = bool(control.get("dry_run", True))
+    if dev_mode in ("mock", "replay"):
+        dry_run = True
+    return dry_run
+
+
 def load_config(path: str | Path) -> Config:
     data = yaml.safe_load(Path(path).read_text()) or {}
     site = data.get("site", {}) or {}

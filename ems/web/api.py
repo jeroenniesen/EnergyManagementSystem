@@ -43,7 +43,12 @@ from ems.calibration import attach_solar
 from ems.cars import by_id as car_by_id
 from ems.clock import Clock, SystemClock
 from ems.confidence import plan_confidence
-from ems.connection import live_writing_fields, watching_only_primary_reason
+from ems.config import yaml_forces_watch_only
+from ems.connection import (
+    live_writing_fields,
+    watch_only_block_reason,
+    watching_only_primary_reason,
+)
 from ems.control.mode_controller import ModeController
 from ems.control.override import (
     MAX_MINUTES,
@@ -1105,6 +1110,11 @@ def create_app(
     dry_run: bool,
     dry_run_block_reason: str | None = None,
     config_dry_run: bool = True,
+    # Settings ``control.dry_run`` as resolved at process start (arming is restart-tagged).
+    boot_settings_dry_run: bool | None = None,
+    # Absolute/relative path to the config.yaml this process loaded — peeked on status/diagnostics
+    # so "file already allows live" can be told apart from "file still forces watch-only".
+    config_path: str | Path | None = None,
     dev_mode: str,
     tz: ZoneInfo | None = None,
     store: HistoryStore | None = None,
@@ -1146,6 +1156,20 @@ def create_app(
 
     def _now_utc() -> datetime:
         return application_clock.now_utc()
+
+    def _disk_config_dry_run() -> bool | None:
+        """On-disk yaml watch-only floor for this install, or None if path missing/unreadable."""
+        if not config_path:
+            return None
+        return yaml_forces_watch_only(config_path)
+
+    def _arming_watch_kwargs() -> dict[str, object]:
+        """Shared boot-vs-disk / restart-pending context for status + diagnostics copy."""
+        return {
+            "disk_config_dry_run": _disk_config_dry_run(),
+            "boot_settings_dry_run": boot_settings_dry_run,
+            "restart_pending": _restart_pending(),
+        }
 
     # Cap LLM chat cost/abuse: per authenticated user (or client host when legacy token mode).
     _chat_limiter = FixedWindowRateLimiter(max_calls=30, window_seconds=60.0)
@@ -3282,9 +3306,20 @@ def create_app(
             missing_rollup_days(store.db_path, now.astimezone(site_tz))
             if store is not None else []
         )
+        # Refine boot-time block reason with on-disk yaml + restart-pending so Run mode does not
+        # tell operators to re-edit a file that already allows live (stale process).
+        arming_kw = _arming_watch_kwargs()
+        live_block = (
+            watch_only_block_reason(
+                settings_cache, config_dry_run=config_dry_run, **arming_kw,
+            )
+            if dry_run else None
+        )
         checks = build_diagnostics(
             dev_mode=dev_mode, dry_run=dry_run,
-            dry_run_block_reason=dry_run_block_reason,
+            dry_run_block_reason=live_block if live_block is not None else (
+                dry_run_block_reason if dry_run else None
+            ),
             data_quality=dq,
             prices_ok=prices_ok, forecast_ok=forecast_ok,
             forecast_mock_on_live=forecast_mock_on_live,
@@ -5989,6 +6024,7 @@ def create_app(
             dry_run=dry_run,
             dev_mode=dev_mode,
             lifecycle_state=lc_state,
+            **_arming_watch_kwargs(),
         )
         # #314: display only. Arming stays in build_wiring / ModeController — this never writes
         # control.dry_run or control.operational, and ``starting``/``no`` never claim live writes.
