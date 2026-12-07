@@ -363,13 +363,15 @@ def _best_discharge_window(
     dc_of,
     price_of,
 ) -> tuple[list[PlanSlot], float]:
-    """Contiguous sub-window that fits ``budget_kwh`` and maximises price × energy.
+    """Contiguous sub-window that fits ``budget_kwh`` and covers the dearest slots.
 
-    Equal value keeps the earlier window, so a flat-priced morning stays the
+    Rank by the highest slot price in the window, then by the sum of slot prices.
+    Price × kWh would let a heavier cheap shoulder outrank a lighter expensive
+    peak. Equal prices keep the earlier window, so a flat morning stays the
     chronological prefix the evening-reserve walk already chose.
     """
     best: list[PlanSlot] = []
-    best_key: tuple[float, int] | None = None
+    best_key: tuple[float, float, int] | None = None
     slack = max(1e-4, 1e-6 * budget_kwh)
     for i in range(len(run)):
         used = 0.0
@@ -382,7 +384,8 @@ def _best_discharge_window(
             window.append(slot)
             if used <= 1e-12:
                 continue
-            key = (sum(price_of(s) * max(0.0, dc_of(s)) for s in window), -i)
+            prices = [price_of(s) for s in window]
+            key = (max(prices), sum(prices), -i)
             if best_key is None or key > best_key:
                 best_key = key
                 best = list(window)
@@ -391,24 +394,29 @@ def _best_discharge_window(
 
 def _keep_dearest_discharge(
     candidates: list[PlanSlot],
-    budget_kwh: float,
     *,
+    spent_of,
     dc_of,
     price_of,
 ) -> set[datetime]:
-    """Spend ``budget_kwh`` on the dearest contiguous discharge stretch first."""
-    if budget_kwh <= 1e-12 or not candidates:
+    """Re-spend each contiguous run's own discharged kWh inside that run.
+
+    A later, dearer run must not absorb energy discharged before a grid-charge:
+    that charge does not refill the kilowatt-hours moved past it, and the
+    evening reserve would be spent twice.
+    """
+    if not candidates:
         return set()
     runs = _contiguous_slot_runs(sorted(candidates, key=lambda s: s.start))
-    runs.sort(key=lambda run: (-max(price_of(s) for s in run), run[0].start))
     kept: set[datetime] = set()
-    left = budget_kwh
     for run in runs:
-        window, spent = _best_discharge_window(run, left, dc_of=dc_of, price_of=price_of)
+        budget = sum(float(spent_of(s)) for s in run)
+        if budget <= 1e-12:
+            continue
+        window, _spent = _best_discharge_window(
+            run, budget, dc_of=dc_of, price_of=price_of,
+        )
         kept.update(s.start for s in window)
-        left -= spent
-        if left <= 1e-9:
-            break
     return kept
 
 
@@ -429,8 +437,9 @@ def _shift_holds_onto_cheaper_slots(
 
     The forward walk holds the tail once energy would breach the evening reserve, which
     cuts a rising morning peak in the middle (Mini 2026-12-07: discharge until 08:30,
-    hold through the €0.965 quarters). Re-spend the same DC budget on the dearest
-    contiguous stretch. Equal prices keep the earlier stretch.
+    hold through the €0.965 quarters). Re-spend each contiguous run's own DC budget
+    on the dearest stretch inside that run. Equal prices keep the earlier stretch.
+    Energy does not cross a grid-charge onto a later run.
     """
     candidates: list[PlanSlot] = []
     for slot in original:
@@ -452,8 +461,12 @@ def _shift_holds_onto_cheaper_slots(
     def price_of(slot: PlanSlot) -> float:
         return float(price_by.get(slot.start, 0.0))
 
-    budget = sum(spent_dc.get(s.start, 0.0) for s in candidates)
-    kept = _keep_dearest_discharge(candidates, budget, dc_of=dc_of, price_of=price_of)
+    def spent_of(slot: PlanSlot) -> float:
+        return float(spent_dc.get(slot.start, 0.0))
+
+    kept = _keep_dearest_discharge(
+        candidates, spent_of=spent_of, dc_of=dc_of, price_of=price_of,
+    )
     by_orig = {s.start: s for s in original}
     candidate_starts = {s.start for s in candidates}
     rebuilt: list[PlanSlot] = []

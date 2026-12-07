@@ -137,6 +137,10 @@ class TowerReading:
     role: str | None
     online: bool
     mode: str | None = None  # actual working mode (self-consumption / standby / charging / …)
+    # Unsigned K_POWER. Signed ``power_w`` is 0 while the state is static, even when this
+    # register is still hundreds of watts — the stall check needs the magnitude to tell
+    # a real stop from that idle label.
+    power_magnitude_w: float | None = None
 
 
 def aggregate_soc(readings: list[TowerReading]) -> float:
@@ -241,7 +245,9 @@ class IndevoltClusterReader:
         try:
             data = client.read_keys(self._KEYS)
             soc = float(data[str(K_SOC)])
-            power = signed_battery_power(float(data[str(K_POWER)]), data.get(str(K_STATE)))
+            raw_power = float(data[str(K_POWER)])
+            power = signed_battery_power(raw_power, data.get(str(K_STATE)))
+            magnitude = abs(raw_power)
         except Exception as exc:  # one tower down must not sink the cluster read
             _log.warning("Indevolt tower %s read failed (%s: %s)", client.ip,
                          type(exc).__name__, exc)
@@ -265,7 +271,8 @@ class IndevoltClusterReader:
             self._role_cache[client.ip] = role
         mode = tower_mode_label(data.get(str(K_MODE)), data.get(str(K_STATE)))
         return TowerReading(client.ip, soc, power, self._cap_cache.get(client.ip),
-                            self._role_cache.get(client.ip), online=True, mode=mode)
+                            self._role_cache.get(client.ip), online=True, mode=mode,
+                            power_magnitude_w=magnitude)
 
     def read_towers(self) -> list[TowerReading]:
         # Serve a recent snapshot if one is within the coalescing window (eases load on the shared

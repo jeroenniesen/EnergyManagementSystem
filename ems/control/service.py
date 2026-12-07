@@ -823,6 +823,34 @@ class ControlService:
         except (TypeError, ValueError, AttributeError):
             return None
 
+    def _charge_register_magnitude_w(self, now: datetime) -> float | None:
+        """Largest unsigned power register on an online tower, or None.
+
+        Signed sample power zeroes a static state even when ``K_POWER`` is still
+        hundreds of watts. That magnitude is what separates a real stop (≤ 100 W)
+        from a vendor IDLE label during a live charge. Missing towers fall back
+        to the signed sample inside ``grid_charge_stalled``.
+        """
+        try:
+            towers = self._current_towers(now)
+        except Exception:
+            _log.debug("battery magnitude read failed (non-fatal)", exc_info=True)
+            return None
+        if not towers:
+            return None
+        mags: list[float] = []
+        for tower in towers:
+            if not getattr(tower, "online", False):
+                continue
+            mag = getattr(tower, "power_magnitude_w", None)
+            if mag is None:
+                continue
+            try:
+                mags.append(abs(float(mag)))
+            except (TypeError, ValueError):
+                continue
+        return max(mags) if mags else None
+
     def battery_reachable(self, now: datetime) -> bool:
         """Whether the battery cluster answered THIS read window — reuses the same coalesced reads
         as everything else (no new device read). Any tower online counts; with no cluster reader
@@ -2001,6 +2029,7 @@ class ControlService:
                 deadline=cmt.deadline,
                 now=now,
                 battery_power_w=self._battery_power_w(now),
+                power_magnitude_w=self._charge_register_magnitude_w(now),
             )
         commitment_reentry = (
             commitment

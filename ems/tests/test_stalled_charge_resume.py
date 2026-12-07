@@ -6,6 +6,7 @@ two-cycle anti-flap never confirmed, and the idle-during-charge hold treated a
 previous CHARGE as still in effect. No second charge command went out.
 """
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from ems.control.charge_commitment import ChargeCommitment, grid_charge_stalled
@@ -17,6 +18,7 @@ from ems.planner.schedule import Plan, PlanSlot
 from ems.planner.validator import PlanValidation
 from ems.settings import effective_settings
 from ems.sources.battery import MockBatteryDriver
+from ems.sources.indevolt import signed_battery_power
 
 NOW = datetime(2026, 12, 7, 4, 5, tzinfo=UTC)
 TZ = ZoneInfo("Europe/Amsterdam")
@@ -37,6 +39,17 @@ def test_grid_charge_stalled_only_when_commitment_is_open_and_power_is_idle():
                                deadline=DEADLINE, now=NOW) is False
     assert grid_charge_stalled(battery_power_w=0.0, soc_pct=59.5, target_soc=87.0,
                                deadline=NOW, now=NOW) is False
+    # Static state signs a live register to 0 W. Magnitude, not that 0, decides.
+    assert signed_battery_power(800, 1000) == 0.0
+    assert grid_charge_stalled(
+        battery_power_w=0.0, power_magnitude_w=800.0, **kwargs,
+    ) is False
+    assert grid_charge_stalled(
+        battery_power_w=0.0, power_magnitude_w=0.0, **kwargs,
+    ) is True
+    assert grid_charge_stalled(
+        battery_power_w=0.0, power_magnitude_w=100.0, **kwargs,
+    ) is True
 
 
 def _controller(*, dwell: float = 0.0, driver=None) -> ModeController:
@@ -180,6 +193,28 @@ def test_open_commitment_at_zero_watts_sends_resume_despite_slot_flap():
     assert controller.driver.current_mode() is PhysicalMode.CHARGE
     assert controller.commitment_switches_today == 2
     assert not any(r["detail"].get("outcome") == "intent_pending" for r in rows)
+
+
+def test_static_state_with_live_register_does_not_resume():
+    """Vendor IDLE + a large K_POWER is the #163 case, not the 04:04 stop.
+
+    signed_battery_power(800, static) is 0 W. The resume must follow the
+    register magnitude, or every open commitment re-commands CHARGE on dwell.
+    """
+    assert signed_battery_power(800, 1000) == 0.0
+    controller = _controller()
+    _arm_stopped_charge(controller)
+    svc, ctx = _service(controller)
+    _set_power(ctx, signed_battery_power(800, 1000))
+    svc._current_towers = lambda now: [SimpleNamespace(
+        online=True, role="master", mode="standby",
+        power_w=0.0, power_magnitude_w=800.0,
+    )]
+    svc.effective_intent = lambda now: _CHARGE
+    for k in range(4):
+        svc.control_tick(NOW + timedelta(seconds=k))
+    assert controller.driver.current_mode() is PhysicalMode.IDLE
+    assert controller.commitment_switches_today == 1
 
 
 def test_real_charge_power_does_not_recommand_on_idle_report():
