@@ -321,6 +321,7 @@ class ModeController:
         self, intent: BatteryIntent, now: datetime, desired: PhysicalMode,
         *, observed_mode: PhysicalMode | None = None, manual: bool = False,
         priority: bool = False, force: bool = False, commitment: bool = False,
+        charge_stalled: bool = False,
     ) -> ActionDecision | None:
         """Return a blocking ActionDecision, or None if a write should proceed. No side effects.
         `observed_mode`, when supplied (by the read-only UI preview), is used for the idempotency
@@ -362,7 +363,11 @@ class ModeController:
                 f"not commanding (state={self.lifecycle.state})",
             )
         current = observed_mode if observed_mode is not None else self.driver.current_mode()
-        if desired == current and not force:
+        # A stalled open commitment (target not reached, device not actually charging) must
+        # be able to send one resume even if the mode label is still CHARGE. Dwell and the
+        # commitment cap below still apply — this is not a per-cycle power loop.
+        resume_stalled = charge_stalled and desired is PhysicalMode.CHARGE
+        if desired == current and not force and not resume_stalled:
             return ActionDecision(intent, desired, False, "idempotent", f"already in {desired}")
         # Active charge setpoint (#163): Indevolt often reports IDLE while a confirmed CHARGE
         # command is still in effect. Treating that as a full mode-revert caused the 09-26 write
@@ -371,9 +376,11 @@ class ModeController:
         # a re-write — outcome `idempotent` so the daily switch counter is not spent again.
         # Observed AUTO after a confirmed charge is NOT held here (may be genuine vendor drift and
         # still needs a dwell-gated retry). Unconfirmed charges are also excluded: dwell spaces
-        # their retries.
+        # their retries. A measured stall (charge_stalled) is not this case: the pack has stopped,
+        # so the resume is allowed through to dwell/cap.
         if (
             not force
+            and not resume_stalled
             and desired is PhysicalMode.CHARGE
             and current is PhysicalMode.IDLE
             and self.last_requested_action is PhysicalMode.CHARGE
@@ -383,7 +390,12 @@ class ModeController:
                 intent, desired, False, "idempotent",
                 "holding active charge request (observed idle; not re-commanding)",
             )
-        if manual or priority or desired is PhysicalMode.AUTO:
+        # A stalled charge resume is not the car-guard safety hold. Priority is set
+        # whenever the car is drawing, and the car guard leaves GRID_CHARGE in place
+        # (buy-through). Letting that skip dwell and the commitment cap re-commands
+        # CHARGE every cycle while the pack is stopped. Manual and return-to-AUTO
+        # still bypass.
+        if manual or desired is PhysicalMode.AUTO or (priority and not resume_stalled):
             return None  # operator command / safety hold / return-to-safe: never gated
         if self.last_switch_at is not None and now - self.last_switch_at < self.min_dwell:
             return ActionDecision(intent, desired, False, "dwell", "min dwell not elapsed; holding")
@@ -394,6 +406,7 @@ class ModeController:
         target_soc: float | None = None, power_w: float | None = None,
         observed_mode: PhysicalMode | None = None, manual: bool = False,
         priority: bool = False, car_session: bool = False, commitment: bool = False,
+        charge_stalled: bool = False,
     ) -> ActionDecision:
         """Read-only: what decide() WOULD do right now. Never writes or mutates state. Pass
         `observed_mode` (a recently-observed mode) to avoid a hardware mode-read per call;
@@ -403,8 +416,10 @@ class ModeController:
         the previewed cap outcome matches decide()'s routine-vs-commitment budget. `now` is passed
         to `_desired` so an open Test-batterij probe maps EXPORT to DISCHARGE, same as decide()."""
         desired = self._desired(intent, car_session=car_session, now=now)
-        blocked = self._gate(intent, now, desired, observed_mode=observed_mode, manual=manual,
-                             priority=priority, commitment=commitment)
+        blocked = self._gate(
+            intent, now, desired, observed_mode=observed_mode, manual=manual,
+            priority=priority, commitment=commitment, charge_stalled=charge_stalled,
+        )
         if blocked is not None:
             return blocked
         suffix = (f" to {target_soc:.0f}%"
@@ -418,6 +433,7 @@ class ModeController:
         observed_mode: PhysicalMode | None = None, manual: bool = False,
         priority: bool = False, car_session: bool = False, force: bool = False,
         count_toward_cap: bool = True, commitment: bool = False,
+        charge_stalled: bool = False,
     ) -> ActionDecision:
         """Write path: applies at most one mode change. The ONLY caller of driver.apply. The plan's
         target SoC + power are passed through to the driver (which refuses a target-less charge).
@@ -441,7 +457,8 @@ class ModeController:
         count only against `switches_today`."""
         desired = self._desired(intent, car_session=car_session, now=now)
         blocked = self._gate(intent, now, desired, observed_mode=observed_mode, manual=manual,
-                             priority=priority, force=force, commitment=commitment)
+                             priority=priority, force=force, commitment=commitment,
+                             charge_stalled=charge_stalled)
         if blocked is not None:
             return blocked
 

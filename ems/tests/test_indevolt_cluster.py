@@ -76,6 +76,16 @@ def test_unknown_mode_register_keeps_tower_online():
     assert t.mode is None  # mode unrecognised, but the tower clearly responded
 
 
+def test_static_state_keeps_power_register_magnitude():
+    # State static signs power to 0, but the register can still be hundreds of watts.
+    # The stall check needs that magnitude to avoid a resume write during a live charge.
+    client = _client("a", {"6002": 50, "6000": 800, "6001": 1000, "7101": 4, "606": 1000, "142": 5})
+    [tower] = IndevoltClusterReader([client]).read_towers()
+    assert tower.power_w == 0.0
+    assert tower.power_magnitude_w == 800.0
+    assert tower.mode == "standby"
+
+
 def test_power_is_signed_sum():
     a = _client("a", {"6002": 50, "6000": 1000, "6001": 1001, "142": 5})  # charging -> -1000
     b = _client("b", {"6002": 50, "6000": 400, "6001": 1002, "142": 5})  # discharging -> +400

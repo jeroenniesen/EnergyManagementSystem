@@ -467,6 +467,7 @@ def plan_rule_based(
         max_discharge_w=discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
         site_tz=cfg.site_tz, solar_w_by=(solar_w_by or None) if cfg.solar_aware else None,
         hold_soaks_solar=False,
+        price_by={p.start: _effective_import_price(p, cfg) for p in prices},
     )
 
 
@@ -1190,6 +1191,7 @@ def _plan_winter(
         reserve_soc_pct=reserve_soc_pct, max_charge_w=max_charge_w,
         max_discharge_w=max_discharge_w, round_trip_efficiency=cfg.round_trip_efficiency,
         site_tz=cfg.site_tz, solar_w_by=solar or None, hold_soaks_solar=False,
+        price_by={p.start: _effective_import_price(p, cfg) for p in horizon},
     )
 
 

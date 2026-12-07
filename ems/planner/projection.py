@@ -334,6 +334,158 @@ def _evening_energy_after(
     return max(soc_after_kwh, min(ceiling, soc_after_kwh + capacity))
 
 
+def _full_slot_discharge_dc_kwh(
+    net_w: float, *, eta: float, max_discharge_w: float, dh: float,
+) -> float:
+    if net_w <= 0.0 or eta <= 0.0 or max_discharge_w <= 0.0 or dh <= 0.0:
+        return 0.0
+    return min(net_w, max_discharge_w) / eta * dh / 1000.0
+
+
+def _contiguous_slot_runs(slots: list[PlanSlot]) -> list[list[PlanSlot]]:
+    runs: list[list[PlanSlot]] = []
+    current: list[PlanSlot] = []
+    for slot in slots:
+        if current and slot.start != current[-1].start + SLOT:
+            runs.append(current)
+            current = [slot]
+        else:
+            current.append(slot)
+    if current:
+        runs.append(current)
+    return runs
+
+
+def _best_discharge_window(
+    run: list[PlanSlot],
+    budget_kwh: float,
+    *,
+    dc_of,
+    price_of,
+) -> tuple[list[PlanSlot], float]:
+    """Contiguous sub-window that fits ``budget_kwh`` and covers the dearest slots.
+
+    Rank by the highest slot price in the window, then by the sum of slot prices.
+    Price × kWh would let a heavier cheap shoulder outrank a lighter expensive
+    peak. Equal prices keep the earlier window, so a flat morning stays the
+    chronological prefix the evening-reserve walk already chose.
+    """
+    best: list[PlanSlot] = []
+    best_key: tuple[float, float, int] | None = None
+    slack = max(1e-4, 1e-6 * budget_kwh)
+    for i in range(len(run)):
+        used = 0.0
+        window: list[PlanSlot] = []
+        for slot in run[i:]:
+            cost = dc_of(slot)
+            if cost > 1e-12 and used + cost > budget_kwh + slack:
+                break
+            used += max(0.0, cost)
+            window.append(slot)
+            if used <= 1e-12:
+                continue
+            prices = [price_of(s) for s in window]
+            key = (max(prices), sum(prices), -i)
+            if best_key is None or key > best_key:
+                best_key = key
+                best = list(window)
+    return best, sum(max(0.0, dc_of(s)) for s in best)
+
+
+def _keep_dearest_discharge(
+    candidates: list[PlanSlot],
+    *,
+    spent_of,
+    dc_of,
+    price_of,
+) -> set[datetime]:
+    """Re-spend each contiguous run's own discharged kWh inside that run.
+
+    A later, dearer run must not absorb energy discharged before a grid-charge:
+    that charge does not refill the kilowatt-hours moved past it, and the
+    evening reserve would be spent twice.
+    """
+    if not candidates:
+        return set()
+    runs = _contiguous_slot_runs(sorted(candidates, key=lambda s: s.start))
+    kept: set[datetime] = set()
+    for run in runs:
+        budget = sum(float(spent_of(s)) for s in run)
+        if budget <= 1e-12:
+            continue
+        window, _spent = _best_discharge_window(
+            run, budget, dc_of=dc_of, price_of=price_of,
+        )
+        kept.update(s.start for s in window)
+    return kept
+
+
+def _shift_holds_onto_cheaper_slots(
+    original: tuple[PlanSlot, ...],
+    walked: list[PlanSlot],
+    *,
+    evening_start: datetime,
+    spent_dc: dict[datetime, float],
+    price_by: dict[datetime, float],
+    load_w_by: dict[datetime, float],
+    solar_by: dict[datetime, float],
+    eta: float,
+    max_discharge_w: float,
+    dh: float,
+) -> list[PlanSlot]:
+    """Move a chronological evening-reserve hold off the dear peak onto cheaper slots.
+
+    The forward walk holds the tail once energy would breach the evening reserve, which
+    cuts a rising morning peak in the middle (Mini 2026-12-07: discharge until 08:30,
+    hold through the €0.965 quarters). Re-spend each contiguous run's own DC budget
+    on the dearest stretch inside that run. Equal prices keep the earlier stretch.
+    Energy does not cross a grid-charge onto a later run.
+    """
+    candidates: list[PlanSlot] = []
+    for slot in original:
+        if slot.intent is not BatteryIntent.DISCHARGE_FOR_LOAD or slot.start >= evening_start:
+            continue
+        net = load_w_by.get(slot.start, 0.0) - solar_by.get(slot.start, 0.0)
+        if net <= 0.0:
+            continue
+        candidates.append(slot)
+    if not candidates:
+        return walked
+
+    def dc_of(slot: PlanSlot) -> float:
+        net = load_w_by.get(slot.start, 0.0) - solar_by.get(slot.start, 0.0)
+        return _full_slot_discharge_dc_kwh(
+            net, eta=eta, max_discharge_w=max_discharge_w, dh=dh,
+        )
+
+    def price_of(slot: PlanSlot) -> float:
+        return float(price_by.get(slot.start, 0.0))
+
+    def spent_of(slot: PlanSlot) -> float:
+        return float(spent_dc.get(slot.start, 0.0))
+
+    kept = _keep_dearest_discharge(
+        candidates, spent_of=spent_of, dc_of=dc_of, price_of=price_of,
+    )
+    by_orig = {s.start: s for s in original}
+    candidate_starts = {s.start for s in candidates}
+    rebuilt: list[PlanSlot] = []
+    for walked_slot in walked:
+        start = walked_slot.start
+        if start not in candidate_starts:
+            rebuilt.append(walked_slot)
+            continue
+        if start in kept:
+            rebuilt.append(by_orig[start])
+        else:
+            rebuilt.append(replace(
+                by_orig[start],
+                intent=BatteryIntent.HOLD_RESERVE,
+                reason=EVENING_RESERVE_HOLD_REASON,
+            ))
+    return rebuilt
+
+
 def apply_evening_reserve(
     plan: Plan,
     *,
@@ -347,6 +499,7 @@ def apply_evening_reserve(
     site_tz,
     solar_w_by: dict[datetime, float] | None = None,
     hold_soaks_solar: bool = True,
+    price_by: dict[datetime, float] | None = None,
 ) -> Plan:
     """Hold morning discharge once it would spend the evening reserve (#326).
 
@@ -378,6 +531,7 @@ def apply_evening_reserve(
     )
     out: list[PlanSlot] = []
     changed = False
+    spent_dc: dict[datetime, float] = {}
     for slot in plan.slots:
         solar = solar_by.get(slot.start, 0.0)
         load = load_w_by.get(slot.start, 0.0)
@@ -425,7 +579,13 @@ def apply_evening_reserve(
         if battery_w < 0.0:
             soc_kwh += (-battery_w) * eta * dh / 1000.0
         elif battery_w > 0.0:
-            soc_kwh -= battery_w / eta * dh / 1000.0
+            discharged_dc = battery_w / eta * dh / 1000.0
+            soc_kwh -= discharged_dc
+            if (
+                slot.intent is BatteryIntent.DISCHARGE_FOR_LOAD
+                and slot.start < evening_start
+            ):
+                spent_dc[slot.start] = discharged_dc
         soc_kwh = _clamp(soc_kwh, 0.0, usable)
         if hold_this:
             out.append(replace(
@@ -437,4 +597,10 @@ def apply_evening_reserve(
             out.append(slot)
     if not changed:
         return plan
+    if price_by:
+        out = _shift_holds_onto_cheaper_slots(
+            plan.slots, out, evening_start=evening_start, spent_dc=spent_dc,
+            price_by=price_by, load_w_by=load_w_by, solar_by=solar_by,
+            eta=eta, max_discharge_w=max_discharge_w, dh=dh,
+        )
     return replace(plan, slots=tuple(out))

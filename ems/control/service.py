@@ -41,6 +41,7 @@ from ems.control.car_mode import (
 from ems.control.charge_commitment import (
     ChargeCommitment,
     evaluate_commitment,
+    grid_charge_stalled,
 )
 from ems.control.command_fence import (
     BatteryCommandFence,
@@ -798,6 +799,57 @@ class ControlService:
         except Exception:
             _log.debug("battery mode read failed (non-fatal)", exc_info=True)
             return None
+
+    def _battery_power_w(self, now: datetime) -> float | None:
+        """Measured battery watts (+ discharge / − charge), or None when unknown.
+
+        Unknown power is not a stalled charge: a missing sample must not resume a
+        commitment on dwell expiry without evidence the pack has stopped.
+        """
+        if not self._sample_fresh(now):
+            if self._source is None:
+                return None
+            try:
+                sample = self.current_sample(now)
+            except Exception:
+                _log.debug("battery power read failed (non-fatal)", exc_info=True)
+                return None
+        else:
+            sample = self._ctx.sample_cache.get("sample")
+        if sample is None:
+            return None
+        try:
+            return float(sample.battery_power_w)
+        except (TypeError, ValueError, AttributeError):
+            return None
+
+    def _charge_register_magnitude_w(self, now: datetime) -> float | None:
+        """Largest unsigned power register on an online tower, or None.
+
+        Signed sample power zeroes a static state even when ``K_POWER`` is still
+        hundreds of watts. That magnitude is what separates a real stop (≤ 100 W)
+        from a vendor IDLE label during a live charge. Missing towers fall back
+        to the signed sample inside ``grid_charge_stalled``.
+        """
+        try:
+            towers = self._current_towers(now)
+        except Exception:
+            _log.debug("battery magnitude read failed (non-fatal)", exc_info=True)
+            return None
+        if not towers:
+            return None
+        mags: list[float] = []
+        for tower in towers:
+            if not getattr(tower, "online", False):
+                continue
+            mag = getattr(tower, "power_magnitude_w", None)
+            if mag is None:
+                continue
+            try:
+                mags.append(abs(float(mag)))
+            except (TypeError, ValueError):
+                continue
+        return max(mags) if mags else None
 
     def battery_reachable(self, now: datetime) -> bool:
         """Whether the battery cluster answered THIS read window — reuses the same coalesced reads
@@ -1960,6 +2012,25 @@ class ControlService:
             getattr(self._controller, "max_commitment_switches_per_day", 6) or 6)
         # Re-entry confirmation only while budget remains — a spent cap must still surface
         # `cap_reached` from decide() (not look like intent_pending).
+        # A stalled open commitment (target not reached, device not actually charging) is
+        # not that flap: the resume must reach decide(). Dwell and the commitment cap still
+        # gate the write. Unknown battery power does not count as a stall.
+        stalled_charge = False
+        if (
+            commitment
+            and not override_active
+            and self._controller is not None
+            and self._controller.charge_commitment is not None
+        ):
+            cmt = self._controller.charge_commitment
+            stalled_charge = grid_charge_stalled(
+                soc_pct=self._current_soc(now),
+                target_soc=cmt.target_soc,
+                deadline=cmt.deadline,
+                now=now,
+                battery_power_w=self._battery_power_w(now),
+                power_magnitude_w=self._charge_register_magnitude_w(now),
+            )
         commitment_reentry = (
             commitment
             and desired is PhysicalMode.CHARGE
@@ -1973,7 +2044,10 @@ class ControlService:
             and (observed is None or desired is not observed)
             and (not commitment or commitment_reentry)
         )
-        if routine_pending:
+        if stalled_charge:
+            # Not a flap — drop any half-counted confirmation so the next real change starts clean.
+            self._ctx.intent_persist_box.update(mode=None, count=0)
+        elif routine_pending:
             hold = self._confirm_routine_intent(intent, desired, cycles)
             if hold is not None:  # observe this cycle; a later cycle acts once it persists
                 return records + hold
@@ -1982,7 +2056,8 @@ class ControlService:
         with timed("control.write"):
             dec = self._decide(intent, now, target_soc=tgt, power_w=pw,
                                           observed_mode=observed, manual=override_active,
-                                          priority=priority, commitment=commitment)
+                                          priority=priority, commitment=commitment,
+                                          charge_stalled=stalled_charge)
         held = self._ctx.held_box
         if dec.outcome in ("applied", "failed_recovered", "failed_unrecovered"):
             # An ACTUAL device write — audit it. `accepted` = the device acknowledged the command

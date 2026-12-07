@@ -25,6 +25,12 @@ from ems.domain import BatteryIntent
 #   hold   — keep stored; not ready to resume yet (e.g. still in startup grace)
 CommitmentAction = Literal["none", "resume", "abort", "hold"]
 
+# Battery power at or above this (SPEC §4.1: negative = charging) is not a real charge.
+# −100 W ignores meter noise; a ~2 kW charge stays "actually charging".
+# A pack drawing more than this toward the grid is actually charging. The same
+# threshold on the unsigned power register: at or below it, the pack has stopped.
+_CHARGE_IDLE_W = 100.0
+
 # Explicit abort/complete codes — never silent wipe (issue #177).
 ABORT_EXPIRED = "commitment_aborted: expired"
 ABORT_TARGET_REACHED = "commitment_completed: target_soc_reached"
@@ -170,6 +176,41 @@ def evaluate_commitment(
          f"by {commitment.deadline.isoformat()} — {commitment.reason}"),
         commitment,
     )
+
+
+def grid_charge_stalled(
+    *,
+    soc_pct: float | None,
+    target_soc: float | None,
+    deadline: datetime | None,
+    now: datetime,
+    battery_power_w: float | None,
+    power_magnitude_w: float | None = None,
+) -> bool:
+    """True when an open GRID_CHARGE commitment is not actually charging.
+
+    Unknown power, a met target, or a passed deadline is not a stall — those must
+    not grow a resume write. Prefer the raw power-register magnitude when the
+    reader has it: a static state signs that register to 0 W even while it still
+    shows hundreds of watts, and that pair is a live charge labelled idle, not a
+    stop. Magnitude at or below 100 W is a real stop. Without a magnitude, signed
+    power above −100 W is the stop (a flowing charge is ≤ −100 W).
+    """
+    if soc_pct is None or target_soc is None or deadline is None:
+        return False
+    if now >= deadline or soc_pct >= float(target_soc):
+        return False
+    if power_magnitude_w is not None:
+        try:
+            return abs(float(power_magnitude_w)) <= _CHARGE_IDLE_W
+        except (TypeError, ValueError):
+            return False
+    if battery_power_w is None:
+        return False
+    try:
+        return float(battery_power_w) > -_CHARGE_IDLE_W
+    except (TypeError, ValueError):
+        return False
 
 
 def shutdown_preserve_reason(commitment: ChargeCommitment | None) -> str | None:
