@@ -390,7 +390,12 @@ class ModeController:
                 intent, desired, False, "idempotent",
                 "holding active charge request (observed idle; not re-commanding)",
             )
-        if manual or priority or desired is PhysicalMode.AUTO:
+        # A stalled charge resume is not the car-guard safety hold. Priority is set
+        # whenever the car is drawing, and the car guard leaves GRID_CHARGE in place
+        # (buy-through). Letting that skip dwell and the commitment cap re-commands
+        # CHARGE every cycle while the pack is stopped. Manual and return-to-AUTO
+        # still bypass.
+        if manual or desired is PhysicalMode.AUTO or (priority and not resume_stalled):
             return None  # operator command / safety hold / return-to-safe: never gated
         if self.last_switch_at is not None and now - self.last_switch_at < self.min_dwell:
             return ActionDecision(intent, desired, False, "dwell", "min dwell not elapsed; holding")

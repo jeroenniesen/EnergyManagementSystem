@@ -126,6 +126,39 @@ def test_active_charge_idle_report_stays_idempotent_when_not_stalled():
     assert controller.commitment_switches_today == 1
 
 
+def test_car_draw_does_not_bypass_dwell_on_stalled_resume():
+    """Car charging sets priority, which skips dwell and the commitment cap.
+
+    A stalled GRID_CHARGE is a buy-through the car guard leaves in place. That
+    resume must still wait out min dwell, or a stopped pack is re-commanded
+    every cycle while the car draws.
+    """
+    controller = _controller(dwell=600.0)
+    _arm_stopped_charge(controller)
+    controller.last_switch_at = NOW - timedelta(seconds=30)
+    svc, ctx = _service(controller)
+    svc._car_charging = lambda now: True
+    _set_power(ctx, 0.0)
+    svc.effective_intent = lambda now: _CHARGE
+    svc.control_tick(NOW)
+    assert controller.driver.current_mode() is PhysicalMode.IDLE
+    assert controller.commitment_switches_today == 1
+
+
+def test_stalled_resume_during_car_draw_still_honours_cap():
+    controller = _controller()
+    cap = int(controller.max_commitment_switches_per_day)
+    _arm_stopped_charge(controller, switches=cap)
+    dec = controller.decide(
+        BatteryIntent.GRID_CHARGE_TO_TARGET, NOW, target_soc=87.0,
+        observed_mode=PhysicalMode.IDLE, commitment=True, charge_stalled=True,
+        priority=True,
+    )
+    assert dec.outcome == "cap_reached"
+    assert controller.driver.current_mode() is PhysicalMode.IDLE
+    assert controller.commitment_switches_today == cap
+
+
 def test_stalled_resume_still_honours_dwell():
     controller = _controller(dwell=600.0)
     _arm_stopped_charge(controller)
