@@ -62,6 +62,7 @@ class BatteryController(Protocol):
         observed_mode: PhysicalMode | None = None, manual: bool = False,
         priority: bool = False, car_session: bool = False, force: bool = False,
         count_toward_cap: bool = True, commitment: bool = False,
+        charge_stalled: bool = False,
     ) -> ActionDecision: ...
 
 type TickCallback = Callable[[datetime], None]

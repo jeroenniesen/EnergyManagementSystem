@@ -25,6 +25,10 @@ from ems.domain import BatteryIntent
 #   hold   — keep stored; not ready to resume yet (e.g. still in startup grace)
 CommitmentAction = Literal["none", "resume", "abort", "hold"]
 
+# Battery power at or above this (SPEC §4.1: negative = charging) is not a real charge.
+# −100 W ignores meter noise; a ~2 kW charge stays "actually charging".
+_CHARGE_ACTIVE_BELOW_W = -100.0
+
 # Explicit abort/complete codes — never silent wipe (issue #177).
 ABORT_EXPIRED = "commitment_aborted: expired"
 ABORT_TARGET_REACHED = "commitment_completed: target_soc_reached"
@@ -170,6 +174,27 @@ def evaluate_commitment(
          f"by {commitment.deadline.isoformat()} — {commitment.reason}"),
         commitment,
     )
+
+
+def grid_charge_stalled(
+    *,
+    soc_pct: float | None,
+    target_soc: float | None,
+    deadline: datetime | None,
+    now: datetime,
+    battery_power_w: float | None,
+) -> bool:
+    """True when an open GRID_CHARGE commitment is not actually charging.
+
+    Unknown power, a met target, or a passed deadline is not a stall — those must
+    not grow a resume write. A flowing charge (power ≤ −100 W) is not a stall
+    either, including when the vendor reports IDLE while watts are still moving.
+    """
+    if soc_pct is None or target_soc is None or deadline is None or battery_power_w is None:
+        return False
+    if now >= deadline or soc_pct >= float(target_soc):
+        return False
+    return float(battery_power_w) > _CHARGE_ACTIVE_BELOW_W
 
 
 def shutdown_preserve_reason(commitment: ChargeCommitment | None) -> str | None:
