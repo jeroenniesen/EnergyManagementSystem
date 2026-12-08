@@ -43,9 +43,10 @@ def _charging_setup(label: PhysicalMode, watts: float):
     svc, ctx = _service(controller, soc=55.0)
     svc._current_mode = lambda now: label
 
-    def tick(at):
+    def tick(at, w=None):
         ctx.sample_cache["sample"] = RawSample(
-            grid_power_w=4800.0, solar_power_w=0.0, battery_power_w=watts,
+            grid_power_w=4800.0, solar_power_w=0.0,
+            battery_power_w=watts if w is None else w,
             ev_power_w=0.0, soc_pct=55.0)
         ctx.sample_cache["at"] = at
         return svc.control_tick(at)
@@ -81,3 +82,20 @@ def test_auto_label_is_never_overridden():
     controller, tick = _charging_setup(PhysicalMode.AUTO, -4400.0)
     rows = tick(NOW) + tick(NOW + timedelta(minutes=1))  # re-entry confirms over 2 cycles
     assert len(_writes(rows)) == 1
+
+
+def test_idle_label_after_restart_is_not_recommanded():
+    # After a restart last_confirmed_action is not CHARGE, so the #163 idle hold does not apply.
+    controller, tick = _charging_setup(PhysicalMode.IDLE, -4400.0)
+    controller.last_confirmed_action = PhysicalMode.AUTO
+    rows = tick(NOW) + tick(NOW + timedelta(minutes=11))
+    assert _writes(rows) == []
+    assert controller.commitment_switches_today == 1
+
+
+def test_power_dip_mid_episode_does_not_repeat_the_note():
+    controller, tick = _charging_setup(PhysicalMode.DISCHARGE, -4400.0)
+    controller.min_dwell = timedelta(hours=1)  # keep the 0 W dip cycle from writing
+    rows = tick(NOW) + tick(NOW + timedelta(minutes=1), w=-50.0) + tick(NOW + timedelta(minutes=2))
+    notes = [r for r in rows if (r.get("detail") or {}).get("event") == "measured_charge_label"]
+    assert len(notes) == 1

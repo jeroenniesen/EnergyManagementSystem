@@ -2032,8 +2032,8 @@ class ControlService:
                                           for t in (self._current_towers(now) or [])]},
                 }]
             observed = PhysicalMode.CHARGE
-        else:
-            label_box["sig"] = None
+        elif desired is not PhysicalMode.CHARGE:
+            label_box["sig"] = None  # episode over; a power dip mid-charge must not re-arm it
         # Use the date-aware counter so yesterday's commitment count cannot delay today's first
         # GRID_CHARGE (re-entry check runs before decide()'s midnight roll).
         commitment_used = int(self._controller._effective_commitment_switches(now))
