@@ -125,6 +125,8 @@ def _local(t: datetime, tz) -> str:
     return t.astimezone(tz).strftime("%d-%m %H:%M")
 
 
+_CHECK_NL = {"ok": "EMS reageerde", "down": "EMS reageerde niet goed"}
+
 _CAUSE_NL = {
     UNREACHABLE: "reageert niet (proces gestopt of start steeds opnieuw)",
     STALLED: "reageert wel, maar meet en stuurt niet meer",
@@ -172,7 +174,11 @@ def step(
     if probe.kind == OK:
         if s.status == "down" and s.down_since:
             start = _parse(s.down_since)
-            outage = {"start": s.down_since, "end": _iso(now), "kind": s.down_kind,
+            # An outage nobody was told about that "recovers" after a probe gap (Mac asleep): only
+            # the observed part counts — it ends at the last probe before the gap.
+            end = prev_probe if (gap and not s.alerted and prev_probe is not None
+                                 and prev_probe >= start) else now
+            outage = {"start": s.down_since, "end": _iso(end), "kind": s.down_kind,
                       "alerted": s.alerted}
             # Only tell the resident about recovery from an outage they were told about; short
             # blips (a restart, a brief stall) are ledgered but stay quiet.
@@ -400,7 +406,19 @@ def run_once(
         try:
             save_state(data_dir, new_state)
         except OSError:
-            _log.warning("watchdog state not saved — alerts may repeat", exc_info=True)
+            # Without saved state the outage timer can never reach its threshold (every run starts
+            # fresh), so a full disk — a plausible reason for EMS to die — would silence us. Say so
+            # once an hour instead; rate-limited by the wall clock because nothing can be written.
+            _log.warning("watchdog state not saved", exc_info=True)
+            if now.minute == 0:
+                events = [*events, Event(
+                    kind="state_unsaved",
+                    key=f"watchdog:state_unsaved:{now:%Y%m%d%H}",
+                    title="EMS-watchdog kan niet meer bijhouden",
+                    body=("De watchdog kan zijn status niet opslaan (schijf vol?). Uitval van EMS "
+                          f"wordt zo niet betrouwbaar gemeld. Laatste controle: {_CHECK_NL[
+                              'ok' if new_state.status == 'up' else 'down']}. {_help_nl()}"),
+                )]
         for ev in events:
             if ev.outage is not None:
                 try:
@@ -498,14 +516,15 @@ async def import_outages(
             added += 1
     if pending:
         try:
-            await asyncio.to_thread(_save_imported, data_dir, done, now - max_age)
+            # Keep the cursor far longer than any outage can last; it stays a tiny file.
+            await asyncio.to_thread(_save_imported, data_dir, done, now - timedelta(days=400))
         except Exception:
             _log.warning("outage import cursor not saved (non-fatal)", exc_info=True)
     return added
 
 
-def _resolve_paths(config_path: str) -> tuple[Path, str, int, str]:
-    """(data_dir, db_path, port, timezone) the same way `ems.main` resolves them."""
+def _resolve_paths(config_path: str) -> tuple[Path, str, int, str, str]:
+    """(data_dir, db_path, port, timezone, probe host) the same way `ems.main` resolves them."""
     from ems.config import load_config
 
     repo = Path(__file__).parent.parent
@@ -514,7 +533,16 @@ def _resolve_paths(config_path: str) -> tuple[Path, str, int, str]:
     if not db_path.is_absolute():
         db_path = repo / db_path
     port = int(cfg.web_port or 8080)
-    return db_path.parent / "watchdog", str(db_path), port, cfg.timezone
+    return db_path.parent / "watchdog", str(db_path), port, cfg.timezone, _probe_host(cfg.web_bind)
+
+
+def _probe_host(configured: str) -> str:
+    """Where to probe: loopback for wildcard/loopback binds (0.0.0.0 also listens there), the
+    concrete address when EMS is bound to one specific IP (EMS_WEB_BIND wins, like ems.main)."""
+    host = (os.environ.get("EMS_WEB_BIND") or configured or "").strip()
+    if host in ("", "0.0.0.0", "::", "localhost") or host.startswith("127."):
+        return "127.0.0.1"
+    return f"[{host}]" if ":" in host else host
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -530,13 +558,13 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        data_dir, db_path, port, tz_name = _resolve_paths(args.config)
+        data_dir, db_path, port, tz_name, host = _resolve_paths(args.config)
     except Exception:
         _log.exception("watchdog: cannot read %s", args.config)
         return 2
     from zoneinfo import ZoneInfo
 
-    cfg = WatchdogConfig(url=f"http://127.0.0.1:{port}/health/live",
+    cfg = WatchdogConfig(url=f"http://{host}:{port}/health/live",
                          alert_after=timedelta(minutes=args.alert_after_min))
     sinks: list[AlertSink] = [LogSink(), NtfySink(db_path)]
     run_once(data_dir, cfg, sinks, tz=ZoneInfo(tz_name))

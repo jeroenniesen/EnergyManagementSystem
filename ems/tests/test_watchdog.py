@@ -122,6 +122,39 @@ def test_sleep_gap_is_not_counted_as_downtime():
     assert state.down_since == (t + timedelta(hours=8)).isoformat()
 
 
+def test_unalerted_outage_recovering_after_a_sleep_gap_only_counts_the_observed_part():
+    state, _, t = _run(WatchdogState(), [OK, UNREACHABLE, UNREACHABLE, UNREACHABLE])
+    last_probe = t - timedelta(minutes=1)
+    state, ev = step(state, Probe(OK, boot_id="b1"), t + timedelta(hours=8), CFG)
+    assert [e.kind for e in ev] == ["blip"]
+    assert ev[0].outage["end"] == last_probe.isoformat(), "8 h of sleep is not an outage"
+
+
+def test_unsavable_state_alerts_hourly_instead_of_staying_silent(tmp_path: Path, monkeypatch):
+    import ems.watchdog as wd
+
+    def boom(*a, **k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(wd, "save_state", boom)
+    sink = _Sink()
+    t = T0  # 10:00 — on the hour
+    _tick(tmp_path, [sink], t, alive=False)
+    _tick(tmp_path, [sink], t + timedelta(minutes=1), alive=False)
+    assert [e.kind for e in sink.sent] == ["state_unsaved"]
+    assert "schijf vol" in sink.sent[0].body
+
+
+def test_probe_host_follows_a_specific_bind(monkeypatch):
+    from ems.watchdog import _probe_host
+
+    monkeypatch.delenv("EMS_WEB_BIND", raising=False)
+    assert _probe_host("0.0.0.0") == "127.0.0.1"
+    assert _probe_host("127.0.0.1") == "127.0.0.1"
+    assert _probe_host("192.168.1.10") == "192.168.1.10"
+    assert _probe_host("::") == "127.0.0.1"
+
+
 def test_alert_copy_does_not_promise_a_safe_battery():
     _, events, _ = _run(WatchdogState(), [OK] + [UNREACHABLE] * 16)
     body = events[0].body
