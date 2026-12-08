@@ -164,9 +164,21 @@ _INCIDENT_TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
 _OUTCOME_INCIDENT: dict[str, str] = {
     "unconfirmed": "command_failed",
     "failed_unrecovered": "command_failed",
-    "failed_recovered": "revert",  # rejected write, reverted to AUTO
-    "fail_safe": "fallback",
+    "failed_recovered": "revert",  # rejected write, reverted to AUTO (was keyword command_failed)
 }
+
+# Event rows that are incidents by what they ARE, not by their wording (#479 review).
+_EVENT_INCIDENT: dict[str, str] = {
+    "startup_safe_auto": "fallback",
+    "cluster_drift": "cluster_mismatch",
+}
+_EVENT_ROUTINE = frozenset({"drift_resolved"})
+
+# Detail subtrees that describe the CURRENT STATE behind a decision (gates, safety constraint,
+# validator code, data-quality message), not an event. A persisting state such as a settings vs.
+# capability power mismatch or a Tibber price fallback is repeated on every routine decision row,
+# so scanning it would inflate the count once per cycle — the same failure as the original bug.
+_STATE_KEYS = frozenset({"decision_reason"})
 
 
 def _string_values(value: object, out: list[str], depth: int = 0) -> None:
@@ -176,7 +188,9 @@ def _string_values(value: object, out: list[str], depth: int = 0) -> None:
     if isinstance(value, str):
         out.append(value)
     elif isinstance(value, dict):
-        for v in value.values():
+        for k, v in value.items():
+            if k in _STATE_KEYS:
+                continue
             _string_values(v, out, depth + 1)
     elif isinstance(value, list | tuple):
         for v in value:
@@ -189,8 +203,9 @@ def classify_incident(summary: str, detail: object) -> str | None:
     #479: this used to keyword-scan the whole JSON text of `detail`, KEYS included — and every
     battery decision carries a gates map like ``{"failsafe": false, ..., "unconfirmed": false}``.
     So every routine decision counted as a "command_failed" (4,933 on the Mini in 60 days; one was
-    real). Now: a structured ``outcome`` decides when present; otherwise the keywords are matched
-    against the summary and the string VALUES of the detail only."""
+    real). Now: a structured ``outcome`` decides when present, then a known ``event``; otherwise
+    the keywords are matched against the summary and the string VALUES of the detail only —
+    skipping the ``decision_reason`` state subtree, which repeats on every routine row."""
     if isinstance(detail, str):
         try:
             parsed = json.loads(detail)
@@ -200,9 +215,14 @@ def classify_incident(summary: str, detail: object) -> str | None:
         parsed = detail
     if isinstance(parsed, dict):
         outcome = parsed.get("outcome")
-        if isinstance(outcome, str):
-            if outcome in _OUTCOME_INCIDENT:
-                return _OUTCOME_INCIDENT[outcome]
+        if isinstance(outcome, str) and outcome in _OUTCOME_INCIDENT:
+            return _OUTCOME_INCIDENT[outcome]
+        event = parsed.get("event")
+        if isinstance(event, str):
+            if event in _EVENT_INCIDENT:
+                return _EVENT_INCIDENT[event]
+            if event in _EVENT_ROUTINE:
+                return None
     texts = [summary]
     _string_values(parsed, texts)
     # Hyphen-insensitive so the runtime text "fail-safe" matches the "failsafe" keyword.

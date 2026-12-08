@@ -1376,10 +1376,41 @@ def test_structured_outcomes_classify_real_failures():
         _decision("unconfirmed", "Battery idle unconfirmed — device slow; holding (not reverting)"),
         _decision("failed_unrecovered", "charge unconfirmed AND AUTO recovery unconfirmed — ALERT"),
         _decision("failed_recovered", "charge unconfirmed -> reverted to AUTO", as_text=True),
-        _decision("fail_safe", "stale prices"),
     ]
     out = incident_rollup(rows)
-    assert out["by_type"] == {"command_failed": 2, "revert": 1, "fallback": 1}
+    assert out["by_type"] == {"command_failed": 2, "revert": 1}
+
+
+def test_persisting_state_in_decision_reason_is_not_an_incident():
+    # Review #479: decision_reason repeats the CURRENT state on every routine row — a settings vs.
+    # capability mismatch or a price fallback must not count once per cycle.
+    def row(outcome, reason):
+        return {"ts": "2026-12-02T10:00:00+00:00", "category": "battery_decision",
+                "summary": f"Battery NOT switched to charge — {outcome}",
+                "detail": {"outcome": outcome, "decision_reason": reason}}
+    rows = [
+        row("applied", {"safety_constraint": {"code": "settings_capability_power_mismatch"},
+                        "gates": _GATES}),
+        row("dwell", {"safety_constraint": {"message": "Geen live Tibber — inkopen uit (fail-safe)"},
+                      "gates": {**_GATES, "validator_code": "settings_capability_power_mismatch"}}),
+    ]
+    assert incident_rollup(rows)["total"] == 0
+
+
+def test_events_classify_by_what_they_are():
+    rows = [
+        {"ts": "2026-12-02T10:00:00+00:00", "summary": "Post-restart AUTO forced",
+         "detail": {"event": "startup_safe_auto", "outcome": "applied"}},
+        {"ts": "2026-12-02T10:05:00+00:00", "summary": "Battery cluster MISMATCH — 1 tower",
+         "detail": {"event": "cluster_drift"}},
+        {"ts": "2026-12-02T10:10:00+00:00",
+         "summary": "Battery cluster back in sync (was a mismatch)",
+         "detail": {"event": "drift_resolved"}},
+        {"ts": "2026-12-02T10:15:00+00:00", "summary": "Post-restart fail-safe — AUTO unconfirmed",
+         "detail": {"event": "startup_safe_auto", "outcome": "unconfirmed"}},
+    ]
+    assert incident_rollup(rows)["by_type"] == {
+        "fallback": 1, "cluster_mismatch": 1, "command_failed": 1}
 
 
 def test_keyword_in_a_string_value_still_counts_but_not_in_a_key():
