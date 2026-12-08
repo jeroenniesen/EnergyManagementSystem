@@ -1,9 +1,9 @@
 """Shadow (advisory) optimiser plan next to the rule-based plan (review V1).
 
 `advisory_comparison` builds the DP optimiser's plan from the SAME inputs the rule-based planner
-used and prices both with one continuous model. The result is display-only: nothing here is
-registered in `planner.factory`, so `planner.mode=advisory` still falls back to `rule_based`
-(SPEC §8 / M6) and the control loop never sees this plan.
+used and prices both with one continuous model. The result is display-only. (Since #481 the DP can
+also ACT via the separate `dp_optimizer` adapter in `planner.dp_adapter`, selected in Settings
+after a trial; `planner.mode=advisory` still falls back to `rule_based` until M6.)
 """
 from __future__ import annotations
 

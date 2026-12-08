@@ -383,6 +383,8 @@ class ControlContext:
     plan_cache: dict[str, Any] = field(
         default_factory=lambda: {"key": None, "result": None, "at": None, "builds": 0})
     plan_lock: threading.Lock = field(default_factory=threading.Lock)
+    # #481: the last PlannerRequest, so the shadow planner can re-plan the same inputs.
+    planner_request_box: dict[str, Any] = field(default_factory=lambda: {"req": None})
     forward_cache: dict[str, Any] = field(
         default_factory=lambda: {
             "key": None, "result": None, "at": None, "builds": 0, "generation": 0,
@@ -1149,6 +1151,35 @@ class ControlService:
             return
         await hook(self._clock.now_utc())
 
+    def planner_selection(self, now: datetime | None = None) -> dict:
+        """#481: selected vs acting planner + trial end (see ems/planner/selection.py)."""
+        from ems.planner.factory import registered_planners
+        from ems.planner.selection import planner_selection
+        now = self._clock.now_utc() if now is None else now
+        return planner_selection(self._cache_store, self._settings.get("planner.mode"), now,
+                                 registered_planners())
+
+    def optimizer_cfg(self, bought_today_kwh: float | None = None):
+        """#481: DP optimiser sizing from the live settings (same mapping as the shadow advisor)."""
+        from ems.planner.optimizer import optimizer_config_from
+        s = self._settings
+        adaptive = self._adaptive_cfg()
+        winter = replace(self._planner_cfg(), already_bought_today_kwh=bought_today_kwh)
+        return optimizer_config_from(
+            usable_kwh=adaptive.usable_kwh,
+            max_charge_w=adaptive.max_charge_w,
+            max_discharge_w=float(s.get("battery.max_discharge_w", adaptive.max_charge_w)),
+            reserve_soc_pct=adaptive.reserve_soc_pct,
+            winter_cfg=winter,
+            export_price_model=str(s.get("prices.export_price_model", "spot_minus_tax")),
+            energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
+        )
+
+    def last_planner_request(self):
+        """The PlannerRequest of the most recent plan build, or None."""
+        return self._ctx.planner_request_box.get("req")
+
     def build_plan_now(self, now: datetime | None = None):
         """The fresh plan the active strategy builds THIS instant, BEFORE any missed-window
         recovery. Goes through the Planner port (B-47): registry selects the producer by
@@ -1192,7 +1223,10 @@ class ControlService:
             or type(fc).__name__
         ) if fc is not None else None
         forecast_issued_at = getattr(fc, "issued_at", None) if fc is not None else None
-        mode = self._settings.get("planner.mode", "rule_based")
+        # #481: the SELECTED planner acts only after its trial; until then rule_based acts and the
+        # selected one runs in shadow (/api/advisor/optimizer). See ems/planner/selection.py.
+        selection = self.planner_selection(now)
+        mode = selection["acting"]
         bought = self.bought_today_for(now)
         throughput = self._cycle_throughput = self.cycle_throughput_today(now)
         stale_ev, stale_grid = stale_flags(self._stale_signals, now)
@@ -1221,7 +1255,11 @@ class ControlService:
             ev_stale=stale_ev,
             grid_stale=stale_grid,
             stale_reserve_buffer_pp=stale_buffer_pp,
+            optimizer_cfg=(self.optimizer_cfg(bought)
+                           if selection["selected"] == "dp_optimizer" else None),
         )
+        # Kept for the shadow comparison: the non-acting planner re-plans these exact inputs.
+        self._ctx.planner_request_box["req"] = request
         plan = build_planner(mode).plan(request)
         self._note_resident_must_charge(plan, prices, now, soc)
         return now, prices, plan

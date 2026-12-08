@@ -37,6 +37,7 @@ import {
   humanize,
 } from "./labels";
 import { attachNumberInputWheel, resolveNumberBlur } from "./numberInput";
+import { PlannerEvidence } from "./PlannerEvidence";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
 import { SectionIcon } from "./settingsIcons";
 
@@ -45,6 +46,7 @@ const SETTING_OPTION_LABEL: Record<string, string> = {
   forecast_solar: "Forecast.Solar",
   solcast: "Solcast",
   rule_based: "Rule-based",
+  dp_optimizer: "DP optimiser (winter)",
   ml: "ML (arrives in M6)",
   advisory: "Advisory (arrives in M6)",
   unset: "Not set yet — choose your fuse",
@@ -1335,6 +1337,7 @@ export function Settings({
             (pessimistic/expected/optimistic futures) will appear here once it is wired in.
           </p>
         )}
+        {f.key === "planner.mode" && <PlannerEvidence />}
         {f.key === "ev.charger_kw" && selectedCar && (
           <p className="advisor-hint" data-testid="car-ac-hint">
             {selectedCar.model}'s onboard AC charger tops out at{" "}

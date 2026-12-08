@@ -4,7 +4,8 @@ Adapters implement the shared `Planner` port (`plan(PlannerRequest) → Plan`). 
 **only** place that picks which adapter to construct from `planner.mode` — the control loop calls
 `build_planner` and never branches on mode names itself.
 
-Register a new producer with `@register_planner("…")`. ML / advisory adapters are **not** shipped
+Register a new producer with `@register_planner("…")`. `dp_optimizer` (#481) is the DP optimiser
+adapter (winter; rule-based fallback otherwise). ML / advisory adapters are **not** shipped
 here (M6); requesting those modes falls back to `rule_based` so the Pi path never loads
 accelerator code. Every adapter's `Plan` still passes the unchanged §8.11 validator.
 """
@@ -51,7 +52,14 @@ def _build_rule_based() -> RuleBasedPlanner:
     return RuleBasedPlanner()
 
 
-def build_planner(mode: str | PlannerMode | None = None) -> RuleBasedPlanner:
+@register_planner("dp_optimizer")
+def _build_dp_optimizer() -> Any:
+    # #481: winter-only DP adapter; falls back to rule_based itself (summer / missing inputs).
+    from ems.planner.dp_adapter import DpOptimizerPlanner
+    return DpOptimizerPlanner()
+
+
+def build_planner(mode: str | PlannerMode | None = None) -> Any:
     """Return a Planner adapter for `mode`. Unknown / unavailable modes → rule_based (fail-safe)."""
     if isinstance(mode, PlannerMode):
         key = mode.value

@@ -11,6 +11,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from typing import Any
 
 from ems.domain import PlannerInputSnapshot, PlannerMode
 from ems.planner.adaptive import AdaptiveConfig
@@ -57,6 +58,9 @@ class PlannerRequest:
     ev_stale: bool = False
     grid_stale: bool = False
     stale_reserve_buffer_pp: float = 5.0
+    # #481: optimiser sizing for the dp_optimizer adapter (an `OptimizerConfig`); None = that
+    # adapter falls back to rule_based. The rule-based adapter ignores it.
+    optimizer_cfg: Any | None = None
 
 
 def _mode_value(mode: PlannerMode | str) -> str:
@@ -225,29 +229,36 @@ class RuleBasedPlanner:
             expected_ev_kwh=request.expected_ev_kwh,
             trading_cfg=request.trading_cfg,
         )
-        if request.ev_stale or request.grid_stale:
-            reserve = base_reserve_soc_pct(request)
-            proj_model, solar_by, load_by = stale_meter_projection_model(
-                request, base_reserve_soc_pct=reserve,
-            )
-            plan = apply_stale_meter_caution(
-                plan,
-                base_reserve_soc_pct=reserve,
-                buffer_pp=request.stale_reserve_buffer_pp,
-                start_soc_pct=request.soc_pct,
-                projection_model=proj_model,
-                solar_w_by=solar_by,
-                load_w_by=load_by,
-            )
-        strategy = plan.strategy or request.strategy
-        snapshot = build_input_snapshot(request, strategy=strategy)
-        mode = _mode_value(request.planner_mode)
-        stamped = replace(
-            plan,
-            strategy=strategy,
-            id=_plan_id(request, plan),
-            version=1,
-            input_snapshot=snapshot,
-            planner_mode=mode,
+        return finalize_plan(request, plan)
+
+
+def finalize_plan(request: PlannerRequest, plan: Plan) -> Plan:
+    """Shared post-processing for EVERY adapter (#481): stale-meter caution + id / version /
+    input snapshot / planner_mode stamping. Keeps adapters comparable and the §8.11 validator's
+    inputs identical whichever producer built the slots."""
+    if request.ev_stale or request.grid_stale:
+        reserve = base_reserve_soc_pct(request)
+        proj_model, solar_by, load_by = stale_meter_projection_model(
+            request, base_reserve_soc_pct=reserve,
         )
-        return stamped
+        plan = apply_stale_meter_caution(
+            plan,
+            base_reserve_soc_pct=reserve,
+            buffer_pp=request.stale_reserve_buffer_pp,
+            start_soc_pct=request.soc_pct,
+            projection_model=proj_model,
+            solar_w_by=solar_by,
+            load_w_by=load_by,
+        )
+    strategy = plan.strategy or request.strategy
+    snapshot = build_input_snapshot(request, strategy=strategy)
+    mode = _mode_value(request.planner_mode)
+    stamped = replace(
+        plan,
+        strategy=strategy,
+        id=_plan_id(request, plan),
+        version=1,
+        input_snapshot=snapshot,
+        planner_mode=mode,
+    )
+    return stamped

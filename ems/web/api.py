@@ -6340,6 +6340,8 @@ def create_app(
         ctx, current_plan=_current_plan, current_soc=_current_soc, load_by=_load_by,
         planner_cfg=control.planner_cfg, adaptive_cfg=control.adaptive_cfg,
         bought_today=control.bought_today_for,
+        planner_selection=control.planner_selection,
+        last_request=control.last_planner_request,
     ))
     # #246 / B-35 slice 1: controller lifecycle + cached CapabilityReport only (no probe-on-GET).
     app.include_router(build_automation_bounds_router(

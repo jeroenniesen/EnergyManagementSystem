@@ -436,11 +436,14 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     SettingsField(
         "planner.mode", "Planner mode", "enum", "rule_based", "planner",
         help="Which planner produces the schedule the battery follows. Rule-based (default) is the "
-        "deterministic summer/winter logic and the only selectable mode today. ML and Advisory are "
-        "shown greyed out — they arrive with the optional accelerator ML layer (M6) and stay off "
-        "so a Pi never loads GPU code. Every mode still passes the same safety validator before "
-        "any write.",
-        options=("rule_based", "ml", "advisory"),
+        "deterministic summer/winter logic. DP optimiser computes the cheapest charge/hold/use "
+        "sequence over the price horizon (winter only; in summer rule-based keeps planning). A "
+        "switch is a new strategy: for the first 72 h rule-based keeps acting while the chosen "
+        "planner runs in shadow, so you can compare before it takes over. Backtest (51 winter "
+        "days, Oct–Dec 2026): rule-based €659, DP €660, hindsight optimum €659 — in winter the "
+        "choice is about preference, not savings. ML and Advisory arrive with M6. Every mode "
+        "passes the same safety validator before any write.",
+        options=("rule_based", "dp_optimizer", "ml", "advisory"),
         disabled_options=("ml", "advisory"),
         advanced=True,
     ),

@@ -75,8 +75,9 @@ def _request(**overrides) -> PlannerRequest:
     return PlannerRequest(**base)
 
 
-def test_registry_includes_rule_based_only():
-    assert registered_planners() == ("rule_based",)
+def test_registry_includes_rule_based_and_dp_optimizer():
+    # #481: the DP optimiser is a selectable adapter; ml / advisory stay M6 seams.
+    assert registered_planners() == ("dp_optimizer", "rule_based")
 
 
 def test_build_planner_rule_based_conforms_to_port():

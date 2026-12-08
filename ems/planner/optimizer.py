@@ -30,8 +30,9 @@ continuous ``simulate_plan_cost`` model (the same for the rule-based plan), not 
 Guardrails: the reserve floor is a hard state constraint; the daily grid-charge cap is applied
 afterwards with the shared ``budgets.clamp_grid_charge`` helper (a post-hoc clamp, not an
 in-DP constraint — documented limitation). The output is the ordinary ``Plan`` shape so the
-§8.11 validator could judge it, but **nothing in the runtime applies this plan**: it is surfaced
-read-only via ``/api/advisor/optimizer`` for comparison against the rule-based plan.
+§8.11 validator judges it. By default it is only surfaced read-only via
+``/api/advisor/optimizer``; since #481 the resident can select it as the acting planner
+(``planner.mode=dp_optimizer``, winter only, after a 72 h shadow trial — ``planner.dp_adapter``).
 
 Pure + no I/O. Pure Python (no numpy): ~200 levels × 3 actions × 192 slots.
 """

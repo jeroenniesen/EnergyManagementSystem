@@ -1,7 +1,9 @@
 """Read-only planner advice (review V1/V3/V4).
 
-GET /api/advisor/optimizer         — shadow DP optimiser plan + € comparison vs the rule-based
-                                     plan on the same inputs. Advice only: never applied.
+GET /api/advisor/optimizer         — shadow comparison of the rule-based and DP optimiser plans on
+                                     the same inputs (#481: whichever is NOT acting is the shadow;
+                                     `selection` shows selected vs acting planner + trial end).
+                                     This endpoint never applies anything.
 GET /api/advisor/battery-economics — measured round-trip efficiency + suggested wear cost next to
                                      the configured planner values. Never writes settings.
 
@@ -41,6 +43,8 @@ def build_router(
     planner_cfg: Callable[[], Any],
     adaptive_cfg: Callable[[], Any],
     bought_today: Callable[[datetime], float | None],
+    planner_selection: Callable[[datetime], dict] | None = None,
+    last_request: Callable[[], Any] | None = None,
 ) -> APIRouter:
     router = APIRouter()
     memo: dict[str, Any] = {"at": None, "body": None}
@@ -50,6 +54,12 @@ def build_router(
         """Shadow optimiser vs the plan the controller acts on. Display only."""
         now = datetime.now(UTC)
         base: dict[str, Any] = {"automatic": False, "applied": False}
+        # #481: which planner the resident selected, which one acts, and the trial end.
+        if planner_selection is not None:
+            try:
+                base["selection"] = planner_selection(now)
+            except Exception:
+                _log.debug("advisor optimizer: planner selection failed", exc_info=True)
         # Each call runs the DP; reuse the last answer for a minute (any VIEW client can poll).
         if memo["at"] is not None and now - memo["at"] < _MEMO_TTL and memo["body"]:
             return memo["body"]
@@ -66,6 +76,21 @@ def build_router(
             return {**base, "available": False,
                     "reason": "Geen plan of SoC beschikbaar — vergelijking niet mogelijk."}
         plan_now, prices, rule_plan = built
+        acting = rule_plan.planner_mode or "rule_based"
+        base["acting"] = acting
+        if acting == "dp_optimizer":
+            # The DP acts → the rule-based planner is the shadow: re-plan the SAME inputs.
+            req = last_request() if last_request is not None else None
+            if req is None:
+                return {**base, "available": False,
+                        "reason": "Nog geen planinvoer voor de schaduwvergelijking."}
+            from ems.planner.base import RuleBasedPlanner
+            try:
+                rule_plan = await asyncio.to_thread(
+                    RuleBasedPlanner().plan, replace(req, planner_mode="rule_based"))
+            except Exception:
+                _log.warning("advisor optimizer: rule-based shadow failed", exc_info=True)
+                return {**base, "available": False, "reason": "Vergelijking mislukt (zie log)."}
         s = ctx.settings_cache
         try:
             adaptive = adaptive_cfg()

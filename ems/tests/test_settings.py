@@ -369,7 +369,12 @@ def test_validate_settings_without_dev_mode_contract_is_documented():
 
 def test_default_planner_mode_is_rule_based():
     assert defaults()["planner.mode"] == "rule_based"
-    assert SETTINGS_BY_KEY["planner.mode"].options == ("rule_based", "ml", "advisory")
+    assert SETTINGS_BY_KEY["planner.mode"].options == (
+        "rule_based", "dp_optimizer", "ml", "advisory")
+    # #481: the DP optimiser is selectable (not greyed out); ml / advisory stay M6 seams.
+    from ems.settings import validate_settings
+    clean, errors = validate_settings({"planner.mode": "dp_optimizer"})
+    assert clean == {"planner.mode": "dp_optimizer"} and not errors
     assert SETTINGS_BY_KEY["planner.mode"].disabled_options == ("ml", "advisory")
     row = next(r for r in schema_json() if r["key"] == "planner.mode")
     assert row["disabled_options"] == ["ml", "advisory"]
