@@ -29,6 +29,7 @@ _NTFY_TIMEOUT_SECONDS = 5.0
 # list, so a future APNs channel (#483) routes exactly the same way.
 PUSH_KEYS: frozenset[str] = frozenset({
     "battery_down", "battery_up", "p1_down", "p1_up",  # device outage + recovery
+    "battery_not_following", "battery_following_again",  # a tower ignores the command
     "store_unhealthy", "backup_failed",                # data at risk
     "ev_plug_in",                                      # plug the car in
     "charge_blocked_by_cap",                           # #316: a planned charge is blocked
