@@ -24,10 +24,20 @@ Why this and not a public tunnel/proxy:
   entered token (`ios/EMSControl/README.md`), and sends `Authorization: Bearer <token>` on every
   request — reads included.
 
+### Planned: the EMS relay (#505)
+
+A second path is designed but **not built yet**: a self-hosted relay (`ems-relay`) that the Mini
+dials out to. TLS ends on the Mini, the relay only routes on the hostname and never sees data, and
+remote requests reach EMS on a separate loopback listener. It will be **off by default** and
+**read-only** remotely at first. Design, trust boundaries and threat model:
+[`adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Until it ships, VPN is the only
+supported remote path.
+
 ### Explicitly out of scope for v1
 
 Cloudflare Tunnel/Access, Tailscale, and any public reverse proxy / hosted proxy are **not**
-supported paths in v1. They add a public hostname, third-party trust, and forwarded-header handling
+supported paths in v1 (the planned EMS relay above is the one reviewed exception: it does not
+terminate TLS). They add a public hostname, third-party trust, and forwarded-header handling
 that this design deliberately avoids. If one is ever adopted, it needs its own review: proxy-header
 trust list, the proxy's own auth (SSO / service token), and TLS termination.
 
