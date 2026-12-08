@@ -31,6 +31,7 @@
 		5D3E676405A9AC5E9B819120 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D90E4C3625F5CBBBB665180 /* Theme.swift */; };
 		71EE4BF19B1AE73BBF143945 /* WidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3115F953EFDB46663E1E7408 /* WidgetSupport.swift */; };
 		729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */; };
+		7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D934C791ABD074D7BA3D403E /* Localizable.xcstrings */; };
 		76ABF2D1AF12E76FCA0F984E /* SeriesGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */; };
 		7803F39C51A24A96E54556FB /* NotificationsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44D90E919EBD89422A67BCB /* NotificationsStore.swift */; };
 		787676AAC65CC3EFD9FF0E54 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB11B9536D721D347D9429D /* ActivityView.swift */; };
@@ -167,6 +168,7 @@
 		C44D90E919EBD89422A67BCB /* NotificationsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsStore.swift; sourceTree = "<group>"; };
 		C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		D934C791ABD074D7BA3D403E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSControlApp.swift; sourceTree = "<group>"; };
 		E720AFC468AEF7CC68D269FB /* demo-faq.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-faq.json"; sourceTree = "<group>"; };
 		EF375253F30C14F1CEE19648 /* EMSControlUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EMSControlUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -289,6 +291,7 @@
 				DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */,
 				001C06DC7E770182FD4B1DBB /* Info.plist */,
 				257B061EB9A96671DDB32DC5 /* InsightsView.swift */,
+				D934C791ABD074D7BA3D403E /* Localizable.xcstrings */,
 				2B9061823F17E42906990E53 /* NotificationsView.swift */,
 				C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */,
 				D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */,
@@ -431,6 +434,7 @@
 			knownRegions = (
 				Base,
 				en,
+				nl,
 			);
 			mainGroup = 20FA0B9670A929F1CAA46D80;
 			minimizedProjectReferenceProxies = 1;
@@ -469,6 +473,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */,
+				7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */,
 				04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */,
 				CE05537D943C4DEF4E95F80E /* demo-chat.json in Resources */,
 				211D0CD0F3242A3EF71BD8AE /* demo-dashboard.json in Resources */,

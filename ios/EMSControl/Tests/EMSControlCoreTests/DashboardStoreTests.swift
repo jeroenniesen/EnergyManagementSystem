@@ -276,6 +276,30 @@ final class DashboardStoreTests: XCTestCase {
         XCTAssertFalse(store.authFailed)
     }
 
+    func testOlderFailureDoesNotReplaceSuccessfulRetry() async {
+        let transport = RoutingDashboardTransport()
+        let (gate, continuation) = AsyncStream<Void>.makeStream()
+        transport.statusGate = gate
+        transport.failFirstStatus = true
+        let arrived = expectation(description: "the first status request is waiting")
+        transport.onStatusArrived = { arrived.fulfill() }
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        let store = DashboardStore(client: client)
+
+        let initialRefresh = Task { await store.refresh() }
+        await fulfillment(of: [arrived], timeout: 2)
+        await store.refresh()
+        XCTAssertNotNil(store.snapshot)
+        continuation.yield()
+        continuation.finish()
+        await initialRefresh.value
+
+        XCTAssertNotNil(store.snapshot)
+        XCTAssertNil(store.lastError)
+        XCTAssertFalse(store.isStale)
+        XCTAssertFalse(store.isLoading)
+    }
+
     func testRestoreSavedServerClearsWidgetDemoFlag() throws {
         let suite = "test.restore.clears.demo.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -570,6 +594,7 @@ private final class RoutingDashboardTransport: HTTPTransport, @unchecked Sendabl
     private var requestedPaths: [String] = []
     var statusGate: AsyncStream<Void>?
     var onStatusArrived: (@Sendable () -> Void)?
+    var failFirstStatus = false
     var dashboardRefreshCount: Int {
         lock.withLock {
             requestedPaths.filter { $0 == "/api/status" }.count
@@ -578,15 +603,20 @@ private final class RoutingDashboardTransport: HTTPTransport, @unchecked Sendabl
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url?.path ?? ""
-        lock.withLock {
+        let firstStatus = lock.withLock {
+            let firstStatus = path == "/api/status" && !requestedPaths.contains(path)
             requestedPaths.append(path)
+            return firstStatus
         }
         let data: Data
         switch path {
         case "/api/status":
-            if let gate = statusGate {
+            if firstStatus, let gate = statusGate {
                 onStatusArrived?()
                 for await _ in gate { break }
+            }
+            if firstStatus, failFirstStatus {
+                throw URLError(.notConnectedToInternet)
             }
             data = statusJSON()
         case "/api/freshness":

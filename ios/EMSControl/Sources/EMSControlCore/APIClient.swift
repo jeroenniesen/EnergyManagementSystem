@@ -148,6 +148,10 @@ public struct APIClient: Sendable {
         try await get(insightsPath("api/finance", period: period, anchor: anchor), as: FinanceSnapshot.self)
     }
 
+    public func fetchOpportunities() async throws -> OpportunitiesSnapshot {
+        try await get("api/opportunities", as: OpportunitiesSnapshot.self)
+    }
+
     public func fetchLiveHealth() async throws -> HealthStatus {
         try await get("health/live", as: HealthStatus.self)
     }
@@ -369,8 +373,8 @@ public struct APIClient: Sendable {
 
 private struct DashboardEnvelope: Decodable, Sendable {
     let status: StatusSnapshot
-    let freshness: FreshnessSnapshot
-    let alerts: AlertsSnapshot
+    let freshness: FreshnessSnapshot?
+    let alerts: AlertsSnapshot?
 }
 
 private extension Result {
