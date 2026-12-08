@@ -59,9 +59,10 @@ struct AppShellView: View {
                 }
             }
         }
-        // #483: a tapped push opens its tab (root). Also on a cold start, where the tap arrives
-        // before this view exists.
+        // #483: a tapped push opens its tab, and closes an open car detail. Also on a cold start,
+        // where the tap arrives before this view exists. (An open Settings sheet stays open.)
         .onChange(of: notificationRouter.navigationRevision) { _, _ in
+            carDestination = nil
             selectedTab = notificationRouter.selectedTab
         }
         .onAppear {

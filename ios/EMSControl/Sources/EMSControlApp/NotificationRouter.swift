@@ -19,7 +19,7 @@ final class NotificationRouter {
         default:
             return
         }
-        // A notification opens the tab root, including when its settings or a detail is open.
+        // Bumped on every tap, so a repeat tap on the same tab is still seen.
         navigationRevision += 1
     }
 

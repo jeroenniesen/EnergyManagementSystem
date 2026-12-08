@@ -102,6 +102,8 @@ final class PushRegistration {
     func receiveDeviceToken(_ data: Data) {
         guard let client = session.client, isEnabled, !isChangingPreference else { return }
         let token = APNSDeviceToken.hexString(from: data)
+        // A rotated APNs token: drop the old registration so EMS doesn't keep pushing to it.
+        let previousToken = defaults.string(forKey: Self.tokenKey)
         defaults.set(token, forKey: Self.tokenKey)
         guard let topic = Bundle.main.bundleIdentifier,
               let env = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:]) else {
@@ -118,6 +120,9 @@ final class PushRegistration {
                 if generation == sessionGeneration {
                     isRegistering = false
                 }
+            }
+            if let previousToken, previousToken != token {
+                _ = try? await client.unregisterPushDevice(token: previousToken)
             }
             do {
                 let result = try await client.registerPushDevice(token: token, env: env.rawValue, topic: topic)
