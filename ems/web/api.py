@@ -2728,8 +2728,10 @@ def create_app(
                 p for p in all_slots if p.start.astimezone(site_tz).date() == now_local.date()
             ]
         appliance_tip: dict[str, Any] | None = None
-        if bool(settings_cache.get("notify.appliance_tip", True)) and price_slots_today:
-            scoring = None
+        tip_hour = int(settings_cache.get("notify.appliance_tip_hour") or 7)
+        # Only build the inputs inside the detector's own 3 h send window (it is a no-op outside).
+        if (bool(settings_cache.get("notify.appliance_tip", True)) and price_slots_today
+                and tip_hour <= now_local.hour < tip_hour + 3):
             try:
                 # Same inputs as the appliances start advice: solar P50, learned load, the plan's
                 # grid-charge slots. Missing pieces degrade to the prices-only path.
@@ -2737,10 +2739,11 @@ def create_app(
                     settings_cache, site_tz=site_tz, **_consumer_start_advice_inputs(now))
             except Exception:
                 _log.debug("appliance tip: scoring inputs failed, prices only", exc_info=True)
+                scoring = scoring_from_settings(settings_cache, site_tz=site_tz)  # quiet hours
             appliance_tip = {
                 "price_slots_today": price_slots_today,
                 "scoring": scoring,
-                "send_hour": int(settings_cache.get("notify.appliance_tip_hour") or 7),
+                "send_hour": tip_hour,
                 "min_saving_eur": float(
                     settings_cache.get("notify.appliance_tip_min_saving_eur", 0.10) or 0.0),
             }

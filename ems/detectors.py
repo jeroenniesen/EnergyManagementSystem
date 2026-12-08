@@ -252,7 +252,11 @@ def appliance_tip_today(
     dedupe key keeps it to one). Only when it is worth it: a run of both appliances in this window
     costs at least `min_saving_eur` less than at today's average remaining price. Never on the
     fixed backup tariff (no real prices = no tip). `now` is local time."""
-    from ems.consumers.start_advice import propose_start_window
+    from ems.consumers.start_advice import (
+        _slot_economics,
+        instant_in_quiet_hours,
+        propose_start_window,
+    )
 
     start_t = time(max(0, min(23, int(send_hour))))
     if not (start_t <= now.time() < (datetime.combine(now.date(), start_t)
@@ -263,18 +267,31 @@ def appliance_tip_today(
     if any(getattr(s, "origin", "live") == "fixed_backup" for s in price_slots_today):
         return None
     midnight = datetime.combine(now.date() + timedelta(days=1), time(0), tzinfo=now.tzinfo)
-    remaining = [s for s in price_slots_today
-                 if _floor(now) <= s.start < midnight]
+    # From the next quarter-hour when the current one is under way: never a start in the past.
+    first = _floor(now) if now == _floor(now) else _floor(now) + SLOT
+    remaining = [s for s in price_slots_today if first <= s.start < midnight]
     if len(remaining) < APPLIANCE_TIP_SLOTS:
         return None
     window = propose_start_window(
-        remaining, duration_slots=APPLIANCE_TIP_SLOTS, now=_floor(now), horizon_end=midnight,
+        remaining, duration_slots=APPLIANCE_TIP_SLOTS, now=first, horizon_end=midnight,
         assumed_kwh=APPLIANCE_TIP_KWH, scoring=scoring,
     )
     if window is None:
         return None
     best = float(window["avg_eur_per_kwh"])  # effective: import price minus own-solar value
-    typical = _mean([float(s.eur_per_kwh) for s in remaining])
+    # Baseline on the same footing as `best`: effective €/kWh (own solar credited the same way)
+    # of every allowed quarter-hour left today, so solar alone is never sold as a saving.
+    use_solar = bool(scoring is not None and scoring.p50_w_by_slot is not None
+                     and scoring.load_w_by_slot)
+    quiet = str(getattr(scoring, "quiet_hours", "") or "").strip()
+    tz = getattr(scoring, "site_tz", None) or now.tzinfo
+    allowed = [s for s in remaining
+               if not (quiet and instant_in_quiet_hours(s.start, quiet, tz))]
+    typical = _mean([
+        _slot_economics(s, APPLIANCE_TIP_KWH / APPLIANCE_TIP_SLOTS, scoring,
+                        use_solar=use_solar)[0]
+        for s in allowed
+    ])
     saving = (typical - best) * APPLIANCE_TIP_KWH
     if saving < max(0.0, float(min_saving_eur)):
         return None
@@ -289,7 +306,7 @@ def appliance_tip_today(
         "body": (
             f"Zet de was- of vaatwasser aan tussen {start:%H:%M} en {end:%H:%M} "
             f"({price_txt}{', deels op eigen zonnestroom' if solar else ''}). "
-            f"Beide samen scheelt dat zo'n {_eur(saving)} vergeleken met een willekeurig moment "
+            f"Beide samen scheelt dat zo'n {_eur(saving)} vergeleken met een gemiddeld moment "
             "vandaag."
         ),
         "confidence": "high" if scoring is not None else "medium",
