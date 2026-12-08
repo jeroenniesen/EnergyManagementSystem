@@ -54,8 +54,11 @@ struct ConnectionView: View {
                         if dashboardStore.failureState.showUnreachableBanner {
                             UnreachableFailureBanner(
                                 lastUpdatedAt: dashboardStore.failureState.lastContactAt,
-                                theme: theme
+                                theme: theme,
+                                retry: { await dashboardStore.refresh() }
                             )
+                        } else if dashboardStore.isLoading, dashboardStore.client != nil {
+                            ProgressView("Loading EMS dashboard…")
                         }
 
                         VStack(alignment: .leading, spacing: 12) {

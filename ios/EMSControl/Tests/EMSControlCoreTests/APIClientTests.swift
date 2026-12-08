@@ -113,6 +113,25 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
     }
 
+    func testStatusUsesServerWritingStateAndDefaultsToWatching() async throws {
+        let cases: [(String, StatusSnapshot.WritingState)] = [
+            (#""live_writing": true, "live_writing_state": "yes", "dry_run_cause": null"#, .live),
+            (#""live_writing": false, "live_writing_state": "starting", "dry_run_cause": "observing""#, .starting),
+            (#""live_writing": false, "live_writing_state": "no""#, .watching),
+            (#""live_writing": true, "live_writing_state": "yes", "dry_run_cause": "unarmed""#, .watching),
+            (#""soc_pct": 42"#, .watching),
+        ]
+        for (fields, expected) in cases {
+            let body = "{\"dry_run\": false, \"dev_mode\": \"live\", \(fields)}"
+            let transport = RecordingTransport(data: Data(body.utf8))
+            let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+
+            let status = try await client.fetchStatus()
+
+            XCTAssertEqual(status.writingState, expected)
+        }
+    }
+
     func testFetchDecisionDecodesHomeState() async throws {
         let transport = RecordingTransport(data: decisionJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
@@ -191,6 +210,57 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(financeTransport.lastRequest?.url?.query, "period=month&date=2026-06-15")
     }
 
+    func testFinanceDecodesProvisionalDaysAndSignedBillBreakdown() async throws {
+        let body = """
+        {
+          "period": "month", "partial": true,
+          "days": [{"day": "2026-12-01", "has_data": true, "provisional": true}],
+          "totals": {
+            "baseline_cost_eur": 2, "saved_eur": 3.5, "grid_cost_eur": -2, "battery_cost_eur": 0.5,
+            "solar_self_use_eur": 4, "avoided_expensive_eur": -0.5, "battery_contribution_eur": 0
+          }
+        }
+        """
+        let transport = RecordingTransport(data: Data(body.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+
+        let finance = try await client.fetchFinance(period: .month)
+        let steps = finance.totals.billBreakdown
+
+        XCTAssertEqual(transport.lastRequest?.url?.query, "period=month")
+        XCTAssertEqual(finance.days.first?.provisional, true)
+        XCTAssertEqual(steps.map(\.kind), [.baseline, .solar, .shifted, .cost])
+        XCTAssertEqual(steps.map(\.start), [0, 2, -2, 0])
+        XCTAssertEqual(steps.map(\.end), [2, -2, -1.5, -1.5])
+        XCTAssertTrue(FinanceSnapshot.empty.totals.billBreakdown.isEmpty)
+    }
+
+    func testFetchOpportunitiesDecodesChecksAndSimulatedSavings() async throws {
+        let body = """
+        {
+          "window_days": 14, "simulation": true, "tried": [],
+          "items": [
+            {"id": "export_model_unconfirmed", "kind": "check", "annual_eur": null},
+            {"id": "solar_confidence_up", "kind": "setting", "delta_eur": 0.6,
+             "days_used": 3, "annual_eur": 75, "confidence": "low", "trade_off": "forecast_risk"}
+          ]
+        }
+        """
+        let transport = RecordingTransport(data: Data(body.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, token: "view-token", transport: transport)
+
+        let result = try await client.fetchOpportunities()
+
+        XCTAssertEqual(result.windowDays, 14)
+        XCTAssertEqual(result.items.map(\.kind), ["check", "setting"])
+        XCTAssertNil(result.items.first?.annualEur)
+        XCTAssertEqual(result.items.last?.deltaEur, 0.6)
+        XCTAssertEqual(result.items.last?.tradeOff, "forecast_risk")
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/opportunities")
+        XCTAssertEqual(transport.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer view-token")
+    }
+
     func testDashboardCompositionKeepsCoreStatusWhenOptionalEndpointFails() async throws {
         let transport = PartiallyFailingDashboardTransport(failingPath: "/api/finance")
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
@@ -204,6 +274,25 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(snapshot.finance.totals.savedEur)
         XCTAssertTrue(snapshot.carPlan.enabled)
         XCTAssertEqual(snapshot.carPlan.plan?.deadlines.first?.minPct, 80)
+    }
+
+    func testDashboardUsesAtomicStatusWhenAlertsAreUnavailable() async throws {
+        let body = """
+        {"api_version": 1, "degraded_sections": ["alerts"], "alerts": null,
+         "status": {"soc_pct": 62, "dry_run": false, "dev_mode": "live",
+                    "live_writing": false, "live_writing_state": "starting", "prices_kind": "fixed_backup"},
+         "freshness": {"soc": "fresh"}}
+        """
+        let transport = PartiallyFailingDashboardTransport(failingPath: "/api/status", dashboard: Data(body.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+
+        let snapshot = try await client.fetchDashboard()
+
+        XCTAssertEqual(snapshot.status.socPct, 62)
+        XCTAssertEqual(snapshot.status.writingState, .starting)
+        XCTAssertEqual(snapshot.status.pricesKind, "fixed_backup")
+        XCTAssertEqual(snapshot.freshness.values, ["soc": "fresh"])
+        XCTAssertEqual(snapshot.alerts.dataQuality, "complete")
     }
 
     func testFetchFAQUsesExpectedPathAndAuthorizationHeader() async throws {
@@ -412,9 +501,11 @@ private final class RecordingTransport: HTTPTransport, @unchecked Sendable {
 
 private final class PartiallyFailingDashboardTransport: HTTPTransport, @unchecked Sendable {
     let failingPath: String
+    let dashboard: Data?
 
-    init(failingPath: String) {
+    init(failingPath: String, dashboard: Data? = nil) {
         self.failingPath = failingPath
+        self.dashboard = dashboard
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -428,6 +519,11 @@ private final class PartiallyFailingDashboardTransport: HTTPTransport, @unchecke
 
         let data: Data
         switch path {
+        case "/api/dashboard":
+            guard let dashboard else {
+                return (Data(), HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
+            }
+            data = dashboard
         case "/api/status":
             data = statusJSON()
         case "/api/freshness":

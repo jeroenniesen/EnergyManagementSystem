@@ -33,7 +33,8 @@ public struct DemoDataStore {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, resource: String) throws -> T {
-        guard let url = bundle.url(forResource: resource, withExtension: "json") else {
+        guard let url = bundle.url(forResource: resource, withExtension: "json")
+            ?? bundle.url(forResource: resource, withExtension: "json", subdirectory: "Resources") else {
             throw CocoaError(.fileNoSuchFile)
         }
         return try JSONDecoder.ems.decode(type, from: Data(contentsOf: url))

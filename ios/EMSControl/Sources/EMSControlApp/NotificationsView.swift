@@ -1,11 +1,7 @@
 import SwiftUI
 import EMSControlCore
 
-// iOS parity for the web's notification bell (Notifications.tsx) + weekly digest (WeekDigest.tsx):
-// the Dashboard shows the "Your week" digest card and a notifications entry row; tapping the row
-// pushes the full recent-notifications list with mark-all-read. Backed by NotificationsStore.
-
-// MARK: - "Your week" digest card (Dashboard)
+// Weekly digest in Insights and the notification list reached from Dashboard.
 
 // Mirrors the web WeekDigest panel's hierarchy: headline sentence, hero saved-€, three facts
 // (self-sufficient %, solar kWh, battery adjustments), best day, one tweak, coverage note, and
@@ -169,57 +165,9 @@ private struct DigestFact: View {
     }
 }
 
-// MARK: - Notifications entry row (Dashboard)
-
-// The bell, translated to the dashboard's card language: count + unread state, pushing the list.
-struct NotificationsLinkRow: View {
-    let store: NotificationsStore
-    let theme: EMSTheme
-
-    var body: some View {
-        NavigationLink {
-            NotificationsListView(store: store)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: store.unread > 0 ? "bell.badge.fill" : "bell")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(themeColor(store.unread > 0 ? theme.accent : theme.muted))
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Notifications")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(themeColor(theme.text))
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(themeColor(theme.muted))
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(themeColor(theme.muted))
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .notifCardBackground(theme)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(store.unread > 0
-            ? "Notifications — \(store.unread) unread"
-            : "Notifications")
-    }
-
-    private var subtitle: String {
-        if store.unread > 0 {
-            return "\(store.unread) unread"
-        }
-        return store.items.isEmpty ? "No notifications yet." : "All caught up."
-    }
-}
-
-// MARK: - Full notifications list (pushed)
-
 struct NotificationsListView: View {
     let store: NotificationsStore
+    var systemAlerts: [DashboardAlert] = []
     @Environment(\.colorScheme) private var colorScheme
 
     private var theme: EMSTheme {
@@ -231,7 +179,19 @@ struct NotificationsListView: View {
             themeColor(theme.background).ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !systemAlerts.isEmpty {
+                        Text("System alerts")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(systemAlerts.sorted(by: { severityRank($0) < severityRank($1) })) { alert in
+                            systemAlert(alert)
+                        }
+                        Text("Recent notifications")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+
                     if let error = store.errorMessage, store.items.isEmpty {
                         emptyNote("Could not load notifications. \(error)",
                                   systemImage: "wifi.exclamationmark")
@@ -246,6 +206,7 @@ struct NotificationsListView: View {
                 .padding()
             }
         }
+        .emsDemoBanner()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -263,6 +224,35 @@ struct NotificationsListView: View {
                 await store.refresh()
             }
         }
+    }
+
+    private func severityRank(_ alert: DashboardAlert) -> Int {
+        switch alert.severity {
+        case "critical": 0
+        case "warning": 1
+        default: 2
+        }
+    }
+
+    private func systemAlert(_ alert: DashboardAlert) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch alert.severity {
+            case "critical":
+                Label("Critical alert", systemImage: "exclamationmark.octagon")
+            case "warning":
+                Label("Warning", systemImage: "exclamationmark.triangle")
+            default:
+                Label("Information", systemImage: "info.circle")
+            }
+            Text(alert.message).font(.headline)
+            if let emsDoing = alert.emsDoing { Text(emsDoing) }
+            if let safe = alert.safe { Text(safe) }
+            if let action = alert.action { Text(action).fontWeight(.semibold) }
+        }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .notifCardBackground(theme)
     }
 
     private func emptyNote(_ text: String, systemImage: String) -> some View {

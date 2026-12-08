@@ -132,7 +132,10 @@ struct EMSTimelineProvider: TimelineProvider {
         let status = try await statusTask
         let battery = try await batteryTask
 
-        let verdict = WidgetVerdictBuilder.make(dryRun: status.dryRun, mode: battery.currentMode)
+        let verdict = WidgetVerdict(
+            word: WidgetVerdictBuilder.word(mode: battery.currentMode),
+            live: status.writingState == .live
+        )
         let soc = battery.aggregate?.socPct ?? status.socPct
 
         var headline: String?

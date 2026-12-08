@@ -44,6 +44,7 @@ struct ActivityView: View {
                     .padding()
                 }
             }
+            .emsDemoBanner()
             .navigationTitle("Activity")
             .refreshable { await store.refresh() }
         }

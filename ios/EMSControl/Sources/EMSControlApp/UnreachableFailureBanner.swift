@@ -6,23 +6,46 @@ import EMSControlCore
 struct UnreachableFailureBanner: View {
     let lastUpdatedAt: Date?
     let theme: EMSTheme
+    var retry: (() async -> Void)? = nil
+    @State private var isRetrying = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(EMSUnreachableCopy.message)
+            Text(LocalizedStringKey(EMSUnreachableCopy.message))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(themeColor(theme.error))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(EMSUnreachableCopy.emsDoing)
+            Text(LocalizedStringKey(EMSUnreachableCopy.emsDoing))
                 .font(.caption)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(formatLaatstBekend(lastUpdatedAt))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(themeColor(theme.text))
-                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if let lastUpdatedAt {
+                    Text("Last contact \(lastUpdatedAt.formatted(date: .omitted, time: .shortened))")
+                } else {
+                    Text("Waiting for first contact")
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(themeColor(theme.text))
+            .fixedSize(horizontal: false, vertical: true)
+
+            if let retry {
+                Button {
+                    Task {
+                        isRetrying = true
+                        defer { isRetrying = false }
+                        await retry()
+                    }
+                } label: {
+                    Text(isRetrying ? "Connecting…" : "Try again")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .disabled(isRetrying)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -32,10 +55,6 @@ struct UnreachableFailureBanner: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(themeColor(theme.error).opacity(0.55), lineWidth: 1)
         }
-        .accessibilityElement(children: .combine)
-        // Join with a single space — message/emsDoing already end with "." (avoid "device.. In").
-        .accessibilityLabel(
-            "\(EMSUnreachableCopy.message) \(EMSUnreachableCopy.emsDoing) \(formatLaatstBekend(lastUpdatedAt))"
-        )
+        .accessibilityElement(children: .contain)
     }
 }

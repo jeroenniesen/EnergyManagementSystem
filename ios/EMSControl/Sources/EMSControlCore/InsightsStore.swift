@@ -22,6 +22,8 @@ public final class InsightsStore {
     /// (or token) wipes the previous server's data immediately — never show server A's numbers
     /// under server B. Mirrors ChatStore.sessionKey.
     private var serverKey: String
+    private var requestID = 0
+    private var usesServerDate = false
 
     public init(
         client: APIClient?,
@@ -41,18 +43,25 @@ public final class InsightsStore {
     public func refresh() async {
         guard let client else { return }
 
+        requestID += 1
+        let id = requestID
+        let period = self.period
+        let anchor = usesServerDate ? nil : self.anchor
         isLoading = true
-        defer { isLoading = false }
+        defer { if id == requestID { isLoading = false } }
 
         do {
             async let report = client.fetchReport(period: period, anchor: anchor)
             async let finance = client.fetchFinance(period: period, anchor: anchor)
-            self.report = try await report
-            self.finance = try await finance
+            let (newReport, newFinance) = try await (report, finance)
+            guard id == requestID, !Task.isCancelled else { return }
+            self.report = newReport
+            self.finance = newFinance
             errorMessage = nil
             lastUpdatedAt = now()
             isStale = false
         } catch {
+            guard id == requestID, !Task.isCancelled else { return }
             errorMessage = String(describing: error)
             // Old data stays visible; flag it stale so the UI can warn instead of lying.
             isStale = report != nil || finance != nil
@@ -66,35 +75,61 @@ public final class InsightsStore {
         serverKey = nextKey
         // Wipe cached data whenever the server identity changes (incl. → nil / demo → live).
         if changed {
-            report = nil
-            finance = nil
-            errorMessage = nil
-            lastUpdatedAt = nil
-            isStale = false
+            clearReport()
         }
     }
 
     public func setDemo(report: ReportSnapshot, finance: FinanceSnapshot) {
+        clearReport()
         client = nil
         serverKey = "demo"
         self.report = report
         self.finance = finance
         period = InsightsPeriod(rawValue: report.period ?? "") ?? .day
         anchor = today()
-        errorMessage = nil
-        lastUpdatedAt = nil
-        isStale = false
     }
 
     public func setPeriod(_ period: InsightsPeriod) async {
+        guard client != nil, self.period != period else { return }
+        clearReport()
+        usesServerDate = false
+        self.period = period
+        anchor = today()
+        await refresh()
+    }
+
+    /// The dashboard's savings use the current period in the server's time zone.
+    public func openCurrentPeriod(_ period: InsightsPeriod) async {
+        guard client != nil else { return }
+        clearReport()
+        usesServerDate = true
         self.period = period
         anchor = today()
         await refresh()
     }
 
     public func movePeriod(direction: Int) async {
-        anchor = period.shiftedAnchor(anchor, direction: direction)
+        guard client != nil else { return }
+        let newAnchor = min(period.shiftedAnchor(anchor, direction: direction), today())
+        guard newAnchor != anchor else { return }
+        clearReport()
+        usesServerDate = false
+        anchor = newAnchor
         await refresh()
+    }
+
+    public var canMoveForward: Bool {
+        client != nil && report?.partial != true && anchor < today()
+    }
+
+    private func clearReport() {
+        requestID += 1
+        report = nil
+        finance = nil
+        errorMessage = nil
+        lastUpdatedAt = nil
+        isStale = false
+        isLoading = false
     }
 
     private static func serverKey(_ client: APIClient?) -> String {

@@ -4,6 +4,13 @@
 <dict>
 	<key>APS_ENVIRONMENT</key>
 	<string>$(APS_ENVIRONMENT)</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>nl</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>EMS Control</string>
 	<key>CFBundleExecutable</key>

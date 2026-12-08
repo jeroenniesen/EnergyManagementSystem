@@ -337,8 +337,17 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct StatusSnapshot: Codable, Equatable, Sendable {
+    public enum WritingState {
+        case watching, starting, live
+    }
+
     public let dryRun: Bool
     public let devMode: String
+    public let dryRunCause: String?
+    public let dryRunReason: String?
+    public let liveWriting: Bool?
+    public let liveWritingState: String?
+    public let pricesKind: String?
     public let socPct: Double?
     public let gridPowerW: Double?
     public let solarPowerW: Double?
@@ -354,7 +363,12 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         solarPowerW: Double?,
         batteryPowerW: Double?,
         houseLoadW: Double?,
-        nonEvLoadW: Double?
+        nonEvLoadW: Double?,
+        dryRunCause: String? = nil,
+        dryRunReason: String? = nil,
+        liveWriting: Bool? = nil,
+        liveWritingState: String? = nil,
+        pricesKind: String? = nil
     ) {
         self.dryRun = dryRun
         self.devMode = devMode
@@ -364,6 +378,18 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         self.batteryPowerW = batteryPowerW
         self.houseLoadW = houseLoadW
         self.nonEvLoadW = nonEvLoadW
+        self.dryRunCause = dryRunCause
+        self.dryRunReason = dryRunReason
+        self.liveWriting = liveWriting
+        self.liveWritingState = liveWritingState
+        self.pricesKind = pricesKind
+    }
+
+    public var writingState: WritingState {
+        guard !dryRun, devMode == "live" else { return .watching }
+        if liveWritingState == "starting", liveWriting == false { return .starting }
+        if liveWritingState == "yes", liveWriting == true, dryRunCause == nil { return .live }
+        return .watching
     }
 
     init(section: FlexibleSection) {
@@ -375,7 +401,12 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
             solarPowerW: section.values["solar_power_w"]?.number,
             batteryPowerW: section.values["battery_power_w"]?.number,
             houseLoadW: section.values["house_load_w"]?.number,
-            nonEvLoadW: section.values["non_ev_load_w"]?.number
+            nonEvLoadW: section.values["non_ev_load_w"]?.number,
+            dryRunCause: section.values["dry_run_cause"]?.string,
+            dryRunReason: section.values["dry_run_reason"]?.string,
+            liveWriting: section.values["live_writing"]?.bool,
+            liveWritingState: section.values["live_writing_state"]?.string,
+            pricesKind: section.values["prices_kind"]?.string
         )
     }
 }
@@ -1207,6 +1238,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     public let period: String?
     public let label: String?
     public let partial: Bool?
+    public let provisional: Bool?
     public let flows: ReportFlows
     public let scores: [ReportScore]
     public let series: [ReportSeriesBucket]
@@ -1219,11 +1251,13 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         partial: Bool?,
         flows: ReportFlows,
         scores: [ReportScore],
-        series: [ReportSeriesBucket]
+        series: [ReportSeriesBucket],
+        provisional: Bool? = nil
     ) {
         self.period = period
         self.label = label
         self.partial = partial
+        self.provisional = provisional
         self.flows = flows
         self.scores = scores
         self.series = series
@@ -1233,6 +1267,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         case period
         case label
         case partial
+        case provisional
         case flows
         case scores
         case series
@@ -1243,6 +1278,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         period = try container.decodeIfPresent(String.self, forKey: .period)
         label = try container.decodeIfPresent(String.self, forKey: .label)
         partial = try container.decodeIfPresent(Bool.self, forKey: .partial)
+        provisional = try container.decodeIfPresent(Bool.self, forKey: .provisional)
         flows = try container.decodeIfPresent(ReportFlows.self, forKey: .flows) ?? .empty
         scores = try container.decodeIfPresent([ReportScore].self, forKey: .scores) ?? []
         series = try container.decodeIfPresent([ReportSeriesBucket].self, forKey: .series) ?? []
@@ -1430,7 +1466,8 @@ public struct FinanceSnapshot: Codable, Equatable, Sendable {
             daysWithPrices: nil,
             daysWithData: nil,
             daysWithCoverageGap: nil,
-            daysWithoutData: nil
+            daysWithoutData: nil,
+            baselineCostEur: nil
         )
     )
 }
@@ -1440,6 +1477,7 @@ public struct FinanceDay: Codable, Equatable, Identifiable, Sendable {
     public let hasData: Bool
     public let priceCoverage: Double?
     public let sampleCoverage: Double?
+    public let provisional: Bool?
     public let gridCostEur: Double?
     public let batteryCostEur: Double?
     public let baselineCostEur: Double?
@@ -1467,6 +1505,55 @@ public struct FinanceTotals: Codable, Equatable, Sendable {
     public let daysWithData: Int?
     public let daysWithCoverageGap: Int?
     public let daysWithoutData: Int?
+    public let baselineCostEur: Double?
+
+    public var billBreakdown: [BillStep] {
+        guard let baselineCostEur, let gridCostEur, savedEur != nil else { return [] }
+        let parts: [(BillStep.Kind, Double?)] = [
+            (.solar, solarSelfUseEur),
+            (.shifted, avoidedExpensiveEur),
+            (.other, batteryContributionEur),
+        ]
+        guard parts.contains(where: { $0.1 != nil }) else { return [] }
+        var running = baselineCostEur
+        var steps = [BillStep(kind: .baseline, start: 0, end: running, amount: running)]
+        for (kind, saving) in parts {
+            guard let saving, abs(saving) >= 0.005 else { continue }
+            steps.append(BillStep(kind: kind, start: running, end: running - saving, amount: -saving))
+            running -= saving
+        }
+        let cost = gridCostEur + (batteryCostEur ?? 0)
+        steps.append(BillStep(kind: .cost, start: 0, end: cost, amount: cost))
+        return steps
+    }
+}
+
+public struct BillStep: Identifiable, Sendable {
+    public enum Kind: Sendable {
+        case baseline, solar, shifted, other, cost
+    }
+
+    public let kind: Kind
+    public let start: Double
+    public let end: Double
+    public let amount: Double
+    public var id: Kind { kind }
+}
+
+public struct OpportunitiesSnapshot: Decodable, Sendable {
+    public let windowDays: Int
+    public let items: [SavingsOpportunity]
+    public let note: String?
+}
+
+public struct SavingsOpportunity: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let kind: String
+    public let deltaEur: Double?
+    public let daysUsed: Int?
+    public let annualEur: Double?
+    public let confidence: String?
+    public let tradeOff: String?
 }
 
 // MARK: - Car charging (advisory)
