@@ -12,6 +12,7 @@ Everything here is pure (no I/O) so it is trivially unit-testable.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -751,6 +752,30 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the exact same topic in the ntfy app. Pick a long random topic — anyone who knows it "
         "can read these notifications on ntfy.sh. Must not contain /, ?, or # (#232).",
     ),
+    # --- iOS push via APNs (#483) — the Mini talks to Apple directly, works away from home ---
+    SettingsField(
+        "notify.apns_key_id", "APNs Key ID", "text", "", "notify",
+        help="The 10-character Key ID of your APNs key (.p8) from the Apple Developer portal "
+        "(Keys). Together with the Team ID and the key file this turns on push notifications to "
+        "the EMS iOS app. Blank = off.",
+    ),
+    SettingsField(
+        "notify.apns_team_id", "Apple Team ID", "text", "", "notify",
+        help="Your 10-character Apple Developer Team ID (Membership details).",
+    ),
+    SettingsField(
+        "notify.apns_key_path", "APNs key file", "text", "", "notify",
+        help="Path to the .p8 key file on this machine. Blank = ems/data/secrets/apns_key.p8 "
+        "next to the database. Keep it chmod 600 and out of git — the file is never shown or "
+        "exported.",
+        advanced=True,
+    ),
+    SettingsField(
+        "notify.apns_max_per_day", "Max iOS pushes per day", "int", 12, "notify",
+        help="Upper bound on pushes per day from EMS, against notification fatigue. 0 = no cap. "
+        "Outage alerts from the external watchdog are few and not counted here.",
+        min=0, max=100, step=1, advanced=True,
+    ),
     SettingsField(
         "notify.device_unreachable_minutes", "Device-down push after (minutes)", "int", 15,
         "notify",
@@ -1298,6 +1323,13 @@ def validate_settings(
                 clean[key] = normalize_ntfy_topic(str(result))
             except ValueError as exc:
                 errors[key] = str(exc)
+            continue
+        if key in ("notify.apns_key_id", "notify.apns_team_id") and result:
+            ident = str(result).strip().upper()
+            if not re.fullmatch(r"[A-Z0-9]{10}", ident):
+                errors[key] = "must be the 10-character id from the Apple Developer portal"
+                continue
+            clean[key] = ident
             continue
         if key == "ev.skip_date" and result:
             try:

@@ -14,8 +14,8 @@ observer OUTSIDE the EMS process:
   recovery; finished outages are appended to ``outages.jsonl`` which EMS imports as an in-app
   notification once it runs again (`import_outages`).
 
-Alert delivery goes through `AlertSink` so a later channel (APNs push to the iOS app — the next
-epic, #483) plugs in next to ntfy without touching the detection logic.
+Alert delivery goes through `AlertSink`: the log, ntfy, and APNs push to the EMS iOS app (#483),
+side by side, without touching the detection logic.
 
 Fail-safe: a run never raises; a broken sink, unreadable settings or a corrupt state file are
 logged and the run carries on. The watchdog never talks to the battery.
@@ -334,6 +334,31 @@ class NtfySink:
 
 
 @dataclass
+class ApnsSink:
+    """Push to the EMS iOS app via APNs (#483) — works even when EMS itself is down, because this
+    runs in the watchdog process. Settings and device tokens are read READ-ONLY from the EMS
+    database; the .p8 key is read from disk. Tokens Apple rejects are NOT removed here (the
+    watchdog never writes the EMS database); EMS drops them on its next push."""
+
+    db_path: str
+    post: Callable | None = None
+    name: str = "apns"
+
+    def send(self, event: Event) -> None:
+        from ems import apns
+        from ems.storage import push_devices
+
+        cfg = read_settings(self.db_path, (
+            "notify.apns_key_id", "notify.apns_team_id", "notify.apns_key_path"))
+        apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=self.db_path)
+        if apns_cfg is None:
+            return
+        devices = push_devices.list_devices(self.db_path, readonly=True)
+        apns.deliver(apns_cfg, devices, event.title, event.body, f"watchdog_{event.kind}",
+                     post=self.post)
+
+
+@dataclass
 class LogSink:
     name: str = "log"
 
@@ -579,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
         tz = datetime.now().astimezone().tzinfo or UTC
     cfg = WatchdogConfig(url=f"http://{host}:{port}/health/live",
                          alert_after=timedelta(minutes=args.alert_after_min))
-    sinks: list[AlertSink] = [LogSink(), NtfySink(db_path)]
+    sinks: list[AlertSink] = [LogSink(), NtfySink(db_path), ApnsSink(db_path)]
     run_once(data_dir, cfg, sinks, tz=tz)
     return 0
 
