@@ -229,6 +229,74 @@ def price_opportunity(
     }
 
 
+# Morning appliance tip: one washing-machine run + one dishwasher run (the start-advice catalogue's
+# own estimates, 1.0 + 1.2 kWh) over a 2 h window.
+APPLIANCE_TIP_KWH = 2.2
+APPLIANCE_TIP_SLOTS = 8
+APPLIANCE_TIP_SEND_WINDOW = timedelta(hours=3)
+
+
+def appliance_tip_today(
+    price_slots_today: list[Any],
+    *,
+    now: datetime,
+    scoring: Any = None,
+    send_hour: int = 7,
+    min_saving_eur: float = 0.10,
+) -> dict[str, Any] | None:
+    """Morning push: the cheapest 2 h window left TODAY for the washing machine or dishwasher.
+
+    Same scoring as the appliance start advice (`ems.consumers.start_advice`): day-ahead prices,
+    own solar surplus valued at the export price, quiet hours, planned grid charges avoided. Sent
+    once per local day, from `send_hour` (a 3 h window, so a restart at 07:05 still sends; the
+    dedupe key keeps it to one). Only when it is worth it: a run of both appliances in this window
+    costs at least `min_saving_eur` less than at today's average remaining price. Never on the
+    fixed backup tariff (no real prices = no tip). `now` is local time."""
+    from ems.consumers.start_advice import propose_start_window
+
+    start_t = time(max(0, min(23, int(send_hour))))
+    if not (start_t <= now.time() < (datetime.combine(now.date(), start_t)
+                                     + APPLIANCE_TIP_SEND_WINDOW).time()):
+        return None
+    if not price_slots_today:
+        return None
+    if any(getattr(s, "origin", "live") == "fixed_backup" for s in price_slots_today):
+        return None
+    midnight = datetime.combine(now.date() + timedelta(days=1), time(0), tzinfo=now.tzinfo)
+    remaining = [s for s in price_slots_today
+                 if _floor(now) <= s.start < midnight]
+    if len(remaining) < APPLIANCE_TIP_SLOTS:
+        return None
+    window = propose_start_window(
+        remaining, duration_slots=APPLIANCE_TIP_SLOTS, now=_floor(now), horizon_end=midnight,
+        assumed_kwh=APPLIANCE_TIP_KWH, scoring=scoring,
+    )
+    if window is None:
+        return None
+    best = float(window["avg_eur_per_kwh"])  # effective: import price minus own-solar value
+    typical = _mean([float(s.eur_per_kwh) for s in remaining])
+    saving = (typical - best) * APPLIANCE_TIP_KWH
+    if saving < max(0.0, float(min_saving_eur)):
+        return None
+    start = datetime.fromisoformat(window["start"]).astimezone(now.tzinfo)
+    end = datetime.fromisoformat(window["end"]).astimezone(now.tzinfo)
+    solar = "use solar export value" in str(window.get("reason", ""))  # start_advice's phrasing
+    price_txt = (f"je krijgt {_eur(-best)}/kWh toe" if best < 0
+                 else f"gemiddeld {_eur(best)}/kWh")
+    return {
+        "key": "appliance_tip",
+        "title": f"Vandaag goedkoop: {start:%H:%M}–{end:%H:%M}",
+        "body": (
+            f"Zet de was- of vaatwasser aan tussen {start:%H:%M} en {end:%H:%M} "
+            f"({price_txt}{', deels op eigen zonnestroom' if solar else ''}). "
+            f"Beide samen scheelt dat zo'n {_eur(saving)} vergeleken met een willekeurig moment "
+            "vandaag."
+        ),
+        "confidence": "high" if scoring is not None else "medium",
+        "dedupe_key": f"appliance_tip:{now.date().isoformat()}",
+    }
+
+
 def typical_daily_solar_kwh(
     raw_rows: list[dict],
     tz: ZoneInfo,

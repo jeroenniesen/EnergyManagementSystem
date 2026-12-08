@@ -239,11 +239,11 @@ def test_info_only_notifications_stay_in_app(tmp_path):
         store, {"notify.ntfy_url": "https://example.com", "notify.ntfy_topic": "t"},
         post=lambda url, data, headers: calls.append(headers["Title"]))
     for key in ("plan_recovery", "peak_risk", "low_solar_tomorrow", "weekly_digest",
-                "canonical_missed"):
+                "canonical_missed", "price_opportunity"):
         assert not is_push_worthy(key)
         assert asyncio.run(notifier.send(key, key, "b")) is not None  # stored in-app
     assert calls == []
-    for key in ("battery_down", "p1_up", "store_unhealthy", "ev_plug_in", "price_opportunity",
+    for key in ("battery_down", "p1_up", "store_unhealthy", "ev_plug_in", "appliance_tip",
                 "charge_blocked_by_cap"):
         asyncio.run(notifier.send(key, key, "b"))
     assert len(calls) == 6
@@ -258,4 +258,6 @@ def test_push_keys_match_the_keys_detectors_emit():
     from datetime import UTC, datetime
     notice = charge_blocked_by_cap_notice(True, now=datetime(2026, 12, 8, 3, tzinfo=UTC))
     assert notice is not None and notice["key"] in PUSH_KEYS
-    assert {"ev_plug_in", "price_opportunity", "store_unhealthy", "backup_failed"} <= PUSH_KEYS
+    assert {"ev_plug_in", "appliance_tip", "store_unhealthy", "backup_failed"} <= PUSH_KEYS
+    # The evening "tomorrow is cheap" note is in-app: the morning tip pushes the same advice.
+    assert "price_opportunity" not in PUSH_KEYS

@@ -752,6 +752,25 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the exact same topic in the ntfy app. Pick a long random topic — anyone who knows it "
         "can read these notifications on ntfy.sh. Must not contain /, ?, or # (#232).",
     ),
+    # --- Morning tip: cheapest window for the washing machine / dishwasher ---
+    SettingsField(
+        "notify.appliance_tip", "Morning tip: cheap moment for a wash", "bool", True, "notify",
+        help="Each morning, a push with today's cheapest 2-hour window for the washing machine "
+        "or dishwasher (prices, own solar, quiet hours and planned grid charges counted). Only on "
+        "days when it saves at least the amount below.",
+    ),
+    SettingsField(
+        "notify.appliance_tip_hour", "Morning tip at (hour)", "int", 7, "notify",
+        help="Local hour the morning tip is sent (once a day).",
+        min=5, max=11, step=1, unit="h",
+    ),
+    SettingsField(
+        "notify.appliance_tip_min_saving_eur", "Morning tip: minimum saving", "number", 0.10,
+        "notify",
+        help="Only send the tip when running both appliances in that window saves at least this "
+        "much versus an average moment today.",
+        min=0.0, max=2.0, step=0.05, unit="€", advanced=True,
+    ),
     # --- iOS push via APNs (#483) — the Mini talks to Apple directly, works away from home ---
     SettingsField(
         "notify.apns_key_id", "APNs Key ID", "text", "", "notify",

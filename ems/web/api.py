@@ -49,6 +49,7 @@ from ems.connection import (
     watch_only_block_reason,
     watching_only_primary_reason,
 )
+from ems.consumers.start_advice import scoring_from_settings
 from ems.control.mode_controller import ModeController
 from ems.control.override import (
     MAX_MINUTES,
@@ -92,6 +93,7 @@ from ems.control.service import (
 from ems.detectors import (
     DeviceUnreachableState,
     NotFollowingState,
+    appliance_tip_today,
     battery_not_following,
     charge_blocked_by_cap_notice,
     device_unreachable,
@@ -376,6 +378,7 @@ async def _run_detectors(
     commanded_mode: str | None = None,
     laggards: list[tuple[str | None, str]] | None = None,
     not_following_state: NotFollowingState | None = None,
+    appliance_tip: dict[str, Any] | None = None,
 ) -> None:
     """Forecast-driven notifications (BACKLOG B-75) + device-unreachable (issue #128): run the
     pure detectors in `ems.detectors` against already-gathered PLAIN data and hand any that
@@ -411,6 +414,16 @@ async def _run_detectors(
                 await notifier.send(**result)
         except Exception:
             _log.warning("%s detector failed (non-fatal)", name, exc_info=True)
+
+    # Morning tip: today's cheapest window for a wash. `appliance_tip` = the detector's inputs,
+    # None when the tip is turned off.
+    if appliance_tip is not None:
+        try:
+            result = appliance_tip_today(now=now, **appliance_tip)
+            if result is not None:
+                await notifier.send(**result)
+        except Exception:
+            _log.warning("appliance_tip detector failed (non-fatal)", exc_info=True)
 
     # #316: one push per local day while the cap blocks a planned charge. None when clear.
     try:
@@ -2705,11 +2718,32 @@ def create_app(
             _log.warning("B-75: peak-risk projection gather failed (non-fatal)", exc_info=True)
 
         price_slots_tomorrow: list[Any] = []
+        price_slots_today: list[Any] = []
         if price_source is not None:
+            all_slots = list(price_source.slots())
             price_slots_tomorrow = [
-                p for p in price_source.slots()
-                if p.start.astimezone(site_tz).date() == tomorrow
+                p for p in all_slots if p.start.astimezone(site_tz).date() == tomorrow
             ]
+            price_slots_today = [
+                p for p in all_slots if p.start.astimezone(site_tz).date() == now_local.date()
+            ]
+        appliance_tip: dict[str, Any] | None = None
+        if bool(settings_cache.get("notify.appliance_tip", True)) and price_slots_today:
+            scoring = None
+            try:
+                # Same inputs as the appliances start advice: solar P50, learned load, the plan's
+                # grid-charge slots. Missing pieces degrade to the prices-only path.
+                scoring = scoring_from_settings(
+                    settings_cache, site_tz=site_tz, **_consumer_start_advice_inputs(now))
+            except Exception:
+                _log.debug("appliance tip: scoring inputs failed, prices only", exc_info=True)
+            appliance_tip = {
+                "price_slots_today": price_slots_today,
+                "scoring": scoring,
+                "send_hour": int(settings_cache.get("notify.appliance_tip_hour") or 7),
+                "min_saving_eur": float(
+                    settings_cache.get("notify.appliance_tip_min_saving_eur", 0.10) or 0.0),
+            }
 
         # Issue #128: last fresh measurement per device from the freshness tracker (#79).
         battery_last = freshness.last_update("battery") if freshness is not None else None
@@ -2769,6 +2803,7 @@ def create_app(
             ),
             commanded_mode=commanded_mode, laggards=laggards,
             not_following_state=_not_following_state,
+            appliance_tip=appliance_tip,
         )
 
     async def _run_recovery_cycle(now: datetime) -> None:
