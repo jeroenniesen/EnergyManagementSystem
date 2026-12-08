@@ -12,7 +12,7 @@ final class NotificationRouter {
         switch key {
         case "ev_plug_in", "charge_blocked_by_cap":
             selectedTab = .car
-        case "store_unhealthy", "backup_failed", "price_opportunity", "push_test":
+        case "store_unhealthy", "backup_failed", "price_opportunity", "appliance_tip", "push_test":
             selectedTab = .dashboard
         case let key where key.hasPrefix("battery_") || key.hasPrefix("p1_") || key.hasPrefix("watchdog_"):
             selectedTab = .dashboard
