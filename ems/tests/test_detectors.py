@@ -46,8 +46,8 @@ def test_low_solar_tomorrow_fires_when_forecast_under_40pct_of_typical():
     result = low_solar_tomorrow(_p50_kwh(3.9, tomorrow), 10.0, now=now)
     assert result is not None
     assert result["key"] == "low_solar_tomorrow"
-    assert "Grey day tomorrow" in result["title"]
-    assert "3.9" in result["body"] and "10.0" in result["body"]
+    assert "Morgen weinig zon" in result["title"]
+    assert "3,9" in result["body"] and "10,0" in result["body"]
     assert result["confidence"] == "medium"
     assert result["dedupe_key"] == "low_solar:2026-07-13"
     assert len(result["body"]) <= 200
@@ -102,7 +102,7 @@ def test_ev_plug_in_reminder_fires_when_window_starts_soon_and_car_not_charging(
     result = ev_plug_in_reminder(_plan(start, kwh=6.2), False, now=now)
     assert result is not None
     assert result["key"] == "ev_plug_in"
-    assert "21:00" in result["body"] and "6.2" in result["body"]
+    assert "21:00" in result["body"] and "6,2" in result["body"]
     assert result["confidence"] == "high"
     assert result["dedupe_key"] == f"ev_plug_in:{start.isoformat()}"
 
@@ -141,7 +141,7 @@ def test_evening_peak_risk_fires_when_shortfall_exceeds_5pp():
     assert result is not None
     assert result["key"] == "peak_risk"
     assert "45%" in result["body"] and "50%" in result["body"]
-    assert "reserve advice" in result["body"]
+    assert "reserve-advies" in result["body"]
     assert result["confidence"] == "medium"
     assert result["dedupe_key"] == "peak_risk:2026-07-12"
 
@@ -183,7 +183,7 @@ def test_price_opportunity_fires_on_negative_price_slot():
     result = price_opportunity(slots, now=now)
     assert result is not None
     assert result["key"] == "price_opportunity"
-    assert "-0.02" in result["body"]
+    assert "geld toe" in result["body"] and "€0,02" in result["body"]
     assert result["confidence"] == "high"
     assert result["dedupe_key"] == "price_opp:2026-07-13"
 

@@ -23,6 +23,23 @@ from ems.storage.history import HistoryStore
 _log = logging.getLogger("ems.notify")
 _NTFY_TIMEOUT_SECONDS = 5.0
 
+# #82 "rustige meldingen": only what asks the resident to act, or reports that something is down
+# (and back up), goes out as a phone push. Everything else (EMS catching up a charge, a peak-risk
+# heads-up, a grey day tomorrow, the weekly digest, …) stays in-app: EMS already handles it. One
+# list, so a future APNs channel (#483) routes exactly the same way.
+PUSH_KEYS: frozenset[str] = frozenset({
+    "battery_down", "battery_up", "p1_down", "p1_up",  # device outage + recovery
+    "store_unhealthy", "backup_failed",                # data at risk
+    "ev_plug_in",                                      # plug the car in
+    "charge_blocked_by_cap",                           # #316: a planned charge is blocked
+    "price_opportunity",                               # run an appliance in a cheap window
+})
+
+
+def is_push_worthy(key: str) -> bool:
+    return key in PUSH_KEYS
+
+
 # (target_url, body_bytes, headers) -> None. Raises on transport/HTTP error — send() catches it.
 PostFn = Callable[[str, bytes, dict], None]
 
@@ -88,6 +105,8 @@ class Notifier:
             # else: fall through and still try ntfy — the dead store is what we're alerting about
         if stored and row_id is None:
             return None  # deduped — already sent for this dedupe_key, skip the push too
+        if not is_push_worthy(key):
+            return row_id  # in-app only (#82)
         cfg = self._cfg()
         url = str(cfg.get("notify.ntfy_url") or "").strip()
         topic = str(cfg.get("notify.ntfy_topic") or "").strip()

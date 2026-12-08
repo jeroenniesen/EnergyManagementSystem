@@ -303,10 +303,10 @@ async def _run_backup(store: HistoryStore, db_path: str, keep: int,
                      type(exc).__name__, exc)
         if notifier is not None:
             await notifier.send(
-                "backup_failed", "Backup failed",
-                "Today's scheduled backup of your energy history didn't complete. Your data is "
-                "safe — nothing has been lost, and EMS will try again automatically tomorrow. "
-                "Check available disk space if this keeps happening.",
+                "backup_failed", "Back-up mislukt",
+                "De geplande back-up van je energiegeschiedenis is vandaag niet gelukt. Er is "
+                "niets verloren; EMS probeert het morgen automatisch opnieuw. Gebeurt dit vaker, "
+                "kijk dan of er genoeg schijfruimte is.",
                 dedupe_key=f"backup_failed:{now:%Y-%m-%d}",
             )
 
@@ -338,10 +338,10 @@ async def _run_store_health_check(
         return  # already alerted today
     state["alerted_date"] = today  # set BEFORE sending so a per-day alert fires at most once
     await notifier.send(
-        "store_unhealthy", "Samples aren't being stored",
-        "EMS hasn't been able to save new energy samples for a little while. Your battery is still "
-        "being controlled safely, and everything already saved is intact. If this is still showing "
-        "in an hour, restart the app to clear it.",
+        "store_unhealthy", "Metingen worden niet opgeslagen",
+        "EMS kan al een tijdje geen nieuwe metingen opslaan. De batterij wordt nog steeds veilig "
+        "aangestuurd en alles wat al is opgeslagen blijft bewaard. Staat deze melding er over een "
+        "uur nog, herstart EMS dan.",
         dedupe_key=f"store_unhealthy:{today}",
         push_even_if_store_fails=True,
     )
@@ -506,22 +506,37 @@ def _prices_above_max_buy(prices: list[Any], max_buy_price: float | None) -> boo
     return bool(quoted) and all(eur > ceiling for eur in quoted)
 
 
+def _catch_up_notice(catch) -> tuple[str, str]:
+    """Plain Dutch title + body for a catch-up that buys slots (#82: no English, no jargon)."""
+    n = int(catch.slots_used)
+    slots = "1 goedkoop kwartier" if n == 1 else f"{n} goedkope kwartieren"
+    if catch.feasible:
+        return ("EMS haalt een gemiste laadbeurt in",
+                f"De geplande lading liep achter. EMS heeft {slots} ingepland om alsnog tot "
+                f"{catch.target_soc:.0f}% te laden. Je hoeft niets te doen.")
+    return ("EMS haalt een gemiste laadbeurt deels in",
+            f"De geplande lading liep achter en er zijn niet genoeg goedkope kwartieren meer om "
+            f"alles in te halen. EMS heeft {slots} ingepland om tot {catch.target_soc:.0f}% te "
+            "laden. Je hoeft niets te doen.")
+
+
 def _recovery_notice(cause: str, catch) -> tuple[str, str]:
     """Title and body for a classified recovery. No target percentage when nothing was bought."""
     dutch = _RECOVERY_CAUSE_NL[cause]
     if int(catch.slots_used) <= 0:
         title = dutch
         body = (
-            f"{dutch}. root_cause: {cause}. "
-            "EMS laat de geplande bijlading vandaag zitten. "
+            f"{dutch}. EMS laat de geplande bijlading vandaag zitten. "
             "De batterij blijft veilig; je hoeft niets te doen."
         )
         return title, body
-    title = ("Catching up on a missed charge window" if catch.feasible
-             else "Only a partial catch-up is possible")
-    title = f"{title} — {dutch}"
-    body = f"{catch.note} {dutch}. root_cause: {cause}."
-    return title, body
+    # A classified cause may block the catch-up it names (review #82): don't promise the charge.
+    n = int(catch.slots_used)
+    slots = "1 goedkoop kwartier" if n == 1 else f"{n} goedkope kwartieren"
+    body = (f"De geplande lading liep achter. EMS heeft {slots} ingepland om bij te laden, maar "
+            f"dat kan beperkt worden: {dutch.lower()}. De batterij blijft veilig; je hoeft niets "
+            "te doen.")
+    return f"Gemiste laadbeurt — {dutch}", body
 
 
 async def _run_recovery(
@@ -632,9 +647,7 @@ async def _run_recovery(
         if cause is not None:
             title, body = _recovery_notice(cause, catch)
         else:
-            title = ("Catching up on a missed charge window" if catch.feasible
-                     else "Only a partial catch-up is possible")
-            body = catch.note
+            title, body = _catch_up_notice(catch)
         try:
             await notifier.send(
                 key="plan_recovery", title=title, body=body,
@@ -699,10 +712,10 @@ def _canonical_ledger_rows(
 # Calm B-37 shape for the "the 18:00 job never ran/never succeeded" notification: what happened +
 # the battery is safe + what EMS still does automatically. Sent at most once per missed day.
 _CANONICAL_MISSED_BODY = (
-    "Tonight's day-ahead solar + load snapshot (18:00-20:00) didn't complete, so tomorrow has no "
-    "canonical forecast to score against — nothing else is affected: your plan still runs on the "
-    "live forecast as normal, and the battery is unaffected. If this keeps happening, check the "
-    "System page for recent errors."
+    "De vaste voorspelling van zon en verbruik voor morgen (gemaakt tussen 18:00 en 20:00) is niet "
+    "gelukt. Daardoor kan EMS morgen niet nameten hoe goed de voorspelling was. Verder verandert "
+    "er niets: het plan draait op de live voorspelling en de batterij merkt er niets van. Gebeurt "
+    "dit vaker, kijk dan op de pagina Systeem."
 )
 
 
@@ -751,7 +764,7 @@ async def _run_canonical_forecast(
             state["ok"] = False
             if notifier is not None:
                 await notifier.send(
-                    "canonical_missed", "Tomorrow's forecast snapshot is missing",
+                    "canonical_missed", "Voorspelling voor morgen niet vastgelegd",
                     _CANONICAL_MISSED_BODY,
                     dedupe_key=f"canonical_missed:{tomorrow.isoformat()}",
                 )

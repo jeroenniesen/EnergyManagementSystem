@@ -66,7 +66,7 @@ def test_send_ntfy_url_trailing_slash_is_normalised(tmp_path):
         store, {"notify.ntfy_url": "https://example.com/", "notify.ntfy_topic": "t"},
         post=fake_post,
     )
-    asyncio.run(notifier.send("k", "title", "body"))
+    asyncio.run(notifier.send("backup_failed", "title", "body"))
     assert captured["url"] == "https://example.com/t"
 
 
@@ -96,7 +96,7 @@ def test_send_only_url_or_only_topic_configured_skips_ntfy(tmp_path):
 
     notifier = Notifier(store, {"notify.ntfy_url": "https://ntfy.sh", "notify.ntfy_topic": ""},
                         post=boom)
-    asyncio.run(notifier.send("k", "title", "body"))
+    asyncio.run(notifier.send("backup_failed", "title", "body"))
     assert calls["n"] == 0
 
 
@@ -129,12 +129,12 @@ def test_settings_are_read_live_via_callable(tmp_path):
         calls["n"] += 1
 
     notifier = Notifier(store, lambda: cfg, post=fake_post)
-    asyncio.run(notifier.send("k", "t", "b1"))
+    asyncio.run(notifier.send("backup_failed", "t", "b1"))
     assert calls["n"] == 0
 
     cfg["notify.ntfy_url"] = "https://ntfy.sh"
     cfg["notify.ntfy_topic"] = "topic"
-    asyncio.run(notifier.send("k", "t", "b2"))
+    asyncio.run(notifier.send("backup_failed", "t", "b2"))
     assert calls["n"] == 1
 
 
@@ -144,7 +144,7 @@ def test_send_store_failure_is_swallowed_not_raised(tmp_path):
             raise OSError("disk full")
 
     notifier = Notifier(_BoomStore(), {"notify.ntfy_url": "", "notify.ntfy_topic": ""})
-    row_id = asyncio.run(notifier.send("k", "t", "b"))  # must not raise
+    row_id = asyncio.run(notifier.send("backup_failed", "t", "b"))  # must not raise
     assert row_id is None
 
 
@@ -191,7 +191,7 @@ def test_send_without_the_flag_does_not_push_when_store_fails():
         _DeadStore(), {"notify.ntfy_url": "https://ntfy.sh", "notify.ntfy_topic": "t"},
         post=fake_post,
     )
-    row_id = asyncio.run(notifier.send("k", "t", "b"))  # no flag
+    row_id = asyncio.run(notifier.send("backup_failed", "t", "b"))  # no flag
     assert row_id is None
     assert calls["n"] == 0
 
@@ -228,3 +228,34 @@ def test_charge_blocked_by_cap_push_once_per_local_day(tmp_path):
         "charge_blocked_by_cap:2026-10-14",
         "charge_blocked_by_cap:2026-10-15",
     }
+
+
+def test_info_only_notifications_stay_in_app(tmp_path):
+    """#82: EMS catching up a charge or a peak-risk heads-up is stored, never pushed."""
+    from ems.notify import is_push_worthy
+    store = _store(tmp_path)
+    calls = []
+    notifier = Notifier(
+        store, {"notify.ntfy_url": "https://example.com", "notify.ntfy_topic": "t"},
+        post=lambda url, data, headers: calls.append(headers["Title"]))
+    for key in ("plan_recovery", "peak_risk", "low_solar_tomorrow", "weekly_digest",
+                "canonical_missed"):
+        assert not is_push_worthy(key)
+        assert asyncio.run(notifier.send(key, key, "b")) is not None  # stored in-app
+    assert calls == []
+    for key in ("battery_down", "p1_up", "store_unhealthy", "ev_plug_in", "price_opportunity",
+                "charge_blocked_by_cap"):
+        asyncio.run(notifier.send(key, key, "b"))
+    assert len(calls) == 6
+
+
+def test_push_keys_match_the_keys_detectors_emit():
+    """A renamed detector key must not silently fall back to in-app only (review #82)."""
+    from ems.detectors import _down_key, _up_key, charge_blocked_by_cap_notice
+    from ems.notify import PUSH_KEYS
+    for device in ("battery", "p1"):
+        assert _down_key(device) in PUSH_KEYS and _up_key(device) in PUSH_KEYS
+    from datetime import UTC, datetime
+    notice = charge_blocked_by_cap_notice(True, now=datetime(2026, 12, 8, 3, tzinfo=UTC))
+    assert notice is not None and notice["key"] in PUSH_KEYS
+    assert {"ev_plug_in", "price_opportunity", "store_unhealthy", "backup_failed"} <= PUSH_KEYS

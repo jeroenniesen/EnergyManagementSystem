@@ -126,7 +126,7 @@ def test_run_backup_failure_sends_one_backup_failed_notification(tmp_path):
     rows = _notifications(store)
     assert len(rows) == 1
     assert rows[0]["key"] == "backup_failed"
-    assert rows[0]["title"] == "Backup failed"
+    assert rows[0]["title"] == "Back-up mislukt"
     assert state["last_backup_ok"] is False
 
 

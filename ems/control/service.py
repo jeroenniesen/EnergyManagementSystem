@@ -2922,10 +2922,10 @@ class ControlService:
                 try:
                     await notifier.send(
                         "control_state_locked",
-                        "Could not save battery control state",
-                        "The database was busy while saving control state. "
-                        "EMS did not send an extra battery command. "
-                        "It will try again on the next cycle.",
+                        "Stuurstatus batterij niet opgeslagen",
+                        "De database was bezet toen EMS de stuurstatus wilde opslaan. EMS heeft "
+                        "daarom geen extra batterijcommando gestuurd en probeert het de volgende "
+                        "cyclus opnieuw. Je hoeft niets te doen.",
                         dedupe_key="control_state_locked",
                     )
                 except Exception:
