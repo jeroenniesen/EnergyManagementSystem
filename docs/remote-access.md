@@ -29,7 +29,8 @@ Why this and not a public tunnel/proxy:
 A second path is designed but **not built yet**: a self-hosted relay (`ems-relay`) that the Mini
 dials out to. TLS ends on the Mini, the relay only routes on the hostname and never sees data, and
 remote requests reach EMS on a separate loopback listener. It will be **off by default** and
-**read-only** remotely at first. Design, trust boundaries and threat model:
+**read-only** remotely at first; the app pins the Mini's key, and browser access is a separate
+opt-in. Design, trust boundaries and threat model:
 [`adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Until it ships, VPN is the only
 supported remote path.
 
