@@ -172,6 +172,22 @@ def _commanded_family(mode: PhysicalMode) -> str:
     return "self-consumption" if mode is PhysicalMode.AUTO else "real-time"
 
 
+def cluster_laggards(desired: PhysicalMode, towers) -> list:
+    """Towers NOT in the commanded mode FAMILY (pure; see `cluster_drift_record` for the model).
+
+    Commanded real-time: judge the MASTER only (a following slave keeps reporting
+    self-consumption). Commanded AUTO: every online tower must be back in self-consumption."""
+    if not towers:
+        return []
+    want = _commanded_family(desired)
+    if want == "self-consumption":
+        judged = [t for t in towers if t.online]
+    else:
+        masters = [t for t in towers if t.online and t.role == "master"]
+        judged = masters or [t for t in towers if t.online]
+    return [t for t in judged if t.mode and _tower_family(t.mode) not in (want, None)]
+
+
 # --- Car-charging discharge session constants + pure decisions (moved verbatim from api.py) -------
 # How far back to pull observation rows for the non-EV house-load prediction (same-weekday-hour
 # matched inside predict_house_load_w). Four weeks gives a few samples per (weekday, hour) bucket;
@@ -790,6 +806,16 @@ class ControlService:
                 _log.debug("per-tower read failed; keeping last good (non-fatal)", exc_info=True)
                 pass  # keep last good snapshot (fail-safe)
             return self._ctx.tower_cache["towers"]
+
+    def current_towers_recent(self, now: datetime, max_age: timedelta = timedelta(minutes=10)):
+        """`current_towers`, but None when the snapshot is older than `max_age` — the cache keeps
+        the last good read on a failure, and a frozen snapshot must not look like a live tower
+        (#82 not-following check; a silent device is device-unreachable's job)."""
+        towers = self.current_towers(now)
+        at = self._ctx.tower_cache.get("at")
+        if towers is None or at is None or now - at > max_age:
+            return None
+        return towers
 
     def current_mode(self, now: datetime):
         """The battery's current physical mode, DERIVED from the shared coalesced cluster read
@@ -1435,14 +1461,7 @@ class ControlService:
           ANY tower still stuck in real-time (the genuine "didn't revert" fault)."""
         if not towers:
             return None
-        want = _commanded_family(desired)
-        if want == "self-consumption":
-            judged = [t for t in towers if t.online]  # all must have returned to self-consumption
-        else:
-            masters = [t for t in towers if t.online and t.role == "master"]
-            judged = masters or [t for t in towers if t.online]  # master drives real-time
-        laggards = [t for t in judged
-                    if t.mode and _tower_family(t.mode) not in (want, None)]
+        laggards = cluster_laggards(desired, towers)
         sig = tuple(sorted((t.ip, t.mode) for t in laggards))
         if sig == self._ctx.drift_box["sig"]:
             return None  # already reported this exact state

@@ -468,3 +468,74 @@ def charge_blocked_by_cap_notice(blocked: bool, *, now: datetime) -> dict[str, A
         "confidence": "high",
         "dedupe_key": f"charge_blocked_by_cap:{day}",
     }
+
+
+# --- #82: battery does not follow the commanded mode -------------------------------------------
+
+_TOWER_MODE_NL = {
+    "self-consumption": "zelfverbruik", "charging": "laden", "discharging": "ontladen",
+    "standby": "stilstand",
+}
+_COMMANDED_NL = {"auto": "zelfverbruik", "charge": "laden", "discharge": "ontladen",
+                 "idle": "stilstand"}
+NOT_FOLLOWING_AFTER = timedelta(minutes=15)
+
+
+@dataclass
+class NotFollowingState:
+    """Per-episode memory for `battery_not_following` (owned by the caller, in-memory)."""
+
+    since: datetime | None = None
+    alerted: bool = False
+
+
+def battery_not_following(
+    commanded: str | None,
+    laggards: list[tuple[str | None, str]] | None,
+    *,
+    now: datetime,
+    state: NotFollowingState,
+    threshold: timedelta = NOT_FOLLOWING_AFTER,
+) -> dict[str, Any] | None:
+    """One notification when a tower stays out of the commanded mode family for `threshold`, and
+    one "volgt weer" when it recovers after that alert. Notify-only: never writes the battery.
+
+    `commanded` is the mode EMS last confirmed ("auto"/"charge"/…), None when EMS commands nothing
+    (watch-only, no controller) — that ends any episode silently. `laggards` is a list of
+    (role, tower-mode label) for the towers out of family (see `cluster_laggards`); None = no
+    tower read this cycle, which changes nothing (a read gap is device_unreachable's job)."""
+    if laggards is None:
+        return None
+    if commanded is None or not laggards:
+        was_alerted = state.alerted and commanded is not None
+        since = state.since
+        state.since, state.alerted = None, False
+        if not was_alerted or since is None:
+            return None
+        return {
+            "key": "battery_following_again",
+            "title": "Batterij volgt EMS weer",
+            "body": (f"Alle torens staan weer in de stand die EMS gaf. Het probleem begon om "
+                     f"{_hhmm(since)}. Je hoeft niets te doen."),
+            "confidence": "high",
+            "dedupe_key": f"battery_following_again:{since.isoformat()}",
+        }
+    if state.since is None:
+        state.since = now
+    if state.alerted or now - state.since < threshold:
+        return None
+    state.alerted = True
+    want = _COMMANDED_NL.get(commanded, commanded)
+    parts = []
+    for role, mode in laggards:
+        who = {"master": "de hoofdtoren", "slave": "een tweede toren"}.get(role or "", "een toren")
+        parts.append(f"{who} staat op {_TOWER_MODE_NL.get(mode, mode)}")
+    return {
+        "key": "battery_not_following",
+        "title": "Batterij volgt EMS niet",
+        "body": (f"EMS zette de batterij op {want}, maar {' en '.join(parts)} — al sinds "
+                 f"{_hhmm(state.since)}. Kijk in de Indevolt-app of alle torens dezelfde stand "
+                 "hebben."),
+        "confidence": "high",
+        "dedupe_key": f"battery_not_following:{state.since.isoformat()}",
+    }

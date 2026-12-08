@@ -87,9 +87,12 @@ from ems.control.service import (
     _decide_car_session_end,  # noqa: F401 — re-exported for the closure-testing tests
     _decide_grace_action,  # noqa: F401 — re-exported for the closure-testing tests
     _tower_family,  # noqa: F401 — re-exported for the closure-testing tests
+    cluster_laggards,
 )
 from ems.detectors import (
     DeviceUnreachableState,
+    NotFollowingState,
+    battery_not_following,
     charge_blocked_by_cap_notice,
     device_unreachable,
     ev_plug_in_reminder,
@@ -369,6 +372,9 @@ async def _run_detectors(
     unreachable_threshold: timedelta | None = None,
     dry_run: bool = True,
     charge_blocked_by_cap: bool = False,
+    commanded_mode: str | None = None,
+    laggards: list[tuple[str | None, str]] | None = None,
+    not_following_state: NotFollowingState | None = None,
 ) -> None:
     """Forecast-driven notifications (BACKLOG B-75) + device-unreachable (issue #128): run the
     pure detectors in `ems.detectors` against already-gathered PLAIN data and hand any that
@@ -413,6 +419,16 @@ async def _run_detectors(
     except Exception:
         _log.warning("charge_blocked_by_cap detector failed (non-fatal)", exc_info=True)
 
+    # #82: a tower that stays out of the commanded mode for 15 min. Notify-only.
+    if not_following_state is not None:
+        try:
+            result = battery_not_following(
+                commanded_mode, laggards, now=now, state=not_following_state)
+            if result is not None:
+                await notifier.send(**result)
+        except Exception:
+            _log.warning("battery_not_following detector failed (non-fatal)", exc_info=True)
+
     if device_states is None:
         return
     thr = unreachable_threshold  # None → detector default (15 min)
@@ -438,6 +454,23 @@ async def _run_detectors(
         except Exception:
             _log.warning("device_unreachable(%s) detector failed (non-fatal)", device,
                          exc_info=True)
+
+
+def follow_check_commanded(controller, *, dry_run: bool) -> PhysicalMode | None:
+    """The mode the battery should be in for the #82 not-following check, or None.
+
+    The last mode the device CONFIRMED, only while EMS still requests it and nothing is pending
+    unconfirmed. `last_requested_action` alone goes stale on a rejected write that reverted to
+    AUTO and on out-of-band AUTO restores (shutdown, startup-safe, overrun), which only update
+    `last_confirmed_action`. Watch-only commands nothing → None."""
+    if controller is None or dry_run:
+        return None
+    confirmed = controller.last_confirmed_action
+    if confirmed is None or controller.last_command_unconfirmed:
+        return None
+    if controller.last_requested_action not in (None, confirmed):
+        return None
+    return confirmed
 
 
 # One recovery side effect per local day per root cause (#316 / F-50). The plan deadline
@@ -1285,6 +1318,7 @@ def create_app(
     # Issue #128: per-device unreachable incident state (P1 + battery). Survives restart by
     # rehydrating from the notifications table on the first detector cycle — no new table.
     _device_unreachable_state: dict[str, DeviceUnreachableState] = {}
+    _not_following_state = NotFollowingState()
     _device_unreachable_restored = False
     # Store-health escalation (B-49): in-memory per-day dedupe for the `store_unhealthy` alert. Kept
     # in memory (not the store's dedupe) so it stays robust even when the store is the dead thing.
@@ -2701,6 +2735,24 @@ def create_app(
         thr_min = int(settings_cache.get("notify.device_unreachable_minutes") or 15)
         thr = timedelta(minutes=max(5, thr_min))
 
+        # #82: what EMS last commanded vs. the towers' actual mode family. Nothing is commanded in
+        # watch-only, so the check is off there. No tower read → None (changes nothing).
+        # "Commanded" = a write the device CONFIRMED and EMS still wants: last_requested_action
+        # alone goes stale on a rejected write that reverted to AUTO and on the out-of-band AUTO
+        # restores (shutdown, startup-safe, overrun), which only update last_confirmed_action.
+        commanded_mode: str | None = None
+        laggards: list[tuple[str | None, str]] | None = None
+        confirmed = follow_check_commanded(controller, dry_run=dry_run)
+        if confirmed is not None:
+            commanded_mode = confirmed.value
+            try:
+                # Blocking device I/O on cache expiry — keep it off the event loop.
+                towers = await asyncio.to_thread(control.current_towers_recent, now)
+                if towers and any(t.online for t in towers):  # offline = unreachable's job
+                    laggards = [(t.role, t.mode) for t in cluster_laggards(confirmed, towers)]
+            except Exception:
+                _log.debug("#82 tower read for not-following failed (non-fatal)", exc_info=True)
+
         await _run_detectors(
             store, notifier, now_local,
             p50_by_slot_tomorrow=p50_tomorrow, typical_daily_kwh=typical_daily_kwh,
@@ -2714,6 +2766,8 @@ def create_app(
             charge_blocked_by_cap=bool(
                 control is not None and control.charge_blocked_by_cap
             ),
+            commanded_mode=commanded_mode, laggards=laggards,
+            not_following_state=_not_following_state,
         )
 
     async def _run_recovery_cycle(now: datetime) -> None:
