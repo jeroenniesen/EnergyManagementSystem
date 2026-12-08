@@ -154,6 +154,9 @@ def test_device_store_scopes_removal_to_the_owner_and_caps_the_household(tmp_pat
     assert not push_devices.delete(db, TOKEN_B, user="1")      # not yours
     assert push_devices.delete(db, TOKEN_B, user="2")
     assert len(push_devices.list_devices(db, readonly=True)) == 1
+    monkeypatch.setattr(push_devices, "MAX_PER_USER", 1)
+    assert not push_devices.upsert(db, apns.Device(TOKEN_B, "production", TOPIC, user="1"))
+    assert push_devices.upsert(db, apns.Device(TOKEN_A, "production", TOPIC, user="1"))  # own
     monkeypatch.setattr(push_devices, "MAX_DEVICES", 1)
     assert not push_devices.upsert(db, apns.Device(TOKEN_B, "production", TOPIC))
     assert push_devices.delete_many(db, [TOKEN_A]) == 1
@@ -244,3 +247,13 @@ def test_push_routes_register_status_unregister_and_test(tmp_path, monkeypatch):
         assert c.request("DELETE", "/api/push/devices",
                          json={"token": TOKEN_A}).json() == {"removed": True}
         assert c.get("/api/push/status").json()["devices"] == 0
+
+
+def test_deliver_stops_when_the_time_budget_is_spent(tmp_path, monkeypatch):
+    path, _ = _key(tmp_path)
+    monkeypatch.setattr(apns, "DELIVERY_BUDGET_S", -1.0)  # already over budget
+    calls, post = _recorder([(200, None)] * 3)
+    r = apns.deliver(apns.ApnsConfig(path, KEY_ID, TEAM_ID),
+                     [apns.Device(c * 64, "production", TOPIC) for c in "abc"], "t", "b", "k",
+                     post=post)
+    assert (r.sent, r.failed, calls) == (0, 3, [])

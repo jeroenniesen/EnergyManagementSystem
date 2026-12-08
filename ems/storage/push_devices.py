@@ -21,6 +21,9 @@ _DDL = (
     "created_at TEXT NOT NULL, last_seen TEXT NOT NULL)"
 )
 MAX_DEVICES = 20  # a household, not a fleet: refuse runaway registrations
+MAX_PER_USER = 5  # one account can't crowd out the others
+# A token re-registered by another user moves to that user: whoever holds the token IS that phone
+# (e.g. the app signed in to EMS with a different account).
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
@@ -46,7 +49,9 @@ def upsert(db_path: str, device: Device, *, now: datetime | None = None) -> bool
                               (device.token,)).fetchone()
         if not exists:
             (count,) = conn.execute(f"SELECT COUNT(*) FROM {TABLE}").fetchone()
-            if count >= MAX_DEVICES:
+            (mine,) = conn.execute(f"SELECT COUNT(*) FROM {TABLE} WHERE user IS ?",
+                                   (device.user,)).fetchone()
+            if count >= MAX_DEVICES or mine >= MAX_PER_USER:
                 return False
         conn.execute(
             f"INSERT INTO {TABLE} (token, env, topic, user, created_at, last_seen) "
@@ -113,4 +118,5 @@ def list_devices(db_path: str, *, readonly: bool = False, user: str | None = Non
     return [Device(token=t, env=e, topic=tp, user=u) for t, e, tp, u in rows]
 
 
-__all__ = ["MAX_DEVICES", "TABLE", "delete", "delete_many", "init", "list_devices", "upsert"]
+__all__ = ["MAX_DEVICES", "MAX_PER_USER", "TABLE", "delete", "delete_many", "init",
+           "list_devices", "upsert"]

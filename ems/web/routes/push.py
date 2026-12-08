@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import time
 from typing import Any
 
@@ -31,6 +32,10 @@ def _user(request: Request) -> str | None:
     principal = request.scope.get("auth_principal")
     uid = getattr(principal, "user_id", None) if principal is not None else None
     return str(uid) if uid is not None else None
+
+
+def _busy() -> JSONResponse:
+    return JSONResponse({"detail": "database busy, try again"}, status_code=503)
 
 
 async def _json(request: Request) -> dict[str, Any]:
@@ -69,7 +74,10 @@ def build_router(ctx: AppContext) -> APIRouter:
         if not apns.valid_topic(topic):
             return JSONResponse({"detail": "topic must be the app's bundle id"}, status_code=422)
         device = apns.Device(token=token.lower(), env=env, topic=topic, user=_user(request))
-        ok = await asyncio.to_thread(push_devices.upsert, path, device)
+        try:
+            ok = await asyncio.to_thread(push_devices.upsert, path, device)
+        except sqlite3.Error:
+            return _busy()
         if not ok:
             return JSONResponse({"detail": "too many registered devices"}, status_code=409)
         _log.info("push: device registered (env=%s)", env)
@@ -84,7 +92,11 @@ def build_router(ctx: AppContext) -> APIRouter:
         if not apns.valid_token(token):
             return JSONResponse({"detail": "token must be the hex APNs device token"},
                                 status_code=422)
-        removed = await asyncio.to_thread(push_devices.delete, path, token, user=_user(request))
+        try:
+            removed = await asyncio.to_thread(push_devices.delete, path, token,
+                                              user=_user(request))
+        except sqlite3.Error:
+            return _busy()
         return {"removed": removed}
 
     @router.get("/api/push/status")
@@ -114,7 +126,10 @@ def build_router(ctx: AppContext) -> APIRouter:
             "Pushmeldingen werken. Je krijgt hier een bericht als er iets mis is.", "push_test",
         )
         if result.gone:
-            await asyncio.to_thread(push_devices.delete_many, path, result.gone)
+            try:
+                await asyncio.to_thread(push_devices.delete_many, path, result.gone)
+            except sqlite3.Error:
+                pass  # dropped on the next push instead
         return {"sent": result.sent, "failed": result.failed, "removed": len(result.gone)}
 
     return router

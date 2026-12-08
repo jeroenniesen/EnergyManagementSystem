@@ -146,11 +146,18 @@ def payload(title: str, body: str, key: str) -> bytes:
     }, ensure_ascii=False).encode()
 
 
-def _default_post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, str | None]:
-    import httpx
+# One delivery round never holds its caller longer than this, however many devices or however
+# unreachable Apple is (the Notifier is awaited from the control cycle).
+DELIVERY_BUDGET_S = 20.0
 
-    with httpx.Client(http2=True, timeout=10.0) as client:
-        r = client.post(url, headers=headers, content=body)
+
+def _client_post(client: Any) -> PostFn:
+    def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, str | None]:
+        return _status_reason(client.post(url, headers=headers, content=body))
+    return post
+
+
+def _status_reason(r: Any) -> tuple[int, str | None]:
     reason = None
     if r.status_code != 200:
         try:
@@ -181,9 +188,24 @@ def deliver(cfg: ApnsConfig | None, devices: Iterable[Device], title: str, body:
         _log.warning("APNs key unusable (%s) — no push", type(exc).__name__)
         result.failed = len(devices)
         return result
+    if post is not None:
+        return _deliver_all(jwt, devices, title, body, key, post, result)
+    import httpx
+
+    # One HTTP/2 connection per round (Apple asks providers not to open one per push).
+    with httpx.Client(http2=True, timeout=5.0) as client:
+        return _deliver_all(jwt, devices, title, body, key, _client_post(client), result)
+
+
+def _deliver_all(jwt: str, devices: list[Device], title: str, body: str, key: str,
+                 send: PostFn, result: DeliveryResult) -> DeliveryResult:
     body_bytes = payload(title, body, key)
-    send = post or _default_post
-    for d in devices:
+    deadline = time.monotonic() + DELIVERY_BUDGET_S
+    for i, d in enumerate(devices):
+        if time.monotonic() > deadline:
+            _log.warning("APNs delivery budget spent — %d device(s) skipped", len(devices) - i)
+            result.failed += len(devices) - i
+            break
         headers = {
             "authorization": f"bearer {jwt}",
             "apns-topic": d.topic,
