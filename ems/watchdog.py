@@ -286,13 +286,15 @@ def read_settings(db_path: str, keys: Sequence[str]) -> dict:
         return {}
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        _log.warning("watchdog: settings unreadable (%s) — no ntfy push", type(exc).__name__)
         return {}
     try:
         marks = ",".join("?" for _ in keys)
         rows = conn.execute(
             f"SELECT key, value FROM settings WHERE key IN ({marks})", tuple(keys)).fetchall()
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        _log.warning("watchdog: settings unreadable (%s) — no ntfy push", type(exc).__name__)
         return {}
     finally:
         conn.close()
@@ -430,9 +432,11 @@ def run_once(
             for sink in sinks:
                 try:
                     sink.send(ev)
-                except Exception:
-                    _log.warning("watchdog sink %s failed (non-fatal)",
-                                  getattr(sink, "name", sink), exc_info=True)
+                except Exception as exc:
+                    # Type only: an HTTP error message carries the ntfy URL, and the topic is the
+                    # secret of a public ntfy channel — never log it (the log isn't rotated).
+                    _log.warning("watchdog sink %s failed (non-fatal): %s",
+                                 getattr(sink, "name", sink), type(exc).__name__)
         return [e for e in events if e.kind != "blip"]
     except Exception:
         _log.exception("watchdog run failed (non-fatal)")
@@ -501,10 +505,12 @@ async def import_outages(
     for row in pending:
         start, end = _parse(row["start"]), _parse(row["end"])
         try:
+            what = ("liep EMS vast" if row.get("kind") == STALLED else "draaide EMS niet")
             row_id = await store.add_notification(
-                now.isoformat(), "ems_outage", "EMS draaide niet",
+                now.isoformat(), "ems_outage",
+                "EMS liep vast" if row.get("kind") == STALLED else "EMS draaide niet",
                 (f"Van {_local(start, tz)} tot {_local(end, tz)} ({_duration_nl(end - start)}) "
-                 "draaide EMS niet en stuurde het de batterij niet aan. Metingen en besparing "
+                 f"{what} en stuurde het de batterij niet aan. Metingen en besparing "
                  "over die periode ontbreken."),
                 dedupe_key=f"ems_outage:{row['start']}",
             )
@@ -557,17 +563,24 @@ def main(argv: list[str] | None = None) -> int:
     # would otherwise log every probe at INFO).
     logging.basicConfig(
         level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    try:
-        data_dir, db_path, port, tz_name, host = _resolve_paths(args.config)
-    except Exception:
-        _log.exception("watchdog: cannot read %s", args.config)
-        return 2
     from zoneinfo import ZoneInfo
 
+    try:
+        data_dir, db_path, port, tz_name, host = _resolve_paths(args.config)
+        tz = ZoneInfo(tz_name)
+    except Exception as exc:
+        # A broken config is exactly when EMS may be down — keep watching with the install
+        # defaults instead of going blind (one short line, no traceback per tick).
+        _log.warning("watchdog: %s unreadable (%s) — using defaults", args.config,
+                     type(exc).__name__)
+        data = Path(__file__).parent.parent / "ems" / "data"
+        data_dir, db_path, port, host = data / "watchdog", str(data / "ems.sqlite"), 8080, \
+            "127.0.0.1"
+        tz = datetime.now().astimezone().tzinfo or UTC
     cfg = WatchdogConfig(url=f"http://{host}:{port}/health/live",
                          alert_after=timedelta(minutes=args.alert_after_min))
     sinks: list[AlertSink] = [LogSink(), NtfySink(db_path)]
-    run_once(data_dir, cfg, sinks, tz=ZoneInfo(tz_name))
+    run_once(data_dir, cfg, sinks, tz=tz)
     return 0
 
 

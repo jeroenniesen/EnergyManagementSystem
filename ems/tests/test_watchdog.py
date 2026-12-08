@@ -318,7 +318,7 @@ class _Store:
 def test_import_outages_once_per_outage_and_skips_blips(tmp_path: Path):
     lines = [
         {"start": "2026-11-22T21:00:00+00:00", "end": "2026-11-26T08:00:00+00:00",
-         "kind": "stalled", "alerted": True},
+         "kind": "unreachable", "alerted": True},
         {"start": "2026-11-27T10:00:00+00:00", "end": "2026-11-27T10:03:00+00:00",
          "kind": "unreachable", "alerted": False},
     ]
@@ -345,3 +345,41 @@ def test_import_never_returns_after_retention_purges_the_notification(tmp_path: 
     late = datetime(2027, 3, 1, tzinfo=UTC)
     (tmp_path / "imported.json").unlink()
     assert asyncio.run(import_outages(_Store(), tmp_path, now=late)) == 0
+
+
+# ---- Sonnet review follow-ups ------------------------------------------------------------------
+
+def test_a_failing_sink_never_logs_the_ntfy_url(tmp_path: Path, caplog):
+    class Leaky:
+        name = "ntfy"
+
+        def send(self, event):
+            raise RuntimeError("Client error '403' for url 'https://ntfy.sh/secret-topic'")
+
+    t = T0
+    _tick(tmp_path, [], t, alive=True)
+    for _ in range(16):
+        t += timedelta(minutes=1)
+        _tick(tmp_path, [Leaky()], t, alive=False)
+    assert "secret-topic" not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+def test_in_app_copy_names_a_wedge_as_such(tmp_path: Path):
+    row = {"start": "2026-11-22T21:00:00+00:00", "end": "2026-11-22T23:00:00+00:00",
+           "kind": STALLED}
+    (tmp_path / "outages.jsonl").write_text(json.dumps(row) + "\n")
+    store = _Store()
+    asyncio.run(import_outages(store, tmp_path, now=datetime(2026, 11, 23, tzinfo=UTC)))
+    _, title, body = next(iter(store.rows.values()))
+    assert title == "EMS liep vast" and "liep EMS vast" in body
+
+
+def test_broken_config_keeps_watching_with_defaults(tmp_path: Path, monkeypatch):
+    import ems.watchdog as wd
+
+    seen = {}
+    monkeypatch.setattr(wd, "run_once",
+                        lambda data_dir, cfg, sinks, tz=None: seen.update(url=cfg.url))
+    assert wd.main(["--once", "--config", str(tmp_path / "missing.yaml")]) == 0
+    assert seen["url"] == "http://127.0.0.1:8080/health/live"
