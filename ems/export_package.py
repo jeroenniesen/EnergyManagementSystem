@@ -160,14 +160,88 @@ _INCIDENT_TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+# A structured battery-write outcome is the authoritative signal when a row carries one (#479).
+_OUTCOME_INCIDENT: dict[str, str] = {
+    "unconfirmed": "command_failed",
+    "failed_unrecovered": "command_failed",
+    "failed_recovered": "revert",  # rejected write, reverted to AUTO (was keyword command_failed)
+}
+
+# Event rows that are incidents by what they ARE, not by their wording (#479 review).
+_EVENT_INCIDENT: dict[str, str] = {
+    "startup_safe_auto": "fallback",
+    "cluster_drift": "cluster_mismatch",
+}
+_EVENT_ROUTINE = frozenset({"drift_resolved"})
+
+# Detail subtrees that describe the CURRENT STATE behind a decision (gates, safety constraint,
+# validator code, data-quality message), not an event. A persisting state such as a settings vs.
+# capability power mismatch or a Tibber price fallback is repeated on every routine decision row,
+# so scanning it would inflate the count once per cycle — the same failure as the original bug.
+_STATE_KEYS = frozenset({"decision_reason"})
+
+
+def _string_values(value: object, out: list[str], depth: int = 0) -> None:
+    """Collect the string VALUES of a JSON-ish detail (not its keys, not its booleans)."""
+    if depth > 6:
+        return
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            if k in _STATE_KEYS:
+                continue
+            _string_values(v, out, depth + 1)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            _string_values(v, out, depth + 1)
+
+
+def classify_incident(summary: str, detail: object) -> str | None:
+    """Incident type for one audit row, or None for a routine row.
+
+    #479: this used to keyword-scan the whole JSON text of `detail`, KEYS included — and every
+    battery decision carries a gates map like ``{"failsafe": false, ..., "unconfirmed": false}``.
+    So every routine decision counted as a "command_failed" (4,933 on the Mini in 60 days; one was
+    real). Now: a structured ``outcome`` decides when present, then a known ``event``; otherwise
+    the keywords are matched against the summary and the string VALUES of the detail only —
+    skipping the ``decision_reason`` state subtree, which repeats on every routine row."""
+    if isinstance(detail, str):
+        try:
+            parsed = json.loads(detail)
+        except ValueError:
+            parsed = detail
+    else:
+        parsed = detail
+    if isinstance(parsed, dict):
+        outcome = parsed.get("outcome")
+        if isinstance(outcome, str) and outcome in _OUTCOME_INCIDENT:
+            return _OUTCOME_INCIDENT[outcome]
+        event = parsed.get("event")
+        if isinstance(event, str):
+            if event in _EVENT_INCIDENT:
+                return _EVENT_INCIDENT[event]
+            if event in _EVENT_ROUTINE:
+                return None
+    texts = [summary]
+    _string_values(parsed, texts)
+    # Hyphen-insensitive so the runtime text "fail-safe" matches the "failsafe" keyword.
+    text = " ".join(texts).lower().replace("-", "")
+    for itype, keywords in _INCIDENT_TYPES:
+        if any(kw in text for kw in keywords):
+            return itype
+    return None
+
+
 def incident_rollup(audit_rows: list[dict]) -> dict:
     """Roll hundreds of audit rows up into a control-health incident summary: command failures,
     cluster mismatches, fallbacks and reverts — the operational problems worth seeing at a glance,
     as opposed to the routine decisions/config changes that make up most of the audit log.
 
-    Each row is classified by scanning its `summary` + `detail` text (case-insensitive) against
-    `_INCIDENT_TYPES`, in order; a row counts once, under the first type that matches. Rows
-    matching none are not incidents and are ignored. Pure — no clock, no I/O; `last_7_days` /
+    Each row is classified by `classify_incident`: a structured battery-write `outcome` first,
+    else the `summary` + the detail's string values (case-insensitive) against `_INCIDENT_TYPES`,
+    in order; a row counts once, under the first type that matches. Rows matching none are not
+    incidents and are ignored. Pure — no clock, no I/O; `last_7_days` /
     `by_type_last_7_days` are computed relative to the newest incident found in the data, not
     wall-clock time.
 
@@ -185,23 +259,15 @@ def incident_rollup(audit_rows: list[dict]) -> dict:
     by_day: dict[str, int] = {}
     incidents: list[tuple[str, str]] = []  # (itype, ts) — only rows with a usable timestamp
     for row in audit_rows:
-        summary = row.get("summary") or ""
-        detail = row.get("detail") or ""
-        if isinstance(detail, dict | list):
-            detail_text = json.dumps(detail, ensure_ascii=False)
-        else:
-            detail_text = str(detail)
-        # Hyphen-insensitive so the runtime text "fail-safe" matches the "failsafe" keyword.
-        text = f"{summary} {detail_text}".lower().replace("-", "")
-        for itype, keywords in _INCIDENT_TYPES:
-            if any(kw in text for kw in keywords):
-                ts = row.get("ts")
-                if not ts:
-                    break  # can't place it on a day/window — not counted anywhere
-                by_type[itype] = by_type.get(itype, 0) + 1
-                by_day[ts[:10]] = by_day.get(ts[:10], 0) + 1
-                incidents.append((itype, ts))
-                break
+        itype = classify_incident(row.get("summary") or "", row.get("detail"))
+        if itype is None:
+            continue
+        ts = row.get("ts")
+        if not ts:
+            continue  # can't place it on a day/window — not counted anywhere
+        by_type[itype] = by_type.get(itype, 0) + 1
+        by_day[ts[:10]] = by_day.get(ts[:10], 0) + 1
+        incidents.append((itype, ts))
     if not incidents:
         return {
             "total": 0, "by_type": {}, "by_type_last_7_days": {}, "by_day": {},

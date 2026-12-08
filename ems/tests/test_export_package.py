@@ -1342,3 +1342,88 @@ def test_advisor_endpoint_returns_null_advice_without_a_store():
     with TestClient(app) as c:
         body = c.get("/api/advisor/solar-confidence").json()
     assert body == {"advice": None}
+
+
+# ---- #479: routine decisions must not count as incidents ---------------------------------------
+
+_GATES = {"failsafe": False, "dwell": False, "cap_reached": False, "unconfirmed": False}
+
+
+def _decision(outcome: str, summary: str, *, as_text: bool = False) -> dict:
+    import json as _json
+
+    detail = {"from_mode": "auto", "desired_mode": "charge", "outcome": outcome,
+              "decision_reason": {"gates": _GATES, "summary": "charge: cheap window"}}
+    return {"ts": "2026-12-02T10:00:00+00:00", "category": "battery_decision",
+            "summary": summary, "detail": _json.dumps(detail) if as_text else detail}
+
+
+def test_gate_flags_in_the_detail_are_not_incidents():
+    # The Mini shape: every decision carries {"failsafe": false, "unconfirmed": false, ...}.
+    rows = [
+        _decision("resumed", "resuming GRID_CHARGE commitment to 63% — charge: cheap window"),
+        _decision("aborted", "commitment_completed: target_soc_reached — SoC 100% ≥ target 100%",
+                  as_text=True),  # audit_log.csv / AuditStore hand the detail back as JSON text
+        _decision("cap_reached", "Battery NOT switched to charge — commitment-limiet bereikt"),
+        _decision("applied", "Battery mode idle → auto — command sent", as_text=True),
+    ]
+    out = incident_rollup(rows)
+    assert out["total"] == 0, out
+
+
+def test_structured_outcomes_classify_real_failures():
+    rows = [
+        _decision("unconfirmed", "Battery idle unconfirmed — device slow; holding (not reverting)"),
+        _decision("failed_unrecovered", "charge unconfirmed AND AUTO recovery unconfirmed — ALERT"),
+        _decision("failed_recovered", "charge unconfirmed -> reverted to AUTO", as_text=True),
+    ]
+    out = incident_rollup(rows)
+    assert out["by_type"] == {"command_failed": 2, "revert": 1}
+
+
+def test_persisting_state_in_decision_reason_is_not_an_incident():
+    # Review #479: decision_reason repeats the CURRENT state on every routine row — a settings vs.
+    # capability mismatch or a price fallback must not count once per cycle.
+    def row(outcome, reason):
+        return {"ts": "2026-12-02T10:00:00+00:00", "category": "battery_decision",
+                "summary": f"Battery NOT switched to charge — {outcome}",
+                "detail": {"outcome": outcome, "decision_reason": reason}}
+    rows = [
+        row("applied", {
+            "safety_constraint": {"code": "settings_capability_power_mismatch"},
+            "gates": _GATES,
+        }),
+        row("dwell", {
+            "safety_constraint": {
+                "message": "Geen live Tibber — inkopen uit (fail-safe)",
+            },
+            "gates": {**_GATES, "validator_code": "settings_capability_power_mismatch"},
+        }),
+    ]
+    assert incident_rollup(rows)["total"] == 0
+
+
+def test_events_classify_by_what_they_are():
+    rows = [
+        {"ts": "2026-12-02T10:00:00+00:00", "summary": "Post-restart AUTO forced",
+         "detail": {"event": "startup_safe_auto", "outcome": "applied"}},
+        {"ts": "2026-12-02T10:05:00+00:00", "summary": "Battery cluster MISMATCH — 1 tower",
+         "detail": {"event": "cluster_drift"}},
+        {"ts": "2026-12-02T10:10:00+00:00",
+         "summary": "Battery cluster back in sync (was a mismatch)",
+         "detail": {"event": "drift_resolved"}},
+        {"ts": "2026-12-02T10:15:00+00:00", "summary": "Post-restart fail-safe — AUTO unconfirmed",
+         "detail": {"event": "startup_safe_auto", "outcome": "unconfirmed"}},
+    ]
+    assert incident_rollup(rows)["by_type"] == {
+        "fallback": 1, "cluster_mismatch": 1, "command_failed": 1}
+
+
+def test_keyword_in_a_string_value_still_counts_but_not_in_a_key():
+    rows = [
+        {"ts": "2026-12-02T10:00:00+00:00", "summary": "Held plan",
+         "detail": {"reason": "data quality unsafe; fail-safe AUTO"}},
+        {"ts": "2026-12-02T11:00:00+00:00", "summary": "Plan tick",
+         "detail": {"failsafe": True, "revert": False}},  # keys/booleans only
+    ]
+    assert incident_rollup(rows)["by_type"] == {"fallback": 1}
