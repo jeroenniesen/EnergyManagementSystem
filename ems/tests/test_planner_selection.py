@@ -165,3 +165,60 @@ def test_control_service_acts_rule_based_during_the_trial(tmp_path):
     assert svc.planner_selection(T0 + TRIAL)["acting"] == "dp_optimizer"
     cfg = svc.optimizer_cfg(1.5)
     assert isinstance(cfg, OC) and cfg.already_bought_today_kwh == 1.5 and cfg.usable_kwh > 0
+
+
+# --- review fixes: same tail, same risk policy, no weakened protections ----------------------
+def test_dp_plan_runs_the_shared_postprocess_tail(monkeypatch):
+    import ems.planner.dp_adapter as mod
+
+    seen = {}
+    real = mod.postprocess_plan
+
+    def spy(plan, strategy, **kw):
+        seen.update(kw, strategy=strategy)
+        return real(plan, strategy, **kw)
+
+    monkeypatch.setattr(mod, "postprocess_plan", spy)
+    req = _request(trading_cfg=None)
+    assert DpOptimizerPlanner().plan(req).planner_mode == "dp_optimizer"
+    assert seen["strategy"] == "winter" and seen["winter_cfg"] is req.winter_cfg
+    assert "trading_cfg" in seen and seen["adaptive_cfg"] is req.adaptive_cfg
+
+
+def test_dp_uses_no_solar_unless_solar_aware_then_p10(monkeypatch):
+    import ems.planner.dp_adapter as mod
+
+    got = []
+    real = mod.plan_optimal
+
+    def spy(*a, **k):
+        got.append(k["solar_w_by"])
+        return real(*a, **k)
+
+    monkeypatch.setattr(mod, "plan_optimal", spy)
+    fc = [ForecastSlot(T0 + i * SLOT, p10_w=100.0, p50_w=900.0, p90_w=1200.0) for i in range(96)]
+    DpOptimizerPlanner().plan(_request(forecast=fc))
+    assert got[-1] == {}
+    aware = dataclasses.replace(_request().winter_cfg, solar_aware=True)
+    DpOptimizerPlanner().plan(_request(forecast=fc, winter_cfg=aware))
+    assert max(got[-1].values()) <= 100.0  # P10 (or ≤ 0.6×P50), never the P50 900 W
+
+
+def test_dp_hands_over_when_charge_has_no_deadline(monkeypatch):
+    import ems.planner.dp_adapter as mod
+    from ems.planner.schedule import Plan, PlanSlot
+
+    def no_deadline(prices, now, cfg, **k):
+        return Plan(created_at=now, strategy="winter", deadline=None, slots=(
+            PlanSlot(prices[0].start, BatteryIntent.GRID_CHARGE_TO_TARGET, "c", target_soc=60.0),
+        ))
+
+    monkeypatch.setattr(mod, "plan_optimal", no_deadline)
+    assert DpOptimizerPlanner().plan(_request()).planner_mode == "rule_based"
+
+
+def test_dp_hands_over_when_it_would_buy_above_the_max_buy_cap():
+    capped = dataclasses.replace(_request().winter_cfg, max_buy_eur_per_kwh=0.05)
+    assert DpOptimizerPlanner().plan(_request(winter_cfg=capped)).planner_mode == "rule_based"
+    roomy = dataclasses.replace(_request().winter_cfg, max_buy_eur_per_kwh=0.30)
+    assert DpOptimizerPlanner().plan(_request(winter_cfg=roomy)).planner_mode == "dp_optimizer"

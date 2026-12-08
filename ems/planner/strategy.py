@@ -274,6 +274,29 @@ def build_plan(
         plan = plan_rule_based(prices, now, winter_cfg, expected_ev_kwh=expected_ev_kwh)
     # The resolved strategy is authoritative on the returned plan (whichever planner ran).
     plan = replace(plan, strategy=strategy)
+    return postprocess_plan(
+        plan, strategy, prices=prices, now=now, soc_pct=soc_pct, winter_cfg=winter_cfg,
+        summer_cfg=summer_cfg, load_w_by=load_w_by, adaptive_cfg=adaptive_cfg,
+        trading_cfg=trading_cfg,
+    )
+
+
+def postprocess_plan(
+    plan: Plan,
+    strategy: str,
+    *,
+    prices: list[PriceSlot],
+    now: datetime,
+    soc_pct: float,
+    winter_cfg: PlannerConfig,
+    summer_cfg: SummerConfig,
+    load_w_by: dict[datetime, float] | None = None,
+    adaptive_cfg: AdaptiveConfig | None = None,
+    trading_cfg: TradingConfig | None = None,
+) -> Plan:
+    """The shared tail every seasonal plan gets — and every other planner adapter must get
+    (#481): trading overlay, daily grid-charge cap, shared cycle budget, resident / configured
+    must-charge, and the daily-min-savings floor. Order matters; keep it in one place."""
     # Trading overlay (path T vs Z) — may replace strategy with 'trading' when T wins.
     plan = maybe_apply_trading(
         plan, prices, now, trading_cfg, soc_pct=soc_pct, load_w_by=load_w_by,
