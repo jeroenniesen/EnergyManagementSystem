@@ -229,6 +229,7 @@ from ems.web.routes.digest import (
 )
 from ems.web.routes.export import build_router as build_export_router
 from ems.web.routes.notify import build_router as build_notify_router
+from ems.web.routes.overnight_load import build_router as build_overnight_load_router
 from ems.web.routes.plan import build_router as build_plan_router
 from ems.web.routes.report import build_router as build_report_router
 from ems.web.routes.reserve_advice import build_router as build_reserve_advice_router
@@ -6333,7 +6334,8 @@ def create_app(
     diagnostics_service = DiagnosticsService(app.state.application_context)
     for build in (build_auth_router, build_users_router, build_car_router, build_digest_router,
                   build_notify_router, build_export_router, build_accuracy_router,
-                  build_whatif_router, build_reserve_advice_router):
+                  build_whatif_router, build_reserve_advice_router,
+                  build_overnight_load_router):
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(

@@ -58,6 +58,7 @@ import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { Opportunities } from "./Opportunities";
+import { OvernightLoadSuggestion } from "./OvernightLoadSuggestion";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
 import { GoLiveNudge } from "./GoLive";
 import { shouldNudgeGoLive } from "./goLiveModel";
@@ -1503,6 +1504,7 @@ export function App() {
           {nightReserveUiActive(strategy?.active)
             ? (reserveAdvice && <NightReserveAdvice advice={reserveAdvice} />)
             : <NightReserveWinterNote />}
+          <OvernightLoadSuggestion canOperate={canOperate} />
 
           {decision && decision.outcome !== "unconfigured" && (
             <section className="decision" data-testid="decision">

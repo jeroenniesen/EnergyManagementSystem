@@ -98,6 +98,7 @@ EXTRACTED_GET_ROUTES = [
     "/api/accuracy",                   # accuracy
     "/api/advisor/solar-confidence",   # accuracy
     "/api/advisor/reserve",            # reserve advice (B-67 / #74)
+    "/api/advisor/overnight-load",     # overnight-load suggestion (#82)
     "/api/advisor/optimizer",          # shadow DP optimiser (review V1, advice only)
     "/api/advisor/battery-economics",  # measured RTE + wear suggestion (V3/V4)
     "/api/automation-bounds",          # what EMS may do (#246 / B-35 slice 1)
