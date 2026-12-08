@@ -35,8 +35,10 @@ def build_router(ctx: AppContext) -> APIRouter:
                     start = windows[0][0] - timedelta(minutes=30)
                     limit = history_row_cap(
                         (now - start).total_seconds(), ctx.sample_cadence_seconds())
+                    # Stored ts are UTC ISO strings compared lexicographically — send UTC, not the
+                    # site-local sunset (a +02:00 string would drop the first hours in summer).
                     rows = await ctx.store.derived_between(
-                        start.isoformat(), now.isoformat(), limit=limit)
+                        start.astimezone(UTC).isoformat(), now.isoformat(), limit=limit)
                     nights = await asyncio.to_thread(nightly_average_w, rows, windows)
             except Exception:
                 _log.debug("overnight-load suggestion failed (non-fatal)", exc_info=True)

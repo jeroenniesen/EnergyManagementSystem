@@ -45,13 +45,13 @@ const T = localized({
     badge: "Voorstel",
     main: (proposed: string, current: string) =>
       `EMS stelt ${proposed} kWh voor (nu ${current} kWh).`,
-    evidence: (w: number, n: number) =>
+    evidence: (w: string, n: number) =>
       `Gemeten: gemiddeld ${w} W 's nachts over de laatste ${n} complete nachten. Over een nacht van 12 uur is dat het voorstel.`,
     winter:
       "Dit is gemeten in de winter, met lange nachten en meer verbruik. In de zomer ligt het meestal lager; EMS stelt dan opnieuw een waarde voor.",
     summer:
       "Dit is gemeten in de zomer. In de winter ligt het meestal hoger; EMS stelt dan opnieuw een waarde voor.",
-    use: "De zomerplanner gebruikt deze waarde om te bepalen hoe vol de batterij moet zijn als de zon ondergaat.",
+    use: "EMS gebruikt deze waarde als verwacht nachtverbruik, onder meer om te bepalen hoe vol de batterij moet zijn als de zon ondergaat.",
     apply: (v: string) => `Overnemen (${v} kWh)`,
     saved: "Overgenomen. Je kunt het altijd terugzetten in Instellingen.",
     failed: "Overnemen lukte niet. Probeer het later opnieuw.",
@@ -63,13 +63,13 @@ const T = localized({
     badge: "Suggestion",
     main: (proposed: string, current: string) =>
       `EMS suggests ${proposed} kWh (now ${current} kWh).`,
-    evidence: (w: number, n: number) =>
+    evidence: (w: string, n: number) =>
       `Measured: on average ${w} W at night over the last ${n} complete nights. Over a 12-hour night that is the suggestion.`,
     winter:
       "This was measured in winter, with long nights and higher use. In summer it is usually lower; EMS will suggest a new value then.",
     summer:
       "This was measured in summer. In winter it is usually higher; EMS will suggest a new value then.",
-    use: "The summer planner uses this value to decide how full the battery should be at sunset.",
+    use: "EMS uses this value as the expected night load, among other things to decide how full the battery should be at sunset.",
     apply: (v: string) => `Apply (${v} kWh)`,
     saved: "Applied. You can always change it back in Settings.",
     failed: "Applying didn't work. Please try again later.",
@@ -130,7 +130,7 @@ export function OvernightLoadSuggestion({ canOperate = true }: { canOperate?: bo
             {T.main(nl1(proposed), nl1(sug.configured_kwh))}
           </p>
           <p className="plan-reason" data-testid="overnight-load-evidence">
-            {T.evidence(sug.measured_avg_w ?? 0, sug.nights)}
+            {T.evidence((sug.measured_avg_w ?? 0).toLocaleString(locale()), sug.nights)}
           </p>
           {sug.season === "winter" && (
             <p className="advisor-hint" data-testid="overnight-load-season">{T.winter}</p>

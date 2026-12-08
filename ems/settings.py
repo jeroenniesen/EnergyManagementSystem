@@ -225,7 +225,8 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     ),
     SettingsField(
         "battery.overnight_load_kwh", "Overnight load", "number", 6.0, "battery",
-        help="Estimated house consumption from sunset to sunrise.",
+        help="Typical house consumption at night, expressed over 12 hours (the planner reads it "
+        "as average night load = kWh / 12 h). EMS can suggest a value from your measured nights.",
         min=0.0, max=50.0, step=0.5, unit="kWh",
     ),
     # --- Solar array & location (drive the solar forecast) ---

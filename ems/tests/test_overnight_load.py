@@ -88,3 +88,28 @@ def test_api_is_advice_only_and_never_writes_settings(tmp_path):
         assert sug["configured_kwh"] == before["battery.overnight_load_kwh"]
         assert sug["suggest"] is False and sug["nights"] < MIN_NIGHTS  # fresh store: no history
         assert c.get("/api/settings").json()["values"] == before
+
+
+def test_route_queries_history_in_utc():
+    """Review #82: the query start must be UTC, or the first local hours of a night are dropped."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from ems.web.routes.overnight_load import build_router
+
+    calls = []
+
+    async def derived_between(start_iso, end_iso, limit=6000):
+        calls.append(start_iso)
+        return []
+
+    ctx = SimpleNamespace(
+        settings_cache={"battery.overnight_load_kwh": 6.0, "site.lat": 52.13, "site.lon": 5.29},
+        store=SimpleNamespace(derived_between=derived_between),
+        site_tz=AMS, sample_cadence_seconds=lambda: 60.0,
+    )
+    router = build_router(ctx)
+    endpoint = next(r.endpoint for r in router.routes if r.path == "/api/advisor/overnight-load")
+    body = asyncio.run(endpoint())
+    assert body["automatic"] is False
+    assert len(calls) == 1 and calls[0].endswith("+00:00")
