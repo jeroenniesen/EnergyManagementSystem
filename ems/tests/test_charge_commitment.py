@@ -16,8 +16,11 @@ from ems.control.charge_commitment import (
     ABORT_TARGET_REACHED,
     ABORT_UNARMED,
     ABORT_UNSAFE,
+    CHARGE_TARGET_TOLERANCE_PP,
     ChargeCommitment,
+    charge_target_met,
     evaluate_commitment,
+    grid_charge_stalled,
     shutdown_preserve_reason,
 )
 from ems.control.mode_controller import ModeController
@@ -94,6 +97,46 @@ def test_evaluate_abort_target_reached():
         data_quality="fresh", grace_elapsed=True)
     assert v.action == "abort"
     assert ABORT_TARGET_REACHED in v.reason
+
+
+def test_charge_target_met_tolerates_indevolt_whole_percent():
+    """Indevolt often reports whole %; fractional plan targets must still complete."""
+    assert CHARGE_TARGET_TOLERANCE_PP == 1.0
+    assert charge_target_met(80.0, 80.807) is True
+    assert charge_target_met(80.0, 80.0) is True
+    assert charge_target_met(81.0, 80.807) is True
+    assert charge_target_met(79.0, 80.807) is False
+    assert charge_target_met(79.807, 80.807) is True  # exactly 1.0 pp short
+
+
+def test_evaluate_abort_near_target_within_tolerance():
+    """Night 7→8 Dec: 80.0% vs commitment 80.807% must clear, not resume."""
+    v = evaluate_commitment(
+        _commitment(target_soc=80.807),
+        now=NOW, soc_pct=80.0, dry_run=False, armed=True,
+        data_quality="fresh", grace_elapsed=True)
+    assert v.action == "abort"
+    assert ABORT_TARGET_REACHED in v.reason
+
+
+def test_evaluate_resume_when_more_than_tolerance_short():
+    v = evaluate_commitment(
+        _commitment(target_soc=80.807),
+        now=NOW, soc_pct=79.0, dry_run=False, armed=True,
+        data_quality="fresh", grace_elapsed=True)
+    assert v.action == "resume"
+
+
+def test_grid_charge_stalled_false_when_near_target():
+    """0 W near target is completion, not a #476 stall-resume."""
+    assert grid_charge_stalled(
+        soc_pct=80.0, target_soc=80.807, deadline=DEADLINE, now=NOW,
+        battery_power_w=0.0,
+    ) is False
+    assert grid_charge_stalled(
+        soc_pct=79.0, target_soc=80.807, deadline=DEADLINE, now=NOW,
+        battery_power_w=0.0,
+    ) is True
 
 
 def test_evaluate_abort_dry_run():
@@ -329,6 +372,24 @@ def test_target_reached_clears_commitment():
         NOW, lc, BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 50.0, 4000.0, False)
     assert ctl.charge_commitment is None
     assert any(ABORT_TARGET_REACHED in r["detail"]["reason"] for r in records)
+
+
+def test_near_target_clears_commitment_without_resume():
+    """80.0% vs 80.807%: clear commitment; do not force GRID_CHARGE resume."""
+    driver = _WritesDriver(PhysicalMode.IDLE, armed=True)
+    lc = Lifecycle(dry_run=False, startup_grace_seconds=0.0)
+    ctl = ModeController(driver, lc, dry_run=False)
+    ctl.last_confirmed_action = PhysicalMode.CHARGE
+    ctl.set_charge_commitment(_commitment(target_soc=80.807))
+    lc.start(NOW)
+    svc, _ = _service(ctl, dry_run=False, soc=80.0)
+    records, intent, *_ = svc._apply_charge_commitment_to_intent(
+        NOW, lc, BatteryIntent.HOLD_RESERVE, "hold", None, None, False)
+    assert ctl.charge_commitment is None
+    assert intent is BatteryIntent.HOLD_RESERVE
+    assert any(ABORT_TARGET_REACHED in r["detail"]["reason"] for r in records)
+    assert not any(r["detail"].get("outcome") == "resumed" for r in records)
+    assert driver.writes == []
 
 
 def test_persist_charge_commitment_from_service():

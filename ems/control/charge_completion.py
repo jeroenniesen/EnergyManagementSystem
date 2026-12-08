@@ -1,19 +1,19 @@
 """SPEC §8.12 charge completion — stop forcing GRID_CHARGE once measured SoC meets target.
 
 When the planner (or an honest-partial commit) still emits ``GRID_CHARGE_TO_TARGET`` but
-measured SoC is already at/above the slot/commitment ``target_soc``, writing CHARGE is a
-noop that confuses the UI and re-persists aborting commitments. Remap to HOLD (peak still
-ahead) or ALLOW (no peak left) — same post-buy rule as the daily/cycle budget clamps.
+measured SoC is already at/above the slot/commitment ``target_soc`` (within the vendor SoC
+band — Indevolt often reports whole percent), writing CHARGE is a noop that confuses the UI
+and re-persists aborting commitments. Remap to HOLD (peak still ahead) or ALLOW (no peak
+left) — same post-buy rule as the daily/cycle budget clamps.
 """
 from __future__ import annotations
 
 from datetime import datetime
 
+from ems.control.charge_commitment import CHARGE_TARGET_TOLERANCE_PP, charge_target_met
 from ems.domain import BatteryIntent
 from ems.planner.budgets import hold_or_allow_after_buy
 from ems.planner.schedule import Plan
-
-_EPS = 1e-9
 
 
 def complete_grid_charge_if_target_met(
@@ -30,13 +30,13 @@ def complete_grid_charge_if_target_met(
 
     Pure. Leaves non-charge intents and unknown SoC/target untouched. Manual overrides with a
     still-unmet target continue charging; an override that already meets its target also
-    completes (no pointless CHARGE write).
+    completes (no pointless CHARGE write). Target met includes the Indevolt ~1 pp SoC band.
     """
     if intent is not BatteryIntent.GRID_CHARGE_TO_TARGET:
         return intent, reason, target_soc, power_w
     if soc_pct is None or target_soc is None:
         return intent, reason, target_soc, power_w
-    if soc_pct + _EPS < float(target_soc):
+    if not charge_target_met(soc_pct, float(target_soc)):
         return intent, reason, target_soc, power_w
 
     after = now
@@ -50,12 +50,14 @@ def complete_grid_charge_if_target_met(
 
     if next_intent is BatteryIntent.HOLD_RESERVE:
         note = (
-            f"charge complete — SoC {soc_pct:.0f}% ≥ target {float(target_soc):.0f}%; "
+            f"charge complete — SoC {soc_pct:.0f}% within "
+            f"{CHARGE_TARGET_TOLERANCE_PP:.0f} pp of target {float(target_soc):.0f}%; "
             "holding for a later peak"
         )
     else:
         note = (
-            f"charge complete — SoC {soc_pct:.0f}% ≥ target {float(target_soc):.0f}%; "
+            f"charge complete — SoC {soc_pct:.0f}% within "
+            f"{CHARGE_TARGET_TOLERANCE_PP:.0f} pp of target {float(target_soc):.0f}%; "
             "self-consumption"
         )
     return next_intent, note, None, None

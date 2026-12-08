@@ -31,6 +31,11 @@ CommitmentAction = Literal["none", "resume", "abort", "hold"]
 # threshold on the unsigned power register: at or below it, the pack has stopped.
 _CHARGE_IDLE_W = 100.0
 
+# Indevolt SoC is often whole percent (sometimes ~0.5 pp steps). A fractional plan
+# target (e.g. 80.807%) with measured 80.0% is practically met — treat within this
+# band as complete so stall-resume does not spam CHARGE and burn the commitment cap.
+CHARGE_TARGET_TOLERANCE_PP = 1.0
+
 # Explicit abort/complete codes — never silent wipe (issue #177).
 ABORT_EXPIRED = "commitment_aborted: expired"
 ABORT_TARGET_REACHED = "commitment_completed: target_soc_reached"
@@ -39,6 +44,16 @@ ABORT_UNARMED = "commitment_aborted: unarmed"
 ABORT_UNSAFE = "commitment_aborted: unsafe"
 ABORT_PRICE_FALLBACK = "commitment_aborted: price_fallback"
 ABORT_SHUTDOWN_PRESERVED = "commitment_preserved: shutdown_restore"  # audit-only on stop
+
+
+def charge_target_met(
+    soc_pct: float,
+    target_soc: float,
+    *,
+    tolerance_pp: float = CHARGE_TARGET_TOLERANCE_PP,
+) -> bool:
+    """True when measured SoC is at/above target, or within the vendor SoC band of it."""
+    return float(soc_pct) + float(tolerance_pp) >= float(target_soc)
 
 
 @dataclass(frozen=True)
@@ -125,10 +140,11 @@ def evaluate_commitment(
             commitment,
         )
 
-    if soc_pct is not None and soc_pct >= commitment.target_soc:
+    if soc_pct is not None and charge_target_met(soc_pct, commitment.target_soc):
         return CommitmentVerdict(
             "abort",
-            f"{ABORT_TARGET_REACHED} — SoC {soc_pct:.0f}% ≥ target {commitment.target_soc:.0f}%",
+            (f"{ABORT_TARGET_REACHED} — SoC {soc_pct:.0f}% within "
+             f"{CHARGE_TARGET_TOLERANCE_PP:.0f} pp of target {commitment.target_soc:.0f}%"),
             commitment,
         )
 
@@ -198,7 +214,7 @@ def grid_charge_stalled(
     """
     if soc_pct is None or target_soc is None or deadline is None:
         return False
-    if now >= deadline or soc_pct >= float(target_soc):
+    if now >= deadline or charge_target_met(soc_pct, float(target_soc)):
         return False
     if power_magnitude_w is not None:
         try:
