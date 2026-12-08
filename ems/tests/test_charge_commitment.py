@@ -519,3 +519,19 @@ def test_a_new_commitment_or_outcome_is_audited_again():
         NOW, lc, None, None, None, None, False)
     assert [r["detail"]["outcome"] for r in first + second + third] == [
         "resumed", "resumed", "aborted"]
+
+
+def test_abort_loop_with_a_drifting_fallback_deadline_is_audited_once():
+    # No planner deadline: each re-persist gets a fresh now+4h deadline (review #479).
+    ctl, lc = _live_ctl(PhysicalMode.CHARGE, _commitment(target_soc=100.0))
+    svc, _ = _service(ctl, dry_run=False, soc=100.0)
+    rows = []
+    for i in range(4):
+        t = NOW + timedelta(minutes=i)
+        if ctl.charge_commitment is None:
+            ctl.set_charge_commitment(
+                _commitment(target_soc=100.0, deadline=t + timedelta(hours=4)))
+        recs, *_ = svc._apply_charge_commitment_to_intent(
+            t, lc, BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 100.0, 4000.0, False)
+        rows += recs
+    assert len(rows) == 1

@@ -2341,14 +2341,17 @@ class ControlService:
     def _commitment_audit_once(
         self, verdict_reason: str, *, outcome: str, commitment: ChargeCommitment | None,
     ) -> list[dict]:
-        """`_commitment_audit` deduped on (outcome, code, target, deadline) — #479.
+        """`_commitment_audit` deduped on (outcome, code, target[, deadline]) — #479.
 
-        The code is the reason text before " — " (the live SoC after it changes every cycle)."""
+        The code is the reason text before " — " (the live SoC after it changes every cycle). An
+        abort leaves the deadline out: it clears the commitment, and the idempotent re-persist
+        that recreates it may carry a fresh `now + 4h` fallback deadline every cycle."""
         sig = (
             outcome,
             verdict_reason.split(" — ", 1)[0],
             round(commitment.target_soc) if commitment is not None else None,
-            commitment.deadline.isoformat() if commitment is not None else None,
+            commitment.deadline.isoformat()
+            if commitment is not None and outcome != "aborted" else None,
         )
         box = self._ctx.commitment_audit_box
         if box["sig"] == sig:
@@ -2378,12 +2381,8 @@ class ControlService:
         )
         if verdict.action == "hold":
             # During grace: explain once, keep the commitment for post-grace resume.
-            sig = ("commitment_hold",)
-            if self._ctx.held_box["sig"] == sig:
-                return []
-            self._ctx.held_box["sig"] = sig
-            return [self._commitment_audit(
-                verdict.reason, event="charge_commitment", outcome="hold")]
+            return self._commitment_audit_once(
+                verdict.reason, outcome="hold", commitment=verdict.commitment)
         if verdict.action == "abort":
             self._controller.clear_charge_commitment()
             self._ctx.held_box["sig"] = None
