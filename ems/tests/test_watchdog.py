@@ -1,0 +1,236 @@
+"""External watchdog (#478): detection state machine, probing, delivery, ledger and EMS import.
+No network, no launchd: probes and sinks are injected, the clock is explicit."""
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from ems.watchdog import (
+    OK,
+    STALLED,
+    UNREACHABLE,
+    NtfySink,
+    Probe,
+    WatchdogConfig,
+    WatchdogState,
+    import_outages,
+    probe,
+    read_outages,
+    read_settings,
+    run_once,
+    step,
+)
+
+T0 = datetime(2026, 11, 22, 10, 0, tzinfo=UTC)
+CFG = WatchdogConfig()
+
+
+def _run(state: WatchdogState, kinds: list[str], *, start=T0, every=timedelta(minutes=1),
+         boot="b1"):
+    events = []
+    t = start
+    for k in kinds:
+        state, ev = step(state, Probe(k, boot_id=boot if k != UNREACHABLE else None), t, CFG)
+        events += ev
+        t += every
+    return state, events, t
+
+
+# ---- state machine ---------------------------------------------------------------------------
+
+def test_healthy_probes_stay_quiet():
+    state, events, _ = _run(WatchdogState(), [OK] * 30)
+    assert state.status == "up"
+    assert events == []
+
+
+def test_one_alert_after_fifteen_minutes_then_silence():
+    state, events, _ = _run(WatchdogState(), [OK] + [UNREACHABLE] * 40)
+    downs = [e for e in events if e.kind == "down"]
+    assert len(downs) == 1, "exactly one alert per outage, never a repeat every minute"
+    assert downs[0].title == "EMS draait niet"
+    assert "reageert niet" in downs[0].body
+    assert state.status == "down" and state.alerted
+
+
+def test_short_blip_never_alerts_but_is_ledgered():
+    # A normal restart: down for 3 minutes, then back.
+    state, events, _ = _run(WatchdogState(), [OK, UNREACHABLE, UNREACHABLE, UNREACHABLE, OK])
+    assert [e.kind for e in events] == ["blip"]
+    assert events[0].outage["alerted"] is False
+    assert state.status == "up"
+
+
+def test_recovery_after_an_alert_sends_one_back_up_message_with_duration():
+    state, events, _ = _run(WatchdogState(), [OK] + [UNREACHABLE] * 20 + [OK, OK])
+    kinds = [e.kind for e in events]
+    assert kinds == ["down", "recovered"]
+    rec = events[1]
+    assert rec.title == "EMS draait weer"
+    assert "20 min" in rec.body
+    assert rec.outage["kind"] == UNREACHABLE and rec.outage["alerted"] is True
+
+
+def test_stalled_process_counts_as_down_with_its_own_cause():
+    state, events, _ = _run(WatchdogState(), [STALLED] * 16)
+    assert [e.kind for e in events] == ["down"]
+    assert "meet en stuurt niet meer" in events[0].body
+
+
+def test_restart_loop_alerts_once_per_window_even_while_up():
+    state = WatchdogState()
+    events = []
+    t = T0
+    for i in range(6):  # a new boot id every 5 minutes
+        state, ev = step(state, Probe(OK, boot_id=f"b{i}"), t, CFG)
+        events += ev
+        t += timedelta(minutes=5)
+    loops = [e for e in events if e.kind == "restart_loop"]
+    assert len(loops) == 1
+    assert "herstart" in loops[0].title
+
+
+def test_first_boot_id_is_not_a_restart():
+    state, ev = step(WatchdogState(), Probe(OK, boot_id="first"), T0, CFG)
+    assert state.restarts == [] and ev == []
+
+
+# ---- probing ---------------------------------------------------------------------------------
+
+def test_probe_classifies_answers():
+    live = {"status": "alive", "boot_id": "x", "progress": {"seconds_since_progress": 12.0}}
+    assert probe(CFG, get=lambda u, t: live).kind == OK
+    stalled = {**live, "progress": {"seconds_since_progress": 900.0}}
+    assert probe(CFG, get=lambda u, t: stalled).kind == STALLED
+
+    def boom(u, t):
+        raise ConnectionRefusedError("nope")
+
+    p = probe(CFG, get=boom)
+    assert p.kind == UNREACHABLE and "ConnectionRefusedError" in p.detail
+
+
+# ---- files + delivery ------------------------------------------------------------------------
+
+class _Sink:
+    name = "fake"
+
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    def send(self, event):
+        if self.fail:
+            raise RuntimeError("sink down")
+        self.sent.append(event)
+
+
+def _tick(tmp: Path, sinks, t: datetime, alive: bool):
+    def get(url, timeout):
+        if not alive:
+            raise TimeoutError("timeout")
+        return {"boot_id": "b1", "progress": {"seconds_since_progress": 5}}
+
+    return run_once(tmp, CFG, sinks, now=t, get=get)
+
+
+def test_run_once_persists_state_ledgers_outage_and_survives_a_broken_sink(tmp_path: Path):
+    good, bad = _Sink(), _Sink(fail=True)
+    t = T0
+    _tick(tmp_path, [bad, good], t, alive=True)
+    for _ in range(20):
+        t += timedelta(minutes=1)
+        _tick(tmp_path, [bad, good], t, alive=False)
+    t += timedelta(minutes=1)
+    _tick(tmp_path, [bad, good], t, alive=True)
+    assert [e.kind for e in good.sent] == ["down", "recovered"]
+    ledger = read_outages(tmp_path)
+    assert len(ledger) == 1 and ledger[0]["alerted"] is True
+    assert json.loads((tmp_path / "watchdog_state.json").read_text())["status"] == "up"
+
+
+def test_corrupt_state_or_torn_ledger_line_is_tolerated(tmp_path: Path):
+    (tmp_path / "watchdog_state.json").write_text("{not json")
+    (tmp_path / "outages.jsonl").write_text(
+        json.dumps({"start": "2026-11-22T10:00:00+00:00", "end": "2026-11-22T12:00:00+00:00"})
+        + "\n{\"start\": \"2026-11-2")
+    assert _tick(tmp_path, [], T0, alive=True) == []
+    assert len(read_outages(tmp_path)) == 1
+
+
+def _settings_db(tmp: Path, values: dict) -> str:
+    db = tmp / "ems.sqlite"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+    for k, v in values.items():
+        conn.execute("INSERT INTO settings VALUES (?, ?, '')", (k, json.dumps(v)))
+    conn.commit()
+    conn.close()
+    return str(db)
+
+
+def test_ntfy_sink_reads_settings_read_only_and_posts(tmp_path: Path, monkeypatch):
+    import ipaddress
+
+    import ems.url_safety as us
+
+    # No DNS in tests: pretend ntfy.sh resolves to a public address.
+    public = [ipaddress.ip_address("93.184.216.34")]
+    monkeypatch.setattr(us, "resolve_host_ips", lambda host: public)
+    db = _settings_db(tmp_path, {"notify.ntfy_url": "https://ntfy.sh", "notify.ntfy_topic": "t"})
+    posted = []
+    sink = NtfySink(db, post=lambda url, data, headers: posted.append((url, data, headers)))
+    from ems.watchdog import Event
+
+    sink.send(Event(kind="down", key="k", title="EMS draait niet", body="b"))
+    assert posted and posted[0][0].endswith("/t") and posted[0][2]["Title"] == "EMS draait niet"
+
+
+def test_ntfy_sink_is_silent_without_config_and_settings_read_never_writes(tmp_path: Path):
+    db = _settings_db(tmp_path, {})
+    posted = []
+    from ems.watchdog import Event
+
+    NtfySink(db, post=lambda *a: posted.append(a)).send(Event("down", "k", "t", "b"))
+    assert posted == []
+    assert read_settings(str(tmp_path / "missing.sqlite"), ["x"]) == {}
+    # Read-only connection: a write through the same URI mode is refused.
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        conn.execute("INSERT INTO settings VALUES ('a', '1', '')")
+        raise AssertionError("mode=ro must refuse writes")
+    except sqlite3.OperationalError:
+        pass
+    finally:
+        conn.close()
+
+
+# ---- EMS import ------------------------------------------------------------------------------
+
+class _Store:
+    def __init__(self):
+        self.rows: dict[str, tuple] = {}
+
+    async def add_notification(self, ts, key, title, body, *, confidence=None, dedupe_key=None):
+        if dedupe_key in self.rows:
+            return None
+        self.rows[dedupe_key] = (key, title, body)
+        return len(self.rows)
+
+
+def test_import_outages_once_per_outage_and_skips_blips(tmp_path: Path):
+    lines = [
+        {"start": "2026-11-22T21:00:00+00:00", "end": "2026-11-26T08:00:00+00:00",
+         "kind": "stalled", "alerted": True},
+        {"start": "2026-11-27T10:00:00+00:00", "end": "2026-11-27T10:03:00+00:00",
+         "kind": "unreachable", "alerted": False},
+    ]
+    (tmp_path / "outages.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+    store = _Store()
+    assert asyncio.run(import_outages(store, tmp_path)) == 1
+    assert asyncio.run(import_outages(store, tmp_path)) == 0, "deduped on re-read"
+    key, title, body = next(iter(store.rows.values()))
+    assert key == "ems_outage" and title == "EMS draaide niet"
+    assert "3,5 dagen" in body and "eigen stand" in body

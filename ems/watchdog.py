@@ -1,0 +1,440 @@
+"""External watchdog (#478): notice when EMS itself is down, wedged or restart-looping.
+
+The in-process heartbeat (`ems/runtime/heartbeat.py`, #431) exits a wedged process so launchd can
+restart it — but it cannot report anything when the process is dead, never comes back, or keeps
+dying. In Nov 2026 EMS recorded nothing for 5+ days and nobody noticed. This module is the
+observer OUTSIDE the EMS process:
+
+* launchd (StartInterval) runs ``python -m ems.watchdog --once`` every minute — a fresh, short-lived
+  process each time, so the watchdog itself cannot wedge;
+* each run probes the public ``/health/live`` (no auth: status, boot id and progress age only);
+* state lives in its OWN JSON file next to the database (never the EMS SQLite — a second writer
+  there could cost EMS a ``database is locked``, see #311);
+* after ``alert_after`` of continuous trouble it sends ONE alert, and ONE "back up" message on
+  recovery; finished outages are appended to ``outages.jsonl`` which EMS imports as an in-app
+  notification once it runs again (`import_outages`).
+
+Alert delivery goes through `AlertSink` so a later channel (APNs push to the iOS app — the next
+epic, #483) plugs in next to ntfy without touching the detection logic.
+
+Fail-safe: a run never raises; a broken sink, unreadable settings or a corrupt state file are
+logged and the run carries on. The watchdog never talks to the battery.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sqlite3
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Protocol
+
+_log = logging.getLogger("ems.watchdog")
+
+STATE_FILE = "watchdog_state.json"
+OUTAGES_FILE = "outages.jsonl"
+
+# Probe outcomes.
+OK = "ok"
+STALLED = "stalled"  # HTTP answers, but control/recorder made no progress for too long
+UNREACHABLE = "unreachable"  # no answer at all (process dead, crash-looping, port closed)
+
+
+@dataclass(frozen=True)
+class WatchdogConfig:
+    url: str = "http://127.0.0.1:8080/health/live"
+    timeout_s: float = 10.0
+    # Progress older than this counts as "stalled" (the in-process watchdog exits at 900 s).
+    stall_after_s: float = 600.0
+    # Continuous trouble needed before an alert (a normal restart takes well under a minute).
+    alert_after: timedelta = timedelta(minutes=15)
+    # This many NEW boot ids inside `restart_window` = a restart loop (alerted even while "up").
+    restart_alert_count: int = 3
+    restart_window: timedelta = timedelta(minutes=30)
+
+
+@dataclass(frozen=True)
+class Probe:
+    kind: str
+    boot_id: str | None = None
+    seconds_since_progress: float | None = None
+    detail: str = ""
+
+
+@dataclass
+class WatchdogState:
+    status: str = "up"  # "up" | "down"
+    down_since: str | None = None
+    down_kind: str | None = None
+    alerted: bool = False
+    last_boot_id: str | None = None
+    restarts: list[str] = field(default_factory=list)  # ISO times a NEW boot id was first seen
+    restart_alerted_at: str | None = None
+    last_probe_at: str | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> WatchdogState:
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in raw.items() if k in known})
+
+
+@dataclass(frozen=True)
+class Event:
+    """Something worth telling the resident. `key` is stable per occurrence (dedupe)."""
+
+    kind: str  # "down" | "recovered" | "restart_loop"
+    key: str
+    title: str
+    body: str
+    outage: dict | None = None  # recovered: {start, end, kind, alerted} for the ledger
+
+
+def _iso(t: datetime) -> str:
+    return t.astimezone(UTC).isoformat()
+
+
+def _parse(s: str) -> datetime:
+    return datetime.fromisoformat(s)
+
+
+def _duration_nl(d: timedelta) -> str:
+    minutes = max(1, int(round(d.total_seconds() / 60)))
+    if minutes < 90:
+        return f"{minutes} min"
+    hours = d.total_seconds() / 3600
+    if hours < 48:
+        return f"{hours:.1f} uur".replace(".", ",")
+    return f"{hours / 24:.1f} dagen".replace(".", ",")
+
+
+def _local(t: datetime, tz) -> str:
+    return t.astimezone(tz).strftime("%d-%m %H:%M")
+
+
+_CAUSE_NL = {
+    UNREACHABLE: "reageert niet (proces gestopt of start steeds opnieuw)",
+    STALLED: "reageert wel, maar meet en stuurt niet meer",
+}
+
+_HELP_NL = (
+    "De batterij valt intussen terug op haar eigen stand (veilig). "
+    "Kijk in ems/data/server.log en ems/data/server-crash.log; herstarten: "
+    "launchctl kickstart -k gui/$(id -u)/com.jeroenniesen.ems"
+)
+
+
+def step(
+    state: WatchdogState, probe: Probe, now: datetime, cfg: WatchdogConfig, *, tz=UTC,
+) -> tuple[WatchdogState, list[Event]]:
+    """Pure state transition for one probe. Returns the new state and the events to deliver."""
+    s = replace(state, restarts=list(state.restarts), last_probe_at=_iso(now))
+    events: list[Event] = []
+
+    # Restart tracking: a boot id we haven't seen before (and not the very first observation).
+    if probe.boot_id and probe.boot_id != s.last_boot_id:
+        if s.last_boot_id is not None:
+            s.restarts.append(_iso(now))
+        s.last_boot_id = probe.boot_id
+    window_start = now - cfg.restart_window
+    s.restarts = [r for r in s.restarts if _parse(r) >= window_start]
+    if len(s.restarts) >= cfg.restart_alert_count:
+        recent_alert = s.restart_alerted_at and _parse(s.restart_alerted_at) >= window_start
+        if not recent_alert:
+            s.restart_alerted_at = _iso(now)
+            events.append(Event(
+                kind="restart_loop",
+                key=f"watchdog:restart_loop:{s.restarts[0]}",
+                title="EMS herstart steeds opnieuw",
+                body=(f"EMS is {len(s.restarts)}× herstart in de laatste "
+                      f"{int(cfg.restart_window.total_seconds() // 60)} min. {_HELP_NL}"),
+            ))
+
+    if probe.kind == OK:
+        if s.status == "down" and s.down_since:
+            start = _parse(s.down_since)
+            outage = {"start": s.down_since, "end": _iso(now), "kind": s.down_kind,
+                      "alerted": s.alerted}
+            # Only tell the resident about recovery from an outage they were told about; short
+            # blips (a restart, a brief stall) are logged in the ledger but stay quiet.
+            if s.alerted:
+                events.append(Event(
+                    kind="recovered",
+                    key=f"watchdog:recovered:{s.down_since}",
+                    title="EMS draait weer",
+                    body=(f"EMS was {_duration_nl(now - start)} uit de lucht "
+                          f"({_local(start, tz)} – {_local(now, tz)}). Alles draait weer."),
+                    outage=outage,
+                ))
+            else:
+                events.append(Event(kind="blip", key=f"watchdog:blip:{s.down_since}",
+                                    title="", body="", outage=outage))
+        s.status, s.down_since, s.down_kind, s.alerted = "up", None, None, False
+        return s, events
+
+    # Trouble.
+    if s.status != "down":
+        s.status, s.down_since, s.down_kind, s.alerted = "down", _iso(now), probe.kind, False
+    else:
+        s.down_kind = probe.kind  # report the latest cause
+    start = _parse(s.down_since)  # type: ignore[arg-type]
+    if not s.alerted and now - start >= cfg.alert_after:
+        s.alerted = True
+        events.append(Event(
+            kind="down",
+            key=f"watchdog:down:{s.down_since}",
+            title="EMS draait niet",
+            body=(f"Sinds {_local(start, tz)} {_CAUSE_NL.get(probe.kind, 'werkt niet')}. "
+                  f"{_HELP_NL}"),
+        ))
+    return s, events
+
+
+# ---- probing --------------------------------------------------------------------------------
+
+GetFn = Callable[[str, float], dict]
+
+
+def _default_get(url: str, timeout: float) -> dict:
+    import httpx
+
+    r = httpx.get(url, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
+def probe(cfg: WatchdogConfig, *, get: GetFn = _default_get) -> Probe:
+    try:
+        body = get(cfg.url, cfg.timeout_s)
+    except Exception as exc:  # connection refused, timeout, HTTP error, bad JSON
+        return Probe(UNREACHABLE, detail=f"{type(exc).__name__}: {exc}"[:200])
+    boot_id = body.get("boot_id") if isinstance(body, dict) else None
+    progress = body.get("progress") if isinstance(body, dict) else None
+    age = progress.get("seconds_since_progress") if isinstance(progress, dict) else None
+    if isinstance(age, (int, float)) and age >= cfg.stall_after_s:
+        return Probe(STALLED, boot_id=boot_id, seconds_since_progress=float(age))
+    return Probe(OK, boot_id=boot_id,
+                 seconds_since_progress=float(age) if isinstance(age, (int, float)) else None)
+
+
+# ---- delivery -------------------------------------------------------------------------------
+
+class AlertSink(Protocol):
+    """One delivery channel. Must not raise (the runner guards it anyway)."""
+
+    name: str
+
+    def send(self, event: Event) -> None: ...
+
+
+def read_settings(db_path: str, keys: Sequence[str]) -> dict:
+    """Read a few runtime settings READ-ONLY (sqlite `mode=ro`, short busy timeout): never takes a
+    write lock on the EMS database. Missing DB/table/keys → {}."""
+    if not Path(db_path).is_file():
+        return {}
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+    except sqlite3.Error:
+        return {}
+    try:
+        marks = ",".join("?" for _ in keys)
+        rows = conn.execute(
+            f"SELECT key, value FROM settings WHERE key IN ({marks})", tuple(keys)).fetchall()
+    except sqlite3.Error:
+        return {}
+    finally:
+        conn.close()
+    out: dict = {}
+    for k, v in rows:
+        try:
+            out[k] = json.loads(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+PostFn = Callable[[str, bytes, dict], None]
+
+
+@dataclass
+class NtfySink:
+    """Push via the ntfy topic configured in EMS Settings (read at send time, read-only)."""
+
+    db_path: str
+    post: PostFn | None = None
+    name: str = "ntfy"
+
+    def send(self, event: Event) -> None:
+        cfg = read_settings(self.db_path,
+                            ("notify.ntfy_url", "notify.ntfy_topic", "notify.allow_lan_url"))
+        url = str(cfg.get("notify.ntfy_url") or "").strip()
+        topic = str(cfg.get("notify.ntfy_topic") or "").strip()
+        if not url or not topic:
+            return
+        from ems.notify import _default_post
+        from ems.url_safety import prepare_outbound_request
+
+        pinned, extra = prepare_outbound_request(
+            f"{url.rstrip('/')}/{topic}", allow_private=bool(cfg.get("notify.allow_lan_url")))
+        (self.post or _default_post)(pinned, event.body.encode(), {**extra, "Title": event.title})
+
+
+@dataclass
+class LogSink:
+    name: str = "log"
+
+    def send(self, event: Event) -> None:
+        _log.warning("watchdog %s: %s — %s", event.kind, event.title, event.body)
+
+
+# ---- files ----------------------------------------------------------------------------------
+
+def load_state(data_dir: Path) -> WatchdogState:
+    path = data_dir / STATE_FILE
+    try:
+        return WatchdogState.from_dict(json.loads(path.read_text()))
+    except FileNotFoundError:
+        return WatchdogState()
+    except (OSError, ValueError, TypeError):
+        _log.warning("watchdog state unreadable — starting fresh", exc_info=True)
+        return WatchdogState()
+
+
+def save_state(data_dir: Path, state: WatchdogState) -> None:
+    path = data_dir / STATE_FILE
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(asdict(state), indent=1))
+    os.replace(tmp, path)  # atomic: a crash mid-write never leaves a half file
+
+
+def append_outage(data_dir: Path, outage: dict) -> None:
+    with (data_dir / OUTAGES_FILE).open("a", encoding="utf-8") as f:
+        f.write(json.dumps(outage) + "\n")
+
+
+def read_outages(data_dir: Path) -> list[dict]:
+    path = data_dir / OUTAGES_FILE
+    out: list[dict] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return out
+    except OSError:
+        _log.warning("outage ledger unreadable", exc_info=True)
+        return out
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # a torn last line from a crash mid-append — skip it
+        if isinstance(row, dict) and row.get("start") and row.get("end"):
+            out.append(row)
+    return out
+
+
+# ---- run ------------------------------------------------------------------------------------
+
+def run_once(
+    data_dir: Path, cfg: WatchdogConfig, sinks: Sequence[AlertSink], *,
+    now: datetime | None = None, get: GetFn = _default_get, tz=UTC,
+) -> list[Event]:
+    """One watchdog tick. Never raises."""
+    now = now or datetime.now(UTC)
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        state = load_state(data_dir)
+        new_state, events = step(state, probe(cfg, get=get), now, cfg, tz=tz)
+        for ev in events:
+            if ev.outage is not None:
+                try:
+                    append_outage(data_dir, ev.outage)
+                except OSError:
+                    _log.warning("could not append outage ledger", exc_info=True)
+            if ev.kind == "blip":
+                continue
+            for sink in sinks:
+                try:
+                    sink.send(ev)
+                except Exception:
+                    _log.warning("watchdog sink %s failed (non-fatal)",
+                                  getattr(sink, "name", sink), exc_info=True)
+        save_state(data_dir, new_state)
+        return [e for e in events if e.kind != "blip"]
+    except Exception:
+        _log.exception("watchdog run failed (non-fatal)")
+        return []
+
+
+async def import_outages(
+    store, data_dir: Path, *, tz=UTC, min_duration=timedelta(minutes=15),
+) -> int:
+    """EMS side: turn finished outages from the watchdog ledger into one in-app notification each
+    (deduped on the outage start, so re-reading the ledger is harmless). In-app only — the
+    watchdog already pushed. Returns the number of new notifications. Never raises."""
+    added = 0
+    for row in read_outages(data_dir):
+        try:
+            start, end = _parse(row["start"]), _parse(row["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if end - start < min_duration:
+            continue
+        try:
+            row_id = await store.add_notification(
+                datetime.now(UTC).isoformat(), "ems_outage", "EMS draaide niet",
+                (f"Van {_local(start, tz)} tot {_local(end, tz)} ({_duration_nl(end - start)}) "
+                 "draaide EMS niet. De batterij stond in die tijd in haar eigen stand; "
+                 "metingen en besparing over die periode ontbreken."),
+                dedupe_key=f"ems_outage:{row['start']}",
+            )
+        except Exception:
+            _log.warning("outage import failed (non-fatal)", exc_info=True)
+            return added
+        if row_id is not None:
+            added += 1
+    return added
+
+
+def _resolve_paths(config_path: str) -> tuple[Path, str, int, str]:
+    """(data_dir, db_path, port, timezone) the same way `ems.main` resolves them."""
+    from ems.config import load_config
+
+    repo = Path(__file__).parent.parent
+    cfg = load_config(config_path)
+    db_path = Path(cfg.db_path)
+    if not db_path.is_absolute():
+        db_path = repo / db_path
+    port = int(cfg.web_port or 8080)
+    return db_path.parent / "watchdog", str(db_path), port, cfg.timezone
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m ems.watchdog",
+                                 description="External EMS watchdog (#478).")
+    ap.add_argument("--once", action="store_true",
+                    help="one tick and exit (the only mode; launchd/systemd schedule the ticks)")
+    ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--alert-after-min", type=float, default=15.0)
+    args = ap.parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        data_dir, db_path, port, tz_name = _resolve_paths(args.config)
+    except Exception:
+        _log.exception("watchdog: cannot read %s", args.config)
+        return 2
+    from zoneinfo import ZoneInfo
+
+    cfg = WatchdogConfig(url=f"http://127.0.0.1:{port}/health/live",
+                         alert_after=timedelta(minutes=args.alert_after_min))
+    sinks: list[AlertSink] = [LogSink(), NtfySink(db_path)]
+    run_once(data_dir, cfg, sinks, tz=ZoneInfo(tz_name))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

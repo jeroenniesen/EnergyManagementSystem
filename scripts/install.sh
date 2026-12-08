@@ -15,7 +15,7 @@
 #   1. installs `uv` (user-local) if missing — manages Python 3.12 for you
 #   2. uses your Node if present (>=18), else downloads a repo-local Node just for the build
 #   3. builds the React dashboard and syncs the Python environment
-#   4. installs LaunchAgent (macOS) or a systemd user service (Linux)
+#   4. installs LaunchAgent (macOS) or a systemd user service (Linux), plus the external watchdog
 #   5. starts it now and prints the URL
 #
 # Flags: --foreground (run in this terminal, skip auto-start)   --no-start (set up only)
@@ -26,6 +26,10 @@ cd "$REPO"
 NODE_VERSION="v22.11.0"
 LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+# External watchdog (#478): a separate, short-lived check every minute — it notices when EMS itself
+# is down, wedged or restart-looping (the in-process heartbeat can't report its own death).
+WD_LABEL="com.jeroenniesen.ems.watchdog"
+WD_PLIST="$HOME/Library/LaunchAgents/$WD_LABEL.plist"
 PORT="$(grep -E '^[[:space:]]*port:' config.yaml | head -1 | grep -oE '[0-9]+' || echo 8080)"
 FOREGROUND=0; START=1
 for a in "$@"; do case "$a" in --foreground) FOREGROUND=1;; --no-start) START=0;; esac; done
@@ -119,6 +123,29 @@ if [ "$OS" = "Darwin" ]; then
 PLIST
   launchctl unload "$PLIST" 2>/dev/null || true
   launchctl load "$PLIST"
+  cat > "$WD_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$WD_LABEL</string>
+  <key>WorkingDirectory</key><string>$REPO</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$UV</string><string>run</string><string>python</string>
+    <string>-m</string><string>ems.watchdog</string><string>--once</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>$HOME/.local/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key><integer>60</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$REPO/ems/data/watchdog.log</string>
+  <key>StandardErrorPath</key><string>$REPO/ems/data/watchdog.log</string>
+</dict></plist>
+PLIST
+  launchctl unload "$WD_PLIST" 2>/dev/null || true
+  launchctl load "$WD_PLIST"
 else
   command -v systemctl >/dev/null 2>&1 || die "systemctl is required for Linux auto-start; use --foreground instead"
   say "Installing the auto-start service (systemd user service)…"
@@ -145,8 +172,30 @@ RestartSec=3
 [Install]
 WantedBy=default.target
 SERVICE
+  cat > "$SYSTEMD_USER_DIR/smart-energy-manager-watchdog.service" <<SERVICE
+[Unit]
+Description=Smart Energy Manager external watchdog (one check)
+
+[Service]
+Type=oneshot
+WorkingDirectory=$REPO
+Environment=PATH=$(dirname "$UV"):$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=$UV run python -m ems.watchdog --once
+SERVICE
+  cat > "$SYSTEMD_USER_DIR/smart-energy-manager-watchdog.timer" <<TIMER
+[Unit]
+Description=Run the Smart Energy Manager watchdog every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+TIMER
   systemctl --user daemon-reload
   systemctl --user enable --now "$SERVICE_NAME"
+  systemctl --user enable --now smart-energy-manager-watchdog.timer
 fi
 
 # 5. Wait for health + report --------------------------------------------------------------------
