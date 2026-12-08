@@ -327,6 +327,44 @@ public struct APIClient: Sendable {
         }
     }
 
+    public func registerPushDevice(token: String, env: String, topic: String) async throws -> PushDeviceRegistration {
+        try await pushRequest(
+            "api/push/devices", method: "POST",
+            body: ["token": token, "env": env, "topic": topic]
+        )
+    }
+
+    public func unregisterPushDevice(token: String) async throws -> PushDeviceRemoval {
+        try await pushRequest("api/push/devices", method: "DELETE", body: ["token": token])
+    }
+
+    public func pushStatus() async throws -> PushStatus {
+        try await get("api/push/status", as: PushStatus.self)
+    }
+
+    public func sendTestPush() async throws -> PushTestResult {
+        try await pushRequest("api/push/test", method: "POST")
+    }
+
+    private func pushRequest<T: Decodable>(
+        _ path: String, method: String, body: [String: String]? = nil
+    ) async throws -> T {
+        var request = URLRequest(url: url(path))
+        request.httpMethod = method
+        if let token, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        let (data, response) = try await transport.data(for: request)
+        guard (200 ..< 300).contains(response.statusCode) else {
+            throw APIClientError.httpStatus(response.statusCode)
+        }
+        return try JSONDecoder.ems.decode(T.self, from: data)
+    }
+
     private func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
         var request = URLRequest(url: url(path))
         request.httpMethod = "GET"

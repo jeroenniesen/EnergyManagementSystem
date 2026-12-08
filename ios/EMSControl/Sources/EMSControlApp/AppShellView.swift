@@ -3,6 +3,7 @@ import EMSControlCore
 
 struct AppShellView: View {
     @Environment(DashboardStore.self) private var dashboardStore
+    @Environment(NotificationRouter.self) private var notificationRouter
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var chatStore = ChatStore(client: nil)
@@ -10,21 +11,22 @@ struct AppShellView: View {
     @State private var activityStore = ActivityStore(client: nil)
     @State private var carStore = CarStore(client: nil)
     @State private var notificationsStore = NotificationsStore(client: nil)
-    @State private var selectedTab: AppTab = .dashboard
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
     }
 
     var body: some View {
+        @Bindable var notificationRouter = notificationRouter
         ZStack {
             themeColor(theme.background)
                 .ignoresSafeArea()
 
-            if dashboardStore.snapshot == nil {
+            if dashboardStore.snapshot == nil,
+               dashboardStore.client == nil || !notificationRouter.hasOpenedNotification {
                 ConnectionView()
             } else {
-                TabView(selection: $selectedTab) {
+                TabView(selection: $notificationRouter.selectedTab) {
                     DashboardView(notificationsStore: notificationsStore)
                         .tabItem { Label("Dashboard", systemImage: "bolt.horizontal.circle") }
                         .tag(AppTab.dashboard)
@@ -41,6 +43,7 @@ struct AppShellView: View {
                         .tabItem { Label("Chat", systemImage: "message") }
                         .tag(AppTab.chat)
                 }
+                .id(notificationRouter.navigationRevision)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if dashboardStore.demoSessionActive,
                        !ProcessInfo.processInfo.arguments.contains("-UITestingScreenshots") {
@@ -52,6 +55,9 @@ struct AppShellView: View {
         .tint(themeColor(theme.accent))
         .toolbarBackground(themeColor(theme.panel), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .onChange(of: dashboardStore.client != nil) { _, isConnected in
+            if !isConnected { notificationRouter.resetAfterDisconnect() }
+        }
         .task {
             // UI-screenshot / preview hook: land straight on the demo dashboard when launched
             // with EMS_UI_DEMO=1 in the environment. Never fires on a normal launch.
@@ -86,7 +92,8 @@ struct AppShellView: View {
         .task(id: notificationsSessionKey) {
             await syncNotificationsSession()
         }
-        .task(id: selectedTab) {
+        .task(id: notificationRouter.selectedTab) {
+            let selectedTab = notificationRouter.selectedTab
             if selectedTab == .insights, insightsStore.client != nil, insightsStore.report == nil {
                 await insightsStore.refresh()
             }
@@ -194,7 +201,7 @@ struct AppShellView: View {
     }
 }
 
-private enum AppTab {
+enum AppTab {
     case dashboard
     case insights
     case car

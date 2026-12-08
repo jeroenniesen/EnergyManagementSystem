@@ -19,17 +19,12 @@ struct DashboardView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if let snapshot = dashboardStore.snapshot {
-                            let failure = dashboardStore.failureState
-                            // B-09 / #129: unreachable/stale uses the same three-line anatomy as web #73
-                            // (message + failsafe + Laatst bekend) — never a bare "Stale" badge alone.
-                            if failure.showUnreachableBanner {
-                                UnreachableFailureBanner(
-                                    lastUpdatedAt: failure.lastContactAt,
-                                    theme: theme
-                                )
-                            }
+                        let failure = dashboardStore.failureState
+                        if failure.showUnreachableBanner {
+                            UnreachableFailureBanner(lastUpdatedAt: failure.lastContactAt, theme: theme)
+                        }
 
+                        if let snapshot = dashboardStore.snapshot {
                             // Web #143 hides the hero while unreachable so a stale "Nothing needed"
                             // / live-looking Mode pill never sits under the outage banner.
                             if !failure.hideLiveStatusCard {
@@ -114,7 +109,7 @@ struct DashboardView: View {
             }
             .navigationTitle("Dashboard")
             .toolbar {
-                if dashboardStore.snapshot != nil {
+                if dashboardStore.snapshot != nil || dashboardStore.client != nil {
                     Button {
                         showsSettings = true
                     } label: {
@@ -148,6 +143,7 @@ struct DashboardView: View {
 }
 
 private struct HomeStatePanel: View {
+    @Environment(DashboardStore.self) private var dashboardStore
     let snapshot: MobileDashboardSnapshot
     let nextRefreshAt: Date?
     let theme: EMSTheme

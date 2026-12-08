@@ -13,6 +13,8 @@
 		03BCFFC4E5ACF67ED5DA059F /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257B061EB9A96671DDB32DC5 /* InsightsView.swift */; };
 		042F4F18CFE0650AA449CAAC /* InsightsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */; };
 		04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */; };
+		05D133F57321EB8D44BDAED3 /* PushModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CA1BE6EC241811C4F93B46 /* PushModels.swift */; };
+		09F6ED871C4835B8457D1C3A /* PushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */; };
 		0D0F6681CE829F1EC4356E68 /* EMSControlCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0D87044D1DD83D7B05AC4069 /* EMSTimelineProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00226AD26ECD7A7800E34475 /* EMSTimelineProvider.swift */; };
 		11FA1C3B8004F5455745065D /* DemoModeScreenshotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A17B5A033323A32A33889C /* DemoModeScreenshotsUITests.swift */; };
@@ -31,6 +33,7 @@
 		5D3E676405A9AC5E9B819120 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D90E4C3625F5CBBBB665180 /* Theme.swift */; };
 		71EE4BF19B1AE73BBF143945 /* WidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3115F953EFDB46663E1E7408 /* WidgetSupport.swift */; };
 		729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */; };
+		7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D934C791ABD074D7BA3D403E /* Localizable.xcstrings */; };
 		76ABF2D1AF12E76FCA0F984E /* SeriesGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */; };
 		7803F39C51A24A96E54556FB /* NotificationsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44D90E919EBD89422A67BCB /* NotificationsStore.swift */; };
 		787676AAC65CC3EFD9FF0E54 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB11B9536D721D347D9429D /* ActivityView.swift */; };
@@ -38,6 +41,7 @@
 		7E7EC9CB9EF6D3C23CB1E1FF /* EMSWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81C65C37F0360A3E36856B3C /* EMSWidgetBundle.swift */; };
 		869F6EB25417A0F2A4D2613A /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13253B7C77956C58739FA336 /* Models.swift */; };
 		8D0B21A731D261A512DA1AC7 /* EMSWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 14BCF6378F4A63CC1232715D /* EMSWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		93CC80AA8A26D6C53AD09D0E /* PushSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */; };
 		9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */; };
 		A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE34CB449C6E2540E29A004B /* NotificationsModels.swift */; };
 		A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E410739D2A3710496D0625 /* DashboardView.swift */; };
@@ -49,6 +53,7 @@
 		B89A9A0ED173E773CA085069 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */; };
 		C32DD176D4AC4B7979994319 /* KeychainCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F931E1AEC5676B6174B3A76F /* KeychainCredentialStore.swift */; };
 		C9F13CEE37D770D72BFECADC /* demo-faq.json in Resources */ = {isa = PBXBuildFile; fileRef = E720AFC468AEF7CC68D269FB /* demo-faq.json */; };
+		CC8670A0DCBE3C785F2F6EB0 /* PushAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */; };
 		CE05537D943C4DEF4E95F80E /* demo-chat.json in Resources */ = {isa = PBXBuildFile; fileRef = 994E14FBDEF1C0F89AC9E28C /* demo-chat.json */; };
 		CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */; };
 		D26583CB40FD4B9525AF4F6A /* CarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE8E5DCF24A00DA770185CB /* CarStore.swift */; };
@@ -58,6 +63,7 @@
 		EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CB1980979D24B5EA49FBE4 /* AppShellView.swift */; };
 		F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */; };
 		F9D6B9F8ED1B8F823AE35213 /* EMSWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCEB78668E11698B72193C5B /* EMSWidgetViews.swift */; };
+		FF2E27B3E205F138D4DE7C8B /* NotificationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -129,6 +135,7 @@
 		24CB1980979D24B5EA49FBE4 /* AppShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellView.swift; sourceTree = "<group>"; };
 		257B061EB9A96671DDB32DC5 /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
 		25C474902F0FBA9F9478CE8D /* CarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarView.swift; sourceTree = "<group>"; };
+		29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouter.swift; sourceTree = "<group>"; };
 		2B9061823F17E42906990E53 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
 		2DC5EEC3A04E938FD71E41C8 /* ISOTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISOTimestamp.swift; sourceTree = "<group>"; };
 		2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailureCopy.swift; sourceTree = "<group>"; };
@@ -138,11 +145,14 @@
 		378862CC33548C4C96596B8A /* ConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionView.swift; sourceTree = "<group>"; };
 		3CB11B9536D721D347D9429D /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreachableFailureBanner.swift; sourceTree = "<group>"; };
+		47CA1BE6EC241811C4F93B46 /* PushModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushModels.swift; sourceTree = "<group>"; };
 		4D90E4C3625F5CBBBB665180 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = EMSControlCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesGeometry.swift; sourceTree = "<group>"; };
 		666215802737C6356279F9E7 /* CarTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarTab.swift; sourceTree = "<group>"; };
+		66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushSettingsSection.swift; sourceTree = "<group>"; };
 		6945AC6CBCB3CA4B93980458 /* EMSWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EMSWidget.entitlements; sourceTree = "<group>"; };
+		6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushAppDelegate.swift; sourceTree = "<group>"; };
 		6DB935CCB5A775854090C566 /* DashboardFailureState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardFailureState.swift; sourceTree = "<group>"; };
 		720F711D71B00AC0F6976700 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		78E410739D2A3710496D0625 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
@@ -167,6 +177,8 @@
 		C44D90E919EBD89422A67BCB /* NotificationsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsStore.swift; sourceTree = "<group>"; };
 		C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		D934C791ABD074D7BA3D403E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
 		DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSControlApp.swift; sourceTree = "<group>"; };
 		E720AFC468AEF7CC68D269FB /* demo-faq.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-faq.json"; sourceTree = "<group>"; };
 		EF375253F30C14F1CEE19648 /* EMSControlUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EMSControlUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -258,6 +270,7 @@
 				BE34CB449C6E2540E29A004B /* NotificationsModels.swift */,
 				C44D90E919EBD89422A67BCB /* NotificationsStore.swift */,
 				A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */,
+				47CA1BE6EC241811C4F93B46 /* PushModels.swift */,
 				6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */,
 				C10928FD46649449E9D7A9F3 /* ServerAddressValidator.swift */,
 				033DDC49ECE87F18564D3288 /* ServerDiscovery.swift */,
@@ -289,8 +302,13 @@
 				DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */,
 				001C06DC7E770182FD4B1DBB /* Info.plist */,
 				257B061EB9A96671DDB32DC5 /* InsightsView.swift */,
+				D934C791ABD074D7BA3D403E /* Localizable.xcstrings */,
+				29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */,
 				2B9061823F17E42906990E53 /* NotificationsView.swift */,
 				C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */,
+				6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */,
+				DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */,
+				66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */,
 				D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */,
 				3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */,
 				8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */,
@@ -408,7 +426,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					2ABADC3354F0EE1A72EEF101 = {
 						DevelopmentTeam = C32G3GV975;
@@ -431,6 +449,7 @@
 			knownRegions = (
 				Base,
 				en,
+				nl,
 			);
 			mainGroup = 20FA0B9670A929F1CAA46D80;
 			minimizedProjectReferenceProxies = 1;
@@ -469,6 +488,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */,
+				7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */,
 				04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */,
 				CE05537D943C4DEF4E95F80E /* demo-chat.json in Resources */,
 				211D0CD0F3242A3EF71BD8AE /* demo-dashboard.json in Resources */,
@@ -520,6 +540,7 @@
 				869F6EB25417A0F2A4D2613A /* Models.swift in Sources */,
 				A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */,
 				7803F39C51A24A96E54556FB /* NotificationsStore.swift in Sources */,
+				05D133F57321EB8D44BDAED3 /* PushModels.swift in Sources */,
 				76ABF2D1AF12E76FCA0F984E /* SeriesGeometry.swift in Sources */,
 				B1C9A8640321DD1AA1C7D313 /* ServerAddressValidator.swift in Sources */,
 				7E7073E900977C467AD6C209 /* ServerDiscovery.swift in Sources */,
@@ -540,7 +561,11 @@
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
 				729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */,
 				03BCFFC4E5ACF67ED5DA059F /* InsightsView.swift in Sources */,
+				FF2E27B3E205F138D4DE7C8B /* NotificationRouter.swift in Sources */,
 				145FB2DA6CB9ACB0352B4CED /* NotificationsView.swift in Sources */,
+				CC8670A0DCBE3C785F2F6EB0 /* PushAppDelegate.swift in Sources */,
+				09F6ED871C4835B8457D1C3A /* PushRegistration.swift in Sources */,
+				93CC80AA8A26D6C53AD09D0E /* PushSettingsSection.swift in Sources */,
 				CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */,
 				F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */,
 				3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */,
@@ -576,6 +601,8 @@
 		07249B60E39A804AE36E91EE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = sandbox;
+				APS_SIGNING_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Sources/EMSControlApp/EMSControl.entitlements;
@@ -837,6 +864,8 @@
 		DFEBD9C395A4BC6201A67592 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = production;
+				APS_SIGNING_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Sources/EMSControlApp/EMSControl.entitlements;
