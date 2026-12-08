@@ -11,6 +11,8 @@ struct AppShellView: View {
     @State private var carStore = CarStore(client: nil)
     @State private var notificationsStore = NotificationsStore(client: nil)
     @State private var selectedTab: AppTab = .dashboard
+    @State private var savingsRequest = 0
+    @State private var carDestination: CarDashboardDestination?
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
@@ -25,13 +27,26 @@ struct AppShellView: View {
                 ConnectionView()
             } else {
                 TabView(selection: $selectedTab) {
-                    DashboardView(notificationsStore: notificationsStore)
+                    DashboardView(
+                        notificationsStore: notificationsStore,
+                        openSavings: { period in
+                            Task {
+                                selectedTab = .insights
+                                savingsRequest += 1
+                                await insightsStore.openCurrentPeriod(period)
+                            }
+                        },
+                        openCar: { destination in
+                            carDestination = destination
+                            selectedTab = .car
+                        }
+                    )
                         .tabItem { Label("Dashboard", systemImage: "bolt.horizontal.circle") }
                         .tag(AppTab.dashboard)
-                    InsightsView(store: insightsStore)
+                    InsightsView(store: insightsStore, notificationsStore: notificationsStore, savingsRequest: savingsRequest)
                         .tabItem { Label("Insights", systemImage: "chart.xyaxis.line") }
                         .tag(AppTab.insights)
-                    CarView(store: carStore)
+                    CarView(store: carStore, dashboardDestination: $carDestination)
                         .tabItem { Label("Car", systemImage: "car.fill") }
                         .tag(AppTab.car)
                     ActivityView(store: activityStore)
@@ -41,17 +56,18 @@ struct AppShellView: View {
                         .tabItem { Label("Chat", systemImage: "message") }
                         .tag(AppTab.chat)
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if dashboardStore.demoSessionActive,
-                       !ProcessInfo.processInfo.arguments.contains("-UITestingScreenshots") {
-                        DemoModeBanner(theme: theme)
-                    }
-                }
             }
         }
         .tint(themeColor(theme.accent))
         .toolbarBackground(themeColor(theme.panel), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .onChange(of: dashboardStore.snapshot == nil) { _, disconnected in
+            if disconnected {
+                selectedTab = .dashboard
+                savingsRequest = 0
+                carDestination = nil
+            }
+        }
         .task {
             // UI-screenshot / preview hook: land straight on the demo dashboard when launched
             // with EMS_UI_DEMO=1 in the environment. Never fires on a normal launch.
@@ -87,7 +103,7 @@ struct AppShellView: View {
             await syncNotificationsSession()
         }
         .task(id: selectedTab) {
-            if selectedTab == .insights, insightsStore.client != nil, insightsStore.report == nil {
+            if selectedTab == .insights, insightsStore.client != nil, insightsStore.report == nil, !insightsStore.isLoading {
                 await insightsStore.refresh()
             }
             if selectedTab == .activity, activityStore.client != nil, activityStore.entries.isEmpty {
@@ -202,23 +218,38 @@ private enum AppTab {
     case chat
 }
 
-private struct DemoModeBanner: View {
-    let theme: EMSTheme
+extension View {
+    func emsDemoBanner() -> some View {
+        modifier(DemoModeBanner())
+    }
+}
 
-    var body: some View {
+private struct DemoModeBanner: ViewModifier {
+    @Environment(DashboardStore.self) private var dashboardStore
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let theme = colorScheme == .dark ? EMSTheme.dark : EMSTheme.light
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            if dashboardStore.demoSessionActive,
+               !ProcessInfo.processInfo.arguments.contains("-UITestingScreenshots") {
+                banner(theme)
+            }
+        }
+    }
+
+    private func banner(_ theme: EMSTheme) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "play.rectangle.on.rectangle")
-            Text("Demo")
-                .font(.subheadline.weight(.semibold))
-            Text("— sample data only, no live EMS connection")
-                .font(.caption)
-                .lineLimit(2)
+            Text("Demo mode · Sample data")
+                .font(.subheadline.weight(.medium))
         }
-        .foregroundStyle(themeColor(theme.background))
+        .foregroundStyle(themeColor(theme.text))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(themeColor(theme.amber))
+        .padding(.vertical, 6)
+        .background(themeColor(theme.secondaryPanel))
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("demo.mode.banner")
         .accessibilityLabel("Demo mode active")
     }

@@ -102,6 +102,7 @@ struct ChatView: View {
                 }
                 .padding(.top, 16)
             }
+            .emsDemoBanner()
             .navigationTitle("Chat")
             .task(id: sessionSignature) {
                 await synchronizeStore()

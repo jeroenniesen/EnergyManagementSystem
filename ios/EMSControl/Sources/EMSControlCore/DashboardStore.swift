@@ -6,6 +6,7 @@ import Observation
 public final class DashboardStore {
     public var client: APIClient?
     public private(set) var snapshot: MobileDashboardSnapshot?
+    public private(set) var monthlyFinance: FinanceSnapshot?
     public private(set) var isLoading = false
     public private(set) var isStale = false
     /// Wall-clock of the last successful dashboard fetch — drives B-09 "Laatst bekend" (#129).
@@ -22,6 +23,7 @@ public final class DashboardStore {
     public private(set) var demoSessionActive = false
     /// Bumped when leaving a live session (demo / forget / 401) so in-flight fetches cannot apply.
     private var sessionGeneration = 0
+    private var refreshGeneration = 0
 
     /// B-09 presentation flags — hide live status card / alerts under the outage banner; cold fail
     /// (saved client, no snapshot) surfaces the same banner with `Laatst bekend —`.
@@ -69,19 +71,21 @@ public final class DashboardStore {
         }
 
         isLoading = true
-        defer { isLoading = false }
+        refreshGeneration += 1
+        let refresh = refreshGeneration
+        defer { if refresh == refreshGeneration { isLoading = false } }
 
         let generation = sessionGeneration
         do {
             let response = try await client.fetchDashboard()
-            guard generation == sessionGeneration else { return }
+            guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             snapshot = response
             nextRefreshAt = response.generatedAt.addingTimeInterval(TimeInterval(response.cacheTTLSeconds))
             isStale = false
             lastUpdatedAt = Date()
             lastError = nil
         } catch APIClientError.httpStatus(401) {
-            guard generation == sessionGeneration else { return }
+            guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             // The session/token is no longer valid. Bounce back to the login screen rather than
             // showing stale data behind a dead token. Keep the saved server URL (do NOT forget it)
             // so re-login can prefill it; drop the live client + snapshot so AppShellView shows
@@ -98,7 +102,7 @@ public final class DashboardStore {
             lastError = nil
             invalidateLiveSession()
         } catch {
-            guard generation == sessionGeneration else { return }
+            guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             // Keep lastUpdatedAt from the prior success so "Laatst bekend hh:mm" stays honest.
             isStale = snapshot != nil
             lastError = String(describing: error)
@@ -156,6 +160,15 @@ public final class DashboardStore {
     public func refreshWhenDue(now: Date = Date()) async {
         guard shouldRefresh(now: now) else { return }
         await refresh()
+    }
+
+    public func refreshMonthlyFinance() async {
+        guard let client else { return }
+        let generation = sessionGeneration
+        let finance = try? await client.fetchFinance(period: .month)
+        guard !Task.isCancelled, generation == sessionGeneration,
+              self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
+        monthlyFinance = finance
     }
 
     /// Fallback connect path for a MANUALLY-PASTED access token (machine-token users), not the
@@ -234,6 +247,8 @@ public final class DashboardStore {
 
     private func invalidateLiveSession() {
         sessionGeneration &+= 1
+        isLoading = false
+        monthlyFinance = nil
     }
 
     /// Clears widget demo state left after a force-quit while the in-memory demo session is gone.

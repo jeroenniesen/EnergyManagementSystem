@@ -5,6 +5,7 @@ final class DemoModeUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
     func testDemoModeWalksAllTabs() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset"]
@@ -57,10 +58,66 @@ final class DemoModeUITests: XCTestCase {
                 .waitForExistence(timeout: 5)
         )
 
+        tabBar.buttons["Dashboard"].tap()
         app.buttons["dashboard.settings"].tap()
         app.buttons["settings.leaveDemo"].tap()
-        app.buttons["Leave Demo"].tap()
+        app.sheets["Leave demo?"].buttons["Leave Demo"].tap()
 
         XCTAssertTrue(viewDemo.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testDashboardOpensPlanSavingsCarAndNotifications() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+
+        let plan = app.buttons["dashboard.plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertTrue(plan.isHittable)
+        plan.tap()
+        XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Battery charge"].exists)
+        app.navigationBars["Battery plan"].buttons.firstMatch.tap()
+
+        app.buttons["dashboard.savings"].tap()
+        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["insights.plan.estimate"].firstMatch.waitForExistence(timeout: 3))
+
+        app.tabBars.buttons["Dashboard"].tap()
+        app.buttons["dashboard.car"].tap()
+        XCTAssertTrue(app.navigationBars["Car"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["car.tab.content"].firstMatch.exists)
+
+        app.tabBars.buttons["Dashboard"].tap()
+        app.buttons["dashboard.notifications"].tap()
+        XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 3))
+        app.navigationBars["Notifications"].buttons.firstMatch.tap()
+
+        let systemDetails = app.buttons["dashboard.system"]
+        if !systemDetails.isHittable { app.swipeUp() }
+        systemDetails.tap()
+        XCTAssertTrue(app.navigationBars["System details"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Live readings"].exists)
+    }
+
+    @MainActor
+    func testDashboardInDutchWithAccessibilityTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["De zon voorziet je huis van stroom"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.metric.battery"].firstMatch.exists)
+        let plan = app.buttons["dashboard.plan"]
+        if !plan.isHittable { app.swipeUp() }
+        XCTAssertTrue(plan.isHittable)
+        plan.tap()
+        XCTAssertTrue(app.navigationBars["Batterijplan"].waitForExistence(timeout: 3))
     }
 }

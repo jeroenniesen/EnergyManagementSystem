@@ -1,9 +1,13 @@
 import SwiftUI
 import EMSControlCore
 
+enum CarDashboardDestination: Hashable {
+    case plan, battery, schedule
+}
+
 // The Car tab (iOS parity iteration 1): a first-class home for everything about the car, mirroring
 // the web's Car view (ems/web/frontend/src/Car.tsx). In order:
-//   (a) the full advisory charge-timing card (the shared CarPanel the dashboard shows compact),
+//   (a) the advisory charge-timing card,
 //       read from the dashboard snapshot's carPlan — a single fetched-every-cycle source;
 //   (b) "While the car charges" — the home BATTERY's behaviour during a charging session (master
 //       toggle + four modes + the fixed-watts stepper), saved immediately via POST /api/settings;
@@ -15,6 +19,8 @@ struct CarView: View {
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
     let store: CarStore
+    @Binding var dashboardDestination: CarDashboardDestination?
+    @State private var editBatteryOnArrival = false
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
@@ -35,26 +41,40 @@ struct CarView: View {
         NavigationStack {
             ZStack {
                 background
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if carPlan.enabled {
-                            CarPanel(carPlan: carPlan, theme: theme, variant: .full)
-                                .accessibilityIdentifier("car.tab.content")
-                        } else {
-                            CarChargingOffCard(theme: theme)
-                        }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if carPlan.enabled {
+                                CarPanel(
+                                    carPlan: carPlan, theme: theme,
+                                    showBatteryEditorOnArrival: $editBatteryOnArrival
+                                )
+                                    .accessibilityIdentifier("car.tab.content")
+                                    .id(CarDashboardDestination.plan)
+                            } else {
+                                CarChargingOffCard(theme: theme)
+                            }
 
-                        CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
-                        CarScheduleCard(store: store, theme: theme)
-                        CarSessionsCard(
-                            sessions: store.sessions,
-                            isLoading: store.isLoading && !store.loaded,
-                            theme: theme
-                        )
+                            CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
+                            CarScheduleCard(store: store, theme: theme)
+                                .id(CarDashboardDestination.schedule)
+                            CarSessionsCard(
+                                sessions: store.sessions,
+                                isLoading: store.isLoading && !store.loaded,
+                                theme: theme
+                            )
+                        }
+                        .padding()
                     }
-                    .padding()
+                    .onChange(of: dashboardDestination, initial: true) { _, destination in
+                        guard let destination else { return }
+                        if destination == .battery { editBatteryOnArrival = true }
+                        proxy.scrollTo(destination == .battery ? CarDashboardDestination.plan : destination, anchor: .top)
+                        dashboardDestination = nil
+                    }
                 }
             }
+            .emsDemoBanner()
             .navigationTitle("Car")
             .refreshable {
                 if store.client != nil { await store.refresh() }

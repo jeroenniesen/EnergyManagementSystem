@@ -3,7 +3,12 @@ import EMSControlCore
 
 struct InsightsView: View {
     @Bindable var store: InsightsStore
+    @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
+    let notificationsStore: NotificationsStore
+    let savingsRequest: Int
+    @State private var showsOpportunities = false
+    @State private var lastSavingsRequest = 0
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
@@ -14,56 +19,92 @@ struct InsightsView: View {
             ZStack {
                 background
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        header
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            header
 
-                        if store.isStale {
-                            StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
-                        }
+                            if store.isStale {
+                                StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
+                            }
 
-                        if let error = store.errorMessage, store.report == nil {
-                            MessagePanel(text: "Could not load this report. \(error)", systemImage: "wifi.exclamationmark", theme: theme)
-                        } else if store.isLoading && store.report == nil {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(28)
-                                .background(themeColor(theme.panel))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        } else if let report = store.report, !report.flows.hasData {
-                            MessagePanel(text: "No energy recorded for this \(store.period.rawValue) yet.", systemImage: "chart.bar.xaxis", theme: theme)
-                        } else if let report = store.report {
-                            if let line = headline(for: report), !line.isEmpty {
-                                Text(line)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(themeColor(theme.text))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("insights.report.headline")
-                                    .padding(16)
+                            VStack(alignment: .leading, spacing: 12) {
+                                if let finance = store.finance {
+                                    FinanceInsightsPanel(finance: finance, provisional: store.report?.provisional == true, theme: theme)
+                                }
+                                if store.period == .day, let label = store.report?.label,
+                                   let snapshot = dashboardStore.snapshot, label == snapshot.report.label,
+                                   !dashboardStore.failureState.showUnreachableBanner,
+                                   let estimate = snapshot.savings.todayEur {
+                                    LabeledContent("Expected today (plan)", value: euro(estimate))
+                                        .font(.subheadline)
+                                        .accessibilityIdentifier("insights.plan.estimate")
+                                }
+                            }
+                            .id("savings")
+
+                            if let error = store.errorMessage, store.report == nil {
+                                MessagePanel(text: "Could not load this report. \(error)", systemImage: "wifi.exclamationmark", theme: theme)
+                            } else if store.isLoading && store.report == nil {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                                    .padding(28)
                                     .background(themeColor(theme.panel))
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            } else if let report = store.report, !report.flows.hasData {
+                                MessagePanel(text: "No energy recorded for this \(store.period.rawValue) yet.", systemImage: "chart.bar.xaxis", theme: theme)
+                            } else if let report = store.report {
+                                if let line = headline(for: report), !line.isEmpty {
+                                    Text(line)
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundStyle(themeColor(theme.text))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityIdentifier("insights.report.headline")
+                                        .padding(16)
+                                        .background(themeColor(theme.panel))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+
+                                ScoreExplanationGrid(scores: report.scores, theme: theme)
+
+                                if !report.series.isEmpty {
+                                    EnergyBehaviorPanel(report: report, period: store.period, theme: theme)
+                                }
+
+                                FlowReportPanel(report: report, theme: theme)
                             }
 
-                            ScoreExplanationGrid(scores: report.scores, theme: theme)
-
-                            if !report.series.isEmpty {
-                                EnergyBehaviorPanel(report: report, period: store.period, theme: theme)
-                            }
-
-                            FlowReportPanel(report: report, theme: theme)
-
-                            if let finance = store.finance {
-                                FinanceInsightsPanel(finance: finance, theme: theme)
-                            }
+                            WeekDigestPanel(store: notificationsStore, theme: theme)
                         }
+                        .padding()
                     }
-                    .padding()
+                    .onChange(of: savingsRequest, initial: true) { _, request in
+                        guard request > 0, request != lastSavingsRequest else { return }
+                        lastSavingsRequest = request
+                        // Finance starts immediately below the period controls.
+                        proxy.scrollTo("savings", anchor: .top)
+                    }
                 }
             }
+            .emsDemoBanner()
             .navigationTitle("Insights")
+            .toolbar {
+                if store.client != nil {
+                    Button {
+                        showsOpportunities = true
+                    } label: {
+                        Label("Opportunities", systemImage: "lightbulb")
+                    }
+                }
+            }
+            .sheet(isPresented: $showsOpportunities) {
+                if let client = store.client {
+                    OpportunitiesView(client: client)
+                }
+            }
             .refreshable { await store.refresh() }
-            .task(id: "\(store.client?.baseURL.absoluteString ?? "demo")-\(store.period.rawValue)-\(store.anchor)") {
-                if store.client != nil, store.report == nil {
+            .task(id: store.client?.baseURL) {
+                if store.client != nil, store.report == nil, !store.isLoading {
                     await store.refresh()
                 }
             }
@@ -72,10 +113,6 @@ struct InsightsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your energy scores and where every kWh went.")
-                .font(.subheadline)
-                .foregroundStyle(themeColor(theme.muted))
-
             Picker("Reporting period", selection: Binding(
                 get: { store.period },
                 set: { period in Task { await store.setPeriod(period) } }
@@ -85,6 +122,7 @@ struct InsightsView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .disabled(store.client == nil)
 
             HStack(spacing: 12) {
                 Button {
@@ -94,6 +132,7 @@ struct InsightsView: View {
                         .frame(width: 34, height: 34)
                 }
                 .buttonStyle(.bordered)
+                .disabled(store.client == nil)
                 .accessibilityLabel("Previous period")
 
                 Text(store.report?.label ?? store.anchor)
@@ -108,7 +147,7 @@ struct InsightsView: View {
                         .frame(width: 34, height: 34)
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.report?.partial == true)
+                .disabled(!store.canMoveForward)
                 .accessibilityLabel("Next period")
             }
         }
@@ -483,37 +522,153 @@ private struct FlowMetric: View {
     }
 }
 
+private struct OpportunitiesView: View {
+    let client: APIClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var opportunities: OpportunitiesSnapshot?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let opportunities {
+                    if let message = statusMessage(for: opportunities) {
+                        Text(message)
+                    }
+                    ForEach(opportunities.items) { opportunity in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(title(for: opportunity.id))
+                                .font(.headline)
+                            if opportunity.kind == "setting",
+                               let gain = opportunity.deltaEur, let days = opportunity.daysUsed {
+                                Text("Approx. \(euro(gain)) saved in a simulation of \(days) days.")
+                                if opportunity.confidence == "low" {
+                                    Text("Limited meter history")
+                                        .font(.caption)
+                                }
+                                if let annual = opportunity.annualEur, annual >= 5 {
+                                    Text("Approx. \(euro(annual)) per year if those days are representative.")
+                                        .font(.caption)
+                                }
+                                if let tradeOff = tradeOff(for: opportunity.tradeOff) {
+                                    Text(tradeOff)
+                                        .font(.caption)
+                                }
+                            } else if opportunity.id == "export_model_unconfirmed" {
+                                Text("Savings depend on how your energy provider pays for electricity you export.")
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } else if let error {
+                    Text(error)
+                    Button("Try again") { Task { await load() } }
+                } else {
+                    HStack {
+                        ProgressView()
+                        Text("Calculating opportunities…")
+                    }
+                }
+
+                if let webURL {
+                    Link("Open Opportunities in EMS web", destination: webURL)
+                }
+            }
+            .navigationTitle("Opportunities")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task { await load() }
+            .refreshable { await load() }
+        }
+    }
+
+    private var webURL: URL? {
+        var components = URLComponents(url: client.baseURL, resolvingAgainstBaseURL: false)
+        components?.fragment = "opportunities"
+        return components?.url
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            opportunities = try await client.fetchOpportunities()
+        } catch APIClientError.httpStatus(404) {
+            opportunities = nil
+            error = "This EMS server does not provide opportunities."
+        } catch {
+            guard !Task.isCancelled else { return }
+            opportunities = nil
+            self.error = "Could not load opportunities. Try again."
+        }
+    }
+
+    private func statusMessage(for snapshot: OpportunitiesSnapshot) -> String? {
+        switch snapshot.note {
+        case "no_history": "Opportunities will appear when EMS has meter history."
+        case "insufficient_history": "EMS needs more comparable days of meter history."
+        case "replay_failed": "EMS could not complete the simulations. Try again later."
+        case "no_gain": "The simulations found no savings over the last \(snapshot.windowDays) days."
+        default: snapshot.items.isEmpty ? "No opportunities available." : nil
+        }
+    }
+
+    private func title(for id: String) -> String {
+        switch id {
+        case "export_model_unconfirmed": "Confirm how you are paid for exporting energy"
+        case "solar_confidence_up": "Rely more on the solar forecast"
+        case "solar_confidence_down": "Rely less on the solar forecast"
+        case "negative_price_soak": "Charge when prices are negative"
+        default: id.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    private func tradeOff(for code: String?) -> String? {
+        switch code {
+        case "forecast_risk": "On days with less sun than forecast, the battery may run out earlier in the evening."
+        case "buys_more": "EMS may buy more energy on days when solar would have been enough."
+        default: nil
+        }
+    }
+}
+
 private struct FinanceInsightsPanel: View {
     let finance: FinanceSnapshot
+    let provisional: Bool
     let theme: EMSTheme
 
     var body: some View {
         if (finance.totals.daysWithData ?? 0) > 0 {
             VStack(alignment: .leading, spacing: 14) {
-                Text("What it cost & saved\(finance.partial == true ? " so far" : "")")
-                    .font(.headline)
+                if let saved = finance.totals.savedEur {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(finance.partial == true ? "Saved so far" : "Savings after battery wear")
+                            .font(.headline)
+                        Text(euro(saved))
+                            .font(.title.bold())
+                            .monospacedDigit()
+                        Text("Compared with the same home without a battery.")
+                            .font(.caption)
+                            .foregroundStyle(themeColor(theme.muted))
+                    }
                     .foregroundStyle(themeColor(theme.text))
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    FlowMetric(title: "Saved", value: euro(finance.totals.savedEur), color: theme.accent, theme: theme)
-                    FlowMetric(title: "Grid cost", value: euro(finance.totals.gridCostEur), color: theme.winter, theme: theme)
-                    FlowMetric(title: "Battery wear", value: euro(finance.totals.batteryCostEur), color: theme.amber, theme: theme)
-                    FlowMetric(title: "Price days", value: "\(finance.totals.daysWithPrices ?? 0)/\(finance.totals.daysWithData ?? 0)", color: theme.muted, theme: theme)
                 }
 
-                if finance.totals.savedEur != nil {
-                    Text("Compared with the same home without a battery.")
+                if provisional || finance.days.contains(where: { $0.provisional == true }) {
+                    Label("Includes provisional data", systemImage: "clock")
                         .font(.caption)
                         .foregroundStyle(themeColor(theme.muted))
-                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if showsBreakdown {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        FlowMetric(title: "Your own solar used", value: euro(finance.totals.solarSelfUseEur), color: theme.accent, theme: theme)
-                        FlowMetric(title: "Not bought at expensive hours", value: euro(finance.totals.avoidedExpensiveEur), color: theme.winter, theme: theme)
-                        FlowMetric(title: "Battery contribution", value: euro(finance.totals.batteryContributionEur), color: theme.amber, theme: theme)
-                    }
+                let steps = finance.totals.billBreakdown
+                if !steps.isEmpty {
+                    BillWaterfall(steps: steps, theme: theme)
+                } else {
+                    LabeledContent("Grid cost", value: euro(finance.totals.gridCostEur))
+                    LabeledContent("Battery wear", value: euro(finance.totals.batteryCostEur))
                 }
 
                 if let caveat = priceCoverageCaveat {
@@ -535,15 +690,6 @@ private struct FinanceInsightsPanel: View {
                     .stroke(themeColor(theme.line), lineWidth: 1)
             }
         }
-    }
-
-    private var showsBreakdown: Bool {
-        guard finance.totals.savedEur != nil else { return false }
-        let period = finance.period ?? ""
-        guard period == "month" || period == "week" || period == "year" else { return false }
-        return finance.totals.solarSelfUseEur != nil
-            || finance.totals.avoidedExpensiveEur != nil
-            || finance.totals.batteryContributionEur != nil
     }
 
     /// Honest coverage caveat, mirroring the web FinanceSection: never imply €0 saved when prices
@@ -570,6 +716,60 @@ private struct FinanceInsightsPanel: View {
             return "\(missingDays) day\(missingDays == 1 ? "" : "s") had no meter data — shown as gaps, not €0."
         }
         return nil
+    }
+}
+
+private struct BillWaterfall: View {
+    let steps: [BillStep]
+    let theme: EMSTheme
+
+    var body: some View {
+        let limits: [Double] = [0] + steps.flatMap { [$0.start, $0.end] }
+        let minimum = limits.min() ?? 0
+        let span = max((limits.max() ?? 0) - minimum, 0.01)
+
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(steps) { step in
+                VStack(spacing: 4) {
+                    LabeledContent(title(for: step.kind), value: euro(step.amount))
+                        .font(.subheadline)
+                    GeometryReader { proxy in
+                        let scale = proxy.size.width / span
+                        let start = (min(step.start, step.end) - minimum) * scale
+                        let length = abs(step.end - step.start) * scale
+                        let zero = -minimum * scale
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(themeColor(theme.secondaryPanel))
+                            Capsule().fill(themeColor(barColor(for: step)))
+                                .frame(width: length)
+                                .offset(x: start)
+                            Rectangle().fill(themeColor(theme.muted))
+                                .frame(width: 1)
+                                .offset(x: min(zero, max(proxy.size.width - 1, 0)))
+                        }
+                    }
+                    .frame(height: 8)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private func title(for kind: BillStep.Kind) -> String {
+        switch kind {
+        case .baseline: "Without a battery"
+        case .solar: "More solar used at home"
+        case .shifted: "Less bought at expensive hours"
+        case .other: "Other battery contribution"
+        case .cost: "Grid cost + battery wear"
+        }
+    }
+
+    private func barColor(for step: BillStep) -> HexColor {
+        switch step.kind {
+        case .baseline, .cost: theme.winter
+        case .solar, .shifted, .other: step.amount <= 0 ? theme.accent : theme.amber
+        }
     }
 }
 

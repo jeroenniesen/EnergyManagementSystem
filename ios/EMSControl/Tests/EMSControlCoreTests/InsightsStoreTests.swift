@@ -41,6 +41,24 @@ final class InsightsStoreTests: XCTestCase {
         XCTAssertTrue(transport.requestedQueries.contains("/api/finance?period=day&date=2026-07-04"))
     }
 
+    func testOpeningSavingsUsesTheServersCurrentPeriodAndRefreshKeepsIt() async {
+        let transport = InsightsRoutingTransport()
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let store = InsightsStore(client: client, period: .month, anchor: "2026-06-15", today: { "2026-07-04" })
+
+        await store.openCurrentPeriod(.month)
+        await store.refresh()
+
+        XCTAssertEqual(store.period, .month)
+        XCTAssertEqual(store.anchor, "2026-07-04")
+        XCTAssertEqual(transport.requestedQueries.filter { $0 == "/api/report?period=month" }.count, 2)
+        XCTAssertEqual(transport.requestedQueries.filter { $0 == "/api/finance?period=month" }.count, 2)
+
+        await store.movePeriod(direction: -1)
+
+        XCTAssertTrue(transport.requestedQueries.contains("/api/finance?period=month&date=2026-06-04"))
+    }
+
     func testMovingPeriodUsesPeriodStepAndRefreshes() async {
         let transport = InsightsRoutingTransport()
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
