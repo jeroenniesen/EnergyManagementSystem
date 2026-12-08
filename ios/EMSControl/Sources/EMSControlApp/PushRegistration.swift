@@ -1,0 +1,215 @@
+import EMSControlCore
+import Foundation
+import Observation
+import UIKit
+import UserNotifications
+
+@MainActor
+@Observable
+final class PushRegistration {
+    struct Session: Equatable {
+        let client: APIClient?
+
+        static func == (lhs: Session, rhs: Session) -> Bool {
+            lhs.client?.baseURL == rhs.client?.baseURL && lhs.client?.token == rhs.client?.token
+        }
+    }
+
+    private static let enabledKey = "push.enabled"
+    private static let tokenKey = "push.deviceToken"
+    private let defaults = UserDefaults.standard
+    private let notificationCenter = UNUserNotificationCenter.current()
+    private var deviceWrite: Task<Void, Never>?
+    private var sessionGeneration = 0
+
+    private(set) var session = Session(client: nil)
+    private(set) var isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
+    private(set) var isChangingPreference = false
+    private(set) var isRegistering = false
+    private(set) var isSendingTest = false
+    private(set) var apnsConfigured: Bool?
+    private(set) var statusMessage: LocalizedStringResource?
+    private(set) var registrationMessage: LocalizedStringResource?
+    private(set) var testMessage: LocalizedStringResource?
+
+    func updateSession(_ session: Session) {
+        guard self.session != session else { return }
+        self.session = session
+        sessionGeneration += 1
+        apnsConfigured = nil
+        statusMessage = nil
+        registrationMessage = nil
+        testMessage = nil
+        isRegistering = false
+
+        guard session.client != nil, isEnabled else { return }
+        let generation = sessionGeneration
+        Task {
+            let settings = await notificationCenter.notificationSettings()
+            guard generation == sessionGeneration, isEnabled, !isChangingPreference else { return }
+            if settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional
+                || settings.authorizationStatus == .ephemeral {
+                requestDeviceToken()
+            } else {
+                registrationMessage = "push.permissionDenied"
+            }
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) async {
+        guard let client = session.client, enabled != isEnabled, !isChangingPreference else { return }
+        isChangingPreference = true
+        defer { isChangingPreference = false }
+        let generation = sessionGeneration
+        registrationMessage = nil
+        testMessage = nil
+
+        if enabled {
+            do {
+                let granted = try await notificationCenter.requestAuthorization(options: [.alert, .sound])
+                guard generation == sessionGeneration else { return }
+                guard granted else {
+                    registrationMessage = "push.permissionDenied"
+                    return
+                }
+                savePreference(true)
+                isChangingPreference = false
+                requestDeviceToken()
+            } catch {
+                if generation == sessionGeneration {
+                    registrationMessage = "push.permissionFailed"
+                }
+            }
+        } else {
+            // Wait for any POST already in flight so it cannot recreate the registration.
+            await deviceWrite?.value
+            do {
+                if let token = defaults.string(forKey: Self.tokenKey) {
+                    _ = try await client.unregisterPushDevice(token: token)
+                }
+                savePreference(false)
+                isRegistering = false
+            } catch {
+                if generation == sessionGeneration {
+                    isRegistering = false
+                    registrationMessage = "push.disableFailed"
+                }
+            }
+        }
+    }
+
+    func receiveDeviceToken(_ data: Data) {
+        guard let client = session.client, isEnabled, !isChangingPreference else { return }
+        let token = APNSDeviceToken.hexString(from: data)
+        // A rotated APNs token: drop the old registration so EMS doesn't keep pushing to it.
+        let previousToken = defaults.string(forKey: Self.tokenKey)
+        defaults.set(token, forKey: Self.tokenKey)
+        guard let topic = Bundle.main.bundleIdentifier,
+              let env = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:]) else {
+            isRegistering = false
+            registrationMessage = "push.environmentInvalid"
+            return
+        }
+        let generation = sessionGeneration
+        let previousWrite = deviceWrite
+        deviceWrite = Task {
+            await previousWrite?.value
+            guard generation == sessionGeneration, isEnabled else { return }
+            defer {
+                if generation == sessionGeneration {
+                    isRegistering = false
+                }
+            }
+            if let previousToken, previousToken != token {
+                _ = try? await client.unregisterPushDevice(token: previousToken)
+            }
+            do {
+                let result = try await client.registerPushDevice(token: token, env: env.rawValue, topic: topic)
+                guard generation == sessionGeneration else { return }
+                apnsConfigured = result.apnsConfigured
+                statusMessage = nil
+                registrationMessage = result.registered ? nil : "push.registrationFailed"
+            } catch {
+                guard generation == sessionGeneration else { return }
+                switch error as? APIClientError {
+                case .httpStatus(409): registrationMessage = "push.deviceLimit"
+                case .httpStatus(422): registrationMessage = "push.deviceRejected"
+                default: registrationMessage = "push.registrationFailed"
+                }
+            }
+        }
+    }
+
+    func deviceRegistrationFailed() {
+        guard session.client != nil, isEnabled, !isChangingPreference else { return }
+        isRegistering = false
+        registrationMessage = "push.deviceRegistrationFailed"
+    }
+
+    func refreshStatus() async {
+        guard let client = session.client else { return }
+        let generation = sessionGeneration
+        do {
+            let status = try await client.pushStatus()
+            guard generation == sessionGeneration, !Task.isCancelled else { return }
+            apnsConfigured = status.apnsConfigured
+            statusMessage = nil
+        } catch {
+            guard generation == sessionGeneration, !Task.isCancelled else { return }
+            statusMessage = "push.statusFailed"
+        }
+    }
+
+    func sendTest() async {
+        guard let client = session.client, isEnabled, !isSendingTest else { return }
+        isSendingTest = true
+        defer { isSendingTest = false }
+        testMessage = nil
+        let generation = sessionGeneration
+        do {
+            let result = try await client.sendTestPush()
+            guard generation == sessionGeneration else { return }
+            if result.sent == 0 {
+                testMessage = "push.testFailed"
+            } else if result.failed > 0 || result.removed > 0 {
+                testMessage = "push.testPartial"
+            } else {
+                testMessage = "push.testSent"
+            }
+        } catch {
+            guard generation == sessionGeneration else { return }
+            switch error as? APIClientError {
+            case .httpStatus(409):
+                testMessage = "push.testUnavailable"
+                await refreshStatus()
+            case .httpStatus(429):
+                testMessage = "push.testRateLimited"
+            default:
+                testMessage = "push.testFailed"
+            }
+        }
+    }
+
+    func disconnect() {
+        let client = session.client
+        updateSession(Session(client: nil))
+        guard isEnabled, let client, let token = defaults.string(forKey: Self.tokenKey) else { return }
+        let previousWrite = deviceWrite
+        deviceWrite = Task {
+            await previousWrite?.value
+            _ = try? await client.unregisterPushDevice(token: token)
+        }
+    }
+
+    private func requestDeviceToken() {
+        isRegistering = true
+        registrationMessage = nil
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    private func savePreference(_ enabled: Bool) {
+        isEnabled = enabled
+        defaults.set(enabled, forKey: Self.enabledKey)
+    }
+}

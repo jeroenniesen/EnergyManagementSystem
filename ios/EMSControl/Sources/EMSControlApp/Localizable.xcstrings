@@ -1469,6 +1469,310 @@
       }
     },
     "charge": {},
+    "push.configured": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS has configured APNs."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS heeft APNs ingesteld."
+          }
+        }
+      }
+    },
+    "push.deviceLimit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS has reached its limit for registered devices."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het maximumaantal geregistreerde apparaten in EMS is bereikt."
+          }
+        }
+      }
+    },
+    "push.deviceRegistrationFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device could not register with Apple for push notifications."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit apparaat kon zich niet bij Apple registreren voor pushmeldingen."
+          }
+        }
+      }
+    },
+    "push.deviceRejected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS rejected this device’s push registration."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS heeft de pushregistratie van dit apparaat geweigerd."
+          }
+        }
+      }
+    },
+    "push.disableFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS could not unregister this device. Try turning off push notifications again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kon dit apparaat niet afmelden. Probeer pushmeldingen opnieuw uit te zetten."
+          }
+        }
+      }
+    },
+    "push.environmentInvalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app build has an invalid APNs configuration."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze appbuild heeft een ongeldige APNs-configuratie."
+          }
+        }
+      }
+    },
+    "push.permissionDenied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow notifications for EMS Control in iOS Settings, then turn on push notifications here."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sta meldingen voor EMS Control toe in de iOS-instellingen en zet pushmeldingen hier aan."
+          }
+        }
+      }
+    },
+    "push.permissionFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not request notification permission. Try again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toestemming voor meldingen vragen is mislukt. Probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "push.registering": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registering this device with EMS…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit apparaat wordt geregistreerd bij EMS…"
+          }
+        }
+      }
+    },
+    "push.registrationFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not register this device with EMS. Try again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit apparaat registreren bij EMS is mislukt. Probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "push.sendTest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send test notification"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuur testmelding"
+          }
+        }
+      }
+    },
+    "push.statusFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not check the push notification status in EMS."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De status van pushmeldingen in EMS kon niet worden opgehaald."
+          }
+        }
+      }
+    },
+    "push.testFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS could not send a test notification."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kon geen testmelding versturen."
+          }
+        }
+      }
+    },
+    "push.testPartial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS sent the test notification to some devices."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS heeft de testmelding naar een deel van de apparaten verstuurd."
+          }
+        }
+      }
+    },
+    "push.testRateLimited": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait one minute before sending another test notification."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wacht één minuut voordat je opnieuw een testmelding stuurt."
+          }
+        }
+      }
+    },
+    "push.testSent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS sent the test notification."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS heeft de testmelding verstuurd."
+          }
+        }
+      }
+    },
+    "push.testUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS needs an APNs key and a registered device to send a test notification."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS heeft een APNs-sleutel en een geregistreerd apparaat nodig om een testmelding te versturen."
+          }
+        }
+      }
+    },
+    "push.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push notifications"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pushmeldingen"
+          }
+        }
+      }
+    },
+    "push.unconfigured": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS has not set an APNs key yet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS heeft nog geen APNs-sleutel ingesteld"
+          }
+        }
+      }
+    },
     "saved this week": {},
     "· %@": {}
   },

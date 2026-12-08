@@ -3,6 +3,7 @@ import EMSControlCore
 
 struct AppShellView: View {
     @Environment(DashboardStore.self) private var dashboardStore
+    @Environment(NotificationRouter.self) private var notificationRouter
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var chatStore = ChatStore(client: nil)
@@ -58,11 +59,21 @@ struct AppShellView: View {
                 }
             }
         }
+        // #483: a tapped push opens its tab, and closes an open car detail. Also on a cold start,
+        // where the tap arrives before this view exists. (An open Settings sheet stays open.)
+        .onChange(of: notificationRouter.navigationRevision) { _, _ in
+            carDestination = nil
+            selectedTab = notificationRouter.selectedTab
+        }
+        .onAppear {
+            if notificationRouter.hasOpenedNotification { selectedTab = notificationRouter.selectedTab }
+        }
         .tint(themeColor(theme.accent))
         .toolbarBackground(themeColor(theme.panel), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .onChange(of: dashboardStore.snapshot == nil) { _, disconnected in
             if disconnected {
+                notificationRouter.resetAfterDisconnect()
                 selectedTab = .dashboard
                 savingsRequest = 0
                 carDestination = nil
@@ -210,7 +221,7 @@ struct AppShellView: View {
     }
 }
 
-private enum AppTab {
+enum AppTab {
     case dashboard
     case insights
     case car

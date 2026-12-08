@@ -3,6 +3,95 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testRegisterPushDeviceSendsDeviceMetadataAndBearer() async throws {
+        let transport = RecordingTransport(data: Data(#"{"registered":true,"apns_configured":false}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        let result = try await client.registerPushDevice(
+            token: "00ab", env: "sandbox", topic: "com.jeroenniesen.emscontrol.dev"
+        )
+
+        XCTAssertTrue(result.registered)
+        XCTAssertFalse(result.apnsConfigured)
+        try assertPushRequest(transport.lastRequest, method: "POST", path: "/api/push/devices", body: [
+            "token": "00ab", "env": "sandbox", "topic": "com.jeroenniesen.emscontrol.dev"
+        ])
+    }
+
+    func testUnregisterPushDeviceSendsDeviceTokenAndBearer() async throws {
+        let transport = RecordingTransport(data: Data(#"{"removed":true}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        let result = try await client.unregisterPushDevice(token: "00ab")
+
+        XCTAssertTrue(result.removed)
+        try assertPushRequest(transport.lastRequest, method: "DELETE", path: "/api/push/devices", body: ["token": "00ab"])
+    }
+
+    func testPushStatusUsesGetWithBearerAndDecodesConfigurationAndCount() async throws {
+        let transport = RecordingTransport(data: Data(#"{"apns_configured":true,"devices":1}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        let result = try await client.pushStatus()
+
+        XCTAssertTrue(result.apnsConfigured)
+        XCTAssertEqual(result.devices, 1)
+        try assertPushRequest(transport.lastRequest, method: "GET", path: "/api/push/status")
+    }
+
+    func testSendTestPushUsesPostWithoutBodyAndWithBearer() async throws {
+        let transport = RecordingTransport(data: Data(#"{"sent":1,"failed":2,"removed":3}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        let result = try await client.sendTestPush()
+
+        XCTAssertEqual(result.sent, 1)
+        XCTAssertEqual(result.failed, 2)
+        XCTAssertEqual(result.removed, 3)
+        try assertPushRequest(transport.lastRequest, method: "POST", path: "/api/push/test")
+    }
+
+    func testRegisterPushDeviceSurfacesConflictAndInvalidDevice() async throws {
+        for code in [409, 422] {
+            let transport = StatusCodeTransport(data: Data(), statusCode: code)
+            let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+            do {
+                _ = try await client.registerPushDevice(token: "00ab", env: "sandbox", topic: "com.jeroenniesen.emscontrol.dev")
+                XCTFail("Expected HTTP \(code)")
+            } catch let error as APIClientError {
+                XCTAssertEqual(error, .httpStatus(code))
+            }
+        }
+    }
+
+    func testSendTestPushSurfacesConflictAndRateLimit() async throws {
+        for code in [409, 429] {
+            let transport = StatusCodeTransport(data: Data(), statusCode: code)
+            let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+            do {
+                _ = try await client.sendTestPush()
+                XCTFail("Expected HTTP \(code)")
+            } catch let error as APIClientError {
+                XCTAssertEqual(error, .httpStatus(code))
+            }
+        }
+    }
+
+    private func assertPushRequest(
+        _ recordedRequest: URLRequest?, method: String, path: String, body: [String: String]? = nil
+    ) throws {
+        let request = try XCTUnwrap(recordedRequest)
+        XCTAssertEqual(request.httpMethod, method)
+        XCTAssertEqual(request.url?.path, path)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer abc123")
+        if let body {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody)), body)
+        } else {
+            XCTAssertNil(request.httpBody)
+        }
+    }
+
     func testAuthorizationHeaderUsesBearerToken() async throws {
         let transport = RecordingTransport(data: statusJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)

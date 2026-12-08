@@ -4,6 +4,7 @@ import EMSControlCore
 /// App Settings: privacy/support links + forget server / sign out (#257).
 struct SettingsView: View {
     @Environment(DashboardStore.self) private var dashboardStore
+    @Environment(PushRegistration.self) private var pushRegistration
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var confirmForget = false
@@ -22,6 +23,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                PushSettingsSection(isAvailable: !isDemo && dashboardStore.client != nil)
+
                 Section {
                     Link(destination: AppLinks.privacyPolicyURL()) {
                         Label("Privacy Policy", systemImage: "hand.raised")
@@ -46,6 +49,7 @@ struct SettingsView: View {
                             )
                         }
                         .accessibilityIdentifier(isDemo ? "settings.leaveDemo" : "settings.forgetServer")
+                        .disabled(!isDemo && pushRegistration.isChangingPreference)
                     } header: {
                         Text("Server")
                     } footer: {
@@ -72,6 +76,7 @@ struct SettingsView: View {
                 titleVisibility: .visible
             ) {
                 Button(isDemo ? "Leave Demo" : "Forget Server / Sign Out", role: .destructive) {
+                    if !isDemo { pushRegistration.disconnect() }
                     dashboardStore.forgetServer()
                     dismiss()
                 }
