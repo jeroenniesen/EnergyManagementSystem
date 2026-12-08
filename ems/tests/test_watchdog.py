@@ -84,13 +84,49 @@ def test_restart_loop_alerts_once_per_window_even_while_up():
     state = WatchdogState()
     events = []
     t = T0
-    for i in range(6):  # a new boot id every 5 minutes
+    for i in range(8):  # a new boot id every 5 minutes, every probe answers OK
         state, ev = step(state, Probe(OK, boot_id=f"b{i}"), t, CFG)
         events += ev
         t += timedelta(minutes=5)
     loops = [e for e in events if e.kind == "restart_loop"]
     assert len(loops) == 1
-    assert "herstart" in loops[0].title
+    assert loops[0].title == "EMS hapert steeds"
+
+
+def test_wedge_after_every_start_loop_is_caught():
+    # The Nov 2026 failure in a loop: ~10 min OK, ~5 min stalled, a short gap, new boot id.
+    # No single outage reaches 15 min and restarts stay below the restart count.
+    state, events, t = WatchdogState(), [], T0
+    for cycle in range(5):
+        boot = f"b{cycle}"
+        for k in [OK] * 10 + [STALLED] * 5 + [UNREACHABLE]:
+            state, ev = step(state, Probe(k, boot_id=boot if k != UNREACHABLE else None), t, CFG)
+            events += ev
+            t += timedelta(minutes=1)
+    assert not [e for e in events if e.kind == "down"]
+    flaps = [e for e in events if e.kind == "restart_loop"]
+    assert len(flaps) >= 1, "a recurring wedge must not stay silent"
+    assert len(flaps) <= 2, "at most one per hour"
+
+
+def test_one_long_outage_never_also_reports_flapping():
+    state, events, _ = _run(WatchdogState(), [OK] + [UNREACHABLE] * 40 + [OK] * 30)
+    assert [e.kind for e in events] == ["down", "recovered"]
+
+
+def test_sleep_gap_is_not_counted_as_downtime():
+    state, _, t = _run(WatchdogState(), [OK, UNREACHABLE, UNREACHABLE])
+    # The Mac sleeps 8 hours; the first probe after wake still fails.
+    state, ev = step(state, Probe(UNREACHABLE), t + timedelta(hours=8), CFG)
+    assert ev == [], "unobserved sleep must not trigger an immediate alert"
+    assert state.down_since == (t + timedelta(hours=8)).isoformat()
+
+
+def test_alert_copy_does_not_promise_a_safe_battery():
+    _, events, _ = _run(WatchdogState(), [OK] + [UNREACHABLE] * 16)
+    body = events[0].body
+    assert "veilig" not in body
+    assert "laatst instelde" in body and "Indevolt-app" in body
 
 
 def test_first_boot_id_is_not_a_restart():
@@ -151,6 +187,29 @@ def test_run_once_persists_state_ledgers_outage_and_survives_a_broken_sink(tmp_p
     assert json.loads((tmp_path / "watchdog_state.json").read_text())["status"] == "up"
 
 
+def test_state_is_saved_before_sending_so_a_crash_in_a_sink_never_repeats_the_alert(tmp_path):
+    class Crash:
+        name = "crash"
+
+        def send(self, event):
+            raise SystemExit("sink killed the process")  # not an Exception: escapes run_once
+
+    t = T0
+    _tick(tmp_path, [], t, alive=True)
+    for _ in range(15):
+        t += timedelta(minutes=1)
+        _tick(tmp_path, [], t, alive=False)
+    t += timedelta(minutes=1)
+    try:
+        _tick(tmp_path, [Crash()], t, alive=False)  # the alert tick dies while sending
+    except SystemExit:
+        pass
+    good = _Sink()
+    t += timedelta(minutes=1)
+    _tick(tmp_path, [good], t, alive=False)
+    assert good.sent == [], "alerted was persisted before sending — no repeat next tick"
+
+
 def test_corrupt_state_or_torn_ledger_line_is_tolerated(tmp_path: Path):
     (tmp_path / "watchdog_state.json").write_text("{not json")
     (tmp_path / "outages.jsonl").write_text(
@@ -196,15 +255,18 @@ def test_ntfy_sink_is_silent_without_config_and_settings_read_never_writes(tmp_p
     NtfySink(db, post=lambda *a: posted.append(a)).send(Event("down", "k", "t", "b"))
     assert posted == []
     assert read_settings(str(tmp_path / "missing.sqlite"), ["x"]) == {}
-    # Read-only connection: a write through the same URI mode is refused.
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    try:
-        conn.execute("INSERT INTO settings VALUES ('a', '1', '')")
-        raise AssertionError("mode=ro must refuse writes")
-    except sqlite3.OperationalError:
-        pass
-    finally:
-        conn.close()
+
+
+def test_read_settings_on_a_live_wal_db_never_blocks_the_writer(tmp_path: Path):
+    db = _settings_db(tmp_path, {"notify.ntfy_topic": "t"})
+    writer = sqlite3.connect(db, timeout=0.1)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("BEGIN IMMEDIATE")  # EMS holds the write lock …
+    writer.execute("UPDATE settings SET value = '\"u\"' WHERE key = 'notify.ntfy_topic'")
+    assert read_settings(db, ["notify.ntfy_topic"]) == {"notify.ntfy_topic": "t"}  # … reads go on
+    writer.commit()  # … and the writer still commits: the watchdog took no lock
+    assert read_settings(db, ["notify.ntfy_topic"]) == {"notify.ntfy_topic": "u"}
+    writer.close()
 
 
 # ---- EMS import ------------------------------------------------------------------------------
@@ -229,8 +291,24 @@ def test_import_outages_once_per_outage_and_skips_blips(tmp_path: Path):
     ]
     (tmp_path / "outages.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
     store = _Store()
-    assert asyncio.run(import_outages(store, tmp_path)) == 1
-    assert asyncio.run(import_outages(store, tmp_path)) == 0, "deduped on re-read"
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    assert asyncio.run(import_outages(store, tmp_path, now=now)) == 1
+    assert asyncio.run(import_outages(store, tmp_path, now=now)) == 0, "cursor: not twice"
     key, title, body = next(iter(store.rows.values()))
     assert key == "ems_outage" and title == "EMS draaide niet"
-    assert "3,5 dagen" in body and "eigen stand" in body
+    assert "3,5 dagen" in body and "veilig" not in body
+
+
+def test_import_never_returns_after_retention_purges_the_notification(tmp_path: Path):
+    row = {"start": "2026-11-22T21:00:00+00:00", "end": "2026-11-26T08:00:00+00:00"}
+    (tmp_path / "outages.jsonl").write_text(json.dumps(row) + "\n")
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    first = _Store()
+    assert asyncio.run(import_outages(first, tmp_path, now=now)) == 1
+    purged = _Store()  # the notifications table after retention: the row is gone
+    assert asyncio.run(import_outages(purged, tmp_path, now=now)) == 0
+    assert purged.rows == {}
+    # And a ledger row older than the import window is never imported at all.
+    late = datetime(2027, 3, 1, tzinfo=UTC)
+    (tmp_path / "imported.json").unlink()
+    assert asyncio.run(import_outages(_Store(), tmp_path, now=late)) == 0

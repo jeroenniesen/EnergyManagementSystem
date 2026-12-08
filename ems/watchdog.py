@@ -38,6 +38,7 @@ _log = logging.getLogger("ems.watchdog")
 
 STATE_FILE = "watchdog_state.json"
 OUTAGES_FILE = "outages.jsonl"
+IMPORTED_FILE = "imported.json"  # EMS-side cursor: outage starts already turned into in-app items
 
 # Probe outcomes.
 OK = "ok"
@@ -53,9 +54,16 @@ class WatchdogConfig:
     stall_after_s: float = 600.0
     # Continuous trouble needed before an alert (a normal restart takes well under a minute).
     alert_after: timedelta = timedelta(minutes=15)
-    # This many NEW boot ids inside `restart_window` = a restart loop (alerted even while "up").
-    restart_alert_count: int = 3
-    restart_window: timedelta = timedelta(minutes=30)
+    # Flapping (alerted even when no single outage reaches `alert_after`): within `flap_window`,
+    # either this many NEW boot ids, or this many unhealthy probes in total. The second catches a
+    # process that wedges shortly after every start (≈10 min ok, ≈5 min stalled, restart, repeat —
+    # the Nov 2026 failure in a loop), which never stays down 15 min in one piece.
+    restart_alert_count: int = 4
+    unhealthy_alert_count: int = 15
+    flap_window: timedelta = timedelta(minutes=60)
+    # A gap between probes longer than this (Mac asleep, watchdog unloaded) is not observed
+    # downtime: the outage timer restarts at the next probe instead of counting the gap.
+    max_probe_gap: timedelta = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -74,7 +82,8 @@ class WatchdogState:
     alerted: bool = False
     last_boot_id: str | None = None
     restarts: list[str] = field(default_factory=list)  # ISO times a NEW boot id was first seen
-    restart_alerted_at: str | None = None
+    unhealthy: list[str] = field(default_factory=list)  # ISO times of non-OK probes (flap window)
+    restart_alerted_at: str | None = None  # last flapping alert (name kept for state-file compat)
     last_probe_at: str | None = None
 
     @classmethod
@@ -121,18 +130,33 @@ _CAUSE_NL = {
     STALLED: "reageert wel, maar meet en stuurt niet meer",
 }
 
-_HELP_NL = (
-    "De batterij valt intussen terug op haar eigen stand (veilig). "
-    "Kijk in ems/data/server.log en ems/data/server-crash.log; herstarten: "
-    "launchctl kickstart -k gui/$(id -u)/com.jeroenniesen.ems"
+# Honest about the battery: a dead/wedged EMS issues no further commands, and a hard exit skips the
+# graceful AUTO restore — the pack keeps the mode EMS last set (docs/failure-modes.md). So say that,
+# and tell the resident what to check, instead of promising a safe fallback.
+_BATTERY_NL = (
+    "EMS stuurt de batterij nu niet: ze blijft in de stand die EMS het laatst instelde. "
+    "Was ze aan het laden of ontladen, kijk dan even in de Indevolt-app."
 )
+
+
+def _help_nl() -> str:
+    if sys.platform == "darwin":
+        restart = "launchctl kickstart -k gui/$(id -u)/com.jeroenniesen.ems"
+        logs = "ems/data/server.log en ems/data/server-crash.log"
+    else:
+        restart = "systemctl --user restart smart-energy-manager.service"
+        logs = "ems/data/server.log en journalctl --user -u smart-energy-manager"
+    return f"{_BATTERY_NL} Logs: {logs}. Herstarten: {restart}"
 
 
 def step(
     state: WatchdogState, probe: Probe, now: datetime, cfg: WatchdogConfig, *, tz=UTC,
 ) -> tuple[WatchdogState, list[Event]]:
     """Pure state transition for one probe. Returns the new state and the events to deliver."""
-    s = replace(state, restarts=list(state.restarts), last_probe_at=_iso(now))
+    prev_probe = _parse(state.last_probe_at) if state.last_probe_at else None
+    gap = prev_probe is not None and not (timedelta(0) <= now - prev_probe <= cfg.max_probe_gap)
+    s = replace(state, restarts=list(state.restarts), unhealthy=list(state.unhealthy),
+                last_probe_at=_iso(now))
     events: list[Event] = []
 
     # Restart tracking: a boot id we haven't seen before (and not the very first observation).
@@ -140,27 +164,18 @@ def step(
         if s.last_boot_id is not None:
             s.restarts.append(_iso(now))
         s.last_boot_id = probe.boot_id
-    window_start = now - cfg.restart_window
-    s.restarts = [r for r in s.restarts if _parse(r) >= window_start]
-    if len(s.restarts) >= cfg.restart_alert_count:
-        recent_alert = s.restart_alerted_at and _parse(s.restart_alerted_at) >= window_start
-        if not recent_alert:
-            s.restart_alerted_at = _iso(now)
-            events.append(Event(
-                kind="restart_loop",
-                key=f"watchdog:restart_loop:{s.restarts[0]}",
-                title="EMS herstart steeds opnieuw",
-                body=(f"EMS is {len(s.restarts)}× herstart in de laatste "
-                      f"{int(cfg.restart_window.total_seconds() // 60)} min. {_HELP_NL}"),
-            ))
-
+    if probe.kind != OK:
+        s.unhealthy.append(_iso(now))
+    window_start = now - cfg.flap_window
+    s.restarts = [r for r in s.restarts if window_start <= _parse(r) <= now]
+    s.unhealthy = [u for u in s.unhealthy if window_start <= _parse(u) <= now]
     if probe.kind == OK:
         if s.status == "down" and s.down_since:
             start = _parse(s.down_since)
             outage = {"start": s.down_since, "end": _iso(now), "kind": s.down_kind,
                       "alerted": s.alerted}
             # Only tell the resident about recovery from an outage they were told about; short
-            # blips (a restart, a brief stall) are logged in the ledger but stay quiet.
+            # blips (a restart, a brief stall) are ledgered but stay quiet.
             if s.alerted:
                 events.append(Event(
                     kind="recovered",
@@ -173,14 +188,17 @@ def step(
             else:
                 events.append(Event(kind="blip", key=f"watchdog:blip:{s.down_since}",
                                     title="", body="", outage=outage))
+        if s.alerted:
+            # The resident just heard about this outage; its probes must not re-alert as "flapping".
+            s.restart_alerted_at = _iso(now)
         s.status, s.down_since, s.down_kind, s.alerted = "up", None, None, False
-        return s, events
+        return s, _with_flapping(s, events, now, cfg)
 
-    # Trouble.
-    if s.status != "down":
-        s.status, s.down_since, s.down_kind, s.alerted = "down", _iso(now), probe.kind, False
-    else:
-        s.down_kind = probe.kind  # report the latest cause
+    # Trouble. After a probe gap (sleep, clock jump) the unobserved time doesn't count.
+    if s.status != "down" or gap or s.down_since is None:
+        if not (s.status == "down" and s.alerted):  # an alerted outage keeps its start
+            s.status, s.down_since, s.alerted = "down", _iso(now), False
+    s.down_kind = probe.kind  # report the latest cause
     start = _parse(s.down_since)  # type: ignore[arg-type]
     if not s.alerted and now - start >= cfg.alert_after:
         s.alerted = True
@@ -189,9 +207,33 @@ def step(
             key=f"watchdog:down:{s.down_since}",
             title="EMS draait niet",
             body=(f"Sinds {_local(start, tz)} {_CAUSE_NL.get(probe.kind, 'werkt niet')}. "
-                  f"{_HELP_NL}"),
+                  f"{_help_nl()}"),
         ))
-    return s, events
+    return s, _with_flapping(s, events, now, cfg)
+
+
+def _with_flapping(s: WatchdogState, events: list[Event], now: datetime,
+                   cfg: WatchdogConfig) -> list[Event]:
+    """Add one "EMS hapert steeds" per flap window. Judged only while EMS answers OK: during an
+    ongoing outage the 15-min down alert is the right message, and a down/recovered message for
+    one long outage already says enough."""
+    if s.status == "down" or s.alerted or any(e.kind in ("down", "recovered") for e in events):
+        return events
+    window_start = now - cfg.flap_window
+    flapping = (len(s.restarts) >= cfg.restart_alert_count
+                or len(s.unhealthy) >= cfg.unhealthy_alert_count)
+    last = _parse(s.restart_alerted_at) if s.restart_alerted_at else None
+    if not flapping or (last is not None and window_start <= last <= now):
+        return events
+    s.restart_alerted_at = _iso(now)
+    minutes = int(cfg.flap_window.total_seconds() // 60)
+    return [*events, Event(
+        kind="restart_loop",
+        key=f"watchdog:restart_loop:{_iso(now)}",
+        title="EMS hapert steeds",
+        body=(f"In de laatste {minutes} min is EMS {len(s.restarts)}× herstart en "
+              f"{len(s.unhealthy)} min niet gezond geweest. {_help_nl()}"),
+    )]
 
 
 # ---- probing --------------------------------------------------------------------------------
@@ -306,8 +348,11 @@ def load_state(data_dir: Path) -> WatchdogState:
 
 def save_state(data_dir: Path, state: WatchdogState) -> None:
     path = data_dir / STATE_FILE
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(state), indent=1))
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # unique: overlapping runs can't collide
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(json.dumps(asdict(state), indent=1))
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)  # atomic: a crash mid-write never leaves a half file
 
 
@@ -342,12 +387,20 @@ def run_once(
     data_dir: Path, cfg: WatchdogConfig, sinks: Sequence[AlertSink], *,
     now: datetime | None = None, get: GetFn = _default_get, tz=UTC,
 ) -> list[Event]:
-    """One watchdog tick. Never raises."""
+    """One watchdog tick. Never raises.
+
+    The new state (incl. "alerted") is persisted BEFORE anything is sent, so the next tick never
+    repeats a delivered alert. If the state can't be saved (e.g. a full disk — a plausible reason
+    for EMS to die) the alert is still sent: a possible repeat beats silence."""
     now = now or datetime.now(UTC)
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
         state = load_state(data_dir)
         new_state, events = step(state, probe(cfg, get=get), now, cfg, tz=tz)
+        try:
+            save_state(data_dir, new_state)
+        except OSError:
+            _log.warning("watchdog state not saved — alerts may repeat", exc_info=True)
         for ev in events:
             if ev.outage is not None:
                 try:
@@ -362,40 +415,92 @@ def run_once(
                 except Exception:
                     _log.warning("watchdog sink %s failed (non-fatal)",
                                   getattr(sink, "name", sink), exc_info=True)
-        save_state(data_dir, new_state)
         return [e for e in events if e.kind != "blip"]
     except Exception:
         _log.exception("watchdog run failed (non-fatal)")
         return []
 
 
-async def import_outages(
-    store, data_dir: Path, *, tz=UTC, min_duration=timedelta(minutes=15),
-) -> int:
-    """EMS side: turn finished outages from the watchdog ledger into one in-app notification each
-    (deduped on the outage start, so re-reading the ledger is harmless). In-app only — the
-    watchdog already pushed. Returns the number of new notifications. Never raises."""
-    added = 0
+def _load_imported(data_dir: Path) -> set[str]:
+    try:
+        raw = json.loads((data_dir / IMPORTED_FILE).read_text())
+        return {str(x) for x in raw} if isinstance(raw, list) else set()
+    except (FileNotFoundError, ValueError, OSError):
+        return set()
+
+
+def _pending_outages(data_dir: Path, now: datetime, min_duration: timedelta,
+                     max_age: timedelta) -> tuple[list[dict], set[str]]:
+    """Ledger rows not yet imported, long enough, and young enough. File I/O only — callers run
+    it off the event loop."""
+    done = _load_imported(data_dir)
+    out = []
     for row in read_outages(data_dir):
         try:
             start, end = _parse(row["start"]), _parse(row["end"])
         except (KeyError, TypeError, ValueError):
             continue
-        if end - start < min_duration:
+        if row["start"] in done or end - start < min_duration or now - end > max_age:
             continue
+        out.append(row)
+    return out, done
+
+
+def _save_imported(data_dir: Path, done: set[str], keep_after: datetime) -> None:
+    # Keep the cursor small: entries older than the import window can't come back anyway.
+    kept = sorted(x for x in done if _safe_parse(x) is None or _safe_parse(x) >= keep_after)
+    tmp = data_dir / f"{IMPORTED_FILE}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(kept))
+    os.replace(tmp, data_dir / IMPORTED_FILE)
+
+
+def _safe_parse(s: str) -> datetime | None:
+    try:
+        return _parse(s)
+    except ValueError:
+        return None
+
+
+async def import_outages(
+    store, data_dir: Path, *, tz=UTC, now: datetime | None = None,
+    min_duration: timedelta = timedelta(minutes=15), max_age: timedelta = timedelta(days=30),
+) -> int:
+    """EMS side: turn finished outages from the watchdog ledger into one in-app notification each.
+    In-app only — the watchdog already pushed. A cursor file in the watchdog dir (not the purged
+    notifications table) remembers what was imported, so an outage never returns after retention
+    purges its notification, and nothing touches the database unless there is something new.
+    Outages older than `max_age` are skipped. Returns the number added. Never raises."""
+    import asyncio
+
+    now = now or datetime.now(UTC)
+    try:
+        pending, done = await asyncio.to_thread(
+            _pending_outages, data_dir, now, min_duration, max_age)
+    except Exception:
+        _log.warning("outage ledger read failed (non-fatal)", exc_info=True)
+        return 0
+    added = 0
+    for row in pending:
+        start, end = _parse(row["start"]), _parse(row["end"])
         try:
             row_id = await store.add_notification(
-                datetime.now(UTC).isoformat(), "ems_outage", "EMS draaide niet",
+                now.isoformat(), "ems_outage", "EMS draaide niet",
                 (f"Van {_local(start, tz)} tot {_local(end, tz)} ({_duration_nl(end - start)}) "
-                 "draaide EMS niet. De batterij stond in die tijd in haar eigen stand; "
-                 "metingen en besparing over die periode ontbreken."),
+                 "draaide EMS niet en stuurde het de batterij niet aan. Metingen en besparing "
+                 "over die periode ontbreken."),
                 dedupe_key=f"ems_outage:{row['start']}",
             )
         except Exception:
             _log.warning("outage import failed (non-fatal)", exc_info=True)
-            return added
+            break
+        done.add(row["start"])
         if row_id is not None:
             added += 1
+    if pending:
+        try:
+            await asyncio.to_thread(_save_imported, data_dir, done, now - max_age)
+        except Exception:
+            _log.warning("outage import cursor not saved (non-fatal)", exc_info=True)
     return added
 
 
@@ -420,8 +525,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--alert-after-min", type=float, default=15.0)
     args = ap.parse_args(argv)
+    # WARNING: the launchd log file isn't rotated, so only alerts and problems land in it (httpx
+    # would otherwise log every probe at INFO).
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         data_dir, db_path, port, tz_name = _resolve_paths(args.config)
     except Exception:

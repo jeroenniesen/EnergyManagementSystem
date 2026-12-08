@@ -845,7 +845,7 @@ First-class alerts (UI badges + optional HA binary_sensors): **prices stale**, *
 > |---|---|---|
 > | Host | **Mac Mini (Apple Silicon)** via `scripts/install.sh` | **Raspberry Pi** (§11.1) or **Jetson** ([`docs/jetson-deployment.md`](docs/jetson-deployment.md)) |
 > | Process supervisor | `uv` venv + **launchd LaunchAgent** `com.jeroenniesen.ems` | Docker Compose (+ systemd on Linux installs) |
-> | Outside watchdog (#478) | second LaunchAgent `com.jeroenniesen.ems.watchdog`: `python -m ems.watchdog --once` every 60 s on `/health/live`; one alert after 15 min down/wedged, one on recovery, restart-loop alert; own state files in `ems/data/watchdog/`, never the EMS DB; never touches the battery | Same (systemd timer on Linux installs) |
+> | Outside watchdog (#478) | second LaunchAgent `com.jeroenniesen.ems.watchdog`: `python -m ems.watchdog --once` every 60 s on `/health/live`; one alert after 15 min down/wedged, one on recovery, one "hapert steeds" per hour when flapping (≥ 4 restarts or ≥ 15 unhealthy min in 60 min); own state files in `ems/data/watchdog/`, never the EMS DB; never touches the battery | Same (systemd timer on Linux installs) |
 > | HA / Mosquitto | **Not used** — not required for live control | Pi: HA + Mosquitto + EMS co-hosted; Jetson: HA/Mosquitto on LAN |
 > | Device I/O | **Direct-device** (HomeWizard / Tibber / Solcast|FS / Indevolt RPC) | HA-mediated (+ fallbacks) once B-18/#107 ships |
 > | Control arming | `dev.mode: live` + yaml `control.dry_run: false` + Settings Watch only OFF + `control.operational` | Same safety floors; plus HA startup validation (§11.5) when HA path exists |

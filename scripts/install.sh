@@ -131,7 +131,8 @@ PLIST
   <key>WorkingDirectory</key><string>$REPO</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$UV</string><string>run</string><string>python</string>
+    <!-- --no-sync: a tick must never (re)install packages into the venv EMS runs from. -->
+    <string>$UV</string><string>run</string><string>--no-sync</string><string>python</string>
     <string>-m</string><string>ems.watchdog</string><string>--once</string>
   </array>
   <key>EnvironmentVariables</key>
@@ -180,7 +181,7 @@ Description=Smart Energy Manager external watchdog (one check)
 Type=oneshot
 WorkingDirectory=$REPO
 Environment=PATH=$(dirname "$UV"):$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=$UV run python -m ems.watchdog --once
+ExecStart=$UV run --no-sync python -m ems.watchdog --once
 SERVICE
   cat > "$SYSTEMD_USER_DIR/smart-energy-manager-watchdog.timer" <<TIMER
 [Unit]

@@ -5,11 +5,16 @@ LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 WD_PLIST="$HOME/Library/LaunchAgents/com.jeroenniesen.ems.watchdog.plist"
 OS="$(uname -s)"
+# External watchdog (#478) — removed on its own, even if the main service is already gone, so it
+# never keeps probing a dead port and alerting.
+if [ "$OS" = "Darwin" ] && [ -f "$WD_PLIST" ]; then
+  launchctl unload "$WD_PLIST" 2>/dev/null || true
+  rm -f "$WD_PLIST"
+  echo "✓ Removed the EMS watchdog LaunchAgent."
+fi
 if [ "$OS" = "Darwin" ] && [ -f "$PLIST" ]; then
   launchctl unload "$PLIST" 2>/dev/null || true
   rm -f "$PLIST"
-  launchctl unload "$WD_PLIST" 2>/dev/null || true   # external watchdog (#478)
-  rm -f "$WD_PLIST"
   echo "✓ Stopped and removed the LaunchAgent. Your data in ems/data is untouched."
 elif [ "$OS" = "Linux" ] && command -v systemctl >/dev/null 2>&1; then
   SERVICE_NAME="smart-energy-manager.service"
