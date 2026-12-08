@@ -65,7 +65,13 @@ _SESSION_ONLY_PREFIXES = ("/api/auth/tokens", "/api/users", "/api/invites")
 # Personal-preference writes (reviewed classification): VIEW tier for ANY authenticated principal
 # and any token kind — they only change the caller's own presentation settings (UI language) and
 # can never touch control, settings, other users or secrets. Unauthenticated callers still get 401.
-SELF_PREFERENCE_PATHS = frozenset({"/api/auth/me/preferences"})
+# #483: registering / unregistering YOUR OWN phone for push, and a test push to only your own
+# devices (rate-limited), are the same class: own-user scoped, no control/settings/secrets.
+SELF_PREFERENCE_PATHS = frozenset({
+    "/api/auth/me/preferences",
+    "/api/push/devices",
+    "/api/push/test",
+})
 # Reachable without any auth (login/onboard/discovery/invite-accept). NOTE: `/api/invites/accept`
 # would otherwise fall under `_ADMIN_PREFIXES` (it starts with "/api/invites") — but the identity
 # gate in api.py checks `path not in EXEMPT_PATHS` BEFORE consulting `required_tier`, so listing

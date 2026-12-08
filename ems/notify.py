@@ -69,10 +69,15 @@ class Notifier:
         settings: dict[str, Any] | Callable[[], dict[str, Any]],
         *,
         post: PostFn | None = None,
+        apns_post: Any = None,
+        db_path: str | None = None,
     ) -> None:
         self.store = store
         self._settings = settings
         self._post = post or _default_post
+        self._apns_post = apns_post  # None = real HTTP/2 to Apple (ems.apns._default_post)
+        self._db_path = db_path or getattr(store, "db_path", None)
+        self._apns_day: tuple[str, int] = ("", 0)  # (UTC date, pushes sent) — daily cap
 
     def _cfg(self) -> dict[str, Any]:
         return self._settings() if callable(self._settings) else self._settings
@@ -109,10 +114,24 @@ class Notifier:
         if not is_push_worthy(key):
             return row_id  # in-app only (#82)
         cfg = self._cfg()
+        channels = ["in_app"]
+        if await self._push_ntfy(cfg, title, body):
+            channels.append("ntfy")
+        if await self._push_apns(cfg, key, title, body):
+            channels.append("apns")
+        if row_id is not None and len(channels) > 1:  # no row when the store write failed
+            try:
+                await self.store.set_notification_delivered(row_id, channels)
+            except Exception as exc:
+                _log.warning("notification delivered-mark failed (non-fatal): %s",
+                             type(exc).__name__)
+        return row_id
+
+    async def _push_ntfy(self, cfg: dict[str, Any], title: str, body: str) -> bool:
         url = str(cfg.get("notify.ntfy_url") or "").strip()
         topic = str(cfg.get("notify.ntfy_topic") or "").strip()
         if not url or not topic:
-            return row_id
+            return False
         try:
             import asyncio
 
@@ -125,8 +144,47 @@ class Notifier:
             await asyncio.to_thread(
                 self._post, pinned, body.encode(), {**extra, "Title": title},
             )
-            if row_id is not None:  # skip when the store write failed (no row to mark delivered)
-                await self.store.set_notification_delivered(row_id, ["in_app", "ntfy"])
+            return True
         except Exception as exc:
             _log.warning("ntfy push failed (non-fatal): %s: %s", type(exc).__name__, exc)
-        return row_id
+            return False
+
+    def _apns_budget_ok(self, cfg: dict[str, Any]) -> bool:
+        """Daily cap (no notification fatigue): `notify.apns_max_per_day`, 0 = no cap."""
+        cap = int(cfg.get("notify.apns_max_per_day", 12) or 0)
+        today = datetime.now(UTC).date().isoformat()
+        day, n = self._apns_day
+        if day != today:
+            day, n = today, 0
+        if cap and n >= cap:
+            self._apns_day = (day, n)
+            return False
+        self._apns_day = (day, n + 1)
+        return True
+
+    async def _push_apns(self, cfg: dict[str, Any], key: str, title: str, body: str) -> bool:
+        """APNs (#483) to every registered iOS device. Never raises; drops tokens Apple rejects."""
+        if not self._db_path:
+            return False
+        try:
+            import asyncio
+
+            from ems import apns
+            from ems.storage import push_devices
+
+            apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=self._db_path)
+            if apns_cfg is None:
+                return False
+            devices = await asyncio.to_thread(push_devices.list_devices, self._db_path)
+            if not devices or not self._apns_budget_ok(cfg):
+                return False
+            result = await asyncio.to_thread(
+                apns.deliver, apns_cfg, devices, title, body, key, post=self._apns_post,
+            )
+            if result.gone:
+                await asyncio.to_thread(push_devices.delete_many, self._db_path, result.gone)
+                _log.info("APNs: removed %d unregistered device(s)", len(result.gone))
+            return result.sent > 0
+        except Exception as exc:
+            _log.warning("APNs push failed (non-fatal): %s", type(exc).__name__)
+            return False
