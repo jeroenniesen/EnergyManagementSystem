@@ -42,6 +42,7 @@ from ems.control.charge_commitment import (
     ChargeCommitment,
     evaluate_commitment,
     grid_charge_stalled,
+    measured_charge_overrides_label,
 )
 from ems.control.command_fence import (
     BatteryCommandFence,
@@ -395,6 +396,9 @@ class ControlContext:
     # Held-decision dedup: the (outcome, desired_mode) last audited as a HELD/blocked decision
     # (dwell/cap/not_controlling/unconfirmed), so a recurring hold is explained ONCE, not per cycle.
     held_box: dict[str, Any] = field(default_factory=lambda: {"sig": None})
+    # Measured-charge label correction (#480): the observed label last overridden by measured
+    # charging power, so the correction is explained ONCE per episode, not per cycle.
+    label_override_box: dict[str, Any] = field(default_factory=lambda: {"sig": None})
     # Charge-commitment audit dedup (#479): the (outcome, code, target, deadline) last audited for a
     # commitment, so a steady state is explained ONCE. It cannot ride held_box — the idempotent
     # decide clears that every cycle, which made "resumed" (and the abort → re-persist → abort
@@ -2011,6 +2015,31 @@ class ControlService:
                 or self._controller.export_probe_active(now)
             ),
         )
+        # #480: the master's state register often labels a real-time charge "discharging"/static.
+        # Trust clear measured charging over that label, so the idempotency + re-entry gates do not
+        # re-command CHARGE after every dwell (each write spent a commitment switch → cap 4/4).
+        label_box = self._ctx.label_override_box
+        battery_w = self._battery_power_w(now) if desired is PhysicalMode.CHARGE else None
+        if observed is not None and measured_charge_overrides_label(
+            desired_charge=desired is PhysicalMode.CHARGE,
+            observed_label=observed.value,
+            battery_power_w=battery_w,
+        ):
+            sig = observed.value
+            if label_box["sig"] != sig:
+                label_box["sig"] = sig
+                records = records + [{
+                    "summary": (f"Battery reports {observed.value} but measures "
+                                f"{battery_w:.0f} W charging — treating as charging; "
+                                "not re-commanding CHARGE"),
+                    "detail": {"event": "measured_charge_label", "observed_label": observed.value,
+                               "battery_power_w": battery_w,
+                               "towers": [{"role": t.role, "mode": t.mode, "power_w": t.power_w}
+                                          for t in (self._current_towers(now) or [])]},
+                }]
+            observed = PhysicalMode.CHARGE
+        elif desired is not PhysicalMode.CHARGE:
+            label_box["sig"] = None  # episode over; a power dip mid-charge must not re-arm it
         # Use the date-aware counter so yesterday's commitment count cannot delay today's first
         # GRID_CHARGE (re-entry check runs before decide()'s midnight roll).
         commitment_used = int(self._controller._effective_commitment_switches(now))

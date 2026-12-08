@@ -229,6 +229,34 @@ def grid_charge_stalled(
         return False
 
 
+def measured_charge_overrides_label(
+    *,
+    desired_charge: bool,
+    observed_label: str | None,
+    battery_power_w: float | None,
+) -> bool:
+    """True when the measured battery power proves a CHARGE that the mode label denies (#480).
+
+    In real-time charge the master tower's state register often reads "discharging" (or static)
+    while the cluster demonstrably charges — Mini 03/04/06-12: −4.4 kW and SoC rising, labelled
+    discharge. The idempotency gate then re-commanded CHARGE after every dwell, each write
+    spending a commitment switch, until the daily commitment cap blocked the charge (4/4).
+
+    Only DISCHARGE/IDLE labels are corrected, only while we WANT charge, and only on clear
+    measured charging (≤ −100 W, the stall threshold). An AUTO label is never overridden — the
+    battery may genuinely have dropped back to self-consumption (and charge from solar). This
+    can only remove a redundant write, never add one.
+    """
+    if not desired_charge or observed_label not in ("discharge", "idle"):
+        return False
+    if battery_power_w is None:
+        return False
+    try:
+        return float(battery_power_w) <= -_CHARGE_IDLE_W
+    except (TypeError, ValueError):
+        return False
+
+
 def shutdown_preserve_reason(commitment: ChargeCommitment | None) -> str | None:
     """Human-readable audit line when #127 shutdown_restore runs while a commitment is active."""
     if commitment is None:
