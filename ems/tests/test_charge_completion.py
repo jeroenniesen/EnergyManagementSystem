@@ -102,6 +102,30 @@ def test_complete_leaves_unmet_charge_alone():
     )
 
 
+def test_complete_near_fractional_target_within_tolerance():
+    """Night 7→8 Dec: pack at 80.0% vs plan target 80.807% → hold, not CHARGE."""
+    plan = _plan(target=80.807, with_peak=True)
+    intent, reason, tgt, pw = complete_grid_charge_if_target_met(
+        BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 80.807, 4800.0,
+        soc_pct=80.0, plan=plan, now=NOW,
+    )
+    assert intent is BatteryIntent.HOLD_RESERVE
+    assert tgt is None and pw is None
+    assert reason is not None and "charge complete" in reason
+    assert "within 1 pp" in reason
+
+
+def test_complete_more_than_tolerance_short_stays_charging():
+    plan = _plan(target=80.807, with_peak=True)
+    out = complete_grid_charge_if_target_met(
+        BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 80.807, 4800.0,
+        soc_pct=79.0, plan=plan, now=NOW,
+    )
+    assert out == (
+        BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 80.807, 4800.0,
+    )
+
+
 def test_complete_noop_for_non_charge():
     out = complete_grid_charge_if_target_met(
         BatteryIntent.ALLOW_SELF_CONSUMPTION, "self", None, None,

@@ -39,6 +39,11 @@ def test_grid_charge_stalled_only_when_commitment_is_open_and_power_is_idle():
                                deadline=DEADLINE, now=NOW) is False
     assert grid_charge_stalled(battery_power_w=0.0, soc_pct=59.5, target_soc=87.0,
                                deadline=NOW, now=NOW) is False
+    # Near-target whole-percent SoC (80.0 vs 80.807) is met — not a stall.
+    assert grid_charge_stalled(
+        battery_power_w=0.0, soc_pct=80.0, target_soc=80.807,
+        deadline=DEADLINE, now=NOW,
+    ) is False
     # Static state signs a live register to 0 W. Magnitude, not that 0, decides.
     assert signed_battery_power(800, 1000) == 0.0
     assert grid_charge_stalled(
@@ -50,6 +55,49 @@ def test_grid_charge_stalled_only_when_commitment_is_open_and_power_is_idle():
     assert grid_charge_stalled(
         battery_power_w=0.0, power_magnitude_w=100.0, **kwargs,
     ) is True
+
+
+def test_near_target_zero_watts_does_not_resume_or_burn_cap():
+    """Night 7→8 Dec regression: idle at 80% with target 80.807% must not stall-resume."""
+    from ems.control.charge_commitment import ABORT_TARGET_REACHED
+
+    target = 80.807
+    controller = _controller()
+    controller.driver.apply(PhysicalMode.IDLE)
+    controller.last_requested_action = PhysicalMode.CHARGE
+    controller.last_confirmed_action = PhysicalMode.CHARGE
+    controller.commitment_switches_today = 1
+    controller._counter_date = NOW.astimezone(TZ).date()
+    controller.last_switch_at = NOW - timedelta(hours=3)
+    controller.set_charge_commitment(ChargeCommitment(
+        target_soc=target, deadline=DEADLINE, reason="cheap window",
+        applied_at=NOW - timedelta(hours=2), power_w=4500.0,
+    ))
+    plan = Plan(
+        created_at=NOW,
+        slots=(
+            PlanSlot(NOW, BatteryIntent.GRID_CHARGE_TO_TARGET, "grid charge",
+                     target_soc=target, power_w=4500.0, deadline=DEADLINE),
+            PlanSlot(NOW + timedelta(hours=8), BatteryIntent.DISCHARGE_FOR_LOAD, "peak"),
+        ),
+        strategy="winter", target_soc=target, deadline=DEADLINE,
+    )
+    svc, ctx = _service(controller, soc=80.0)
+    svc.current_plan = lambda now=None: (plan.created_at, [], plan)
+    ctx.sample_cache["sample"] = RawSample(
+        grid_power_w=1500.0, solar_power_w=0.0, battery_power_w=0.0,
+        ev_power_w=0.0, soc_pct=80.0,
+    )
+    ctx.sample_cache["at"] = NOW
+    rows = svc.control_tick(NOW)
+    assert controller.charge_commitment is None
+    assert any(ABORT_TARGET_REACHED in (r.get("detail") or {}).get("reason", "") for r in rows)
+    n_switches = controller.commitment_switches_today
+    for k in range(1, 5):
+        svc.control_tick(NOW + timedelta(minutes=10 * k))
+    assert controller.driver.current_mode() is not PhysicalMode.CHARGE
+    assert controller.commitment_switches_today == n_switches
+    assert controller.charge_commitment is None
 
 
 def _controller(*, dwell: float = 0.0, driver=None) -> ModeController:
