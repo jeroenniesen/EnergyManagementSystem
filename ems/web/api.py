@@ -2823,6 +2823,13 @@ def create_app(
                     recorder, notifier, datetime.now(UTC), site_tz, _store_unhealthy_state)
             except Exception:
                 _log.exception("store-health check failed; retry next cycle (fail-safe)")
+            try:
+                # #478: outages the external watchdog recorded while EMS was down → one in-app
+                # notification each (deduped; in-app only — the watchdog already pushed).
+                from ems.watchdog import import_outages
+                await import_outages(store, Path(store.db_path).parent / "watchdog", tz=site_tz)
+            except Exception:
+                _log.exception("watchdog outage import failed; retry next cycle (fail-safe)")
 
     @app.get("/health/live")
     def live() -> dict:

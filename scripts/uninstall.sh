@@ -3,7 +3,15 @@
 set -euo pipefail
 LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+WD_PLIST="$HOME/Library/LaunchAgents/com.jeroenniesen.ems.watchdog.plist"
 OS="$(uname -s)"
+# External watchdog (#478) — removed on its own, even if the main service is already gone, so it
+# never keeps probing a dead port and alerting.
+if [ "$OS" = "Darwin" ] && [ -f "$WD_PLIST" ]; then
+  launchctl unload "$WD_PLIST" 2>/dev/null || true
+  rm -f "$WD_PLIST"
+  echo "✓ Removed the EMS watchdog LaunchAgent."
+fi
 if [ "$OS" = "Darwin" ] && [ -f "$PLIST" ]; then
   launchctl unload "$PLIST" 2>/dev/null || true
   rm -f "$PLIST"
@@ -12,6 +20,8 @@ elif [ "$OS" = "Linux" ] && command -v systemctl >/dev/null 2>&1; then
   SERVICE_NAME="smart-energy-manager.service"
   systemctl --user disable --now "$SERVICE_NAME" 2>/dev/null || true
   rm -f "$HOME/.config/systemd/user/$SERVICE_NAME"
+  systemctl --user disable --now smart-energy-manager-watchdog.timer 2>/dev/null || true
+  rm -f "$HOME/.config/systemd/user/smart-energy-manager-watchdog."{service,timer}
   systemctl --user daemon-reload 2>/dev/null || true
   echo "✓ Stopped and removed the systemd user service. Your data in ems/data is untouched."
 else
