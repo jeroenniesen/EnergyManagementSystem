@@ -1389,10 +1389,16 @@ def test_persisting_state_in_decision_reason_is_not_an_incident():
                 "summary": f"Battery NOT switched to charge — {outcome}",
                 "detail": {"outcome": outcome, "decision_reason": reason}}
     rows = [
-        row("applied", {"safety_constraint": {"code": "settings_capability_power_mismatch"},
-                        "gates": _GATES}),
-        row("dwell", {"safety_constraint": {"message": "Geen live Tibber — inkopen uit (fail-safe)"},
-                      "gates": {**_GATES, "validator_code": "settings_capability_power_mismatch"}}),
+        row("applied", {
+            "safety_constraint": {"code": "settings_capability_power_mismatch"},
+            "gates": _GATES,
+        }),
+        row("dwell", {
+            "safety_constraint": {
+                "message": "Geen live Tibber — inkopen uit (fail-safe)",
+            },
+            "gates": {**_GATES, "validator_code": "settings_capability_power_mismatch"},
+        }),
     ]
     assert incident_rollup(rows)["total"] == 0
 
