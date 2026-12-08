@@ -79,3 +79,34 @@ def test_run_detectors_sends_it(tmp_path):
     rows = asyncio.run(store.notifications_between(
         "2020-01-01T00:00:00+00:00", "2100-01-01T00:00:00+00:00", limit=50))
     assert [r["key"] for r in rows] == ["battery_not_following"]
+
+
+def test_commanded_signal_only_trusts_a_confirmed_current_command():
+    from ems.web.api import follow_check_commanded
+
+    def ctl(requested, confirmed, unconfirmed=False):
+        return SimpleNamespace(last_requested_action=requested, last_confirmed_action=confirmed,
+                               last_command_unconfirmed=unconfirmed)
+    C, A = PhysicalMode.CHARGE, PhysicalMode.AUTO
+    assert follow_check_commanded(ctl(C, C), dry_run=False) is C
+    assert follow_check_commanded(ctl(None, A), dry_run=False) is A  # boot after shutdown restore
+    assert follow_check_commanded(ctl(C, A), dry_run=False) is None  # rejected → reverted / restore
+    assert follow_check_commanded(ctl(C, C, unconfirmed=True), dry_run=False) is None
+    assert follow_check_commanded(ctl(C, C), dry_run=True) is None
+    assert follow_check_commanded(None, dry_run=False) is None
+    assert follow_check_commanded(ctl(C, None), dry_run=False) is None
+
+
+def test_stale_tower_snapshot_is_not_a_live_reading():
+    from datetime import UTC
+
+    from ems.control.service import ControlContext, ControlService
+    svc = ControlService.__new__(ControlService)
+    svc._ctx = ControlContext()
+    now = datetime(2026, 12, 8, 21, 0, tzinfo=UTC)
+    towers = [_tower("master", "self-consumption")]
+    svc.current_towers = lambda n: towers
+    svc._ctx.tower_cache["at"] = now - timedelta(minutes=11)
+    assert svc.current_towers_recent(now) is None
+    svc._ctx.tower_cache["at"] = now - timedelta(minutes=1)
+    assert svc.current_towers_recent(now) == towers

@@ -797,6 +797,16 @@ class ControlService:
                 pass  # keep last good snapshot (fail-safe)
             return self._ctx.tower_cache["towers"]
 
+    def current_towers_recent(self, now: datetime, max_age: timedelta = timedelta(minutes=10)):
+        """`current_towers`, but None when the snapshot is older than `max_age` — the cache keeps
+        the last good read on a failure, and a frozen snapshot must not look like a live tower
+        (#82 not-following check; a silent device is device-unreachable's job)."""
+        towers = self.current_towers(now)
+        at = self._ctx.tower_cache.get("at")
+        if towers is None or at is None or now - at > max_age:
+            return None
+        return towers
+
     def current_mode(self, now: datetime):
         """The battery's current physical mode, DERIVED from the shared coalesced cluster read
         (current_towers) — so the dashboard previews AND the control loop reuse that one read

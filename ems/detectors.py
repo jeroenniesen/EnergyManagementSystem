@@ -474,7 +474,7 @@ def charge_blocked_by_cap_notice(blocked: bool, *, now: datetime) -> dict[str, A
 
 _TOWER_MODE_NL = {
     "self-consumption": "zelfverbruik", "charging": "laden", "discharging": "ontladen",
-    "standby": "stilstand", "outdoor": "buitenmodus", "schedule": "schema",
+    "standby": "stilstand",
 }
 _COMMANDED_NL = {"auto": "zelfverbruik", "charge": "laden", "discharge": "ontladen",
                  "idle": "stilstand"}
@@ -515,8 +515,8 @@ def battery_not_following(
         return {
             "key": "battery_following_again",
             "title": "Batterij volgt EMS weer",
-            "body": (f"Alle torens staan weer in de stand die EMS gaf (sinds {_hhmm(since)} "
-                     "niet). Je hoeft niets te doen."),
+            "body": (f"Alle torens staan weer in de stand die EMS gaf. Het probleem begon om "
+                     f"{_hhmm(since)}. Je hoeft niets te doen."),
             "confidence": "high",
             "dedupe_key": f"battery_following_again:{since.isoformat()}",
         }

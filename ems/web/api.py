@@ -456,6 +456,23 @@ async def _run_detectors(
                          exc_info=True)
 
 
+def follow_check_commanded(controller, *, dry_run: bool) -> PhysicalMode | None:
+    """The mode the battery should be in for the #82 not-following check, or None.
+
+    The last mode the device CONFIRMED, only while EMS still requests it and nothing is pending
+    unconfirmed. `last_requested_action` alone goes stale on a rejected write that reverted to
+    AUTO and on out-of-band AUTO restores (shutdown, startup-safe, overrun), which only update
+    `last_confirmed_action`. Watch-only commands nothing → None."""
+    if controller is None or dry_run:
+        return None
+    confirmed = controller.last_confirmed_action
+    if confirmed is None or controller.last_command_unconfirmed:
+        return None
+    if controller.last_requested_action not in (None, confirmed):
+        return None
+    return confirmed
+
+
 # One recovery side effect per local day per root cause (#316 / F-50). The plan deadline
 # shifts on every replan, so it is not part of the key. TTL only bounds table growth.
 _RECOVERY_DEDUPE_TTL_SECONDS = 24 * 3600
@@ -2720,15 +2737,19 @@ def create_app(
 
         # #82: what EMS last commanded vs. the towers' actual mode family. Nothing is commanded in
         # watch-only, so the check is off there. No tower read → None (changes nothing).
+        # "Commanded" = a write the device CONFIRMED and EMS still wants: last_requested_action
+        # alone goes stale on a rejected write that reverted to AUTO and on the out-of-band AUTO
+        # restores (shutdown, startup-safe, overrun), which only update last_confirmed_action.
         commanded_mode: str | None = None
         laggards: list[tuple[str | None, str]] | None = None
-        if controller is not None and not dry_run and controller.last_requested_action is not None:
-            commanded_mode = controller.last_requested_action.value
+        confirmed = follow_check_commanded(controller, dry_run=dry_run)
+        if confirmed is not None:
+            commanded_mode = confirmed.value
             try:
-                towers = _current_towers(now)
+                # Blocking device I/O on cache expiry — keep it off the event loop.
+                towers = await asyncio.to_thread(control.current_towers_recent, now)
                 if towers and any(t.online for t in towers):  # offline = unreachable's job
-                    laggards = [(t.role, t.mode) for t in
-                                cluster_laggards(controller.last_requested_action, towers)]
+                    laggards = [(t.role, t.mode) for t in cluster_laggards(confirmed, towers)]
             except Exception:
                 _log.debug("#82 tower read for not-following failed (non-fatal)", exc_info=True)
 
