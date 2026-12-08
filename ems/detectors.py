@@ -50,6 +50,11 @@ _EVENING_START = time(17, 0)
 _EVENING_END = time(21, 0)
 
 
+def _nl(value: float) -> str:
+    """One decimal with a Dutch decimal comma (notification copy is Dutch, #82)."""
+    return f"{value:.1f}".replace(".", ",")
+
+
 def _in_evening_window(now: datetime) -> bool:
     t = now.time()
     return _EVENING_START <= t < _EVENING_END
@@ -80,10 +85,11 @@ def low_solar_tomorrow(
     tomorrow = now.date() + timedelta(days=1)
     return {
         "key": "low_solar_tomorrow",
-        "title": "Grey day tomorrow",
+        "title": "Morgen weinig zon",
         "body": (
-            f"~{tomorrow_kwh:.1f} kWh forecast vs your usual {typical_daily_kwh:.1f} kWh — "
-            "EMS will lean on cheap grid windows overnight instead of solar."
+            f"Voor morgen is ongeveer {_nl(tomorrow_kwh)} kWh zon verwacht, normaal is dat "
+            f"{_nl(typical_daily_kwh)} kWh. EMS laadt daarom vooral 's nachts bij als stroom "
+            "goedkoop is. Je hoeft niets te doen."
         ),
         "confidence": "medium",
         "dedupe_key": f"low_solar:{tomorrow.isoformat()}",
@@ -117,10 +123,10 @@ def ev_plug_in_reminder(
     kwh = float(w.get("battery_kwh", 0.0))
     return {
         "key": "ev_plug_in",
-        "title": "Plug in the car soon",
+        "title": "Steek de auto zo in",
         "body": (
-            f"Cheapest charge window starts at {start:%H:%M} ({kwh:.1f} kWh planned). "
-            "Plug the car in before then."
+            f"Het goedkoopste laadmoment begint om {start:%H:%M} ({_nl(kwh)} kWh gepland). "
+            "Steek de auto voor die tijd in."
         ),
         "confidence": "high",
         "dedupe_key": f"ev_plug_in:{w['start']}",
@@ -148,11 +154,11 @@ def evening_peak_risk(
 
     return {
         "key": "peak_risk",
-        "title": "Battery may fall short tonight",
+        "title": "Batterij komt vanavond mogelijk tekort",
         "body": (
-            f"Battery may fall short of tonight's peak (projected {projected_soc_at_peak:.0f}% "
-            f"vs {needed_soc:.0f}% needed). Check tonight's reserve advice on the dashboard — "
-            f"EMS will top up if the price allows."
+            f"Bij de avondpiek is de batterij naar verwachting {projected_soc_at_peak:.0f}% vol, "
+            f"terwijl {needed_soc:.0f}% nodig is. EMS laadt bij als de prijs het toelaat; je "
+            "hoeft niets te doen. Het reserve-advies staat op het dashboard."
         ),
         "confidence": confidence_level,
         "dedupe_key": f"peak_risk:{now.date().isoformat()}",
@@ -203,11 +209,11 @@ def price_opportunity(
     tomorrow = now.date() + timedelta(days=1)
     return {
         "key": "price_opportunity",
-        "title": "Unusually cheap power tomorrow",
+        "title": "Morgen uitzonderlijk goedkope stroom",
         "body": (
-            f"Unusually cheap power tomorrow {start:%H:%M}–{end:%H:%M} "
-            f"(€{price:.2f}/kWh). Good moment for the dishwasher/laundry — "
-            "EMS handles the battery."
+            f"Morgen tussen {start:%H:%M} en {end:%H:%M} kost stroom gemiddeld "
+            f"€{f'{price:.2f}'.replace('.', ',')}/kWh. Goed moment voor de was- of "
+            "vaatwasser; EMS regelt de batterij."
         ),
         "confidence": "high",
         "dedupe_key": f"price_opp:{tomorrow.isoformat()}",

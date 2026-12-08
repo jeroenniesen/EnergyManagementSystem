@@ -164,7 +164,7 @@ def test_impossible_catch_up_still_notifies(tmp_path):
                cache_store=cache, notifier=notifier, audit_store=audit, validate_fn=_ok_validator)
     assert out is not None and out["feasible"] is False
     notes = _notifications(store)
-    assert len(notes) == 1 and "partial" in notes[0]["title"].lower()
+    assert len(notes) == 1 and "deels" in notes[0]["title"].lower()
 
 
 def _priced_out_prices():
@@ -189,7 +189,7 @@ def test_zero_open_buy_slots_names_cause_without_a_target_percentage(tmp_path):
     assert len(notes) == 1
     blob = notes[0]["title"] + notes[0]["body"]
     assert "Geen koopmoment onder je max-prijs" in notes[0]["title"]
-    assert "root_cause: empty_buy_pool" in notes[0]["body"]
+    assert "root_cause" not in notes[0]["body"]  # #82: no jargon in copy
     assert re.search(r"\d+\s*%", blob) is None
 
 

@@ -733,6 +733,8 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "self-hosted instance. Blank (default) = in-app notifications only, no phone push. "
         "Install the free ntfy app (iOS/Android) and subscribe to the topic below to get real "
         "push notifications with no Apple/Google account and no cloud subscription. "
+        "Only alerts that need you (an outage, a car to plug in, a cheap window, a blocked "
+        "charge) are pushed; everything EMS handles itself stays in the app. "
         "Private LAN URLs need “Allow LAN ntfy server” (#232).",
     ),
     SettingsField(
