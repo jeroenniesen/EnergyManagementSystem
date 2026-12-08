@@ -88,8 +88,13 @@ def test_summer_planner_reads_the_adopted_target(tmp_path):
     assert round(wanted, 1) != round(base, 1)
     adopt(cache, soc_pct=wanted, min_reserve_soc=10.0, now=NOW, until=SUNRISE)
     assert svc.summer_cfg(40.0).target_soc_pct == round(wanted, 1)
+    # The charge-need card / FAQ read the same source, so they show the adopted target too.
+    need = svc.tonight_charge_need(40.0)
+    assert need.target_soc_pct == round(wanted, 1)
+    assert "tonight only" in need.reason
     revert(cache)
     assert svc.summer_cfg(40.0).target_soc_pct == base
+    assert svc.tonight_charge_need(40.0).target_soc_pct == base
 
 
 def test_route_is_an_operator_write():

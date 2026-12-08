@@ -3420,18 +3420,11 @@ def create_app(
         # Coalesced SoC (shared window) — don't read the battery on every poll of this card.
         # Unknown/stale SoC (#134): 204 so the frontend clears the card (`fill` failed → null)
         # instead of a null-float payload that crashes ChargeTarget.toFixed.
-        s = settings_cache
         soc = _current_soc(datetime.now(UTC))
         if soc is None:
             return Response(status_code=204)
-        return compute_charge_need(
-            soc_pct=soc,
-            usable_kwh=s["battery.usable_kwh"],
-            min_reserve_soc=_effective_floor_soc(),
-            night_reserve_kwh=s["battery.night_reserve_kwh"],
-            overnight_load_kwh=s["battery.overnight_load_kwh"],
-            round_trip_efficiency=s["planner.round_trip_efficiency"],
-        ).to_dict()
+        # #130: same source as the summer planner, so an adopted "tonight only" target shows here.
+        return control.tonight_charge_need(soc).to_dict()
 
     def _spawn_override_cycle() -> None:
         """Apply a just-saved override on the battery NOW (don't wait a full control cycle). The
@@ -6245,7 +6238,7 @@ def create_app(
         try:
             soc = _current_soc(now)
             if soc is not None:
-                need = _night_target_soc(soc)
+                need = control.tonight_charge_need(soc)
                 items.append({"key": "tonight", "question": "What happens tonight?",
                               "answer": need.reason})
         except Exception:

@@ -919,15 +919,30 @@ class ControlService:
         from ems.reserve_tonight import tonight_override
         return tonight_override(self._cache_store, self._clock.now_utc())
 
-    def summer_cfg(self, soc_pct: float) -> SummerConfig:
+    def tonight_charge_need(self, soc_pct: float):
+        """#130: the night-carry need the planner uses tonight — the configured one, or the
+        adopted "tonight only" advice until sunrise. One source for the planner, the charge-need
+        card and the FAQ so they never disagree."""
+        from ems.planner.charge_need import charge_need_from_target
         from ems.reserve_tonight import effective_night_target
+        base = self.night_target_soc(soc_pct)
+        override = self.tonight_reserve()
+        if override is None:
+            return base
+        floor = self.effective_floor_soc()
+        target = effective_night_target(base.target_soc_pct, override, floor)
+        need = charge_need_from_target(
+            soc_pct=soc_pct, usable_kwh=self._settings["battery.usable_kwh"],
+            min_reserve_soc=floor, target_soc_pct=target)
+        return replace(need, reason=f"{need.reason} Adopted for tonight only (instead of "
+                       f"{base.target_soc_pct:.0f}%).")
+
+    def summer_cfg(self, soc_pct: float) -> SummerConfig:
         s = self._settings
         return SummerConfig(
             usable_kwh=s["battery.usable_kwh"],
             # #130: an adopted "tonight only" carry replaces the configured one until sunrise.
-            target_soc_pct=effective_night_target(
-                self.night_target_soc(soc_pct).target_soc_pct, self.tonight_reserve(),
-                self.effective_floor_soc()),
+            target_soc_pct=self.tonight_charge_need(soc_pct).target_soc_pct,
             round_trip_efficiency=s["planner.round_trip_efficiency"],
             max_charge_w=s["battery.max_charge_w"],
             expected_load_w=s["battery.overnight_load_kwh"] * 1000.0 / 12.0,
