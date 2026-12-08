@@ -42,6 +42,7 @@ from ems.control.charge_commitment import (
     ChargeCommitment,
     evaluate_commitment,
     grid_charge_stalled,
+    measured_charge_overrides_label,
 )
 from ems.control.command_fence import (
     BatteryCommandFence,
@@ -395,6 +396,15 @@ class ControlContext:
     # Held-decision dedup: the (outcome, desired_mode) last audited as a HELD/blocked decision
     # (dwell/cap/not_controlling/unconfirmed), so a recurring hold is explained ONCE, not per cycle.
     held_box: dict[str, Any] = field(default_factory=lambda: {"sig": None})
+    # Measured-charge label correction (#480): the observed label last overridden by measured
+    # charging power, so the correction is explained ONCE per episode, not per cycle.
+    label_override_box: dict[str, Any] = field(default_factory=lambda: {"sig": None})
+    # Charge-commitment audit dedup (#479): the (outcome, code, target, deadline) last audited for a
+    # commitment, so a steady state is explained ONCE. It cannot ride held_box — the idempotent
+    # decide clears that every cycle, which made "resumed" (and the abort → re-persist → abort
+    # loop at a reached target) write one row per cycle (2,564 + 1,476 on the Mini in 60 days).
+    # Audit only: the commitment itself is still evaluated and acted on every cycle.
+    commitment_audit_box: dict[str, Any] = field(default_factory=lambda: {"sig": None})
     # Intent-persistence anti-flap state (07-12 guardrail-starvation incident: 13 routine
     # auto<->idle flaps burned the daily switch cap by 09:48 and then starved a COMMITTED
     # grid-charge). A ROUTINE (non-AUTO) intent change must be OBSERVED for
@@ -2005,6 +2015,31 @@ class ControlService:
                 or self._controller.export_probe_active(now)
             ),
         )
+        # #480: the master's state register often labels a real-time charge "discharging"/static.
+        # Trust clear measured charging over that label, so the idempotency + re-entry gates do not
+        # re-command CHARGE after every dwell (each write spent a commitment switch → cap 4/4).
+        label_box = self._ctx.label_override_box
+        battery_w = self._battery_power_w(now) if desired is PhysicalMode.CHARGE else None
+        if observed is not None and measured_charge_overrides_label(
+            desired_charge=desired is PhysicalMode.CHARGE,
+            observed_label=observed.value,
+            battery_power_w=battery_w,
+        ):
+            sig = observed.value
+            if label_box["sig"] != sig:
+                label_box["sig"] = sig
+                records = records + [{
+                    "summary": (f"Battery reports {observed.value} but measures "
+                                f"{battery_w:.0f} W charging — treating as charging; "
+                                "not re-commanding CHARGE"),
+                    "detail": {"event": "measured_charge_label", "observed_label": observed.value,
+                               "battery_power_w": battery_w,
+                               "towers": [{"role": t.role, "mode": t.mode, "power_w": t.power_w}
+                                          for t in (self._current_towers(now) or [])]},
+                }]
+            observed = PhysicalMode.CHARGE
+        elif desired is not PhysicalMode.CHARGE:
+            label_box["sig"] = None  # episode over; a power dip mid-charge must not re-arm it
         # Use the date-aware counter so yesterday's commitment count cannot delay today's first
         # GRID_CHARGE (re-entry check runs before decide()'s midnight roll).
         commitment_used = int(self._controller._effective_commitment_switches(now))
@@ -2332,6 +2367,27 @@ class ControlService:
             },
         }
 
+    def _commitment_audit_once(
+        self, verdict_reason: str, *, outcome: str, commitment: ChargeCommitment | None,
+    ) -> list[dict]:
+        """`_commitment_audit` deduped on (outcome, code, target[, deadline]) — #479.
+
+        The code is the reason text before " — " (the live SoC after it changes every cycle). An
+        abort leaves the deadline out: it clears the commitment, and the idempotent re-persist
+        that recreates it may carry a fresh `now + 4h` fallback deadline every cycle."""
+        sig = (
+            outcome,
+            verdict_reason.split(" — ", 1)[0],
+            round(commitment.target_soc) if commitment is not None else None,
+            commitment.deadline.isoformat()
+            if commitment is not None and outcome != "aborted" else None,
+        )
+        box = self._ctx.commitment_audit_box
+        if box["sig"] == sig:
+            return []
+        box["sig"] = sig
+        return [self._commitment_audit(verdict_reason, event="charge_commitment", outcome=outcome)]
+
     def _resolve_charge_commitment(
         self, now: datetime, lc: Lifecycle, *, commanding: bool,
     ) -> list[dict]:
@@ -2354,17 +2410,13 @@ class ControlService:
         )
         if verdict.action == "hold":
             # During grace: explain once, keep the commitment for post-grace resume.
-            sig = ("commitment_hold",)
-            if self._ctx.held_box["sig"] == sig:
-                return []
-            self._ctx.held_box["sig"] = sig
-            return [self._commitment_audit(
-                verdict.reason, event="charge_commitment", outcome="hold")]
+            return self._commitment_audit_once(
+                verdict.reason, outcome="hold", commitment=verdict.commitment)
         if verdict.action == "abort":
             self._controller.clear_charge_commitment()
             self._ctx.held_box["sig"] = None
-            return [self._commitment_audit(
-                verdict.reason, event="charge_commitment", outcome="aborted")]
+            return self._commitment_audit_once(
+                verdict.reason, outcome="aborted", commitment=verdict.commitment)
         if verdict.action == "resume" and not commanding:
             # Controllable on next CONTROLLING tick — keep stored; no silent wipe.
             return []
@@ -2415,12 +2467,12 @@ class ControlService:
         )
         if verdict.action == "abort":
             self._controller.clear_charge_commitment()
-            records.append(self._commitment_audit(
-                verdict.reason, event="charge_commitment", outcome="aborted"))
+            records.extend(self._commitment_audit_once(
+                verdict.reason, outcome="aborted", commitment=verdict.commitment))
             return records, intent, reason, tgt, pw
         if verdict.action == "hold":
-            records.append(self._commitment_audit(
-                verdict.reason, event="charge_commitment", outcome="hold"))
+            records.extend(self._commitment_audit_once(
+                verdict.reason, outcome="hold", commitment=verdict.commitment))
             return records, intent, reason, tgt, pw
         if verdict.action != "resume" or verdict.commitment is None:
             return records, intent, reason, tgt, pw
@@ -2434,11 +2486,8 @@ class ControlService:
 
         # Force resume: re-apply CHARGE toward the persisted target/deadline.
         resume_reason = verdict.reason
-        sig = ("commitment_resume", c.deadline.isoformat(), c.target_soc)
-        if self._ctx.held_box["sig"] != sig:
-            self._ctx.held_box["sig"] = sig
-            records.append(self._commitment_audit(
-                resume_reason, event="charge_commitment", outcome="resumed"))
+        records.extend(self._commitment_audit_once(
+            resume_reason, outcome="resumed", commitment=c))
         return (
             records,
             BatteryIntent.GRID_CHARGE_TO_TARGET,

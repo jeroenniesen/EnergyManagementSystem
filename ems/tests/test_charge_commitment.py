@@ -463,3 +463,75 @@ def test_shutdown_restore_audit_preserves_commitment_flag():
     assert ctl.charge_commitment is not None
     assert ctl.charge_commitment.target_soc == 80.0
     assert ctl.last_confirmed_action is PhysicalMode.AUTO
+
+
+# --- #479: commitment audit is deduped, the behaviour is not ---
+
+def _live_ctl(mode, commitment):
+    driver = _WritesDriver(mode, armed=True)
+    lc = Lifecycle(dry_run=False, startup_grace_seconds=0.0)
+    ctl = ModeController(driver, lc, dry_run=False)
+    ctl.set_charge_commitment(commitment)
+    lc.start(NOW)
+    return ctl, lc
+
+
+def test_steady_resume_is_audited_once_but_still_forces_charge_every_cycle():
+    ctl, lc = _live_ctl(PhysicalMode.CHARGE, _commitment(target_soc=63.0))
+    svc, ctx = _service(ctl, dry_run=False, soc=30.0)
+    rows = []
+    for i in range(5):
+        ctx.held_box["sig"] = None  # what the idempotent decide does every cycle
+        recs, intent, _r, tgt, _p = svc._apply_charge_commitment_to_intent(
+            NOW + timedelta(minutes=i), lc, BatteryIntent.HOLD_RESERVE, "hold", None, None, False)
+        rows += recs
+        assert intent is BatteryIntent.GRID_CHARGE_TO_TARGET and tgt == 63.0
+    assert [r["detail"]["outcome"] for r in rows] == ["resumed"]
+
+
+def test_abort_repersist_loop_at_full_is_audited_once():
+    # Mini 02-12: SoC 100% ≥ target 100%; abort clears, the idempotent CHARGE re-persists the same
+    # commitment, next cycle aborts again — 1,476 identical rows. Still cleared every cycle.
+    ctl, lc = _live_ctl(PhysicalMode.CHARGE, _commitment(target_soc=100.0))
+    svc, _ = _service(ctl, dry_run=False, soc=100.0)
+    rows = []
+    for i in range(5):
+        if ctl.charge_commitment is None:
+            ctl.set_charge_commitment(_commitment(target_soc=100.0))  # the idempotent re-persist
+        recs, *_ = svc._apply_charge_commitment_to_intent(
+            NOW + timedelta(minutes=i), lc, BatteryIntent.GRID_CHARGE_TO_TARGET, "charge",
+            100.0, 4000.0, False)
+        rows += recs
+        assert ctl.charge_commitment is None
+    assert len(rows) == 1 and ABORT_TARGET_REACHED in rows[0]["detail"]["reason"]
+
+
+def test_a_new_commitment_or_outcome_is_audited_again():
+    ctl, lc = _live_ctl(PhysicalMode.CHARGE, _commitment(target_soc=63.0))
+    svc, _ = _service(ctl, dry_run=False, soc=30.0)
+    first, *_ = svc._apply_charge_commitment_to_intent(
+        NOW, lc, None, None, None, None, False)
+    ctl.set_charge_commitment(_commitment(target_soc=76.0))  # next night's commitment
+    second, *_ = svc._apply_charge_commitment_to_intent(
+        NOW, lc, None, None, None, None, False)
+    svc._current_soc = lambda now: 80.0  # target reached → a different outcome
+    third, *_ = svc._apply_charge_commitment_to_intent(
+        NOW, lc, None, None, None, None, False)
+    assert [r["detail"]["outcome"] for r in first + second + third] == [
+        "resumed", "resumed", "aborted"]
+
+
+def test_abort_loop_with_a_drifting_fallback_deadline_is_audited_once():
+    # No planner deadline: each re-persist gets a fresh now+4h deadline (review #479).
+    ctl, lc = _live_ctl(PhysicalMode.CHARGE, _commitment(target_soc=100.0))
+    svc, _ = _service(ctl, dry_run=False, soc=100.0)
+    rows = []
+    for i in range(4):
+        t = NOW + timedelta(minutes=i)
+        if ctl.charge_commitment is None:
+            ctl.set_charge_commitment(
+                _commitment(target_soc=100.0, deadline=t + timedelta(hours=4)))
+        recs, *_ = svc._apply_charge_commitment_to_intent(
+            t, lc, BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 100.0, 4000.0, False)
+        rows += recs
+    assert len(rows) == 1

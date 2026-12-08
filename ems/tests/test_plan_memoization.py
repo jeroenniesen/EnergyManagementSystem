@@ -44,17 +44,26 @@ _HOT_PLAN_PATHS = (
 )
 
 
-def _app(tmp_path, *, live_read_seconds: float = 60.0):
+def _app(tmp_path, *, live_read_seconds: float = 60.0, clock: FrozenClock | None = None):
     db = str(tmp_path / "ems.sqlite")
+    # Price and solar mocks default to the wall clock. A pinned test must feed that same
+    # clock into the curves, or the planner's `now` and the slots disagree.
+    if clock is None:
+        price_source = MockPriceSource(AMS)
+        solar_forecast = MockSolarForecastSource(AMS)
+    else:
+        price_source = MockPriceSource(AMS, clock=clock.now_utc)
+        solar_forecast = MockSolarForecastSource(AMS, clock=clock.now_utc)
     app = create_app(
         MockSource(),
         dry_run=True,
         dev_mode="mock",
         tz=AMS,
         store=HistoryStore(db),
-        price_source=MockPriceSource(AMS),
-        solar_forecast=MockSolarForecastSource(AMS),
+        price_source=price_source,
+        solar_forecast=solar_forecast,
         settings_store=SettingsStore(db),
+        clock=clock,
     )
     # Force a known coalesce window so quantized keys are stable in tests.
     app.state.control_service._settings["control.live_read_seconds"] = live_read_seconds
@@ -302,8 +311,14 @@ def test_quantize_now_floors_to_coalesce_window(tmp_path):
 
 
 def test_degradation_hot_apply_raises_max_buy_and_replans(tmp_path):
-    """AC6 / F-02(3): planner thresholds hot-apply via POST /api/settings (#315)."""
-    app = _app(tmp_path)
+    """AC6 / F-02(3): planner thresholds hot-apply via POST /api/settings (#315).
+
+    The mock curve's evening peak (€0.45) is the marginal buy in the 17:00 local hour.
+    Dropping wear from €0.05 to €0.03 then makes the cheaper morning peak marginal, so
+    the published ceiling falls (0.342 → 0.243) even though wear went down. Pin the
+    clock outside that hour so this asserts hot-apply, not the time of day.
+    """
+    app = _app(tmp_path, clock=FrozenClock(datetime(2026, 12, 8, 10, 15, tzinfo=AMS)))
     svc = app.state.control_service
     with TestClient(app) as client:
         client.post("/api/settings", json={"strategy.mode": "winter"})
