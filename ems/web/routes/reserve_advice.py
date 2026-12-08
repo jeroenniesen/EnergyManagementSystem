@@ -96,6 +96,8 @@ def build_router(ctx: AppContext) -> APIRouter:
             overnight_load_kwh=overnight_cfg,
             round_trip_efficiency=eta,
         )
-        return {"advice": advice, "automatic": False}
+        from ems.reserve_tonight import tonight_override
+        tonight = await asyncio.to_thread(tonight_override, ctx.cache_store, now)
+        return {"advice": advice, "automatic": False, "tonight": tonight}
 
     return router

@@ -5969,6 +5969,65 @@ def create_app(
             )
         return await _commit_settings_update(clean)
 
+    def _next_sunrise(now: datetime) -> datetime | None:
+        lat = float(settings_cache.get("site.lat", 52.13))
+        lon = float(settings_cache.get("site.lon", 5.29))
+        local = now.astimezone(site_tz)
+        for days in (0, 1, 2):
+            sunrise, _ = sun_times(lat, lon, local.date() + timedelta(days=days), site_tz)
+            if sunrise is not None and sunrise > now:
+                return sunrise
+        return None
+
+    @app.post("/api/advisor/reserve/tonight")
+    async def adopt_reserve_tonight(body: dict | None = None) -> JSONResponse:
+        """#130: adopt the night-reserve advice for tonight only (until sunrise). Never below
+        battery.min_reserve_soc. Planner input only — no battery write, floors unchanged."""
+        from ems.reserve_tonight import adopt
+        if cache_store is None:
+            return JSONResponse({"detail": "cache store not configured"}, status_code=503)
+        try:
+            soc = float((body or {})["soc_pct"])
+        except (KeyError, TypeError, ValueError):
+            return JSONResponse({"detail": "soc_pct (number) is required"}, status_code=422)
+        now = datetime.now(UTC)
+        until = _next_sunrise(now)
+        if until is None:
+            return JSONResponse({"detail": "no sunrise ahead (polar night)"}, status_code=422)
+        try:
+            value = await asyncio.to_thread(
+                adopt, cache_store, soc_pct=soc, now=now, until=until,
+                min_reserve_soc=float(settings_cache["battery.min_reserve_soc"]))
+        except ValueError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=422)
+        control.invalidate_cycle_caches()
+        if audit_store is not None:
+            hhmm = until.astimezone(site_tz).strftime("%H:%M")
+            await audit_store.append(
+                now.isoformat(), "reserve_tonight",
+                f"Reserve-advies overgenomen voor vannacht: {value['soc_pct']:.0f}% tot {hhmm}",
+                {"event": "adopted", **value},
+            )
+        return JSONResponse({"tonight": value})
+
+    @app.delete("/api/advisor/reserve/tonight")
+    async def revert_reserve_tonight() -> JSONResponse:
+        """#130: undo — the configured night reserve applies again immediately."""
+        from ems.reserve_tonight import revert, tonight_override
+        if cache_store is None:
+            return JSONResponse({"detail": "cache store not configured"}, status_code=503)
+        now = datetime.now(UTC)
+        previous = await asyncio.to_thread(tonight_override, cache_store, now)
+        await asyncio.to_thread(revert, cache_store)
+        control.invalidate_cycle_caches()
+        if audit_store is not None and previous is not None:
+            await audit_store.append(
+                now.isoformat(), "reserve_tonight",
+                "Reserve voor vannacht teruggedraaid — je eigen instelling geldt weer",
+                {"event": "reverted", "previous_soc_pct": previous["soc_pct"]},
+            )
+        return JSONResponse({"tonight": None})
+
     @app.post("/api/setup/settings")
     async def post_setup_settings(request: Request, body: dict | None = None) -> JSONResponse:
         """Allowlisted settings writes for the onboarding wizard (#291). ADMIN + OPERATE_PATHS."""

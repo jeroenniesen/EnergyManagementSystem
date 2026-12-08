@@ -914,11 +914,20 @@ class ControlService:
             round_trip_efficiency=s["planner.round_trip_efficiency"],
         )
 
+    def tonight_reserve(self) -> dict | None:
+        """#130: the night-reserve advice the resident adopted for tonight, or None."""
+        from ems.reserve_tonight import tonight_override
+        return tonight_override(self._cache_store, self._clock.now_utc())
+
     def summer_cfg(self, soc_pct: float) -> SummerConfig:
+        from ems.reserve_tonight import effective_night_target
         s = self._settings
         return SummerConfig(
             usable_kwh=s["battery.usable_kwh"],
-            target_soc_pct=self.night_target_soc(soc_pct).target_soc_pct,
+            # #130: an adopted "tonight only" carry replaces the configured one until sunrise.
+            target_soc_pct=effective_night_target(
+                self.night_target_soc(soc_pct).target_soc_pct, self.tonight_reserve(),
+                self.effective_floor_soc()),
             round_trip_efficiency=s["planner.round_trip_efficiency"],
             max_charge_w=s["battery.max_charge_w"],
             expected_load_w=s["battery.overnight_load_kwh"] * 1000.0 / 12.0,

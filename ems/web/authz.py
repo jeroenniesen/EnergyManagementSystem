@@ -36,6 +36,8 @@ OPERATE_PATHS = frozenset({
     "/api/consumers/ha/test-connection",
     "/api/consumers/ha/disconnect",
     "/api/consumers/advice/accept",
+    # #130: adopt / revert tonight's night-reserve advice (planner input, no battery write).
+    "/api/advisor/reserve/tonight",
 })
 # Mutating HTTP verbs — only these can require OPERATE on an OPERATE_PATHS member; reads (GET/
 # HEAD/OPTIONS) of the same path are VIEW (mirrors api.py's own _WRITE_METHODS).

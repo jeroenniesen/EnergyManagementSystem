@@ -75,6 +75,7 @@ import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
 import { isLang, localized, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
+import { parseTonight, ReserveTonightAction, type TonightReserve } from "./ReserveTonight";
 
 type Status = {
   dry_run: boolean;
@@ -313,7 +314,7 @@ const HOME_DETAIL = localized({
     advice: "Advies:",
     carry: "meenemen",
     usualPlan: (p: string) => `(gebruikelijk plan ${p}%)`,
-    adviceOnly: "Alleen advies — dit verandert je instellingen nooit.",
+    adviceOnly: "Advies — je instellingen veranderen nooit vanzelf.",
     houseLoad: "Huisverbruik",
     houseLoadHint: "wat je huis nu gebruikt",
     houseLoadTitle: "Alles wat je huis nu verbruikt, uit zon, batterij en net samen.",
@@ -354,7 +355,7 @@ const HOME_DETAIL = localized({
     advice: "Advice:",
     carry: "carry",
     usualPlan: (p: string) => `(usual plan ${p}%)`,
-    adviceOnly: "Advice only — this never changes your settings.",
+    adviceOnly: "Advice — your settings never change by themselves.",
     houseLoad: "House load",
     houseLoadHint: "what your home is using now",
     houseLoadTitle: "Everything your home is drawing right now, from solar, battery and the grid combined.",
@@ -418,7 +419,15 @@ function ChargeTarget({ n }: { n: ChargeNeed }) {
 }
 
 /** Advice-only night reserve (B-67 / #74) — shown next to the configured buffer; never applied. */
-function NightReserveAdvice({ advice }: { advice: ReserveAdvice }) {
+function NightReserveAdvice({
+  advice,
+  tonight,
+  onTonightChanged,
+}: {
+  advice: ReserveAdvice;
+  tonight: TonightReserve | null;
+  onTonightChanged: (t: TonightReserve | null) => void;
+}) {
   return (
     <section className="charge-need reserve-advice" data-testid="reserve-advice">
       <div className="override-head">
@@ -445,7 +454,13 @@ function NightReserveAdvice({ advice }: { advice: ReserveAdvice }) {
       <p className="plan-reason" data-testid="reserve-advice-reason">
         {advice.reason}
       </p>
-      <p className="advisor-hint">{HOME_DETAIL.adviceOnly}</p>
+      <ReserveTonightAction
+        recommendedPct={advice.recommended_soc_pct}
+        currentTargetPct={advice.current_target_soc_pct}
+        tonight={tonight}
+        onChanged={onTonightChanged}
+      />
+      {!tonight && <p className="advisor-hint">{HOME_DETAIL.adviceOnly}</p>}
     </section>
   );
 }
@@ -547,6 +562,7 @@ export function App() {
   const [alertsData, setAlertsData] = useState<AlertsResp | null>(null);
   const [chargeNeed, setChargeNeed] = useState<ChargeNeed | null>(null);
   const [reserveAdvice, setReserveAdvice] = useState<ReserveAdvice | null>(null);
+  const [reserveTonight, setReserveTonight] = useState<TonightReserve | null>(null);
   // B-03b: MEASURED (from /api/finance), not a plan estimate — null until the first successful
   // fetch (OutcomeTiles show "—" / measuring; a later failure keeps the last-known value,
   // same best-effort convention as the other polled cards below).
@@ -806,8 +822,9 @@ export function App() {
       );
       fill(
         "/api/advisor/reserve",
-        (v: { advice?: ReserveAdvice | null }) => {
+        (v: { advice?: ReserveAdvice | null; tonight?: unknown }) => {
           const a = v?.advice;
+          setReserveTonight(parseTonight(v?.tonight));
           setReserveAdvice(
             a &&
               typeof a.recommended_soc_pct === "number" &&
@@ -1501,7 +1518,13 @@ export function App() {
             <ChargeTarget n={chargeNeed} />
           )}
           {nightReserveUiActive(strategy?.active)
-            ? (reserveAdvice && <NightReserveAdvice advice={reserveAdvice} />)
+            ? (reserveAdvice && (
+                <NightReserveAdvice
+                  advice={reserveAdvice}
+                  tonight={reserveTonight}
+                  onTonightChanged={setReserveTonight}
+                />
+              ))
             : <NightReserveWinterNote />}
 
           {decision && decision.outcome !== "unconfigured" && (
