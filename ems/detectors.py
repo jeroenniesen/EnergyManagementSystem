@@ -55,6 +55,13 @@ def _nl(value: float) -> str:
     return f"{value:.1f}".replace(".", ",")
 
 
+def _eur(value: float) -> str:
+    """Euro amount with a Dutch decimal comma; three decimals below one cent so a small negative
+    price never reads as €0,00 (review #82)."""
+    digits = 3 if abs(value) < 0.01 else 2
+    return f"€{value:.{digits}f}".replace(".", ",")
+
+
 def _in_evening_window(now: datetime) -> bool:
     t = now.time()
     return _EVENING_START <= t < _EVENING_END
@@ -123,7 +130,7 @@ def ev_plug_in_reminder(
     kwh = float(w.get("battery_kwh", 0.0))
     return {
         "key": "ev_plug_in",
-        "title": "Steek de auto zo in",
+        "title": f"Steek de auto vóór {start:%H:%M} in",
         "body": (
             f"Het goedkoopste laadmoment begint om {start:%H:%M} ({_nl(kwh)} kWh gepland). "
             "Steek de auto voor die tijd in."
@@ -211,9 +218,11 @@ def price_opportunity(
         "key": "price_opportunity",
         "title": "Morgen uitzonderlijk goedkope stroom",
         "body": (
-            f"Morgen tussen {start:%H:%M} en {end:%H:%M} kost stroom gemiddeld "
-            f"€{f'{price:.2f}'.replace('.', ',')}/kWh. Goed moment voor de was- of "
-            "vaatwasser; EMS regelt de batterij."
+            (f"Morgen tussen {start:%H:%M} en {end:%H:%M} krijg je geld toe voor stroom "
+             f"(gemiddeld {_eur(-price)}/kWh)." if price < 0 else
+             f"Morgen tussen {start:%H:%M} en {end:%H:%M} kost stroom gemiddeld "
+             f"{_eur(price)}/kWh.")
+            + " Goed moment voor de was- of vaatwasser; EMS regelt de batterij."
         ),
         "confidence": "high",
         "dedupe_key": f"price_opp:{tomorrow.isoformat()}",

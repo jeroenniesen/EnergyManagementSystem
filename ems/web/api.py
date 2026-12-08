@@ -512,11 +512,12 @@ def _catch_up_notice(catch) -> tuple[str, str]:
     slots = "1 goedkoop kwartier" if n == 1 else f"{n} goedkope kwartieren"
     if catch.feasible:
         return ("EMS haalt een gemiste laadbeurt in",
-                f"De geplande lading liep achter. EMS laadt bij in {slots} en haalt zo alsnog "
-                f"{catch.target_soc:.0f}%. Je hoeft niets te doen.")
+                f"De geplande lading liep achter. EMS heeft {slots} ingepland om alsnog tot "
+                f"{catch.target_soc:.0f}% te laden. Je hoeft niets te doen.")
     return ("EMS haalt een gemiste laadbeurt deels in",
-            f"De geplande lading liep achter en is niet meer helemaal goedkoop in te halen. EMS "
-            f"laadt bij in {slots} tot {catch.target_soc:.0f}%. Je hoeft niets te doen.")
+            f"De geplande lading liep achter en er zijn niet genoeg goedkope kwartieren meer om "
+            f"alles in te halen. EMS heeft {slots} ingepland om tot {catch.target_soc:.0f}% te "
+            "laden. Je hoeft niets te doen.")
 
 
 def _recovery_notice(cause: str, catch) -> tuple[str, str]:
@@ -529,8 +530,13 @@ def _recovery_notice(cause: str, catch) -> tuple[str, str]:
             "De batterij blijft veilig; je hoeft niets te doen."
         )
         return title, body
-    title, body = _catch_up_notice(catch)
-    return f"{title} — {dutch}", f"{body} Oorzaak: {dutch.lower()}."
+    # A classified cause may block the catch-up it names (review #82): don't promise the charge.
+    n = int(catch.slots_used)
+    slots = "1 goedkoop kwartier" if n == 1 else f"{n} goedkope kwartieren"
+    body = (f"De geplande lading liep achter. EMS heeft {slots} ingepland om bij te laden, maar "
+            f"dat kan beperkt worden: {dutch.lower()}. De batterij blijft veilig; je hoeft niets "
+            "te doen.")
+    return f"Gemiste laadbeurt — {dutch}", body
 
 
 async def _run_recovery(

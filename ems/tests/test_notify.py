@@ -247,3 +247,15 @@ def test_info_only_notifications_stay_in_app(tmp_path):
                 "charge_blocked_by_cap"):
         asyncio.run(notifier.send(key, key, "b"))
     assert len(calls) == 6
+
+
+def test_push_keys_match_the_keys_detectors_emit():
+    """A renamed detector key must not silently fall back to in-app only (review #82)."""
+    from ems.detectors import _down_key, _up_key, charge_blocked_by_cap_notice
+    from ems.notify import PUSH_KEYS
+    for device in ("battery", "p1"):
+        assert _down_key(device) in PUSH_KEYS and _up_key(device) in PUSH_KEYS
+    from datetime import UTC, datetime
+    notice = charge_blocked_by_cap_notice(True, now=datetime(2026, 12, 8, 3, tzinfo=UTC))
+    assert notice is not None and notice["key"] in PUSH_KEYS
+    assert {"ev_plug_in", "price_opportunity", "store_unhealthy", "backup_failed"} <= PUSH_KEYS

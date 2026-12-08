@@ -183,7 +183,7 @@ def test_price_opportunity_fires_on_negative_price_slot():
     result = price_opportunity(slots, now=now)
     assert result is not None
     assert result["key"] == "price_opportunity"
-    assert "-0,02" in result["body"]
+    assert "geld toe" in result["body"] and "€0,02" in result["body"]
     assert result["confidence"] == "high"
     assert result["dedupe_key"] == "price_opp:2026-07-13"
 
