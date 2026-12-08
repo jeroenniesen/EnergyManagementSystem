@@ -4920,7 +4920,8 @@ def create_app(
         fp = await _forward_projection()
         if fp is None:
             return {"available": False, "reason": "no_plan"}
-        season = "summer" if fp.get("strategy") == "summer" else "winter"
+        # The resolved season, not plan.strategy (that can be "trading" or None year-round).
+        season = "summer" if _active_strategy(now) == "summer" else "winter"
         lat = float(settings_cache.get("site.lat", 52.13))
         lon = float(settings_cache.get("site.lon", 5.29))
         win = wc.current_window(season, now, site_tz, lat, lon)

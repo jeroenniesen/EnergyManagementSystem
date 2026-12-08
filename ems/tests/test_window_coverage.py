@@ -62,6 +62,15 @@ def test_grid_charging_inside_the_window_is_not_counted_as_house_import():
     assert e["grid_kwh"] == 5.0 and e["battery_kwh"] == 0.0
 
 
+def test_expected_split_starts_at_the_running_slot_not_the_previous_one():
+    w = wc.evening_window(date(2026, 12, 8), AMS)
+    slots = [_slot(w.start + i * timedelta(minutes=15), 1000) for i in range(20)]
+    on_boundary = w.start + timedelta(hours=1)          # 18:00 exactly
+    assert wc.expected_split(slots, w, on_boundary)["load_kwh"] == 4.0   # 18:00–22:00
+    mid_slot = on_boundary + timedelta(minutes=7)
+    assert wc.expected_split(slots, w, mid_slot)["load_kwh"] == 4.0     # 18:00 slot still runs
+
+
 def test_expected_split_flags_a_horizon_that_stops_early_and_empty_is_unavailable():
     w = wc.evening_window(date(2026, 12, 8), AMS)
     now = datetime(2026, 12, 8, 12, 0, tzinfo=AMS)
@@ -81,13 +90,22 @@ def _raw(start, minutes, *, grid, battery=0.0, ev=0.0, step_s=300):
 def test_measured_windows_reconstruct_house_load_without_ev_and_skip_outages():
     w1 = wc.evening_window(date(2026, 12, 6), AMS)
     w2 = wc.evening_window(date(2026, 12, 7), AMS)
-    # Day 1: grid 3 kW, battery charging 1 kW (−), car 1 kW → house 1 kW, house import 2 kW.
+    # Day 1: grid 3 kW, battery charging 1 kW (−), car 1 kW → house 1 kW, all of it imported;
+    # the charging and the car are NOT house import.
     rows = _raw(w1.start, 300, grid=3000, battery=-1000, ev=1000)
     # Day 2: only the first hour has data → < 90 % coverage → skipped.
     rows += _raw(w2.start, 60, grid=1000)
     m = wc.measured_windows(rows, [w1, w2])
     assert len(m) == 1
-    assert m[0]["load_kwh"] == 5.0 and m[0]["grid_kwh"] == 10.0
+    assert m[0]["load_kwh"] == 5.0 and m[0]["grid_kwh"] == 5.0
+
+
+def test_measured_grid_share_excludes_what_the_battery_delivered():
+    w = wc.evening_window(date(2026, 12, 6), AMS)
+    # House 2 kW: battery discharges 1.5 kW, grid 0.5 kW → 10 kWh load, 2.5 kWh from the grid.
+    rows = _raw(w.start, 300, grid=500, battery=1500)
+    m = wc.measured_windows(rows, [w])
+    assert m[0]["load_kwh"] == 10.0 and m[0]["grid_kwh"] == 2.5
 
 
 def test_drift_needs_five_days_and_a_real_gap():

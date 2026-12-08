@@ -95,7 +95,9 @@ def expected_split(projected: Iterable, win: Window, now: datetime) -> dict:
     `solar_w` — `ems.planner.projection.ProjectedSlot`. `covered_until` < window end means the
     price/plan horizon stops before the window ends (e.g. tomorrow's prices not published yet).
     """
-    lo = max(win.start, _aware(now) - timedelta(minutes=15))
+    n_utc = _aware(now).astimezone(UTC)
+    slot_now = n_utc.replace(minute=n_utc.minute - n_utc.minute % 15, second=0, microsecond=0)
+    lo = max(win.start, slot_now)  # the slot in progress counts; ones that already ended do not
     load = battery = grid = solar = 0.0
     last_end: datetime | None = None
     n = 0
@@ -143,7 +145,9 @@ def _samples(rows: Iterable[dict]) -> list[tuple[datetime, float, float]]:
         house = grid + solar + battery - ev_w
         if house < 0:
             continue
-        out[ts] = (house, max(0.0, grid - ev_w))
+        # The house's own import: what solar and a discharging battery did not supply. Grid power
+        # that went INTO the battery (charging) or the car is not house import.
+        out[ts] = (house, max(0.0, house - max(0.0, solar) - max(0.0, battery)))
     return sorted((t, h, g) for t, (h, g) in out.items())
 
 
