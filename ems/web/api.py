@@ -4910,6 +4910,53 @@ def create_app(
                 reason="Peak coverage could not be estimated from current evidence.",
             )
 
+    @app.get("/api/advisor/coverage")
+    async def advisor_coverage() -> dict:
+        """#130 rework: what the battery has to cover in tonight's evening peak (winter) or the
+        coming night (summer) — split from the SAME forward projection the plan uses — next to
+        what the house really used in that window over the last days. Read-only; never controls."""
+        from ems.intelligence import window_coverage as wc
+        now = datetime.now(UTC)
+        fp = await _forward_projection()
+        if fp is None:
+            return {"available": False, "reason": "no_plan"}
+        season = "summer" if fp.get("strategy") == "summer" else "winter"
+        lat = float(settings_cache.get("site.lat", 52.13))
+        lon = float(settings_cache.get("site.lon", 5.29))
+        win = wc.current_window(season, now, site_tz, lat, lon)
+        if win is None:
+            return {"available": False, "reason": "no_window"}
+        expected = wc.expected_split(fp["projected"], win, now)
+        measured: list[dict] = []
+        past = wc.past_windows(win, site_tz, lat, lon)
+        if store is not None and past:
+            try:
+                start = past[0].start.astimezone(UTC)
+                end = past[-1].end.astimezone(UTC)
+                limit = history_row_cap((end - start).total_seconds(), _sample_cadence_seconds())
+                rows = await store.raw_between(start.isoformat(), end.isoformat(), limit=limit)
+                measured = await asyncio.to_thread(wc.measured_windows, rows, past)
+            except Exception:
+                _log.debug("coverage: measured windows failed (non-fatal)", exc_info=True)
+                measured = []
+        # Drift only against a full, not-yet-started window — a partial or running window's
+        # expectation is smaller by construction.
+        comparable = (expected.get("available") and not expected.get("partial")
+                      and now < win.start)
+        return {
+            "available": bool(expected.get("available")),
+            "season": season,
+            "kind": win.kind,
+            "window_start": win.start.isoformat(),
+            "window_end": win.end.isoformat(),
+            "in_progress": win.start <= now < win.end,
+            "expected": expected,
+            "measured": wc.summarize(measured),
+            "measured_days": measured,
+            "drift": wc.drift(expected.get("load_kwh"), measured) if comparable else None,
+            "automatic": False,
+        }
+
     @app.get(
         "/api/battery-plan",
         response_model=BatteryPlanResponse,

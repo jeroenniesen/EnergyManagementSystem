@@ -75,6 +75,7 @@ import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
 import { isLang, localized, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
+import { CoverageCard } from "./CoverageCard";
 
 type Status = {
   dry_run: boolean;
@@ -1494,6 +1495,9 @@ export function App() {
           </section>
 
           <EnergyDistribution />
+
+          {/* #130 rework: what the battery has to cover — evening peak (winter) / night (summer). */}
+          <CoverageCard />
 
           {/* Charge-need card is the summer overnight budget (load + night_reserve + floor).
               Hide it in winter so it does not contradict the peak+min-reserve explainer. */}

@@ -38,6 +38,7 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("GET", "/api/auth"),
     ("GET", "/api/battery"),
     ("GET", "/api/battery-plan"),
+    ("GET", "/api/advisor/coverage"),
     ("GET", "/api/charge-need"),
     ("GET", "/api/dashboard"),
     ("GET", "/api/decision"),

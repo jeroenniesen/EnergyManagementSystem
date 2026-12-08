@@ -1080,6 +1080,19 @@ body {
   background: var(--text);
   transform: translateX(-1px);
 }
+.coverage-bar {
+  position: relative;
+  height: 12px;
+  margin: 10px 0 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.coverage-bar-battery,
+.coverage-bar-grid { position: absolute; top: 0; bottom: 0; }
+.coverage-bar-battery { left: 0; background: var(--accent); }
+.coverage-bar-grid { background: var(--amber); }
 .override-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .override-hint { color: var(--muted); font-size: 0.78rem; margin: 8px 0 14px; }
 .override-consequence { color: var(--muted); font-size: 0.8rem; margin: 10px 0 0; }
