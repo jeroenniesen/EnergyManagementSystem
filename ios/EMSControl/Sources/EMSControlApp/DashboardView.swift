@@ -43,12 +43,17 @@ struct DashboardView: View {
                             }
                             currentState(snapshot)
                             TimelineView(.everyMinute) { context in
-                                if dashboardStore.demoSessionActive || currentTip(at: context.date) != nil {
+                                let advice = dashboardStore.washAdvicePrices?.advice(at: context.date)
+                                if dashboardStore.demoSessionActive || advice != nil {
                                     Button {
                                         washNotificationText = nil
                                         path.append(.washTip)
                                     } label: {
-                                        DashboardRow(title: "Good time today", subtitle: washTipTitle(at: context.date))
+                                        DashboardRow(
+                                            title: "Good time today",
+                                            subtitle: advice.map { washAdviceTitle($0, at: context.date) }
+                                                ?? String(localized: "Wash between 12:30 and 14:30")
+                                        )
                                     }
                                     .buttonStyle(.plain)
                                     .dashboardGroup(theme)
@@ -123,30 +128,35 @@ struct DashboardView: View {
                 case .washTip:
                     TimelineView(.everyMinute) { context in
                         List {
-                            if let tip = currentTip(at: context.date) {
+                            if let text = washNotificationText {
+                                Section("From your notification") { Text(text) }
+                            }
+                            if dashboardStore.demoSessionActive {
                                 Section {
-                                    Text(washTipTitle(at: context.date)).font(.headline)
-                                    Text("About \(euro(tip.savingEur)) less than an average time today.")
-                                    Text("Estimate for washing and dishwashing together, about \(tip.assumedKwh.formatted()) kWh over two hours.")
-                                    if tip.usesSolar {
-                                        Text("The estimate includes expected surplus solar power.")
-                                    }
-                                }
-                            } else if dashboardStore.demoSessionActive {
-                                Section {
-                                    Text(washTipTitle(at: context.date)).font(.headline)
+                                    Text("Wash between 12:30 and 14:30").font(.headline)
                                     Text("Example advice")
+                                }
+                            } else if !dashboardStore.failureState.showUnreachableBanner,
+                                      let advice = dashboardStore.washAdvicePrices?.advice(at: context.date) {
+                                Section {
+                                    Text(washAdviceTitle(advice, at: context.date)).font(.headline)
+                                    switch advice {
+                                    case .startNow:
+                                        Text("It won't get noticeably cheaper in the next 24 hours.")
+                                    case let .wait(_, _, saving):
+                                        Text("About \(euro(saving)) cheaper than starting now.")
+                                    }
+                                    Text("Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.")
+                                } header: {
+                                    if washNotificationText != nil { Text("Current price advice") }
                                 }
                             } else {
                                 Text("This advice has expired or is no longer available.")
                             }
-                            if let text = washNotificationText {
-                                Section("From your notification") { Text(text) }
-                            }
                         }
                     }
                     .navigationTitle("Wash tip")
-                    .task { await dashboardStore.refreshApplianceTip() }
+                    .task { await dashboardStore.refreshWashAdvice() }
                 case let .incident(key):
                     IncidentDetailView(key: key, store: notificationsStore)
                 case .system:
@@ -163,14 +173,14 @@ struct DashboardView: View {
                 await dashboardStore.refresh()
                 async let finance: Void = dashboardStore.refreshMonthlyFinance()
                 async let notifications: Void = notificationsStore.refresh()
-                async let washTip: Void = dashboardStore.refreshApplianceTip()
+                async let washTip: Void = dashboardStore.refreshWashAdvice()
                 _ = await (finance, notifications, washTip)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active, dashboardStore.client != nil else { return }
                 while !Task.isCancelled {
                     async let finance: Void = dashboardStore.refreshMonthlyFinance()
-                    async let washTip: Void = dashboardStore.refreshApplianceTip()
+                    async let washTip: Void = dashboardStore.refreshWashAdvice()
                     _ = await (finance, washTip)
                     try? await Task.sleep(for: .seconds(300))
                 }
@@ -180,24 +190,18 @@ struct DashboardView: View {
         .onChange(of: notificationRouter.navigationRevision) { _, _ in openPushDestination() }
     }
 
-    private func currentTip(at now: Date) -> ApplianceTip? {
-        guard !dashboardStore.failureState.showUnreachableBanner,
-              let tip = dashboardStore.applianceTip,
-              let end = ISOTimestamp.parse(tip.end), now < end else { return nil }
-        return tip
-    }
-
-    private func washTipTitle(at now: Date) -> String {
-        if dashboardStore.demoSessionActive {
-            return String(localized: "Wash between 12:30 and 14:30")
+    private func washAdviceTitle(_ advice: WashAdvice, at now: Date) -> String {
+        switch advice {
+        case .startNow:
+            return String(localized: "Now is a fine time for the washing machine or dishwasher")
+        case let .wait(start, end, _):
+            let from = start.formatted(date: .omitted, time: .shortened)
+            let to = end.formatted(date: .omitted, time: .shortened)
+            if Calendar.current.isDate(start, inSameDayAs: now) {
+                return String(localized: "Run the washer or dishwasher today between \(from) and \(to)")
+            }
+            return String(localized: "Run the washer or dishwasher tomorrow between \(from) and \(to)")
         }
-        guard let tip = currentTip(at: now), let start = ISOTimestamp.parse(tip.start),
-              let end = ISOTimestamp.parse(tip.end) else { return "" }
-        let zone = tip.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-        let time = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
-        let from = start.formatted(time)
-        let to = end.formatted(time)
-        return String(localized: "Wash between \(from) and \(to)")
     }
 
     private func openPushDestination() {

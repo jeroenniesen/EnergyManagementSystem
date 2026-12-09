@@ -18,6 +18,74 @@ public extension JSONEncoder {
     }
 }
 
+public enum WashAdvice: Equatable, Sendable {
+    case startNow
+    case wait(start: Date, end: Date, savingEUR: Double)
+}
+
+public struct WashAdvicePrices: Decodable, Sendable {
+    private struct Slot: Decodable, Sendable {
+        let start: String
+        let eurPerKwh: Double?
+        let origin: String?
+    }
+
+    private let slots: [Slot]?
+    private let servingFixedBackup: Bool?
+
+    /// Mirrors EMS Web's moveWindow.ts: one 1-kWh cycle across eight quarters,
+    /// compared with the current quarter, using the next 24 hours of prices.
+    public func advice(at now: Date) -> WashAdvice? {
+        guard servingFixedBackup != true else { return nil }
+
+        let quarter: TimeInterval = 15 * 60
+        let cycleSlots = 8
+        let currentQuarter = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970 / quarter) * quarter)
+        let horizon = now.addingTimeInterval(24 * 60 * 60)
+        let prices: [(date: Date, rate: Double)] = (slots ?? []).compactMap { slot in
+            guard slot.origin != "fixed_backup", let date = ISOTimestamp.parse(slot.start),
+                  let rate = slot.eurPerKwh, rate.isFinite, date >= currentQuarter, date < horizon
+            else { return nil }
+            return (date, rate)
+        }.sorted { $0.date < $1.date }
+
+        guard prices.count >= cycleSlots, prices.first?.date == currentQuarter else { return nil }
+
+        func average(at index: Int) -> Double? {
+            let start = prices[index].date
+            var sum = 0.0
+            for offset in 0..<cycleSlots {
+                let slot = prices[index + offset]
+                guard slot.date.timeIntervalSince(start) == Double(offset) * quarter else { return nil }
+                sum += slot.rate
+            }
+            return sum / Double(cycleSlots)
+        }
+
+        // Match the web portal: without a complete "start now" baseline there is no advice.
+        // If duplicate timestamps are present, the first usable window can start at the last duplicate.
+        guard let baselineIndex = (0...(prices.count - cycleSlots)).first(where: {
+            prices[$0].date == currentQuarter && average(at: $0) != nil
+        }), let baseline = average(at: baselineIndex) else { return nil }
+
+        var bestIndex = baselineIndex
+        var best = baseline
+        for index in (baselineIndex + 1)..<(prices.count - cycleSlots + 1) {
+            if let rate = average(at: index), rate < best {
+                best = rate
+                bestIndex = index
+            }
+        }
+
+        let saving = baseline - best
+        guard saving >= 0.05, bestIndex != baselineIndex else { return .startNow }
+
+        let start = prices[bestIndex].date
+        return .wait(start: start, end: start.addingTimeInterval(Double(cycleSlots) * quarter),
+                     savingEUR: saving)
+    }
+}
+
 public struct ApplianceTipResponse: Decodable, Sendable {
     public let advice: ApplianceTip?
 }
