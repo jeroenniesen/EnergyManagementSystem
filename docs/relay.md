@@ -156,8 +156,10 @@ docker run -d --name ems-relay --read-only \
 
 ### Notes for the host deployment (#500)
 
-- **Quadlet:** `Notify=healthy` with a `HealthStartPeriod` (first certificate) — without it,
-  `podman auto-update` cannot roll back — and `StopTimeout=30`.
+- **Updates with rollback:** Podman 4.9 (Ubuntu 24.04) has no `--sdnotify=healthy`, so
+  `podman auto-update` cannot roll back on a failed health check. The host runs its own updater
+  instead: verify the signature, pull by digest, restart, wait for healthy, else roll back.
+  Stop timeout 30 s.
 - **Secrets:** pass the frp token as a Podman secret file (`RELAY_FRP_TOKEN_FILE`, `uid=10001`,
   `mode=0400`), not with `-e` (visible in `inspect`). nginx, Caddy and frps only get an
   allow-listed environment, never the relay's secrets.
