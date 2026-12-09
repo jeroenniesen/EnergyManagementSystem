@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily EMS relay image update (before the 04:00 OS reboot window)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

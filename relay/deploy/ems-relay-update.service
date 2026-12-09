@@ -1,0 +1,9 @@
+[Unit]
+Description=Update the EMS relay to the signed stable image (rollback on failed health)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ems-relay/ems-relay-update.sh
+TimeoutStartSec=15min

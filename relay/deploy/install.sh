@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Install or update the EMS relay host configuration (#500). Idempotent; runs as root on the VM,
+# normally through `relay/infra/deploy.sh install` (az vm run-command — there is no SSH).
+#
+# Environment:
+#   RELAY_HOSTNAME, RELAY_MINI_ZONE   public names (relay.<domain>, home.<domain>)
+#   RELAY_STORE                       azure-tables:https://<account>.table.core.windows.net
+#   RELAY_EXPORT_URL                  https://<account>.blob.core.windows.net/exports
+#   RELAY_ACME_EMAIL                  Let's Encrypt contact
+#   RELAY_ACME_CA                     optional: ACME directory (staging for the first run)
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+: "${RELAY_HOSTNAME:?}" "${RELAY_MINI_ZONE:?}" "${RELAY_STORE:?}" "${RELAY_EXPORT_URL:?}" "${RELAY_ACME_EMAIL:?}"
+
+COSIGN_VERSION=v3.1.6
+declare -A COSIGN_SHA256=(
+  [arm64]=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+  [amd64]=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+)
+
+# 1. cosign (pinned, checksummed) for the signature check in ems-relay-update.sh.
+arch=$(dpkg --print-architecture)
+have=$(cosign version 2>/dev/null || true)
+if [[ "$have" != *"GitVersion:    ${COSIGN_VERSION}"* ]]; then
+  tmp=$(mktemp)
+  curl -fsSL --retry 3 -o "$tmp" \
+    "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-${arch}"
+  echo "${COSIGN_SHA256[$arch]}  $tmp" | sha256sum -c --quiet -
+  install -m 0755 "$tmp" /usr/local/bin/cosign
+  rm -f "$tmp"
+fi
+
+# Missing on the first install; `|| true` because pipefail would abort the script silently.
+config_hash() {
+  { cat /opt/ems-relay/relay.env /etc/containers/systemd/ems-relay.container 2>/dev/null || true; } | sha256sum
+}
+before=$(config_hash)
+
+# 2. Configuration (no secrets) and the frp token as a Podman secret. The token is created once
+#    and never rotated here: enrolled Minis hold it.
+install -d -m 0750 /opt/ems-relay
+umask 027
+cat > /opt/ems-relay/relay.env <<ENV
+RELAY_HOSTNAME=${RELAY_HOSTNAME}
+RELAY_MINI_ZONE=${RELAY_MINI_ZONE}
+RELAY_STORE=${RELAY_STORE}
+RELAY_EXPORT_URL=${RELAY_EXPORT_URL}
+RELAY_TLS_MODE=acme
+RELAY_ACME_EMAIL=${RELAY_ACME_EMAIL}
+ENV
+[ -z "${RELAY_ACME_CA:-}" ] || echo "RELAY_ACME_CA=${RELAY_ACME_CA}" >> /opt/ems-relay/relay.env
+umask 022
+if ! podman secret exists ems-relay-frp-token; then
+  head -c 32 /dev/urandom | base64 -w0 | podman secret create ems-relay-frp-token - >/dev/null
+  echo "created the frp token secret"
+fi
+
+# 3. Units. podman auto-update cannot roll back on health with Podman 4.9; our timer does.
+install -m 0644 "$here/ems-relay.container" /etc/containers/systemd/ems-relay.container
+install -m 0755 "$here/ems-relay-update.sh" /opt/ems-relay/ems-relay-update.sh
+for u in ems-relay-update.service ems-relay-update.timer ems-relay-export.service ems-relay-export.timer; do
+  install -m 0644 "$here/$u" "/etc/systemd/system/$u"
+done
+systemctl disable --now podman-auto-update.timer 2>/dev/null || true
+systemctl daemon-reload
+systemctl enable --now ems-relay-update.timer ems-relay-export.timer
+
+# 4. First start or update (the updater pulls and restarts when the image changed); a changed
+#    relay.env or quadlet alone needs a restart too.
+out=$(/opt/ems-relay/ems-relay-update.sh) || { echo "$out"; echo "update failed" >&2; exit 1; }
+echo "$out"
+if [ "$before" != "$(config_hash)" ] && printf '%s' "$out" | grep -q "^up to date"; then
+  echo "configuration changed; restarting"
+  systemctl restart ems-relay.service
+fi
+systemctl --no-pager --lines=0 status ems-relay.service | head -5

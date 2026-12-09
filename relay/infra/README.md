@@ -53,6 +53,10 @@ rejects start dates too far in the past, so update it when redeploying the budge
 
 ## Deploy
 
+Infrastructure only. Installing and operating the relay on the VM (`deploy.sh install`):
+[`docs/relay-deploy.md`](../../docs/relay-deploy.md).
+
+
 Personal values come from the environment and are never committed:
 
 ```sh
@@ -60,6 +64,7 @@ export EMS_RELAY_ALERT_EMAIL=you@example.com   # budget + availability alerts
 # EMS_RELAY_SSH_PUBKEY defaults to ~/.ssh/ems-relay.pub (emergency access only)
 relay/infra/deploy.sh what-if    # preview, changes nothing
 relay/infra/deploy.sh deploy     # create/update the stack
+relay/infra/deploy.sh install    # install/update the relay on the VM
 ```
 
 If the first deploy fails with `DeploymentStackTenantRegistrationFailed` (a one-time, transient

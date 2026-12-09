@@ -3,11 +3,15 @@
 #
 #   relay/infra/deploy.sh what-if   # show what would change, deploys nothing
 #   relay/infra/deploy.sh deploy    # create/update the stack
+#   relay/infra/deploy.sh install   # install/update the relay on the VM (relay/deploy, run-command)
 #
 # Personal values come from the environment, never from the repo:
 #   EMS_RELAY_ALERT_EMAIL   e-mail for budget and availability alerts (required)
 #   EMS_RELAY_SSH_PUBKEY    path to the admin SSH public key (default ~/.ssh/ems-relay.pub)
 #   EMS_RELAY_RG            resource group (default JN-WEU-EMSRELAY-01)
+#   EMS_RELAY_ACME_EMAIL    Let's Encrypt contact for `install` (default EMS_RELAY_ALERT_EMAIL)
+#   EMS_RELAY_ACME_CA       ACME directory for `install` (default: Let's Encrypt production)
+#   EMS_RELAY_DOMAIN        public domain (default smart-energy-manager.com)
 set -euo pipefail
 
 cmd="${1:-what-if}"
@@ -15,6 +19,28 @@ here="$(cd "$(dirname "$0")" && pwd)"
 rg="${EMS_RELAY_RG:-JN-WEU-EMSRELAY-01}"
 pubkey_file="${EMS_RELAY_SSH_PUBKEY:-$HOME/.ssh/ems-relay.pub}"
 : "${EMS_RELAY_ALERT_EMAIL:?set EMS_RELAY_ALERT_EMAIL}"
+
+if [ "$cmd" = install ]; then
+  # Ship relay/deploy to the VM and run install.sh there. No SSH: az vm run-command.
+  domain="${EMS_RELAY_DOMAIN:-smart-energy-manager.com}"
+  account=jnweuemsrelay01st
+  payload="$(COPYFILE_DISABLE=1 tar --no-xattrs -C "$here/../deploy" -czf - . | base64 | tr -d '\n')"
+  q() { printf '%q' "$1"; }
+  script="set -e; rm -rf /opt/ems-relay/src; mkdir -p /opt/ems-relay/src
+echo $payload | base64 -d | tar --no-same-owner --no-same-permissions -xzf - -C /opt/ems-relay/src
+RELAY_HOSTNAME=$(q "relay.$domain") RELAY_MINI_ZONE=$(q "home.$domain") \\
+RELAY_STORE=$(q "azure-tables:https://$account.table.core.windows.net") \\
+RELAY_EXPORT_URL=$(q "https://$account.blob.core.windows.net/exports") \\
+RELAY_ACME_EMAIL=$(q "${EMS_RELAY_ACME_EMAIL:-$EMS_RELAY_ALERT_EMAIL}") \\
+RELAY_ACME_CA=$(q "${EMS_RELAY_ACME_CA:-}") \\
+bash /opt/ems-relay/src/install.sh 2>&1 && echo install-exit=0 || echo install-exit=\$?"
+  # run-command succeeds whatever the script does: read the script's own exit status.
+  out="$(az vm run-command invoke -g "$rg" -n jn-weu-emsrelay-01-vm --command-id RunShellScript \
+    --scripts "$script" --query 'value[0].message' -o tsv)"
+  echo "$out"
+  grep -q '^install-exit=0$' <<<"$out"
+  exit $?
+fi
 
 [ -r "$pubkey_file" ] || { echo "SSH public key not found: $pubkey_file" >&2; exit 1; }
 operator_id="$(az ad signed-in-user show --query id -o tsv)"
@@ -49,7 +75,7 @@ case "$cmd" in
       --yes
     ;;
   *)
-    echo "usage: $0 what-if|deploy" >&2
+    echo "usage: $0 what-if|deploy|install" >&2
     exit 2
     ;;
 esac

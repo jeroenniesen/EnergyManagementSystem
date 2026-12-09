@@ -1,0 +1,39 @@
+# EMS relay as a Podman quadlet (#500). Installed to /etc/containers/systemd/ by install.sh.
+# The image is never pulled here: ems-relay-update.service verifies the signature, pulls the
+# digest, tags it locally as :stable and rolls back when the new container is not healthy.
+# (Podman 4.9 on Ubuntu 24.04 has no --sdnotify=healthy, so `podman auto-update` could not.)
+[Unit]
+Description=EMS relay (nginx SNI router, Caddy, frps, relay app)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=ems-relay
+Image=ghcr.io/jeroenniesen/ems-relay:stable
+ReadOnly=true
+# Podman syntax: U chowns the tmpfs to the image user (10001); Docker uses uid=/gid=.
+Tmpfs=/run/ems-relay:rw,mode=0700,U
+Volume=ems-relay-data:/data
+PublishPort=443:8443
+PublishPort=7000:7000
+EnvironmentFile=/opt/ems-relay/relay.env
+Environment=RELAY_FRP_TOKEN_FILE=/run/secrets/frp_token
+Secret=ems-relay-frp-token,type=mount,uid=10001,gid=10001,mode=0400,target=/run/secrets/frp_token
+DropCapability=all
+NoNewPrivileges=true
+HealthCmd=ems-relay healthcheck
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=3m
+HealthOnFailure=kill
+LogDriver=journald
+PodmanArgs=--pull=never --memory=600m --memory-swap=600m --pids-limit=512 --stop-timeout=30
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

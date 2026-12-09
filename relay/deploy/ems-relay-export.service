@@ -1,0 +1,15 @@
+[Unit]
+Description=Export the EMS relay state to blob storage
+After=ems-relay.service
+Wants=ems-relay.service
+# At most 3 tries an hour (Restart= below).
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/podman exec ems-relay ems-relay export
+TimeoutStartSec=5min
+# A catch-up run at boot can come before the relay is up: retry.
+Restart=on-failure
+RestartSec=2min
