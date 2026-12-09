@@ -112,6 +112,8 @@ jobs:
           cache-to: type=gha,scope=relay-publish,mode=max
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6   # same version the relay host verifies with (relay/deploy)
 
       - name: Sign (keyless)
         env:
@@ -139,6 +141,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Verify the signature exactly as the relay host does
+        run: |
+          cosign verify "$REF" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/relay-image.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
 
       - name: Pull the published digest
         run: docker pull "$REF"
