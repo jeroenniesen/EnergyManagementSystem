@@ -86,9 +86,10 @@ sets a per-Mini bandwidth limit (`2MB`, server side). Every rejection is the sam
   run_id of another Mini is refused. At most 4 sessions per Mini; sessions without a `Ping` for
   5 minutes are pruned.
 - **Fresh metas per login:** the signature carries a timestamp and a single-use nonce, so a
-  reconnect with the same metas is refused, and so is a relay restart's re-login. The Mini side
-  (#501) runs frpc with `loginFailExit = true` under a supervisor that writes fresh metas and
-  restarts it.
+  reconnect with the same metas is refused, and so is a relay restart's re-login. On the Mini
+  (#501) EMS itself runs frpc with `loginFailExit = true` as a supervised child process and
+  writes fresh metas before every start. The resident never sees or edits this config: they only
+  enter the invite code.
 - **Only listed ops:** enable exactly `Login`, `NewProxy`, `CloseProxy` and `Ping` for the plugin in
   `frps.toml`. Any other op is rejected, which would break tunnels (e.g. `NewWorkConn`).
 - **Pin the frps version** in the image: the NewProxy fields checked above follow frp's schema.
