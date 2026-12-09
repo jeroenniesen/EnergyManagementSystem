@@ -18,6 +18,19 @@ public extension JSONEncoder {
     }
 }
 
+public struct ApplianceTipResponse: Decodable, Sendable {
+    public let advice: ApplianceTip?
+}
+
+public struct ApplianceTip: Decodable, Equatable, Sendable {
+    public let start: String
+    public let end: String
+    public let savingEur: Double
+    public let assumedKwh: Double
+    public let usesSolar: Bool
+    public let timeZone: String?
+}
+
 public enum SectionState: String, Codable, Equatable, Sendable {
     case ok
     case stale
@@ -1561,6 +1574,16 @@ public struct SavingsOpportunity: Decodable, Identifiable, Sendable {
 // GET /api/car/plan is progressive: `enabled:false` (feature off), `needs_anchor` (no SoC set),
 // `needs_schedule` (nothing enabled in the weekly schedule), else the full plan. Every field beyond
 // `enabled` is optional so all four shapes decode without throwing; `.empty` is the fan-out fallback.
+public struct CarNextTrip: Codable, Equatable, Sendable {
+    public let readyBy: String
+    public let minPct: Int
+
+    public init(readyBy: String, minPct: Int) {
+        self.readyBy = readyBy
+        self.minPct = minPct
+    }
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
     public let enabled: Bool
     public let needsAnchor: Bool?
@@ -1570,6 +1593,11 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
     public let effectiveKw: Double?
     public let car: CarInfo?
     public let carMeterConfigured: Bool?
+
+    public let nextTrip: CarNextTrip?
+    public let provisionalPrices: Bool?
+    public let nextTripSupported: Bool?
+    public let canOperate: Bool?
 
     public static let empty = CarPlanSnapshot(
         enabled: false,
@@ -1590,7 +1618,11 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         plan: CarPlanBody?,
         effectiveKw: Double?,
         car: CarInfo?,
-        carMeterConfigured: Bool?
+        carMeterConfigured: Bool?,
+        nextTrip: CarNextTrip? = nil,
+        provisionalPrices: Bool? = nil,
+        nextTripSupported: Bool? = nil,
+        canOperate: Bool? = nil
     ) {
         self.enabled = enabled
         self.needsAnchor = needsAnchor
@@ -1600,6 +1632,10 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         self.effectiveKw = effectiveKw
         self.car = car
         self.carMeterConfigured = carMeterConfigured
+        self.nextTrip = nextTrip
+        self.provisionalPrices = provisionalPrices
+        self.nextTripSupported = nextTripSupported
+        self.canOperate = canOperate
     }
 }
 
@@ -1809,12 +1845,14 @@ public struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
     public let ts: String
     public let category: String
     public let summary: String
+    public let detail: [String: JSONValue]?
 
-    public init(id: Int, ts: String, category: String, summary: String) {
+    public init(id: Int, ts: String, category: String, summary: String, detail: [String: JSONValue]? = nil) {
         self.id = id
         self.ts = ts
         self.category = category
         self.summary = summary
+        self.detail = detail
     }
 
     /// Coded demo fixtures — a short, realistic audit trail for offline demo mode.

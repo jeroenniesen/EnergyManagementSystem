@@ -21,6 +21,7 @@ struct CarView: View {
     let store: CarStore
     @Binding var dashboardDestination: CarDashboardDestination?
     @State private var editBatteryOnArrival = false
+    @State private var editsNextTrip = false
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
@@ -51,13 +52,26 @@ struct CarView: View {
                                 )
                                     .accessibilityIdentifier("car.tab.content")
                                     .id(CarDashboardDestination.plan)
+                                if carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
+                                   dashboardStore.client != nil {
+                                    Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
+                                        editsNextTrip = true
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
                             } else {
                                 CarChargingOffCard(theme: theme)
                             }
 
-                            CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
-                            CarScheduleCard(store: store, theme: theme)
-                                .id(CarDashboardDestination.schedule)
+                            if carPlan.canOperate == false {
+                                Label("Read-only access", systemImage: "eye")
+                            }
+                            Group {
+                                CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
+                                CarScheduleCard(store: store, theme: theme)
+                                    .id(CarDashboardDestination.schedule)
+                            }
+                            .disabled(carPlan.canOperate == false)
                             CarSessionsCard(
                                 sessions: store.sessions,
                                 isLoading: store.isLoading && !store.loaded,
@@ -76,6 +90,12 @@ struct CarView: View {
             }
             .emsDemoBanner()
             .navigationTitle("Car")
+            .sheet(isPresented: $editsNextTrip) {
+                if let client = dashboardStore.client {
+                    CarNextTripEditor(client: client, initialTrip: carPlan.nextTrip,
+                                      nextDeadline: carPlan.plan?.deadlines.first)
+                }
+            }
             .refreshable {
                 if store.client != nil { await store.refresh() }
             }
@@ -489,5 +509,129 @@ private extension View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(themeColor(theme.line), lineWidth: 1)
             }
+    }
+}
+
+private struct CarNextTripEditor: View {
+    @Environment(DashboardStore.self) private var dashboard
+    @Environment(\.dismiss) private var dismiss
+    let client: APIClient
+    let initialTrip: CarNextTrip?
+    let dateRange: ClosedRange<Date>
+    @State private var readyBy: Date
+    @State private var target: Int
+    @State private var preview: CarPlanSnapshot?
+    @State private var isWorking = false
+    @State private var message: LocalizedStringKey?
+    @State private var didSave = false
+    @State private var confirmsRemoval = false
+
+    init(client: APIClient, initialTrip: CarNextTrip?, nextDeadline: CarDeadline?) {
+        self.client = client
+        self.initialTrip = initialTrip
+        let now = Date()
+        let earliest = now.addingTimeInterval(60)
+        let latest = now.addingTimeInterval(7 * 24 * 3600 - 60)
+        dateRange = earliest...latest
+        let input = initialTrip?.readyBy ?? nextDeadline?.readyBy
+        let date = input.flatMap(ISOTimestamp.parse) ?? now.addingTimeInterval(12 * 3600)
+        _readyBy = State(initialValue: min(latest, max(earliest, date)))
+        let target = nextDeadline?.minPct ?? 80
+        _target = State(initialValue: initialTrip?.minPct ?? Int(min(100, max(0, target))))
+    }
+
+    private var trip: CarNextTrip {
+        CarNextTrip(readyBy: readyBy.ISO8601Format(), minPct: target)
+    }
+
+    private var deadline: CarDeadline? {
+        let rounded = ISOTimestamp.parse(trip.readyBy)
+        return preview?.plan?.deadlines.first { $0.readyBy.flatMap(ISOTimestamp.parse) == rounded }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Departure", selection: $readyBy, in: dateRange)
+                    Stepper("Charge target \(target)%", value: $target, in: 0...100, step: 5)
+                    Button("Preview charging plan") { Task { await update(.preview) } }
+                } footer: {
+                    Text("This changes the advice for one day. EMS advises when to charge and does not operate the charger.")
+                }
+                .disabled(isWorking || didSave)
+
+                if let deadline {
+                    Section("Expected result") {
+                        if deadline.feasible == false {
+                            Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
+                        } else if deadline.alreadyMet == true {
+                            Label("The estimated charge already meets the target.", systemImage: "checkmark.circle")
+                        } else if (deadline.pendingKwh ?? 0) > 0.05 || preview?.provisionalPrices == true {
+                            Label("Price coverage is incomplete. Check the plan again before departure.", systemImage: "clock")
+                        } else {
+                            Label("The available plan can meet the target.", systemImage: "checkmark.circle")
+                            Text("Plug in the car and follow the charging windows in the Car tab.")
+                        }
+                        if !didSave && deadline.feasible == true {
+                            Button("Save this departure") { Task { await update(.save) } }
+                                .disabled(isWorking)
+                        }
+                    }
+                }
+                if let message { Text(message).accessibilityAddTraits(.isHeader) }
+                if initialTrip != nil && !didSave {
+                    Button("Restore weekly schedule", role: .destructive) { confirmsRemoval = true }
+                        .disabled(isWorking)
+                }
+            }
+            .navigationTitle("One-time departure")
+            .interactiveDismissDisabled(isWorking)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(didSave ? "Done" : "Cancel") { dismiss() }.disabled(isWorking)
+                }
+            }
+            .confirmationDialog("Restore weekly schedule?", isPresented: $confirmsRemoval) {
+                Button("Restore weekly schedule", role: .destructive) { Task { await update(.remove) } }
+            }
+            .onChange(of: trip) { _, _ in
+                preview = nil
+                message = nil
+            }
+        }
+    }
+
+    private enum Operation { case preview, save, remove }
+
+    private func update(_ operation: Operation) async {
+        isWorking = true
+        defer { isWorking = false }
+        let requested = trip
+        message = nil
+        do {
+            switch operation {
+            case .preview:
+                let result = try await client.previewCarNextTrip(requested)
+                guard requested == trip else { return }
+                preview = result
+            case .save:
+                preview = try await client.saveCarNextTrip(requested)
+                didSave = true
+                message = "Departure saved. Open Car to see the updated advice."
+                await dashboard.refresh()
+            case .remove:
+                _ = try await client.clearCarNextTrip()
+                preview = nil
+                didSave = true
+                message = "Weekly schedule restored."
+                await dashboard.refresh()
+            }
+        } catch APIClientError.httpStatus(409) {
+            preview = nil
+            message = "Refresh the car’s charge level or choose a later departure or a lower target."
+        } catch {
+            message = "Could not update the departure. Try again."
+        }
     }
 }

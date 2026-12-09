@@ -25,7 +25,11 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        if let value = notification.request.content.userInfo["test_id"] as? String,
+           let id = UUID(uuidString: value) {
+            await pushRegistration.receiveTest(id: id)
+        }
+        return [.banner, .sound]
     }
 
     nonisolated func userNotificationCenter(
@@ -33,6 +37,10 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     ) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let key = response.notification.request.content.userInfo["key"] as? String else { return }
-        await notificationRouter.openNotification(key: key)
+        if let value = response.notification.request.content.userInfo["test_id"] as? String,
+           let id = UUID(uuidString: value) {
+            await pushRegistration.receiveTest(id: id)
+        }
+        await notificationRouter.openNotification(key: key, body: response.notification.request.content.body)
     }
 }

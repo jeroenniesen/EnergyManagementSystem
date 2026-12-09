@@ -138,11 +138,12 @@ def provider_token(cfg: ApnsConfig, now: float | None = None) -> str:
         return token
 
 
-def payload(title: str, body: str, key: str) -> bytes:
+def payload(title: str, body: str, key: str, *, test_id: str | None = None) -> bytes:
     """Alert payload; `key` (the notification type) lets the app open the right screen."""
     return json.dumps({
         "aps": {"alert": {"title": title, "body": body}, "sound": "default"},
         "key": key,
+        **({"test_id": test_id} if test_id is not None else {}),
     }, ensure_ascii=False).encode()
 
 
@@ -175,7 +176,8 @@ class DeliveryResult:
 
 
 def deliver(cfg: ApnsConfig | None, devices: Iterable[Device], title: str, body: str, key: str,
-            *, post: PostFn | None = None, now: float | None = None) -> DeliveryResult:
+            *, post: PostFn | None = None, now: float | None = None,
+            test_id: str | None = None) -> DeliveryResult:
     """Push one alert to every device. Never raises; tokens are never logged."""
     result = DeliveryResult()
     devices = [d for d in devices if valid_token(d.token) and valid_env(d.env)
@@ -189,17 +191,17 @@ def deliver(cfg: ApnsConfig | None, devices: Iterable[Device], title: str, body:
         result.failed = len(devices)
         return result
     if post is not None:
-        return _deliver_all(jwt, devices, title, body, key, post, result)
+        return _deliver_all(jwt, devices, title, body, key, post, result, test_id)
     import httpx
 
     # One HTTP/2 connection per round (Apple asks providers not to open one per push).
     with httpx.Client(http2=True, timeout=5.0) as client:
-        return _deliver_all(jwt, devices, title, body, key, _client_post(client), result)
+        return _deliver_all(jwt, devices, title, body, key, _client_post(client), result, test_id)
 
 
 def _deliver_all(jwt: str, devices: list[Device], title: str, body: str, key: str,
-                 send: PostFn, result: DeliveryResult) -> DeliveryResult:
-    body_bytes = payload(title, body, key)
+                 send: PostFn, result: DeliveryResult, test_id: str | None) -> DeliveryResult:
+    body_bytes = payload(title, body, key, test_id=test_id)
     deadline = time.monotonic() + DELIVERY_BUDGET_S
     for i, d in enumerate(devices):
         if time.monotonic() > deadline:

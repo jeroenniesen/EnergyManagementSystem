@@ -1,0 +1,16 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan de QR-code met het adres van je EMS-server."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

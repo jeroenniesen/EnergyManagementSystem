@@ -34,6 +34,12 @@ struct EMSWidgetEntryView: View {
     var body: some View {
         content
             .containerBackground(Color(theme.background), for: .widget)
+            .widgetURL(dashboardURL)
+    }
+
+    private var dashboardURL: URL? {
+        guard let bundleID = Bundle.main.bundleIdentifier, bundleID.hasSuffix(".widget") else { return nil }
+        return URL(string: String(bundleID.dropLast(".widget".count)) + "://home")
     }
 
     @ViewBuilder
@@ -42,15 +48,15 @@ struct EMSWidgetEntryView: View {
         case .needsSetup:
             MessageView(
                 icon: "bolt.horizontal.circle",
-                title: "Open EMS to connect",
-                subtitle: family == .systemSmall ? nil : "Connect to your server in the app to see live status here.",
+                title: String(localized: "Open EMS to connect"),
+                subtitle: family == .systemSmall ? nil : String(localized: "Connect to your server in the app to see live status here."),
                 theme: theme
             )
         case .unreachable:
             MessageView(
                 icon: "wifi.exclamationmark",
-                title: "Can't reach EMS",
-                subtitle: family == .systemSmall ? nil : "The server didn't answer. It'll retry automatically.",
+                title: String(localized: "Can't reach EMS"),
+                subtitle: family == .systemSmall ? nil : String(localized: "The server didn't answer. It'll retry automatically."),
                 theme: theme
             )
         case let .ready(data, stale):
@@ -206,9 +212,9 @@ private struct LiveBadge: View {
     let theme: EMSTheme
 
     private var label: String {
-        if stale { return "STALE" }
-        if isDemo { return "DEMO" }
-        return verdict.live ? "LIVE" : "WATCHING"
+        if stale { return String(localized: "Last known") }
+        if isDemo { return String(localized: "Demo") }
+        return verdict.live ? String(localized: "Live control") : String(localized: "Watch-only")
     }
 
     private var color: HexColor {
@@ -267,5 +273,5 @@ private struct StaleFootnote: View {
 }
 
 private func staleAsOf(_ date: Date) -> String {
-    "as of \(date.formatted(date: .omitted, time: .shortened))"
+    String(localized: "Last known at \(date.formatted(date: .omitted, time: .shortened))")
 }

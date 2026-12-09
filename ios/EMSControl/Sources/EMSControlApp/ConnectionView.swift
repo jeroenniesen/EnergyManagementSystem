@@ -1,4 +1,6 @@
 import SwiftUI
+import VisionKit
+import AVFoundation
 import UIKit
 import EMSControlCore
 
@@ -14,6 +16,8 @@ struct ConnectionView: View {
     @State private var validationError: String?
     @State private var didPrefill = false
     @State private var showsSettings = false
+    @State private var showsScanner = false
+    @State private var scannedPairing: PairingPayload?
 
     private let discovery = ServerDiscovery()
     private let credentialStore = KeychainCredentialStore()
@@ -63,6 +67,15 @@ struct ConnectionView: View {
 
                         VStack(alignment: .leading, spacing: 12) {
                             fieldLabel("Server URL")
+                            Button {
+                                Task { await openScanner() }
+                            } label: {
+                                Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                            }
+                            if let pairing = scannedPairing, pairing.baseURL.absoluteString == baseURL,
+                               let label = pairing.serverLabel {
+                                Text(label).font(.subheadline.weight(.semibold))
+                            }
                             TextField("http://ems.local:8080", text: $baseURL)
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(.URL)
@@ -164,11 +177,53 @@ struct ConnectionView: View {
                 }
             }
             .navigationTitle("EMS Server")
+            .sheet(isPresented: $showsScanner) {
+                NavigationStack {
+                    PairingCodeScanner(finish: acceptPairingCode)
+                        .navigationTitle("Scan pairing code")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { showsScanner = false }
+                            }
+                        }
+                }
+            }
             .sheet(isPresented: $showsSettings) {
                 SettingsView(showsSignOut: false)
             }
         }
         .onAppear(perform: prefillSavedServer)
+    }
+
+    private func openScanner() async {
+        guard DataScannerViewController.isSupported,
+              await AVCaptureDevice.requestAccess(for: .video),
+              DataScannerViewController.isAvailable else {
+            validationError = String(localized: "Scanning unavailable. Enter the server address below.")
+            return
+        }
+        showsScanner = true
+    }
+
+    private func acceptPairingCode(_ raw: String?) {
+        showsScanner = false
+        guard let raw else {
+            validationError = String(localized: "Scanning unavailable. Enter the server address below.")
+            return
+        }
+        do {
+            let payload = try discovery.parsePairingPayload(raw)
+            username = ""
+            password = ""
+            accessToken = ""
+            useTokenLogin = false
+            scannedPairing = payload
+            baseURL = payload.baseURL.absoluteString
+            validationError = nil
+        } catch {
+            validationError = String(localized: "This pairing code is invalid. Enter the server address below.")
+        }
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -222,6 +277,7 @@ struct ConnectionView: View {
                 password: password,
                 deviceName: UIDevice.current.name
             )
+            dashboardStore.noteInteractiveConnection()
             // login() calls refresh(); if the dashboard couldn't load, surface why (but we ARE
             // signed in — the token is stored, a pull-to-refresh will recover).
             if dashboardStore.snapshot == nil {
@@ -272,6 +328,7 @@ struct ConnectionView: View {
             // widgetAccessToken is the pasted token ONLY — if the field was empty, `token` may be a
             // fallback session-slot token, which must never reach the widget.
             try? dashboardStore.saveConnectedServer(client: client, widgetAccessToken: pastedToken)
+            dashboardStore.noteInteractiveConnection()
             await dashboardStore.refresh()
         } catch let error as APIClientError {
             validationError = loginErrorMessage(error)
@@ -352,5 +409,82 @@ private struct SecondaryEMSButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(themeColor(theme.line), lineWidth: 1)
             }
+    }
+}
+
+
+private struct PairingCodeScanner: UIViewControllerRepresentable {
+    let finish: (String?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    func makeUIViewController(context: Context) -> ScannerHost {
+        ScannerHost(coordinator: context.coordinator)
+    }
+
+    func updateUIViewController(_ controller: ScannerHost, context: Context) {}
+
+    @MainActor
+    final class ScannerHost: UIViewController {
+        private let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            recognizesMultipleItems: false, isHighlightingEnabled: true
+        )
+        private let coordinator: Coordinator
+
+        init(coordinator: Coordinator) {
+            self.coordinator = coordinator
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { return nil }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            scanner.delegate = coordinator
+            addChild(scanner)
+            scanner.view.frame = view.bounds
+            scanner.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(scanner.view)
+            scanner.didMove(toParent: self)
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            do { try scanner.startScanning() }
+            catch { coordinator.complete(nil) }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            scanner.stopScanning()
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        private var finish: ((String?) -> Void)?
+        init(finish: @escaping (String?) -> Void) { self.finish = finish }
+
+        func complete(_ raw: String?) {
+            let callback = finish
+            finish = nil
+            callback?(raw)
+        }
+
+        func dataScanner(_ controller: DataScannerViewController, didAdd addedItems: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            for item in addedItems {
+                if case let .barcode(code) = item, let payload = code.payloadStringValue {
+                    controller.stopScanning()
+                    complete(payload)
+                    return
+                }
+            }
+        }
+
+        func dataScanner(_ controller: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            complete(nil)
+        }
     }
 }

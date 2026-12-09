@@ -1,0 +1,96 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Can't reach EMS": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS is onbereikbaar"
+          }
+        }
+      }
+    },
+    "Connect to your server in the app to see live status here.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind de app met je server om hier de actuele status te zien."
+          }
+        }
+      }
+    },
+    "Demo": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        }
+      }
+    },
+    "Last known": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatst bekend"
+          }
+        }
+      }
+    },
+    "Last known at %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatst bekend om %@"
+          }
+        }
+      }
+    },
+    "Live control": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS stuurt aan"
+          }
+        }
+      }
+    },
+    "Open EMS to connect": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open EMS om te verbinden"
+          }
+        }
+      }
+    },
+    "The server didn't answer. It'll retry automatically.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server reageert niet. EMS probeert het opnieuw."
+          }
+        }
+      }
+    },
+    "Watch-only": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

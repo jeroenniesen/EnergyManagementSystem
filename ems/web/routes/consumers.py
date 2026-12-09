@@ -34,7 +34,9 @@ from ems.consumers.start_advice import (
     remember_accepted_window,
     scoring_from_settings,
 )
+from ems.detectors import appliance_advice
 from ems.settings import effective_settings, normalize_ha_url
+from ems.sources.prices import MockPriceSource
 from ems.web.context import AppContext
 from ems.web.ratelimit import FixedWindowRateLimiter
 
@@ -282,6 +284,27 @@ def gather_start_advice(
     }
 
 
+def gather_appliance_tip_inputs(
+    ctx: AppContext,
+    now: datetime,
+    slots: list[Any],
+    advice_inputs: Callable[[datetime], dict[str, Any] | None] | None,
+) -> dict[str, Any]:
+    """Collect identical price, solar and quiet-hours inputs for push and the Home card."""
+    raw_inputs: dict[str, Any] = {}
+    if advice_inputs is not None:
+        try:
+            raw_inputs = advice_inputs(now) or {}
+        except Exception:
+            _log.debug("appliance tip: scoring inputs failed, prices only", exc_info=True)
+    return {
+        "price_slots_today": slots,
+        "scoring": scoring_from_settings(ctx.settings_cache, site_tz=ctx.site_tz, **raw_inputs),
+        "min_saving_eur": float(
+            ctx.settings_cache.get("notify.appliance_tip_min_saving_eur", 0.10) or 0.0),
+    }
+
+
 def build_router(
     ctx: AppContext,
     *,
@@ -339,6 +362,24 @@ def build_router(
     def get_consumers() -> dict:
         """Selected appliances + status — insight only, no start/stop."""
         return gather_consumers(wired, ctx.settings_cache)
+
+    @router.get("/api/appliance-tip")
+    def current_appliance_tip() -> dict:
+        if (ctx.dev_mode in ("mock", "replay") or ctx.price_source is None
+                or isinstance(ctx.price_source, MockPriceSource)
+                or not ctx.settings_cache.get("notify.appliance_tip", True)):
+            return {"advice": None}
+        now = current_time()
+        local_now = now.astimezone(ctx.site_tz)
+        slots = [slot for slot in price_slots()
+                 if slot.start.astimezone(ctx.site_tz).date() == local_now.date()]
+        if not slots or getattr(ctx.price_source, "serving_fixed_backup", False):
+            return {"advice": None}
+        tip = appliance_advice(now=local_now, **gather_appliance_tip_inputs(
+            ctx, now, slots, advice_inputs))
+        if tip is not None:
+            tip["time_zone"] = ctx.site_tz.key
+        return {"advice": tip}
 
     @router.get("/api/consumers/start-advice")
     def get_start_advice() -> dict:

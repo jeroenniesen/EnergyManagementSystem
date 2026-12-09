@@ -113,11 +113,12 @@ class Notifier:
             # else: fall through and still try ntfy — the dead store is what we're alerting about
         if stored and row_id is None:
             return None  # deduped — already sent for this dedupe_key, skip the push too
-        if not is_push_worthy(key):
+        push_worthy = is_push_worthy(key)
+        if not push_worthy and key != "weekly_digest":
             return row_id  # in-app only (#82)
         cfg = self._cfg()
         channels = ["in_app"]
-        if await self._push_ntfy(cfg, title, body):
+        if push_worthy and await self._push_ntfy(cfg, title, body):
             channels.append("ntfy")
         if await self._push_apns(cfg, key, title, body):
             channels.append("apns")
@@ -177,7 +178,8 @@ class Notifier:
             apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=self._db_path)
             if apns_cfg is None:
                 return False
-            devices = await asyncio.to_thread(push_devices.list_devices, self._db_path)
+            devices = await asyncio.to_thread(
+                push_devices.list_devices, self._db_path, notification_key=key)
             if not devices or not self._apns_budget_ok(cfg):
                 return False
             result = await asyncio.to_thread(

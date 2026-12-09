@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from ems.cars import CARS
 from ems.cars import brands as car_brands
@@ -23,6 +24,7 @@ from ems.ev_planner import plan_car_charging
 from ems.ev_schedule import materialize_deadlines, parse_schedule
 from ems.ev_session import detect_sessions, estimate_soc
 from ems.settings import effective_settings, ev_skip_date_active, validate_settings
+from ems.web.authz import Tier, effective_rank
 from ems.web.context import AppContext, history_row_cap
 
 
@@ -52,7 +54,23 @@ def _skip_today_payload(ctx: AppContext, now: datetime) -> dict:
     }
 
 
-async def gather_car_plan(ctx: AppContext, now: datetime) -> dict:
+class NextTrip(BaseModel):
+    ready_by: datetime
+    min_pct: int = Field(ge=0, le=100, strict=True)
+
+
+def _trip_deadlines(
+    weekly: list[dict], trip: NextTrip, ctx: AppContext,
+) -> list[dict]:
+    # The one-off replaces the regular departure on its local calendar day.
+    # All other occurrences (including next week's) retain their weekly settings.
+    ready = trip.ready_by.astimezone(ctx.site_tz)
+    updated = [d for d in weekly if d["ready_by"].date() != ready.date()]
+    updated.append({"ready_by": ready, "min_pct": trip.min_pct, "day": "once"})
+    return sorted(updated, key=lambda d: d["ready_by"].astimezone(UTC))
+
+
+async def gather_car_plan(ctx: AppContext, now: datetime, trip: NextTrip | None = None) -> dict:
     """The EV feature's main read (design 2026-07-12): when to plug in the car to meet the
     weekly minimum-charge schedule as cheaply as possible. Advisory only — never commands
     anything. Wires ems/ev_schedule + ems/ev_session + ems/ev_planner to settings, the manual
@@ -71,6 +89,7 @@ async def gather_car_plan(ctx: AppContext, now: datetime) -> dict:
         return {
             "enabled": False, "plan": None, "soc": None,
             "skip_today": _skip_today_payload(ctx, now),
+            "next_trip_supported": ctx.store is not None,
         }
 
     car_meter_configured = bool(str(s.get("meters.car_ip") or "").strip())
@@ -86,16 +105,26 @@ async def gather_car_plan(ctx: AppContext, now: datetime) -> dict:
             "enabled": True, "plan": None, "soc": None, "needs_anchor": True,
             "car_meter_configured": car_meter_configured,
             "skip_today": _skip_today_payload(ctx, now),
+            "next_trip_supported": ctx.store is not None,
         }
 
     # --- weekly schedule → concrete, tz-aware deadlines (empty ⇒ prompt to set a schedule) ---
     schedule = parse_schedule(s.get("ev.schedule"))
     deadlines = materialize_deadlines(schedule, now, ctx.site_tz)
+    if trip is None and ctx.store is not None:
+        saved = await ctx.store.car_next_trip()
+        if saved is not None:
+            ready = datetime.fromisoformat(saved[0])
+            if ready > now:
+                trip = NextTrip(ready_by=ready, min_pct=saved[1])
+    if trip is not None:
+        deadlines = _trip_deadlines(deadlines, trip, ctx)
     if not deadlines:
         return {
             "enabled": True, "soc": soc, "plan": None, "needs_schedule": True,
             "car_meter_configured": car_meter_configured,
             "skip_today": _skip_today_payload(ctx, now),
+            "next_trip_supported": ctx.store is not None,
         }
 
     # --- effective charge power = min(charger, car AC limit) (charger alone if no car) ---
@@ -105,6 +134,8 @@ async def gather_car_plan(ctx: AppContext, now: datetime) -> dict:
 
     # --- prices + solar P50, gathered exactly like /api/advisor/ev-charge ---
     prices = ctx.price_source.slots() if ctx.price_source is not None else []
+    provisional_prices = not prices or bool(
+        getattr(ctx.price_source, "serving_fixed_backup", False))
     forecast = ctx.solar_forecast.slots() if ctx.solar_forecast is not None else []
     p50_map = {f.start: f.p50_w for f in forecast}
 
@@ -129,6 +160,9 @@ async def gather_car_plan(ctx: AppContext, now: datetime) -> dict:
         "plan": plan,
         "schedule": schedule,
         "effective_kw": effective_kw,
+        "provisional_prices": provisional_prices,
+        "next_trip_supported": ctx.store is not None,
+        "next_trip": trip.model_dump(mode="json") if trip is not None else None,
         "car": car_to_dict(car) if car is not None else None,
         "car_meter_configured": car_meter_configured,
         "skip_today": _skip_today_payload(ctx, now),
@@ -156,8 +190,63 @@ def build_router(ctx: AppContext) -> APIRouter:
         return {"brands": car_brands(), "cars": [car_to_dict(c) for c in CARS]}
 
     @router.get("/api/car/plan")
-    async def car_plan() -> dict:
-        return await gather_car_plan(ctx, datetime.now(UTC))
+    async def car_plan(request: Request) -> dict:
+        result = await gather_car_plan(ctx, datetime.now(UTC))
+        principal = request.scope.get("auth_principal")
+        can_operate = principal is None or effective_rank(
+            principal.role, principal.kind, principal.token_tier
+        ) >= int(Tier.OPERATE)
+        result["can_operate"] = can_operate
+        if not can_operate:
+            result["next_trip_supported"] = False
+        return result
+
+    async def evaluate_trip(trip: NextTrip, now: datetime) -> dict:
+        if trip.ready_by.utcoffset() is None or not now < trip.ready_by <= now + timedelta(days=7):
+            raise HTTPException(422, "Departure must be within the next seven days")
+        result = await gather_car_plan(ctx, now, trip=trip)
+        if result.get("plan") is None or (result.get("soc") or {}).get("stale"):
+            raise HTTPException(409, "A recent charge level is required")
+        return result
+
+    @router.get("/api/car/next-trip")
+    async def preview_next_trip(ready_by: datetime, min_pct: int = Query(ge=0, le=100)) -> dict:
+        return await evaluate_trip(NextTrip(ready_by=ready_by, min_pct=min_pct), datetime.now(UTC))
+
+    @router.put("/api/car/next-trip")
+    async def save_next_trip(request: Request, trip: NextTrip) -> dict:
+        if ctx.store is None:
+            raise HTTPException(503, "History store not configured")
+        now = datetime.now(UTC)
+        result = await evaluate_trip(trip, now)
+        ready = trip.ready_by.astimezone(UTC)
+        deadline = next(d for d in result["plan"]["deadlines"]
+                        if datetime.fromisoformat(d["ready_by"]).astimezone(UTC) == ready)
+        if not deadline["feasible"]:
+            raise HTTPException(409, "Choose a later departure or a lower charge target")
+        await ctx.store.save_car_next_trip(ready.isoformat(), trip.min_pct)
+        principal = request.scope.get("auth_principal")
+        if ctx.audit_store is not None:
+            await ctx.audit_store.append(
+                now.isoformat(), "config_change", "Changed the next car departure",
+                {"ready_by": ready.isoformat(), "min_pct": trip.min_pct,
+                 "actor": getattr(principal, "username", None)},
+            )
+        return result
+
+    @router.delete("/api/car/next-trip")
+    async def clear_next_trip(request: Request) -> dict:
+        if ctx.store is None:
+            raise HTTPException(503, "History store not configured")
+        await ctx.store.clear_car_next_trip()
+        now = datetime.now(UTC)
+        if ctx.audit_store is not None:
+            principal = request.scope.get("auth_principal")
+            await ctx.audit_store.append(
+                now.isoformat(), "config_change", "Restored the regular car schedule",
+                {"actor": getattr(principal, "username", None)},
+            )
+        return await gather_car_plan(ctx, now)
 
     @router.get("/api/car/sessions")
     async def car_sessions(days: int = Query(default=14, ge=1, le=90)) -> dict:

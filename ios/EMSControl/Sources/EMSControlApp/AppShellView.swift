@@ -12,7 +12,11 @@ struct AppShellView: View {
     @State private var carStore = CarStore(client: nil)
     @State private var notificationsStore = NotificationsStore(client: nil)
     @State private var selectedTab: AppTab = .dashboard
+    @State private var resumeTab: AppTab?
     @State private var savingsRequest = 0
+    @State private var showsWelcome = false
+    @State private var helpTopic: HelpTopic?
+    @AppStorage("introducedServerAddress") private var introducedServerAddress = ""
     @State private var carDestination: CarDashboardDestination?
 
     private var theme: EMSTheme {
@@ -50,7 +54,9 @@ struct AppShellView: View {
                     CarView(store: carStore, dashboardDestination: $carDestination)
                         .tabItem { Label("Car", systemImage: "car.fill") }
                         .tag(AppTab.car)
-                    ActivityView(store: activityStore)
+                    ActivityView(store: activityStore, recoveryItems: notificationsStore.items.filter {
+                        IncidentIdentity.recovered($0.key)
+                    })
                         .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath") }
                         .tag(AppTab.activity)
                     ChatView(store: chatStore)
@@ -68,15 +74,71 @@ struct AppShellView: View {
         .onAppear {
             if notificationRouter.hasOpenedNotification { selectedTab = notificationRouter.selectedTab }
         }
+        .onChange(of: welcomeAddress, initial: true) { _, address in
+            guard let address, address != introducedServerAddress else { return }
+            showsWelcome = true
+        }
+        .sheet(isPresented: $showsWelcome, onDismiss: {
+            if let address = welcomeAddress { introducedServerAddress = address }
+        }) {
+            if let snapshot = dashboardStore.snapshot {
+                NavigationStack {
+                    List {
+                        Section {
+                            LabeledContent("Connected server", value: snapshot.serverName)
+                            if let charge = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {
+                                LabeledContent("Home battery", value: (charge / 100).formatted(.percent.precision(.fractionLength(0))))
+                            } else {
+                                Label("Waiting for battery readings", systemImage: "clock")
+                            }
+                            if snapshot.status.gridPowerW == nil {
+                                Label("Waiting for grid readings", systemImage: "clock")
+                            } else {
+                                Label("Grid readings received", systemImage: "checkmark.circle")
+                            }
+                        }
+                        Section {
+                            switch snapshot.status.writingState {
+                            case .live: Label("Live control", systemImage: "checkmark.circle")
+                            case .watching: Label("Watch-only", systemImage: "eye")
+                            case .starting: Label("Starting", systemImage: "clock")
+                            }
+                        }
+                    }
+                    .navigationTitle("Your EMS is connected")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showsWelcome = false }
+                        }
+                    }
+                }
+            }
+        }
+        .environment(\.requestEMSHelp, { helpTopic = $0 })
+        .sheet(item: $helpTopic) { topic in
+            ChatView(store: chatStore, topic: topic)
+        }
         .tint(themeColor(theme.accent))
         .toolbarBackground(themeColor(theme.panel), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .onChange(of: dashboardStore.snapshot == nil) { _, disconnected in
             if disconnected {
+                resumeTab = dashboardStore.authFailed ? selectedTab : nil
+                helpTopic = nil
+                showsWelcome = false
                 notificationRouter.resetAfterDisconnect()
                 selectedTab = .dashboard
                 savingsRequest = 0
                 carDestination = nil
+            } else if let tab = resumeTab {
+                selectedTab = tab
+                resumeTab = nil
+            }
+        }
+        .onOpenURL { url in
+            guard url.scheme == Bundle.main.bundleIdentifier, url.host == "home" else { return }
+            if dashboardStore.snapshot != nil {
+                notificationRouter.openHome()
             }
         }
         .task {
@@ -117,13 +179,20 @@ struct AppShellView: View {
             if selectedTab == .insights, insightsStore.client != nil, insightsStore.report == nil, !insightsStore.isLoading {
                 await insightsStore.refresh()
             }
-            if selectedTab == .activity, activityStore.client != nil, activityStore.entries.isEmpty {
-                await activityStore.refresh()
+            if selectedTab == .activity, activityStore.client != nil {
+                async let activity: Void = activityStore.refresh()
+                async let notices: Void = notificationsStore.refresh()
+                _ = await (activity, notices)
             }
             if selectedTab == .car, carStore.client != nil, !carStore.loaded {
                 await carStore.refresh()
             }
         }
+    }
+
+    private var welcomeAddress: String? {
+        guard dashboardStore.interactiveConnection, dashboardStore.snapshot != nil else { return nil }
+        return dashboardStore.client?.baseURL.absoluteString
     }
 
     private var refreshLoopKey: String {

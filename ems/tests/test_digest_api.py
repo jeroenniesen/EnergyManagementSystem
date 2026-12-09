@@ -82,6 +82,13 @@ def test_digest_endpoint_default_is_the_last_completed_week(tmp_path):
     assert b["week_label"] == f"Week of {expected.isoformat()}"
 
 
+def test_digest_can_open_the_ongoing_local_week(tmp_path):
+    with TestClient(_app(str(tmp_path / "ems.sqlite"))) as client:
+        ongoing = client.get("/api/digest", params={"week": "current"})
+        assert ongoing.status_code == 200
+        assert ongoing.json()["week_label"] != client.get("/api/digest").json()["week_label"]
+
+
 def test_digest_endpoint_without_a_store_is_still_a_valid_empty_digest():
     app = create_app(MockSource(), dry_run=True, dev_mode="mock", tz=AMS)
     with TestClient(app) as c:

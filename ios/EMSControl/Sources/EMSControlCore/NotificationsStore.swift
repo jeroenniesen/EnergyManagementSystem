@@ -31,6 +31,7 @@ public final class NotificationsStore {
     /// `refresh()` must honour it — without an anchor, any list-open or pull-to-refresh silently
     /// resets the digest panel to the default week (web parity: WeekDigest keeps its own anchor).
     private var digestWeek: String?
+    private var digestGeneration = 0
 
     /// Bumped by `markAllRead()` so a refresh that was already in flight when the user tapped
     /// "mark all read" knows its feed response predates the read POST and must not re-alarm
@@ -49,6 +50,7 @@ public final class NotificationsStore {
         defer { isLoading = false }
 
         let generation = readGeneration
+        let digestRequest = digestGeneration
         do {
             async let feed = client.fetchNotifications(limit: Self.feedLimit)
             // The digest is best-effort: an older backend without /api/digest (or a week the
@@ -60,7 +62,7 @@ public final class NotificationsStore {
             guard generation == readGeneration, !isDemo else { return }
             items = response.items
             unread = response.unread
-            if let nextDigest {
+            if let nextDigest, digestRequest == digestGeneration {
                 digest = nextDigest
             }
             errorMessage = nil
@@ -72,13 +74,28 @@ public final class NotificationsStore {
         }
     }
 
+    public func priorWeekSavingDifference(for current: WeekDigest) async -> Double? {
+        guard let client, let anchor = current.mondayAnchor, let saved = current.savedEur,
+              current.daysTotal == 7, !current.partial else { return nil }
+        let previousAnchor = WeekDigest.shiftWeek(anchor, by: -1)
+        guard previousAnchor != anchor,
+              let previous = try? await client.fetchDigest(week: previousAnchor),
+              !Task.isCancelled, previous.mondayAnchor == previousAnchor,
+              previous.daysTotal == 7, !previous.partial, let lastSaved = previous.savedEur else {
+            return nil
+        }
+        return saved - lastSaved
+    }
+
     /// Load the digest for the week containing `week` (YYYY-MM-DD); nil = the server's default
     /// (last completed Mon-Sun week). A failure keeps the currently shown digest.
     public func loadDigest(week: String?) async {
         guard let client else { return }
         let generation = readGeneration
+        digestGeneration &+= 1
+        let request = digestGeneration
         let fresh = try? await client.fetchDigest(week: week)
-        guard generation == readGeneration, !isDemo else { return }
+        guard generation == readGeneration, request == digestGeneration, !isDemo, !Task.isCancelled else { return }
         if let fresh {
             digest = fresh
             digestWeek = week  // anchor only on success, so digest + anchor never desync

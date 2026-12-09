@@ -118,7 +118,27 @@ Driver keys and data sources (see the `explain_negative_day` docstring):
 | `expensive_peak_import` | Day finance `avoided_expensive_eur` when negative. |
 | `low_spread` | Audit/plan no-trade text with projected savings vs `planner.daily_min_savings_eur` (spaarvloer copy names the setting only after #319). |
 
-Query `week=YYYY-MM-DD` (any date in the week) or omit for the last completed Mon–Sun week.
+Query `week=YYYY-MM-DD` for any date in the week, or `week=current` for the ongoing local week.
+The default is the last completed Monday–Sunday week.
+
+## EMS resident advice and iPhone pairing
+
+- `GET /api/appliance-tip` returns `{advice: null}` or the two-hour window from the same
+  calculation as the morning push. Advice includes ISO start and end times, the site time zone,
+  estimated savings against an average remaining moment, assumed cycle energy, and whether
+  expected solar surplus contributed. Missing or fixed-backup prices suppress advice.
+- `GET /api/car/next-trip?ready_by=…&min_pct=…` previews a single departure with the existing
+  advisory planner. `PUT /api/car/next-trip` saves the same fields after a new feasibility
+  check. `DELETE` restores the weekly schedule. Writes require OPERATE. The departure must
+  be in the next seven days, include a time zone and use a recent car charge estimate. It
+  replaces the weekly departure for its local date and expires at departure. The charger
+  remains under the resident's control.
+- On EMS Web, Manage → Profile can show an address-only QR code. The iPhone app uses the
+  address to prefill sign-in. Credentials and permissions still come from the normal login.
+- `POST /api/push/devices` accepts explicit `alerts` and `tips` booleans. Existing clients
+  may omit both. Weekly APNs delivery needs explicit tips opt-in. `POST /api/push/test` accepts
+  an optional UUID as `test_id`. The app confirms receipt only after observing that ID in an
+  incoming notification callback.
 
 ## EMS `GET /api/status` — live writing (display only, #314)
 

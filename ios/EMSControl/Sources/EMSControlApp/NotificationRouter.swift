@@ -1,21 +1,36 @@
 import SwiftUI
 
+enum DashboardDestination: Equatable {
+    case home
+    case washTip
+    case incident(String)
+}
+
 @MainActor
 @Observable
 final class NotificationRouter {
     var selectedTab: AppTab = .dashboard
     private(set) var navigationRevision = 0
+    private(set) var dashboardDestination: DashboardDestination?
+    private(set) var washNotificationText: String?
 
     var hasOpenedNotification: Bool { navigationRevision > 0 }
 
-    func openNotification(key: String) {
+    func openNotification(key: String, body: String? = nil) {
+        dashboardDestination = nil
+        washNotificationText = key == "appliance_tip" ? body : nil
         switch key {
         case "ev_plug_in", "charge_blocked_by_cap":
             selectedTab = .car
-        case "store_unhealthy", "backup_failed", "price_opportunity", "appliance_tip", "push_test":
+        case "appliance_tip":
             selectedTab = .dashboard
-        case let key where key.hasPrefix("battery_") || key.hasPrefix("p1_") || key.hasPrefix("watchdog_"):
+            dashboardDestination = .washTip
+        case "price_opportunity", "push_test":
             selectedTab = .dashboard
+        case let key where key == "store_unhealthy" || key == "backup_failed"
+            || key.hasPrefix("battery_") || key.hasPrefix("p1_") || key.hasPrefix("watchdog_"):
+            selectedTab = .dashboard
+            dashboardDestination = .incident(IncidentIdentity.family(key) ?? key)
         default:
             return
         }
@@ -23,9 +38,18 @@ final class NotificationRouter {
         navigationRevision += 1
     }
 
+    func openHome() {
+        dashboardDestination = .home
+        washNotificationText = nil
+        selectedTab = .dashboard
+        navigationRevision += 1
+    }
+
     func resetAfterDisconnect() {
         guard hasOpenedNotification else { return }
         selectedTab = .dashboard
         navigationRevision = 0
+        dashboardDestination = nil
+        washNotificationText = nil
     }
 }

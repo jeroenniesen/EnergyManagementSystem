@@ -6,6 +6,8 @@ struct ChatView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let store: ChatStore
+    var topic: HelpTopic? = nil
+    @Environment(\.dismiss) private var dismiss
 
     @State private var input = ""
 
@@ -51,6 +53,25 @@ struct ChatView: View {
                                     detail: error,
                                     accent: theme.error
                                 )
+                            }
+
+                            if let topic {
+                                sectionCard(title: "About this screen") {
+                                    Text(topic.title).font(.headline)
+                                    if let status = topic.status {
+                                        LabeledContent("Status", value: status)
+                                    }
+                                    if let date = topic.date {
+                                        LabeledContent("Context time", value: date.formatted(date: .abbreviated, time: .shortened))
+                                    }
+                                    if store.canSendFreeform {
+                                        Button(topic.question) { input = topic.question }
+                                    }
+                                }
+                            }
+                            if !store.canSendFreeform {
+                                Link("EMS support", destination: AppLinks.supportURL())
+                                    .frame(minHeight: 44)
                             }
 
                             if !store.faqItems.isEmpty {
@@ -104,6 +125,13 @@ struct ChatView: View {
             }
             .emsDemoBanner()
             .navigationTitle("Chat")
+            .toolbar {
+                if topic != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
             .task(id: sessionSignature) {
                 await synchronizeStore()
             }
@@ -173,7 +201,7 @@ struct ChatView: View {
                 Button {
                     let question = input
                     input = ""
-                    Task { await store.send(question: question) }
+                    Task { await store.send(question: question, context: topic?.promptContext) }
                 } label: {
                     Image(systemName: "paperplane.fill")
                         .font(.headline)
@@ -325,17 +353,23 @@ private struct ChatBubble: View {
     var body: some View {
         HStack {
             if message.role == .assistant { Spacer(minLength: 36) }
-            Text(message.text)
-                .font(.subheadline)
-                .foregroundStyle(themeColor(message.role == .user ? theme.background : theme.text))
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: message.role == .user ? .trailing : .leading)
-                .background(themeColor(message.role == .user ? theme.accent : theme.secondaryPanel))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(themeColor(message.role == .user ? theme.accent : theme.line), lineWidth: 1)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message.text).font(.subheadline)
+                if let source = message.source, let time = message.receivedAt {
+                    Text("Source: \(source) · Answered \(time.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(themeColor(theme.muted))
                 }
+            }
+            .foregroundStyle(themeColor(message.role == .user ? theme.background : theme.text))
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: message.role == .user ? .trailing : .leading)
+            .background(themeColor(message.role == .user ? theme.accent : theme.secondaryPanel))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(themeColor(message.role == .user ? theme.accent : theme.line), lineWidth: 1)
+            }
             if message.role == .user { Spacer(minLength: 36) }
         }
     }
@@ -356,4 +390,27 @@ private enum ChatScreenSessionContext {
     case disconnected
     case demo
     case live(APIClient)
+}
+
+struct HelpTopic: Identifiable {
+    let title: String
+    let question: String
+    let status: String?
+    let date: Date?
+    var id: String { title }
+
+    var promptContext: String {
+        [title, status, date?.ISO8601Format()].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+private struct RequestEMSHelpKey: EnvironmentKey {
+    static let defaultValue: @MainActor (HelpTopic) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var requestEMSHelp: @MainActor (HelpTopic) -> Void {
+        get { self[RequestEMSHelpKey.self] }
+        set { self[RequestEMSHelpKey.self] = newValue }
+    }
 }

@@ -12,6 +12,20 @@ struct PushSettingsSection: View {
             ))
             .disabled(!isAvailable || registration.isChangingPreference || registration.isSendingTest)
 
+            if isAvailable && registration.preferencesSupported && registration.isEnabled {
+                Group {
+                    Toggle("Action alerts", isOn: Binding(
+                        get: { registration.alertsEnabled },
+                        set: { alerts in Task { await registration.updateCategories(alerts: alerts, tips: registration.tipsEnabled) } }
+                    ))
+                    Toggle("Tips and weekly updates", isOn: Binding(
+                        get: { registration.tipsEnabled },
+                        set: { tips in Task { await registration.updateCategories(alerts: registration.alertsEnabled, tips: tips) } }
+                    ))
+                }
+                .disabled(registration.isChangingPreference || registration.isRegistering)
+            }
+
             if isAvailable {
                 Button("push.sendTest") {
                     Task { await registration.sendTest() }
@@ -19,8 +33,15 @@ struct PushSettingsSection: View {
                 .disabled(!registration.isEnabled || registration.apnsConfigured == false
                     || registration.isRegistering || registration.isChangingPreference || registration.isSendingTest)
             }
+        } header: {
+            Text("Notifications")
         } footer: {
             if isAvailable {
+                if let permission = registration.permission {
+                    Text(permission == .denied || permission == .notDetermined
+                         ? "iOS notification permission is off"
+                         : "iOS notifications are allowed")
+                }
                 if let configured = registration.apnsConfigured {
                     Text(configured ? "push.configured" : "push.unconfigured")
                 }
@@ -28,6 +49,9 @@ struct PushSettingsSection: View {
                 if registration.isRegistering { Text("push.registering") }
                 if let message = registration.registrationMessage { Text(message) }
                 if let message = registration.testMessage { Text(message) }
+                if let date = registration.testReceivedAt {
+                    Text("Test received on this iPhone at \(date.formatted(date: .omitted, time: .shortened))")
+                }
             }
         }
         .task(id: registration.session) {

@@ -7,6 +7,8 @@ public final class DashboardStore {
     public var client: APIClient?
     public private(set) var snapshot: MobileDashboardSnapshot?
     public private(set) var monthlyFinance: FinanceSnapshot?
+    public private(set) var applianceTip: ApplianceTip?
+    public private(set) var interactiveConnection = false
     public private(set) var isLoading = false
     public private(set) var isStale = false
     /// Wall-clock of the last successful dashboard fetch — drives B-09 "Laatst bekend" (#129).
@@ -24,6 +26,7 @@ public final class DashboardStore {
     /// Bumped when leaving a live session (demo / forget / 401) so in-flight fetches cannot apply.
     private var sessionGeneration = 0
     private var refreshGeneration = 0
+    private var applianceTipGeneration = 0
 
     /// B-09 presentation flags — hide live status card / alerts under the outage banner; cold fail
     /// (saved client, no snapshot) surfaces the same banner with `Laatst bekend —`.
@@ -171,6 +174,19 @@ public final class DashboardStore {
         monthlyFinance = finance
     }
 
+    public func noteInteractiveConnection() { interactiveConnection = true }
+
+    public func refreshApplianceTip() async {
+        guard let client else { return }
+        let generation = sessionGeneration
+        applianceTipGeneration &+= 1
+        let request = applianceTipGeneration
+        let tip = try? await client.fetchApplianceTip()
+        guard !Task.isCancelled, generation == sessionGeneration, request == applianceTipGeneration,
+              self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
+        applianceTip = tip
+    }
+
     /// Fallback connect path for a MANUALLY-PASTED access token (machine-token users), not the
     /// primary password login. `client` carries whatever token the app itself should ride to
     /// connect (this may be a fallback token read from the interactive/session Keychain slot when
@@ -249,6 +265,8 @@ public final class DashboardStore {
         sessionGeneration &+= 1
         isLoading = false
         monthlyFinance = nil
+        applianceTip = nil
+        interactiveConnection = false
     }
 
     /// Clears widget demo state left after a force-quit while the in-memory demo session is gone.

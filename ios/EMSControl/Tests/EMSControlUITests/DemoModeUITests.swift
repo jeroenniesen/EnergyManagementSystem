@@ -73,6 +73,14 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
 
+        let tip = app.buttons["dashboard.washTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 5))
+        tip.tap()
+        let washTipBar = app.navigationBars["Wash tip"]
+        XCTAssertTrue(washTipBar.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Wash between 12:30 and 14:30"].exists)
+        washTipBar.buttons.firstMatch.tap()
+
         let plan = app.buttons["dashboard.plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         XCTAssertTrue(plan.isHittable)
@@ -114,8 +122,10 @@ final class DemoModeUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["De zon voorziet je huis van stroom"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["dashboard.metric.battery"].firstMatch.exists)
+        let washTip = app.buttons["dashboard.washTip"]
+        XCTAssertTrue(washTip.exists)
         let plan = app.buttons["dashboard.plan"]
-        if !plan.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !plan.isHittable { app.swipeUp() }
         XCTAssertTrue(plan.isHittable)
         plan.tap()
         XCTAssertTrue(app.navigationBars["Batterijplan"].waitForExistence(timeout: 3))

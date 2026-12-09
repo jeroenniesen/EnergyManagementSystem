@@ -15,6 +15,35 @@ export function Profile({
   const { s, lang, setLang } = useI18n();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pairingQR, setPairingQR] = useState<string>();
+  const [qrState, setQRState] = useState<"idle" | "loading" | "failed">("idle");
+  const pairing = lang === "nl" ? {
+    title: "Verbind de iPhone-app",
+    show: "Toon koppelcode",
+    loading: "Koppelcode maken…",
+    hint: "Open EMS op je iPhone en kies Scan koppelcode. Meld je daarna aan met je eigen account.",
+    alt: "QR-code met het EMS-serveradres",
+    failed: "Koppelcode maken is mislukt. Vul het serveradres handmatig in.",
+  } : {
+    title: "Connect the iPhone app",
+    show: "Show pairing code",
+    loading: "Creating pairing code…",
+    hint: "Open EMS on iPhone and choose Scan pairing code. Then sign in with your own account.",
+    alt: "QR code containing the EMS server address",
+    failed: "Couldn't create a pairing code. Enter the server address manually.",
+  };
+
+  async function showPairingCode() {
+    setQRState("loading");
+    try {
+      const { toDataURL } = await import("qrcode");
+      const payload = JSON.stringify({ base_url: window.location.origin });
+      setPairingQR(await toDataURL(payload, { width: 240, margin: 4, errorCorrectionLevel: "M" }));
+      setQRState("idle");
+    } catch {
+      setQRState("failed");
+    }
+  }
 
   async function choose(next: Lang) {
     if (next === lang || busy) return;
@@ -63,6 +92,19 @@ export function Profile({
           </p>
         )}
       </fieldset>
+      <section className="profile-lang" aria-labelledby="ios-pairing-title">
+        <h3 id="ios-pairing-title" className="settings-group-title">{pairing.title}</h3>
+        <p className="field-hint">{pairing.hint}</p>
+        {pairingQR ? (
+          <img src={pairingQR} alt={pairing.alt} width={240} height={240} />
+        ) : (
+          <button type="button" className="btn-primary" disabled={qrState === "loading"}
+            onClick={() => void showPairingCode()}>
+            {qrState === "loading" ? pairing.loading : pairing.show}
+          </button>
+        )}
+        {qrState === "failed" && <p role="alert">{pairing.failed}</p>}
+      </section>
     </section>
   );
 }

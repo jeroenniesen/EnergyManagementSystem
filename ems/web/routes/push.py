@@ -15,6 +15,7 @@ import logging
 import sqlite3
 import time
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -74,8 +75,14 @@ def build_router(ctx: AppContext) -> APIRouter:
         if not apns.valid_topic(topic):
             return JSONResponse({"detail": "topic must be the app's bundle id"}, status_code=422)
         device = apns.Device(token=token.lower(), env=env, topic=topic, user=_user(request))
+        alerts, tips = body.get("alerts"), body.get("tips")
+        preferences = None
+        if alerts is not None or tips is not None:
+            if type(alerts) is not bool or type(tips) is not bool:
+                return JSONResponse({"detail": "alerts and tips must be booleans"}, status_code=422)
+            preferences = (alerts, tips)
         try:
-            ok = await asyncio.to_thread(push_devices.upsert, path, device)
+            ok = await asyncio.to_thread(push_devices.upsert, path, device, preferences=preferences)
         except sqlite3.Error:
             return _busy()
         if not ok:
@@ -104,7 +111,8 @@ def build_router(ctx: AppContext) -> APIRouter:
         path = db_path()
         mine = (await asyncio.to_thread(push_devices.list_devices, path, user=_user(request))
                 if path else [])
-        return {"apns_configured": configured(), "devices": len(mine)}
+        return {"apns_configured": configured(), "devices": len(mine),
+                "preferences_supported": True}
 
     @router.post("/api/push/test", response_model=None)
     async def push_test(request: Request):
@@ -112,6 +120,13 @@ def build_router(ctx: AppContext) -> APIRouter:
         cfg = apns.ApnsConfig.from_settings(ctx.settings_cache, db_path=path)
         if path is None or cfg is None:
             return JSONResponse({"detail": "APNs is not configured"}, status_code=409)
+        body = await _json(request)
+        test_id = body.get("test_id")
+        if test_id is not None:
+            try:
+                test_id = str(UUID(str(test_id)))
+            except ValueError:
+                return JSONResponse({"detail": "invalid test ID"}, status_code=422)
         user = _user(request)
         key = user or "_"
         now = time.monotonic()
@@ -123,7 +138,8 @@ def build_router(ctx: AppContext) -> APIRouter:
             return JSONResponse({"detail": "no device registered for you"}, status_code=409)
         result = await asyncio.to_thread(
             apns.deliver, cfg, devices, "EMS testmelding",
-            "Pushmeldingen werken. Je krijgt hier een bericht als er iets mis is.", "push_test",
+            "Je telefoon heeft deze testmelding ontvangen.", "push_test",
+            **({"test_id": test_id} if test_id is not None else {}),
         )
         if result.gone:
             try:

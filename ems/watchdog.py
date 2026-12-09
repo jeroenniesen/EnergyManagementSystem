@@ -353,7 +353,8 @@ class ApnsSink:
         apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=self.db_path)
         if apns_cfg is None:
             return
-        devices = push_devices.list_devices(self.db_path, readonly=True)
+        devices = push_devices.list_devices(
+            self.db_path, readonly=True, notification_key=f"watchdog_{event.kind}")
         apns.deliver(apns_cfg, devices, event.title, event.body, f"watchdog_{event.kind}",
                      post=self.post)
 
