@@ -1204,6 +1204,8 @@ def create_app(
     static_dir: str | Path | None = None,
     clock: Clock | None = None,
     http_runtime: HttpRuntime | None = None,
+    # #501: loopback port for the relay's remote listener (ems/remote). None = not started.
+    remote_port: int | None = None,
 ) -> FastAPI:
     application_clock = clock or SystemClock()
 
@@ -1931,10 +1933,21 @@ def create_app(
         if recorder is not None:
             touch_recorder()
         start_stall_watchdog(stall_seconds=float(stall_raw))
+        # #501 remote listener: a second loopback socket behind the RemoteGate (deny by default).
+        # A busy port is logged and skipped — remote access never stops local control.
+        remote_listener = None
+        if remote_port is not None:
+            from ems.remote.listener import RemoteListener
+
+            remote_listener = RemoteListener(app.state.remote_app, remote_port)
+            remote_listener.start()
+        app.state.remote_listener = remote_listener
         try:
             yield
         finally:
             stop.set()
+            if remote_listener is not None:
+                await remote_listener.stop()
             # In operational mode, hand the battery back to its safe vendor mode before we go — a
             # graceful stop (upgrade, reboot, launchd restart) must not leave it in a forced
             # charge/hold/discharge. Bounded + best-effort: never block shutdown on the device.
@@ -1968,6 +1981,15 @@ def create_app(
                 http_runtime.close()
 
     app = FastAPI(title="Smart Energy Manager", version="0.0.1", lifespan=lifespan)
+    # #501: what the remote listener serves. Off until an admin turns remote access on (the
+    # remote-access routes set `remote_enabled`); see ems/remote/gate.py for the policy.
+    from ems.remote.gate import RemoteGate
+
+    app.state.remote_enabled = False
+    app.state.remote_app = RemoteGate(
+        app, enabled=lambda: bool(app.state.remote_enabled),
+        resolve=auth_store.resolve if auth_store is not None else None,
+    )
     # Expose the intelligence evaluation-record seam (B-79) for the runtime to record into and for
     # tests to inject — same dict object `_intelligence_status` closes over.
     app.state.intelligence_box = intelligence_box
@@ -2140,6 +2162,13 @@ def create_app(
                         if effective_rank(
                             principal.role, principal.kind, principal.token_tier
                         ) < int(required_tier(path, method)):
+                            await _forbidden_error()(scope, receive, send)
+                            return
+                        # #501 second layer: the remote listener is VIEW for everyone, whatever
+                        # its allowlist says (ems/remote/gate.py marks those requests).
+                        if scope.get("ems_remote") and int(required_tier(path, method)) > int(
+                            Tier.VIEW
+                        ):
                             await _forbidden_error()(scope, receive, send)
                             return
                         if requires_session(path) and principal.kind != "session":
