@@ -140,3 +140,36 @@ def test_audit_newest_first(make):
         assert [e.action for e in got] == ["a2", "a1"]
 
     scenario(make, body)
+
+
+def test_audit_large_limit(make):
+    async def body(s):
+        await s.append_audit(AuditEvent(1000.0, "cli", "a0", "t"))
+        assert [e.action for e in await s.list_audit(10_000)] == ["a0"]
+
+    scenario(make, body)
+
+
+def test_tables_audit_page_size_is_capped():
+    """Table Storage rejects a page size above 1000 (HTTP 400): the export asks for 10 000."""
+    from ems_relay.store.tables import MAX_PAGE, TableStore
+
+    seen = {}
+
+    class FakeTable:
+        def query_entities(self, query, parameters=None, results_per_page=None):
+            seen["page"] = results_per_page
+
+            async def it():
+                if False:
+                    yield {}
+
+            return it()
+
+    class FakeService:
+        def get_table_client(self, name):
+            return FakeTable()
+
+    store = TableStore(FakeService())
+    assert asyncio.run(store.list_audit(10_000)) == []
+    assert seen["page"] == MAX_PAGE == 1000

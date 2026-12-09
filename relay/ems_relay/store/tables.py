@@ -53,6 +53,10 @@ def _mini(e: Any) -> Mini:
     )
 
 
+# Table Storage returns at most 1000 entities per page; a larger page size is a 400.
+MAX_PAGE = 1000
+
+
 class TableStore:
     def __init__(self, service: TableServiceClient, on_close: Callable[[], Any] | None = None):
         self._svc = service
@@ -251,7 +255,8 @@ class TableStore:
         out: list[AuditEvent] = []
         try:
             async for e in self._t["audit"].query_entities(
-                "PartitionKey eq @pk", parameters={"pk": _AUDIT_PK}, results_per_page=limit
+                "PartitionKey eq @pk", parameters={"pk": _AUDIT_PK},
+                results_per_page=min(limit, MAX_PAGE),
             ):
                 out.append(AuditEvent(ts=e["ts"], actor=e["actor"], action=e["action"],
                                       target=e.get("target", ""), detail=e.get("detail", "")))
