@@ -1,0 +1,36 @@
+name: Relay uptime
+
+# External check of the EMS relay (#500), every 30 minutes. A failed run is the alert: GitHub
+# e-mails the failure of a scheduled workflow. Checks:
+#   - https://<relay>/health answers over the relay's own certificate;
+#   - that certificate is valid for at least 14 more days (renewal works);
+#   - the frps control port (7000) completes a verified TLS handshake.
+# Enabled by the repository variable RELAY_UPTIME_HOST (e.g. relay.example.com).
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: vars.RELAY_UPTIME_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HOST: ${{ vars.RELAY_UPTIME_HOST }}
+    steps:
+      - name: /health
+        run: curl -fsS --retry 3 --retry-all-errors --max-time 10 "https://$HOST/health"
+
+      - name: Certificate valid for 14+ days
+        run: |
+          echo | openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error 2>/dev/null \
+            | openssl x509 -noout -enddate -checkend 1209600
+
+      - name: Tunnel control port (7000) TLS
+        run: |
+          out=$(echo | timeout 15 openssl s_client -connect "$HOST:7000" -servername "$HOST" \
+                  -verify_return_error -verify_hostname "$HOST" 2>&1)
+          echo "$out" | grep -q "Verify return code: 0 (ok)" || { echo "$out" | tail -5; exit 1; }

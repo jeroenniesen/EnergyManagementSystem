@@ -1,0 +1,9 @@
+[Unit]
+Description=Export the EMS relay state to blob storage
+After=ems-relay.service
+Requires=ems-relay.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/podman exec ems-relay ems-relay export
+TimeoutStartSec=5min

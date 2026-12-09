@@ -10,6 +10,7 @@
     ems-relay mini revoke <mini-id>
     ems-relay audit [--limit N]
     ems-relay purge-nonces
+    ems-relay export [--out FILE]   (default: blob container $RELAY_EXPORT_URL, managed identity)
 
 The CLI writes to the same store as the server. A running server picks up CLI revocations on
 its next refresh (≤ 30 s); the nginx map follows.
@@ -23,6 +24,7 @@ import contextlib
 import logging
 import sys
 import time
+from pathlib import Path
 
 from . import logs
 from .config import ConfigError, RelayConfig
@@ -126,9 +128,40 @@ async def _admin(cfg: RelayConfig, args: argparse.Namespace) -> int:
                 print(f"{_fmt_ts(e.ts)}  {e.actor:<8} {e.action:<16} {e.target}  {e.detail}")
         elif args.cmd == "purge-nonces":
             print(f"purged {await store.purge_nonces(time.time())}")
+        elif args.cmd == "export":
+            return await _export(store, args)
         return 0
     finally:
         await store.close()
+
+
+async def _export(store, args: argparse.Namespace) -> int:
+    import datetime as dt
+    import os
+
+    from . import export
+
+    now = dt.datetime.now(dt.UTC)
+    doc = await export.snapshot(store, now)
+    body = export.encode(doc)
+    counts = f"{len(doc['minis'])} minis, {len(doc['invites'])} invites, {len(doc['audit'])} audit"
+    if args.out:
+        await asyncio.to_thread(Path(args.out).write_bytes, body)
+        print(f"exported {counts} to {args.out}")
+        return 0
+    url = os.environ.get("RELAY_EXPORT_URL", "")
+    if not url.startswith("https://"):
+        print("set RELAY_EXPORT_URL (https://<account>.blob.core.windows.net/exports) "
+              "or pass --out", file=sys.stderr)
+        return 2
+    name = export.blob_name(now)
+    try:
+        await export.upload(url, name, body, export.managed_identity_token)
+    except Exception as exc:  # noqa: BLE001 - one line for the journal, non-zero for systemd
+        print(f"export failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"exported {counts} to {name}")
+    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -148,6 +181,7 @@ def parser() -> argparse.ArgumentParser:
     mini.add_parser("revoke").add_argument("target")
     sub.add_parser("audit").add_argument("--limit", type=int, default=50)
     sub.add_parser("purge-nonces")
+    sub.add_parser("export").add_argument("--out", default=None)
     return p
 
 
