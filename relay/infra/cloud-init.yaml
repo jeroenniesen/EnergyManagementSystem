@@ -1,0 +1,41 @@
+#cloud-config
+# EMS relay VM bootstrap (#500). The relay quadlet and image policy are installed by #499's deploy step.
+# Swap before the package upgrade: 1 GiB RAM is tight for apt.
+swap:
+  filename: /swapfile
+  size: 1G
+  maxsize: 1G
+package_update: true
+package_upgrade: true
+packages:
+  - podman
+  - unattended-upgrades
+
+write_files:
+  # Security updates every night; reboot at 04:00 if a package needs it.
+  - path: /etc/apt/apt.conf.d/52ems-relay-unattended
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  # Quadlet containers log to the journal; cap it so nothing grows without bound on 32 GB.
+  - path: /etc/systemd/journald.conf.d/50-ems-relay.conf
+    permissions: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse=200M
+
+runcmd:
+  # snapd is unused here and costs ~30 MB RAM.
+  - [sh, -c, "systemctl disable --now snapd.service snapd.socket snapd.seeded.service || true; apt-get purge -y snapd || true"]
+  - [systemctl, restart, systemd-journald]
+  - [mkdir, -p, /etc/containers/systemd, /opt/ems-relay]
+  - [chmod, "0750", /opt/ems-relay]
+  # Nightly image update with automatic rollback for containers labelled io.containers.autoupdate.
+  - [systemctl, enable, --now, podman-auto-update.timer]
