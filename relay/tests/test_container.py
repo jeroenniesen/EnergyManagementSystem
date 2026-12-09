@@ -44,7 +44,7 @@ def test_staging_cert_is_not_used_in_production(tmp_path, monkeypatch):
     assert container.caddy_cert(HOST) is None
     _write_cert(tmp_path, "acme-v02.api.letsencrypt.org-directory", 30)
     crt, _ = container.caddy_cert(HOST)
-    assert "acme-v02" in str(crt) and "staging" not in str(crt)
+    assert crt.parent.parent.name == "acme-v02.api.letsencrypt.org-directory"
 
 
 def test_expired_cert_is_ignored(tmp_path, monkeypatch):
