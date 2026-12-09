@@ -32,7 +32,8 @@ fi
 
 # Missing on the first install; `|| true` because pipefail would abort the script silently.
 config_hash() {
-  { cat /opt/ems-relay/relay.env /etc/containers/systemd/ems-relay.container 2>/dev/null || true; } | sha256sum
+  { cat /opt/ems-relay/relay.env /etc/containers/systemd/ems-relay.container \
+      /etc/apparmor.d/ems-relay 2>/dev/null || true; } | sha256sum
 }
 before=$(config_hash)
 
@@ -55,7 +56,16 @@ if ! podman secret exists ems-relay-frp-token; then
   echo "created the frp token secret"
 fi
 
-# 3. Units. podman auto-update cannot roll back on health with Podman 4.9; our timer does.
+# 3. AppArmor profile (see ems-relay.apparmor: signals inside the container on Ubuntu 24.04).
+#    Files in /etc/apparmor.d are loaded again at boot by apparmor.service.
+if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" != Y ]; then
+  echo "AppArmor is not enabled on this host; the relay quadlet needs it (Ubuntu 24.04)" >&2
+  exit 1
+fi
+install -m 0644 "$here/ems-relay.apparmor" /etc/apparmor.d/ems-relay
+apparmor_parser -r -W /etc/apparmor.d/ems-relay
+
+# 4. Units. podman auto-update cannot roll back on health with Podman 4.9; our timer does.
 install -m 0644 "$here/ems-relay.container" /etc/containers/systemd/ems-relay.container
 install -m 0755 "$here/ems-relay-update.sh" /opt/ems-relay/ems-relay-update.sh
 for u in ems-relay-update.service ems-relay-update.timer ems-relay-export.service ems-relay-export.timer; do
@@ -65,7 +75,7 @@ systemctl disable --now podman-auto-update.timer 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable --now ems-relay-update.timer ems-relay-export.timer
 
-# 4. First start or update (the updater pulls and restarts when the image changed); a changed
+# 5. First start or update (the updater pulls and restarts when the image changed); a changed
 #    relay.env or quadlet alone needs a restart too.
 out=$(/opt/ems-relay/ems-relay-update.sh) || { echo "$out"; echo "update failed" >&2; exit 1; }
 echo "$out"

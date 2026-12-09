@@ -21,6 +21,9 @@ Environment=RELAY_FRP_TOKEN_FILE=/run/secrets/frp_token
 Secret=ems-relay-frp-token,type=mount,uid=10001,gid=10001,mode=0400,target=/run/secrets/frp_token
 DropCapability=all
 NoNewPrivileges=true
+# Our AppArmor profile (ems-relay.apparmor, loaded by install.sh): the default plus signals
+# between the container's own processes, which Ubuntu 24.04's crun profile otherwise blocks.
+PodmanArgs=--security-opt=apparmor=ems-relay
 HealthCmd=ems-relay healthcheck
 HealthInterval=30s
 HealthRetries=3

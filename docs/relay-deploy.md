@@ -8,6 +8,7 @@ the image in `relay/` (see `docs/relay.md`), the host configuration in `relay/de
 | Piece | Where | What |
 |---|---|---|
 | `ems-relay.service` | quadlet `/etc/containers/systemd/ems-relay.container` | the relay container: 443 → 8443, 7000; read-only, no capabilities, 600 MB memory cap; health check every 30 s, killed and restarted after 3 failures |
+| AppArmor profile `ems-relay` | `/etc/apparmor.d/ems-relay`, loaded by the installer | Podman's default profile plus signals between the container's own processes. Ubuntu 24.04 runs crun under its own profile, so container processes are labelled `<profile>//&crun` and the default profile blocks every signal inside the container: `nginx -s reload` failed (new and revoked Minis never reached the SNI map) and stops waited out the timeout. The installer refuses to run without AppArmor |
 | `ems-relay-update.timer` | daily 03:00 UTC (+≤20 min) | `ems-relay-update.sh`: resolve `:stable` to a digest, verify the signature of that digest, pull it, restart, require three healthy checks in a row within 5 min, else roll back and remember the digest as bad (not retried until `:stable` moves) |
 | `ems-relay-export.timer` | daily 02:30 UTC | `ems-relay export` → `exports/relay-YYYY-MM-DD.json` (30 days) |
 | `/opt/ems-relay/relay.env` | 0640 root | names, store, ACME contact; **no secrets** |
@@ -88,6 +89,7 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 | Bad image got through | the updater rolls back by itself. To pin a known-good version (from `history`): `systemctl stop ems-relay-update.timer; id=$(podman pull -q ghcr.io/jeroenniesen/ems-relay@sha256:<good>); podman tag $id ghcr.io/jeroenniesen/ems-relay:stable; systemctl restart ems-relay` — fix main, then `systemctl start ems-relay-update.timer` |
 | VM broken | it is stateless: delete the VM and its role assignments, `deploy.sh deploy`, `deploy.sh install`. Certificates are re-issued; Minis reconnect by themselves. **The frp token is new**, so enrolled Minis must re-enrol until #501 can refresh it |
 | Table data damaged | restore from `exports/` (JSON; Minis, invites, audit) — a restore command follows with the admin portal |
+| `nginx reload failed` in the journal | the SNI map is not applied: new Minis get no route, revoked Minis keep theirs. `dmesg \| grep DENIED` shows an AppArmor signal denial when the profile is missing or not selected: run `deploy.sh install` again |
 | Let's Encrypt down | the current certificate stays valid (renewal starts 30 days before expiry); the uptime check warns at 14 days |
 
 ## Prerequisites
