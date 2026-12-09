@@ -148,7 +148,8 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   }
 }
 
-var subnetId = vnet.properties.subnets[0].id
+// Built from vnet.id (known at compile time) so preflight validation can resolve it on redeploys.
+var subnetId = '${vnet.id}/subnets/snet-relay'
 
 resource pip 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
   name: '${prefix}-pip'
@@ -201,16 +202,20 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
     }
     // Trusted Launch (Secure Boot + vTPM) where the size supports it (x64). The VM holds no data or
     // keys and is replaced rather than repaired, so ARM without it is an accepted trade-off.
-    securityProfile: {
-      securityType: cpuArch == 'x64' ? 'TrustedLaunch' : null
-      uefiSettings: cpuArch == 'x64'
-        ? {
-            secureBootEnabled: true
-            vTpmEnabled: true
-          }
-        : null
-      encryptionAtHost: encryptionAtHost
-    }
+    // encryptionAtHost is only sent when true: Azure rejects even `false` while the
+    // EncryptionAtHost feature is not registered on the subscription.
+    securityProfile: (cpuArch == 'x64' || encryptionAtHost)
+      ? {
+          securityType: cpuArch == 'x64' ? 'TrustedLaunch' : null
+          uefiSettings: cpuArch == 'x64'
+            ? {
+                secureBootEnabled: true
+                vTpmEnabled: true
+              }
+            : null
+          encryptionAtHost: encryptionAtHost ? true : null
+        }
+      : null
     storageProfile: {
       imageReference: {
         publisher: 'Canonical'

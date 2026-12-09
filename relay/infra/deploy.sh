@@ -34,14 +34,18 @@ case "$cmd" in
   deploy)
     # denyDelete: resources in the stack cannot be deleted outside the stack.
     # Resources removed from main.bicep are deleted on the next deploy (action-on-unmanage).
+    # EMS_RELAY_DENY_MODE=none skips the lock: some tenants fail the one-time deny-settings
+    # registration (DeploymentStackTenantRegistrationFailed); retry later with denyDelete.
+    deny_mode="${EMS_RELAY_DENY_MODE:-denyDelete}"
+    deny_args=(--deny-settings-mode "$deny_mode")
+    [ "$deny_mode" = none ] || deny_args+=(--deny-settings-excluded-principals "$operator_id")
     az stack group create \
       --name ems-relay \
       -g "$rg" \
       --template-file "$here/main.bicep" \
       "${params[@]}" \
       --action-on-unmanage deleteResources \
-      --deny-settings-mode denyDelete \
-      --deny-settings-excluded-principals "$operator_id" \
+      "${deny_args[@]}" \
       --yes
     ;;
   *)

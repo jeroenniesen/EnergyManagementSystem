@@ -62,6 +62,11 @@ relay/infra/deploy.sh what-if    # preview, changes nothing
 relay/infra/deploy.sh deploy     # create/update the stack
 ```
 
+If the first deploy fails with `DeploymentStackTenantRegistrationFailed` (a one-time, transient
+registration for deny settings), deploy once with `EMS_RELAY_DENY_MODE=none` and rerun without it
+later to add the `denyDelete` lock. That happened on the first deploy (2026-12-09); the retry
+succeeded.
+
 ## Importing the APNs key (once, and on rotation)
 
 Bicep cannot import a local key, and the key should not appear in any deployment. After the
