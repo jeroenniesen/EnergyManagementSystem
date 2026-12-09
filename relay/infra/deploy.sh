@@ -19,12 +19,13 @@ pubkey_file="${EMS_RELAY_SSH_PUBKEY:-$HOME/.ssh/ems-relay.pub}"
 [ -r "$pubkey_file" ] || { echo "SSH public key not found: $pubkey_file" >&2; exit 1; }
 operator_id="$(az ad signed-in-user show --query id -o tsv)"
 
-params=(
-  --parameters "$here/main.bicepparam"
-  --parameters "sshPublicKey=$(cat "$pubkey_file")"
-  --parameters "operatorObjectId=$operator_id"
-  --parameters "alertEmail=$EMS_RELAY_ALERT_EMAIL"
-)
+# main.bicepparam reads these with readEnvironmentVariable().
+export EMS_RELAY_ALERT_EMAIL
+export EMS_RELAY_OPERATOR_ID="$operator_id"
+EMS_RELAY_SSH_PUBKEY_DATA="$(cat "$pubkey_file")"
+export EMS_RELAY_SSH_PUBKEY_DATA
+
+params=(--parameters "$here/main.bicepparam")
 
 case "$cmd" in
   what-if)

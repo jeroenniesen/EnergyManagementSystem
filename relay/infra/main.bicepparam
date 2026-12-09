@@ -1,13 +1,13 @@
 using 'main.bicep'
 
-// Non-personal defaults. sshPublicKey, operatorObjectId and alertEmail are passed by deploy.sh.
+// Non-personal defaults. The three personal values below are read from the environment (set by
+// deploy.sh), so they never live in the repo; an unset variable fails the build.
 param prefix = 'jn-weu-emsrelay'
 param storageAccountName = 'jnweuemsrelay01st'
 param vmSize = 'Standard_B2ats_v2'
 param budgetAmount = 20
 param budgetStartDate = '2026-12-01'
 param encryptionAtHost = false
-// Required, filled in by deploy.sh (inline overrides); empty values fail validation.
-param sshPublicKey = ''
-param operatorObjectId = ''
-param alertEmail = ''
+param sshPublicKey = readEnvironmentVariable('EMS_RELAY_SSH_PUBKEY_DATA')
+param operatorObjectId = readEnvironmentVariable('EMS_RELAY_OPERATOR_ID')
+param alertEmail = readEnvironmentVariable('EMS_RELAY_ALERT_EMAIL')
