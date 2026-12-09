@@ -49,7 +49,6 @@ from ems.connection import (
     watch_only_block_reason,
     watching_only_primary_reason,
 )
-from ems.consumers.start_advice import scoring_from_settings
 from ems.control.mode_controller import ModeController
 from ems.control.override import (
     MAX_MINUTES,
@@ -93,7 +92,6 @@ from ems.control.service import (
 from ems.detectors import (
     DeviceUnreachableState,
     NotFollowingState,
-    appliance_advice,
     appliance_tip_today,
     battery_not_following,
     charge_blocked_by_cap_notice,
@@ -224,6 +222,7 @@ from ems.web.routes.automation_bounds import build_router as build_automation_bo
 from ems.web.routes.car import build_router as build_car_router
 from ems.web.routes.car import gather_car_plan
 from ems.web.routes.consumers import build_router as build_consumers_router
+from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -2735,7 +2734,8 @@ def create_app(
                 and dev_mode not in ("mock", "replay")
                 and not isinstance(price_source, MockPriceSource)
                 and tip_hour <= now_local.hour < tip_hour + 3):
-            appliance_tip = _appliance_advice_inputs(now, price_slots_today)
+            appliance_tip = gather_appliance_tip_inputs(
+                ctx, now, price_slots_today, _consumer_start_advice_inputs)
             appliance_tip["send_hour"] = tip_hour
 
         # Issue #128: last fresh measurement per device from the freshness tracker (#79).
@@ -6480,36 +6480,6 @@ def create_app(
             "load_w_by_slot": load_map,
             "grid_charge_starts": grid_charge,
         }
-
-    def _appliance_advice_inputs(now: datetime, slots: list[Any]) -> dict[str, Any]:
-        try:
-            scoring = scoring_from_settings(
-                settings_cache, site_tz=site_tz, **_consumer_start_advice_inputs(now))
-        except Exception:
-            _log.debug("appliance tip: scoring inputs failed, prices only", exc_info=True)
-            scoring = scoring_from_settings(settings_cache, site_tz=site_tz)
-        return {
-            "price_slots_today": slots,
-            "scoring": scoring,
-            "min_saving_eur": float(
-                settings_cache.get("notify.appliance_tip_min_saving_eur", 0.10) or 0.0),
-        }
-
-    @app.get("/api/appliance-tip")
-    def current_appliance_tip() -> dict:
-        if (dev_mode in ("mock", "replay") or price_source is None
-                or isinstance(price_source, MockPriceSource)
-                or getattr(price_source, "serving_fixed_backup", False)
-                or not settings_cache.get("notify.appliance_tip", True)):
-            return {"advice": None}
-        now = datetime.now(UTC)
-        local_now = now.astimezone(site_tz)
-        slots = [slot for slot in price_source.slots()
-                 if slot.start.astimezone(site_tz).date() == local_now.date()]
-        tip = appliance_advice(now=local_now, **_appliance_advice_inputs(now, slots))
-        if tip is not None:
-            tip["time_zone"] = site_tz.key
-        return {"advice": tip}
 
     app.include_router(build_consumers_router(
         ctx,

@@ -91,6 +91,7 @@ EXTRACTED_GET_ROUTES = [
     "/api/savings",                 # report
     "/api/cars",                       # car
     "/api/car/plan",                   # car
+    "/api/appliance-tip",              # consumers
     "/api/digest",                     # digest
     "/api/notifications",              # notify
     "/api/export",                     # export
