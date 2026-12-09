@@ -1,6 +1,7 @@
 """HTTP surfaces, as two separate apps on two loopback ports:
 
-- **public** (behind the relay's Caddy on ``relay.<domain>``): ``/health`` and ``/v1/enroll``.
+- **public** (behind the relay's Caddy on ``relay.<domain>``): ``/health``, ``/v1/enroll`` and
+  ``/v1/session`` (current frp token for an enrolled Mini, signed with its key).
   The admin portal joins it later.
 - **plugin** (frps only, never routed by Caddy): ``/frp/handler``.
 """
@@ -106,6 +107,29 @@ def public_app(service: RelayService) -> FastAPI:
         except Unavailable:
             return _error(503, "unavailable")
         return JSONResponse(result, status_code=201)
+
+    @app.post("/v1/session")
+    async def session(request: Request):
+        """Current connection details (frp token) for an enrolled Mini; Ed25519-signed."""
+        data = await _json_body(request)
+        fields = ("mini_id", "ts", "nonce", "signature")
+        if data is None or any(k not in data for k in fields):
+            return _error(400, "invalid_request")
+        if not all(isinstance(data[k], str) for k in fields if k != "ts") \
+                or not isinstance(data["ts"], int) or isinstance(data["ts"], bool):
+            return _error(400, "invalid_request")
+        try:
+            result = await service.session(
+                mini_id=data["mini_id"], ts=data["ts"], nonce=data["nonce"],
+                signature=data["signature"], client_ip=client_ip(request),
+            )
+        except RateLimited:
+            return _error(429, "rate_limited")
+        except EnrollError:
+            return _error(403, "unauthorized")
+        except Unavailable:
+            return _error(503, "unavailable")
+        return result
 
     return app
 

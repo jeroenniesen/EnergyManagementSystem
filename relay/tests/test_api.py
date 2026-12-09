@@ -61,3 +61,54 @@ def test_enroll_chunked_body_is_capped(service):
 
     r = TestClient(public_app(service)).post("/v1/enroll", content=gen())
     assert r.status_code == 400
+
+
+def _session_body(key: MiniKey, mini_id: str, **over) -> dict:
+    ts, nonce, sig = key.sign("session", mini_id)
+    return {"mini_id": mini_id, "ts": ts, "nonce": nonce, "signature": sig, **over}
+
+
+def test_session_returns_the_current_frp_token(service, mini_key):
+    code, _ = run(service.create_invite())
+    client = TestClient(public_app(service))
+    mini_id = client.post("/v1/enroll", json=mini_key.enroll_body(code)).json()["mini_id"]
+    r = client.post("/v1/session", json=_session_body(mini_key, mini_id))
+    assert r.status_code == 200
+    assert r.json()["relay"]["frp_token"] == service.cfg.frp_token
+    assert r.json()["mini_id"] == mini_id
+
+
+def test_session_refuses_replay_wrong_key_unknown_and_revoked(service, mini_key):
+    code, _ = run(service.create_invite())
+    client = TestClient(public_app(service))
+    mini_id = client.post("/v1/enroll", json=mini_key.enroll_body(code)).json()["mini_id"]
+    body = _session_body(mini_key, mini_id)
+    assert client.post("/v1/session", json=body).status_code == 200
+    replay = client.post("/v1/session", json=body)
+    assert replay.status_code == 403 and replay.json() == {"error": "unauthorized"}
+    assert client.post("/v1/session", json=_session_body(MiniKey(), mini_id)).status_code == 403
+    assert client.post("/v1/session", json=_session_body(mini_key, "nobody")).status_code == 403
+    stale = _session_body(mini_key, mini_id)
+    ts, nonce, sig = mini_key.sign("session", mini_id, ts=stale["ts"] - 3600)
+    assert client.post("/v1/session", json={**stale, "ts": ts, "nonce": nonce,
+                                             "signature": sig}).status_code == 403
+    # A login signature is not a session signature (purpose-bound).
+    ts, nonce, sig = mini_key.sign("frp-login", mini_id)
+    assert client.post("/v1/session", json={"mini_id": mini_id, "ts": ts, "nonce": nonce,
+                                             "signature": sig}).status_code == 403
+    run(service.revoke_mini(mini_id))
+    assert client.post("/v1/session", json=_session_body(mini_key, mini_id)).status_code == 403
+
+
+def test_session_rejects_malformed(service):
+    client = TestClient(public_app(service))
+    assert client.post("/v1/session", json={"mini_id": "x"}).status_code == 400
+    assert client.post("/v1/session", json={"mini_id": "x", "ts": "1", "nonce": "n",
+                                             "signature": "s"}).status_code == 400
+
+
+def test_session_failures_are_rate_limited_per_ip(service, mini_key):
+    client = TestClient(public_app(service))
+    codes = [client.post("/v1/session", json=_session_body(mini_key, "nobody")).status_code
+             for _ in range(25)]
+    assert codes[0] == 403 and codes[-1] == 429

@@ -20,7 +20,7 @@ host deployment (quadlet, auto-update) in #500; push in #502.
 |---|---|
 | `ems_relay/crypto.py` | ids, invite codes, Ed25519 signed messages |
 | `ems_relay/service.py` | enrolment, invites, revocation, frp plugin decisions |
-| `ems_relay/api.py` | public app (`/health`, `/v1/enroll`) and plugin app (`/frp/handler`) |
+| `ems_relay/api.py` | public app (`/health`, `/v1/enroll`, `/v1/session`) and plugin app (`/frp/handler`) |
 | `ems_relay/nginx_map.py` | the SNI map: relay name + active Minis; default drop |
 | `ems_relay/store/` | `sqlite` (dev, tests, non-Azure) and `tables` (Azure Table Storage) |
 | `ems_relay/cli.py` | `ems-relay serve` and the emergency admin CLI |
@@ -38,6 +38,7 @@ base64url without padding. Timestamps must be within ±5 min; each nonce is acce
 | `enroll` | `-` | SHA-256 hex of the normalised invite code |
 | `frp-login` | own id | `-` |
 | `api <METHOD> <path>` (#502) | own id | SHA-256 hex of the body |
+| `session` | own id | `-` |
 
 ### Enrolment
 
@@ -52,6 +53,18 @@ base64url without padding. Timestamps must be within ±5 min; each nonce is acce
 `403 enrollment_failed` for a wrong, used, expired or revoked code or a bad proof (one answer for
 all), `429` when rate-limited (10/h per IP, 100/h overall, 5 failures/h per IP), `503` when the
 store is down. The `frp_token` is the relay-wide first gate for frps, not a per-Mini secret.
+
+### Session (current frp token)
+
+`POST https://relay.<domain>/v1/session` with `{"mini_id", "ts", "nonce", "signature"}`, signed
+with the Mini's key (purpose `session`). `200` → the same shape as enrolment. The frp token can
+change (a rebuilt relay host makes a new one); a Mini whose login is rejected asks here instead of
+enrolling again. `403 unauthorized` for unknown, revoked, unsigned, stale or replayed requests (one
+answer for all), `429` after 20 failures per IP per 10 min or 30 requests per Mini per hour.
+
+**frpc reconnects:** frpc re-sends the same login metas when it reconnects, which the plugin
+rejects as a replay. The Mini therefore restarts frpc with fresh metas whenever the connection
+drops.
 
 ### frpc
 

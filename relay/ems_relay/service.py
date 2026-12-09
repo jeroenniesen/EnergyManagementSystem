@@ -99,6 +99,8 @@ class RelayService:
         self.enroll_global = RateLimiter(100, 3600)  # counts verified attempts only
         self.login_fail_ip = RateLimiter(30, 600)
         self.login_mini = RateLimiter(20, 600)
+        self.session_fail_ip = RateLimiter(20, 600)
+        self.session_mini = RateLimiter(30, 3600)
 
     # cache and nginx map ------------------------------------------------------------------
 
@@ -227,6 +229,46 @@ class RelayService:
         return {
             "mini_id": mini.mini_id,
             "hostname": self.cfg.mini_hostname(mini.mini_id),
+            "relay": {
+                "hostname": self.cfg.relay_hostname,
+                "frp_port": self.cfg.frp_public_port,
+                "frp_token": self.cfg.frp_token,
+            },
+        }
+
+    async def session(self, *, mini_id: str, ts: Any, nonce: str, signature: str,
+                      client_ip: str) -> dict[str, Any]:
+        """The current connection details for an enrolled Mini, signed by its own key.
+
+        The frp token is relay-wide and can change (a rebuilt relay host makes a new one). A
+        Mini whose login is rejected asks again here instead of enrolling again. Unknown,
+        revoked, unsigned, stale and replayed requests all get the same EnrollError.
+        """
+        key = ip_key(client_ip)
+        if self.session_fail_ip.blocked(key):
+            raise RateLimited
+        mini_id = str(mini_id)[:32]
+        mini = await self._lookup(mini_id)
+        if mini is None:
+            self.session_fail_ip.hit(key)
+            raise EnrollError
+        try:
+            req = crypto.SignedRequest("session", mini_id, crypto.parse_ts(ts), nonce, signature)
+            crypto.verify(req, mini.public_key, now=self.clock())
+        except (ValueError, crypto.SignatureError):
+            self.session_fail_ip.hit(key)
+            raise EnrollError from None
+        if not self.session_mini.hit(mini_id):
+            raise RateLimited
+        try:
+            if not await self.store.use_nonce(mini_id, nonce, self.clock() + NONCE_TTL_S):
+                self.session_fail_ip.hit(key)
+                raise EnrollError
+        except StoreError as exc:
+            raise Unavailable from exc
+        return {
+            "mini_id": mini_id,
+            "hostname": self.cfg.mini_hostname(mini_id),
             "relay": {
                 "hostname": self.cfg.relay_hostname,
                 "frp_port": self.cfg.frp_public_port,

@@ -298,6 +298,13 @@ def main() -> int:
         a, key_a = enroll(invite(), ca)
         mid_a, host_a = a["mini_id"], a["hostname"]
         check(host_a == f"{mid_a}.{ZONE}", "enrolment returns the Mini's hostname")
+        ts, nonce = int(time.time()), secrets.token_urlsafe(16)
+        sig = crypto.b64url(key_a.sign(crypto.signing_message("session", mid_a, ts, nonce)))
+        body = json.dumps({"mini_id": mid_a, "ts": ts, "nonce": nonce, "signature": sig}).encode()
+        _, data, status = tls_get(RELAY, "/v1/session", ca, "POST", body)
+        sess = json.loads(data.split(b"\r\n\r\n", 1)[1]) if " 200 " in status else {}
+        check(sess.get("relay", {}).get("frp_token") == a["relay"]["frp_token"],
+              "a signed session request returns the current frp token")
         mini_a = FakeMini(host_a)
         fa = Frpc(frpc, work, "a", mini_id=mid_a, key=key_a, token=a["relay"]["frp_token"],
                   ca=ca, subdomain=mid_a, local_port=mini_a.port)
