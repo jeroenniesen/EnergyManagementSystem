@@ -43,7 +43,9 @@ OPERATE_PATHS = frozenset({
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # Admin-only surfaces (prefix match) — ADMIN for every method, reads included (these surfaces are
 # admin-only entirely, unlike OPERATE_PATHS where only mutations are gated).
-_ADMIN_PREFIXES = ("/api/users", "/api/invites")
+# #501: "/api/remote" — enrolling with the relay and switching remote access on is the owner's
+# call, from an interactive admin session (also listed in _SESSION_ONLY_PREFIXES below).
+_ADMIN_PREFIXES = ("/api/users", "/api/invites", "/api/remote")
 # Admin-only EXACT paths (not prefix) — P2 security review: the support/diagnostics bundle bundles
 # the FULL audit trail (every "auth"-category row: usernames, roles, login failures, lockouts,
 # role changes, invites, token mint/revoke) plus the server-log tail, so it must never be reachable
@@ -62,7 +64,7 @@ ADMIN_PATHS = frozenset({
 # Interactive-session-only surfaces (kind == 'session'); no access/machine token allowed.
 _SESSION_ONLY_PATHS = frozenset(
     {"/api/auth/password", "/api/auth/logout", "/api/system/restart"})
-_SESSION_ONLY_PREFIXES = ("/api/auth/tokens", "/api/users", "/api/invites")
+_SESSION_ONLY_PREFIXES = ("/api/auth/tokens", "/api/users", "/api/invites", "/api/remote")
 # Personal-preference writes (reviewed classification): VIEW tier for ANY authenticated principal
 # and any token kind — they only change the caller's own presentation settings (UI language) and
 # can never touch control, settings, other users or secrets. Unauthenticated callers still get 401.

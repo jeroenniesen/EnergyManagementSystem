@@ -155,8 +155,23 @@ def build_app():
         static_dir=_STATIC_DIR,
         http_runtime=http_runtime,
         consumer_sources=consumer_sources,
+        # #501 remote access via the EMS relay: loopback listener + keys/binaries next to the DB.
+        # Off until an admin enrols and switches it on; EMS_REMOTE_PORT=off removes it entirely.
+        remote_port=_remote_port(),
+        remote_data_dir=str(db_path.parent),
     )
     return app, cfg
+
+
+def _remote_port() -> int | None:
+    raw = (os.environ.get("EMS_REMOTE_PORT") or "8081").strip().lower()
+    if raw in ("off", "0", "none", ""):
+        return None
+    try:
+        port = int(raw)
+    except ValueError:
+        return None
+    return port if 0 < port < 65536 else None
 
 
 app, _cfg = build_app()

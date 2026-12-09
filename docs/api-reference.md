@@ -191,6 +191,22 @@ slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill wa
 
 - **`POST /api/setup/settings`** — allowlisted settings for the setup wizard only (not a replacement for `POST /api/settings`). Body: JSON `{ "setting.key": value, … }`. Allowed keys: prefixes `battery.*`, `meters.*`, `prices.*`, `site.*`, `ev.*`, plus `connection.use_live_devices`. Device IP fields (`battery.indevolt_ip`, `battery.indevolt_ips_extra` entries, `meters.p1_ip`, `meters.solar_ip`, `meters.car_ip`) must be **RFC1918 private IPv4** literals (no hostnames, no public IPs, no empty disconnect). Response `200`: `{ "values": {…}, "restart_required": bool }` (same shape as settings save; secrets masked). Errors `422` with `errors` per key. **Auth tier: ADMIN** (interactive session or admin role); also listed in `OPERATE_PATHS` for the legacy shared-token write gate. Never accepts `control.*`, `web.*`, or keys outside the allowlist.
 
+## EMS `/api/remote` — remote access through the EMS relay (#501)
+
+ADMIN and interactive session only (no access tokens); never reachable through the relay
+itself. Details and the security model: [`remote-access.md`](remote-access.md).
+
+- `GET /api/remote` → `{enrolled, enabled, relay, mini_id, url, enrolled_at, tunnel:{state,
+  detail, since, connected_since, caddy_error}, certificate:{not_after, issuer, spki_sha256} |
+  null, pins:{primary, backup}, pin_ok}`. `tunnel.state`: `off`, `starting`, `connecting`,
+  `connected`, `error`, `revoked`. No secrets.
+- `POST /api/remote/enroll` `{code}` — the 26-character invite code (dashes and spaces ignored).
+  Errors as `detail`: `invalid_code` 400, `already_enrolled` 409, `rate_limited` 429,
+  `unavailable` 503, `unreachable` / `bad_response` 502.
+- `POST /api/remote/enabled` `{enabled: bool}` — `not_enrolled` 409.
+- `DELETE /api/remote` — forget the enrolment locally; the TLS keys (pins) stay.
+- 404 on installs without remote support (`EMS_REMOTE_PORT=off`).
+
 ## EMS `PATCH /api/auth/me/preferences` — personal UI language (SPEC §9.1)
 
 Body `{"language": "nl" | "en" | null}` → `{"ok": true, "language": …}`. VIEW tier (a reader may set their own

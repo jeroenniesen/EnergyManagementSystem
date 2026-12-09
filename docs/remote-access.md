@@ -26,7 +26,7 @@ Why this and not a public tunnel/proxy:
 
 ### Planned: the EMS relay (#505)
 
-A second path is designed but **not built yet**: a self-hosted relay (`ems-relay`) that the Mini
+A second path is **being built**: a self-hosted relay (`ems-relay`) that the Mini
 dials out to. TLS ends on the Mini, the relay only routes on the hostname and never sees data, and
 remote requests reach EMS on a separate loopback listener. It will be **off by default** and
 **read-only** remotely at first; the app pins the Mini's key, and browser access is a separate
@@ -52,7 +52,35 @@ arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy conne
   tokens always pass (nobody can lock the owner out); each token is rate limited; forwarded headers
   are dropped before the app sees them.
 
-The enrolment, tunnel and certificate parts follow in the next #501 PRs.
+**Enrolment, tunnel and certificate (#501, backend):** no configuration on the Mini beyond the
+invite code. An admin, signed in interactively on the LAN, calls the admin-only and
+session-only `/api/remote` routes (the settings screen follows in the next PR):
+
+| Route | What |
+|---|---|
+| `GET /api/remote` | enrolment, tunnel state, certificate expiry and SPKI, the app's pins |
+| `POST /api/remote/enroll` `{code}` | enrol with the invite code from the relay admin |
+| `POST /api/remote/enabled` `{enabled}` | switch remote access on or off (off after enrolment) |
+| `DELETE /api/remote` | forget the enrolment on this Mini (revoke it on the relay too) |
+
+- **Keys** live in `<data dir>/secrets/remote/` (0700, files 0600) and are in EMS backups: the
+  Ed25519 relay key (the relay stores only its public half), the long-lived TLS key the app pins,
+  and a backup pin key that is never used online. Leaving the relay drops the relay key and the
+  enrolment but keeps the TLS keys, so the app's pins survive a re-enrolment.
+- **frpc and Caddy** are downloaded by EMS itself to `<data dir>/remote/bin/`, pinned versions
+  (`ems/remote/binaries.py`), verified against the recorded upstream checksums before extraction
+  and re-verified before every start. No installer, LaunchAgent or port forwarding.
+- **Caddy** listens on 127.0.0.1:18444 only, has no admin API, and obtains its certificate with
+  TLS-ALPN-01 through the relay's SNI passthrough, always for the Mini's own TLS key
+  (pre-seeded into its storage, `reuse_private_keys`), so renewals keep the pinned SPKI.
+  `GET /api/remote` reports `pin_ok`.
+- **frpc** dials out to the relay over TLS that trusts only the Let's Encrypt roots. Every start
+  carries a fresh signed login; frpc is restarted whenever the connection drops (a reconnect would
+  replay the old login), with backoff. Repeated login failures fetch the current frp token with a
+  signed `/v1/session` call; a Mini the relay no longer knows stops trying and shows *revoked*.
+- **Fail-safe:** nothing here blocks start-up or touches control. Problems show up in the status
+  and the log; local EMS keeps working. `EMS_REMOTE_PORT=off` removes the listener entirely.
+- Overrides for tests only: `EMS_RELAY_HOST`, `EMS_REMOTE_ACME_CA`, `EMS_REMOTE_CADDY_PORT`.
 
 ### Explicitly out of scope for v1
 
