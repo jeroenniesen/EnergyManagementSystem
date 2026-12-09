@@ -84,7 +84,21 @@ az keyvault network-rule remove --name "$kv" --ip-address "$myip/32"
 
 The next stack deploy also resets the firewall to the Bicep state.
 
-## DNS (Cloudflare, by hand)
+## DNS (TransIP, by hand)
 
-Point `relay.ems` and `*.ems` (A records) at the `publicIp` output, **DNS only (grey cloud)**:
-a proxied record breaks the TLS passthrough. Add the CAA record from the ADR on `ems.azurevlog.com`.
+Domain `smart-energy-manager.com` (TransIP, DNSSEC on). Records, with the IP from the `publicIp`
+output:
+
+| Name | Type | Value |
+|---|---|---|
+| `relay` | A | relay IP |
+| `*.home` | A | relay IP |
+| `relay` | CAA | `0 issue "letsencrypt.org; validationmethods=tls-alpn-01"` |
+| `home` | CAA | `0 issue "letsencrypt.org; validationmethods=tls-alpn-01"` |
+| `relay`, `home` | CAA | `0 iodef "mailto:<owner>"` |
+| `@` | MX | `0 .` (null MX: the domain sends no mail) |
+| `@` | TXT | `v=spf1 -all` |
+| `_dmarc` | TXT | `v=DMARC1; p=reject;` |
+
+Use a short TTL (300 s) while setting up. If the DNS ever moves to a proxying provider, the relay
+records must stay unproxied: a proxy breaks the TLS passthrough.
