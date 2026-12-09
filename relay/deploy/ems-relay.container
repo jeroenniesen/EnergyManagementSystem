@@ -11,7 +11,8 @@ After=network-online.target
 ContainerName=ems-relay
 Image=ghcr.io/jeroenniesen/ems-relay:stable
 ReadOnly=true
-Tmpfs=/run/ems-relay:uid=10001,gid=10001,mode=0700
+# Podman syntax: U chowns the tmpfs to the image user (10001); Docker uses uid=/gid=.
+Tmpfs=/run/ems-relay:rw,mode=0700,U
 Volume=ems-relay-data:/data
 PublishPort=443:8443
 PublishPort=7000:7000

@@ -2,6 +2,9 @@
 Description=Export the EMS relay state to blob storage
 After=ems-relay.service
 Wants=ems-relay.service
+# At most 3 tries an hour (Restart= below).
+StartLimitIntervalSec=1h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot

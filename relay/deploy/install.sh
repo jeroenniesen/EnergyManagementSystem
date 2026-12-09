@@ -20,7 +20,8 @@ declare -A COSIGN_SHA256=(
 
 # 1. cosign (pinned, checksummed) for the signature check in ems-relay-update.sh.
 arch=$(dpkg --print-architecture)
-if ! cosign version 2>/dev/null | grep -q "${COSIGN_VERSION#v}"; then
+have=$(cosign version 2>/dev/null || true)
+if [[ "$have" != *"GitVersion:    ${COSIGN_VERSION}"* ]]; then
   tmp=$(mktemp)
   curl -fsSL --retry 3 -o "$tmp" \
     "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-${arch}"
@@ -29,7 +30,10 @@ if ! cosign version 2>/dev/null | grep -q "${COSIGN_VERSION#v}"; then
   rm -f "$tmp"
 fi
 
-config_hash() { cat /opt/ems-relay/relay.env /etc/containers/systemd/ems-relay.container 2>/dev/null | sha256sum; }
+# Missing on the first install; `|| true` because pipefail would abort the script silently.
+config_hash() {
+  { cat /opt/ems-relay/relay.env /etc/containers/systemd/ems-relay.container 2>/dev/null || true; } | sha256sum
+}
 before=$(config_hash)
 
 # 2. Configuration (no secrets) and the frp token as a Podman secret. The token is created once
