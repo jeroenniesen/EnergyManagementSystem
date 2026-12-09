@@ -1,5 +1,5 @@
 #cloud-config
-# EMS relay VM bootstrap (#500). The relay container itself is installed by #499's deploy step.
+# EMS relay VM bootstrap (#500). The relay quadlet and image policy are installed by #499's deploy step.
 # Swap before the package upgrade: 1 GiB RAM is tight for apt.
 swap:
   filename: /swapfile
@@ -8,8 +8,7 @@ swap:
 package_update: true
 package_upgrade: true
 packages:
-  - docker.io
-  - docker-compose-v2
+  - podman
   - unattended-upgrades
 
 write_files:
@@ -25,14 +24,18 @@ write_files:
     content: |
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
-  # Container logs rotate; nothing grows without bound on a 32 GB disk.
-  - path: /etc/docker/daemon.json
+  # Quadlet containers log to the journal; cap it so nothing grows without bound on 32 GB.
+  - path: /etc/systemd/journald.conf.d/50-ems-relay.conf
     permissions: "0644"
     content: |
-      {"log-driver": "local", "log-opts": {"max-size": "10m", "max-file": "3"}, "live-restore": true}
+      [Journal]
+      SystemMaxUse=200M
 
 runcmd:
-  - [systemctl, enable, docker]
-  - [systemctl, restart, docker]
-  - [mkdir, -p, /opt/ems-relay]
+  # snapd is unused here and costs ~30 MB RAM.
+  - [sh, -c, "systemctl disable --now snapd.service snapd.socket snapd.seeded.service || true; apt-get purge -y snapd || true"]
+  - [systemctl, restart, systemd-journald]
+  - [mkdir, -p, /etc/containers/systemd, /opt/ems-relay]
   - [chmod, "0750", /opt/ems-relay]
+  # Nightly image update with automatic rollback for containers labelled io.containers.autoupdate.
+  - [systemctl, enable, --now, podman-auto-update.timer]

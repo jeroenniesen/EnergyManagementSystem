@@ -10,7 +10,7 @@ targetScope = 'resourceGroup'
 param location string = resourceGroup().location
 
 @description('Name prefix for all resources.')
-param prefix string = 'jn-weu-emsrelay'
+param prefix string = 'jn-weu-emsrelay-01'
 
 @description('Storage account name (3-24 lowercase letters/digits, globally unique).')
 param storageAccountName string = 'jnweuemsrelay01st'

@@ -2,7 +2,7 @@ using 'main.bicep'
 
 // Non-personal defaults. The three personal values below are read from the environment (set by
 // deploy.sh), so they never live in the repo; an unset variable fails the build.
-param prefix = 'jn-weu-emsrelay'
+param prefix = 'jn-weu-emsrelay-01'
 param storageAccountName = 'jnweuemsrelay01st'
 param vmSize = 'Standard_B2pts_v2'
 param cpuArch = 'arm64'

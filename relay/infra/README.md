@@ -5,11 +5,11 @@ Bicep for the relay host described in `docs/adr/2026-12-08-ems-relay.md`, deploy
 
 | Resource | SKU | ≈ €/month |
 |---|---|---|
-| VM `jn-weu-emsrelay-vm` | Standard_B2pts_v2 (ARM, 2 vCPU, 1 GiB), Ubuntu 24.04 LTS arm64 | 6.40 |
+| VM `jn-weu-emsrelay-01-vm` | Standard_B2pts_v2 (ARM, 2 vCPU, 1 GiB), Ubuntu 24.04 LTS arm64 | 6.40 |
 | OS disk | StandardSSD_LRS 32 GB (E4) | 2.50 |
 | Public IP | Standard, static IPv4 | 3.50 |
 | Storage `jnweuemsrelay01st` | StorageV2 Standard_ZRS: relay tables + `exports` | < 0.50 |
-| Key Vault `jn-weu-emsrelay-kv` | Standard, RBAC, purge protection; APNs EC P-256 key | < 0.10 |
+| Key Vault `jn-weu-emsrelay-01-kv` | Standard, RBAC, purge protection; APNs EC P-256 key | < 0.10 |
 | VNet, NSG, NIC, action group, budget | — | 0 |
 | VM availability alert | metric alert | 0.10 |
 
@@ -17,6 +17,12 @@ Bicep for the relay host described in `docs/adr/2026-12-08-ems-relay.md`, deploy
 data or keys, exposes only 443/7000, and a suspected compromise means replacing it, not repairing
 it. For Secure Boot + vTPM set `vmSize = 'Standard_B2ats_v2'` and `cpuArch = 'x64'` (~€0.75 more);
 Trusted Launch then switches on. The relay image must be built for arm64 (multi-arch in CI).
+
+## Naming
+
+`{owner}-{region}-{workload}-{instance}-{type}`, lowercase, following the resource group
+`JN-WEU-EMSRELAY-01`: e.g. `jn-weu-emsrelay-01-vm`, `jn-weu-emsrelay-01-kv`. The storage account
+cannot hold hyphens: `jnweuemsrelay01st`. The deployment stack is `ems-relay`.
 
 ## Design
 
@@ -29,8 +35,10 @@ Trusted Launch then switches on. The relay image must be built for arm64 (multi-
   endpoints; no paid private endpoints).
 - **The VM is stateless:** relay state lives in Table Storage; a broken VM is a redeploy.
 - **Maintenance:** platform patching (`AutomaticByPlatform`) plus unattended-upgrades with a 04:00
-  reboot. Docker comes from the Ubuntu archive: security fixes arrive automatically, other Docker
-  updates with the regular Ubuntu updates.
+  reboot. Podman comes from the Ubuntu archive and is patched the same way.
+- **Container runtime: Podman**, no daemon. The relay runs as a systemd quadlet
+  (`/etc/containers/systemd/`, delivered by #499); `podman-auto-update.timer` pulls the new image
+  nightly and rolls back when the health check fails. snapd is removed to save memory.
 - **The stack** deletes resources that are removed from `main.bicep` and blocks deleting them
   outside the stack (`denyDelete`), except by the operator who deploys it.
 - **Key Vault:** purge protection on, soft delete 7 days (fixed at creation). The vault holds only
@@ -60,7 +68,7 @@ Bicep cannot import a local key, and the key should not appear in any deployment
 deploy, open the vault firewall for your IP for the import only:
 
 ```sh
-kv=jn-weu-emsrelay-kv
+kv=jn-weu-emsrelay-01-kv
 myip=$(curl -4 -s https://api.ipify.org)   # Key Vault IP rules are IPv4 only
 az keyvault network-rule add --name "$kv" --ip-address "$myip/32"
 sleep 120   # IP rules and a fresh role assignment take a few minutes; retry on 403
