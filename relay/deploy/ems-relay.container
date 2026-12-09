@@ -26,7 +26,7 @@ HealthRetries=3
 HealthStartPeriod=3m
 HealthOnFailure=kill
 LogDriver=journald
-PodmanArgs=--pull=never --memory=600m --pids-limit=512 --stop-timeout=30
+PodmanArgs=--pull=never --memory=600m --memory-swap=600m --pids-limit=512 --stop-timeout=30
 
 [Service]
 Restart=always

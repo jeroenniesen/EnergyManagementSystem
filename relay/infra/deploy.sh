@@ -27,16 +27,19 @@ if [ "$cmd" = install ]; then
   payload="$(COPYFILE_DISABLE=1 tar --no-xattrs -C "$here/../deploy" -czf - . | base64 | tr -d '\n')"
   q() { printf '%q' "$1"; }
   script="set -e; rm -rf /opt/ems-relay/src; mkdir -p /opt/ems-relay/src
-echo $payload | base64 -d | tar -xzf - -C /opt/ems-relay/src
+echo $payload | base64 -d | tar --no-same-owner --no-same-permissions -xzf - -C /opt/ems-relay/src
 RELAY_HOSTNAME=$(q "relay.$domain") RELAY_MINI_ZONE=$(q "home.$domain") \\
 RELAY_STORE=$(q "azure-tables:https://$account.table.core.windows.net") \\
 RELAY_EXPORT_URL=$(q "https://$account.blob.core.windows.net/exports") \\
 RELAY_ACME_EMAIL=$(q "${EMS_RELAY_ACME_EMAIL:-$EMS_RELAY_ALERT_EMAIL}") \\
 RELAY_ACME_CA=$(q "${EMS_RELAY_ACME_CA:-}") \\
-bash /opt/ems-relay/src/install.sh 2>&1"
-  az vm run-command invoke -g "$rg" -n jn-weu-emsrelay-01-vm --command-id RunShellScript \
-    --scripts "$script" --query 'value[0].message' -o tsv
-  exit 0
+bash /opt/ems-relay/src/install.sh 2>&1 && echo install-exit=0 || echo install-exit=\$?"
+  # run-command succeeds whatever the script does: read the script's own exit status.
+  out="$(az vm run-command invoke -g "$rg" -n jn-weu-emsrelay-01-vm --command-id RunShellScript \
+    --scripts "$script" --query 'value[0].message' -o tsv)"
+  echo "$out"
+  grep -q '^install-exit=0$' <<<"$out"
+  exit $?
 fi
 
 [ -r "$pubkey_file" ] || { echo "SSH public key not found: $pubkey_file" >&2; exit 1; }

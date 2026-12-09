@@ -8,7 +8,7 @@ the image in `relay/` (see `docs/relay.md`), the host configuration in `relay/de
 | Piece | Where | What |
 |---|---|---|
 | `ems-relay.service` | quadlet `/etc/containers/systemd/ems-relay.container` | the relay container: 443 → 8443, 7000; read-only, no capabilities, 600 MB memory cap; health check every 30 s, killed and restarted after 3 failures |
-| `ems-relay-update.timer` | daily 03:00 UTC (+≤20 min) | `ems-relay-update.sh`: verify the signature of `:stable`, pull by digest, restart, wait ≤5 min for healthy, else roll back |
+| `ems-relay-update.timer` | daily 03:00 UTC (+≤20 min) | `ems-relay-update.sh`: resolve `:stable` to a digest, verify the signature of that digest, pull it, restart, require three healthy checks in a row within 5 min, else roll back and remember the digest as bad (not retried until `:stable` moves) |
 | `ems-relay-export.timer` | daily 02:30 UTC | `ems-relay export` → `exports/relay-YYYY-MM-DD.json` (30 days) |
 | `/opt/ems-relay/relay.env` | 0640 root | names, store, ACME contact; **no secrets** |
 | Podman secret `ems-relay-frp-token` | created once on the VM | the frp token; Minis receive it at enrolment, so it is never rotated by the installer |
@@ -22,7 +22,11 @@ installer: Podman 4.9 cannot roll back on health.
 **Signature identity:** keyless, issued to
 `https://github.com/jeroenniesen/EnergyManagementSystem/.github/workflows/relay-image.yml@refs/heads/main`
 by `https://token.actions.githubusercontent.com`. A forged or unsigned `:stable` is not pulled; the
-running image keeps running and the update unit fails.
+running image keeps running and the update unit fails. An older signed digest would be accepted
+if `:stable` were pointed back at it (deliberate rollbacks work the same way).
+
+State in `/var/lib/ems-relay/`: `digest` (running), `history` (one line per update),
+`bad-digest` (last rolled-back digest).
 
 ## Install or change the configuration
 
@@ -70,14 +74,18 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 
 - **Uptime** (`.github/workflows/relay-uptime.yml`, every 30 min, free): `/health` over TLS,
   certificate valid ≥ 14 days, verified TLS on 7000. Enabled by the repository variable
-  `RELAY_UPTIME_HOST`; a failed scheduled run e-mails the repository owner.
+  `RELAY_UPTIME_HOST` (unset: the job is skipped and shows green). A failed scheduled run
+  e-mails whoever last changed the workflow's schedule. Scheduled runs can be delayed under load,
+  and a planned frps restart at certificate renewal may cause one false alarm.
+- **Not yet alerted:** a failed update, rollback or export only shows in `systemctl --failed` and
+  the journal. The admin portal (#499) will show the last update and export.
 - **VM availability** and the **€20 budget** alert by e-mail (Bicep).
 
 ## Recovery
 
 | Situation | Action |
 |---|---|
-| Bad image got through | the updater rolls back by itself; to pin a version: `podman tag ghcr.io/jeroenniesen/ems-relay@sha256:<good> ghcr.io/jeroenniesen/ems-relay:stable && systemctl restart ems-relay` and fix main |
+| Bad image got through | the updater rolls back by itself. To pin a known-good version (from `history`): `systemctl stop ems-relay-update.timer; id=$(podman pull -q ghcr.io/jeroenniesen/ems-relay@sha256:<good>); podman tag $id ghcr.io/jeroenniesen/ems-relay:stable; systemctl restart ems-relay` — fix main, then `systemctl start ems-relay-update.timer` |
 | VM broken | it is stateless: delete the VM and its role assignments, `deploy.sh deploy`, `deploy.sh install`. Certificates are re-issued; Minis reconnect by themselves. **The frp token is new**, so enrolled Minis must re-enrol until #501 can refresh it |
 | Table data damaged | restore from `exports/` (JSON; Minis, invites, audit) — a restore command follows with the admin portal |
 | Let's Encrypt down | the current certificate stays valid (renewal starts 30 days before expiry); the uptime check warns at 14 days |
