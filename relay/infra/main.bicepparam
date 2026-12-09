@@ -4,7 +4,8 @@ using 'main.bicep'
 // deploy.sh), so they never live in the repo; an unset variable fails the build.
 param prefix = 'jn-weu-emsrelay'
 param storageAccountName = 'jnweuemsrelay01st'
-param vmSize = 'Standard_B2ats_v2'
+param vmSize = 'Standard_B2pts_v2'
+param cpuArch = 'arm64'
 param budgetAmount = 20
 param budgetStartDate = '2026-12-01'
 param encryptionAtHost = false

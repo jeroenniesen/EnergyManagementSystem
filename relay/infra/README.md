@@ -5,7 +5,7 @@ Bicep for the relay host described in `docs/adr/2026-12-08-ems-relay.md`, deploy
 
 | Resource | SKU | ≈ €/month |
 |---|---|---|
-| VM `jn-weu-emsrelay-vm` | Standard_B2ats_v2 (x64, 2 vCPU, 1 GiB), Ubuntu 24.04 LTS, Trusted Launch | 7.15 |
+| VM `jn-weu-emsrelay-vm` | Standard_B2pts_v2 (ARM, 2 vCPU, 1 GiB), Ubuntu 24.04 LTS arm64 | 6.40 |
 | OS disk | StandardSSD_LRS 32 GB (E4) | 2.50 |
 | Public IP | Standard, static IPv4 | 3.50 |
 | Storage `jnweuemsrelay01st` | StorageV2 Standard_ZRS: relay tables + `exports` | < 0.50 |
@@ -13,7 +13,10 @@ Bicep for the relay host described in `docs/adr/2026-12-08-ems-relay.md`, deploy
 | VNet, NSG, NIC, action group, budget | — | 0 |
 | VM availability alert | metric alert | 0.10 |
 
-**Total ≈ €14/month.** The ARM B2pts_v2 is ~€0.75 cheaper but has Trusted Launch disabled.
+**Total ≈ €13/month.** ARM sizes have Trusted Launch disabled. That is accepted: the VM holds no
+data or keys, exposes only 443/7000, and a suspected compromise means replacing it, not repairing
+it. For Secure Boot + vTPM set `vmSize = 'Standard_B2ats_v2'` and `cpuArch = 'x64'` (~€0.75 more);
+Trusted Launch then switches on. The relay image must be built for arm64 (multi-arch in CI).
 
 ## Design
 

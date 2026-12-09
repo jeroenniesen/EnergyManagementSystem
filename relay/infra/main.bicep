@@ -15,8 +15,15 @@ param prefix string = 'jn-weu-emsrelay'
 @description('Storage account name (3-24 lowercase letters/digits, globally unique).')
 param storageAccountName string = 'jnweuemsrelay01st'
 
-@description('VM size. B2ats_v2 (x64) supports Trusted Launch; the ARM B2pts_v2 does not.')
-param vmSize string = 'Standard_B2ats_v2'
+@description('VM size. Default ARM B2pts_v2; an x64 size such as Standard_B2ats_v2 also works.')
+param vmSize string = 'Standard_B2pts_v2'
+
+@description('CPU architecture of vmSize: selects the Ubuntu image. ARM sizes do not support Trusted Launch.')
+@allowed([
+  'arm64'
+  'x64'
+])
+param cpuArch string = 'arm64'
 
 @description('Admin user on the VM (SSH key only; port 22 is closed by default).')
 param adminUsername string = 'emsadmin'
@@ -192,19 +199,23 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
     hardwareProfile: {
       vmSize: vmSize
     }
+    // Trusted Launch (Secure Boot + vTPM) where the size supports it (x64). The VM holds no data or
+    // keys and is replaced rather than repaired, so ARM without it is an accepted trade-off.
     securityProfile: {
-      securityType: 'TrustedLaunch'
-      uefiSettings: {
-        secureBootEnabled: true
-        vTpmEnabled: true
-      }
+      securityType: cpuArch == 'x64' ? 'TrustedLaunch' : null
+      uefiSettings: cpuArch == 'x64'
+        ? {
+            secureBootEnabled: true
+            vTpmEnabled: true
+          }
+        : null
       encryptionAtHost: encryptionAtHost
     }
     storageProfile: {
       imageReference: {
         publisher: 'Canonical'
         offer: 'ubuntu-24_04-lts'
-        sku: 'server'
+        sku: cpuArch == 'arm64' ? 'server-arm64' : 'server'
         version: 'latest'
       }
       osDisk: {
