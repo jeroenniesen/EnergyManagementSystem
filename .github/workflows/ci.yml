@@ -39,6 +39,42 @@ jobs:
       - name: Test (pytest)
         run: uv run pytest ems/tests -m "not slow"
 
+  # EMS relay (relay/, #499): its own uv project. The Table Storage contract tests run
+  # against Azurite; the connection string is Azurite's public, well-known dev account.
+  relay:
+    name: Relay (ruff + pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Azurite (Table Storage emulator)
+        run: >-
+          docker run -d --name azurite -p 10002:10002
+          mcr.microsoft.com/azure-storage/azurite
+          azurite-table --tableHost 0.0.0.0 --skipApiVersionCheck --loose
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Test (pytest, incl. Table Storage on Azurite)
+        env:
+          RELAY_TEST_AZURITE: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;"
+        run: |
+          for i in $(seq 1 30); do nc -z 127.0.0.1 10002 && break; sleep 1; done
+          uv run pytest -q
+
   # Watchdog only: the lock-stress test is timing-sensitive and must not fail the
   # blocking Backend job. continue-on-error keeps a red stress run non-blocking.
   backend-slow:

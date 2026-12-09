@@ -1,0 +1,195 @@
+"""SQLite store: local development, tests and hosting outside Azure."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+import threading
+from pathlib import Path
+
+from . import AuditEvent, Invite, Mini, MiniIdTaken, StoreError
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS invites (
+    code_hash TEXT PRIMARY KEY, created_at REAL NOT NULL, expires_at REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '',
+    used_at REAL, used_by TEXT, revoked_at REAL
+);
+CREATE TABLE IF NOT EXISTS minis (
+    mini_id TEXT PRIMARY KEY, public_key TEXT NOT NULL, created_at REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '', invite_hash TEXT NOT NULL DEFAULT '',
+    revoked_at REAL, last_seen_at REAL
+);
+CREATE TABLE IF NOT EXISTS nonces (
+    scope TEXT NOT NULL, nonce TEXT NOT NULL, expires_at REAL NOT NULL,
+    PRIMARY KEY (scope, nonce)
+);
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL,
+    action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT ''
+);
+"""
+
+
+class SqliteStore:
+    def __init__(self, path: str) -> None:
+        self._path = path
+        self._conn: sqlite3.Connection | None = None
+        self._lock = threading.Lock()
+
+    async def open(self) -> None:
+        if self._path != ":memory:":
+            Path(self._path).parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.executescript(_SCHEMA)
+        self._conn = conn
+
+    async def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    async def _run(self, fn):
+        def locked():
+            if self._conn is None:
+                raise StoreError("store not open")
+            with self._lock:
+                try:
+                    return fn(self._conn)
+                except sqlite3.IntegrityError:
+                    raise
+                except sqlite3.Error as exc:
+                    raise StoreError(str(exc)) from exc
+
+        return await asyncio.to_thread(locked)
+
+    # invites ------------------------------------------------------------------------------
+
+    async def create_invite(self, invite: Invite) -> None:
+        await self._run(
+            lambda c: c.execute(
+                "INSERT INTO invites (code_hash, created_at, expires_at, note, created_by)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (invite.code_hash, invite.created_at, invite.expires_at, invite.note,
+                 invite.created_by),
+            )
+        )
+
+    async def list_invites(self) -> list[Invite]:
+        rows = await self._run(
+            lambda c: c.execute("SELECT * FROM invites ORDER BY created_at DESC").fetchall()
+        )
+        return [Invite(**dict(r)) for r in rows]
+
+    async def revoke_invite(self, code_hash: str, now: float) -> bool:
+        cur = await self._run(
+            lambda c: c.execute(
+                "UPDATE invites SET revoked_at = ? WHERE code_hash = ?"
+                " AND used_at IS NULL AND revoked_at IS NULL",
+                (now, code_hash),
+            )
+        )
+        return cur.rowcount == 1
+
+    async def claim_invite(self, code_hash: str, mini: Mini, now: float) -> bool:
+        def tx(c: sqlite3.Connection) -> bool:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                cur = c.execute(
+                    "UPDATE invites SET used_at = ?, used_by = ? WHERE code_hash = ?"
+                    " AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?",
+                    (now, mini.mini_id, code_hash, now),
+                )
+                if cur.rowcount != 1:
+                    c.execute("ROLLBACK")
+                    return False
+                c.execute(
+                    "INSERT INTO minis (mini_id, public_key, created_at, note, invite_hash)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (mini.mini_id, mini.public_key, mini.created_at, mini.note, code_hash),
+                )
+                c.execute("COMMIT")
+                return True
+            except sqlite3.IntegrityError as exc:
+                c.execute("ROLLBACK")
+                raise MiniIdTaken(mini.mini_id) from exc
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+
+        return await self._run(tx)
+
+    # minis --------------------------------------------------------------------------------
+
+    async def get_mini(self, mini_id: str) -> Mini | None:
+        row = await self._run(
+            lambda c: c.execute("SELECT * FROM minis WHERE mini_id = ?", (mini_id,)).fetchone()
+        )
+        return Mini(**dict(row)) if row else None
+
+    async def list_minis(self) -> list[Mini]:
+        rows = await self._run(
+            lambda c: c.execute("SELECT * FROM minis ORDER BY created_at").fetchall()
+        )
+        return [Mini(**dict(r)) for r in rows]
+
+    async def revoke_mini(self, mini_id: str, now: float) -> bool:
+        cur = await self._run(
+            lambda c: c.execute(
+                "UPDATE minis SET revoked_at = ? WHERE mini_id = ? AND revoked_at IS NULL",
+                (now, mini_id),
+            )
+        )
+        return cur.rowcount == 1
+
+    async def set_last_seen(self, seen: dict[str, float]) -> None:
+        if seen:
+            await self._run(
+                lambda c: c.executemany(
+                    "UPDATE minis SET last_seen_at = ? WHERE mini_id = ?",
+                    [(ts, mid) for mid, ts in seen.items()],
+                )
+            )
+
+    # nonces -------------------------------------------------------------------------------
+
+    async def use_nonce(self, scope: str, nonce: str, expires_at: float) -> bool:
+        def ins(c: sqlite3.Connection) -> bool:
+            try:
+                c.execute(
+                    "INSERT INTO nonces (scope, nonce, expires_at) VALUES (?, ?, ?)",
+                    (scope, nonce, expires_at),
+                )
+                return True
+            except sqlite3.IntegrityError:
+                return False
+
+        return await self._run(ins)
+
+    async def purge_nonces(self, now: float) -> int:
+        cur = await self._run(
+            lambda c: c.execute("DELETE FROM nonces WHERE expires_at < ?", (now,))
+        )
+        return cur.rowcount
+
+    # audit --------------------------------------------------------------------------------
+
+    async def append_audit(self, event: AuditEvent) -> None:
+        await self._run(
+            lambda c: c.execute(
+                "INSERT INTO audit (ts, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
+                (event.ts, event.actor, event.action, event.target, event.detail),
+            )
+        )
+
+    async def list_audit(self, limit: int = 100) -> list[AuditEvent]:
+        rows = await self._run(
+            lambda c: c.execute(
+                "SELECT ts, actor, action, target, detail FROM audit ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        )
+        return [AuditEvent(**dict(r)) for r in rows]
