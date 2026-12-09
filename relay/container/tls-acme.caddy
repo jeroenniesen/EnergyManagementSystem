@@ -1,0 +1,8 @@
+# Production: Let's Encrypt, TLS-ALPN-01 only (matches the CAA record).
+tls {
+	issuer acme {
+		dir {$RELAY_ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+		email {$RELAY_ACME_EMAIL}
+		disable_http_challenge
+	}
+}

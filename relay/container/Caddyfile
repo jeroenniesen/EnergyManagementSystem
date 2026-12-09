@@ -1,0 +1,43 @@
+# Caddy terminates TLS for relay.<domain> only (Mini traffic never reaches it).
+# It gets its certificate itself via TLS-ALPN-01 through nginx's SNI passthrough.
+{
+	admin off
+	skip_install_trust
+	persist_config off
+	https_port 8444
+	http_port 8081
+	auto_https disable_redirects
+	servers {
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+	}
+	log {
+		output stderr
+		format json
+		level WARN
+	}
+}
+
+{$RELAY_HOSTNAME}:8444 {
+	bind 127.0.0.1
+	import /etc/ems-relay/tls-{$RELAY_TLS_MODE}.caddy
+	request_body {
+		max_size 64KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	@api path /health /v1/*
+	handle @api {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		respond 404
+	}
+}

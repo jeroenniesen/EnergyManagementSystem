@@ -5,8 +5,8 @@ without the relay being able to read their traffic. Design and threat model:
 [`docs/adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Azure hosting:
 [`relay/infra/README.md`](../relay/infra/README.md).
 
-**Status:** relay core (this document). The container image, the nginx/frps/Caddy wiring and the
-admin portal follow in the next #499 PRs; push in #502.
+**Status:** relay core and container image. The admin portal follows in the last #499 PR; the
+host deployment (quadlet, auto-update) in #500; push in #502.
 
 ## Pieces
 
@@ -112,6 +112,74 @@ without help every request would come from 127.0.0.1. The container PR therefore
 **PROXY protocol** from nginx to Caddy; Caddy sets `X-Forwarded-For`, and the relay trusts only
 its last hop and only from a loopback peer.
 
+## Container
+
+One image, `ghcr.io/jeroenniesen/ems-relay` (linux/amd64 + linux/arm64), built from
+`relay/Dockerfile`. `ems-relay container` is the main process: it runs the app and supervises
+nginx, Caddy and frps (restart with backoff; frps starts once the relay certificate exists and
+restarts when it is renewed).
+
+| Port (container) | Publish as | What |
+|---|---|---|
+| 8443 | 443 | nginx SNI router (relay name → Caddy, active Minis → frps, rest dropped) |
+| 7000 | 7000 | frps control channel, TLS with the relay's Let's Encrypt certificate |
+
+Internal, loopback only: Caddy 8444, relay app 8000, plugin 7400, frps vhost 8445, PROXY hop 8446.
+
+```sh
+docker run -d --name ems-relay --read-only \
+  --tmpfs /run/ems-relay:uid=10001,gid=10001 --tmpfs /tmp \
+  -v ems-relay-data:/data -p 443:8443 -p 7000:7000 \
+  -e RELAY_HOSTNAME=relay.smart-energy-manager.com \
+  -e RELAY_MINI_ZONE=home.smart-energy-manager.com \
+  -e RELAY_STORE=azure-tables:https://<account>.table.core.windows.net \
+  -e RELAY_FRP_TOKEN_FILE=/run/secrets/frp_token -e RELAY_ACME_EMAIL=<owner> \
+  ghcr.io/jeroenniesen/ems-relay:stable
+```
+
+- **Runs as uid 10001** with a read-only root filesystem; writable are `/data` (Caddy's
+  certificates and ACME account, and the SQLite store if used) and the two tmpfs mounts.
+- **Base image:** `python:3.12-slim-bookworm` with Debian's nginx. That is not shell-less as #499
+  first asked; nginx, Caddy, frps and Python in one image make a distroless base impractical. The
+  read-only rootfs, non-root user and the absence of any inbound shell access cover most of it.
+- **Pinned:** frps 0.72.0 and Caddy 2.11.9, verified against upstream checksums at build time.
+- **Real client IPs:** nginx speaks the PROXY protocol to Caddy, which sets `X-Forwarded-For`.
+- **`RELAY_TLS_MODE=internal`** uses Caddy's own CA instead of Let's Encrypt — tests only.
+- **Health:** `ems-relay healthcheck`: the app answers, nginx and Caddy listen, and frps listens
+  once a certificate exists, so a first issuance or a Let's Encrypt outage does not fail it. A
+  supervisor task that dies stops the container (non-zero) so the host restarts it.
+- **CI** (`.github/workflows/relay-image.yml`): build, Trivy scan (fails on fixable critical) and
+  the integration test on every PR; on main a multi-arch build with SBOM and provenance and a
+  keyless cosign signature, then the *published* digest is scanned and integration-tested on
+  amd64 and arm64 runners before it gets the `stable` tag. A weekly rebuild picks up base-image
+  fixes. Actions are pinned by commit SHA.
+
+### Notes for the host deployment (#500)
+
+- **Quadlet:** `Notify=healthy` with a `HealthStartPeriod` (first certificate) — without it,
+  `podman auto-update` cannot roll back — and `StopTimeout=30`.
+- **Secrets:** pass the frp token as a Podman secret file (`RELAY_FRP_TOKEN_FILE`, `uid=10001`,
+  `mode=0400`), not with `-e` (visible in `inspect`). nginx, Caddy and frps only get an
+  allow-listed environment, never the relay's secrets.
+- **Image:** GHCR packages start private; make `ems-relay` public once, or give the host a
+  `read:packages` token. Verify signatures against the keyless identity of
+  `.github/workflows/relay-image.yml` on `refs/heads/main`.
+- **First certificate:** the TLS-ALPN-01 path through nginx is designed for, not yet exercised by
+  a test. Start once with `RELAY_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory`,
+  then switch to production; the supervisor only uses certificates from the configured issuer.
+- **Logs:** nginx's access log (IP + SNI) is printed by the supervisor; opening `/dev/stdout`
+  from nginx would fail under the journald log driver.
+- **Client IP on the Mini:** traffic for a Mini reaches its Caddy from frps, so the Mini sees
+  127.0.0.1, not the caller.
+
+### Integration test
+
+`cd relay && uv run python integration/run_integration.py --image ems-relay:dev` starts the image
+and drives a real frpc and a fake Mini. It checks that the Mini's own certificate reaches the
+client (TLS unopened, so the relay cannot decrypt), that another Mini or a wrong key cannot claim
+the name, that unknown names are dropped, that the real client IP arrives and that revocation
+takes the name off the router.
+
 ## Configuration (environment)
 
 | Variable | Example / default |
@@ -125,6 +193,8 @@ its last hop and only from a loopback peer.
 | `RELAY_NGINX_MAP`, `RELAY_NGINX_RELOAD_CMD` | `/run/ems-relay/minis.map`, `nginx -s reload` |
 | `RELAY_INVITE_TTL_HOURS` | `24` (1–168) |
 | `RELAY_MAX_MINIS` | `100` |
+| `RELAY_TLS_MODE` | `acme` (default) or `internal` (tests) |
+| `RELAY_ACME_EMAIL`, `RELAY_ACME_CA` | contact for Let's Encrypt; CA directory (default production) |
 
 ## Admin CLI
 

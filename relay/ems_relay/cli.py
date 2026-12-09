@@ -1,6 +1,8 @@
 """``ems-relay``: the server and the emergency admin CLI (run inside the container).
 
     ems-relay serve
+    ems-relay container          (the image's main process: app + nginx + Caddy + frps)
+    ems-relay healthcheck
     ems-relay invite create [--note TEXT] [--hours N]
     ems-relay invite list
     ems-relay invite revoke <id-prefix>
@@ -133,6 +135,8 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ems-relay")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
+    sub.add_parser("container")
+    sub.add_parser("healthcheck")
     inv = sub.add_parser("invite").add_subparsers(dest="action", required=True)
     c = inv.add_parser("create")
     c.add_argument("--note", default="")
@@ -158,6 +162,19 @@ def main(argv: list[str] | None = None) -> int:
         logs.setup()
         asyncio.run(serve(cfg))
         return 0
+    if args.cmd == "container":
+        from .container import run_container
+
+        logs.setup()
+        try:
+            return asyncio.run(run_container(cfg))
+        except ConfigError as exc:
+            print(f"config error: {exc}", file=sys.stderr)
+            return 2
+    if args.cmd == "healthcheck":
+        from .container import healthcheck
+
+        return healthcheck(cfg)
     return asyncio.run(_admin(cfg, args))
 
 
