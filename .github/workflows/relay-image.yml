@@ -1,0 +1,197 @@
+name: Relay image
+
+# Builds the EMS relay image (relay/, #499), scans it and runs the end-to-end integration test
+# with a real frpc. On main it publishes a signed multi-arch image to GHCR, then tests the
+# *published* image on amd64 and arm64 before promoting it:
+#   ghcr.io/<owner>/ems-relay:sha-<commit>   every main build (signed)
+#   ghcr.io/<owner>/ems-relay:stable         the same digest, after both architectures pass
+# The relay host pulls `stable` nightly (podman auto-update) and rolls back on a failed health
+# check. A weekly rebuild picks up base-image security fixes.
+#
+# Third-party actions are pinned by commit SHA (tag in the comment).
+on:
+  pull_request:
+    paths: ["relay/**", ".github/workflows/relay-image.yml"]
+  push:
+    branches: [main]
+    paths: ["relay/**", ".github/workflows/relay-image.yml"]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a main run halfway between push, signature and promotion.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Relay image (build, scan, integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build (linux/amd64, local)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: relay
+          platforms: linux/amd64
+          load: true
+          tags: ems-relay:ci
+          pull: true
+          cache-from: type=gha,scope=relay-test
+          cache-to: type=gha,scope=relay-test,mode=max
+
+      - name: Vulnerability scan (fail on fixable critical)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ems-relay:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      - name: Integration test (real frpc, fake Mini)
+        working-directory: relay
+        run: |
+          uv sync --frozen --extra dev
+          uv run python integration/run_integration.py --image ems-relay:ci
+
+  publish:
+    name: Publish signed image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless cosign signature (GitHub OIDC)
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ems-relay" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push (linux/amd64, linux/arm64) with SBOM and provenance
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: relay
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          tags: ${{ steps.name.outputs.image }}:sha-${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=relay-publish
+          cache-to: type=gha,scope=relay-publish,mode=max
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6   # same version the relay host verifies with (relay/deploy)
+
+      - name: Sign (keyless)
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$REF"
+
+  verify:
+    name: Verify published image (${{ matrix.runner }})
+    needs: publish
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    env:
+      REF: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Verify the signature exactly as the relay host does
+        run: |
+          cosign verify "$REF" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/relay-image.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+
+      - name: Pull the published digest
+        run: docker pull "$REF"
+
+      - name: Vulnerability scan of the published image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REF }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      - name: Integration test on the published image
+        working-directory: relay
+        run: |
+          uv sync --frozen --extra dev
+          uv run python integration/run_integration.py --image "$REF"
+
+  promote:
+    name: Promote to stable
+    needs: [publish, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the verified digest as stable
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: docker buildx imagetools create -t "$IMAGE:stable" "$IMAGE@$DIGEST"

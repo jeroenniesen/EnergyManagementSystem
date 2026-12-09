@@ -1,0 +1,2 @@
+# Tests and local development only: Caddy's own CA (RELAY_TLS_MODE=internal).
+tls internal
