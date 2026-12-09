@@ -2164,6 +2164,13 @@ def create_app(
                         ) < int(required_tier(path, method)):
                             await _forbidden_error()(scope, receive, send)
                             return
+                        # #501 second layer: the remote listener is VIEW for everyone, whatever
+                        # its allowlist says (ems/remote/gate.py marks those requests).
+                        if scope.get("ems_remote") and int(required_tier(path, method)) > int(
+                            Tier.VIEW
+                        ):
+                            await _forbidden_error()(scope, receive, send)
+                            return
                         if requires_session(path) and principal.kind != "session":
                             await _forbidden_error()(scope, receive, send)
                             return

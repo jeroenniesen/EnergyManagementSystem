@@ -42,12 +42,13 @@ class RemoteListener:
             sock.bind((HOST, self.port))
             self.bound_port = sock.getsockname()[1]
         except OSError as exc:
-            log.warning("remote listener not started: %s:%s unavailable (%s)",
+            log.error("remote listener not started: %s:%s unavailable (%s)",
                         HOST, self.port, exc)
             return False
         config = uvicorn.Config(
             self.app, lifespan="off", access_log=False, proxy_headers=False,
-            server_header=False, log_config=None, timeout_keep_alive=30,
+            server_header=False, log_config=None, timeout_keep_alive=30, ws="none",
+            limit_concurrency=64, timeout_graceful_shutdown=5,
         )
         self._server = _Server(config)
 

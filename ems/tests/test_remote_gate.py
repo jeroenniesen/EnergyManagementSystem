@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -25,16 +26,25 @@ from ems.storage.settings import SettingsStore
 from ems.web.api import create_app
 
 PW = "pw12345678"
+VIEWER = SimpleNamespace(kind="access", token_tier="view", token_id=1)
+
+
+TOKENS: dict[str, str] = {}
 
 
 def _app(tmp_path, *, with_auth: bool = True):
+    """The app with an admin user and access tokens of every tier (TOKENS[tier], 'legacy' =
+    NULL tier)."""
     db = str(tmp_path / "ems.sqlite")
     kwargs = {"auth_store": AuthStore(db)} if with_auth else {"web_auth_token": "legacy"}
     if with_auth:
         async def seed():
             s = AuthStore(db)
             await s.init()
-            await s.create_user("admin", hash_password(PW), "admin")
+            uid = await s.create_user("admin", hash_password(PW), "admin")
+            for tier in ("view", "operate", "admin"):
+                TOKENS[tier] = await s.create_token(uid, "access", name=tier, tier=tier)
+            TOKENS["legacy"] = await s.create_token(uid, "access", name="legacy")
             await s.close()
 
         asyncio.run(seed())
@@ -46,16 +56,18 @@ def _app(tmp_path, *, with_auth: bool = True):
     )
 
 
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture
 def env(tmp_path):
-    """(LAN client, remote client, admin bearer headers). The LAN client owns the lifespan."""
+    """(app, LAN client, remote client, VIEW access-token headers of an *admin* user). The LAN
+    client owns the lifespan."""
     app = _app(tmp_path)
     with TestClient(app) as lan:
-        r = lan.post("/api/auth/login", json={"username": "admin", "password": PW})
-        assert r.status_code == 200, r.text
-        auth = {"Authorization": f"Bearer {r.json()['token']}"}
         remote = TestClient(app.state.remote_app)  # no `with`: the lifespan runs once, on LAN
-        yield app, lan, remote, auth
+        yield app, lan, remote, _bearer(TOKENS["view"])
 
 
 def _routes(app) -> dict[str, set[str]]:
@@ -159,13 +171,61 @@ def test_legacy_shared_token_installs_get_nothing(tmp_path):
             assert remote.get("/api/status", headers=headers).status_code == 404
 
 
-def test_failed_credentials_trip_a_lockout(env, monkeypatch):
+@pytest.mark.parametrize("kind", ["operate", "admin", "legacy", "session"])
+def test_only_view_access_tokens_work_remotely(env, kind):
+    """Sessions slide without an absolute cap; broader and legacy tokens are LAN credentials."""
+    app, lan, remote, _ = env
+    app.state.remote_enabled = True
+    if kind == "session":
+        r = lan.post("/api/auth/login", json={"username": "admin", "password": PW})
+        token = r.json()["token"]
+    else:
+        token = TOKENS[kind]
+    assert lan.get("/api/status", headers=_bearer(token)).status_code == 200  # fine on the LAN
+    assert remote.get("/api/status", headers=_bearer(token)).status_code == 401
+
+
+def test_failing_tokens_are_throttled_but_valid_ones_never(env):
     app, _, remote, auth = env
     app.state.remote_enabled = True
     for _ in range(gate_mod.FAIL_LIMIT + 1):
-        assert remote.get("/api/status", headers={"Authorization": "Bearer x"}).status_code == 401
-    r = remote.get("/api/status", headers=auth)
+        assert remote.get("/api/status", headers=_bearer("x")).status_code == 401
+    r = remote.get("/api/status", headers=_bearer("y"))
     assert r.status_code == 429 and r.headers["retry-after"] == str(int(gate_mod.LOCKOUT_S))
+    assert remote.get("/api/status", headers=auth).status_code == 200  # the owner is not locked out
+
+
+def test_a_missing_header_does_not_count_as_a_failure(env):
+    app, _, remote, auth = env
+    app.state.remote_enabled = True
+    for _ in range(gate_mod.FAIL_LIMIT * 3):
+        assert remote.get("/api/status").status_code == 401
+    assert remote.get("/api/status", headers=_bearer("x")).status_code == 401  # not 429
+
+
+def test_valid_tokens_are_rate_limited_per_token(env, monkeypatch):
+    app, _, remote, auth = env
+    app.state.remote_enabled = True
+    monkeypatch.setattr(gate_mod, "PER_TOKEN_LIMIT", 3)
+    codes = [remote.get("/api/status", headers=auth).status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+def test_head_only_for_liveness(env):
+    app, _, remote, auth = env
+    app.state.remote_enabled = True
+    assert remote.head(LIVENESS_PATH).status_code == 200
+    assert remote.head("/api/status", headers=auth).status_code == 404
+
+
+def test_the_app_caps_remote_requests_at_view(env, monkeypatch):
+    """Second layer: even if an admin-only GET slipped onto the allowlist, the app refuses it."""
+    app, _, remote, _ = env
+    app.state.remote_enabled = True
+    monkeypatch.setattr(gate_mod, "REMOTE_READ_PATHS", REMOTE_READ_PATHS | {"/api/users"})
+    assert remote.get("/api/users", headers=_bearer(TOKENS["view"])).status_code == 403
+    monkeypatch.setattr(gate_mod, "REMOTE_TOKEN_TIER", "admin")
+    assert remote.get("/api/users", headers=_bearer(TOKENS["admin"])).status_code == 403
 
 
 def test_lockout_expires():
@@ -187,7 +247,7 @@ def test_forwarded_headers_never_reach_the_app():
         await send({"type": "http.response.body", "body": b""})
 
     async def resolve(token):
-        return object() if token == "good" else None
+        return VIEWER if token == "good" else None
 
     g = RemoteGate(inner, enabled=lambda: True, resolve=resolve)
     r = TestClient(g).get("/api/status", headers={
@@ -217,7 +277,7 @@ def test_websockets_are_refused():
         raise AssertionError("reached the app")
 
     async def resolve(token):
-        return object()
+        return VIEWER
 
     g = RemoteGate(inner, enabled=lambda: True, resolve=resolve)
     with pytest.raises(Exception):  # noqa: B017 - starlette raises WebSocketDisconnect on close
@@ -231,7 +291,7 @@ def test_listener_serves_the_gate_on_loopback_and_stops():
         await send({"type": "http.response.body", "body": b"app"})
 
     async def resolve(token):
-        return object() if token == "good" else None
+        return VIEWER if token == "good" else None
 
     async def go():
         listener = RemoteListener(RemoteGate(inner, enabled=lambda: True, resolve=resolve), 0)
@@ -263,3 +323,17 @@ def test_listener_skips_a_busy_port():
             return RemoteListener(lambda *a: None, port).start()
 
         assert asyncio.run(go()) is False
+
+
+@pytest.mark.parametrize("path", [
+    "/api/status/", "//api/status", "/API/STATUS", "/api/status;x=1", "/api/./status",
+    "/api/x/../status", "/api/%73tatus",
+])
+def test_path_variants_do_not_slip_through(env, path):
+    """Variants of an allowlisted path never reach a route the allowlist did not name."""
+    app, _, remote, auth = env
+    app.state.remote_enabled = True
+    r = remote.get(path, headers=auth)
+    assert r.status_code in (200, 404)
+    if r.status_code == 200:  # only when the client normalised it to the allowlisted path itself
+        assert r.request.url.path in REMOTE_READ_PATHS

@@ -38,14 +38,19 @@ supported remote path.
 arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy connects) are:
 
 - **off by default**: every request is 404 until an admin turns remote access on;
-- **allowlisted**: only `GET`/`HEAD` on an explicit list of read routes; every other route and
-  method — writes, settings, users, tokens, invites, export, restart, login, the SPA — is 404.
+- **allowlisted**: only `GET` on an explicit list of read routes; every other route and method —
+  writes, settings, users, tokens, invites, export, restart, login, the SPA — is 404.
   `ems/tests/test_remote_gate.py` walks the whole route table against the list;
-- **authenticated**: a user session or access token is required; legacy shared-token installs get
-  nothing remotely;
-- **VIEW for everyone**, admins included;
-- **liveness only** on `/health/live`; failed credentials trip a short global lockout; forwarded
-  headers are dropped before the app sees them.
+- **VIEW access tokens only**: mint an access token with tier *view* on the LAN for remote use.
+  Sessions (they slide without an absolute cap), broader tokens and legacy tokens are refused
+  remotely; legacy shared-token installs get nothing. **Known gap until #503:** these tokens are
+  not yet device-bound and follow the LAN idle timeout (`auth.access_token_idle_days`, 90 days),
+  not the ADR's 90-day absolute / 14-day idle;
+- **VIEW for everyone**: the allowlist holds reads only, and the app itself caps remote requests at
+  VIEW as a second layer;
+- **liveness only** on `/health/live`; failing credentials are throttled after a burst while valid
+  tokens always pass (nobody can lock the owner out); each token is rate limited; forwarded headers
+  are dropped before the app sees them.
 
 The enrolment, tunnel and certificate parts follow in the next #501 PRs.
 
