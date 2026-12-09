@@ -4,6 +4,10 @@ import EMSControlCore
 
 struct DashboardView: View {
     @Environment(DashboardStore.self) private var dashboardStore
+    @Environment(NotificationRouter.self) private var notificationRouter
+    @State private var path: [Route] = []
+    @State private var presentedRevision = 0
+    @State private var washNotificationText: String?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     let notificationsStore: NotificationsStore
@@ -12,13 +16,14 @@ struct DashboardView: View {
     @State private var showsSettings = false
 
     private enum Route: Hashable {
-        case plan, notifications, system
+        case plan, notifications, system, washTip
+        case incident(String)
     }
 
     private var theme: EMSTheme { colorScheme == .dark ? .dark : .light }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 if let snapshot = dashboardStore.snapshot {
                     VStack(alignment: .leading, spacing: 20) {
@@ -37,6 +42,19 @@ struct DashboardView: View {
                                 alertPreview(alert)
                             }
                             currentState(snapshot)
+                            TimelineView(.everyMinute) { context in
+                                if dashboardStore.demoSessionActive || currentTip(at: context.date) != nil {
+                                    Button {
+                                        washNotificationText = nil
+                                        path.append(.washTip)
+                                    } label: {
+                                        DashboardRow(title: "Good time today", subtitle: washTipTitle(at: context.date))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .dashboardGroup(theme)
+                                    .accessibilityIdentifier("dashboard.washTip")
+                                }
+                            }
                             nextSection(snapshot)
                             savingsSection(snapshot)
                             NavigationLink(value: Route.system) {
@@ -102,6 +120,35 @@ struct DashboardView: View {
                         systemAlerts: dashboardStore.failureState.hideServerAlerts
                             ? [] : dashboardStore.snapshot?.alerts.alerts ?? []
                     )
+                case .washTip:
+                    TimelineView(.everyMinute) { context in
+                        List {
+                            if let tip = currentTip(at: context.date) {
+                                Section {
+                                    Text(washTipTitle(at: context.date)).font(.headline)
+                                    Text("About \(euro(tip.savingEur)) less than an average time today.")
+                                    Text("Estimate for washing and dishwashing together, about \(tip.assumedKwh.formatted()) kWh over two hours.")
+                                    if tip.usesSolar {
+                                        Text("The estimate includes expected surplus solar power.")
+                                    }
+                                }
+                            } else if dashboardStore.demoSessionActive {
+                                Section {
+                                    Text(washTipTitle(at: context.date)).font(.headline)
+                                    Text("Example advice")
+                                }
+                            } else {
+                                Text("This advice has expired or is no longer available.")
+                            }
+                            if let text = washNotificationText {
+                                Section("From your notification") { Text(text) }
+                            }
+                        }
+                    }
+                    .navigationTitle("Wash tip")
+                    .task { await dashboardStore.refreshApplianceTip() }
+                case let .incident(key):
+                    IncidentDetailView(key: key, store: notificationsStore)
                 case .system:
                     if let snapshot = dashboardStore.snapshot {
                         SystemDetailsView(
@@ -116,15 +163,53 @@ struct DashboardView: View {
                 await dashboardStore.refresh()
                 async let finance: Void = dashboardStore.refreshMonthlyFinance()
                 async let notifications: Void = notificationsStore.refresh()
-                _ = await (finance, notifications)
+                async let washTip: Void = dashboardStore.refreshApplianceTip()
+                _ = await (finance, notifications, washTip)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active, dashboardStore.client != nil else { return }
                 while !Task.isCancelled {
-                    await dashboardStore.refreshMonthlyFinance()
+                    async let finance: Void = dashboardStore.refreshMonthlyFinance()
+                    async let washTip: Void = dashboardStore.refreshApplianceTip()
+                    _ = await (finance, washTip)
                     try? await Task.sleep(for: .seconds(300))
                 }
             }
+        }
+        .onAppear(perform: openPushDestination)
+        .onChange(of: notificationRouter.navigationRevision) { _, _ in openPushDestination() }
+    }
+
+    private func currentTip(at now: Date) -> ApplianceTip? {
+        guard !dashboardStore.failureState.showUnreachableBanner,
+              let tip = dashboardStore.applianceTip,
+              let end = ISOTimestamp.parse(tip.end), now < end else { return nil }
+        return tip
+    }
+
+    private func washTipTitle(at now: Date) -> String {
+        if dashboardStore.demoSessionActive {
+            return String(localized: "Wash between 12:30 and 14:30")
+        }
+        guard let tip = currentTip(at: now), let start = ISOTimestamp.parse(tip.start),
+              let end = ISOTimestamp.parse(tip.end) else { return "" }
+        let zone = tip.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        let time = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
+        let from = start.formatted(time)
+        let to = end.formatted(time)
+        return String(localized: "Wash between \(from) and \(to)")
+    }
+
+    private func openPushDestination() {
+        let revision = notificationRouter.navigationRevision
+        guard revision > presentedRevision, let destination = notificationRouter.dashboardDestination else { return }
+        presentedRevision = revision
+        switch destination {
+        case .home: path = []
+        case .washTip:
+            washNotificationText = notificationRouter.washNotificationText
+            path = [.washTip]
+        case let .incident(key): path = [.incident(key)]
         }
     }
 
@@ -354,7 +439,7 @@ struct DashboardView: View {
             if let explanation = nonEmpty(alert.emsDoing) ?? nonEmpty(alert.action) {
                 Text(explanation).font(.subheadline)
             }
-            NavigationLink(value: Route.notifications) {
+            NavigationLink(value: Route.incident(IncidentIdentity.family(alert.key) ?? alert.key)) {
                 Text("View system alerts")
                     .font(.subheadline.weight(.semibold))
                     .frame(minHeight: 44, alignment: .leading)
@@ -470,6 +555,7 @@ private struct BatteryPlanDetailView: View {
     let theme: EMSTheme
     let isOffline: Bool
     let lastContact: Date?
+    @Environment(\.requestEMSHelp) private var requestHelp
 
     private var plan: BatteryPlanSnapshot { snapshot.batteryPlan }
     private var story: EnergyStorySnapshot { snapshot.energyStory }
@@ -491,13 +577,8 @@ private struct BatteryPlanDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if let summary = nonEmpty(plan.summary) {
                                 Text(summary).font(.title3.weight(.semibold))
-                            }
-                            if let deviation = nonEmpty(plan.deviation.message), deviation != plan.summary {
-                                Text(deviation).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
-                                Label(warning, systemImage: "exclamationmark.triangle")
-                                    .font(.subheadline)
+                            } else if let action = nonEmpty(plan.currentAction) {
+                                LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
                             }
                         }
                         .dashboardCard(theme)
@@ -505,6 +586,19 @@ private struct BatteryPlanDetailView: View {
                         PlanTimeline(plan: plan, story: story,
                                      fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme)
                             .dashboardCard(theme)
+
+                        if plan.deviation.message != nil || !plan.warnings.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if let deviation = nonEmpty(plan.deviation.message), deviation != plan.summary {
+                                    Text(deviation).font(.subheadline)
+                                }
+                                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
+                                    Label(warning, systemImage: "exclamationmark.triangle")
+                                        .font(.subheadline)
+                                }
+                            }
+                            .dashboardCard(theme)
+                        }
 
                         VStack(alignment: .leading, spacing: 10) {
                             LabeledContent("Home battery now", value: percent(snapshot.status.socPct ?? plan.currentSocPct))
@@ -544,6 +638,11 @@ private struct BatteryPlanDetailView: View {
                         }
                         .dashboardCard(theme)
                         .accessibilityIdentifier("dashboard.plan.why")
+                        Button("Ask for an explanation") {
+                            requestHelp(HelpTopic(title: String(localized: "Battery plan"),
+                                                  question: String(localized: "Why is the battery using this plan?"),
+                                                  status: plan.status, date: snapshot.generatedAt))
+                        }
                     }
 
                     if plan.status != "data_stale", let totals = story.totals {
@@ -663,6 +762,7 @@ private struct SystemDetailsView: View {
 }
 
 private struct PlanTimeline: View {
+    @Environment(\.requestEMSHelp) private var requestHelp
     let plan: BatteryPlanSnapshot
     let story: EnergyStorySnapshot
     let fixedTariff: Bool
@@ -923,6 +1023,16 @@ private struct PlanTimeline: View {
                     } else if let slot {
                         LabeledContent("Battery action", value: DecisionReasonFormatting.actionLabel(slot.action))
                     }
+                    Button("Ask about this time") {
+                        let action = actions.first {
+                            guard let start = ISOTimestamp.parse($0.start), let end = ISOTimestamp.parse($0.end)
+                            else { return false }
+                            return start <= date && date < end
+                        }?.action ?? slot?.action
+                        requestHelp(HelpTopic(title: String(localized: "Battery plan"),
+                                              question: String(localized: "What is the battery doing at this time?"),
+                                              status: action, date: date))
+                    }
                 }
             }
         } label: {
@@ -981,7 +1091,7 @@ struct CarPanel: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
     @State private var showReanchor = false
-    @State private var windowsExpanded = true
+    @State private var windowsExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -991,10 +1101,14 @@ struct CarPanel: View {
             }
 
             if carPlan.needsAnchor == true {
-                anchorPrompt(
-                    title: "What's the car's charge now?",
-                    subtitle: "Set the battery level so EMS can plan the cheapest time to charge."
-                )
+                if carPlan.canOperate == false {
+                    Text("No car charge estimate is available.").font(.footnote)
+                } else {
+                    anchorPrompt(
+                        title: "What's the car's charge now?",
+                        subtitle: "Set the battery level so EMS can plan the cheapest time to charge."
+                    )
+                }
             } else if carPlan.needsSchedule == true {
                 needsScheduleHint
             } else if let plan = carPlan.plan {
@@ -1061,7 +1175,14 @@ struct CarPanel: View {
 
     private func fullPlan(_ plan: CarPlanBody) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let deadline = plan.deadlines.first {
+                deadlineLine(deadline)
+            }
             socRow
+            if carPlan.provisionalPrices == true {
+                Label("Provisional charging advice", systemImage: "clock")
+                    .font(.footnote)
+            }
 
             if let advice = plan.advice, !advice.isEmpty {
                 Text(advice)
@@ -1075,10 +1196,6 @@ struct CarPanel: View {
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.amber))
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let deadline = plan.deadlines.first {
-                deadlineLine(deadline)
             }
 
             if !plan.windows.isEmpty {
@@ -1102,7 +1219,7 @@ struct CarPanel: View {
                 .tint(themeColor(theme.muted))
             }
 
-            reanchorControl
+            if carPlan.canOperate != false { reanchorControl }
         }
     }
 

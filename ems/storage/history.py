@@ -818,6 +818,11 @@ class HistoryStore:
             # so it reuses the settings/control_state key→value + JSON-blob idiom (single row under
             # a fixed key) rather than a bespoke schema. NOT time-series → deliberately NOT purged.
             await db.execute(
+                "CREATE TABLE IF NOT EXISTS car_next_trip "
+                "(id INTEGER PRIMARY KEY CHECK(id = 1), ready_by TEXT NOT NULL, "
+                "min_pct INTEGER NOT NULL CHECK(min_pct BETWEEN 0 AND 100))"
+            )
+            await db.execute(
                 "CREATE TABLE IF NOT EXISTS car_soc_anchor "
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
@@ -1352,6 +1357,27 @@ class HistoryStore:
                     "WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
                     (start_iso, end_iso))
                 return [dict(r) for r in await cur.fetchall()]
+
+    async def car_next_trip(self) -> tuple[str, int] | None:
+        async with self._conn() as db:
+            cursor = await db.execute("SELECT ready_by, min_pct FROM car_next_trip WHERE id = 1")
+            row = await cursor.fetchone()
+        return (str(row[0]), int(row[1])) if row is not None else None
+
+    async def save_car_next_trip(self, ready_by: str, min_pct: int) -> None:
+        async with self._write_conn() as db:
+            await db.execute(
+                "INSERT INTO car_next_trip (id, ready_by, min_pct) VALUES (1, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET ready_by = excluded.ready_by, "
+                "min_pct = excluded.min_pct",
+                (ready_by, min_pct),
+            )
+            await db.commit()
+
+    async def clear_car_next_trip(self) -> None:
+        async with self._write_conn() as db:
+            await db.execute("DELETE FROM car_next_trip WHERE id = 1")
+            await db.commit()
 
     async def set_car_soc_anchor(self, pct: float, ts: str) -> None:
         """Store/replace the manual car-SoC anchor: a percent at an ISO timestamp, from which EV

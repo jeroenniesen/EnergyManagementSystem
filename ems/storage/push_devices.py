@@ -20,6 +20,12 @@ _DDL = (
     "token TEXT PRIMARY KEY, env TEXT NOT NULL, topic TEXT NOT NULL, user TEXT, "
     "created_at TEXT NOT NULL, last_seen TEXT NOT NULL)"
 )
+_PREFS_DDL = (
+    "CREATE TABLE IF NOT EXISTS push_preferences ("
+    "token TEXT PRIMARY KEY, user TEXT, alerts INTEGER NOT NULL, tips INTEGER NOT NULL)"
+)
+_TIPS = {"appliance_tip", "weekly_digest", "low_solar_tomorrow", "price_opportunity"}
+
 MAX_DEVICES = 20  # a household, not a fleet: refuse runaway registrations
 MAX_PER_USER = 5  # one account can't crowd out the others
 # A token re-registered by another user moves to that user: whoever holds the token IS that phone
@@ -34,12 +40,14 @@ def init(db_path: str) -> None:
     conn = _connect(db_path)
     try:
         conn.execute(_DDL)
+        conn.execute(_PREFS_DDL)
         conn.commit()
     finally:
         conn.close()
 
 
-def upsert(db_path: str, device: Device, *, now: datetime | None = None) -> bool:
+def upsert(db_path: str, device: Device, *, now: datetime | None = None,
+           preferences: tuple[bool, bool] | None = None) -> bool:
     """Register or refresh a device. False when the household limit is reached."""
     ts = (now or datetime.now(UTC)).isoformat()
     conn = _connect(db_path)
@@ -60,6 +68,16 @@ def upsert(db_path: str, device: Device, *, now: datetime | None = None) -> bool
             "last_seen = excluded.last_seen",
             (device.token, device.env, device.topic, device.user, ts, ts),
         )
+        conn.execute(_PREFS_DDL)
+        conn.execute("DELETE FROM push_preferences WHERE token = ? AND user IS NOT ?",
+                     (device.token, device.user))
+        if preferences is not None:
+            conn.execute(
+                "INSERT INTO push_preferences (token, user, alerts, tips) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(token) DO UPDATE SET user=excluded.user, alerts=excluded.alerts, "
+                "tips=excluded.tips",
+                (device.token, device.user, int(preferences[0]), int(preferences[1])),
+            )
         conn.commit()
         return True
     finally:
@@ -76,6 +94,9 @@ def delete(db_path: str, token: str, *, user: str | None = None) -> bool:
         else:
             cur = conn.execute(f"DELETE FROM {TABLE} WHERE token = ? AND user IS ?",
                                (token, user))
+        if cur.rowcount:
+            conn.execute(_PREFS_DDL)
+            conn.execute("DELETE FROM push_preferences WHERE token = ?", (token,))
         conn.commit()
         return cur.rowcount > 0
     finally:
@@ -90,14 +111,16 @@ def delete_many(db_path: str, tokens: list[str]) -> int:
         conn.execute(_DDL)
         marks = ",".join("?" for _ in tokens)
         cur = conn.execute(f"DELETE FROM {TABLE} WHERE token IN ({marks})", tuple(tokens))
+        conn.execute(_PREFS_DDL)
+        conn.execute(f"DELETE FROM push_preferences WHERE token IN ({marks})", tuple(tokens))
         conn.commit()
         return cur.rowcount
     finally:
         conn.close()
 
 
-def list_devices(db_path: str, *, readonly: bool = False, user: str | None = None
-                 ) -> list[Device]:
+def list_devices(db_path: str, *, readonly: bool = False, user: str | None = None,
+                 notification_key: str | None = None) -> list[Device]:
     """All devices (or one user's). `readonly` opens `mode=ro` (watchdog).
     A missing DB or table gives []."""
     if not Path(db_path).is_file():
@@ -108,9 +131,25 @@ def list_devices(db_path: str, *, readonly: bool = False, user: str | None = Non
     except sqlite3.Error:
         return []
     try:
-        sql = f"SELECT token, env, topic, user FROM {TABLE}"
-        rows = (conn.execute(sql + " WHERE user IS ?", (user,)).fetchall() if user is not None
-                else conn.execute(sql).fetchall())
+        sql = f"SELECT d.token, d.env, d.topic, d.user FROM {TABLE} d"
+        params = ()
+        filters = []
+        has_preferences = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='push_preferences'"
+        ).fetchone()
+        if notification_key is not None and has_preferences:
+            sql += " LEFT JOIN push_preferences p ON d.token = p.token AND d.user IS p.user"
+            column = "tips" if notification_key in _TIPS else "alerts"
+            default_enabled = 0 if notification_key == "weekly_digest" else 1
+            filters.append(f"COALESCE(p.{column}, {default_enabled}) = 1")
+        elif notification_key == "weekly_digest":
+            return []  # weekly APNs requires explicit opt-in
+        if user is not None:
+            params = (user,)
+            filters.append("d.user IS ?")
+        if filters:
+            sql += " WHERE " + " AND ".join(filters)
+        rows = conn.execute(sql, params).fetchall()
     except sqlite3.Error:
         return []
     finally:

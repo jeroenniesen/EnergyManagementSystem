@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ems.consumers.start_advice import scoring_from_settings
-from ems.detectors import APPLIANCE_TIP_KWH, appliance_tip_today
+from ems.detectors import APPLIANCE_TIP_KWH, appliance_advice, appliance_tip_today
 from ems.notify import PUSH_KEYS
 
 TZ = ZoneInfo("Europe/Amsterdam")
@@ -135,3 +135,16 @@ def test_never_proposes_a_start_in_the_past():
     tip = appliance_tip_today(_day(lambda i: 0.10 if 28 <= i < 36 else 0.30),  # 07:00-09:00
                               now=DAY.replace(hour=7, minute=10))
     assert tip is None or not tip["title"].startswith("Vandaag goedkoop: 07:00")
+
+def test_dashboard_and_morning_push_share_the_advice():
+    slots = _day(_cheap_afternoon)
+    now = DAY.replace(hour=8)
+    advice = appliance_advice(slots, now=now)
+    notification = appliance_tip_today(slots, now=now)
+    assert advice is not None and notification is not None
+    assert advice["title"] == notification["title"]
+    assert advice["body"] == notification["body"]
+    assert advice["assumed_kwh"] == APPLIANCE_TIP_KWH
+    assert appliance_advice(slots, now=DAY.replace(hour=11)) is not None
+    assert appliance_tip_today(slots, now=DAY.replace(hour=11)) is None
+    assert appliance_advice(slots, now=DAY.replace(hour=16)) is None

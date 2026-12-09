@@ -217,10 +217,12 @@ def build_router(ctx: AppContext) -> APIRouter:
         """The weekly digest (BACKLOG B-58 / roadmap P2 "Your week"): what you saved, what the
         system did, one suggested tweak — the same figures the Sunday-evening notification sends
         (see `_run_weekly_digest`), available on demand. Read-only. `week` (YYYY-MM-DD) is any
-        date inside the desired week; omitted = the last COMPLETED Mon-Sun week (the current,
-        still-running week is deliberately not the default — its numbers would keep changing)."""
+        date inside the desired week. Use current for the ongoing local week. The default is
+        the last completed Monday–Sunday week."""
         now_local = datetime.now(UTC).astimezone(ctx.site_tz)
-        if week:
+        if week == "current":
+            anchor = now_local.date()
+        elif week:
             try:
                 anchor = date_cls.fromisoformat(week)
             except ValueError:

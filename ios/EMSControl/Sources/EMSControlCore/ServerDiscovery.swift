@@ -103,8 +103,12 @@ public struct ServerDiscovery {
             throw ServerDiscoveryError.tokenNotAllowed
         }
 
+        let url = try normalizedManualURL(payload.baseURL)
+        guard url.query() == nil, url.fragment() == nil else {
+            throw ServerDiscoveryError.invalidPayload
+        }
         return PairingPayload(
-            baseURL: try normalizedManualURL(payload.baseURL),
+            baseURL: url,
             serverLabel: payload.serverLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         )
     }

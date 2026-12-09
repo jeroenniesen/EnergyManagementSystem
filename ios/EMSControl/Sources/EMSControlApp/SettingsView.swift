@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import EMSControlCore
 
 /// App Settings: privacy/support links + forget server / sign out (#257).
@@ -23,7 +24,25 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Installation") {
+                    if let client = dashboardStore.client {
+                        LabeledContent("Connected server", value: client.baseURL.host ?? "")
+                    }
+                    if isDemo {
+                        Label("Demo data", systemImage: "play.rectangle")
+                    } else if dashboardStore.client != nil {
+                        Label(dashboardStore.failureState.showUnreachableBanner
+                              ? "The app cannot reach EMS" : "Server connected", systemImage: "network")
+                    }
+                }
+
                 PushSettingsSection(isAvailable: !isDemo && dashboardStore.client != nil)
+
+                Section("Appearance") {
+                    Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                        Label("App language and iOS settings", systemImage: "globe")
+                    }
+                }
 
                 Section {
                     Link(destination: AppLinks.privacyPolicyURL()) {
@@ -33,7 +52,7 @@ struct SettingsView: View {
                         Label("Support", systemImage: "questionmark.circle")
                     }
                 } header: {
-                    Text("About")
+                    Text("Support")
                 } footer: {
                     Text("Opens in your browser.")
                 }

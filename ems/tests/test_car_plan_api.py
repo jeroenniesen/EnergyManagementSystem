@@ -315,3 +315,48 @@ def test_sessions_without_store_returns_empty():
     app = create_app(MockSource(), dry_run=True, dev_mode="mock")  # no history store
     body = TestClient(app).get("/api/car/sessions").json()
     assert body == {"sessions": [], "days": 14}
+
+def test_one_time_trip_preview_save_and_remove_preserves_weekly_schedule(tmp_path):
+    ready = datetime.now(UTC) + timedelta(hours=12)
+    trip = {"ready_by": ready.isoformat(), "min_pct": 45}
+    schedule = _all_days_enabled(min_pct=40)
+    with TestClient(_app(tmp_path, token="secret")) as c:
+        headers = {"Authorization": "Bearer secret"}
+        assert c.put("/api/car/next-trip", json=trip).status_code == 401
+        assert c.post("/api/settings", headers=headers, json={
+            "ev.advice_enabled": True, "ev.schedule": json.dumps(schedule),
+        }).status_code == 200
+        assert c.post("/api/car/soc", headers=headers, json={"pct": 80}).status_code == 200
+        before = c.get("/api/car/plan", headers=headers).json()
+        preview = c.get("/api/car/next-trip", headers=headers, params=trip)
+        assert preview.status_code == 200
+        plan = preview.json()
+        deadlines = plan["plan"]["deadlines"]
+        assert sum(d["min_pct"] == 45 for d in deadlines) == 1
+        assert plan["schedule"] == schedule
+        assert c.get("/api/car/plan", headers=headers).json()["next_trip"] is None
+
+        assert c.put("/api/car/next-trip", headers=headers, json=trip).status_code == 200
+        stored = c.get("/api/car/plan", headers=headers).json()
+        assert datetime.fromisoformat(stored["next_trip"]["ready_by"]) == ready
+        assert stored["next_trip"]["min_pct"] == 45
+        assert c.delete("/api/car/next-trip", headers=headers).status_code == 200
+        after = c.get("/api/car/plan", headers=headers).json()
+        assert after["next_trip"] is None
+        assert after["schedule"] == before["schedule"]
+
+
+def test_one_time_trip_rejects_bad_dates_and_an_unreachable_save(tmp_path):
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/settings", json={"ev.advice_enabled": True})
+        c.post("/api/car/soc", json={"pct": 5})
+        local = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+        assert c.get("/api/car/next-trip", params={
+            "ready_by": local.isoformat(), "min_pct": 80,
+        }).status_code == 422
+        draft = {"ready_by": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(), "min_pct": 95}
+        preview = c.get("/api/car/next-trip", params=draft)
+        assert preview.status_code == 200
+        assert not preview.json()["plan"]["deadlines"][0]["feasible"]
+        assert c.put("/api/car/next-trip", json=draft).status_code == 409
+        assert c.get("/api/car/plan").json()["needs_schedule"] is True

@@ -28,6 +28,12 @@ final class PushRegistration {
     private(set) var isRegistering = false
     private(set) var isSendingTest = false
     private(set) var apnsConfigured: Bool?
+    private(set) var preferencesSupported = false
+    private(set) var alertsEnabled = UserDefaults.standard.object(forKey: "push.alerts") as? Bool ?? true
+    private(set) var tipsEnabled = UserDefaults.standard.object(forKey: "push.tips") as? Bool ?? false
+    private(set) var permission: UNAuthorizationStatus?
+    private(set) var testReceivedAt: Date?
+    private var testID: UUID?
     private(set) var statusMessage: LocalizedStringResource?
     private(set) var registrationMessage: LocalizedStringResource?
     private(set) var testMessage: LocalizedStringResource?
@@ -37,6 +43,10 @@ final class PushRegistration {
         self.session = session
         sessionGeneration += 1
         apnsConfigured = nil
+        preferencesSupported = false
+        permission = nil
+        testID = nil
+        testReceivedAt = nil
         statusMessage = nil
         registrationMessage = nil
         testMessage = nil
@@ -73,6 +83,8 @@ final class PushRegistration {
                     registrationMessage = "push.permissionDenied"
                     return
                 }
+                permission = (await notificationCenter.notificationSettings()).authorizationStatus
+                guard generation == sessionGeneration else { return }
                 savePreference(true)
                 isChangingPreference = false
                 requestDeviceToken()
@@ -125,7 +137,8 @@ final class PushRegistration {
                 _ = try? await client.unregisterPushDevice(token: previousToken)
             }
             do {
-                let result = try await client.registerPushDevice(token: token, env: env.rawValue, topic: topic)
+                let result = try await client.registerPushDevice(token: token, env: env.rawValue, topic: topic,
+                                                                 alerts: alertsEnabled, tips: tipsEnabled)
                 guard generation == sessionGeneration else { return }
                 apnsConfigured = result.apnsConfigured
                 statusMessage = nil
@@ -151,9 +164,13 @@ final class PushRegistration {
         guard let client = session.client else { return }
         let generation = sessionGeneration
         do {
+            let settings = await notificationCenter.notificationSettings()
+            guard generation == sessionGeneration else { return }
+            permission = settings.authorizationStatus
             let status = try await client.pushStatus()
             guard generation == sessionGeneration, !Task.isCancelled else { return }
             apnsConfigured = status.apnsConfigured
+            preferencesSupported = status.preferencesSupported == true
             statusMessage = nil
         } catch {
             guard generation == sessionGeneration, !Task.isCancelled else { return }
@@ -166,9 +183,12 @@ final class PushRegistration {
         isSendingTest = true
         defer { isSendingTest = false }
         testMessage = nil
+        testReceivedAt = nil
+        let sentID = UUID()
+        testID = sentID
         let generation = sessionGeneration
         do {
-            let result = try await client.sendTestPush()
+            let result = try await client.sendTestPush(testID: sentID)
             guard generation == sessionGeneration else { return }
             if result.sent == 0 {
                 testMessage = "push.testFailed"
@@ -188,6 +208,37 @@ final class PushRegistration {
             default:
                 testMessage = "push.testFailed"
             }
+        }
+    }
+
+    func receiveTest(id: UUID) {
+        guard id == testID else { return }
+        testReceivedAt = Date()
+    }
+
+    func updateCategories(alerts: Bool, tips: Bool) async {
+        guard let client = session.client, preferencesSupported, isEnabled, !isChangingPreference,
+              let token = defaults.string(forKey: Self.tokenKey),
+              let topic = Bundle.main.bundleIdentifier,
+              let environment = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:])
+        else { return }
+        isChangingPreference = true
+        defer { isChangingPreference = false }
+        let generation = sessionGeneration
+        await deviceWrite?.value
+        guard generation == sessionGeneration, !Task.isCancelled else { return }
+        do {
+            let result = try await client.registerPushDevice(
+                token: token, env: environment.rawValue, topic: topic, alerts: alerts, tips: tips
+            )
+            guard generation == sessionGeneration, result.registered else { return }
+            alertsEnabled = alerts
+            tipsEnabled = tips
+            defaults.set(alerts, forKey: "push.alerts")
+            defaults.set(tips, forKey: "push.tips")
+            registrationMessage = nil
+        } catch {
+            if generation == sessionGeneration { registrationMessage = "push.registrationFailed" }
         }
     }
 

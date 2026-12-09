@@ -93,6 +93,7 @@ from ems.control.service import (
 from ems.detectors import (
     DeviceUnreachableState,
     NotFollowingState,
+    appliance_advice,
     appliance_tip_today,
     battery_not_following,
     charge_blocked_by_cap_notice,
@@ -2728,25 +2729,14 @@ def create_app(
                 p for p in all_slots if p.start.astimezone(site_tz).date() == now_local.date()
             ]
         appliance_tip: dict[str, Any] | None = None
-        tip_hour = int(settings_cache.get("notify.appliance_tip_hour") or 7)
+        tip_hour = int(settings_cache.get("notify.appliance_tip_hour", 7))
         # Only build the inputs inside the detector's own 3 h send window (it is a no-op outside).
         if (bool(settings_cache.get("notify.appliance_tip", True)) and price_slots_today
+                and dev_mode not in ("mock", "replay")
+                and not isinstance(price_source, MockPriceSource)
                 and tip_hour <= now_local.hour < tip_hour + 3):
-            try:
-                # Same inputs as the appliances start advice: solar P50, learned load, the plan's
-                # grid-charge slots. Missing pieces degrade to the prices-only path.
-                scoring = scoring_from_settings(
-                    settings_cache, site_tz=site_tz, **_consumer_start_advice_inputs(now))
-            except Exception:
-                _log.debug("appliance tip: scoring inputs failed, prices only", exc_info=True)
-                scoring = scoring_from_settings(settings_cache, site_tz=site_tz)  # quiet hours
-            appliance_tip = {
-                "price_slots_today": price_slots_today,
-                "scoring": scoring,
-                "send_hour": tip_hour,
-                "min_saving_eur": float(
-                    settings_cache.get("notify.appliance_tip_min_saving_eur", 0.10) or 0.0),
-            }
+            appliance_tip = _appliance_advice_inputs(now, price_slots_today)
+            appliance_tip["send_hour"] = tip_hour
 
         # Issue #128: last fresh measurement per device from the freshness tracker (#79).
         battery_last = freshness.last_update("battery") if freshness is not None else None
@@ -5965,7 +5955,7 @@ def create_app(
         # Secrets are masked (a parallel "<key>.__set" flag tells the UI whether one is stored).
         return {"schema": schema_json(dev_mode), "values": public_values(settings_cache)}
 
-    async def _commit_settings_update(clean: dict) -> JSONResponse:
+    async def _commit_settings_update(clean: dict, request: Request) -> JSONResponse:
         """Persist validated settings, apply side-effects, audit — shared POST settings paths."""
         # #339: refuse the whole payload on a false→true arm until floors pass and stap 2
         # is recorded. Shared by POST /api/settings and POST /api/setup/settings.
@@ -6022,10 +6012,12 @@ def create_app(
             # Record WHICH settings changed — keys only, never values (so a token/secret is never
             # written to the audit log). Secret keys are flagged so the entry reads sensibly.
             keys = sorted(clean)
+            principal = request.scope.get("auth_principal")
             await audit_store.append(
                 datetime.now(UTC).isoformat(), "config_change",
                 f"Changed {len(keys)} setting(s): {', '.join(keys)}",
-                {"keys": keys, "secrets": sorted(k for k in keys if k in SECRET_KEYS)},
+                {"keys": keys, "secrets": sorted(k for k in keys if k in SECRET_KEYS),
+                 "actor": getattr(principal, "username", None)},
             )
         # Tell the caller if any saved key needs a restart to take effect (connection / operational
         # mode are read at startup) — so the UI never implies operational control is live when it
@@ -6073,7 +6065,7 @@ def create_app(
             return JSONResponse(
                 {"detail": "invalid settings", "errors": errors}, status_code=422
             )
-        return await _commit_settings_update(clean)
+        return await _commit_settings_update(clean, request)
 
     @app.post("/api/setup/settings")
     async def post_setup_settings(request: Request, body: dict | None = None) -> JSONResponse:
@@ -6116,7 +6108,7 @@ def create_app(
             return JSONResponse(
                 {"detail": "invalid settings", "errors": errors}, status_code=422
             )
-        return await _commit_settings_update(clean)
+        return await _commit_settings_update(clean, request)
 
     @app.get("/api/status", response_model=StatusResponse, response_model_exclude_unset=True)
     def status() -> dict:
@@ -6488,6 +6480,36 @@ def create_app(
             "load_w_by_slot": load_map,
             "grid_charge_starts": grid_charge,
         }
+
+    def _appliance_advice_inputs(now: datetime, slots: list[Any]) -> dict[str, Any]:
+        try:
+            scoring = scoring_from_settings(
+                settings_cache, site_tz=site_tz, **_consumer_start_advice_inputs(now))
+        except Exception:
+            _log.debug("appliance tip: scoring inputs failed, prices only", exc_info=True)
+            scoring = scoring_from_settings(settings_cache, site_tz=site_tz)
+        return {
+            "price_slots_today": slots,
+            "scoring": scoring,
+            "min_saving_eur": float(
+                settings_cache.get("notify.appliance_tip_min_saving_eur", 0.10) or 0.0),
+        }
+
+    @app.get("/api/appliance-tip")
+    def current_appliance_tip() -> dict:
+        if (dev_mode in ("mock", "replay") or price_source is None
+                or isinstance(price_source, MockPriceSource)
+                or getattr(price_source, "serving_fixed_backup", False)
+                or not settings_cache.get("notify.appliance_tip", True)):
+            return {"advice": None}
+        now = datetime.now(UTC)
+        local_now = now.astimezone(site_tz)
+        slots = [slot for slot in price_source.slots()
+                 if slot.start.astimezone(site_tz).date() == local_now.date()]
+        tip = appliance_advice(now=local_now, **_appliance_advice_inputs(now, slots))
+        if tip is not None:
+            tip["time_zone"] = site_tz.key
+        return {"advice": tip}
 
     app.include_router(build_consumers_router(
         ctx,

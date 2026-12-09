@@ -28,6 +28,7 @@ public struct PushDeviceRemoval: Decodable, Sendable {
 public struct PushStatus: Decodable, Sendable {
     public let apnsConfigured: Bool
     public let devices: Int
+    public let preferencesSupported: Bool?
 }
 
 public struct PushTestResult: Decodable, Sendable {

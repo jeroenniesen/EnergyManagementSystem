@@ -252,16 +252,35 @@ def appliance_tip_today(
     dedupe key keeps it to one). Only when it is worth it: a run of both appliances in this window
     costs at least `min_saving_eur` less than at today's average remaining price. Never on the
     fixed backup tariff (no real prices = no tip). `now` is local time."""
+    midnight = datetime.combine(now.date(), time(), tzinfo=now.tzinfo)
+    start_at = midnight + timedelta(hours=max(0, min(23, int(send_hour))))
+    if not start_at <= now < start_at + APPLIANCE_TIP_SEND_WINDOW:
+        return None
+    tip = appliance_advice(price_slots_today, now=now, scoring=scoring,
+                           min_saving_eur=min_saving_eur)
+    if tip is None:
+        return None
+    return {
+        "key": "appliance_tip", "title": tip["title"], "body": tip["body"],
+        "confidence": "high" if scoring is not None else "medium",
+        "dedupe_key": f"appliance_tip:{now.date().isoformat()}",
+    }
+
+
+def appliance_advice(
+    price_slots_today: list[Any],
+    *,
+    now: datetime,
+    scoring: Any = None,
+    min_saving_eur: float = 0.10,
+) -> dict[str, Any] | None:
+    """The remaining advice for the home screen and morning notification."""
     from ems.consumers.start_advice import (
         _slot_economics,
         instant_in_quiet_hours,
         propose_start_window,
     )
 
-    start_t = time(max(0, min(23, int(send_hour))))
-    if not (start_t <= now.time() < (datetime.combine(now.date(), start_t)
-                                     + APPLIANCE_TIP_SEND_WINDOW).time()):
-        return None
     if not price_slots_today:
         return None
     if any(getattr(s, "origin", "live") == "fixed_backup" for s in price_slots_today):
@@ -301,7 +320,11 @@ def appliance_tip_today(
     price_txt = (f"je krijgt {_eur(-best)}/kWh toe" if best < 0
                  else f"gemiddeld {_eur(best)}/kWh")
     return {
-        "key": "appliance_tip",
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "saving_eur": saving,
+        "assumed_kwh": APPLIANCE_TIP_KWH,
+        "uses_solar": solar,
         "title": f"Vandaag goedkoop: {start:%H:%M}–{end:%H:%M}",
         "body": (
             f"Zet de was- of vaatwasser aan tussen {start:%H:%M} en {end:%H:%M} "
@@ -309,8 +332,6 @@ def appliance_tip_today(
             f"Beide samen scheelt dat zo'n {_eur(saving)} vergeleken met een gemiddeld moment "
             "vandaag."
         ),
-        "confidence": "high" if scoring is not None else "medium",
-        "dedupe_key": f"appliance_tip:{now.date().isoformat()}",
     }
 
 

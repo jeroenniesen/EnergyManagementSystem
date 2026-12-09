@@ -5,6 +5,7 @@ struct InsightsView: View {
     @Bindable var store: InsightsStore
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.requestEMSHelp) private var requestHelp
     let notificationsStore: NotificationsStore
     let savingsRequest: Int
     @State private var showsOpportunities = false
@@ -23,6 +24,17 @@ struct InsightsView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             header
+                            HStack {
+                                Button("This week") {
+                                    proxy.scrollTo("week", anchor: .top)
+                                    Task { await notificationsStore.loadDigest(week: "current") }
+                                }
+                                if store.client != nil {
+                                    Spacer()
+                                    Button("Opportunities") { showsOpportunities = true }
+                                }
+                            }
+                            .buttonStyle(.bordered)
 
                             if store.isStale {
                                 StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
@@ -31,6 +43,12 @@ struct InsightsView: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 if let finance = store.finance {
                                     FinanceInsightsPanel(finance: finance, provisional: store.report?.provisional == true, theme: theme)
+                                    Button("Ask for an explanation") {
+                                        requestHelp(HelpTopic(title: String(localized: "Savings"),
+                                                              question: String(localized: "How is my saving calculated?"),
+                                                              status: store.report?.provisional == true ? "provisional" : nil,
+                                                              date: store.lastUpdatedAt))
+                                    }
                                 }
                                 if store.period == .day, let label = store.report?.label,
                                    let snapshot = dashboardStore.snapshot, label == snapshot.report.label,
@@ -42,6 +60,8 @@ struct InsightsView: View {
                                 }
                             }
                             .id("savings")
+
+                            WeekDigestPanel(store: notificationsStore, theme: theme).id("week")
 
                             if let error = store.errorMessage, store.report == nil {
                                 MessagePanel(text: "Could not load this report. \(error)", systemImage: "wifi.exclamationmark", theme: theme)
@@ -74,7 +94,6 @@ struct InsightsView: View {
                                 FlowReportPanel(report: report, theme: theme)
                             }
 
-                            WeekDigestPanel(store: notificationsStore, theme: theme)
                         }
                         .padding()
                     }
@@ -88,15 +107,6 @@ struct InsightsView: View {
             }
             .emsDemoBanner()
             .navigationTitle("Insights")
-            .toolbar {
-                if store.client != nil {
-                    Button {
-                        showsOpportunities = true
-                    } label: {
-                        Label("Opportunities", systemImage: "lightbulb")
-                    }
-                }
-            }
             .sheet(isPresented: $showsOpportunities) {
                 if let client = store.client {
                     OpportunitiesView(client: client)
@@ -663,19 +673,24 @@ private struct FinanceInsightsPanel: View {
                         .foregroundStyle(themeColor(theme.muted))
                 }
 
-                let steps = finance.totals.billBreakdown
-                if !steps.isEmpty {
-                    BillWaterfall(steps: steps, theme: theme)
-                } else {
-                    LabeledContent("Grid cost", value: euro(finance.totals.gridCostEur))
-                    LabeledContent("Battery wear", value: euro(finance.totals.batteryCostEur))
-                }
+                DisclosureGroup("How savings are calculated") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        let steps = finance.totals.billBreakdown
+                        if !steps.isEmpty {
+                            BillWaterfall(steps: steps, theme: theme)
+                        } else {
+                            LabeledContent("Grid cost", value: euro(finance.totals.gridCostEur))
+                            LabeledContent("Battery wear", value: euro(finance.totals.batteryCostEur))
+                        }
 
-                if let caveat = priceCoverageCaveat {
-                    Label(caveat, systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(themeColor(theme.muted))
-                        .fixedSize(horizontal: false, vertical: true)
+                        if let caveat = priceCoverageCaveat {
+                            Label(caveat, systemImage: "info.circle")
+                                .font(.caption)
+                                .foregroundStyle(themeColor(theme.muted))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.top, 8)
                 }
 
                 if finance.days.count > 1 {

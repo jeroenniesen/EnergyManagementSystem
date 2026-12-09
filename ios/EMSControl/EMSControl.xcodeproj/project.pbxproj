@@ -31,6 +31,7 @@
 		54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 378862CC33548C4C96596B8A /* ConnectionView.swift */; };
 		58F3D814DBFE8DE2988FC32A /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922974D3E5EFAB723E1B86D9 /* ChatView.swift */; };
 		5D3E676405A9AC5E9B819120 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D90E4C3625F5CBBBB665180 /* Theme.swift */; };
+		698CD74EBDDB68BA314B03CA /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */; };
 		71EE4BF19B1AE73BBF143945 /* WidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3115F953EFDB46663E1E7408 /* WidgetSupport.swift */; };
 		729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */; };
 		7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D934C791ABD074D7BA3D403E /* Localizable.xcstrings */; };
@@ -62,6 +63,7 @@
 		EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720F711D71B00AC0F6976700 /* APIClient.swift */; };
 		EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CB1980979D24B5EA49FBE4 /* AppShellView.swift */; };
 		F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */; };
+		F2D27A4EC4B79AF392325A49 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */; };
 		F9D6B9F8ED1B8F823AE35213 /* EMSWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCEB78668E11698B72193C5B /* EMSWidgetViews.swift */; };
 		FF2E27B3E205F138D4DE7C8B /* NotificationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */; };
 /* End PBXBuildFile section */
@@ -147,6 +149,7 @@
 		3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreachableFailureBanner.swift; sourceTree = "<group>"; };
 		47CA1BE6EC241811C4F93B46 /* PushModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushModels.swift; sourceTree = "<group>"; };
 		4D90E4C3625F5CBBBB665180 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = EMSControlCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesGeometry.swift; sourceTree = "<group>"; };
 		666215802737C6356279F9E7 /* CarTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarTab.swift; sourceTree = "<group>"; };
@@ -176,6 +179,7 @@
 		C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C44D90E919EBD89422A67BCB /* NotificationsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsStore.swift; sourceTree = "<group>"; };
 		C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D934C791ABD074D7BA3D403E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
@@ -225,6 +229,7 @@
 				81C65C37F0360A3E36856B3C /* EMSWidgetBundle.swift */,
 				FCEB78668E11698B72193C5B /* EMSWidgetViews.swift */,
 				A516714D923D0B43BA82A7CA /* Info.plist */,
+				587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */,
 				C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */,
 			);
 			path = EMSWidget;
@@ -301,6 +306,7 @@
 				93334206BA35A14EC4153324 /* EMSControl.entitlements */,
 				DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */,
 				001C06DC7E770182FD4B1DBB /* Info.plist */,
+				D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */,
 				257B061EB9A96671DDB32DC5 /* InsightsView.swift */,
 				D934C791ABD074D7BA3D403E /* Localizable.xcstrings */,
 				29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */,
@@ -471,6 +477,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				698CD74EBDDB68BA314B03CA /* Localizable.xcstrings in Resources */,
 				B89A9A0ED173E773CA085069 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -488,6 +495,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */,
+				F2D27A4EC4B79AF392325A49 /* InfoPlist.xcstrings in Resources */,
 				7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */,
 				04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */,
 				CE05537D943C4DEF4E95F80E /* demo-chat.json in Resources */,

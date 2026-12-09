@@ -96,6 +96,37 @@ public struct APIClient: Sendable {
         )
     }
 
+    public func lastSourceReading(for signal: String) async throws -> Date? {
+        struct Health: Decodable {
+            struct Source: Decodable {
+                let key: String
+                let updatedAt: String?
+            }
+            let sources: [Source]
+        }
+        let health = try await get("api/device-health", as: Health.self)
+        return health.sources.first { $0.key == signal }?.updatedAt.flatMap(ISOTimestamp.parse)
+    }
+
+    public func fetchApplianceTip() async throws -> ApplianceTip? {
+        try await get("api/appliance-tip", as: ApplianceTipResponse.self).advice
+    }
+
+    public func previewCarNextTrip(_ trip: CarNextTrip) async throws -> CarPlanSnapshot {
+        var query = URLComponents()
+        query.queryItems = [.init(name: "ready_by", value: trip.readyBy),
+                            .init(name: "min_pct", value: String(trip.minPct))]
+        return try await get("api/car/next-trip?" + (query.percentEncodedQuery ?? ""), as: CarPlanSnapshot.self)
+    }
+
+    public func saveCarNextTrip(_ trip: CarNextTrip) async throws -> CarPlanSnapshot {
+        try await jsonRequest("api/car/next-trip", method: "PUT", body: JSONEncoder.ems.encode(trip))
+    }
+
+    public func clearCarNextTrip() async throws -> CarPlanSnapshot {
+        try await jsonRequest("api/car/next-trip", method: "DELETE")
+    }
+
     public func fetchStatus() async throws -> StatusSnapshot {
         try await get("api/status", as: StatusSnapshot.self)
     }
@@ -331,27 +362,35 @@ public struct APIClient: Sendable {
         }
     }
 
-    public func registerPushDevice(token: String, env: String, topic: String) async throws -> PushDeviceRegistration {
-        try await pushRequest(
-            "api/push/devices", method: "POST",
-            body: ["token": token, "env": env, "topic": topic]
-        )
+    public func registerPushDevice(
+        token: String, env: String, topic: String, alerts: Bool? = nil, tips: Bool? = nil
+    ) async throws -> PushDeviceRegistration {
+        struct Registration: Encodable {
+            let token: String
+            let env: String
+            let topic: String
+            let alerts: Bool?
+            let tips: Bool?
+        }
+        let body = Registration(token: token, env: env, topic: topic, alerts: alerts, tips: tips)
+        return try await jsonRequest("api/push/devices", method: "POST", body: JSONEncoder().encode(body))
     }
 
     public func unregisterPushDevice(token: String) async throws -> PushDeviceRemoval {
-        try await pushRequest("api/push/devices", method: "DELETE", body: ["token": token])
+        try await jsonRequest("api/push/devices", method: "DELETE", body: JSONEncoder().encode(["token": token]))
     }
 
     public func pushStatus() async throws -> PushStatus {
         try await get("api/push/status", as: PushStatus.self)
     }
 
-    public func sendTestPush() async throws -> PushTestResult {
-        try await pushRequest("api/push/test", method: "POST")
+    public func sendTestPush(testID: UUID? = nil) async throws -> PushTestResult {
+        let body = try testID.map { try JSONEncoder().encode(["test_id": $0.uuidString]) }
+        return try await jsonRequest("api/push/test", method: "POST", body: body)
     }
 
-    private func pushRequest<T: Decodable>(
-        _ path: String, method: String, body: [String: String]? = nil
+    private func jsonRequest<T: Decodable>(
+        _ path: String, method: String, body: Data? = nil
     ) async throws -> T {
         var request = URLRequest(url: url(path))
         request.httpMethod = method
@@ -360,7 +399,7 @@ public struct APIClient: Sendable {
         }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+            request.httpBody = body
         }
         let (data, response) = try await transport.data(for: request)
         guard (200 ..< 300).contains(response.statusCode) else {

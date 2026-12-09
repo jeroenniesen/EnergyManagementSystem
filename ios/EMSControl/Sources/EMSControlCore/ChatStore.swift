@@ -16,10 +16,14 @@ public struct ChatMessage: Equatable, Identifiable {
     public let id = UUID()
     public let role: ChatRole
     public let text: String
+    public let source: String?
+    public let receivedAt: Date?
 
-    public init(role: ChatRole, text: String) {
+    public init(role: ChatRole, text: String, source: String? = nil, receivedAt: Date? = nil) {
         self.role = role
         self.text = text
+        self.source = source
+        self.receivedAt = receivedAt
     }
 }
 
@@ -115,17 +119,27 @@ public final class ChatStore {
         faqItems = try demoData.faq().items
     }
 
-    public func send(question: String) async {
+    public func send(question: String, context: String? = nil) async {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isBusy, canSendFreeform else { return }
         messages.append(ChatMessage(role: .user, text: trimmed))
         isBusy = true
-        defer { isBusy = false }
+        let generation = sessionGeneration
+        defer { if generation == sessionGeneration { isBusy = false } }
         do {
-            let response = try await (client?.sendChat(question: trimmed) ?? demoData.chatResponse())
-            messages.append(ChatMessage(role: .assistant, text: response.answer))
+            // The chat endpoint caps input at 500 characters. Reserve room for the visible
+            // on-screen context so a long question cannot silently drop its time or status.
+            let prompt = context.map {
+                let context = String($0.prefix(140))
+                return String(trimmed.prefix(498 - context.count)) + "\n\n" + context
+            } ?? trimmed
+            let response = try await (client?.sendChat(question: prompt) ?? demoData.chatResponse())
+            guard generation == sessionGeneration else { return }
+            messages.append(ChatMessage(role: .assistant, text: response.answer,
+                                        source: response.source, receivedAt: Date()))
             lastError = nil
         } catch {
+            guard generation == sessionGeneration else { return }
             lastError = String(describing: error)
         }
     }

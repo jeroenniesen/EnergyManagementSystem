@@ -242,7 +242,9 @@ def test_push_routes_register_status_unregister_and_test(tmp_path, monkeypatch):
                                               "topic": TOPIC})
         assert r.status_code == 200 and r.json() == {"registered": True,
                                                      "apns_configured": False}
-        assert c.get("/api/push/status").json() == {"apns_configured": False, "devices": 1}
+        assert c.get("/api/push/status").json() == {
+            "apns_configured": False, "devices": 1, "preferences_supported": True,
+        }
         assert c.post("/api/push/test").status_code == 409            # APNs not configured
         assert c.request("DELETE", "/api/push/devices",
                          json={"token": TOKEN_A}).json() == {"removed": True}
@@ -257,3 +259,27 @@ def test_deliver_stops_when_the_time_budget_is_spent(tmp_path, monkeypatch):
                      [apns.Device(c * 64, "production", TOPIC) for c in "abc"], "t", "b", "k",
                      post=post)
     assert (r.sent, r.failed, calls) == (0, 3, [])
+
+def test_push_preferences_are_device_scoped_and_weekly_requires_opt_in(tmp_path):
+    db = str(tmp_path / "prefs.sqlite")
+    device = apns.Device(TOKEN_A, "production", TOPIC, "alice")
+    assert push_devices.upsert(db, device)
+    assert push_devices.list_devices(db, notification_key="weekly_digest") == []
+    assert push_devices.list_devices(db, notification_key="battery_down") == [device]
+
+    assert push_devices.upsert(db, device, preferences=(False, True))
+    assert push_devices.list_devices(db, readonly=True, notification_key="watchdog_down") == []
+    assert push_devices.list_devices(db, notification_key="weekly_digest") == [device]
+    assert push_devices.list_devices(db, notification_key="appliance_tip") == [device]
+
+    reassigned = apns.Device(TOKEN_A, "production", TOPIC, "bob")
+    assert push_devices.upsert(db, reassigned)
+    assert push_devices.list_devices(db, notification_key="weekly_digest") == []
+    assert push_devices.list_devices(db, notification_key="battery_down") == [reassigned]
+
+
+def test_test_push_carries_the_receipt_id():
+    data = json.loads(apns.payload("Test", "Test message", "push_test", test_id="example"))
+    assert data["key"] == "push_test"
+    assert data["test_id"] == "example"
+    assert "test_id" not in json.loads(apns.payload("Test", "Test message", "battery_down"))

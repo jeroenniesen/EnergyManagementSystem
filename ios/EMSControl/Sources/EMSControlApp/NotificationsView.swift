@@ -7,6 +7,8 @@ import EMSControlCore
 // (self-sufficient %, solar kWh, battery adjustments), best day, one tweak, coverage note, and
 // the same ‹ › week stepper. Numbers the week can't measure show "--", never a fabricated €0.
 struct WeekDigestPanel: View {
+    @State private var comparedWeek: String?
+    @State private var comparison: Double?
     let store: NotificationsStore
     let theme: EMSTheme
 
@@ -37,6 +39,16 @@ struct WeekDigestPanel: View {
                         .foregroundStyle(themeColor(theme.muted))
                 }
                 .accessibilityElement(children: .combine)
+
+                if comparedWeek == digest.mondayAnchor, let comparison {
+                    if abs(comparison) < 0.005 {
+                        Text("Same saving as the previous week").font(.caption)
+                    } else {
+                        Text(comparison >= 0
+                             ? "Saved \(euro(abs(comparison))) more than the previous week"
+                             : "Saved \(euro(abs(comparison))) less than the previous week").font(.caption)
+                    }
+                }
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { facts(digest) }
@@ -71,6 +83,13 @@ struct WeekDigestPanel: View {
             .notifCardBackground(theme)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Your week")
+            .task(id: digest) {
+                comparedWeek = nil
+                let difference = await store.priorWeekSavingDifference(for: digest)
+                guard !Task.isCancelled else { return }
+                comparison = difference
+                comparedWeek = digest.mondayAnchor
+            }
         }
     }
 
@@ -198,8 +217,17 @@ struct NotificationsListView: View {
                     } else if store.items.isEmpty {
                         emptyNote("No notifications yet.", systemImage: "bell")
                     } else {
-                        ForEach(store.items) { item in
-                            NotificationRow(item: item, theme: theme)
+                        ForEach(incidentRows) { item in
+                            if let key = IncidentIdentity.family(item.key) {
+                                NavigationLink {
+                                    IncidentDetailView(key: key, episode: IncidentIdentity.episode(item), store: store)
+                                } label: {
+                                    NotificationRow(item: item, theme: theme)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                NotificationRow(item: item, theme: theme)
+                            }
                         }
                     }
                 }
@@ -223,6 +251,14 @@ struct NotificationsListView: View {
             if store.client != nil {
                 await store.refresh()
             }
+        }
+    }
+
+    private var incidentRows: [NotificationItem] {
+        var seen = Set<String>()
+        return store.items.filter { item in
+            guard let episode = IncidentIdentity.episode(item) else { return true }
+            return seen.insert(episode).inserted
         }
     }
 
@@ -338,5 +374,116 @@ private extension View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(themeColor(theme.line), lineWidth: 1)
             }
+    }
+}
+
+
+enum IncidentIdentity {
+    static func family(_ key: String) -> String? {
+        switch key {
+        case "battery_down", "battery_up", "battery_stale", "battery_missing": "battery_contact"
+        case "p1_down", "p1_up", "grid_stale", "grid_missing": "grid_contact"
+        case "battery_not_following", "battery_following_again": "battery_following"
+        default: nil
+        }
+    }
+
+    static func episode(_ item: NotificationItem) -> String? {
+        guard let family = family(item.key),
+              let stamp = item.dedupeKey?.split(separator: ":", maxSplits: 1).last else { return nil }
+        return family + ":" + stamp
+    }
+
+    static func recovered(_ key: String) -> Bool {
+        ["battery_up", "p1_up", "battery_following_again"].contains(key)
+    }
+}
+
+struct IncidentDetailView: View {
+    @Environment(DashboardStore.self) private var dashboard
+    @Environment(\.requestEMSHelp) private var requestHelp
+    @State private var sourceMeasuredAt: Date?
+    let key: String
+    var episode: String? = nil
+    let store: NotificationsStore
+
+    private var history: [NotificationItem] {
+        let matching = store.items.filter { (IncidentIdentity.family($0.key) ?? $0.key) == key }
+        guard let group = episode ?? matching.first.flatMap(IncidentIdentity.episode) else { return matching }
+        return matching.filter { IncidentIdentity.episode($0) == group }
+    }
+
+    var body: some View {
+        List {
+            if dashboard.failureState.showUnreachableBanner {
+                Label("The app cannot reach EMS", systemImage: "wifi.slash")
+                if let date = dashboard.lastUpdatedAt {
+                    LabeledContent("Last contact", value: date.formatted(date: .abbreviated, time: .shortened))
+                }
+            } else {
+                let active = dashboard.snapshot?.alerts.alerts.first { (IncidentIdentity.family($0.key) ?? $0.key) == key }
+                if let latest = history.first, IncidentIdentity.recovered(latest.key), episode != nil || active == nil {
+                    Label("Recovery confirmed by EMS", systemImage: "checkmark.circle")
+                } else if let alert = active {
+                    Section {
+                        Label("Open incident", systemImage: "exclamationmark.triangle")
+                        Text(alert.message).font(.headline)
+                        if let safe = alert.safe { Text(safe) }
+                        if let doing = alert.emsDoing { Text(doing) }
+                        if let action = alert.action { Text(action) }
+                    }
+                } else if !history.isEmpty {
+                    Label("Waiting for recovery confirmation", systemImage: "clock")
+                } else {
+                    Text("No current incident details are available.")
+                }
+                if let last = sourceMeasuredAt {
+                    LabeledContent("Last source reading", value: last.formatted(date: .abbreviated, time: .shortened))
+                }
+                if let next = dashboard.nextRefreshAt, next > Date() {
+                    LabeledContent("Next check", value: next.formatted(date: .omitted, time: .shortened))
+                }
+                if let contact = dashboard.lastUpdatedAt {
+                    LabeledContent("Last checked", value: contact.formatted(date: .omitted, time: .shortened))
+                }
+            }
+            if !history.isEmpty {
+                Section("Incident history") {
+                    ForEach(history) { item in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.title).font(.headline)
+                            Text(item.body)
+                            if let date = ISOTimestamp.parse(item.ts) {
+                                Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+                            }
+                        }
+                    }
+                }
+            }
+            Button("Ask for an explanation") {
+                requestHelp(HelpTopic(title: String(localized: "System incident"),
+                                      question: String(localized: "What can I check to resolve this incident?"),
+                                      status: key, date: dashboard.lastUpdatedAt))
+            }
+        }
+        .navigationTitle("System incident")
+        .task { await refreshDetails() }
+        .refreshable {
+            await dashboard.refresh()
+            await refreshDetails()
+        }
+    }
+
+    private func refreshDetails() async {
+        guard let client = store.client else { return }
+        async let notices: Void = store.refresh()
+        let signal = switch key {
+        case "battery_contact", "battery_following": "battery"
+        case "grid_contact": "grid"
+        default: key.split(separator: "_").first.map(String.init) ?? key
+        }
+        let measured = try? await client.lastSourceReading(for: signal)
+        if !Task.isCancelled { sourceMeasuredAt = measured }
+        await notices
     }
 }
