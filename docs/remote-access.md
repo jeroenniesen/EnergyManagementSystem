@@ -34,6 +34,21 @@ opt-in. Design, trust boundaries and threat model:
 [`adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Until it ships, VPN is the only
 supported remote path.
 
+**Built so far (#501):** the remote listener and its policy (`ems/remote/gate.py`). Requests that
+arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy connects) are:
+
+- **off by default**: every request is 404 until an admin turns remote access on;
+- **allowlisted**: only `GET`/`HEAD` on an explicit list of read routes; every other route and
+  method — writes, settings, users, tokens, invites, export, restart, login, the SPA — is 404.
+  `ems/tests/test_remote_gate.py` walks the whole route table against the list;
+- **authenticated**: a user session or access token is required; legacy shared-token installs get
+  nothing remotely;
+- **VIEW for everyone**, admins included;
+- **liveness only** on `/health/live`; failed credentials trip a short global lockout; forwarded
+  headers are dropped before the app sees them.
+
+The enrolment, tunnel and certificate parts follow in the next #501 PRs.
+
 ### Explicitly out of scope for v1
 
 Cloudflare Tunnel/Access, Tailscale, and any public reverse proxy / hosted proxy are **not**
