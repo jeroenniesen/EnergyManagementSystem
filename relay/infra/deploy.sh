@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Preview or deploy the EMS relay infrastructure as a deployment stack (#500).
+#
+#   relay/infra/deploy.sh what-if   # show what would change, deploys nothing
+#   relay/infra/deploy.sh deploy    # create/update the stack
+#
+# Personal values come from the environment, never from the repo:
+#   EMS_RELAY_ALERT_EMAIL   e-mail for budget and availability alerts (required)
+#   EMS_RELAY_SSH_PUBKEY    path to the admin SSH public key (default ~/.ssh/ems-relay.pub)
+#   EMS_RELAY_RG            resource group (default JN-WEU-EMSRELAY-01)
+set -euo pipefail
+
+cmd="${1:-what-if}"
+here="$(cd "$(dirname "$0")" && pwd)"
+rg="${EMS_RELAY_RG:-JN-WEU-EMSRELAY-01}"
+pubkey_file="${EMS_RELAY_SSH_PUBKEY:-$HOME/.ssh/ems-relay.pub}"
+: "${EMS_RELAY_ALERT_EMAIL:?set EMS_RELAY_ALERT_EMAIL}"
+
+[ -r "$pubkey_file" ] || { echo "SSH public key not found: $pubkey_file" >&2; exit 1; }
+operator_id="$(az ad signed-in-user show --query id -o tsv)"
+
+params=(
+  --parameters "$here/main.bicepparam"
+  --parameters "sshPublicKey=$(cat "$pubkey_file")"
+  --parameters "operatorObjectId=$operator_id"
+  --parameters "alertEmail=$EMS_RELAY_ALERT_EMAIL"
+)
+
+case "$cmd" in
+  what-if)
+    az deployment group what-if -g "$rg" --template-file "$here/main.bicep" "${params[@]}"
+    ;;
+  deploy)
+    # denyDelete: resources in the stack cannot be deleted outside the stack.
+    # Resources removed from main.bicep are deleted on the next deploy (action-on-unmanage).
+    az stack group create \
+      --name ems-relay \
+      -g "$rg" \
+      --template-file "$here/main.bicep" \
+      "${params[@]}" \
+      --action-on-unmanage deleteResources \
+      --deny-settings-mode denyDelete \
+      --deny-settings-excluded-principals "$operator_id" \
+      --yes
+    ;;
+  *)
+    echo "usage: $0 what-if|deploy" >&2
+    exit 2
+    ;;
+esac

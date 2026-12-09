@@ -1,0 +1,38 @@
+#cloud-config
+# EMS relay VM bootstrap (#500). The relay container itself is installed by #499's deploy step.
+# Swap before the package upgrade: 1 GiB RAM is tight for apt.
+swap:
+  filename: /swapfile
+  size: 1G
+  maxsize: 1G
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - unattended-upgrades
+
+write_files:
+  # Security updates every night; reboot at 04:00 if a package needs it.
+  - path: /etc/apt/apt.conf.d/52ems-relay-unattended
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  # Container logs rotate; nothing grows without bound on a 32 GB disk.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {"log-driver": "local", "log-opts": {"max-size": "10m", "max-file": "3"}, "live-restore": true}
+
+runcmd:
+  - [systemctl, enable, docker]
+  - [systemctl, restart, docker]
+  - [mkdir, -p, /opt/ems-relay]
+  - [chmod, "0750", /opt/ems-relay]

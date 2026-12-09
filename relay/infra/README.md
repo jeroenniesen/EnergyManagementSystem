@@ -1,0 +1,74 @@
+# EMS relay — Azure infrastructure (#500)
+
+Bicep for the relay host described in `docs/adr/2026-12-08-ems-relay.md`, deployed as a
+**deployment stack** into the existing resource group `JN-WEU-EMSRELAY-01` (West Europe).
+
+| Resource | SKU | ≈ €/month |
+|---|---|---|
+| VM `jn-weu-emsrelay-vm` | Standard_B2ats_v2 (x64, 2 vCPU, 1 GiB), Ubuntu 24.04 LTS, Trusted Launch | 7.15 |
+| OS disk | StandardSSD_LRS 32 GB (E4) | 2.50 |
+| Public IP | Standard, static IPv4 | 3.50 |
+| Storage `jnweuemsrelay01st` | StorageV2 Standard_ZRS: relay tables + `exports` | < 0.50 |
+| Key Vault `jn-weu-emsrelay-kv` | Standard, RBAC, purge protection; APNs EC P-256 key | < 0.10 |
+| VNet, NSG, NIC, action group, budget | — | 0 |
+| VM availability alert | metric alert | 0.10 |
+
+**Total ≈ €14/month.** The ARM B2pts_v2 is ~€0.75 cheaper but has Trusted Launch disabled.
+
+## Design
+
+- **Inbound:** only TCP 443 (nginx SNI router) and 7000 (frps control). No port 80 (TLS-ALPN-01)
+  and **no SSH**: use `az vm run-command invoke`, or add a temporary NSG rule for one IP.
+- **No secrets on the VM:** the VM's managed identity has Key Vault Crypto User (sign with the APNs
+  key), Storage Table Data Contributor and Storage Blob Data Contributor on `exports` only.
+  Shared-key access on storage is off.
+- **Network:** Storage and Key Vault firewalls deny everything except the relay subnet (service
+  endpoints; no paid private endpoints).
+- **The VM is stateless:** relay state lives in Table Storage; a broken VM is a redeploy.
+- **Maintenance:** platform patching (`AutomaticByPlatform`) plus unattended-upgrades with a 04:00
+  reboot. Docker comes from the Ubuntu archive: security fixes arrive automatically, other Docker
+  updates with the regular Ubuntu updates.
+- **The stack** deletes resources that are removed from `main.bicep` and blocks deleting them
+  outside the stack (`denyDelete`), except by the operator who deploys it.
+- **Key Vault:** purge protection on, soft delete 7 days (fixed at creation). The vault holds only
+  the APNs key, which can be re-imported from the `.p8`.
+
+## Changing the VM or cloud-init
+
+`customData` cannot change on an existing VM. Because the VM holds no data, the procedure is:
+delete the VM and its three role assignments (they would otherwise point at the old identity),
+then run `deploy.sh deploy`. The budget start date is fixed in `main.bicepparam`; Cost Management
+rejects start dates too far in the past, so update it when redeploying the budget much later.
+
+## Deploy
+
+Personal values come from the environment and are never committed:
+
+```sh
+export EMS_RELAY_ALERT_EMAIL=you@example.com   # budget + availability alerts
+# EMS_RELAY_SSH_PUBKEY defaults to ~/.ssh/ems-relay.pub (emergency access only)
+relay/infra/deploy.sh what-if    # preview, changes nothing
+relay/infra/deploy.sh deploy     # create/update the stack
+```
+
+## Importing the APNs key (once, and on rotation)
+
+Bicep cannot import a local key, and the key should not appear in any deployment. After the
+deploy, open the vault firewall for your IP for the import only:
+
+```sh
+kv=jn-weu-emsrelay-kv
+myip=$(curl -4 -s https://api.ipify.org)   # Key Vault IP rules are IPv4 only
+az keyvault network-rule add --name "$kv" --ip-address "$myip/32"
+sleep 120   # IP rules and a fresh role assignment take a few minutes; retry on 403
+az keyvault key import --vault-name "$kv" --name apns-signing \
+  --pem-file /path/to/AuthKey_XXXXXXXXXX.p8 --ops sign verify --protection software
+az keyvault network-rule remove --name "$kv" --ip-address "$myip/32"
+```
+
+The next stack deploy also resets the firewall to the Bicep state.
+
+## DNS (Cloudflare, by hand)
+
+Point `relay.ems` and `*.ems` (A records) at the `publicIp` output, **DNS only (grey cloud)**:
+a proxied record breaks the TLS passthrough. Add the CAA record from the ADR on `ems.azurevlog.com`.
