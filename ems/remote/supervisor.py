@@ -233,8 +233,12 @@ class RemoteSupervisor:
         self._set("off")
 
     async def _end(self, name: str) -> None:
-        """Terminate a child, kill it after the grace period; never leaves it running."""
-        p = self._procs.pop(name, None)
+        """Terminate a child, kill it after the grace period; never leaves it running.
+
+        The child stays tracked until it is gone: if this is cancelled half-way (``stop()``
+        cancels the loop that called it), ``stop()`` still finds it and ends it.
+        """
+        p = self._procs.get(name)
         if p is not None and p.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 p.terminate()
@@ -245,6 +249,8 @@ class RemoteSupervisor:
                     p.kill()
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(p.wait(), 5)
+        if self._procs.get(name) is p:
+            self._procs.pop(name)
         self._pidfile(name).unlink(missing_ok=True)
 
     async def _sleep(self, seconds: float) -> bool:

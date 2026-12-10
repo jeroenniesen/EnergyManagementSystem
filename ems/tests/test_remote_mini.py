@@ -480,35 +480,54 @@ def test_a_flapping_tunnel_backs_off(tmp_path, state):
 
 def test_frpc_that_ignores_sigterm_is_killed(tmp_path, state):
     state.save(enrolment())
-    script = ("trap '' TERM\n"
+    # Each start records its own pid: polling ``_procs`` misses short-lived runs on a fast host.
+    pid_file = tmp_path / "pids"
+    script = (f'echo $$ >> "{pid_file}"\n'
+              "trap '' TERM\n"
               'echo "[I] [ems] start proxy success"\n'
               'echo "[I] try to connect to server..."\nexec sleep 30')
-    pids = []
 
-    def until(s):
-        p = s._procs.get("frpc")
-        if p is not None and p.pid not in pids:
-            pids.append(p.pid)
-        return len(pids) >= 2
+    def started() -> list[int]:
+        return [int(x) for x in pid_file.read_text().split()] if pid_file.exists() else []
 
-    run_frpc_loop(tmp_path, state, script, until=until, term_grace_s=0.2)
+    run_frpc_loop(tmp_path, state, script, until=lambda s: len(started()) >= 2, term_grace_s=0.2)
+    pids = started()
+    assert len(pids) >= 2
     for pid in pids:
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)
 
 
-def test_a_leftover_process_of_ours_is_stopped(tmp_path, state):
+def test_a_leftover_process_of_ours_is_stopped(tmp_path, state, monkeypatch):
     import subprocess
 
-    bin_dir = tmp_path / "remote" / "bin"
-    bin_dir.mkdir(parents=True)
-    fake = bin_dir / "frpc-0.0.0"
-    fake.symlink_to("/bin/sleep")  # a copy would be killed by macOS code signing
-    proc = subprocess.Popen([str(fake), "30"])
+    import ems.remote.supervisor as supervisor
+
+    # A real child, but no fake binary under our bin dir: macOS kills a copied system binary
+    # (code signing) and a multi-call coreutils (uutils) refuses an unknown argv[0].
+    proc = subprocess.Popen(["sleep", "30"])
+    monkeypatch.setattr(supervisor, "_is_ours", lambda pid, bin_dir: pid == proc.pid)
+    (tmp_path / "remote").mkdir()
     (tmp_path / "remote" / "frpc.pid").write_text(str(proc.pid))
     sup = RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081)
     sup._reap_stale()
     assert proc.wait(timeout=5) == -15
+
+
+def test_ownership_is_read_from_the_process_command_line(tmp_path):
+    import shutil
+    import subprocess
+
+    from ems.remote.supervisor import _is_ours
+
+    sleep = Path(shutil.which("sleep"))
+    proc = subprocess.Popen([str(sleep), "30"])
+    try:
+        assert _is_ours(proc.pid, sleep.parent)
+        assert not _is_ours(proc.pid, tmp_path / "remote" / "bin")
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 def test_stale_processes_are_only_reaped_when_they_are_ours(tmp_path, state, monkeypatch):
