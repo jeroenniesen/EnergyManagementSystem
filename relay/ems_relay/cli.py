@@ -56,7 +56,7 @@ async def serve(cfg: RelayConfig) -> None:
     from websockets.asyncio.server import serve as ws_serve
 
     from .api import public_app
-    from .tunnel import MAX_FRAME, MAX_HELLO, Limits, TunnelHub
+    from .tunnel import SNI_READ_LIMIT, Limits, TunnelHub, ws_server_options
 
     store = open_store(cfg.store_url)
     await store.open()
@@ -73,14 +73,9 @@ async def serve(cfg: RelayConfig) -> None:
         public_app(service), host=cfg.public_bind[0], port=cfg.public_bind[1], log_config=None,
         access_log=False, server_header=False, proxy_headers=False, lifespan="off",
     ))
-    # Pings every 30 s; a connection without a pong for another 60 s is closed. No compression:
-    # the bytes are TLS. Small frames and queues keep memory per stream bounded.
-    tunnel_ws = await ws_serve(
-        hub.ws_handler, *cfg.tunnel_bind, process_request=hub.process_request,
-        compression=None, max_size=MAX_FRAME, max_queue=4, ping_interval=30, ping_timeout=60,
-        server_header=None, open_timeout=10, close_timeout=5,
-    )
-    sni = await asyncio.start_server(hub.handle_client, *cfg.sni_bind, limit=MAX_HELLO)
+    tunnel_ws = await ws_serve(hub.ws_handler, *cfg.tunnel_bind,
+                               process_request=hub.process_request, **ws_server_options())
+    sni = await asyncio.start_server(hub.handle_client, *cfg.sni_bind, limit=SNI_READ_LIMIT)
     tasks = [
         asyncio.create_task(_periodic(REFRESH_S, service.refresh_minis)),
         asyncio.create_task(_periodic(FLUSH_S, service.flush_last_seen)),
@@ -92,6 +87,8 @@ async def serve(cfg: RelayConfig) -> None:
     finally:
         sni.close()
         tunnel_ws.close()
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(tunnel_ws.wait_closed(), 10)
         for t in tasks:
             t.cancel()
         with contextlib.suppress(Exception):

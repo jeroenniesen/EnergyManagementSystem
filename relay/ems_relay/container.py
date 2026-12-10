@@ -167,14 +167,17 @@ async def run_container(cfg: RelayConfig) -> int:
 
 
 def healthcheck(cfg: RelayConfig) -> int:
-    """Container health: the app answers, and nginx, Caddy, the tunnel WebSockets and the SNI
+    """Container health: the API and the tunnel answer /health, and nginx, Caddy and the SNI
     listener accept connections."""
     try:
-        host, port = cfg.public_bind
-        with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=3) as r:  # noqa: S310
-            if r.status != 200:
-                return 1
-        for h, p in (("127.0.0.1", 8443), ("127.0.0.1", 8444), cfg.tunnel_bind, cfg.sni_bind):
+        # The API and the tunnel's WebSocket server both answer /health on loopback (a bare
+        # connect to the WebSocket port would log a failed handshake every 30 s).
+        for host, port in (cfg.public_bind, cfg.tunnel_bind):
+            url = f"http://{host}:{port}/health"
+            with urllib.request.urlopen(url, timeout=3) as r:  # noqa: S310
+                if r.status != 200:
+                    return 1
+        for h, p in (("127.0.0.1", 8443), ("127.0.0.1", 8444), cfg.sni_bind):
             with socket.create_connection((h, p), timeout=3):
                 pass
     except OSError as exc:

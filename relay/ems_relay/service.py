@@ -7,7 +7,6 @@ invite codes or tokens).
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 import re
 import time
@@ -15,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import crypto
 from .config import RelayConfig
-from .ratelimit import RateLimiter
+from .ratelimit import RateLimiter, ip_key
 from .store import AuditEvent, Invite, Mini, MiniIdTaken, Store, StoreError
 from .tunnel import TunnelDenied
 
@@ -55,25 +54,6 @@ def parse_tunnel_auth(header: str) -> dict[str, str] | None:
     return out if set(out) == {"mini_id", "ts", "nonce", "sig"} else None
 
 
-def ip_key(address: str | None) -> str:
-    """Rate-limit key for a client address: the IPv4 address, or the IPv6 /64."""
-    if not address:
-        return "?"
-    host = address
-    if address.count(":") == 1 or (address.startswith("[") and "]:" in address):
-        host = address.rsplit(":", 1)[0]
-    host = host.strip("[]")
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return host[:64]
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped:
-            return str(ip.ipv4_mapped)
-        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
-    return str(ip)
-
-
 class RelayService:
     def __init__(
         self,
@@ -111,7 +91,7 @@ class RelayService:
             if minis is not None:
                 self._minis = {m.mini_id: m for m in minis}
             if self.hub is not None:
-                for mini_id in self.hub.connected():
+                for mini_id in self.hub.known():
                     if self.active_mini(mini_id) is None:
                         self.hub.drop(mini_id)
 

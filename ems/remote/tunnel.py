@@ -17,7 +17,9 @@ import json
 import logging
 import random
 import secrets
+import socket
 import ssl
+import struct
 import time
 from collections.abc import Callable
 
@@ -56,6 +58,16 @@ def auth_header(key: Ed25519PrivateKey, mini_id: str, now: float) -> str:
     ts, nonce = int(now), secrets.token_urlsafe(16)
     sig = b64url(key.sign(signing_message(PURPOSE, mini_id, ts, nonce)))
     return f"EMS-Ed25519 mini_id={mini_id}, ts={ts}, nonce={nonce}, sig={sig}"
+
+
+def reset(writer: asyncio.StreamWriter) -> None:
+    """Close with a TCP reset (RST), not a FIN: ``transport.abort()`` alone sends a FIN, which
+    the other side would read as a clean end."""
+    sock = writer.get_extra_info("socket")
+    if sock is not None:
+        with contextlib.suppress(OSError):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    writer.transport.abort()
 
 
 async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws, *,
@@ -102,15 +114,17 @@ async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws,
     try:
         first_eof: float | None = None
         while True:
-            done, _ = await asyncio.wait({up, down}, timeout=1.0,
+            # Only wait on what still runs: a finished task would return at once (busy loop).
+            running = {t for t in (up, down) if not t.done()}
+            done, _ = await asyncio.wait(running, timeout=1.0,
                                          return_when=asyncio.FIRST_COMPLETED)
-            if down in done:
+            if down.done():
                 exc = down.exception()
                 peer_code = getattr(ws, "close_code", None)
                 if exc is not None or peer_code not in (None, CLOSE_NORMAL):
                     code = CLOSE_ABORT
                 break
-            if up in done and up.exception() is not None:
+            if up.done() and up.exception() is not None:
                 code = CLOSE_ABORT
                 break
             if eofs["tcp"].is_set() and eofs["ws"].is_set():
@@ -118,10 +132,15 @@ async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws,
             now = loop.time()
             if (eofs["tcp"].is_set() or eofs["ws"].is_set()) and first_eof is None:
                 first_eof = now
-            if first_eof is not None and now - first_eof > linger_s:
+            # Linger counts from the first EOF or the last data after it, whichever is later:
+            # a long answer after a half-close keeps flowing.
+            if first_eof is not None and now - max(first_eof, last[0]) > linger_s:
                 break
             if now - last[0] > idle_s:
                 break
+    except asyncio.CancelledError:
+        code = CLOSE_ABORT  # revoked or shutting down: reset the TCP side, never a clean FIN
+        raise
     finally:
         for t in (up, down):
             t.cancel()
@@ -129,7 +148,7 @@ async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws,
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
         if code == CLOSE_ABORT:
-            writer.transport.abort()
+            reset(writer)
         else:
             writer.close()
         with contextlib.suppress(Exception):

@@ -61,6 +61,9 @@ class RelayConfig:
         ttl = int(env.get("RELAY_INVITE_TTL_HOURS", "24"))
         if not 1 <= ttl <= 168:
             raise ConfigError("RELAY_INVITE_TTL_HOURS must be 1..168")
+        rate = int(env.get("RELAY_TUNNEL_RATE_BPS", "1000000"))
+        if not 65_536 <= rate <= 1_000_000_000:
+            raise ConfigError("RELAY_TUNNEL_RATE_BPS must be 65536..1000000000 (bytes/s)")
         return cls(
             relay_hostname=relay_hostname,
             mini_zone=mini_zone,
@@ -71,5 +74,5 @@ class RelayConfig:
             nginx_map_path=Path(map_path) if map_path else None,
             invite_ttl_hours=ttl,
             max_minis=int(env.get("RELAY_MAX_MINIS", "100")),
-            tunnel_rate_bps=int(env.get("RELAY_TUNNEL_RATE_BPS", "1000000")),
+            tunnel_rate_bps=rate,
         )

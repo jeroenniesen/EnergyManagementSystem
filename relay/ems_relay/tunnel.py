@@ -22,6 +22,8 @@ import json
 import logging
 import re
 import secrets
+import socket
+import struct
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -31,6 +33,8 @@ from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
+from .ratelimit import ip_key
+
 if TYPE_CHECKING:
     from .service import RelayService
 
@@ -38,6 +42,7 @@ log = logging.getLogger(__name__)
 
 CONTROL_PATH = "/v1/tunnel"
 DATA_PATH = "/v1/tunnel/data"
+HEALTH_PATH = "/health"  # loopback only (Caddy routes just the two tunnel paths here)
 MAX_FRAME = 64 * 1024
 MAX_HELLO = 16 * 1024
 MAX_PROXY_LINE = 107  # PROXY protocol v1, CRLF included
@@ -213,6 +218,7 @@ class Bucket:
         self.tokens, self.at = burst, clock()
 
     async def take(self, n: int) -> None:
+        n = min(n, int(self.burst))  # a frame larger than the burst would otherwise wait forever
         while True:
             now = self.clock()
             self.tokens = min(self.burst, self.tokens + (now - self.at) * self.rate)
@@ -221,6 +227,16 @@ class Bucket:
                 self.tokens -= n
                 return
             await asyncio.sleep(max((n - self.tokens) / self.rate, 0.001))
+
+
+def reset(writer: asyncio.StreamWriter) -> None:
+    """Close with a TCP reset (RST), not a FIN: ``transport.abort()`` alone sends a FIN, which
+    the other side would read as a clean end."""
+    sock = writer.get_extra_info("socket")
+    if sock is not None:
+        with contextlib.suppress(OSError):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    writer.transport.abort()
 
 
 async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws, *,
@@ -271,16 +287,18 @@ async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws,
     try:
         first_eof: float | None = None
         while True:
-            done, _ = await asyncio.wait({up, down}, timeout=1.0,
+            # Only wait on what still runs: a finished task would return at once (busy loop).
+            running = {t for t in (up, down) if not t.done()}
+            done, _ = await asyncio.wait(running, timeout=1.0,
                                          return_when=asyncio.FIRST_COMPLETED)
-            if down in done:
+            if down.done():
                 # The peer closed the WebSocket (or broke the protocol).
                 exc = down.exception()
                 peer_code = getattr(ws, "close_code", None)
                 if exc is not None or peer_code not in (None, CLOSE_NORMAL):
                     code = CLOSE_ABORT
                 break
-            if up in done and up.exception() is not None:
+            if up.done() and up.exception() is not None:
                 code = CLOSE_ABORT
                 break
             if eofs["tcp"].is_set() and eofs["ws"].is_set():
@@ -288,10 +306,15 @@ async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws,
             now = loop.time()
             if (eofs["tcp"].is_set() or eofs["ws"].is_set()) and first_eof is None:
                 first_eof = now
-            if first_eof is not None and now - first_eof > linger_s:
+            # Linger counts from the first EOF or the last data after it, whichever is later:
+            # a long answer after a half-close keeps flowing.
+            if first_eof is not None and now - max(first_eof, last[0]) > linger_s:
                 break
             if now - last[0] > idle_s:
                 break
+    except asyncio.CancelledError:
+        code = CLOSE_ABORT  # revoked or shutting down: reset the TCP side, never a clean FIN
+        raise
     finally:
         for t in (up, down):
             t.cancel()
@@ -299,12 +322,28 @@ async def splice(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ws,
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
         if code == CLOSE_ABORT:
-            writer.transport.abort()
+            reset(writer)
         else:
             writer.close()
         with contextlib.suppress(Exception):
             await writer.wait_closed()
     return code
+
+
+# --------------------------------------------------------------------------- servers
+
+
+def ws_server_options() -> dict[str, Any]:
+    """Settings of the tunnel's WebSocket server, shared by ``serve`` and the tests.
+
+    Pings every 30 s, closed after 60 s more without a pong. No compression (the bytes are TLS).
+    Small frames and queues keep memory per stream bounded.
+    """
+    return {"compression": None, "max_size": MAX_FRAME, "max_queue": 4, "ping_interval": 30,
+            "ping_timeout": 60, "server_header": None, "open_timeout": 10, "close_timeout": 5}
+
+
+SNI_READ_LIMIT = MAX_HELLO  # StreamReader limit of the SNI listener
 
 
 # --------------------------------------------------------------------------- hub
@@ -362,6 +401,7 @@ class TunnelHub:
         self.tasks: dict[str, set[asyncio.Task]] = {}
         self.per_ip: Counter[tuple[str, str]] = Counter()
         self.buckets: dict[str, Bucket] = {}
+        self._background: set[asyncio.Task] = set()
         zone = re.escape(service.cfg.mini_zone)
         self._name_re = re.compile(rf"([a-z2-9]{{12}})\.{zone}")
 
@@ -369,6 +409,15 @@ class TunnelHub:
 
     def connected(self) -> list[str]:
         return list(self.controls)
+
+    def known(self) -> set[str]:
+        """Minis with a control connection or with open streams (which outlive control)."""
+        return set(self.controls) | {m for m, tasks in self.tasks.items() if tasks}
+
+    def _later(self, coro) -> None:
+        task = asyncio.ensure_future(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
 
     def mini_for(self, sni: str | None) -> str | None:
         m = self._name_re.fullmatch(sni or "")
@@ -389,7 +438,7 @@ class TunnelHub:
         c = self.controls.pop(mini_id, None)
         if c is not None:
             self._purge(c.session)
-            asyncio.ensure_future(c.ws.close(CLOSE_REVOKED, "revoked"))
+            self._later(c.ws.close(CLOSE_REVOKED, "revoked"))
         for t, p in list(self.tickets.items()):
             if p.mini_id == mini_id:
                 del self.tickets[t]
@@ -406,6 +455,8 @@ class TunnelHub:
         ip = forwarded_ip(peer, request.headers.get("X-Forwarded-For"))
         auth = request.headers.get("Authorization", "")
         try:
+            if path == HEALTH_PATH:
+                return conn.respond(200, "ok\n")
             if path == CONTROL_PATH:
                 conn.ems_mini = await self.service.authenticate_tunnel(auth, ip)  # type: ignore[attr-defined]
             elif path == DATA_PATH:
@@ -437,7 +488,11 @@ class TunnelHub:
         self.controls[mini_id] = c
         if old is not None:
             self._purge(old.session)
-            asyncio.ensure_future(old.ws.close(CLOSE_REPLACED, "replaced"))
+            self._later(old.ws.close(CLOSE_REPLACED, "replaced"))
+        if self.service.active_mini(mini_id) is None:  # revoked while upgrading
+            del self.controls[mini_id]
+            await ws.close(CLOSE_REVOKED, "revoked")
+            return
         log.info("tunnel connected", extra={"mini_id": mini_id})
         try:
             async for _ in ws:
@@ -471,7 +526,7 @@ class TunnelHub:
         counted = False
         try:
             async with asyncio.timeout(HELLO_TIMEOUT_S):
-                ip = parse_proxy_v1(await reader.readuntil(b"\n"))
+                ip = ip_key(parse_proxy_v1(await reader.readuntil(b"\n")))  # IPv6 per /64
                 sni, hello = await read_client_hello(reader)
             mini_id = self.mini_for(sni)
             if mini_id is None or self.service.active_mini(mini_id) is None:
@@ -519,6 +574,6 @@ class TunnelHub:
                     del self.per_ip[(mini_id, ip)]
             if not writer.is_closing():
                 if p is None or p.code == CLOSE_ABORT:
-                    writer.transport.abort()
+                    reset(writer)
                 else:
                     writer.close()

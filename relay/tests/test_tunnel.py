@@ -218,13 +218,17 @@ class Env:
         self.mini_id, self.hostname = out["mini_id"], out["hostname"]
         self.hub = TunnelHub(self.service, self.limits)
         self.service.hub = self.hub
+        # The same server settings as production (``cli.serve``).
         self.ws_server = await serve(self.hub.ws_handler, "127.0.0.1", 0,
-                                     process_request=self.hub.process_request, compression=None,
-                                     max_size=tunnel.MAX_FRAME, server_header=None)
+                                     process_request=self.hub.process_request,
+                                     **tunnel.ws_server_options())
         self.ws_port = self.ws_server.sockets[0].getsockname()[1]
-        self.sni = await asyncio.start_server(self.hub.handle_client, "127.0.0.1", 0)
+        self.sni = await asyncio.start_server(self.hub.handle_client, "127.0.0.1", 0,
+                                              limit=tunnel.SNI_READ_LIMIT)
         self.sni_port = self.sni.sockets[0].getsockname()[1]
-        if self.backend_kind == "tls":
+        if self.backend_kind == "slow":
+            self.backend = await asyncio.start_server(self._slow_backend, "127.0.0.1", 0)
+        elif self.backend_kind == "tls":
             ctx, self.fingerprint = self_signed(self.hostname)
             self.backend = await asyncio.start_server(self._tls_backend, "127.0.0.1", 0,
                                                       ssl=ctx)
@@ -259,12 +263,24 @@ class Env:
     async def _raw_backend(self, reader, writer) -> None:
         """Reads until EOF, then answers with the byte count and SHA-256 of what it got."""
         self.backend_conns.append(writer)
-        data = await reader.read(-1)
-        if data.endswith(b"RESET"):
-            writer.transport.abort()
-            return
+        data = b""
+        while chunk := await reader.read(65536):
+            data += chunk
+            if data.endswith(b"RESET"):  # reset while the client is still sending
+                tunnel.reset(writer)
+                return
         writer.write(f"{len(data)} {hashlib.sha256(data).hexdigest()}".encode())
         await writer.drain()
+        writer.close()
+
+    async def _slow_backend(self, reader, writer) -> None:
+        """Reads until EOF, then answers in 8 chunks 0.15 s apart (longer than the linger)."""
+        self.backend_conns.append(writer)
+        await reader.read(-1)
+        for i in range(8):
+            writer.write(f"chunk{i};".encode())
+            await writer.drain()
+            await asyncio.sleep(0.15)
         writer.close()
 
     def start_client(self, *, key=None, clock=time.time, **kw) -> None:
@@ -284,10 +300,27 @@ class Env:
     async def connected(self) -> None:
         await self.until(lambda: self.mini_id in self.hub.controls)
 
-    async def open_raw(self, sni: str | None = None, ip: str = "203.0.113.7"):
+    async def open_raw(self, ip: str = "203.0.113.7"):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.sni_port)
-        writer.write(f"PROXY TCP4 {ip} 10.0.0.4 51000 8443\r\n".encode())
+        family, dst = ("TCP6", "2001:db8:ffff::1") if ":" in ip else ("TCP4", "10.0.0.4")
+        writer.write(f"PROXY {family} {ip} {dst} 51000 8443\r\n".encode())
         return reader, writer
+
+    async def refused(self, ip: str = "203.0.113.7") -> bool:
+        """True when a client for this Mini is closed at once instead of being served."""
+        reader, writer = await self.open_raw(ip=ip)
+        writer.write(client_hello(self.hostname))
+        try:
+            return await asyncio.wait_for(reader.read(-1), 2) == b""
+        except ConnectionError:
+            return True
+        finally:
+            writer.close()
+
+    async def raw_control(self):
+        url = f"ws://127.0.0.1:{self.ws_port}/v1/tunnel"
+        return connect(url, proxy=None, additional_headers={
+            "Authorization": self.key.tunnel_auth(self.mini_id)})
 
     async def tls_get(self, sni: str | None = None, ip: str = "203.0.113.7"):
         reader, writer = await self.open_raw(ip=ip)
@@ -339,10 +372,10 @@ def test_a_reset_at_the_mini_ends_the_client_connection(service, mini_key):
             env.start_client()
             await env.connected()
             reader, writer = await env.open_raw()
+            # No half-close first: after its own FIN, macOS reports a peer's reset as a plain EOF.
             writer.write(client_hello(env.hostname) + b"RESET")
-            writer.write_eof()
-            with contextlib.suppress(ConnectionError):
-                assert await asyncio.wait_for(reader.read(-1), 5) == b""
+            with pytest.raises(ConnectionResetError):  # a reset, not a clean end
+                await asyncio.wait_for(reader.read(-1), 5)
 
     run(go())
 
@@ -350,10 +383,11 @@ def test_a_reset_at_the_mini_ends_the_client_connection(service, mini_key):
 def test_unknown_and_offline_names_are_dropped(service, mini_key):
     async def go():
         async with Env(service, mini_key) as env:
-            for sni in (env.hostname, f"zzzzzzzzzzzz.{ZONE}"):  # offline Mini; unknown Mini
-                reader, writer = await env.open_raw()
-                writer.write(client_hello(sni))
-                assert await asyncio.wait_for(reader.read(-1), 5) == b""
+            assert await env.refused()  # offline Mini
+            reader, writer = await env.open_raw()
+            writer.write(client_hello(f"zzzzzzzzzzzz.{ZONE}"))  # unknown Mini
+            with pytest.raises(ConnectionResetError):
+                await asyncio.wait_for(reader.read(-1), 5)
             assert not env.hub.tickets
 
     run(go())
@@ -430,15 +464,18 @@ def test_a_new_control_connection_replaces_the_old(service, mini_key):
             async with connect(url, proxy=None, additional_headers=auth()) as first:
                 await env.connected()
                 old = env.hub.controls[env.mini_id].session
-                env.hub.tickets["t" * 22] = tunnel.Parked(
-                    env.mini_id, old, time.monotonic() + 5,
-                    asyncio.get_running_loop().create_future())
+                reader, writer = await env.open_raw()  # parked: the first never answers
+                writer.write(client_hello(env.hostname))
+                assert json.loads(await asyncio.wait_for(first.recv(), 5))["t"] == "open"
                 async with connect(url, proxy=None, additional_headers=auth()):
                     with pytest.raises(ConnectionClosed) as exc:
                         await asyncio.wait_for(first.recv(), 5)
                     assert exc.value.rcvd.code == tunnel.CLOSE_REPLACED
                     assert env.hub.controls[env.mini_id].session != old
                     assert not env.hub.tickets  # the old session's tickets are gone
+                    # ...and its parked client is closed at once, not after the 3 s wait.
+                    with contextlib.suppress(ConnectionError):
+                        assert await asyncio.wait_for(reader.read(-1), 1) == b""
 
     run(go())
 
@@ -465,22 +502,171 @@ def test_a_ticket_is_single_use(service, mini_key):
     run(go())
 
 
-def test_limits_per_client_ip(service, mini_key):
+def test_limits_per_client_ip_and_per_ipv6_64(service, mini_key):
     async def go():
         limits = Limits(streams_per_ip_per_mini=2, wait_for_mini_s=3, linger_s=1, idle_s=30)
         async with Env(service, mini_key, limits=limits) as env:
             env.start_client()
             await env.connected()
             held = [await env.tls_get(ip="203.0.113.9") for _ in range(2)]
-            with pytest.raises((asyncio.IncompleteReadError, ConnectionError, ssl.SSLError,
-                                TimeoutError)):
-                await env.tls_get(ip="203.0.113.9")
+            assert await env.refused(ip="203.0.113.9")
             fp, _, w = await env.tls_get(ip="203.0.113.10")  # another client still gets in
             assert fp == env.fingerprint
-            for _, _, writer in [*held, (None, None, w)]:
+            held.append((None, None, w))
+            # IPv6 counts per /64: other addresses of the same network share the limit.
+            held += [await env.tls_get(ip=f"2001:db8:1:2::{i}") for i in (1, 2)]
+            assert await env.refused(ip="2001:db8:1:2::3")
+            held.append(await env.tls_get(ip="2001:db8:1:3::1"))
+            for _, _, writer in held:
                 writer.close()
 
     run(go())
+
+
+def test_limits_per_mini_and_parked(service, mini_key):
+    async def go():
+        limits = Limits(streams_per_mini=3, parked_per_mini=2, wait_for_mini_s=0.5, linger_s=1)
+        async with Env(service, mini_key, limits=limits) as env:
+            async with await env.raw_control() as control:  # a Mini that never answers
+                await env.connected()
+                parked = []
+                for i in range(2):
+                    r, w = await env.open_raw(ip=f"203.0.113.{20 + i}")
+                    w.write(client_hello(env.hostname))
+                    parked.append((r, w))
+                    await control.recv()
+                assert await env.refused(ip="203.0.113.30")  # third waiting client: refused
+                # A ticket that is not used expires: the waiting clients are closed.
+                for r, w in parked:
+                    with contextlib.suppress(ConnectionError):
+                        assert await asyncio.wait_for(r.read(-1), 3) == b""
+                    w.close()
+                await env.until(lambda: not env.hub.tickets and not env.hub.tasks[env.mini_id])
+            await env.until(lambda: env.mini_id not in env.hub.controls)
+            env.start_client()
+            await env.connected()
+            held = [await env.tls_get(ip=f"203.0.113.{40 + i}") for i in range(3)]
+            assert await env.refused(ip="203.0.113.50")  # fourth stream for this Mini
+            for _, _, w in held:
+                w.close()
+
+    run(go())
+
+
+def test_cli_revocation_closes_streams_that_outlived_their_control(service, mini_key, store):
+    async def go():
+        async with Env(service, mini_key) as env:
+            url = f"ws://127.0.0.1:{env.ws_port}/v1/tunnel/data"
+            async with await env.raw_control() as control:
+                await env.connected()
+                reader, writer = await env.open_raw()
+                writer.write(client_hello(env.hostname))
+                ticket = json.loads(await control.recv())["ticket"]
+                data = await connect(url, proxy=None,
+                                     additional_headers={"Authorization": f"EMS-Ticket {ticket}"})
+                await data.recv()  # the replayed ClientHello: the stream is established
+            await env.until(lambda: env.mini_id not in env.hub.controls)
+            assert env.hub.tasks[env.mini_id]  # the stream outlives its control connection
+            await store.revoke_mini(env.mini_id, time.time())  # as the CLI does
+            await env.service.refresh_minis()
+            await env.until(lambda: not env.hub.tasks[env.mini_id])
+            with pytest.raises(ConnectionResetError):
+                await asyncio.wait_for(reader.read(-1), 2)
+            with pytest.raises(ConnectionClosed):
+                await asyncio.wait_for(data.recv(), 2)
+
+    run(go())
+
+
+def test_a_long_answer_after_a_half_close_is_not_cut_off(service, mini_key):
+    async def go():
+        limits = Limits(wait_for_mini_s=3, linger_s=0.3, idle_s=30)
+        async with Env(service, mini_key, limits=limits, backend="slow") as env:
+            env.start_client(linger_s=0.3)
+            await env.connected()
+            reader, writer = await env.open_raw()
+            writer.write(client_hello(env.hostname) + b"request")
+            writer.write_eof()
+            answer = await asyncio.wait_for(reader.read(-1), 5)  # 8 × 0.15 s > 0.3 s linger
+            assert answer == b"".join(f"chunk{i};".encode() for i in range(8))
+
+    run(go())
+
+
+def test_splice_does_not_spin_after_a_half_close(monkeypatch):
+    class QuietWs:
+        close_code = None
+
+        def __init__(self):
+            self.sent, self._never = [], asyncio.Event()
+
+        async def send(self, msg):
+            self.sent.append(msg)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            await self._never.wait()
+
+    async def go():
+        calls = [0]
+        real_wait = asyncio.wait
+
+        async def counting(*a, **k):
+            calls[0] += 1
+            return await real_wait(*a, **k)
+
+        server_side: list = []
+        server = await asyncio.start_server(
+            lambda r, w: server_side.append((r, w)), "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        await asyncio.sleep(0.05)
+        r2, w2 = server_side[0]
+        w2.write_eof()  # the TCP peer half-closes at once
+        ws = QuietWs()
+        monkeypatch.setattr(asyncio, "wait", counting)
+        task = asyncio.create_task(tunnel.splice(reader, writer, ws, linger_s=0.6))
+        for mod in (tunnel, client_mod):
+            assert mod is not None
+        code = await asyncio.wait_for(task, 3)
+        assert code == tunnel.CLOSE_NORMAL and ws.sent == [tunnel.EOF]
+        assert calls[0] < 10, f"busy loop: asyncio.wait called {calls[0]} times"
+        w2.close()
+        server.close()
+
+    run(go())
+
+
+def test_health_on_the_tunnel_port(service, mini_key):
+    async def go():
+        async with Env(service, mini_key) as env:
+            reader, writer = await asyncio.open_connection("127.0.0.1", env.ws_port)
+            writer.write(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
+            assert (await asyncio.wait_for(reader.readline(), 5)).startswith(b"HTTP/1.1 200")
+            writer.close()
+
+    run(go())
+
+
+def test_bucket_never_waits_forever_for_a_large_frame():
+    async def go():
+        b = tunnel.Bucket(rate=1000, burst=1000)
+        await asyncio.wait_for(b.take(64 * 1024), 3)
+
+    run(go())
+
+
+def test_tunnel_rate_is_validated():
+    from ems_relay.config import ConfigError, RelayConfig
+
+    env = {"RELAY_HOSTNAME": "relay.example.test", "RELAY_MINI_ZONE": ZONE,
+           "RELAY_STORE": "sqlite::memory:"}
+    assert RelayConfig.from_env(env).tunnel_rate_bps == 1_000_000
+    for bad in ("0", "1000"):
+        with pytest.raises(ConfigError):
+            RelayConfig.from_env({**env, "RELAY_TUNNEL_RATE_BPS": bad})
 
 
 def test_bandwidth_bucket_delays_instead_of_buffering():

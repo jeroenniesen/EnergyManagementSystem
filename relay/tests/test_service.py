@@ -163,6 +163,9 @@ class FakeHub:
     def connected(self):
         return self._connected
 
+    def known(self):
+        return set(self._connected)
+
     def drop(self, mini_id):
         self.dropped.append(mini_id)
 
@@ -196,7 +199,7 @@ def test_last_seen_is_batched_and_kept_fresh_while_connected(service, store, min
 
 
 def test_ip_keys_group_ipv6_by_64():
-    from ems_relay.service import ip_key
+    from ems_relay.ratelimit import ip_key
 
     assert ip_key("203.0.113.7:51000") == "203.0.113.7"
     assert ip_key("[2001:db8:1:2::5]:51000") == ip_key("2001:db8:1:2:ffff::9") \
