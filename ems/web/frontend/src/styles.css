@@ -3508,3 +3508,20 @@ body {
 @media (max-width: 520px) {
   .chat-fab { right: 12px; bottom: 12px; padding: 9px 14px; }
 }
+
+/* Settings → Access & security → Remote access (#501). */
+.remote-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 10px 0;
+  font-size: 0.9rem;
+}
+.remote-facts dt { color: var(--muted); }
+.remote-facts dd { margin: 0; overflow-wrap: anywhere; }
+.remote-facts code { font-size: 0.8rem; }
+.remote-detail { color: var(--muted); font-size: 0.85rem; }
+.remote-details { margin: 6px 0 10px; }
+.remote-details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+.remote-leave { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.remote-leave p { flex-basis: 100%; margin: 0; }

@@ -6,6 +6,7 @@ import {
   exportModelFromSettingsValues,
 } from "./ExportModelConfirmBanner";
 import { AdminAccess } from "./Admin";
+import { RemoteAccess } from "./RemoteAccess";
 import { AutomationBoundsCard } from "./AutomationBounds";
 import { apiFetch, clearToken } from "./auth";
 import {
@@ -217,6 +218,10 @@ const ACCESS_SIGNED_IN_SEARCH_TERMS = [
   "logout",
   "api token",
   "api tokens",
+  "remote",
+  "remote access",
+  "op afstand",
+  "relay",
 ] as const;
 
 // Fields moved OUT of Settings into the Car tab: the weekly schedule, the car picker, and the
@@ -1597,6 +1602,8 @@ export function Settings({
               )}
               {active === "access" && auth?.authenticated && <AccountTokens />}
               {active === "access" && isAdmin && <AdminAccess />}
+              {/* #501: enrol with the EMS relay; admin + password session only (server-enforced). */}
+              {active === "access" && isAdmin && <RemoteAccess />}
 
               {/* #246 / B-35 slice 1: read-only "what EMS may do" before editable control fields. */}
               {active === "control" && <AutomationBoundsCard refreshKey={boundsRefreshKey} />}

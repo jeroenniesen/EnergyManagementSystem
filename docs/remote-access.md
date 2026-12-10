@@ -53,8 +53,12 @@ arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy conne
   are dropped before the app sees them.
 
 **Enrolment, tunnel and certificate (#501, backend):** no configuration on the Mini beyond the
-invite code. An admin, signed in interactively on the LAN, calls the admin-only and
-session-only `/api/remote` routes (the settings screen follows in the next PR):
+invite code. An admin, signed in with a password on the LAN, opens **Settings → Access &
+security → Remote access**, enters the code and is done: enrolling switches remote access on at
+once. The same screen shows the address, the tunnel state (with what to do for `clock_wrong` and
+`revoked`), the certificate's expiry, a warning if it does not match the pinned key, and lets the
+admin switch it off or disconnect. An access token gets a "sign in with your password" hint
+instead. The screen uses the admin-only and session-only `/api/remote` routes:
 
 | Route | What |
 |---|---|
