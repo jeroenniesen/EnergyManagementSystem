@@ -174,3 +174,42 @@ test.describe("pairing a phone", () => {
     expect(removed).toBe("d_abc");
   });
 });
+
+test("every user pairs their own phone from their Profile", async ({ page, request, baseURL }) => {
+  test.setTimeout(40_000);
+  await signInAsAdmin(page, request);
+  let devices: unknown[] = [];
+  const calls: string[] = [];
+  await page.route("**/api/remote/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    calls.push(`${req.method()} ${path}`);
+    if (path === "/api/remote/phones" && req.method() === "GET") {
+      await route.fulfill({ json: { available: true, devices } });
+    } else if (path === "/api/remote/pairing" && req.method() === "POST") {
+      devices = [{ id: "d_own", name: "iPhone", username: "e2e-admin",
+        created_at: new Date().toISOString(), last_used_at: null,
+        expires_at: "2027-03-10T18:00:00+00:00", expired: false }];
+      await route.fulfill({ json: { code: "ABCDEFGHJKMNPQRSTUVWXYZ234",
+        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+        remote_url: "https://abcdefghjkmn.home.example.test", pins: { primary: "p", backup: "b" } } });
+    } else if (path === "/api/remote/phones/d_own" && req.method() === "DELETE") {
+      devices = [];
+      await route.fulfill({ status: 204, body: "" });
+    } else {
+      await route.fulfill({ status: 404, json: { detail: "unexpected" } });
+    }
+  });
+
+  await page.goto(`${baseURL!.replace("127.0.0.1", LAN_HOST)}/`);
+  await page.getByTestId("nav-manage").click();
+  await page.getByTestId("manage-tab-profile").click();
+  await expect(page.getByTestId("remote-phones")).toBeVisible();
+  await expect(page.getByText("Je telefoon, ook onderweg")).toBeVisible();
+  await expect(page.locator("#ios-pairing-title")).toHaveCount(0); // the LAN-only QR gives way
+  await page.getByTestId("remote-pair-start").click();
+  await expect(page.getByTestId("remote-phone-d_own")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "iPhone verwijderen" }).click();
+  await expect(page.getByTestId("remote-phone-d_own")).toHaveCount(0);
+  expect(calls).not.toContain("GET /api/remote/devices"); // never the admin list
+});

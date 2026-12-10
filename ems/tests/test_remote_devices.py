@@ -139,6 +139,17 @@ def test_a_code_works_once_and_binds_the_device_to_its_user(store):
                                                                device.id)
 
 
+def test_a_new_code_replaces_the_users_pending_one(store):
+    _, pub = new_key()
+    first, _ = run(store.s.create_pairing_code(store.uid))
+    theirs, _ = run(store.s.create_pairing_code(store.other))
+    second, _ = run(store.s.create_pairing_code(store.uid))
+    with pytest.raises(PairingError):
+        run(store.s.claim(first, "Phone", pub))
+    run(store.s.claim(second, "Phone", pub))
+    run(store.s.claim(theirs, "Theirs", new_key()[1]))  # another user's code is untouched
+
+
 def test_codes_expire_after_ten_minutes(store):
     _, pub = new_key()
     code, _ = run(store.s.create_pairing_code(store.uid))
@@ -323,6 +334,7 @@ def web(tmp_path):
         await s.init()
         uid = await s.create_user("admin", hash_password(PW), "admin")
         access = await s.create_token(uid, "access", name="admin", tier="admin")
+        await s.create_user("sam", hash_password(PW), "reader")
         await s.close()
         return access
 
@@ -335,12 +347,14 @@ def web(tmp_path):
         app.state.remote_manager = FakeManager()
         login = lan.post("/api/auth/login", json={"username": "admin", "password": PW})
         session = {"Authorization": f"Bearer {login.json()['token']}"}
-        yield SimpleNamespace(app=app, lan=lan, session=session,
+        login = lan.post("/api/auth/login", json={"username": "sam", "password": PW})
+        reader = {"Authorization": f"Bearer {login.json()['token']}"}
+        yield SimpleNamespace(app=app, lan=lan, session=session, reader=reader,
                               access={"Authorization": f"Bearer {access}"})
 
 
-def claim(w, name="iPhone"):
-    code = w.lan.post("/api/remote/pairing", headers=w.session).json()["code"]
+def claim(w, name="iPhone", headers=None):
+    code = w.lan.post("/api/remote/pairing", headers=headers or w.session).json()["code"]
     key, pub = new_key()
     r = w.lan.post("/api/remote/devices", json={"code": code, "name": name, "public_key": pub})
     assert r.status_code == 201, r.text
@@ -368,7 +382,7 @@ def test_pairing_flow_over_the_lan(web):
                        headers={"Authorization": f"Bearer {body['token']}"}).status_code == 401
 
 
-def test_pairing_needs_an_admin_session(web):
+def test_pairing_needs_a_password_session(web):
     assert web.lan.post("/api/remote/pairing").status_code == 401
     assert web.lan.post("/api/remote/pairing", headers=web.access).status_code == 403
     assert web.lan.get("/api/remote/devices", headers=web.access).status_code == 403
@@ -460,3 +474,48 @@ def test_each_phone_has_its_own_rate_limit(web, monkeypatch):
     remote = TestClient(web.app.state.remote_app)
     assert [remote.get("/api/status", auth=a).status_code for _ in range(3)] == [200, 200, 429]
     assert remote.get("/api/status", auth=b).status_code == 200
+
+
+# every user pairs their own phones -------------------------------------------------------------
+
+
+def test_any_user_pairs_a_phone_for_themselves(web):
+    body, auth = claim(web, "Sam's phone", headers=web.reader)
+    devices = web.lan.get("/api/remote/devices", headers=web.session).json()["devices"]
+    assert [(d["name"], d["username"]) for d in devices] == [("Sam's phone", "sam")]
+    assert web.lan.get("/api/status", auth=auth).status_code == 200
+    # A reader gets nothing of the admin surface.
+    assert web.lan.get("/api/remote", headers=web.reader).status_code == 403
+    assert web.lan.get("/api/remote/devices", headers=web.reader).status_code == 403
+    assert web.lan.delete(f"/api/remote/devices/{body['device_id']}",
+                          headers=web.reader).status_code == 403
+
+
+def test_each_user_sees_and_removes_only_their_own_phones(web):
+    mine, _ = claim(web, "Admin's phone")
+    theirs, auth = claim(web, "Sam's phone", headers=web.reader)
+    r = web.lan.get("/api/remote/phones", headers=web.reader)
+    assert r.status_code == 200 and r.json()["available"] is True
+    assert [d["name"] for d in r.json()["devices"]] == ["Sam's phone"]
+    assert web.lan.delete(f"/api/remote/phones/{mine['device_id']}",
+                          headers=web.reader).status_code == 404  # not theirs
+    assert web.lan.delete(f"/api/remote/phones/{theirs['device_id']}",
+                          headers=web.reader).status_code == 204
+    assert web.lan.get("/api/status", auth=auth).json() == {"detail": "device_revoked"}
+    left = web.lan.get("/api/remote/devices", headers=web.session).json()["devices"]
+    assert [d["name"] for d in left] == ["Admin's phone"]
+
+
+def test_own_phones_need_a_password_session(web):
+    assert web.lan.get("/api/remote/phones").status_code == 401
+    assert web.lan.get("/api/remote/phones", headers=web.access).status_code == 403
+    _, auth = claim(web)
+    assert web.lan.get("/api/remote/phones", auth=auth).status_code == 403  # not a phone's own
+
+
+def test_own_phones_say_when_pairing_is_not_available(web):
+    web.app.state.remote_manager = SimpleNamespace(status=lambda: {"enrolled": False})
+    r = web.lan.get("/api/remote/phones", headers=web.reader)
+    assert r.status_code == 200 and r.json() == {"available": False, "devices": []}
+    r = web.lan.post("/api/remote/pairing", headers=web.reader)
+    assert r.status_code == 409 and r.json() == {"detail": "not_enrolled"}

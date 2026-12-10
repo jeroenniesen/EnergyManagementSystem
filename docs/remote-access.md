@@ -70,7 +70,9 @@ instead. The screen uses the admin-only and session-only `/api/remote` routes:
 **Phones (#503):** once connected, the same screen has **Pair a phone**: a QR with a one-time code
 (10 minutes, single use) plus this page's LAN address, the remote address and the TLS pins. The
 app scans it at home and claims its device token over the LAN. The list below shows every paired
-phone (name, user, last use, expired) with **Remove**. The flow, the signature format, the error
+phone (name, user, last use, expired) with **Remove**. Every other user pairs their own phone the
+same way from **Manage → Profile** (a password session; the code is minted for them, so the phone
+is theirs) and sees and removes only their own phones there. The flow, the signature format, the error
 states and shared test vectors are in [`remote-pairing.md`](remote-pairing.md).
 
 - **Keys** live in `<data dir>/secrets/remote/` (0700, files 0600) and are in EMS backups: the

@@ -210,13 +210,16 @@ itself. Details and the security model: [`remote-access.md`](remote-access.md).
 
 **Paired phones (#503)**, contract in [`remote-pairing.md`](remote-pairing.md):
 
-- `POST /api/remote/pairing` (admin session) → `{code, expires_at, remote_url, pins}`; a
-  one-time code for the QR, 10 minutes. `not_enrolled` 409.
+- `POST /api/remote/pairing` (any user, password session) → `{code, expires_at, remote_url,
+  pins}`; a one-time code for the QR, 10 minutes, minted for the caller (the phone becomes theirs).
+  `not_enrolled` 409.
+- `GET /api/remote/phones` (any user, password session) → `{available, devices:[…]}`: the caller's
+  own phones; `DELETE /api/remote/phones/{id}` → 204, or 404 when it is not the caller's.
 - `POST /api/remote/devices` (**no auth**, LAN only) `{code, name, public_key}` → 201
   `{device_id, token, remote_url, relay_url, pins, expires_at, idle_days}`. Errors as `detail`:
   `invalid_request` 400, `invalid_code` 403 (unknown, used and expired look the same),
   `too_many_devices` 409, `rate_limited` 429. 404 when the Mini is not enrolled.
-- `GET /api/remote/devices` (admin session) → `{devices:[{id, name, username, created_at,
+- `GET /api/remote/devices` (admin session) → every user's phones `{devices:[{id, name, username, created_at,
   last_used_at, expires_at, expired}]}`; `DELETE /api/remote/devices/{id}` → 204 / 404.
 - `POST /api/remote/devices/self/renew` → `{expires_at}`, `DELETE /api/remote/devices/self` →
   204: a phone acting on itself, signed device token only (403 otherwise), LAN only.

@@ -7,14 +7,18 @@ DELETE /api/remote            forget the enrolment on this Mini
 
 Paired phones (#503, docs/remote-pairing.md):
 
-POST   /api/remote/pairing               a one-time pairing code for the QR (admin)
-GET    /api/remote/devices               paired phones (admin)
-DELETE /api/remote/devices/{id}          remove a phone (admin)
+POST   /api/remote/pairing               a one-time pairing code for the QR, for the caller's own
+                                         phone (any user, password session)
+GET    /api/remote/phones                the caller's own phones + whether pairing is available
+DELETE /api/remote/phones/{id}           remove one of the caller's own phones
+GET    /api/remote/devices               all paired phones (admin)
+DELETE /api/remote/devices/{id}          remove any phone (admin)
 POST   /api/remote/devices               a phone claims its device token with the code (no auth)
 POST   /api/remote/devices/self/renew    a phone extends its own token (signed device token)
 DELETE /api/remote/devices/self          a phone removes itself (signed device token)
 
-ADMIN and interactive-session only (ems/web/authz.py), except the last three, which authz lists
+ADMIN and interactive-session only (ems/web/authz.py), except the pairing and own-phone routes
+(any user, still session-only) and the claim and device-self routes, which authz lists
 separately. None of them is reachable on the remote listener.
 """
 from __future__ import annotations
@@ -118,6 +122,23 @@ def build_router(ctx: AppContext) -> APIRouter:
         code, expires = await store.create_pairing_code(who.user_id)
         return {"code": code, "expires_at": expires.isoformat(timespec="seconds"),
                 "remote_url": st["url"], "pins": st["pins"]}
+
+    @router.get("/api/remote/phones", response_model=None)
+    async def remote_own_phones(request: Request):
+        store, who = _devices(request), _principal(request)
+        if store is None or _manager(request) is None or who is None:
+            return _off()
+        return {"available": _enrolled(request) is not None,
+                "devices": await store.list_devices(user_id=who.user_id)}
+
+    @router.delete("/api/remote/phones/{device_id}", response_model=None)
+    async def remote_own_phone_remove(request: Request, device_id: str):
+        store, who = _devices(request), _principal(request)
+        if store is None or who is None:
+            return _off()
+        if not await store.revoke(device_id, user_id=who.user_id):  # only your own
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        return Response(status_code=204)
 
     @router.post("/api/remote/devices", response_model=None, status_code=201)
     async def remote_device_claim(request: Request):
