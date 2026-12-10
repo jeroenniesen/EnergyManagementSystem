@@ -60,7 +60,10 @@ final class DemoModeUITests: XCTestCase {
 
         tabBar.buttons["Dashboard"].tap()
         app.buttons["dashboard.settings"].tap()
-        app.buttons["settings.leaveDemo"].tap()
+        let leaveDemo = app.buttons["settings.leaveDemo"]
+        for _ in 0..<3 where !leaveDemo.isHittable { app.swipeUp() }
+        XCTAssertTrue(leaveDemo.isHittable)
+        leaveDemo.tap()
         app.sheets["Leave demo?"].buttons["Leave Demo"].tap()
 
         XCTAssertTrue(viewDemo.waitForExistence(timeout: 5))
@@ -120,10 +123,11 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["De zon voorziet je huis van stroom"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Je huis draait op zonnestroom"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["dashboard.metric.battery"].firstMatch.exists)
         let washTip = app.buttons["dashboard.washTip"]
         XCTAssertTrue(washTip.exists)
+        XCTAssertTrue(washTip.label.contains("Later vandaag wassen of afwassen"))
         let plan = app.buttons["dashboard.plan"]
         for _ in 0..<3 where !plan.isHittable { app.swipeUp() }
         XCTAssertTrue(plan.isHittable)
