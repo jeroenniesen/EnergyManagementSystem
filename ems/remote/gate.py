@@ -7,10 +7,10 @@ socket it came in on, never from a header. Everything here is deny by default:
 - remote access off (``remote.enabled``, default off) → every request is 404;
 - only ``GET`` on an explicit allowlist of read routes; anything else is 404 — writes, settings,
   users, tokens, invites, export, admin, restart, login and the SPA alike;
-- the credential must be a **VIEW-scoped access token** (minted on the LAN for remote use).
-  Sessions and broader or legacy tokens are refused remotely: sessions slide without an absolute
-  cap, and the ADR wants remote credentials separate from LAN ones. Device-bound tokens (#503)
-  replace these. Without an identity system (legacy shared-token installs) nothing is served;
+- the credential must be a paired phone's **device token with a valid signature** (#503,
+  ``docs/remote-pairing.md``): VIEW-scoped and bound to a Secure Enclave key. Sessions and LAN
+  access tokens are refused remotely: the ADR wants remote credentials separate from LAN ones.
+  Without an identity system (legacy shared-token installs) nothing is served;
 - remote is VIEW for everyone: only reads are reachable, and ``_AccessMiddleware`` caps requests
   marked ``ems_remote`` at VIEW as a second layer;
 - ``/health/live`` answers liveness only, with no details;
@@ -27,6 +27,8 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
+
+from .devices import DeviceAuthError as DeviceRefused
 
 # Read routes the iOS app uses, exact paths only. Adding a route here is a security decision:
 # it must be a read without side effects and must not expose settings, credentials, users or
@@ -62,7 +64,7 @@ LIVENESS_PATH = "/health/live"
 # FastAPI GET routes do not answer HEAD (405), so HEAD is only served for liveness.
 READ_METHODS = frozenset({"GET"})
 LIVENESS_METHODS = frozenset({"GET", "HEAD"})
-REMOTE_TOKEN_KIND = "access"
+REMOTE_TOKEN_KIND = "device"
 REMOTE_TOKEN_TIER = "view"
 _DROP_HEADERS = frozenset({
     b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-forwarded-port",
@@ -75,7 +77,8 @@ LOCKOUT_S = 300.0
 PER_TOKEN_WINDOW_S = 60.0
 PER_TOKEN_LIMIT = 240
 
-Resolver = Callable[[str], Awaitable[Any]]
+# (token, ASGI scope) -> principal or None; raises DeviceRefused for a refused device token.
+Resolver = Callable[[str, Any], Awaitable[Any]]
 
 
 class _FailureLimiter:
@@ -179,7 +182,12 @@ class RemoteGate:
             await _json(send, 401, {"detail": "unauthorized"})
             return
         try:
-            principal = await self._resolve(token)
+            principal = await self._resolve(token, scope)
+        except DeviceRefused as exc:
+            # A known device token (256-bit, so not a guess), refused with a reason the app acts
+            # on (re-pair, fix the clock): no failure count or lockout, which would hide it.
+            await _json(send, 401, exc.body())
+            return
         except Exception:
             await _json(send, 503, {"detail": "auth temporarily unavailable"})
             return
@@ -191,9 +199,13 @@ class RemoteGate:
             self.failures.hit()
             await _json(send, 401, {"detail": "unauthorized"})
             return
-        if not self.rate.allow(getattr(principal, "token_id", token)):
+        rate_key = getattr(principal, "device_id", None) or getattr(principal, "token_id", token)
+        if not self.rate.allow(rate_key):  # per phone
             await _json(send, 429, {"detail": "slow down"},
                         [(b"retry-after", str(int(PER_TOKEN_WINDOW_S)).encode())])
             return
         headers = [(k, v) for k, v in scope.get("headers", []) if k not in _DROP_HEADERS]
-        await self.app({**scope, "headers": headers, "ems_remote": True}, receive, send)
+        # The device's signature (and its one-time nonce) is checked once, here; the app takes the
+        # principal from the scope, which no client can set.
+        await self.app({**scope, "headers": headers, "ems_remote": True,
+                        "ems_device_principal": principal}, receive, send)

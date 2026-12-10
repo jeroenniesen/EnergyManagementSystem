@@ -16,8 +16,13 @@ async function signInAsAdmin(page: Page, request: import("@playwright/test").API
   await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
 }
 
-async function openAccess(page: Page) {
-  await page.goto("/");
+// The pairing QR carries the page's own address for the phone, so the UI refuses to pair from
+// localhost. The pairing test opens the app via a LAN-style hostname, resolved to the e2e server.
+const LAN_HOST = "ems-mini.test";
+test.use({ launchOptions: { args: [`--host-resolver-rules=MAP ${LAN_HOST} 127.0.0.1`] } });
+
+async function openAccess(page: Page, base = "") {
+  await page.goto(`${base}/`);
   await page.getByTestId("nav-manage").click();
   await page.getByTestId("group-access").click();
 }
@@ -116,4 +121,56 @@ test("a failed refresh keeps the card and recovers", async ({ page, request }) =
   // Polling goes on and the note clears.
   await expect(page.getByTestId("remote-state")).toHaveClass(/badge-live/, { timeout: 20_000 });
   await expect(page.getByTestId("remote-error")).toHaveCount(0);
+});
+
+test.describe("pairing a phone", () => {
+  test("shows a QR and lists the phone once it has paired", async ({ page, request, baseURL }) => {
+    test.setTimeout(40_000); // waits for one 3 s refresh while the code is shown
+    await signInAsAdmin(page, request);
+    const status = {
+      enrolled: true,
+      enabled: true,
+      relay: "relay.example.test",
+      mini_id: "abcdefghjkmn",
+      url: "https://abcdefghjkmn.home.example.test",
+      enrolled_at: "2026-12-10T18:00:00+00:00",
+      tunnel: { state: "connected", detail: null },
+      certificate: { not_after: "2027-03-10T18:00:00+00:00", issuer: "CN=R11", spki_sha256: "pin1" },
+      pins: { primary: "pin1", backup: "pin2" },
+      pin_ok: true,
+    };
+    let devices: unknown[] = [];
+    let removed = "";
+    await page.route("**/api/remote**", async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (path === "/api/remote/pairing" && req.method() === "POST") {
+        const expires = new Date(Date.now() + 10 * 60_000).toISOString();
+        await route.fulfill({ json: { code: "ABCDEFGHJKMNPQRSTUVWXYZ234", expires_at: expires,
+          remote_url: status.url, pins: status.pins } });
+        devices = [{ id: "d_abc", name: "iPhone", username: "e2e-admin",
+          created_at: new Date().toISOString(), last_used_at: null,
+          expires_at: "2027-03-10T18:00:00+00:00", expired: false }];
+      } else if (path === "/api/remote/devices") {
+        await route.fulfill({ json: { devices } });
+      } else if (path.startsWith("/api/remote/devices/") && req.method() === "DELETE") {
+        removed = path.split("/").pop() ?? "";
+        devices = [];
+        await route.fulfill({ status: 204, body: "" });
+      } else {
+        await route.fulfill({ json: status });
+      }
+    });
+
+    await openAccess(page, baseURL!.replace("127.0.0.1", LAN_HOST));
+    await expect(page.getByTestId("remote-phones")).toBeVisible();
+    await page.getByTestId("remote-pair-start").click();
+    await expect(page.getByTestId("remote-pair-qr")).toBeVisible();
+    await expect(page.getByTestId("remote-phone-d_abc")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("remote-pair-qr")).toHaveCount(0); // the code is spent
+    await expect(page.getByText("iPhone is gekoppeld.")).toBeVisible();
+    await page.getByRole("button", { name: "iPhone verwijderen" }).click();
+    await expect(page.getByTestId("remote-phone-d_abc")).toHaveCount(0);
+    expect(removed).toBe("d_abc");
+  });
 });

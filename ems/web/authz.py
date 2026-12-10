@@ -85,6 +85,19 @@ EXEMPT_PATHS = frozenset({
     "/api/auth/onboard",
     "/api/invites/accept",
 })
+# #503 (docs/remote-pairing.md): a phone claims its device token with a one-time pairing code — the
+# code is the credential, so this one POST needs no Authorization. Only POST: GET on the same path
+# is the admin's device list. Never reachable on the remote listener (not on its read allowlist).
+PAIR_CLAIM_PATH = "/api/remote/devices"
+# #503: a paired phone renews or removes ITSELF with its own signed device token. VIEW tier and not
+# session-only (they would otherwise fall under the admin/session-only "/api/remote" prefix); the
+# handlers accept only a device principal and act only on that device.
+DEVICE_SELF_PATHS = frozenset({"/api/remote/devices/self", "/api/remote/devices/self/renew"})
+
+
+def is_exempt(path: str, method: str) -> bool:
+    """Reachable without any credential (see EXEMPT_PATHS and PAIR_CLAIM_PATH)."""
+    return path in EXEMPT_PATHS or (path == PAIR_CLAIM_PATH and method.upper() == "POST")
 
 
 def role_satisfies(role: str, tier: Tier) -> bool:
@@ -115,7 +128,7 @@ def effective_rank(role: str, kind: str, token_tier: str | None) -> int:
 
 def required_tier(path: str, method: str) -> Tier:
     # Checked first so no future prefix rule can silently re-tier a personal-preference route.
-    if path in SELF_PREFERENCE_PATHS:
+    if path in SELF_PREFERENCE_PATHS or path in DEVICE_SELF_PATHS:
         return Tier.VIEW
     if path.startswith(_ADMIN_PREFIXES) or path in ADMIN_PATHS:
         return Tier.ADMIN
@@ -125,4 +138,6 @@ def required_tier(path: str, method: str) -> Tier:
 
 
 def requires_session(path: str) -> bool:
+    if path in DEVICE_SELF_PATHS:
+        return False
     return path in _SESSION_ONLY_PATHS or path.startswith(_SESSION_ONLY_PREFIXES)

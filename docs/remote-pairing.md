@@ -1,0 +1,148 @@
+# Pairing the iOS app with a Mini, and reaching it from anywhere (#503)
+
+The contract between the iOS app and EMS for remote access through the EMS relay. It implements
+the ADR [`2026-12-08-ems-relay`](adr/2026-12-08-ems-relay.md) ("Pinning", "Pairing authenticity",
+"Remote session policy"). Push encryption (#502) is not part of this document yet.
+
+## Overview
+
+1. An admin, signed in with a password on the LAN, opens **Settings → Access & security → Remote
+   access** and clicks **Pair a phone**. EMS shows a QR code that is valid for 10 minutes.
+2. The app scans it (in-app scanner, or the camera opening the `emscontrol://` link), creates a
+   P-256 key in the Secure Enclave and claims a **device token** from the Mini **over the LAN**.
+3. From then on the app reaches the Mini **at home directly** and **away through the relay**, and
+   switches by itself. Away, it trusts only the Mini's pinned TLS keys.
+
+## 1. The pairing link (QR code)
+
+```
+emscontrol://pair?v=1&c=<code>&lan=<lan>&r=<remote>&p=<pin>&b=<backup pin>
+```
+
+| Field | Meaning |
+|---|---|
+| `v` | Format version, `1`. Reject anything else ("update the app"). |
+| `c` | One-time pairing code: 26 characters `[A-Z2-9]` (≥ 128 bits), single use, 10 minutes. |
+| `lan` | The EMS address the admin's browser used, e.g. `http://192.168.1.20:8080` (URL-encoded). `http` is allowed here: the LAN is a trusted boundary (SPEC §12). |
+| `r` | The Mini's remote base URL, e.g. `https://ahue8c4zzaaj.home.smart-energy-manager.com` (URL-encoded). Always `https`, never a port. |
+| `p`, `b` | The primary and backup **SPKI pins**: standard base64 (with padding) of SHA-256 over the DER SubjectPublicKeyInfo of the Mini's TLS key (URL-encoded). The same values as `pins.primary`/`pins.backup` in `GET /api/remote`. |
+
+The app validates every field before use and shows "this is not an EMS pairing code" otherwise.
+
+## 2. Claim a device token (LAN only)
+
+`POST {lan}/api/remote/devices` — no `Authorization` header: the pairing code is the credential.
+Never reachable on the remote listener (404 there).
+
+Request:
+
+```json
+{"code": "ABCD…", "name": "iPhone 16", "public_key": "<base64 of the 65-byte X9.63 uncompressed P-256 point>"}
+```
+
+- `name`: 1–64 printable characters, shown in the device list.
+- `public_key`: what `SecKeyCopyExternalRepresentation` returns for the Secure Enclave public key.
+
+Response `201`:
+
+```json
+{
+  "device_id": "d_7f3a…",
+  "token": "<opaque, ≥ 32 bytes, url-safe>",
+  "remote_url": "https://ahue8c4zzaaj.home.smart-energy-manager.com",
+  "relay_url": "https://relay.smart-energy-manager.com",
+  "pins": {"primary": "…", "backup": "…"},
+  "expires_at": "2027-03-10T19:40:00+00:00",
+  "idle_days": 14
+}
+```
+
+The app stores the token, the device id, both URLs and both pins in the Keychain
+(`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and **checks that `remote_url` and the pins
+equal the ones from the QR code** (refuse otherwise).
+
+Errors (`{"detail": <code>}`): `400 invalid_request`, `403 invalid_code` (wrong, used and expired
+codes look the same), `409 too_many_devices` (at most 5 per user), `429 rate_limited`,
+`404` (remote access not set up on this Mini).
+
+## 3. Every request with the device token is signed
+
+The device token is VIEW-scoped and only works together with a signature from the device's
+Secure Enclave key, on the LAN and remotely alike. A token copied off the phone is useless.
+
+```
+Authorization: Bearer <token>
+X-EMS-Signature: v1 ts=<unix seconds>, nonce=<base64url, 16 random bytes, no padding>, sig=<base64url DER ECDSA signature, no padding>
+```
+
+Signed message: UTF-8, lines joined with `\n`, no trailing newline:
+
+```
+ems-device/v1
+<device_id>
+<METHOD, upper case>
+<path and query exactly as sent on the wire, e.g. /api/status or /api/car/sessions?days=7>
+<ts>
+<nonce>
+<lower-case hex SHA-256 of the request body; of the empty string for a GET>
+```
+
+Signature: ECDSA P-256 with SHA-256 over the message (`SecKeyCreateSignature` with
+`.ecdsaSignatureMessageX962SHA256`), DER-encoded, then base64url without padding.
+
+EMS refuses with `401` and `{"detail": <code>}`:
+
+| `detail` | Meaning | App |
+|---|---|---|
+| `unauthorized` | No or unknown token | Pair again |
+| `device_revoked` | The device was removed in EMS | Pair again |
+| `device_expired` | 90 days since pairing or the last renewal, or 14 days unused | Pair again at home |
+| `bad_signature` | Signature, nonce or timestamp wrong. Also carries `"server_time": <unix seconds>` | If `abs(server_time − now) > 300`: "your phone's clock is off". Else pair again |
+
+Timestamps more than 300 s off are refused; each nonce works once.
+
+## 4. Renew and unpair (LAN only, signed)
+
+- `POST {lan}/api/remote/devices/self/renew` → `200` with a new `expires_at` (90 days from now).
+  The app calls it at most once a day while it is at home.
+- `DELETE {lan}/api/remote/devices/self` → `204`. The app forgets everything locally even if this
+  fails (it can only be called at home; an admin can also remove the device in EMS).
+
+## 5. Home or away
+
+- Before a refresh the app checks the LAN: `GET {lan}/health/live` with a **1.5 s** timeout. The
+  answer is cached for 60 s and rechecked at once when the network changes.
+- **At home** it uses `{lan}` (with the existing LAN login if there is one, otherwise the signed
+  device token). **Away** it uses `{remote_url}` with the signed device token.
+- The UI shows which one is in use: "Thuis" / "Onderweg" ("Home" / "Away").
+- Away, only the read routes of the dashboard work (VIEW). Anything else answers `404`; the app
+  shows "not available away from home" instead of an error.
+
+## 6. Pinning (away)
+
+Away, the app accepts the server only if **both** hold:
+
+1. normal certificate validation (system trust store, hostname `remote_url`'s host), and
+2. SHA-256 of the leaf certificate's SPKI (DER) equals the primary **or** the backup pin.
+
+On mismatch it refuses, with no override, and says "pair again at home". The relay never sees
+plaintext: TLS ends on the Mini.
+
+## 7. Error states away from home (#103)
+
+| Situation | How the app recognises it | Copy (NL / EN) |
+|---|---|---|
+| No internet | `URLError.notConnectedToInternet` etc. | "Geen internetverbinding" / "No internet connection" |
+| Relay unreachable | The remote URL and `GET {relay_url}/health` both fail | "De EMS-relay is niet bereikbaar" / "The EMS relay can't be reached" |
+| Mini offline | The remote URL fails (connection closed during TLS, timeout) but `{relay_url}/health` answers 200 | "Je Mini is offline of niet verbonden met de relay" / "Your Mini is offline or not connected to the relay" |
+| Remote access off | `GET {remote_url}/health/live` answers 404 | "Toegang op afstand staat uit op je Mini" / "Remote access is switched off on your Mini" |
+| Pin mismatch | Section 6 | "Koppel opnieuw thuis" / "Pair again at home" |
+| Not allowed away | `404` on a route that works at home | "Niet beschikbaar onderweg" / "Not available away from home" |
+| Device removed or expired | `401 device_revoked` / `device_expired` / `unauthorized` | "Koppel opnieuw thuis" / "Pair again at home" |
+| Clock off | `401 bad_signature` with a large `server_time` difference | "De klok van je telefoon loopt verkeerd" / "Your phone's clock is off" |
+
+## 8. Admin view in EMS
+
+`GET /api/remote/devices` (admin, password session) lists `{id, name, username, created_at,
+last_used_at, expires_at, expired}`; `DELETE /api/remote/devices/{id}` removes one. The Remote access
+screen shows the list with a remove button per device.

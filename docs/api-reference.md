@@ -208,6 +208,22 @@ itself. Details and the security model: [`remote-access.md`](remote-access.md).
 - `DELETE /api/remote` — forget the enrolment locally; the TLS keys (pins) stay.
 - 404 on installs without remote support (`EMS_REMOTE_PORT=off`).
 
+**Paired phones (#503)**, contract in [`remote-pairing.md`](remote-pairing.md):
+
+- `POST /api/remote/pairing` (admin session) → `{code, expires_at, remote_url, pins}`; a
+  one-time code for the QR, 10 minutes. `not_enrolled` 409.
+- `POST /api/remote/devices` (**no auth**, LAN only) `{code, name, public_key}` → 201
+  `{device_id, token, remote_url, relay_url, pins, expires_at, idle_days}`. Errors as `detail`:
+  `invalid_request` 400, `invalid_code` 403 (unknown, used and expired look the same),
+  `too_many_devices` 409, `rate_limited` 429. 404 when the Mini is not enrolled.
+- `GET /api/remote/devices` (admin session) → `{devices:[{id, name, username, created_at,
+  last_used_at, expires_at, expired}]}`; `DELETE /api/remote/devices/{id}` → 204 / 404.
+- `POST /api/remote/devices/self/renew` → `{expires_at}`, `DELETE /api/remote/devices/self` →
+  204: a phone acting on itself, signed device token only (403 otherwise), LAN only.
+- A **device token** is sent as `Authorization: Bearer <token>` plus
+  `X-EMS-Signature: v1 ts=…, nonce=…, sig=…`; VIEW tier, no request body. Refusals are 401 with
+  `detail` `device_revoked`, `device_expired` or `bad_signature` (+ `server_time`).
+
 ## EMS `PATCH /api/auth/me/preferences` — personal UI language (SPEC §9.1)
 
 Body `{"language": "nl" | "en" | null}` → `{"ok": true, "language": …}`. VIEW tier (a reader may set their own

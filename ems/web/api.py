@@ -23,6 +23,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
+from starlette.datastructures import Headers
 
 from ems import export_package as expkg
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
@@ -150,6 +151,7 @@ from ems.planner.summer import sunset_after
 from ems.planner.trading import evaluate_trading, trading_config_from_settings
 from ems.planner.validator import PlanValidation, clamp_plan_power, validate_plan
 from ems.readiness import Readiness, compute_readiness, home_state
+from ems.remote.devices import SIGNATURE_HEADER, DeviceAuthError, DeviceStore
 from ems.reporting import (
     apply_year_totals,
     build_report,
@@ -205,10 +207,10 @@ from ems.tariff_validation import validate_tariff_policy
 from ems.tariffs import policy_from_settings, policy_to_dict
 from ems.weather import cloud_cover_pct
 from ems.web.authz import (
-    EXEMPT_PATHS,
     OPERATE_PATHS,
     Tier,
     effective_rank,
+    is_exempt,
     required_tier,
     requires_session,
 )
@@ -1289,6 +1291,17 @@ def create_app(
         # must not become an uncaught 500 — nor silently let the request through.
         return JSONResponse({"detail": "auth temporarily unavailable"}, status_code=503)
 
+    # #503: paired phones (ems/remote/devices.py), in the auth database next to the users.
+    device_store = DeviceStore(auth_store.db_path) if auth_store is not None else None
+
+    async def _remote_resolve(token: str, scope) -> Any:
+        """The remote listener's credential check: only a signed device token (ADR "Remote session
+        policy"); raises DeviceAuthError with the reason for a refused device request."""
+        headers = Headers(scope=scope)
+        if device_store is None or SIGNATURE_HEADER not in headers:
+            return None
+        return await device_store.authenticate(token, scope, headers)
+
     async def _resolve_principal(request: Request):
         """Resolve the Authorization: Bearer <token> to a Principal, or None when there is no auth
         store, no bearer token, or the token doesn't resolve. Used by the identity gate below."""
@@ -1297,7 +1310,19 @@ def create_app(
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme != "Bearer" or not token:
             return None
-        return await auth_store.resolve(token)
+        if request.scope.get("ems_remote"):  # the remote gate already checked the signature
+            return request.scope.get("ems_device_principal")
+        # #503: a signed request is a paired phone's device token (docs/remote-pairing.md). Its
+        # refusal reason (revoked, expired, bad signature + server time) is kept for the 401.
+        if device_store is not None and SIGNATURE_HEADER in request.headers:
+            try:
+                device = await device_store.authenticate(token, request.scope, request.headers)
+            except DeviceAuthError as exc:
+                request.scope["ems_device_error"] = exc
+                return None
+            if device is not None:
+                return device
+        return await auth_store.resolve(token)  # not a device token: any other credential
     # In-memory effective-settings cache (defaults until the store loads in lifespan). Sync
     # endpoints read this; POST /api/settings refreshes it. Mutated in place (never rebound).
     settings_cache: dict[str, Any] = effective_settings({})
@@ -2005,9 +2030,10 @@ def create_app(
         from ems.remote.manager import RemoteManager
 
         app.state.remote_manager = RemoteManager(app.state, remote_data_dir, remote_port)
+    app.state.device_store = device_store
     app.state.remote_app = RemoteGate(
         app, enabled=lambda: bool(app.state.remote_enabled),
-        resolve=auth_store.resolve if auth_store is not None else None,
+        resolve=_remote_resolve if device_store is not None else None,
     )
     # Expose the intelligence evaluation-record seam (B-79) for the runtime to record into and for
     # tests to inject — same dict object `_intelligence_status` closes over.
@@ -2148,7 +2174,7 @@ def create_app(
                     await _cross_origin_error()(scope, receive, send)
                     return
                 # (2) Identity gate — replaces the shared-token check. Origin gate above stays 1st.
-                if path.startswith("/api/") and path not in EXEMPT_PATHS:
+                if path.startswith("/api/") and not is_exempt(path, scope.get("method", "GET")):
                     if auth_store is None:
                         # LEGACY fallback (no user system wired, e.g. old tests / shared-token
                         # deployments): keep the EXACT pre-existing shared-token behaviour so
@@ -2175,6 +2201,11 @@ def create_app(
                             await _service_unavailable_error()(scope, receive, send)
                             return
                         if principal is None:
+                            device_error = scope.get("ems_device_error")
+                            if device_error is not None:
+                                await JSONResponse(device_error.body(), status_code=401)(
+                                    scope, receive, send)
+                                return
                             await _auth_error()(scope, receive, send)
                             return
                         method = scope.get("method", "GET").upper()

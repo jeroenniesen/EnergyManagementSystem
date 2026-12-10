@@ -91,9 +91,10 @@ class Principal:
     username: str
     role: str
     token_id: int
-    kind: str  # 'session' | 'access'
+    kind: str  # 'session' | 'access' | 'device'
     token_tier: str | None = None  # slice 5: access-token scope ('view'|'operate'|'admin'); None
     #                                for sessions and legacy pre-slice access tokens
+    device_id: str | None = None  # #503: kind 'device', a paired phone (ems/remote/devices.py)
 
 
 class UsernameTaken(Exception):

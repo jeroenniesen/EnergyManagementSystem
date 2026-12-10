@@ -41,11 +41,11 @@ arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy conne
 - **allowlisted**: only `GET` on an explicit list of read routes; every other route and method —
   writes, settings, users, tokens, invites, export, restart, login, the SPA — is 404.
   `ems/tests/test_remote_gate.py` walks the whole route table against the list;
-- **VIEW access tokens only**: mint an access token with tier *view* on the LAN for remote use.
-  Sessions (they slide without an absolute cap), broader tokens and legacy tokens are refused
-  remotely; legacy shared-token installs get nothing. **Known gap until #503:** these tokens are
-  not yet device-bound and follow the LAN idle timeout (`auth.access_token_idle_days`, 90 days),
-  not the ADR's 90-day absolute / 14-day idle;
+- **paired phones only** (#503, [`remote-pairing.md`](remote-pairing.md)): the credential is a
+  device token from pairing the iOS app by QR on the LAN, VIEW-scoped and bound to a Secure
+  Enclave key: every request is signed (method, path, query, time, a one-time nonce). 90 days
+  absolute (the app renews on the LAN), 14 days idle, at most 5 phones per user. Sessions and
+  access tokens of every tier are refused remotely; legacy shared-token installs get nothing;
 - **VIEW for everyone**: the allowlist holds reads only, and the app itself caps remote requests at
   VIEW as a second layer;
 - **liveness only** on `/health/live`; failing credentials are throttled after a burst while valid
@@ -66,6 +66,12 @@ instead. The screen uses the admin-only and session-only `/api/remote` routes:
 | `POST /api/remote/enroll` `{code}` | enrol with the invite code from the relay admin |
 | `POST /api/remote/enabled` `{enabled}` | switch remote access on or off (off after enrolment) |
 | `DELETE /api/remote` | forget the enrolment on this Mini (revoke it on the relay too) |
+
+**Phones (#503):** once connected, the same screen has **Pair a phone**: a QR with a one-time code
+(10 minutes, single use) plus this page's LAN address, the remote address and the TLS pins. The
+app scans it at home and claims its device token over the LAN. The list below shows every paired
+phone (name, user, last use, expired) with **Remove**. The flow, the signature format, the error
+states and shared test vectors are in [`remote-pairing.md`](remote-pairing.md).
 
 - **Keys** live in `<data dir>/secrets/remote/` (0700, files 0600) and are in EMS backups: the
   Ed25519 relay key (the relay stores only its public half), the long-lived TLS key the app pins,
