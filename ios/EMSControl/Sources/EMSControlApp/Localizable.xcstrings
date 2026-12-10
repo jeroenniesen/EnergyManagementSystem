@@ -2547,6 +2547,22 @@
         }
       }
     },
+    "push.choicesAtHome": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes to these choices reach EMS the next time you open the app at home."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wijzigingen in deze keuzes komen bij EMS aan zodra je de app thuis opent."
+          }
+        }
+      }
+    },
     "push.configured": {
       "localizations": {
         "en": {

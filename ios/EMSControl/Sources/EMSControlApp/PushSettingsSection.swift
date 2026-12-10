@@ -15,7 +15,9 @@ struct PushSettingsSection: View {
             ))
             .disabled(!isAvailable || registration.isChangingPreference || registration.isSendingTest)
 
-            if hasLANLogin && registration.preferencesSupported && registration.isEnabled {
+            if registration.isEnabled
+                && ((hasLANLogin && registration.preferencesSupported)
+                    || (isPaired && registration.relayRegistration != nil)) {
                 Group {
                     Toggle("Action alerts", isOn: Binding(
                         get: { registration.alertsEnabled },
@@ -55,6 +57,9 @@ struct PushSettingsSection: View {
                     if let date = registration.testReceivedAt {
                         Text("Test received on this iPhone at \(date.formatted(date: .omitted, time: .shortened))")
                     }
+                }
+                if isPaired && !hasLANLogin && registration.isEnabled {
+                    Text("push.choicesAtHome")
                 }
                 if let message = registration.registrationMessage { Text(message) }
             }

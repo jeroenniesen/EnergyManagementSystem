@@ -140,7 +140,8 @@ final class PushRegistration {
         let topic = Bundle.main.bundleIdentifier
         let environment = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:])
         if let topic, let environment {
-            relayRegistration = RelayPushRegistration(token: token, environment: environment, topic: topic)
+            relayRegistration = RelayPushRegistration(token: token, environment: environment, topic: topic,
+                                                      alerts: alertsEnabled, tips: tipsEnabled)
         }
         guard let client = session.client, isEnabled, !isChangingPreference else { return }
         // A rotated APNs token: drop the old registration so EMS doesn't keep pushing to it.
@@ -246,6 +247,15 @@ final class PushRegistration {
     }
 
     func updateCategories(alerts: Bool, tips: Bool) async {
+        // A paired phone (#502): the choice travels with its relay registration, which the app
+        // sends again (at home) because the registration changed.
+        if isEnabled, !isChangingPreference, let relay = relayRegistration {
+            relayRegistration = relay.with(alerts: alerts, tips: tips)
+            alertsEnabled = alerts
+            tipsEnabled = tips
+            defaults.set(alerts, forKey: "push.alerts")
+            defaults.set(tips, forKey: "push.tips")
+        }
         guard let client = session.client, preferencesSupported, isEnabled, !isChangingPreference,
               let token = defaults.string(forKey: Self.tokenKey),
               let topic = Bundle.main.bundleIdentifier,

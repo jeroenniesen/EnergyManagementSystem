@@ -371,10 +371,12 @@ public struct APIClient: Sendable {
             let env: String
             let topic: String
             let pushKey: String
+            let alerts: Bool
+            let tips: Bool
         }
         let body = try JSONEncoder.ems.encode(Registration(
             apnsToken: registration.token, env: registration.environment.rawValue, topic: registration.topic,
-            pushKey: publicKey.base64EncodedString()
+            pushKey: publicKey.base64EncodedString(), alerts: registration.alerts, tips: registration.tips
         ))
         guard body.count <= 2_048 else { throw RemotePairingError.invalidRequest }
         var request = URLRequest(url: url(Self.relayPushPath))

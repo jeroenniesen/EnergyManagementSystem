@@ -371,7 +371,8 @@ func signsRelayPushBodyAndKeepsDeviceBodyGuard(environment: APNSEnvironment) asy
     let lanLogin = APIClient(baseURL: lan, token: "lan-login", transport: transport)
     let token = String(repeating: "ab", count: 32)
     let topic = environment == .sandbox ? "com.jeroenniesen.emscontrol.dev" : "com.jeroenniesen.emscontrol"
-    let registration = RelayPushRegistration(token: token, environment: environment, topic: topic)
+    let registration = RelayPushRegistration(token: token, environment: environment, topic: topic,
+                                             alerts: false, tips: true)
     let key = Data(repeating: 0xff, count: 32)
     try await home.registerRelayPush(registration, publicKey: key)
     let post = try #require(await transport.requests.first)
@@ -379,9 +380,16 @@ func signsRelayPushBodyAndKeepsDeviceBodyGuard(environment: APNSEnvironment) asy
     #expect(post.url?.absoluteString == lan.absoluteString + "/api/remote/devices/self/push")
     #expect(post.value(forHTTPHeaderField: "Content-Type") == "application/json")
     let body = try #require(post.httpBody)
-    #expect(try JSONDecoder().decode([String: String].self, from: body) == [
-        "apns_token": token, "env": environment.rawValue, "topic": topic, "push_key": key.base64EncodedString()
-    ])
+    let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    #expect(fields.count == 6)
+    #expect(fields["apns_token"] as? String == token)
+    #expect(fields["env"] as? String == environment.rawValue)
+    #expect(fields["topic"] as? String == topic)
+    #expect(fields["push_key"] as? String == key.base64EncodedString())
+    // The phone's own categories travel with the registration, as JSON booleans.
+    #expect((fields["alerts"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } == true)
+    #expect(fields["alerts"] as? Bool == false)
+    #expect(fields["tips"] as? Bool == true)
     let nonce = try assertSigned(post, by: signer, forDevice: device)
     let signature = try #require(post.value(forHTTPHeaderField: "X-EMS-Signature")?.components(separatedBy: "sig=").last)
     let der = try decodeBase64URL(signature)
@@ -618,12 +626,13 @@ private struct TestSigningKeys: DeviceSigningKeyStore {
     let pushRequests = requests.filter { $0.url?.path() == "/api/remote/devices/self/push" }
     #expect(pushRequests.map(\.httpMethod) == ["POST", "POST", "DELETE", "POST", "DELETE"])
     let registrations = try pushRequests.filter { $0.httpMethod == "POST" }.map { request in
-        try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
+        let body = try #require(request.httpBody)
+        return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
     }
-    #expect(registrations.compactMap { $0["apns_token"] } == ["aa", "bb", "bb"])
+    #expect(registrations.compactMap { $0["apns_token"] as? String } == ["aa", "bb", "bb"])
     let oldPublicKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: first.privateKey).publicKey
     let newPublicKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: second.privateKey).publicKey
-    #expect(registrations.compactMap { $0["push_key"] } == [
+    #expect(registrations.compactMap { $0["push_key"] as? String } == [
         oldPublicKey.rawRepresentation.base64EncodedString(), oldPublicKey.rawRepresentation.base64EncodedString(),
         newPublicKey.rawRepresentation.base64EncodedString()
     ])
