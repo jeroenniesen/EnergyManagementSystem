@@ -197,7 +197,7 @@ def test_push_handles_are_per_mini_and_one_per_token(make):
 
 def test_the_offline_alert_flag(make):
     async def body(s):
-        await s.create_invite(Invite("i" * 64, 0.0, 10**10))
+        await s.create_invite(Invite("i" * 64, 0.0, 1e10))
         assert await s.claim_invite("i" * 64, Mini("cccccccccccc", "k", 1.0), 1.0)
         assert (await s.get_mini("cccccccccccc")).offline_alert_at is None
         await s.set_offline_alert("cccccccccccc", 123.0)
