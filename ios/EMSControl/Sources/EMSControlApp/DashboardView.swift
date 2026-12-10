@@ -57,20 +57,21 @@ struct DashboardView: View {
                                         path.append(.washTip)
                                     } label: {
                                         DashboardRow(
-                                            title: "Good time today",
-                                            subtitle: advice.map { washAdviceTitle($0, at: context.date) }
-                                                ?? String(localized: "Wash between 12:30 and 14:30")
+                                            symbol: "washer",
+                                            title: washTipHeadline(advice, at: context.date),
+                                            subtitle: washTipSummary(advice),
+                                            eyebrow: "Wash tip"
                                         )
                                     }
                                     .buttonStyle(.plain)
-                                    .dashboardGroup(theme)
+                                    .dashboardGroup(theme, tint: themeColor(theme.accent).opacity(0.10))
                                     .accessibilityIdentifier("dashboard.washTip")
                                 }
                             }
                             nextSection(snapshot)
                             savingsSection(snapshot)
                             NavigationLink(value: Route.system) {
-                                DashboardRow(title: "System details", subtitle: "Live readings, strategy and devices")
+                                DashboardRow(symbol: "waveform.path.ecg", title: "System details")
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("dashboard.system")
@@ -197,6 +198,36 @@ struct DashboardView: View {
         .onChange(of: notificationRouter.navigationRevision) { _, _ in openPushDestination() }
     }
 
+    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> LocalizedStringKey {
+        switch advice {
+        case .startNow:
+            return "Wash or run the dishwasher now"
+        case .wait(let start, _, _):
+            return Calendar.current.isDate(start, inSameDayAs: now)
+                ? "Wash or run the dishwasher later today"
+                : "Wash or run the dishwasher tomorrow"
+        case nil:
+            return "Wash or run the dishwasher later today"
+        }
+    }
+
+    private func washTipSummary(_ advice: WashAdvice?) -> String {
+        switch advice {
+        case .startNow:
+            return String(localized: "It won't get noticeably cheaper in the next 24 hours.")
+        case let .wait(start, end, saving):
+            let from = start.formatted(date: .omitted, time: .shortened)
+            let to = end.formatted(date: .omitted, time: .shortened)
+            if Calendar.current.isDate(start, inSameDayAs: end) {
+                return String(localized: "\(from)–\(to) · About \(euro(saving)) cheaper")
+            }
+            let day = end.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+            return String(localized: "\(from)–\(day) · About \(euro(saving)) cheaper")
+        case nil:
+            return String(localized: "12:30–14:30")
+        }
+    }
+
     private func washAdviceTitle(_ advice: WashAdvice, at now: Date) -> String {
         switch advice {
         case .startNow:
@@ -279,7 +310,7 @@ struct DashboardView: View {
 
     private func currentHeadline(_ snapshot: MobileDashboardSnapshot, soc: Double?) -> Text {
         if dashboardStore.demoSessionActive {
-            return Text("Solar is covering your home")
+            return Text("Your home is running on solar power")
         }
         guard soc != nil else { return Text("Waiting for a battery reading") }
         if snapshot.status.writingState == .starting {
@@ -295,13 +326,13 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(lastKnown ? "Last known battery level" : "Home battery")
+                    Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: "battery.50percent")
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer()
                     Text(percent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(lastKnown ? "Last known battery level" : "Home battery")
+                    Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: "battery.50percent")
                     Text(percent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
                 }
             }
@@ -319,18 +350,18 @@ struct DashboardView: View {
 
     private func nextSection(_ snapshot: MobileDashboardSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What’s next").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Scheduled").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 NavigationLink(value: Route.plan) {
-                    DashboardRow(title: planTitle(snapshot.batteryPlan), subtitle: planSubtitle(snapshot))
+                    DashboardRow(symbol: "battery.100percent.bolt", title: "Battery plan", subtitle: planSubtitle(snapshot))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("dashboard.plan")
                 if snapshot.carPlan.enabled {
-                    Divider().padding(.leading, 14)
+                    Divider().padding(.leading, 49)
                     let summary = carSummary(snapshot.carPlan)
                     Button { openCar(summary.destination) } label: {
-                        DashboardRow(title: summary.title, subtitle: summary.subtitle)
+                        DashboardRow(symbol: "car", title: "Car charging", subtitle: summary.subtitle)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("dashboard.car")
@@ -347,40 +378,31 @@ struct DashboardView: View {
         let finance = (month != nil ? monthlyFinance : snapshot.finance)
         let provisional = finance?.days.contains { $0.provisional == true } == true
             || (month == nil && snapshot.report.provisional == true)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Savings").font(.headline).accessibilityAddTraits(.isHeader)
-            Button {
-                openSavings(month == nil ? .day : .month)
-            } label: {
-                DashboardRow(
-                    title: value == nil ? "Savings unavailable" : month == nil ? "Saved today" : "Savings this month",
-                    subtitle: value == nil ? String(localized: "Waiting for meter data and prices.")
-                        : provisional ? String(localized: "Includes provisional data")
-                        : String(localized: "Compared with the same home without a battery."),
-                    value: value.map { euro($0) }
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("dashboard.savings")
-            .dashboardGroup(theme)
+        return Button {
+            openSavings(month == nil ? .day : .month)
+        } label: {
+            DashboardRow(
+                symbol: "eurosign",
+                title: value == nil ? "Savings unavailable" : month == nil ? "Saved today" : "Saved this month",
+                subtitle: value == nil ? String(localized: "Waiting for meter data and prices.")
+                    : provisional ? String(localized: "Includes provisional data") : nil,
+                value: value.map { euro($0) }
+            )
         }
-    }
-
-    private func planTitle(_ plan: BatteryPlanSnapshot) -> LocalizedStringKey {
-        guard plan != .empty else { return "No plan available yet" }
-        switch plan.status {
-        case "on_track", "ahead": return "Battery plan is on track"
-        case "needs_topup": return "Grid top-up planned"
-        case "behind_target": return "Battery behind target"
-        case "data_stale": return "Waiting for fresh plan data"
-        case "paused_safely": return "Battery plan paused"
-        default: return "Battery plan"
-        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.savings")
+        .dashboardGroup(theme)
     }
 
     private func planSubtitle(_ snapshot: MobileDashboardSnapshot) -> String? {
         let plan = snapshot.batteryPlan
         guard plan != .empty else { return String(localized: "Waiting for planning data.") }
+        switch plan.status {
+        case "data_stale": return String(localized: "Waiting for fresh plan data")
+        case "paused_safely": return String(localized: "Battery plan paused")
+        case "behind_target": return String(localized: "Battery behind target")
+        default: break
+        }
         if plan.status == "needs_topup" {
             let now = dashboardStore.demoSessionActive
                 ? ISOTimestamp.parse(plan.windowStart) ?? snapshot.generatedAt : snapshot.generatedAt
@@ -390,11 +412,14 @@ struct DashboardView: View {
                 .filter { $0 >= now }.min()
             if let nextCharge {
                 let time = nextCharge.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-                return String(localized: "Starts \(time)")
+                return String(localized: "Grid top-up starts \(time)")
             }
+            return String(localized: "Grid top-up planned")
         }
-        guard plan.status != "data_stale", plan.status != "paused_safely",
-              let target = plan.targetSocPct else {
+        guard let target = plan.targetSocPct else {
+            if plan.status == "on_track" || plan.status == "ahead" {
+                return String(localized: "Battery plan is on track")
+            }
             return nonEmpty(plan.summary)
         }
         if let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
@@ -403,37 +428,30 @@ struct DashboardView: View {
         return String(localized: "Battery target \(percent(target))")
     }
 
-    private func carSummary(_ plan: CarPlanSnapshot) -> (title: LocalizedStringKey, subtitle: String?, destination: CarDashboardDestination) {
+    private func carSummary(_ plan: CarPlanSnapshot) -> (subtitle: String, destination: CarDashboardDestination) {
         if plan.needsAnchor == true {
-            return ("Update car battery level", nil, .battery)
+            return (String(localized: "Update car battery level"), .battery)
         }
         if plan.needsSchedule == true {
-            return ("Set a car charging schedule", nil, .schedule)
+            return (String(localized: "Set a car charging schedule"), .schedule)
         }
         if plan.soc?.stale == true {
-            return ("Update car battery level", nil, .battery)
+            return (String(localized: "Update car battery level"), .battery)
         }
         guard let deadline = plan.plan?.deadlines.first else {
-            return ("Car charging", String(localized: "No charging plan yet."), .plan)
+            return (String(localized: "No charging plan yet."), .plan)
         }
-        let title: LocalizedStringKey
         if deadline.alreadyMet == true {
-            title = "Car charging target met"
-        } else if deadline.feasible == false || (deadline.shortfallKwh ?? 0) > 0.05 {
-            title = "Car may miss its charging target"
-        } else if plan.plan?.windows.isEmpty == false {
-            title = "Car charging planned"
-        } else {
-            title = "Car charging target"
+            return (String(localized: "Car charging target met"), .plan)
         }
-        let subtitle: String?
+        if deadline.feasible == false || (deadline.shortfallKwh ?? 0) > 0.05 {
+            return (String(localized: "Car may miss its charging target"), .plan)
+        }
         if let date = deadline.readyBy.flatMap(ISOTimestamp.parse), let target = deadline.minPct {
             let time = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-            subtitle = String(localized: "Target \(percent(target)) by \(time)")
-        } else {
-            subtitle = nil
+            return (String(localized: "Target \(percent(target)) by \(time)"), .plan)
         }
-        return (title, subtitle, .plan)
+        return (String(localized: "Car charging target"), .plan)
     }
 
     private func primaryAlert(in snapshot: MobileDashboardSnapshot) -> DashboardAlert? {
@@ -462,14 +480,21 @@ struct DashboardView: View {
 }
 
 private struct DashboardRow: View {
+    let symbol: String
     let title: LocalizedStringKey
     var subtitle: String? = nil
     var value: String? = nil
+    var eyebrow: LocalizedStringKey? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(themeColor(theme.accent))
+                .frame(minWidth: 24)
+                .accessibilityHidden(true)
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 5) { labels; amount }
             } else {
@@ -488,13 +513,19 @@ private struct DashboardRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var theme: EMSTheme { colorScheme == .dark ? .dark : .light }
+
     private var labels: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.subheadline.weight(.semibold))
+            if let eyebrow {
+                Text(eyebrow).font(.caption.weight(.medium))
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            Text(title).font((eyebrow == nil ? Font.subheadline : .headline).weight(.semibold))
             if let subtitle {
                 Text(subtitle)
                     .font(.footnote)
-                    .foregroundStyle(themeColor(colorScheme == .dark ? EMSTheme.dark.muted : EMSTheme.light.muted))
+                    .foregroundStyle(themeColor(theme.muted))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -518,8 +549,14 @@ private extension View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    func dashboardGroup(_ theme: EMSTheme) -> some View {
-        background(themeColor(theme.panel), in: RoundedRectangle(cornerRadius: 13))
+    func dashboardGroup(_ theme: EMSTheme, tint: Color? = nil) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: 13)
+                .fill(themeColor(theme.panel))
+            if let tint {
+                RoundedRectangle(cornerRadius: 13).fill(tint)
+            }
+        }
     }
 }
 

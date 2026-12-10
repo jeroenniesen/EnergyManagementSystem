@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@–%@ · About %@ cheaper": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@–%2$@ · Ongeveer %3$@ voordeliger"
+          }
+        }
+      }
+    },
+    "Grid top-up starts %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bijladen uit het net vanaf %@"
+          }
+        }
+      }
+    },
+    "Saved this month": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze maand bespaard"
+          }
+        }
+      }
+    },
+    "Scheduled": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepland"
+          }
+        }
+      }
+    },
+    "Wash or run the dishwasher later today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later vandaag wassen of afwassen"
+          }
+        }
+      }
+    },
+    "Wash or run the dishwasher now": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu wassen of afwassen"
+          }
+        }
+      }
+    },
+    "Wash or run the dishwasher tomorrow": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morgen wassen of afwassen"
+          }
+        }
+      }
+    },
+    "Your home is running on solar power": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je huis draait op zonnestroom"
+          }
+        }
+      }
+    },
     "%@ W": {},
     "%@ of %@ days measured": {
       "localizations": {

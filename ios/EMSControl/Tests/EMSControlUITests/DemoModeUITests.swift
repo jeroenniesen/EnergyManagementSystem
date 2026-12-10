@@ -120,10 +120,11 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["De zon voorziet je huis van stroom"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Je huis draait op zonnestroom"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["dashboard.metric.battery"].firstMatch.exists)
         let washTip = app.buttons["dashboard.washTip"]
         XCTAssertTrue(washTip.exists)
+        XCTAssertTrue(washTip.label.contains("Later vandaag wassen of afwassen"))
         let plan = app.buttons["dashboard.plan"]
         for _ in 0..<3 where !plan.isHittable { app.swipeUp() }
         XCTAssertTrue(plan.isHittable)
