@@ -53,7 +53,7 @@ struct CarView: View {
                                     .accessibilityIdentifier("car.tab.content")
                                     .id(CarDashboardDestination.plan)
                                 if carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
-                                   dashboardStore.client != nil {
+                                   dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
                                     Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
                                         editsNextTrip = true
                                     }
@@ -66,12 +66,19 @@ struct CarView: View {
                             if carPlan.canOperate == false {
                                 Label("Read-only access", systemImage: "eye")
                             }
-                            Group {
-                                CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
-                                CarScheduleCard(store: store, theme: theme)
+                            if dashboardStore.connectionRoute == .away {
+                                Label(LocalizedStringKey(RemoteAccessFailure.notAvailableAway.messageKey),
+                                      systemImage: "lock")
+                                    .font(.footnote)
                                     .id(CarDashboardDestination.schedule)
+                            } else {
+                                Group {
+                                    CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
+                                    CarScheduleCard(store: store, theme: theme)
+                                        .id(CarDashboardDestination.schedule)
+                                }
+                                .disabled(carPlan.canOperate == false)
                             }
-                            .disabled(carPlan.canOperate == false)
                             CarSessionsCard(
                                 sessions: store.sessions,
                                 isLoading: store.isLoading && !store.loaded,
@@ -631,7 +638,11 @@ private struct CarNextTripEditor: View {
             preview = nil
             message = "Refresh the car’s charge level or choose a later departure or a lower target."
         } catch {
-            message = "Could not update the departure. Try again."
+            if let text = (error as? RemoteAccessFailure)?.errorDescription {
+                message = LocalizedStringKey(text) // already localized; no catalog entry, shown as-is
+            } else {
+                message = "Could not update the departure. Try again."
+            }
         }
     }
 }

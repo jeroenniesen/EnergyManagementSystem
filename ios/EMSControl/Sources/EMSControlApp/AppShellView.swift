@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import EMSControlCore
 
 struct AppShellView: View {
@@ -15,6 +16,8 @@ struct AppShellView: View {
     @State private var resumeTab: AppTab?
     @State private var savingsRequest = 0
     @State private var showsWelcome = false
+    @State private var showsPairingError = false
+    @State private var pendingRemotePairing: RemotePairingRequest?
     @State private var helpTopic: HelpTopic?
     @AppStorage("introducedServerAddress") private var introducedServerAddress = ""
     @State private var carDestination: CarDashboardDestination?
@@ -136,11 +139,38 @@ struct AppShellView: View {
             }
         }
         .onOpenURL { url in
+            if url.scheme?.lowercased() == RemotePairingLink.scheme {
+                guard pendingRemotePairing == nil, !dashboardStore.isChangingRemotePairing else { return }
+                pendingRemotePairing = dashboardStore.prepareRemotePairing(url.absoluteString)
+                showsPairingError = dashboardStore.remotePairingError != nil
+                return
+            }
             guard url.scheme == Bundle.main.bundleIdentifier, url.host == "home" else { return }
             if dashboardStore.snapshot != nil {
                 notificationRouter.openHome()
             }
         }
+        .sheet(item: $pendingRemotePairing) { request in
+            NavigationStack {
+                RemotePairingConfirmation(request: request) {
+                    pendingRemotePairing = nil
+                } confirm: {
+                    pendingRemotePairing = nil
+                    Task {
+                        await dashboardStore.pairRemote(request, deviceName: UIDevice.current.model)
+                        showsPairingError = dashboardStore.remotePairingError != nil
+                    }
+                }
+            }
+        }
+        .alert("Remote access", isPresented: $showsPairingError) {
+            Button("Done") { dashboardStore.clearRemotePairingError() }
+        } message: {
+            if let error = dashboardStore.remotePairingError {
+                Text(LocalizedStringKey(error.messageKey))
+            }
+        }
+        .task { await dashboardStore.monitorNetworkChanges() }
         .task {
             // UI-screenshot / preview hook: land straight on the demo dashboard when launched
             // with EMS_UI_DEMO=1 in the environment. Never fires on a normal launch.
@@ -196,32 +226,32 @@ struct AppShellView: View {
     }
 
     private var refreshLoopKey: String {
-        "\(scenePhase)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
+        "\(scenePhase)-\(dashboardStore.refreshAddress?.absoluteString ?? "none")"
     }
 
     private var chatSessionKey: String {
         let mode = dashboardStore.demoSessionActive ? "demo" : (dashboardStore.client == nil ? "disconnected" : "live")
-        return "\(mode)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
+        return "\(mode)-\(dashboardStore.connectionRevision)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
     }
 
     private var insightsSessionKey: String {
         let mode = dashboardStore.demoSessionActive ? "demo" : (dashboardStore.client == nil ? "disconnected" : "live")
-        return "\(mode)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")-\(dashboardStore.snapshot?.generatedAt.timeIntervalSince1970 ?? 0)"
+        return "\(mode)-\(dashboardStore.connectionRevision)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")-\(dashboardStore.snapshot?.generatedAt.timeIntervalSince1970 ?? 0)"
     }
 
     private var activitySessionKey: String {
         let mode = dashboardStore.demoSessionActive ? "demo" : (dashboardStore.client == nil ? "disconnected" : "live")
-        return "\(mode)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")-\(dashboardStore.snapshot?.generatedAt.timeIntervalSince1970 ?? 0)"
+        return "\(mode)-\(dashboardStore.connectionRevision)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")-\(dashboardStore.snapshot?.generatedAt.timeIntervalSince1970 ?? 0)"
     }
 
     private var carSessionKey: String {
         let mode = dashboardStore.demoSessionActive ? "demo" : (dashboardStore.client == nil ? "disconnected" : "live")
-        return "\(mode)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
+        return "\(mode)-\(dashboardStore.connectionRevision)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
     }
 
     private var notificationsSessionKey: String {
         let mode = dashboardStore.demoSessionActive ? "demo" : (dashboardStore.client == nil ? "disconnected" : "live")
-        return "\(mode)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
+        return "\(mode)-\(dashboardStore.connectionRevision)-\(dashboardStore.client?.baseURL.absoluteString ?? "none")"
     }
 
     private func syncChatSession() async {

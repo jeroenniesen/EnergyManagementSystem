@@ -44,14 +44,33 @@ public struct APIClient: Sendable {
     public let baseURL: URL
     public let token: String?
     private let transport: any HTTPTransport
+    private let deviceAuthentication: DeviceRequestAuthentication?
+    private let remoteFailures: RemoteFailureClassifier?
+
+    public var usesDeviceAuthentication: Bool { deviceAuthentication != nil }
+    public var isAway: Bool { remoteFailures != nil }
 
     public init(baseURL: URL, token: String? = nil, transport: HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL
         self.token = token
         self.transport = transport
+        self.deviceAuthentication = nil
+        self.remoteFailures = nil
+    }
+
+    init(baseURL: URL, transport: any HTTPTransport, authentication: DeviceRequestAuthentication,
+         remoteFailures: RemoteFailureClassifier? = nil) {
+        self.baseURL = baseURL
+        self.token = nil
+        self.transport = transport
+        self.deviceAuthentication = authentication
+        self.remoteFailures = remoteFailures
     }
 
     public func fetchDashboard() async throws -> MobileDashboardSnapshot {
+        if isAway {
+            _ = try await send(URLRequest(url: url("health/live")))
+        }
         let atomic = try? await get("api/dashboard", as: DashboardEnvelope.self)
         async let statusResult = capture {
             if let status = atomic?.status { return status }
@@ -212,10 +231,7 @@ public struct APIClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder.ems.encode(LoginRequest(username: username, password: password))
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let data = try await send(request, includeLANToken: false)
         return try JSONDecoder.ems.decode(LoginResponse.self, from: data)
     }
 
@@ -228,15 +244,9 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: baseURL.appending(path: "api/auth/tokens"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         request.httpBody = try JSONEncoder.ems.encode(
             TokenProvisionRequest(name: name, replace: true, tier: tier))
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let data = try await send(request)
         return try JSONDecoder.ems.decode(TokenProvisionResponse.self, from: data)
     }
 
@@ -252,14 +262,8 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: baseURL.appending(path: "api/chat"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         request.httpBody = try JSONEncoder.ems.encode(ChatRequest(question: question))
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let data = try await send(request)
         return try JSONDecoder.ems.decode(ChatResponse.self, from: data)
     }
 
@@ -269,14 +273,8 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: baseURL.appending(path: "api/car/soc"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         request.httpBody = try JSONEncoder.ems.encode(CarSocRequest(pct: pct))
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let data = try await send(request)
         return try JSONDecoder.ems.decode(CarSocResponse.self, from: data).soc
     }
 
@@ -306,17 +304,11 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: baseURL.appending(path: "api/notifications/read"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         // JSONSerialization keeps the ids as plain integers (a JSONValue round-trip via Double
         // could re-encode them as floats), matching the endpoint's `[int(i) for i in raw_ids]`.
         let payload: [String: Any] = ids.map { ["ids": $0] } ?? ["all": true]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let data = try await send(request)
         return try JSONDecoder.ems.decode(UnreadResponse.self, from: data).unread
     }
 
@@ -336,15 +328,8 @@ public struct APIClient: Sendable {
     // preserved verbatim — `.convertFromSnakeCase` would mangle them into camelCase and break
     // key lookups. Auth (401) surfaces as APIClientError like every other request.
     public func fetchSettings() async throws -> [String: JSONValue] {
-        var request = URLRequest(url: url("api/settings"))
-        request.httpMethod = "GET"
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let request = URLRequest(url: url("api/settings"))
+        let data = try await send(request)
         return try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
     }
 
@@ -356,14 +341,8 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: baseURL.appending(path: "api/settings"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         request.httpBody = try JSONEncoder().encode(changes)
-        let (_, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        _ = try await send(request)
     }
 
     public func registerPushDevice(
@@ -398,31 +377,57 @@ public struct APIClient: Sendable {
     ) async throws -> T {
         var request = URLRequest(url: url(path))
         request.httpMethod = method
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await transport.data(for: request)
-        guard (200 ..< 300).contains(response.statusCode) else {
-            throw APIClientError.httpStatus(response.statusCode)
-        }
+        let data = try await send(request)
         return try JSONDecoder.ems.decode(T.self, from: data)
     }
 
     private func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
         var request = URLRequest(url: url(path))
         request.httpMethod = "GET"
-        if let token, !token.isEmpty {
+        let data = try await send(request)
+        return try JSONDecoder.ems.decode(type, from: data)
+    }
+
+    private func send(_ original: URLRequest, includeLANToken: Bool = true) async throws -> Data {
+        var request = original
+        if let deviceAuthentication {
+            // The server rejects device authentication on requests with non-empty bodies.
+            guard request.httpBody?.isEmpty != false, request.httpBodyStream == nil else {
+                throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired
+            }
+            do {
+                try deviceAuthentication.sign(&request)
+            } catch {
+                throw RemoteAccessFailure.pairAgainAtHome
+            }
+        } else if includeLANToken, let token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        let (data, response) = try await transport.data(for: request)
+
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await transport.data(for: request)
+        } catch {
+            if let remoteFailures { throw await remoteFailures.failure(for: error) }
+            throw error
+        }
+        if response.statusCode == 401, let deviceAuthentication {
+            throw RemoteErrorResponse.deviceFailure(data: data, now: deviceAuthentication.now(),
+                                                    route: isAway ? .away : .home)
+        }
+        if response.statusCode == 404, isAway {
+            throw request.url == url("health/live") ? RemoteAccessFailure.remoteAccessOff
+                : RemoteAccessFailure.notAvailableAway
+        }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw APIClientError.httpStatus(response.statusCode)
         }
-        return try JSONDecoder.ems.decode(type, from: data)
+        return data
     }
 
     private func url(_ path: String) -> URL {

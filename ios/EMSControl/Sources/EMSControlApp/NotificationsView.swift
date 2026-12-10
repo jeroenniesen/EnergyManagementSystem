@@ -187,6 +187,7 @@ private struct DigestFact: View {
 struct NotificationsListView: View {
     let store: NotificationsStore
     var systemAlerts: [DashboardAlert] = []
+    @State private var markReadFailure: RemoteAccessFailure?
     @Environment(\.colorScheme) private var colorScheme
 
     private var theme: EMSTheme {
@@ -211,6 +212,10 @@ struct NotificationsListView: View {
                             .accessibilityAddTraits(.isHeader)
                     }
 
+                    if let markReadFailure {
+                        Text(LocalizedStringKey(markReadFailure.messageKey))
+                            .font(.footnote)
+                    }
                     if let error = store.errorMessage, store.items.isEmpty {
                         emptyNote("Could not load notifications. \(error)",
                                   systemImage: "wifi.exclamationmark")
@@ -240,11 +245,12 @@ struct NotificationsListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Mark all read") {
-                    Task { await store.markAllRead() }
+                    Task { markReadFailure = await store.markAllRead() }
                 }
                 .disabled(store.unread == 0)
             }
         }
+        .onChange(of: store.client?.isAway) { _, _ in markReadFailure = nil }
         .refreshable { await store.refresh() }
         .task {
             // Fresh feed on arrival (the web bell polls; a fetch-on-open is the modest mirror).

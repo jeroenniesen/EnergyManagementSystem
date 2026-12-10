@@ -37,7 +37,7 @@ public final class ActivityStore {
             lastUpdatedAt = now()
             isStale = false
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = emsFailureMessage(error)
             // Old entries stay visible; flag them stale so the UI can warn.
             isStale = !entries.isEmpty
         }
