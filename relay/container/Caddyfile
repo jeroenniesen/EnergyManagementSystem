@@ -1,4 +1,5 @@
-# Caddy terminates TLS for relay.<domain> only (Mini traffic never reaches it).
+# Caddy terminates TLS for relay.<domain> only (Mini traffic never reaches it: nginx sends it to
+# the relay app's SNI listener unopened). The Minis' tunnel WebSockets come in here.
 # It gets its certificate itself via TLS-ALPN-01 through nginx's SNI passthrough.
 {
 	admin off
@@ -32,6 +33,15 @@
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
+	}
+	# The Minis' tunnel connections. They are long-lived: a config reload or certificate renewal
+	# keeps them open (stream_close_delay) instead of dropping every Mini at once. Caddy writes
+	# no access log, so the Authorization header (signature, ticket) is never logged.
+	@tunnel path /v1/tunnel /v1/tunnel/data
+	handle @tunnel {
+		reverse_proxy 127.0.0.1:8002 {
+			stream_close_delay 30m
+		}
 	}
 	@api path /health /v1/*
 	handle @api {

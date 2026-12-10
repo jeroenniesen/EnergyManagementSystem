@@ -1,7 +1,7 @@
 """``ems-relay``: the server and the emergency admin CLI (run inside the container).
 
     ems-relay serve
-    ems-relay container          (the image's main process: app + nginx + Caddy + frps)
+    ems-relay container          (the image's main process: app + nginx + Caddy)
     ems-relay healthcheck
     ems-relay invite create [--note TEXT] [--hours N]
     ems-relay invite list
@@ -13,7 +13,7 @@
     ems-relay export [--out FILE]   (default: blob container $RELAY_EXPORT_URL, managed identity)
 
 The CLI writes to the same store as the server. A running server picks up CLI revocations on
-its next refresh (≤ 30 s); the nginx map follows.
+its next refresh (≤ 30 s) and closes that Mini's tunnel.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ from pathlib import Path
 
 from . import logs
 from .config import ConfigError, RelayConfig
-from .nginx_map import MapWriter
 from .service import RelayService
 from .store import open_store
 
@@ -54,27 +53,34 @@ async def _periodic(every: float, fn) -> None:
 
 async def serve(cfg: RelayConfig) -> None:
     import uvicorn
+    from websockets.asyncio.server import serve as ws_serve
 
-    from .api import plugin_app, public_app
+    from .api import public_app
+    from .tunnel import MAX_FRAME, MAX_HELLO, Limits, TunnelHub
 
     store = open_store(cfg.store_url)
     await store.open()
     service = RelayService(cfg, store)
+    hub = TunnelHub(service, Limits(rate_bps=cfg.tunnel_rate_bps,
+                                    burst_bytes=4 * cfg.tunnel_rate_bps))
+    service.hub = hub
     await service.refresh_minis()
 
     async def purge() -> None:
         await store.purge_nonces(time.time())
 
-    servers = [
-        uvicorn.Server(uvicorn.Config(
-            app, host=host, port=port, log_config=None, access_log=False,
-            server_header=False, proxy_headers=False, lifespan="off",
-        ))
-        for app, (host, port) in (
-            (public_app(service), cfg.public_bind),
-            (plugin_app(service), cfg.plugin_bind),
-        )
-    ]
+    server = uvicorn.Server(uvicorn.Config(
+        public_app(service), host=cfg.public_bind[0], port=cfg.public_bind[1], log_config=None,
+        access_log=False, server_header=False, proxy_headers=False, lifespan="off",
+    ))
+    # Pings every 30 s; a connection without a pong for another 60 s is closed. No compression:
+    # the bytes are TLS. Small frames and queues keep memory per stream bounded.
+    tunnel_ws = await ws_serve(
+        hub.ws_handler, *cfg.tunnel_bind, process_request=hub.process_request,
+        compression=None, max_size=MAX_FRAME, max_queue=4, ping_interval=30, ping_timeout=60,
+        server_header=None, open_timeout=10, close_timeout=5,
+    )
+    sni = await asyncio.start_server(hub.handle_client, *cfg.sni_bind, limit=MAX_HELLO)
     tasks = [
         asyncio.create_task(_periodic(REFRESH_S, service.refresh_minis)),
         asyncio.create_task(_periodic(FLUSH_S, service.flush_last_seen)),
@@ -82,8 +88,10 @@ async def serve(cfg: RelayConfig) -> None:
     ]
     log.info("relay started", extra={"relay": cfg.relay_hostname, "zone": cfg.mini_zone})
     try:
-        await asyncio.gather(*(s.serve() for s in servers))
+        await server.serve()
     finally:
+        sni.close()
+        tunnel_ws.close()
         for t in tasks:
             t.cancel()
         with contextlib.suppress(Exception):
@@ -95,9 +103,9 @@ async def _admin(cfg: RelayConfig, args: argparse.Namespace) -> int:
     store = open_store(cfg.store_url)
     await store.open()
     try:
-        # The CLI only changes the store; the running server owns the nginx map and picks the
-        # change up on its next refresh. Writing the map here would race with the server.
-        svc = RelayService(cfg, store, MapWriter(None))
+        # The CLI only changes the store; the running server picks the change up on its next
+        # refresh and closes a revoked Mini's tunnel.
+        svc = RelayService(cfg, store)
         if args.cmd == "invite" and args.action == "create":
             code, inv = await svc.create_invite(args.note or "", args.hours, actor="cli")
             print(f"Invite code (shown once): {code}")

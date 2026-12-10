@@ -97,20 +97,6 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           description: 'nginx SNI router: relay API/portal and Mini passthrough'
         }
       }
-      {
-        name: 'allow-frp-control-7000'
-        properties: {
-          priority: 110
-          direction: 'Inbound'
-          access: 'Allow'
-          protocol: 'Tcp'
-          sourceAddressPrefix: 'Internet'
-          sourcePortRange: '*'
-          destinationAddressPrefix: '*'
-          destinationPortRange: '7000'
-          description: 'frps control channel (TLS, HMAC login)'
-        }
-      }
       // No rule for 22: SSH stays closed. Use `az vm run-command`, or add a temporary rule for one IP.
     ]
   }

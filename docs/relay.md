@@ -5,25 +5,33 @@ without the relay being able to read their traffic. Design and threat model:
 [`docs/adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Azure hosting:
 [`relay/infra/README.md`](../relay/infra/README.md).
 
-**Status:** relay core and container image. The admin portal follows in the last #499 PR; the
-host deployment (quadlet, auto-update) in #500; push in #502.
+**Status:** relay core, container image, host deployment (#500) and the tunnel
+([ADR 2026-12-10](adr/2026-12-10-own-tunnel.md), replacing frp). The admin portal and push (#502)
+follow.
 
 ## Pieces
 
 ```
-:443  nginx stream (ssl_preread) ── relay.<domain> ──► Caddy (TLS for the relay) ──► public app :8000
-                                 └─ <id>.<mini-zone> (active Minis only) ──► frps vhost ──► Mini
-:7000 frps control (TLS) ── Login / NewProxy / Ping ──► plugin app :7400 (loopback only)
+:443  nginx stream (ssl_preread) ── relay.<domain> ──► Caddy (TLS for the relay) ──► app :8000 (API)
+                                 │                                               └─► app :8002 (tunnel WS)
+                                 └─ *.<mini-zone> ──► app :8445 SNI listener ──► that Mini's tunnel
 ```
+
+Everything except nginx's 8443 listens on loopback only. One process (`ems-relay serve`, one
+worker) holds the API, the tunnel WebSockets and the SNI listener, which share the tunnel state.
 
 | Module | Role |
 |---|---|
 | `ems_relay/crypto.py` | ids, invite codes, Ed25519 signed messages |
-| `ems_relay/service.py` | enrolment, invites, revocation, frp plugin decisions |
-| `ems_relay/api.py` | public app (`/health`, `/v1/enroll`) and plugin app (`/frp/handler`) |
-| `ems_relay/nginx_map.py` | the SNI map: relay name + active Minis; default drop |
+| `ems_relay/service.py` | enrolment, invites, revocation, tunnel login |
+| `ems_relay/tunnel.py` | SNI and PROXY parsers, control/data WebSockets, tickets, limits, splice |
+| `ems_relay/api.py` | public app (`/health`, `/v1/enroll`) |
+| `ems_relay/nginx_map.py` | the fixed SNI map: relay name, Mini zone, default drop |
 | `ems_relay/store/` | `sqlite` (dev, tests, non-Azure) and `tables` (Azure Table Storage) |
 | `ems_relay/cli.py` | `ems-relay serve` and the emergency admin CLI |
+
+The Mini's side is `ems/remote/tunnel.py` in the EMS repo root; the relay's tests run it against
+this server.
 
 ## Mini authentication
 
@@ -36,7 +44,7 @@ base64url without padding. Timestamps must be within ±5 min; each nonce is acce
 | Purpose | Mini id | Digest |
 |---|---|---|
 | `enroll` | `-` | SHA-256 hex of the normalised invite code |
-| `frp-login` | own id | `-` |
+| `tunnel` | own id | `-` |
 | `api <METHOD> <path>` (#502) | own id | SHA-256 hex of the body |
 
 ### Enrolment
@@ -48,106 +56,100 @@ base64url without padding. Timestamps must be within ±5 min; each nonce is acce
  "ts": 1765300000, "nonce": "…", "signature": "…"}
 ```
 
-`201` → `{"mini_id", "hostname", "relay": {"hostname", "frp_port", "frp_token"}}`.
-`403 enrollment_failed` for a wrong, used, expired or revoked code or a bad proof (one answer for
-all), `429` when rate-limited (10/h per IP, 100/h overall, 5 failures/h per IP), `503` when the
-store is down. The `frp_token` is the relay-wide first gate for frps, not a per-Mini secret.
+`201` → `{"mini_id", "hostname", "relay": {"hostname"}}`. No secret is returned: the Mini signs
+with its own key. `403 enrollment_failed` for a wrong, used, expired or revoked code or a bad
+proof (one answer for all), `429` when rate-limited (10/h per IP, 100/h overall, 5 failures/h per
+IP), `503` when the store is down.
 
-### frpc
+## Tunnel
 
-```toml
-serverAddr = "relay.<domain>"
-serverPort = 7000
-user = "<mini_id>"
-auth.token = "<frp_token>"
-transport.tls.enable = true
-transport.tls.serverName = "relay.<domain>"
-transport.tls.trustedCaFile = "<Let's Encrypt roots only>"
-metadatas.mini_id = "<mini_id>"
-metadatas.ts = "<unix time>"
-metadatas.nonce = "<fresh nonce>"
-metadatas.sig = "<Ed25519 signature, purpose frp-login>"
+Design and threat model: [ADR 2026-12-10](adr/2026-12-10-own-tunnel.md).
 
-[[proxies]]
-name = "ems"
-type = "https"
-subdomain = "<mini_id>"
-localIP = "127.0.0.1"
-localPort = 8443   # Caddy on the Mini, which terminates TLS
-```
+**Control:** `wss://relay.<domain>/v1/tunnel` with
+`Authorization: EMS-Ed25519 mini_id=…, ts=…, nonce=…, sig=…` (purpose `tunnel`). The relay
+checks it before the upgrade and answers with plain HTTP when it refuses:
 
-The plugin allows exactly one `https` proxy whose `subdomain` is the Mini's own id. Custom
-domains, locations, groups, HTTP auth, host rewrites, headers and ports must all be empty. It
-sets a per-Mini bandwidth limit (`2MB`, server side). Every rejection is the same opaque
-`unauthorized`; the reason is only in the relay log.
+| Status | Body | Meaning for the Mini |
+|---|---|---|
+| `101` | | connected |
+| `401` | `{"error": "bad_signature", "relay_time": …}` | key or clock problem (compare `relay_time`); back off |
+| `403` | `{"error": "revoked"}` | sent only after a **valid** signature of a revoked Mini |
+| `429` / `503` | `rate_limited` / `unavailable` | back off |
 
-- **run_id:** frps calls `Login` before it assigns a run_id. The plugin assigns one itself
-  (returned as modified Login content) and keys the session on it; a reconnect that brings a
-  run_id of another Mini is refused. At most 4 sessions per Mini; sessions without a `Ping` for
-  5 minutes are pruned.
-- **Fresh metas per login:** the signature carries a timestamp and a single-use nonce, so a
-  reconnect with the same metas is refused, and so is a relay restart's re-login. On the Mini
-  (#501) EMS itself runs frpc with `loginFailExit = true` as a supervised child process and
-  writes fresh metas before every start. The resident never sees or edits this config: they only
-  enter the invite code.
-- **Only listed ops:** enable exactly `Login`, `NewProxy`, `CloseProxy` and `Ping` for the plugin in
-  `frps.toml`. Any other op is rejected, which would break tunnels (e.g. `NewWorkConn`).
-- **Pin the frps version** in the image: the NewProxy fields checked above follow frp's schema.
+One control connection per Mini: a new one replaces the old (closed with 4409), whose tickets and
+parked clients are dropped. The relay sends `{"t": "open", "ticket": "…"}` for each waiting
+client; the Mini sends nothing. Pings every 30 s, closed after 60 s more without a pong.
+Revocation closes it with 4403.
+
+**Data:** `wss://relay.<domain>/v1/tunnel/data` with `Authorization: EMS-Ticket <ticket>`. The
+ticket is single use, bound to the Mini and its current control connection, valid 10 s, and held
+in memory only. Binary frames are bytes; `{"t":"eof"}` is a half-close; close 1000 is a clean end,
+4000 a reset.
+
+**Clients:** nginx sends `*.<mini-zone>` with the PROXY protocol to the SNI listener, which reads
+the ClientHello (≤ 16 KiB, ≤ 5 s, strict parser, never decrypts), exact-matches the name to an
+active, connected Mini, parks the client and asks that Mini for a data connection (≤ 10 s). The
+bytes it already read are replayed first.
+
+| Limit (per Mini) | Value |
+|---|---|
+| Control connections | 1 |
+| Streams | 32, of which 8 per client IP and 8 waiting for the Mini |
+| Idle stream | 10 min |
+| Bandwidth | 1 MB/s sustained, 4 MB burst (`RELAY_TUNNEL_RATE_BPS`) |
+| WebSocket frame | 64 KiB, no compression |
+
+Tunnel logins count failures per IP (30 per 10 min, then 429). The per-Mini login limit (20 per
+10 min) counts only valid signatures, so nobody can lock a Mini out by forging logins for it.
 
 ## Revocation
 
-`ems-relay mini revoke <id>` (or the portal) marks the Mini revoked, removes its name from the
-nginx map — new connections to it are dropped at once — and makes its next `Ping` fail, which
-makes a well-behaved frpc disconnect. Its login is refused from then on. A running relay picks up
-a revocation made from the CLI within 30 s; the CLI never writes the map itself.
-
-**Limit:** a modified frpc can ignore the failed `Ping` and keep its control connection, and
-connections that were already open through nginx run until they close. No new connection reaches
-it. The container PR sets nginx `worker_shutdown_timeout` so old streams end after a reload.
+`ems-relay mini revoke <id>` (or the portal) marks the Mini revoked and closes, at once, its
+control connection, its tickets, its waiting clients and its open streams. Its next login gets
+`403 revoked`. A running relay picks up a revocation made from the CLI within 30 s. nginx is never
+reloaded for this: the SNI listener checks the Mini on every connection.
 
 ## Client addresses and rate limits
 
-Rate limits key on the client IP (IPv6 by /64). nginx `stream` forwards raw TCP to Caddy, so
-without help every request would come from 127.0.0.1. The container PR therefore uses the
-**PROXY protocol** from nginx to Caddy; Caddy sets `X-Forwarded-For`, and the relay trusts only
-its last hop and only from a loopback peer.
+Rate limits key on the client IP (IPv6 by /64). nginx `stream` forwards raw TCP, so without help
+every connection would come from 127.0.0.1. nginx therefore speaks the **PROXY protocol** to both
+Caddy and the SNI listener. Caddy sets `X-Forwarded-For`, and the relay trusts only its last hop
+and only from a loopback peer.
 
 ## Container
 
 One image, `ghcr.io/jeroenniesen/ems-relay` (linux/amd64 + linux/arm64), built from
-`relay/Dockerfile`. `ems-relay container` is the main process: it runs the app and supervises
-nginx, Caddy and frps (restart with backoff; frps starts once the relay certificate exists and
-restarts when it is renewed).
+`relay/Dockerfile`. `ems-relay container` is the main process: it runs the app (API, tunnel) and
+supervises nginx and Caddy (restart with backoff).
 
 | Port (container) | Publish as | What |
 |---|---|---|
-| 8443 | 443 | nginx SNI router (relay name → Caddy, active Minis → frps, rest dropped) |
-| 7000 | 7000 | frps control channel, TLS with the relay's Let's Encrypt certificate |
+| 8443 | 443 | nginx SNI router (relay name → Caddy, Mini zone → SNI listener, rest dropped) |
 
-Internal, loopback only: Caddy 8444, relay app 8000, plugin 7400, frps vhost 8445, PROXY hop 8446.
+Internal, loopback only: Caddy 8444, relay API 8000, tunnel WebSockets 8002, SNI listener 8445.
 
 ```sh
 docker run -d --name ems-relay --read-only \
   --tmpfs /run/ems-relay:uid=10001,gid=10001 --tmpfs /tmp \
-  -v ems-relay-data:/data -p 443:8443 -p 7000:7000 \
+  -v ems-relay-data:/data -p 443:8443 \
   -e RELAY_HOSTNAME=relay.smart-energy-manager.com \
   -e RELAY_MINI_ZONE=home.smart-energy-manager.com \
   -e RELAY_STORE=azure-tables:https://<account>.table.core.windows.net \
-  -e RELAY_FRP_TOKEN_FILE=/run/secrets/frp_token -e RELAY_ACME_EMAIL=<owner> \
+  -e RELAY_ACME_EMAIL=<owner> \
   ghcr.io/jeroenniesen/ems-relay:stable
 ```
 
 - **Runs as uid 10001** with a read-only root filesystem; writable are `/data` (Caddy's
   certificates and ACME account, and the SQLite store if used) and the two tmpfs mounts.
 - **Base image:** `python:3.12-slim-bookworm` with Debian's nginx. That is not shell-less as #499
-  first asked; nginx, Caddy, frps and Python in one image make a distroless base impractical. The
+  first asked; nginx, Caddy and Python in one image make a distroless base impractical. The
   read-only rootfs, non-root user and the absence of any inbound shell access cover most of it.
-- **Pinned:** frps 0.72.0 and Caddy 2.11.9, verified against upstream checksums at build time.
-- **Real client IPs:** nginx speaks the PROXY protocol to Caddy, which sets `X-Forwarded-For`.
+- **Pinned:** Caddy 2.11.9, verified against the upstream checksum at build time.
+- **Real client IPs:** nginx speaks the PROXY protocol to Caddy and to the SNI listener.
 - **`RELAY_TLS_MODE=internal`** uses Caddy's own CA instead of Let's Encrypt — tests only.
-- **Health:** `ems-relay healthcheck`: the app answers, nginx and Caddy listen, and frps listens
-  once a certificate exists, so a first issuance or a Let's Encrypt outage does not fail it. A
-  supervisor task that dies stops the container (non-zero) so the host restarts it.
+- **Health:** `ems-relay healthcheck`: the app answers, and nginx, Caddy, the tunnel WebSockets
+  and the SNI listener accept connections. A supervisor task that dies stops the container
+  (non-zero) so the host restarts it.
 - **CI** (`.github/workflows/relay-image.yml`): build, Trivy scan (fails on fixable critical) and
   the integration test on every PR; on main a multi-arch build with SBOM and provenance and a
   keyless cosign signature, then the *published* digest is scanned and integration-tested on
@@ -160,9 +162,8 @@ docker run -d --name ems-relay --read-only \
   `podman auto-update` cannot roll back on a failed health check. The host runs its own updater
   instead: verify the signature, pull by digest, restart, wait for healthy, else roll back.
   Stop timeout 30 s.
-- **Secrets:** pass the frp token as a Podman secret file (`RELAY_FRP_TOKEN_FILE`, `uid=10001`,
-  `mode=0400`), not with `-e` (visible in `inspect`). nginx, Caddy and frps only get an
-  allow-listed environment, never the relay's secrets.
+- **No secrets in the container:** Minis sign with their own keys and the APNs key stays in Key
+  Vault. nginx and Caddy only get an allow-listed environment.
 - **Image:** GHCR packages start private; make `ems-relay` public once, or give the host a
   `read:packages` token. Verify signatures against the keyless identity of
   `.github/workflows/relay-image.yml` on `refs/heads/main`.
@@ -171,16 +172,19 @@ docker run -d --name ems-relay --read-only \
   then switch to production; the supervisor only uses certificates from the configured issuer.
 - **Logs:** nginx's access log (IP + SNI) is printed by the supervisor; opening `/dev/stdout`
   from nginx would fail under the journald log driver.
-- **Client IP on the Mini:** traffic for a Mini reaches its Caddy from frps, so the Mini sees
-  127.0.0.1, not the caller.
+- **Client IP on the Mini:** traffic for a Mini reaches its Caddy from the tunnel client, so the
+  Mini sees 127.0.0.1, not the caller.
+- **Caddy and long-lived connections:** `stream_close_delay 30m` keeps the tunnel WebSockets open
+  through a Caddy reload or certificate renewal.
 
 ### Integration test
 
 `cd relay && uv run python integration/run_integration.py --image ems-relay:dev` starts the image
-and drives a real frpc and a fake Mini. It checks that the Mini's own certificate reaches the
-client (TLS unopened, so the relay cannot decrypt), that another Mini or a wrong key cannot claim
-the name, that unknown names are dropped, that the real client IP arrives and that revocation
-takes the name off the router.
+and drives the Mini's real tunnel client (`ems/remote/tunnel.py`) and two fake Minis. It checks
+that the Mini's own certificate reaches the client (TLS unopened, so the relay cannot decrypt),
+that another Mini's key cannot connect as this Mini, that unknown names are dropped, that the
+real client IP arrives and that revocation closes the tunnel and tells the Mini. It downloads
+nothing. `relay/tests/test_tunnel.py` runs the same client in-process on every CI run.
 
 ## Configuration (environment)
 
@@ -189,10 +193,10 @@ takes the name off the router.
 | `RELAY_HOSTNAME` | `relay.smart-energy-manager.com` |
 | `RELAY_MINI_ZONE` | `home.smart-energy-manager.com` |
 | `RELAY_STORE` | `azure-tables:https://<account>.table.core.windows.net` or `sqlite:///data/relay.db` |
-| `RELAY_FRP_TOKEN` / `RELAY_FRP_TOKEN_FILE` | ≥ 32 characters |
-| `RELAY_FRP_PUBLIC_PORT` | `7000` |
-| `RELAY_PUBLIC_BIND` / `RELAY_PLUGIN_BIND` | `127.0.0.1:8000` / `127.0.0.1:7400` |
-| `RELAY_NGINX_MAP`, `RELAY_NGINX_RELOAD_CMD` | `/run/ems-relay/minis.map`, `nginx -s reload` |
+| `RELAY_PUBLIC_BIND` | `127.0.0.1:8000` |
+| `RELAY_TUNNEL_BIND` / `RELAY_SNI_BIND` | `127.0.0.1:8002` / `127.0.0.1:8445` |
+| `RELAY_TUNNEL_RATE_BPS` | `1000000` per Mini (burst 4×) |
+| `RELAY_NGINX_MAP` | `/run/ems-relay/minis.map` (written at start) |
 | `RELAY_INVITE_TTL_HOURS` | `24` (1–168) |
 | `RELAY_MAX_MINIS` | `100` |
 | `RELAY_TLS_MODE` | `acme` (default) or `internal` (tests) |

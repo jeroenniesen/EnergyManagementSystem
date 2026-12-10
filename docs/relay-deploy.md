@@ -7,12 +7,11 @@ the image in `relay/` (see `docs/relay.md`), the host configuration in `relay/de
 
 | Piece | Where | What |
 |---|---|---|
-| `ems-relay.service` | quadlet `/etc/containers/systemd/ems-relay.container` | the relay container: 443 → 8443, 7000; read-only, no capabilities, 600 MB memory cap; health check every 30 s, killed and restarted after 3 failures |
-| AppArmor profile `ems-relay` | `/etc/apparmor.d/ems-relay`, loaded by the installer | Podman's default profile plus signals between the container's own processes. Ubuntu 24.04 runs crun under its own profile, so container processes are labelled `<profile>//&crun` and the default profile blocks every signal inside the container: `nginx -s reload` failed (new and revoked Minis never reached the SNI map) and stops waited out the timeout. The installer refuses to run without AppArmor |
+| `ems-relay.service` | quadlet `/etc/containers/systemd/ems-relay.container` | the relay container: 443 → 8443 (the only port); read-only, no capabilities, 600 MB memory cap; health check every 30 s, killed and restarted after 3 failures |
+| AppArmor profile `ems-relay` | `/etc/apparmor.d/ems-relay`, loaded by the installer | Podman's default profile plus signals between the container's own processes. Ubuntu 24.04 runs crun under its own profile, so container processes are labelled `<profile>//&crun` and the default profile blocks every signal inside the container: stopping nginx and Caddy failed and stops waited out the timeout. The installer refuses to run without AppArmor |
 | `ems-relay-update.timer` | daily 03:00 UTC (+≤20 min) | `ems-relay-update.sh`: resolve `:stable` to a digest, verify the signature of that digest, pull it, restart, require three healthy checks in a row within 5 min, else roll back and remember the digest as bad (not retried until `:stable` moves) |
 | `ems-relay-export.timer` | daily 02:30 UTC | `ems-relay export` → `exports/relay-YYYY-MM-DD.json` (30 days) |
 | `/opt/ems-relay/relay.env` | 0640 root | names, store, ACME contact; **no secrets** |
-| Podman secret `ems-relay-frp-token` | created once on the VM | the frp token; Minis receive it at enrolment, so it is never rotated by the installer |
 | `ems-relay-data` volume | Podman | Caddy's certificates and ACME account |
 | `cosign` | `/usr/local/bin`, pinned and checksummed | signature check |
 
@@ -38,8 +37,10 @@ export EMS_RELAY_ALERT_EMAIL=you@example.com     # also the Let's Encrypt contac
 relay/infra/deploy.sh install
 ```
 
-The installer is idempotent: it writes the files, creates the frp secret if absent, enables the
-timers and runs the updater. A changed `relay.env` or quadlet restarts the container.
+The installer is idempotent: it writes the files, enables the timers and runs the updater. A
+changed `relay.env` or quadlet restarts the container. It removes the Podman secret
+`ems-relay-frp-token` left from the frp era. Port 7000 is closed in `main.bicep`; apply that with
+`relay/infra/deploy.sh deploy`.
 
 ### First certificate: staging first
 
@@ -50,7 +51,7 @@ EMS_RELAY_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory relay/i
 # wait ~1 min, then: the certificate comes from "(STAGING)"
 echo | openssl s_client -connect relay.smart-energy-manager.com:443 \
   -servername relay.smart-energy-manager.com 2>/dev/null | openssl x509 -noout -issuer
-relay/infra/deploy.sh install          # production; frps starts on the production certificate
+relay/infra/deploy.sh install          # production
 ```
 
 The supervisor only uses certificates from the configured issuer, so the staging certificate is
@@ -66,7 +67,8 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 | Status | `systemctl status ems-relay; podman healthcheck run ems-relay && echo healthy` |
 | Logs (incl. nginx IP + SNI) | `journalctl -u ems-relay --since -1h` |
 | Invite a household | `podman exec ems-relay ems-relay invite create --note "family X"` (until the admin portal) |
-| Revoke a Mini | `podman exec ems-relay ems-relay mini revoke <id>` (off the router ≤ 30 s) |
+| Revoke a Mini | `podman exec ems-relay ems-relay mini revoke <id>` (its tunnel and streams close ≤ 30 s) |
+| Who is connected | `journalctl -u ems-relay --since -1h \| grep -E 'tunnel (connected\|disconnected)'` |
 | Update now | `systemctl start ems-relay-update; journalctl -u ems-relay-update -n 20` |
 | Export now | `systemctl start ems-relay-export` |
 | Last update result | `systemctl status ems-relay-update; cat /var/lib/ems-relay/digest` |
@@ -74,10 +76,10 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 ## Monitoring
 
 - **Uptime** (`.github/workflows/relay-uptime.yml`, every 30 min, free): `/health` over TLS,
-  certificate valid ≥ 14 days, verified TLS on 7000. Enabled by the repository variable
+  certificate valid ≥ 14 days, and the tunnel endpoint answering `401` to an unsigned
+  connection. Enabled by the repository variable
   `RELAY_UPTIME_HOST` (unset: the job is skipped and shows green). A failed scheduled run
-  e-mails whoever last changed the workflow's schedule. Scheduled runs can be delayed under load,
-  and a planned frps restart at certificate renewal may cause one false alarm.
+  e-mails whoever last changed the workflow's schedule. Scheduled runs can be delayed under load.
 - **Not yet alerted:** a failed update, rollback or export only shows in `systemctl --failed` and
   the journal. The admin portal (#499) will show the last update and export.
 - **VM availability** and the **€20 budget** alert by e-mail (Bicep).
@@ -87,9 +89,10 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 | Situation | Action |
 |---|---|
 | Bad image got through | the updater rolls back by itself. To pin a known-good version (from `history`): `systemctl stop ems-relay-update.timer; id=$(podman pull -q ghcr.io/jeroenniesen/ems-relay@sha256:<good>); podman tag $id ghcr.io/jeroenniesen/ems-relay:stable; systemctl restart ems-relay` — fix main, then `systemctl start ems-relay-update.timer` |
-| VM broken | it is stateless: delete the VM and its role assignments, `deploy.sh deploy`, `deploy.sh install`. Certificates are re-issued; Minis reconnect by themselves. **The frp token is new**, so enrolled Minis must re-enrol until #501 can refresh it |
+| VM broken | it is stateless: delete the VM and its role assignments, `deploy.sh deploy`, `deploy.sh install`. Certificates are re-issued; Minis reconnect by themselves (they hold their own keys; the relay holds no secret) |
 | Table data damaged | restore from `exports/` (JSON; Minis, invites, audit) — a restore command follows with the admin portal |
-| `nginx reload failed` in the journal | the SNI map is not applied: new Minis get no route, revoked Minis keep theirs. `dmesg \| grep DENIED` shows an AppArmor signal denial when the profile is missing or not selected: run `deploy.sh install` again |
+| Container stops take the full 30 s | `dmesg \| grep DENIED` shows an AppArmor signal denial when the profile is missing or not selected: run `deploy.sh install` again |
+| A Mini shows "relay refused the connection (401)" | its signature or clock is wrong; the body's `relay_time` tells which. A revoked Mini gets 403 instead |
 | Let's Encrypt down | the current certificate stays valid (renewal starts 30 days before expiry); the uptime check warns at 14 days |
 
 ## Prerequisites

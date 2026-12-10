@@ -1,4 +1,4 @@
-"""Relay core: enrolment, invites, Mini revocation and the frp plugin decisions.
+"""Relay core: enrolment, invites, Mini revocation and tunnel authentication.
 
 Every rejection returns the same opaque reason. Details go to the log (never keys, signatures,
 invite codes or tokens).
@@ -10,31 +10,23 @@ import asyncio
 import ipaddress
 import logging
 import re
-import secrets
 import time
-from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import crypto
 from .config import RelayConfig
-from .nginx_map import MapWriter, render
 from .ratelimit import RateLimiter
 from .store import AuditEvent, Invite, Mini, MiniIdTaken, Store, StoreError
+from .tunnel import TunnelDenied
+
+if TYPE_CHECKING:
+    from .tunnel import TunnelHub
 
 log = logging.getLogger(__name__)
 
-REJECT = "unauthorized"
 NONCE_TTL_S = 2 * crypto.SIGNATURE_WINDOW_S
-SESSION_IDLE_S = 5 * 60  # frpc pings every 30 s by default
-MAX_SESSIONS_PER_MINI = 4
-RUN_ID_RE = re.compile(r"[0-9a-f]{8,64}")
-
-# NewProxy fields that must be empty for a Mini's https proxy. Anything frps adds later and that
-# is not listed here is ignored, so pin the frps version in the image (#499 container PR).
-_EMPTY_PROXY_FIELDS = (
-    "custom_domains", "locations", "group", "group_key", "http_user", "http_pwd",
-    "host_header_rewrite", "headers", "remote_port", "sk", "multiplexer",
-)
+TUNNEL_PURPOSE = "tunnel"
+_AUTH_PARAM = re.compile(r"\s*([a-z_]+)=([A-Za-z0-9_-]{1,128})\s*")
 
 
 class EnrollError(Exception):
@@ -46,15 +38,21 @@ class RateLimited(Exception):
 
 
 class Unavailable(Exception):
-    """The store is unreachable; the caller fails closed (503 / frp reject)."""
+    """The store is unreachable; the caller fails closed (503)."""
 
 
-@dataclass
-class Session:
-    mini_id: str
-    login_at: float
-    last_ping: float
-    proxies: set[str] = field(default_factory=set)
+def parse_tunnel_auth(header: str) -> dict[str, str] | None:
+    """``EMS-Ed25519 mini_id=…, ts=…, nonce=…, sig=…`` → its fields, or None if malformed."""
+    scheme, _, rest = (header or "").partition(" ")
+    if scheme != "EMS-Ed25519" or len(rest) > 512:
+        return None
+    out: dict[str, str] = {}
+    for part in rest.split(","):
+        m = _AUTH_PARAM.fullmatch(part)
+        if m is None or m.group(1) in out:
+            return None
+        out[m.group(1)] = m.group(2)
+    return out if set(out) == {"mini_id", "ts", "nonce", "sig"} else None
 
 
 def ip_key(address: str | None) -> str:
@@ -81,18 +79,14 @@ class RelayService:
         self,
         cfg: RelayConfig,
         store: Store,
-        map_writer: MapWriter | None = None,
         clock=time.time,
-        bandwidth_limit: str = "2MB",
     ):
         self.cfg = cfg
         self.store = store
-        self.map_writer = map_writer or MapWriter(cfg.nginx_map_path, cfg.nginx_reload_cmd)
         self.clock = clock
-        self.bandwidth_limit = bandwidth_limit
+        self.hub: TunnelHub | None = None  # set by ``serve``; closes tunnels on revocation
         self._minis: dict[str, Mini] = {}
         self._lock = asyncio.Lock()  # enrol, revoke and refresh see a consistent Mini list
-        self.sessions: dict[str, Session] = {}
         self._seen: dict[str, float] = {}
         self.enroll_ip = RateLimiter(10, 3600)
         self.enroll_fail_ip = RateLimiter(5, 3600)
@@ -100,11 +94,10 @@ class RelayService:
         self.login_fail_ip = RateLimiter(30, 600)
         self.login_mini = RateLimiter(20, 600)
 
-    # cache and nginx map ------------------------------------------------------------------
+    # cache ------------------------------------------------------------------------------
 
     async def refresh_minis(self) -> None:
-        """Reload Minis from the store (picks up CLI revocations), prune idle sessions and
-        rewrite the nginx map.
+        """Reload Minis from the store; tunnels of Minis revoked elsewhere (CLI) are closed.
 
         On a store failure the previous list stays in use, so connected Minis keep working
         through a short outage; new logins still need the store (nonces).
@@ -117,21 +110,17 @@ class RelayService:
                 minis = None
             if minis is not None:
                 self._minis = {m.mini_id: m for m in minis}
-            now = self.clock()
-            for run_id, s in list(self.sessions.items()):
-                if self._active(s.mini_id) is None or now - s.last_ping > SESSION_IDLE_S:
-                    del self.sessions[run_id]
-            await self._write_map()
+            if self.hub is not None:
+                for mini_id in self.hub.connected():
+                    if self.active_mini(mini_id) is None:
+                        self.hub.drop(mini_id)
 
-    async def _write_map(self) -> None:
-        hosts = [self.cfg.mini_hostname(m.mini_id) for m in self._minis.values() if m.active]
-        await self.map_writer.write(render(self.cfg.relay_hostname, hosts))
-
-    def _active(self, mini_id: str) -> Mini | None:
+    def active_mini(self, mini_id: str) -> Mini | None:
         m = self._minis.get(mini_id)
         return m if m is not None and m.active else None
 
-    async def _lookup(self, mini_id: str) -> Mini | None:
+    async def _get_mini(self, mini_id: str) -> Mini | None:
+        """Any known Mini, revoked ones included."""
         if not crypto.MINI_ID_RE.fullmatch(mini_id or ""):
             return None
         m = self._minis.get(mini_id)
@@ -142,7 +131,7 @@ class RelayService:
                 raise Unavailable from exc
             if m is not None:
                 self._minis.setdefault(mini_id, m)
-        return m if m is not None and m.active else None
+        return m
 
     async def _audit(self, actor: str, action: str, target: str = "", detail: str = "") -> None:
         try:
@@ -221,17 +210,12 @@ class RelayService:
                 log.info("enroll rejected: invite", extra={"ip": key})
                 raise EnrollError
             self._minis[mini.mini_id] = mini
-            await self._write_map()
         await self._audit("enroll", "mini.enrolled", mini.mini_id, f"invite {code_hash[:12]}")
         log.info("mini enrolled", extra={"mini_id": mini.mini_id})
         return {
             "mini_id": mini.mini_id,
             "hostname": self.cfg.mini_hostname(mini.mini_id),
-            "relay": {
-                "hostname": self.cfg.relay_hostname,
-                "frp_port": self.cfg.frp_public_port,
-                "frp_token": self.cfg.frp_token,
-            },
+            "relay": {"hostname": self.cfg.relay_hostname},
         }
 
     # revocation ---------------------------------------------------------------------------
@@ -243,143 +227,70 @@ class RelayService:
                 m = self._minis.get(mini_id)
                 if m is not None:
                     m.revoked_at = self.clock()
-                self.sessions = {r: s for r, s in self.sessions.items() if s.mini_id != mini_id}
-                await self._write_map()
+                if self.hub is not None:
+                    self.hub.drop(mini_id)
         if ok:
             await self._audit(actor, "mini.revoked", mini_id)
         return ok
 
-    # frp server plugin --------------------------------------------------------------------
+    # tunnel ---------------------------------------------------------------------------
 
-    async def plugin(self, op: str, content: dict[str, Any]) -> dict[str, Any]:
-        handler = {
-            "Login": self._login,
-            "NewProxy": self._new_proxy,
-            "CloseProxy": self._close_proxy,
-            "Ping": self._ping,
-        }.get(op)
-        if handler is None:
-            return self._reject()
-        try:
-            return await handler(content)
-        except Unavailable:
-            log.warning("plugin rejected: store unavailable", extra={"op": op})
-        except Exception:
-            log.exception("plugin rejected: error", extra={"op": op})
-        return self._reject()
+    async def authenticate_tunnel(self, header: str, client_ip: str) -> str:
+        """The Mini id of a signed control connection, or ``TunnelDenied``.
 
-    @staticmethod
-    def _allow() -> dict[str, Any]:
-        return {"reject": False, "unchange": True}
-
-    @staticmethod
-    def _reject() -> dict[str, Any]:
-        return {"reject": True, "reject_reason": REJECT}
-
-    async def _login(self, c: dict[str, Any]) -> dict[str, Any]:
-        ip = ip_key(str(c.get("client_address") or ""))
-        if self.login_fail_ip.blocked(ip):
-            return self._reject()
-        metas = c.get("metas")
-        metas = metas if isinstance(metas, dict) else {}
-        mini_id = str(metas.get("mini_id", ""))[:32]
-
-        def fail(why: str) -> dict[str, Any]:
-            self.login_fail_ip.hit(ip)
-            log.info("login rejected", extra={"why": why, "ip": ip, "mini_id": mini_id[:12]})
-            return self._reject()
-
-        # frps calls Login *before* it assigns a run_id: a first login has none, a reconnect
-        # brings the one it was given. We assign it ourselves so sessions are keyed by an id we
-        # chose, and a run_id can never move to another Mini.
-        run_id = str(c.get("run_id") or "")
-        if run_id and not RUN_ID_RE.fullmatch(run_id):
-            return fail("run_id format")
-        if c.get("user") != mini_id:
-            return fail("user")
-        if run_id in self.sessions and self.sessions[run_id].mini_id != mini_id:
-            return fail("run_id of another mini")
-        mini = await self._lookup(mini_id)
-        if mini is None:
-            return fail("unknown or revoked")
-        if not self.login_mini.hit(mini_id):
-            return fail("login rate")
-        try:
-            req = crypto.SignedRequest(
-                "frp-login", mini_id, crypto.parse_ts(metas.get("ts")),
-                str(metas.get("nonce", "")), str(metas.get("sig", "")),
-            )
-            crypto.verify(req, mini.public_key, now=self.clock())
-        except (ValueError, crypto.SignatureError) as exc:
-            return fail(str(exc))
-        try:
-            fresh = await self.store.use_nonce(mini_id, req.nonce, self.clock() + NONCE_TTL_S)
-        except StoreError as exc:
-            raise Unavailable from exc
-        if not fresh:
-            return fail("nonce replay")
+        401 for anything unproven; 403 ``revoked`` only after a valid signature of a revoked
+        Mini, so nobody but that Mini can make it believe it was removed.
+        """
+        ip = ip_key(client_ip)
         now = self.clock()
-        mine = sorted((s.login_at, r) for r, s in self.sessions.items() if s.mini_id == mini_id)
-        for _, old in mine[: max(0, len(mine) - MAX_SESSIONS_PER_MINI + 1)]:
-            if old != run_id:
-                del self.sessions[old]
-        assigned = run_id or secrets.token_hex(16)
-        self.sessions[assigned] = Session(mini_id, now, now)
+        if self.login_fail_ip.blocked(ip):
+            raise TunnelDenied(429, "rate_limited")
+        fields = parse_tunnel_auth(header)
+        mini_id = fields["mini_id"] if fields else ""
+
+        def fail(why: str) -> TunnelDenied:
+            self.login_fail_ip.hit(ip)
+            log.info("tunnel login rejected", extra={"why": why, "ip": ip,
+                                                     "mini_id": mini_id[:12]})
+            return TunnelDenied(401, "bad_signature", relay_time=int(now))
+
+        if fields is None:
+            raise fail("header")
+        try:
+            mini = await self._get_mini(mini_id)
+        except Unavailable:
+            raise TunnelDenied(503, "unavailable") from None
+        if mini is None:
+            raise fail("unknown")
+        try:
+            req = crypto.SignedRequest(TUNNEL_PURPOSE, mini_id, crypto.parse_ts(fields["ts"]),
+                                       fields["nonce"], fields["sig"])
+            crypto.verify(req, mini.public_key, now=now)
+        except (ValueError, crypto.SignatureError) as exc:
+            raise fail(str(exc)) from None
+        # Counted only for valid signatures: forged attempts in a Mini's name must not lock
+        # that Mini out (they count against the sender's IP above).
+        if not self.login_mini.hit(mini_id):
+            raise TunnelDenied(429, "rate_limited")
+        if not mini.active:
+            log.info("tunnel login of a revoked mini", extra={"mini_id": mini_id})
+            raise TunnelDenied(403, "revoked")
+        try:
+            fresh = await self.store.use_nonce(mini_id, req.nonce, now + NONCE_TTL_S)
+        except StoreError:
+            raise TunnelDenied(503, "unavailable") from None
+        if not fresh:
+            raise fail("nonce replay")
         self._seen[mini_id] = now
-        log.info("mini logged in", extra={"mini_id": mini_id})
-        if run_id:
-            return self._allow()
-        content = dict(c)
-        content["run_id"] = assigned
-        return {"reject": False, "unchange": False, "content": content}
-
-    def _session(self, c: dict[str, Any]) -> Session | None:
-        user = c.get("user") if isinstance(c.get("user"), dict) else {}
-        s = self.sessions.get(str(user.get("run_id") or ""))
-        if s is None or self._active(s.mini_id) is None or user.get("user") != s.mini_id:
-            return None
-        return s
-
-    async def _new_proxy(self, c: dict[str, Any]) -> dict[str, Any]:
-        s = self._session(c)
-        if s is None:
-            return self._reject()
-        name = str(c.get("proxy_name") or "")
-        ok = (
-            c.get("proxy_type") == "https"
-            and c.get("subdomain") == s.mini_id
-            and all(not c.get(f) for f in _EMPTY_PROXY_FIELDS)
-            and bool(name)
-            and (not s.proxies or s.proxies == {name})
-        )
-        if not ok:
-            log.info("proxy rejected", extra={"mini_id": s.mini_id, "type": c.get("proxy_type")})
-            return self._reject()
-        s.proxies.add(name)
-        if not self.bandwidth_limit:
-            return self._allow()
-        content = dict(c)
-        content["bandwidth_limit"] = self.bandwidth_limit
-        content["bandwidth_limit_mode"] = "server"
-        return {"reject": False, "unchange": False, "content": content}
-
-    async def _close_proxy(self, c: dict[str, Any]) -> dict[str, Any]:
-        s = self._session(c)
-        if s is not None:
-            s.proxies.discard(str(c.get("proxy_name") or ""))
-        return self._allow()
-
-    async def _ping(self, c: dict[str, Any]) -> dict[str, Any]:
-        s = self._session(c)
-        if s is None:
-            # Unknown session (relay restarted) or revoked Mini: frpc must log in again.
-            return self._reject()
-        s.last_ping = self._seen[s.mini_id] = self.clock()
-        return self._allow()
+        return mini_id
 
     # housekeeping -------------------------------------------------------------------------
 
     async def flush_last_seen(self) -> None:
+        if self.hub is not None:
+            now = self.clock()
+            for mini_id in self.hub.connected():
+                self._seen[mini_id] = now
         seen, self._seen = self._seen, {}
         try:
             await self.store.set_last_seen(seen)
@@ -388,7 +299,7 @@ class RelayService:
                 self._seen.setdefault(k, v)
 
     def online(self) -> dict[str, float]:
-        """mini_id → time of the last login/ping seen by this process."""
+        """mini_id → last seen: the store's value, or a tunnel login or flush of this process."""
         out = {m.mini_id: m.last_seen_at or 0.0 for m in self._minis.values()}
         out.update(self._seen)
         return out

@@ -11,7 +11,6 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ems_relay import crypto
 from ems_relay.config import RelayConfig
-from ems_relay.nginx_map import MapWriter
 from ems_relay.service import RelayService
 from ems_relay.store.sqlite import SqliteStore
 
@@ -45,12 +44,10 @@ class MiniKey:
         body.update(over)
         return body
 
-    def login(self, mini_id: str, run_id: str = "", **meta_over) -> dict:
-        ts, nonce, sig = self.sign("frp-login", mini_id)
-        metas = {"mini_id": mini_id, "ts": str(ts), "nonce": nonce, "sig": sig}
-        metas.update(meta_over)
-        return {"version": "0.61.0", "user": mini_id, "run_id": run_id, "metas": metas,
-                "client_address": "203.0.113.7:51000", "privilege_key": "x", "timestamp": ts}
+    def tunnel_auth(self, mini_id: str, ts: int | None = None,
+                    purpose: str = "tunnel") -> str:
+        ts, nonce, sig = self.sign(purpose, mini_id, ts=ts)
+        return f"EMS-Ed25519 mini_id={mini_id}, ts={ts}, nonce={nonce}, sig={sig}"
 
 
 @pytest.fixture
@@ -59,7 +56,6 @@ def cfg(tmp_path) -> RelayConfig:
         relay_hostname="relay.example.test",
         mini_zone="home.example.test",
         store_url="sqlite::memory:",
-        frp_token="t" * 40,
         nginx_map_path=tmp_path / "minis.map",
     )
 
@@ -74,7 +70,7 @@ def store():
 
 @pytest.fixture
 def service(cfg, store) -> RelayService:
-    return RelayService(cfg, store, MapWriter(cfg.nginx_map_path))
+    return RelayService(cfg, store)
 
 
 @pytest.fixture

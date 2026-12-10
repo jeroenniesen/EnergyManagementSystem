@@ -1,13 +1,10 @@
-"""HTTP surfaces, as two separate apps on two loopback ports:
-
-- **public** (behind the relay's Caddy on ``relay.<domain>``): ``/health`` and ``/v1/enroll``.
-  The admin portal joins it later.
-- **plugin** (frps only, never routed by Caddy): ``/frp/handler``.
+"""The public HTTP app, behind the relay's Caddy on ``relay.<domain>``: ``/health`` and
+``/v1/enroll``. The admin portal joins it later. The tunnel's WebSockets are served separately
+(``tunnel.py``).
 """
 
 from __future__ import annotations
 
-import ipaddress
 import json
 from typing import Any
 
@@ -15,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .service import EnrollError, RateLimited, RelayService, Unavailable
+from .tunnel import forwarded_ip
 
 MAX_BODY = 4096
 _SECURITY_HEADERS = {
@@ -32,18 +30,7 @@ def _error(status: int, code: str) -> JSONResponse:
 def client_ip(request: Request) -> str:
     """The caller's IP. Only Caddy on loopback may tell us via X-Forwarded-For (last hop)."""
     peer = request.client.host if request.client else ""
-    try:
-        loopback = ipaddress.ip_address(peer).is_loopback
-    except ValueError:
-        loopback = False
-    if loopback:
-        xff = request.headers.get("x-forwarded-for", "")
-        last = xff.split(",")[-1].strip()
-        try:
-            return str(ipaddress.ip_address(last))
-        except ValueError:
-            pass
-    return peer or "?"
+    return forwarded_ip(peer, request.headers.get("x-forwarded-for"))
 
 
 async def _read_capped(request: Request, cap: int) -> bytes | None:
@@ -106,25 +93,5 @@ def public_app(service: RelayService) -> FastAPI:
         except Unavailable:
             return _error(503, "unavailable")
         return JSONResponse(result, status_code=201)
-
-    return app
-
-
-def plugin_app(service: RelayService) -> FastAPI:
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-
-    @app.post("/frp/handler")
-    async def handler(request: Request):
-        data = await _json_body(request, cap=64 * 1024)
-        try:
-            if data is None:
-                raise ValueError
-            op = str(data["op"])
-            content = data["content"]
-            if not isinstance(content, dict):
-                raise TypeError
-        except (ValueError, KeyError, TypeError):
-            return {"reject": True, "reject_reason": "unauthorized"}
-        return await service.plugin(op, content)
 
     return app
