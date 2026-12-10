@@ -92,14 +92,27 @@ jobs:
               flags=re.S,
           )
           app_release = widget_release = app_debug = widget_debug = None
+          nse = {}
+          # The app id may come from the project-level EMS_APP_BUNDLE_IDENTIFIER (#502: the
+          # Notification Service Extension and Keychain group derive from it).
+          base = {}
           for name, body in blocks:
+              m = re.search(r"EMS_APP_BUNDLE_IDENTIFIER = ([^;]+);", body)
+              if m:
+                  base[name] = m.group(1).strip().strip('"')
+          def resolve(value, name):
+              return value.strip('"').replace("$(EMS_APP_BUNDLE_IDENTIFIER)", base.get(name, "?"))
+          for name, body in blocks:
+              m = re.search(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", body)
+              if m and m.group(1).strip().strip('"').endswith(".notificationservice"):
+                  nse[name] = resolve(m.group(1).strip(), name)
               if "PRODUCT_NAME = EMSControl;" in body and "PRODUCT_BUNDLE_IDENTIFIER" in body:
                   m = re.search(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", body)
                   assert m, body
                   if name == "Release":
-                      app_release = m.group(1).strip()
+                      app_release = resolve(m.group(1).strip(), name)
                   else:
-                      app_debug = m.group(1).strip()
+                      app_debug = resolve(m.group(1).strip(), name)
               if "PRODUCT_NAME = EMSWidget;" in body and "PRODUCT_BUNDLE_IDENTIFIER" in body:
                   m = re.search(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", body)
                   assert m, body
@@ -111,6 +124,8 @@ jobs:
           assert app_release == "com.jeroenniesen.emscontrol", app_release
           assert widget_debug == "com.jeroenniesen.emscontrol.dev.widget", widget_debug
           assert widget_release == "com.jeroenniesen.emscontrol.widget", widget_release
+          assert nse == {"Debug": "com.jeroenniesen.emscontrol.dev.notificationservice",
+                         "Release": "com.jeroenniesen.emscontrol.notificationservice"}, nse
           print("bundle ids OK", app_debug, app_release, widget_debug, widget_release)
           PY
           # Version keys must come from build settings so CI can bump build number.
