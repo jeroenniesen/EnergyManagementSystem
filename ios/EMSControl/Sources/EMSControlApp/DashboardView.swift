@@ -27,10 +27,17 @@ struct DashboardView: View {
             ScrollView {
                 if let snapshot = dashboardStore.snapshot {
                     VStack(alignment: .leading, spacing: 20) {
+                        if let route = dashboardStore.connectionRoute {
+                            Label(LocalizedStringKey(route.messageKey),
+                                  systemImage: route == .home ? "house" : "location")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(themeColor(theme.muted))
+                        }
                         if dashboardStore.failureState.showUnreachableBanner {
                             UnreachableFailureBanner(
                                 lastUpdatedAt: dashboardStore.lastUpdatedAt,
                                 theme: theme,
+                                remoteFailure: dashboardStore.failureState.remoteFailure,
                                 retry: { await dashboardStore.refresh() }
                             )
                             if let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {

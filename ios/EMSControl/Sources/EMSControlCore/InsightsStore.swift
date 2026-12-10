@@ -62,7 +62,7 @@ public final class InsightsStore {
             isStale = false
         } catch {
             guard id == requestID, !Task.isCancelled else { return }
-            errorMessage = String(describing: error)
+            errorMessage = emsFailureMessage(error)
             // Old data stays visible; flag it stale so the UI can warn instead of lying.
             isStale = report != nil || finance != nil
         }

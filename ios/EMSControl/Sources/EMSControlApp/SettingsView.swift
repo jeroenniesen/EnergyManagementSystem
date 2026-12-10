@@ -9,6 +9,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var confirmForget = false
+    @State private var showsPairingScanner = false
+    @State private var scannerUnavailable = false
 
     /// When false (connection screen), hide the sign-out action — there is nothing to forget.
     var showsSignOut: Bool = true
@@ -36,7 +38,44 @@ struct SettingsView: View {
                     }
                 }
 
-                PushSettingsSection(isAvailable: !isDemo && dashboardStore.client != nil)
+                Section("Remote access") {
+                    LabeledContent("Pairing", value: dashboardStore.isRemotelyPaired
+                                   ? String(localized: "Paired") : String(localized: "Unpaired"))
+                    if let route = dashboardStore.connectionRoute {
+                        LabeledContent("Connection") { Text(LocalizedStringKey(route.messageKey)) }
+                    }
+                    if dashboardStore.isChangingRemotePairing {
+                        ProgressView("Updating remote access…")
+                    }
+                    Group {
+                        Button {
+                            Task {
+                                dashboardStore.clearRemotePairingError()
+                                showsPairingScanner = await PairingCodeScanner.isAvailable()
+                                scannerUnavailable = !showsPairingScanner
+                            }
+                        } label: {
+                            Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                        }
+                        if dashboardStore.isRemotelyPaired {
+                            Button("Unpair", role: .destructive) {
+                                Task { await dashboardStore.unpairRemote() }
+                            }
+                        }
+                    }
+                    .disabled(dashboardStore.isChangingRemotePairing)
+                    if scannerUnavailable {
+                        Text("Pairing code scanner unavailable")
+                            .font(.footnote)
+                    }
+                    if let error = dashboardStore.remotePairingError {
+                        Text(LocalizedStringKey(error.messageKey))
+                            .font(.footnote)
+                            .foregroundStyle(themeColor(theme.error))
+                    }
+                }
+
+                PushSettingsSection(isAvailable: !isDemo && dashboardStore.lanClient != nil)
 
                 Section("Appearance") {
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
@@ -68,7 +107,7 @@ struct SettingsView: View {
                             )
                         }
                         .accessibilityIdentifier(isDemo ? "settings.leaveDemo" : "settings.forgetServer")
-                        .disabled(!isDemo && pushRegistration.isChangingPreference)
+                        .disabled(dashboardStore.isChangingRemotePairing || (!isDemo && pushRegistration.isChangingPreference))
                     } header: {
                         Text("Server")
                     } footer: {
@@ -87,6 +126,12 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showsPairingScanner) {
+                PairingScannerSheet { raw in
+                    scannerUnavailable = raw == nil
+                    if let raw { _ = dashboardStore.prepareRemotePairing(raw) }
                 }
             }
             .confirmationDialog(

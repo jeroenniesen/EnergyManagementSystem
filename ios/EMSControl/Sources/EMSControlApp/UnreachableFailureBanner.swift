@@ -6,20 +6,23 @@ import EMSControlCore
 struct UnreachableFailureBanner: View {
     let lastUpdatedAt: Date?
     let theme: EMSTheme
+    var remoteFailure: RemoteAccessFailure? = nil
     var retry: (() async -> Void)? = nil
     @State private var isRetrying = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(EMSUnreachableCopy.message))
+            Text(LocalizedStringKey(remoteFailure?.messageKey ?? EMSUnreachableCopy.message))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(themeColor(theme.error))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(LocalizedStringKey(EMSUnreachableCopy.emsDoing))
-                .font(.caption)
-                .foregroundStyle(themeColor(theme.muted))
-                .fixedSize(horizontal: false, vertical: true)
+            if remoteFailure == nil {
+                Text(LocalizedStringKey(EMSUnreachableCopy.emsDoing))
+                    .font(.caption)
+                    .foregroundStyle(themeColor(theme.muted))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Group {
                 if let lastUpdatedAt {

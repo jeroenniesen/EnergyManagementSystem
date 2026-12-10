@@ -111,7 +111,7 @@ public final class ChatStore {
             lastError = nil
         } catch {
             guard generation == sessionGeneration else { return }
-            lastError = String(describing: error)
+            lastError = emsFailureMessage(error)
         }
     }
 
@@ -140,7 +140,7 @@ public final class ChatStore {
             lastError = nil
         } catch {
             guard generation == sessionGeneration else { return }
-            lastError = String(describing: error)
+            lastError = emsFailureMessage(error)
         }
     }
 
@@ -162,7 +162,7 @@ public final class ChatStore {
             faqItems = try demoData.faq().items
             lastError = nil
         } catch {
-            lastError = String(describing: error)
+            lastError = emsFailureMessage(error)
         }
     }
 
@@ -179,7 +179,7 @@ public final class ChatStore {
             lastError = nil
         } catch {
             guard generation == sessionGeneration, sessionMode == .live else { return }
-            lastError = String(describing: error)
+            lastError = emsFailureMessage(error)
         }
     }
 

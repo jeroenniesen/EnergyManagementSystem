@@ -47,10 +47,12 @@ public final class CarStore {
         isLoading = true
         defer { isLoading = false }
 
+        let key = serverKey
+        async let sessionsResult = client.fetchCarSessions()
         do {
-            async let settings = client.fetchSettings()
-            async let sessionsResult = client.fetchCarSessions()
-            let values = try await settings
+            let values = try await client.fetchSettings()
+            let nextSessions = (try? await sessionsResult)?.sessions ?? []
+            guard key == serverKey, !Task.isCancelled else { return }
             mode = CarModeSettings.from(values: values)
             if let raw = values[CarSchedule.scheduleKey]?.string {
                 schedule = CarSchedule.parse(raw)
@@ -59,11 +61,18 @@ public final class CarStore {
             }
             // Sessions are best-effort: the endpoint returns an empty list rather than erroring, so
             // a failure here (older backend) should not blank the mode/schedule sections.
-            sessions = (try? await sessionsResult)?.sessions ?? []
+            sessions = nextSessions
             errorMessage = nil
             loaded = true
+        } catch RemoteAccessFailure.notAvailableAway {
+            let nextSessions = (try? await sessionsResult)?.sessions ?? []
+            guard key == serverKey, !Task.isCancelled else { return }
+            sessions = nextSessions
+            errorMessage = RemoteAccessFailure.notAvailableAway.errorDescription
+            loaded = true
         } catch {
-            errorMessage = String(describing: error)
+            guard key == serverKey, !Task.isCancelled else { return }
+            errorMessage = emsFailureMessage(error)
         }
     }
 

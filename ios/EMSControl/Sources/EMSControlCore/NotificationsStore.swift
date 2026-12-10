@@ -70,7 +70,7 @@ public final class NotificationsStore {
         } catch {
             guard generation == readGeneration, !isDemo else { return }
             // Keep the last-known feed visible (web-bell behaviour) and surface the error.
-            errorMessage = String(describing: error)
+            errorMessage = emsFailureMessage(error)
         }
     }
 
@@ -114,8 +114,12 @@ public final class NotificationsStore {
         client != nil && digest?.mondayAnchor != nil
     }
 
-    public func markAllRead() async {
-        guard unread > 0 else { return }
+    @discardableResult
+    public func markAllRead() async -> RemoteAccessFailure? {
+        guard unread > 0 else { return nil }
+        let previousItems = items
+        let previousUnread = unread
+        let key = serverKey
         // Optimistic, like the web bell: the dot clears immediately; a failed POST leaves the
         // local state to resync on the next refresh (never rolls back to re-alarm the user).
         readGeneration += 1  // invalidate any refresh already in flight — its feed is pre-POST
@@ -125,13 +129,20 @@ public final class NotificationsStore {
             return next
         }
         unread = 0
-        guard let client else { return }  // demo / disconnected: keep the optimistic state
+        guard let client else { return nil }  // demo / disconnected: keep the optimistic state
         let generation = readGeneration
-        let fresh = try? await client.markNotificationsRead()
-        guard generation == readGeneration, !isDemo else { return }
-        if let fresh {
-            unread = fresh
+        do {
+            let fresh = try await client.markNotificationsRead()
+            if key == serverKey, generation == readGeneration, !isDemo { unread = fresh }
+        } catch let failure as RemoteAccessFailure {
+            guard key == serverKey, generation == readGeneration, !isDemo else { return nil }
+            items = previousItems
+            unread = previousUnread
+            return failure
+        } catch {
+            // Keep the LAN's optimistic behavior.
         }
+        return nil
     }
 
     public func setClient(_ client: APIClient?) {

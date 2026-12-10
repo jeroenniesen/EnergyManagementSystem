@@ -597,6 +597,7 @@ private struct OpportunitiesView: View {
     }
 
     private var webURL: URL? {
+        guard !client.isAway else { return nil }
         var components = URLComponents(url: client.baseURL, resolvingAgainstBaseURL: false)
         components?.fragment = "opportunities"
         return components?.url
@@ -612,7 +613,8 @@ private struct OpportunitiesView: View {
         } catch {
             guard !Task.isCancelled else { return }
             opportunities = nil
-            self.error = "Could not load opportunities. Try again."
+            self.error = (error as? RemoteAccessFailure)?.errorDescription
+                ?? String(localized: "Could not load opportunities. Try again.")
         }
     }
 

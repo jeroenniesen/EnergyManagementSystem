@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 
 @MainActor
@@ -23,6 +24,20 @@ public final class DashboardStore {
     /// True while the reviewer offline demo session is active (`useDemo()`). Not derived from
     /// the snapshot host name — a live host containing "demo" must not look like offline demo.
     public private(set) var demoSessionActive = false
+    public private(set) var connectionRoute: ConnectionRoute?
+    public private(set) var remotePairingError: RemotePairingError?
+    public private(set) var connectionRevision = 0
+    public var isRemotelyPaired: Bool { remoteAccess.credentials != nil }
+    public var isChangingRemotePairing: Bool { remoteAccess.isChanging }
+    public var refreshAddress: URL? { remoteAccess.credentials?.lanURL ?? client?.baseURL }
+    public var lanClient: APIClient? {
+        guard let client, !client.usesDeviceAuthentication else { return nil }
+        return client
+    }
+
+    var remoteAccess = RemoteAccessSession()
+    private var remoteFailure: RemoteAccessFailure?
+
     /// Bumped when leaving a live session (demo / forget / 401) so in-flight fetches cannot apply.
     private var sessionGeneration = 0
     private var refreshGeneration = 0
@@ -37,7 +52,8 @@ public final class DashboardStore {
             hasClient: client != nil,
             authFailed: authFailed,
             lastError: lastError,
-            lastUpdatedAt: lastUpdatedAt
+            lastUpdatedAt: lastUpdatedAt,
+            remoteFailure: remoteFailure
         )
     }
 
@@ -65,7 +81,7 @@ public final class DashboardStore {
     }
 
     public func refresh() async {
-        guard let client else { return }
+        guard client != nil || (isRemotelyPaired && !demoSessionActive) else { return }
         // A live client means we left offline demo (login/restore/tests that reattach a client).
         // Clear the flag before fetch so failure/success can update stale state; in-flight races
         // after `useDemo()` are still dropped via `sessionGeneration`.
@@ -79,15 +95,34 @@ public final class DashboardStore {
         defer { if refresh == refreshGeneration { isLoading = false } }
 
         let generation = sessionGeneration
+        var route: ConnectionRoute?
         do {
-            let response = try await client.fetchDashboard()
+            route = isRemotelyPaired ? await remoteAccess.route() : nil
+            guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
+            if let route, let lanURL = remoteAccess.credentials?.lanURL {
+                let lanToken = try? credentialStore.token(for: lanURL)
+                connectionRoute = route
+                try updateRoutedClient(route: route, lanToken: lanToken)
+            }
+            guard let client else { return }
+            let response: MobileDashboardSnapshot
+            do {
+                response = try await client.fetchDashboard()
+            } catch APIClientError.httpStatus(401) where route == .home && client.token?.isEmpty == false {
+                guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
+                try? credentialStore.deleteToken(for: client.baseURL)
+                try updateRoutedClient(route: .home, lanToken: nil)
+                guard let deviceClient = self.client else { return }
+                response = try await deviceClient.fetchDashboard()
+            }
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             snapshot = response
             nextRefreshAt = response.generatedAt.addingTimeInterval(TimeInterval(response.cacheTTLSeconds))
             isStale = false
             lastUpdatedAt = Date()
             lastError = nil
-        } catch APIClientError.httpStatus(401) {
+            remoteFailure = nil
+        } catch APIClientError.httpStatus(401) where self.client?.usesDeviceAuthentication != true {
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             // The session/token is no longer valid. Bounce back to the login screen rather than
             // showing stale data behind a dead token. Keep the saved server URL (do NOT forget it)
@@ -96,7 +131,7 @@ public final class DashboardStore {
             // it's expired anyway, and leaving it there is exactly the fuel the token-paste fallback
             // (ConnectionView.connectWithToken) could otherwise read and mis-treat as an access token.
             authFailed = true
-            try? credentialStore.deleteToken(for: client.baseURL)
+            if let client, client.token?.isEmpty == false { try? credentialStore.deleteToken(for: client.baseURL) }
             self.client = nil
             snapshot = nil
             nextRefreshAt = nil
@@ -108,8 +143,13 @@ public final class DashboardStore {
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             // Keep lastUpdatedAt from the prior success so "Laatst bekend hh:mm" stays honest.
             isStale = snapshot != nil
-            lastError = String(describing: error)
+            remoteFailure = error as? RemoteAccessFailure
+            lastError = emsFailureMessage(error)
             nextRefreshAt = Date().addingTimeInterval(refreshFailureRetryDelay)
+        }
+        if route == .home, !Task.isCancelled {
+            isLoading = false
+            await remoteAccess.renewIfDue(route: .home)
         }
     }
 
@@ -122,6 +162,7 @@ public final class DashboardStore {
     ///   server. A failure to provision the widget token is non-fatal — the session login still
     ///   completes and the next login re-mints the widget token (that is why it is `replace:true`).
     public func login(baseURL: URL, username: String, password: String, deviceName: String) async throws {
+        let generation = sessionGeneration
         let session = try await APIClient(baseURL: baseURL, token: nil, transport: transport)
             .login(username: username, password: password)
         let liveClient = APIClient(baseURL: baseURL, token: session.token, transport: transport)
@@ -138,6 +179,7 @@ public final class DashboardStore {
         // Interactive/session token → its own Keychain slot (the app rides it). Access token → the
         // separate widget slot + the app-group the widget reads. The session token is NEVER written
         // to the widget's app-group (spec §7 invariant).
+        guard generation == sessionGeneration, !remoteAccess.isChanging else { throw CancellationError() }
         try credentialStore.saveLastBaseURL(baseURL)
         try credentialStore.saveToken(session.token, for: baseURL)
         if let accessToken {
@@ -155,13 +197,107 @@ public final class DashboardStore {
         await refresh()
     }
 
+    private func updateRoutedClient(route: ConnectionRoute, lanToken: String?) throws {
+        let routed: APIClient
+        do {
+            routed = try remoteAccess.client(for: route, lanToken: lanToken)
+        } catch {
+            client = nil
+            connectionRevision &+= 1
+            throw error
+        }
+        if routed.baseURL != client?.baseURL || routed.token != client?.token
+            || routed.usesDeviceAuthentication != client?.usesDeviceAuthentication {
+            client = routed
+            connectionRevision &+= 1
+        }
+    }
+
+    public func prepareRemotePairing(_ raw: String) -> RemotePairingRequest? {
+        guard !isChangingRemotePairing else { return nil }
+        remotePairingError = nil
+        do {
+            return try remoteAccess.preparePairing(raw)
+        } catch {
+            remotePairingError = (error as? RemotePairingError) ?? .credentialStoreFailed
+            return nil
+        }
+    }
+
+    public func pairRemote(_ request: RemotePairingRequest, deviceName: String) async {
+        guard !isChangingRemotePairing else { return }
+        remotePairingError = nil
+        do {
+            try await remoteAccess.claim(request, name: deviceName)
+        } catch {
+            remotePairingError = (error as? RemotePairingError)
+                ?? (error is URLError ? .connectionFailed : .credentialStoreFailed)
+            return
+        }
+        resetForRemoteChange()
+        if widgetConfig.isDemoModeActive {
+            clearWidgetDemoState()
+            requestWidgetTimelineReload()
+        }
+        await refresh()
+    }
+
+    public func unpairRemote() async {
+        guard isRemotelyPaired, !isChangingRemotePairing else { return }
+        remotePairingError = nil
+        resetForRemoteChange()
+        do {
+            try await remoteAccess.unpair()
+        } catch {
+            remotePairingError = .credentialStoreFailed
+        }
+        restoreSavedServer()
+        await refresh()
+    }
+
+    public func clearRemotePairingError() { remotePairingError = nil }
+
+    public func monitorNetworkChanges() async {
+        let monitor = NWPathMonitor()
+        let (changes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        monitor.pathUpdateHandler = { _ in continuation.yield(()) }
+        continuation.onTermination = { _ in monitor.cancel() }
+        monitor.start(queue: DispatchQueue(label: "EMSControl.network-path"))
+        var pending: Task<Void, Never>?
+        defer { pending?.cancel() }
+        for await _ in changes {
+            guard isRemotelyPaired, !demoSessionActive else { continue }
+            pending?.cancel()
+            refreshGeneration &+= 1
+            await remoteAccess.invalidateRoute()
+            pending = Task { await refresh() }
+        }
+    }
+
+    private func resetForRemoteChange() {
+        invalidateLiveSession()
+        connectionRevision &+= 1
+        client = nil
+        snapshot = nil
+        nextRefreshAt = nil
+        authFailed = false
+        demoSessionActive = false
+        lastError = nil
+        lastUpdatedAt = nil
+        isStale = false
+        remoteFailure = nil
+        connectionRoute = nil
+    }
+
     public func shouldRefresh(now: Date = Date()) -> Bool {
-        guard let nextRefreshAt else { return snapshot == nil && client != nil }
+        guard let nextRefreshAt else {
+            return snapshot == nil && (client != nil || (isRemotelyPaired && !demoSessionActive))
+        }
         return now >= nextRefreshAt
     }
 
     public func refreshWhenDue(now: Date = Date()) async {
-        guard shouldRefresh(now: now) else { return }
+        guard !isLoading, shouldRefresh(now: now) else { return }
         await refresh()
     }
 
@@ -223,9 +359,13 @@ public final class DashboardStore {
     }
 
     public func restoreSavedServer() {
-        guard client == nil,
-              let baseURL = try? credentialStore.lastBaseURL()
-        else { return }
+        guard client == nil, !remoteAccess.isChanging else { return }
+        do {
+            try remoteAccess.restore()
+        } catch {
+            remotePairingError = .credentialStoreFailed
+        }
+        guard !isRemotelyPaired, let baseURL = try? credentialStore.lastBaseURL() else { return }
         let token = try? credentialStore.token(for: baseURL)
         // Live client is back — drop any widget demo flag left after a force-quit in demo.
         clearWidgetDemoState()
@@ -247,6 +387,8 @@ public final class DashboardStore {
         isStale = false
         lastUpdatedAt = Date()
         lastError = nil
+        remoteFailure = nil
+        connectionRoute = nil
     }
 
     private func publishDemoWidget(from snapshot: MobileDashboardSnapshot) {
@@ -296,10 +438,20 @@ public final class DashboardStore {
     }
 
     public func forgetServer() {
+        guard !isChangingRemotePairing else { return }
+        let lanURL = remoteAccess.credentials?.lanURL ?? client?.baseURL
+        do {
+            try remoteAccess.forget()
+        } catch {
+            if isRemotelyPaired {
+                remotePairingError = .credentialStoreFailed
+                return
+            }
+        }
         invalidateLiveSession()
-        if let client {
-            try? credentialStore.deleteToken(for: client.baseURL)
-            try? credentialStore.deleteWidgetToken(for: client.baseURL)
+        if let lanURL {
+            try? credentialStore.deleteToken(for: lanURL)
+            try? credentialStore.deleteWidgetToken(for: lanURL)
         }
         try? credentialStore.deleteLastBaseURL()
         // Drop the widget's shared config + cached render too, so it returns to "Open EMS to connect".
@@ -313,6 +465,9 @@ public final class DashboardStore {
         lastError = nil
         authFailed = false
         demoSessionActive = false
+        remoteFailure = nil
+        connectionRoute = nil
+        remotePairingError = nil
         requestWidgetTimelineReload()
     }
 }

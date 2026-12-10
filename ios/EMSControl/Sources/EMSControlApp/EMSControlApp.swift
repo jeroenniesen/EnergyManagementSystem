@@ -23,6 +23,6 @@ struct EMSControlApp: App {
     }
 
     private var pushSession: PushRegistration.Session {
-        .init(client: dashboardStore.demoSessionActive ? nil : dashboardStore.client)
+        .init(client: dashboardStore.demoSessionActive ? nil : dashboardStore.lanClient)
     }
 }

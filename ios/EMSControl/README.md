@@ -6,8 +6,20 @@ Native SwiftUI iOS app for the Energy Management System.
 
 - Enter a LAN or VPN EMS URL such as `http://192.168.1.20:8080`.
 - Or choose Demo mode to inspect the app without a server.
-- QR pairing payloads use JSON such as `{"base_url":"http://ems.local:8080","server_label":"Home EMS"}`.
-- Tokens are entered separately and are never embedded in QR payloads.
+- LAN setup also accepts QR payloads such as `{"base_url":"http://ems.local:8080","server_label":"Home EMS"}`.
+  Enter LAN access tokens separately.
+
+## Pair a Mini for remote access
+
+On your home network, open **Settings → Access & security → Remote access** in EMS and select
+**Pair a phone**. Scan the code from the app's connection screen or **Settings → Remote access**.
+The iOS Camera app can also open the pairing link in EMS Control.
+
+The app selects **Home** when it can reach the Mini on the LAN and **Away** when it connects through
+the EMS relay. Away access is view-only. A LAN login takes precedence at home. If the app asks
+you to pair again, scan a fresh code on your home network. **Unpair** in the app removes the local
+pairing. At home the app also asks the Mini to revoke that device. EMS can revoke it from the admin
+device list while the phone is away.
 
 ## App Store Review
 
@@ -42,6 +54,9 @@ status-bar override and shuts the simulator down when finished. Override the out
 `EMS_SCREENSHOT_OUTPUT` if needed.
 
 ## Home-screen widget (B-59)
+
+The widget remains LAN-only. It uses the existing LAN widget configuration and does not receive
+remote pairing credentials or the signing key.
 
 The `EMSWidget` app-extension target adds a WidgetKit widget (systemSmall + systemMedium) showing
 battery SoC, the verdict word (Charging / Self-consumption / Powering the house / Holding) with a LIVE/WATCHING dot, and — on
