@@ -199,7 +199,8 @@ itself. Details and the security model: [`remote-access.md`](remote-access.md).
 - `GET /api/remote` → `{enrolled, enabled, relay, mini_id, url, enrolled_at, tunnel:{state,
   detail, since, connected_since, caddy_error}, certificate:{not_after, issuer, spki_sha256} |
   null, pins:{primary, backup}, pin_ok}`. `tunnel.state`: `off`, `starting`, `connecting`,
-  `connected`, `error`, `revoked`. No secrets.
+  `connected`, `error`, `clock_wrong` (the Mini's clock is more than 4 minutes off), `revoked`.
+  No secrets.
 - `POST /api/remote/enroll` `{code}` — the 26-character invite code (dashes and spaces ignored).
   Errors as `detail`: `invalid_code` 400, `already_enrolled` 409, `rate_limited` 429,
   `unavailable` 503, `unreachable` / `bad_response` 502.

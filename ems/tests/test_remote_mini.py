@@ -1,7 +1,8 @@
 """Remote access on the Mini (#501): keys, relay client, binaries, supervisor, manager, routes.
 
-No network and no real frpc/Caddy: the relay is an httpx mock transport, downloads are canned
-archives, and frpc is a small shell script that prints frpc's real 0.72 log lines.
+No network and no real Caddy: the relay is an httpx mock transport, downloads are canned
+archives, and the tunnel is a stand-in client (the real one is tested against the real relay in
+``relay/tests/test_tunnel.py``).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import json
 import os
 import stat
 import tarfile
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,27 +41,26 @@ from ems.remote.supervisor import (
     _caddy_error,
     issuer_dir,
     render_caddyfile,
-    render_frpc,
 )
+from ems.remote.tunnel import TunnelClient
 from ems.web import authz
 from ems.web.routes.remote import build_router
 
 CODE = "ABCDEFGHJKMNPQRSTUVWXYZ234"
 MINI = "abcdefghjkmn"
-TOKEN = "t" * 44
 STAGING = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 
 def details(mini=MINI, **over):
     d = {"mini_id": mini, "hostname": f"{mini}.home.example.test",
-         "relay": {"hostname": "relay.example.test", "frp_port": 7000, "frp_token": TOKEN}}
+         "relay": {"hostname": "relay.example.test"}}
     d.update(over)
     return d
 
 
 def enrolment(**over) -> Enrolment:
     e = dict(mini_id=MINI, hostname=f"{MINI}.home.example.test",
-             relay_hostname="relay.example.test", frp_port=7000, frp_token=TOKEN,
+             relay_hostname="relay.example.test",
              enrolled_at="2026-12-09T00:00:00+00:00", enabled=True)
     e.update(over)
     return Enrolment(**e)
@@ -150,19 +151,7 @@ def test_enrol_sends_a_signature_the_relay_can_verify(state):
     verify(seen["public_key"], seen["signature"],
            signing_message("enroll", "-", seen["ts"], seen["nonce"], invite_hash(CODE)))
     assert out == {"mini_id": MINI, "hostname": f"{MINI}.home.example.test",
-                   "relay_hostname": "relay.example.test", "frp_port": 7000, "frp_token": TOKEN}
-
-
-def test_session_is_signed_for_this_mini(state):
-    seen = {}
-
-    def handler(request):
-        seen.update(json.loads(request.content))
-        return httpx.Response(200, json=details())
-
-    asyncio.run(client_with(handler).session(MINI, state.relay_key()))
-    verify(state.relay_public_key(), seen["signature"],
-           signing_message("session", MINI, seen["ts"], seen["nonce"]))
+                   "relay_hostname": "relay.example.test"}
 
 
 @pytest.mark.parametrize(("status", "code"), [
@@ -197,10 +186,8 @@ def test_invalid_code_is_refused_before_any_request(state):
 @pytest.mark.parametrize("bad", [
     details(hostname="evil.example.test"),                       # not under the mini id
     details(mini="ABC"),                                         # not a mini id
-    details(relay={"hostname": "relay.example.test", "frp_port": 7000,
-                   "frp_token": 'x" \nserverAddr = "evil'}),     # TOML injection
-    details(relay={"hostname": "relay.example.test", "frp_port": 0, "frp_token": TOKEN}),
-    details(relay={"hostname": "relay example", "frp_port": 7000, "frp_token": TOKEN}),
+    details(relay={"hostname": "relay example"}),                # not a host name
+    details(relay={"hostname": 'relay.example.test"\nevil'}),
     {"mini_id": MINI},
 ])
 def test_relay_answers_are_validated_before_use(state, bad):
@@ -208,12 +195,6 @@ def test_relay_answers_are_validated_before_use(state, bad):
     with pytest.raises(RelayError) as exc:
         asyncio.run(c.enroll(CODE, state.relay_key(), state.relay_public_key()))
     assert exc.value.code == "bad_response"
-
-
-def test_session_for_another_mini_is_refused(state):
-    c = client_with(lambda r: httpx.Response(200, json=details(mini="zzzzzzzzzzzz")))
-    with pytest.raises(RelayError):
-        asyncio.run(c.session(MINI, state.relay_key()))
 
 
 def test_tls_trusts_only_the_lets_encrypt_roots():
@@ -237,17 +218,17 @@ def archive(member: str, payload: bytes) -> bytes:
 
 
 def test_binaries_are_verified_installed_and_reverified(tmp_path):
-    data = archive("frp_x/frpc", b"#!/bin/sh\necho frpc\n")
-    a = bins.Artifact("frpc", "9.9", "https://example.test/frp.tgz",
-                      "sha256:" + hashlib.sha256(data).hexdigest(), "frp_x/frpc")
+    data = archive("tool_x/tool", b"#!/bin/sh\necho tool\n")
+    a = bins.Artifact("tool", "9.9", "https://example.test/tool.tgz",
+                      "sha256:" + hashlib.sha256(data).hexdigest(), "tool_x/tool")
     calls = []
     b = bins.Binaries(tmp_path, fetch=lambda url: calls.append(url) or data)
     path = b.ensure(a)
-    assert path.read_bytes() == b"#!/bin/sh\necho frpc\n" and os.access(path, os.X_OK)
+    assert path.read_bytes() == b"#!/bin/sh\necho tool\n" and os.access(path, os.X_OK)
     b.ensure(a)
     assert len(calls) == 1  # verified copy reused
     path.write_bytes(b"tampered")
-    assert b.ensure(a).read_bytes() == b"#!/bin/sh\necho frpc\n"
+    assert b.ensure(a).read_bytes() == b"#!/bin/sh\necho tool\n"
     assert len(calls) == 2
 
 
@@ -261,13 +242,12 @@ def test_checksum_mismatch_installs_nothing(tmp_path):
 
 def test_pinned_artifacts_for_this_platform():
     arts = bins.artifacts()
-    assert arts["frpc"].digest.startswith("sha256:") and len(arts["frpc"].digest) == 7 + 64
+    assert set(arts) == {"caddy"}  # no third-party tunnel binary
     assert arts["caddy"].digest.startswith("sha512:") and len(arts["caddy"].digest) == 7 + 128
-    assert f"v{bins.FRP_VERSION}/" in arts["frpc"].url
     assert f"v{bins.CADDY_VERSION}/" in arts["caddy"].url
 
 
-# caddy + frpc config -------------------------------------------------------------------------
+# caddy config --------------------------------------------------------------------------------
 
 
 def test_caddyfile_is_loopback_tls_alpn_only_and_reuses_the_key(tmp_path):
@@ -281,26 +261,6 @@ def test_caddyfile_is_loopback_tls_alpn_only_and_reuses_the_key(tmp_path):
     with pytest.raises(ValueError):
         render_caddyfile(hostname="h", caddy_port=1, remote_port=2, storage=Path('/a"b'),
                          acme_ca=STAGING)
-
-
-def test_frpc_config_has_a_fresh_verifiable_login_every_time(state):
-    e = enrolment()
-    a = render_frpc(e, key=state.relay_key(), caddy_port=18444, ca_file=Path("/ca.pem"))
-    b = render_frpc(e, key=state.relay_key(), caddy_port=18444, ca_file=Path("/ca.pem"))
-
-    def metas(conf):
-        return {k.split(".", 1)[1].strip(): v.strip().strip('"') for k, v in
-                (line.split("=", 1) for line in conf.splitlines()
-                 if line.startswith("metadatas."))}
-
-    ma, mb = metas(a), metas(b)
-    assert ma["nonce"] != mb["nonce"]
-    verify(state.relay_public_key(), ma["sig"],
-           signing_message("frp-login", MINI, int(ma["ts"]), ma["nonce"]))
-    for line in ('user = "abcdefghjkmn"', "loginFailExit = true", 'subdomain = "abcdefghjkmn"',
-                 'localIP = "127.0.0.1"', "localPort = 18444", "transport.tls.enable = true",
-                 'transport.tls.trustedCaFile = "/ca.pem"'):
-        assert line in a
 
 
 def test_tls_key_is_pre_seeded_for_caddy_and_never_overwritten(tmp_path, state):
@@ -346,156 +306,130 @@ def test_caddy_error_lines():
     assert _caddy_error("not json") is None
 
 
-# the frpc loop, with a scripted frpc ---------------------------------------------------------
+# the tunnel thread, with a stand-in client ---------------------------------------------------
 
 
-def fake_frpc(tmp_path: Path, script: str) -> Path:
-    """A stand-in frpc: records each start's config, then runs ``script`` (frpc log lines)."""
-    path = tmp_path / "frpc"
-    path.write_text(f"""#!/bin/sh
-cp "$2" "{tmp_path}/conf.$(ls {tmp_path} | grep -c '^conf\\.')"
-{script}
-""")
-    path.chmod(0o755)
-    return path
+class FakeTunnel:
+    """Stands in for ``TunnelClient``: reports states, then does what ``behaviour`` says."""
+
+    def __init__(self, on_state, behaviour="stay", states=("connecting", "connected")):
+        self.on_state, self.behaviour, self.states = on_state, behaviour, states
+        self.thread: int | None = None
+        self.cancelled = threading.Event()
+
+    async def run(self):
+        self.thread = threading.get_ident()
+        for st in self.states:
+            self.on_state(st, "")
+        if self.behaviour == "crash":
+            raise RuntimeError("boom")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
 
 
-def confs(tmp_path: Path) -> list[str]:
-    return [p.read_text() for p in sorted(tmp_path.glob("conf.*"))]
+def run_tunnel_loop(tmp_path, state, *, until, behaviour="stay", states=("connecting",
+                    "connected"), timeout=10.0, **kw):
+    made: list[FakeTunnel] = []
 
+    def factory(e, on_state):
+        made.append(FakeTunnel(on_state, behaviour, states))
+        return made[-1]
 
-class FakeClient:
-    def __init__(self, result):
-        self.result, self.calls = result, 0
-
-    async def session(self, mini_id, key):
-        self.calls += 1
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
-
-
-def run_frpc_loop(tmp_path, state, script, *, until, client=None, timeout=10.0, **kw):
-    fake = fake_frpc(tmp_path, script)
     kw.setdefault("min_backoff_s", 0.05)
+    kw.setdefault("tunnel_check_s", 0.02)
     sup = RemoteSupervisor(data_dir=tmp_path / "data", state=state, remote_port=8081,
-                           client=(lambda e: client) if client else None, **kw)
+                           tunnel_factory=factory, **kw)
+    seen: list[str] = []
 
     async def go():
-        task = asyncio.create_task(sup._keep_frpc(fake))
+        task = asyncio.create_task(sup._keep_tunnel(state.load()))
         sup._tasks = [task]
         deadline = asyncio.get_running_loop().time() + timeout
-        while not until(sup) and not task.done():
+        while not until(sup, made):
+            seen.append(sup.status["state"])
             assert asyncio.get_running_loop().time() < deadline, sup.status
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.02)
+        thread = sup.tunnel
+        await sup.stop()
+        assert thread is None or not thread.alive()
+
+    asyncio.run(go())
+    return sup, made, seen
+
+
+def test_the_tunnel_runs_in_its_own_thread_and_reports_its_state(tmp_path, state):
+    state.save(enrolment())
+    sup, made, _ = run_tunnel_loop(tmp_path, state,
+                                   until=lambda s, m: s.status["state"] == "connected")
+    assert len(made) == 1 and made[0].thread not in (None, threading.get_ident())
+    assert sup.status["connected_since"] is None  # stopped since; was set while connected
+    assert made[0].cancelled.is_set()  # stop() cancelled the client inside its own loop
+
+
+def test_revoked_and_clock_states_reach_the_status(tmp_path, state):
+    state.save(enrolment())
+    for st in ("revoked", "clock_wrong"):
+        _, _, seen = run_tunnel_loop(tmp_path, state, states=("connecting", st),
+                                     until=lambda s, m, st=st: s.status["state"] == st)
+
+
+def test_a_crashed_tunnel_thread_is_started_again_with_backoff(tmp_path, state):
+    state.save(enrolment())
+    sup, made, seen = run_tunnel_loop(tmp_path, state, behaviour="crash", states=(),
+                                      until=lambda s, m: len(m) >= 3)
+    assert "error" in seen
+
+
+def test_a_crash_reports_why(tmp_path, state):
+    state.save(enrolment())
+    sup, _, _ = run_tunnel_loop(
+        tmp_path, state, behaviour="crash", states=(), min_backoff_s=30,
+        until=lambda s, m: s.status["detail"] == "tunnel stopped: RuntimeError")
+
+
+def test_the_real_tunnel_dials_the_relay_and_splices_to_caddy(tmp_path, state):
+    sup = RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081, caddy_port=18444)
+    t = sup._default_tunnel(enrolment(), lambda st, detail: None)
+    assert isinstance(t, TunnelClient)
+    assert t.url == "wss://relay.example.test" and t.mini_id == MINI
+    assert t.target == ("127.0.0.1", 18444) and t.dial is None
+    assert len(t.ssl_context.get_ca_certs()) == 2  # Let's Encrypt roots only
+
+
+def test_an_enrolment_from_the_frp_version_still_loads(state):
+    old = {"mini_id": MINI, "hostname": f"{MINI}.home.example.test",
+           "relay_hostname": "relay.example.test", "frp_port": 7000, "frp_token": "t" * 44,
+           "enrolled_at": "2026-12-09T00:00:00+00:00", "enabled": True}
+    (state.dir / "state.json").write_text(json.dumps(old))
+    e = state.load()
+    assert e is not None and e.enabled and not state.damaged()
+    state.save(e)
+    assert "frp" not in (state.dir / "state.json").read_text()
+
+
+def test_caddy_that_ignores_sigterm_is_killed(tmp_path, state):
+    state.save(enrolment())
+    pid_file = tmp_path / "pid"
+    fake = tmp_path / "caddy"
+    fake.write_text(f"#!/bin/sh\necho $$ > \"{pid_file}\"\ntrap '' TERM\nexec sleep 30\n")
+    fake.chmod(0o755)
+    sup = RemoteSupervisor(data_dir=tmp_path / "data", state=state, remote_port=8081,
+                           term_grace_s=0.2)
+
+    async def go():
+        sup._tasks = [asyncio.create_task(sup._keep_caddy(fake, state.load()))]
+        for _ in range(250):
+            if pid_file.exists() and pid_file.read_text().strip():
+                break
+            await asyncio.sleep(0.02)
         await sup.stop()
 
     asyncio.run(go())
-    return sup
-
-
-def test_a_dropped_tunnel_restarts_frpc_with_a_fresh_login(tmp_path, state):
-    state.save(enrolment())
-    script = ('echo "[I] [client/control.go:174] [ems] start proxy success"\n'
-              'sleep 0.2\n'
-              'echo "[I] [client/service.go:369] try to connect to server..."\n'
-              'exec sleep 30')
-    run_frpc_loop(tmp_path, state, script, until=lambda s: len(confs(tmp_path)) >= 3)
-    nonces = {line for c in confs(tmp_path) for line in c.splitlines()
-              if line.startswith("metadatas.nonce")}
-    assert len(nonces) >= 3
-
-
-def test_connected_status(tmp_path, state):
-    state.save(enrolment())
-    script = 'echo "[I] [ems] start proxy success"\nexec sleep 30'
-    seen = []
-    run_frpc_loop(tmp_path, state, script,
-                  until=lambda s: seen.append(s.status["state"]) or s.status["state"] ==
-                  "connected")
-    assert "connected" in seen
-
-
-def test_repeated_login_failures_refresh_the_token(tmp_path, state):
-    state.save(enrolment())
-    new = "n" * 44
-    client = FakeClient({"mini_id": MINI, "hostname": "x", "relay_hostname": "relay.example.test",
-                         "frp_port": 7000, "frp_token": new})
-    script = 'echo "login to the server failed: register control error"\nexit 1'
-    run_frpc_loop(tmp_path, state, script, client=client,
-                  until=lambda s: any(new in c for c in confs(tmp_path)))
-    assert client.calls >= 1
-    assert state.load().frp_token == new
-
-
-def test_a_revoked_mini_stops_trying(tmp_path, state):
-    state.save(enrolment())
-    client = FakeClient(RelayError("unauthorized"))
-    script = 'echo "[W] [ems] start error: new proxy [abcdefghjkmn.ems] error"\nexec sleep 30'
-    run_frpc_loop(tmp_path, state, script, client=client, revoked_min_span_s=0,
-                  until=lambda s: s.status["state"] == "revoked")
-    # login failures 2, 3 and 4 each ask the relay; the third refusal in a row gives up
-    assert client.calls == 3
-    assert len(confs(tmp_path)) == 4
-
-
-def test_refusals_in_quick_succession_are_not_a_revocation(tmp_path, state):
-    """Clock skew or a relay hiccup also gives 403: keep trying until refusals span 10 min."""
-    state.save(enrolment())
-    client = FakeClient(RelayError("unauthorized"))
-    script = 'echo "login to the server failed: register control error"\nexit 1'
-    sup = run_frpc_loop(tmp_path, state, script, client=client,
-                        until=lambda s: client.calls >= 5)
-    assert sup.status["state"] == "off"  # stopped by the test, never "revoked"
-
-
-def test_failure_lines_after_connecting_do_not_count_as_login_failures(tmp_path, state):
-    state.save(enrolment())
-    script = ('echo "[I] [ems] start proxy success"\n'
-              'echo "[W] [ems] start error: something later"\nexec sleep 30')
-    seen = []
-    run_frpc_loop(tmp_path, state, script,
-                  until=lambda s: seen.append(s.status["state"]) or len(seen) > 20)
-    assert "error" not in seen and len(confs(tmp_path)) == 1
-
-
-def test_a_flapping_tunnel_backs_off(tmp_path, state):
-    state.save(enrolment())
-    script = ('echo "[I] [ems] start proxy success"\n'
-              'echo "[I] try to connect to server..."\nexec sleep 30')
-    fake = fake_frpc(tmp_path, script)
-    sup = RemoteSupervisor(data_dir=tmp_path / "data", state=state, remote_port=8081,
-                           min_backoff_s=0.01, clock=lambda: 1000.0)
-    delays: list[float] = []
-
-    async def record(seconds):
-        delays.append(seconds)
-        return len(delays) >= 4
-
-    sup._sleep = record
-    asyncio.run(sup._keep_frpc(fake))
-    asyncio.run(sup.stop())
-    assert delays == [0.01, 0.02, 0.04, 0.08]
-
-
-def test_frpc_that_ignores_sigterm_is_killed(tmp_path, state):
-    state.save(enrolment())
-    # Each start records its own pid: polling ``_procs`` misses short-lived runs on a fast host.
-    pid_file = tmp_path / "pids"
-    script = (f'echo $$ >> "{pid_file}"\n'
-              "trap '' TERM\n"
-              'echo "[I] [ems] start proxy success"\n'
-              'echo "[I] try to connect to server..."\nexec sleep 30')
-
-    def started() -> list[int]:
-        return [int(x) for x in pid_file.read_text().split()] if pid_file.exists() else []
-
-    run_frpc_loop(tmp_path, state, script, until=lambda s: len(started()) >= 2, term_grace_s=0.2)
-    pids = started()
-    assert len(pids) >= 2
-    for pid in pids:
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
 
 
 def test_a_leftover_process_of_ours_is_stopped(tmp_path, state, monkeypatch):
@@ -508,7 +442,7 @@ def test_a_leftover_process_of_ours_is_stopped(tmp_path, state, monkeypatch):
     proc = subprocess.Popen(["sleep", "30"])
     monkeypatch.setattr(supervisor, "_is_ours", lambda pid, bin_dir: pid == proc.pid)
     (tmp_path / "remote").mkdir()
-    (tmp_path / "remote" / "frpc.pid").write_text(str(proc.pid))
+    (tmp_path / "remote" / "caddy.pid").write_text(str(proc.pid))
     sup = RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081)
     sup._reap_stale()
     assert proc.wait(timeout=5) == -15
@@ -535,11 +469,13 @@ def test_stale_processes_are_only_reaped_when_they_are_ours(tmp_path, state, mon
     monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append(pid))
     sup = RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081)
     (tmp_path / "remote").mkdir()
-    (tmp_path / "remote" / "frpc.pid").write_text(str(os.getpid()))  # pytest: not ours
+    (tmp_path / "remote" / "caddy.pid").write_text(str(os.getpid()))  # pytest: not ours
+    sup._reap_stale()
+    assert killed == []
+    assert not (tmp_path / "remote" / "caddy.pid").exists()
     (tmp_path / "remote" / "caddy.pid").write_text("garbage")
     sup._reap_stale()
     assert killed == []
-    assert not (tmp_path / "remote" / "frpc.pid").exists()
 
 
 # manager -------------------------------------------------------------------------------------
@@ -568,7 +504,7 @@ class FakeRelay:
         if self.error:
             raise RelayError(self.error)
         return {"mini_id": MINI, "hostname": f"{MINI}.home.example.test",
-                "relay_hostname": "relay.example.test", "frp_port": 7000, "frp_token": TOKEN}
+                "relay_hostname": "relay.example.test"}
 
 
 def manager(tmp_path, relay=None):
@@ -588,7 +524,6 @@ def test_enrol_then_switch_on_and_off(tmp_path):
     m, app_state, sups = manager(tmp_path)
     st = asyncio.run(m.enroll(CODE))
     assert st["enrolled"] and not st["enabled"] and st["url"] == f"https://{MINI}.home.example.test"
-    assert "frp_token" not in json.dumps(st) and TOKEN not in json.dumps(st)
     assert not app_state.remote_enabled and sups == []
 
     st = asyncio.run(m.set_enabled(True))

@@ -3,17 +3,18 @@
 Everything lives in ``<data dir>/secrets/remote/`` (directory 0700, files 0600) and is included
 in EMS backups:
 
-- ``relay_ed25519.key`` — signs enrolment, logins and session requests; the relay stores only the
+- ``relay_ed25519.key`` — signs enrolment and every tunnel login; the relay stores only the
   public half, so a leaked relay database lets nobody log in as this Mini;
 - ``tls.key`` — the long-lived TLS key every certificate for this Mini is issued for (the app pins
   its SPKI); ``tls_backup.key`` — the backup pin, never used online;
-- ``state.json`` — mini id, hostnames, the relay-wide frp token, whether remote access is on.
+- ``state.json`` — mini id, hostnames, whether remote access is on. No secrets.
 """
 
 from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import json
 import os
@@ -37,8 +38,6 @@ class Enrolment:
     mini_id: str
     hostname: str
     relay_hostname: str
-    frp_port: int
-    frp_token: str
     enrolled_at: str
     enabled: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
@@ -116,7 +115,9 @@ class RemoteState:
     def load(self) -> Enrolment | None:
         try:
             data = json.loads((self.dir / STATE).read_text(encoding="utf-8"))
-            return Enrolment(**data)
+            known = {f.name for f in dataclasses.fields(Enrolment)}
+            # Fields of older versions (the frp port and token) are ignored.
+            return Enrolment(**{k: v for k, v in data.items() if k in known})
         except (OSError, ValueError, TypeError):
             return None
 

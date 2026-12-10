@@ -1,4 +1,4 @@
-"""The Mini's client for the relay API (#501): enrolment and session refresh.
+"""The Mini's client for the relay API (#501): enrolment.
 
 Same signing scheme as the relay (``relay/ems_relay/crypto.py``; message lines ``ems-relay/v1``,
 purpose, mini id, ts, nonce, digest). TLS to the relay trusts **only the Let's Encrypt roots**
@@ -30,7 +30,7 @@ _HOST_RE = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{
 
 class RelayError(Exception):
     """A failed relay call. ``code`` is safe to show: invalid_code, rate_limited, unavailable,
-    unauthorized, unreachable or bad_response."""
+    unreachable or bad_response."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -73,16 +73,12 @@ def _details(data: Any) -> dict[str, Any]:
             "mini_id": str(data["mini_id"]),
             "hostname": str(data["hostname"]).lower(),
             "relay_hostname": str(relay["hostname"]).lower(),
-            "frp_port": int(relay["frp_port"]),
-            "frp_token": str(relay["frp_token"]),
         }
     except (KeyError, TypeError, ValueError) as exc:
         raise RelayError("bad_response") from exc
     if not (_MINI_ID_RE.fullmatch(out["mini_id"]) and _HOST_RE.fullmatch(out["hostname"])
             and out["hostname"].startswith(out["mini_id"] + ".")
-            and _HOST_RE.fullmatch(out["relay_hostname"]) and 0 < out["frp_port"] < 65536
-            and 32 <= len(out["frp_token"]) <= 256 and out["frp_token"].isprintable()
-            and '"' not in out["frp_token"] and "\\" not in out["frp_token"]):
+            and _HOST_RE.fullmatch(out["relay_hostname"])):
         raise RelayError("bad_response")
     return out
 
@@ -106,9 +102,8 @@ class RelayClient:
                 return r.json()
             except ValueError as exc:
                 raise RelayError("bad_response") from exc
-        raise RelayError({403: "invalid_code" if path == "/v1/enroll" else "unauthorized",
-                          429: "rate_limited", 503: "unavailable"}.get(r.status_code,
-                                                                       "bad_response"))
+        raise RelayError({403: "invalid_code", 429: "rate_limited",
+                          503: "unavailable"}.get(r.status_code, "bad_response"))
 
     async def enroll(self, code: str, key: Ed25519PrivateKey, public_key: str) -> dict[str, Any]:
         if not valid_invite(code):
@@ -118,12 +113,3 @@ class RelayClient:
             "invite": normalize_invite(code), "public_key": public_key, "ts": ts,
             "nonce": nonce, "signature": sig})
         return _details(data)
-
-    async def session(self, mini_id: str, key: Ed25519PrivateKey) -> dict[str, Any]:
-        ts, nonce, sig = sign(key, "session", mini_id)
-        data = await self._post("/v1/session", {
-            "mini_id": mini_id, "ts": ts, "nonce": nonce, "signature": sig})
-        details = _details(data)
-        if details["mini_id"] != mini_id:
-            raise RelayError("bad_response")
-        return details

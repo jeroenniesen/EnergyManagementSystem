@@ -1,7 +1,7 @@
-"""frpc and Caddy for the Mini, downloaded by EMS itself (#501, "zero config").
+"""Caddy for the Mini, downloaded by EMS itself (#501, "zero config").
 
-Pinned versions, verified against the upstream checksums recorded here before anything is
-extracted. Only the one binary is taken from each archive. Stored in
+A pinned version, verified against the upstream checksum recorded here before anything is
+extracted. Only the one binary is taken from the archive. Stored in
 ``<data dir>/remote/bin/<name>-<version>``; a binary already there is checked again by its own
 SHA-256 (recorded at install) before every start.
 """
@@ -18,7 +18,6 @@ from pathlib import Path
 
 import httpx
 
-FRP_VERSION = "0.72.0"
 CADDY_VERSION = "2.11.9"
 
 
@@ -48,11 +47,6 @@ class VerificationError(RuntimeError):
     pass
 
 
-_FRP = {
-    ("darwin", "arm64"): "6e8576c5b6b9914a86850f6ff4fb81c5a09e706f91f70f64d5f398558bdc9db8",
-    ("linux", "amd64"): "daf719b32ca2778770bb92955e231a07414d754378b9af328aa2642862479804",
-    ("linux", "arm64"): "02180b857480302fd934e9ddbd50fe2f73229f99062f88756abc6de9df5e95cf",
-}
 _CADDY = {
     ("darwin", "arm64"): "166a8fdd183dc597ebe3a12d71e2e8eb313ab673ae8d3e286cb92bb0078d04233c23347"
                          "543f7d7e8285b44136416e6718b0d106afe973de8ede4d81b6809c6bb",
@@ -65,13 +59,8 @@ _CADDY = {
 
 def artifacts() -> dict[str, Artifact]:
     system, arch = _platform()
-    frp = f"frp_{FRP_VERSION}_{system}_{arch}"
     caddy_os = "mac" if system == "darwin" else "linux"
     return {
-        "frpc": Artifact(
-            "frpc", FRP_VERSION,
-            f"https://github.com/fatedier/frp/releases/download/v{FRP_VERSION}/{frp}.tar.gz",
-            "sha256:" + _FRP[(system, arch)], f"{frp}/frpc"),
         "caddy": Artifact(
             "caddy", CADDY_VERSION,
             f"https://github.com/caddyserver/caddy/releases/download/v{CADDY_VERSION}/"

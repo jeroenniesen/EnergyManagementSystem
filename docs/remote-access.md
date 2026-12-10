@@ -67,17 +67,23 @@ session-only `/api/remote` routes (the settings screen follows in the next PR):
   Ed25519 relay key (the relay stores only its public half), the long-lived TLS key the app pins,
   and a backup pin key that is never used online. Leaving the relay drops the relay key and the
   enrolment but keeps the TLS keys, so the app's pins survive a re-enrolment.
-- **frpc and Caddy** are downloaded by EMS itself to `<data dir>/remote/bin/`, pinned versions
-  (`ems/remote/binaries.py`), verified against the recorded upstream checksums before extraction
-  and re-verified before every start. No installer, LaunchAgent or port forwarding.
+- **Caddy** is the only downloaded binary: EMS fetches it itself to `<data dir>/remote/bin/`, a
+  pinned version (`ems/remote/binaries.py`), verified against the recorded upstream checksum
+  before extraction and re-verified before every start. No installer, LaunchAgent or port
+  forwarding.
 - **Caddy** listens on 127.0.0.1:18444 only, has no admin API, and obtains its certificate with
   TLS-ALPN-01 through the relay's SNI passthrough, always for the Mini's own TLS key
   (pre-seeded into its storage, `reuse_private_keys`), so renewals keep the pinned SPKI.
   `GET /api/remote` reports `pin_ok`.
-- **frpc** dials out to the relay over TLS that trusts only the Let's Encrypt roots. Every start
-  carries a fresh signed login; frpc is restarted whenever the connection drops (a reconnect would
-  replay the old login), with backoff. Repeated login failures fetch the current frp token with a
-  signed `/v1/session` call; a Mini the relay no longer knows stops trying and shows *revoked*.
+- **The tunnel** is EMS's own code (`ems/remote/tunnel.py`, ADR
+  [`2026-12-10-own-tunnel`](adr/2026-12-10-own-tunnel.md)); no third-party tunnel binary. It runs
+  in its own thread and event loop, so it cannot slow down the control loop or the web UI. It
+  dials out over wss to the relay on 443 (TLS trusting only the Let's Encrypt roots, never a
+  system proxy), signs every login afresh with the Ed25519 key, and splices each client
+  connection to Caddy without reading it. Drops reconnect with backoff and jitter. A clock that
+  is more than 4 minutes off shows as `clock_wrong`; a Mini the relay has removed shows as
+  `revoked`, keeps its keys and asks again every 6 hours. If the thread itself ever dies, the
+  supervisor starts it again.
 - **Fail-safe:** nothing here blocks start-up or touches control. Problems show up in the status
   and the log; local EMS keeps working. `EMS_REMOTE_PORT=off` removes the listener entirely.
 - Overrides for tests only: `EMS_RELAY_HOST`, `EMS_REMOTE_ACME_CA`, `EMS_REMOTE_CADDY_PORT`.

@@ -1,14 +1,14 @@
-"""Runs Caddy and frpc for remote access and keeps them up (#501).
+"""Runs Caddy and the relay tunnel for remote access and keeps them up (#501).
 
 - **Caddy** terminates TLS for ``<mini-id>.<zone>`` on 127.0.0.1 (``CADDY_PORT``), gets and renews
   the certificate itself via ACME TLS-ALPN-01 through the relay's SNI passthrough, always for the
   Mini's own long-lived TLS key (pre-seeded into Caddy's storage, ``reuse_private_keys``), and
-  forwards to the EMS remote listener.
-- **frpc** dials out to the relay and exposes that Caddy port as the Mini's subdomain. Its login
-  carries a fresh Ed25519-signed ``ts``/``nonce`` on every start. frpc re-sends the same login when
-  it reconnects, which the relay rejects as a replay, so frpc is restarted with fresh metas whenever
-  the connection drops. Repeated login failures refresh the frp token via the signed
-  ``/v1/session`` call; a revoked Mini stops trying.
+  forwards to the EMS remote listener. It is the only downloaded binary.
+- **The tunnel** (``tunnel.py``, ADR ``docs/adr/2026-12-10-own-tunnel.md``) runs in-process, in its
+  own thread with its own event loop, so a busy or failing tunnel can never delay the control loop
+  or the web UI. It dials out to the relay over wss with a fresh Ed25519-signed login per
+  connection and splices each client connection to Caddy. The relay answers a revoked Mini with a
+  definite ``403 revoked``; the client then rechecks every 6 h and keeps its keys.
 
 Nothing here can affect local control: every failure is logged into ``status`` and retried with
 backoff.
@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import signal
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -30,26 +31,16 @@ from pathlib import Path
 from typing import Any
 
 from . import binaries as bins
-from .relay_client import LE_ROOTS, RelayClient, RelayError, sign
+from .relay_client import LE_ROOTS, tls_context
 from .state import Enrolment, RemoteState
+from .tunnel import TunnelClient
 
 log = logging.getLogger("ems.remote")
 
 CADDY_PORT = int(os.environ.get("EMS_REMOTE_CADDY_PORT", "18444"))
 LE_PRODUCTION = "https://acme-v02.api.letsencrypt.org/directory"
-# frpc 0.72 log lines (checked against a real frps across a server restart). A reconnect logs the
-# same "try to connect" as the first attempt, so after "start proxy success" it means a drop.
-CONNECTED = "start proxy success"
-CONNECTING = "try to connect to server"
-LOGIN_FAILED = "login to the server failed"
-PROXY_FAILED = "start error"  # e.g. "[ems] start error: new proxy [..] error" (name in use)
 MAX_BACKOFF_S = 300.0
-TOKEN_REFRESH_AFTER = 2  # consecutive login failures
-# A refused session call can also be clock skew or a relay hiccup: only this many refusals,
-# spread over at least REVOKED_MIN_SPAN_S, count as "removed from the relay".
-REVOKED_AFTER = 3
-REVOKED_MIN_SPAN_S = 600.0
-STABLE_CONNECTION_S = 60.0  # a drop after this long restarts the backoff
+TUNNEL_CHECK_S = 5.0  # how often the supervisor checks that the tunnel thread still runs
 
 
 def issuer_dir(acme_ca: str) -> str:
@@ -93,35 +84,6 @@ def render_caddyfile(*, hostname: str, caddy_port: int, remote_port: int, storag
 """
 
 
-def render_frpc(e: Enrolment, *, key, caddy_port: int, ca_file: Path) -> str:
-    """frpc config with a fresh signed login (``ts``, ``nonce``, ``sig``) — one per start."""
-    ts, nonce, sig = sign(key, "frp-login", e.mini_id)
-    return f"""serverAddr = "{e.relay_hostname}"
-serverPort = {e.frp_port}
-user = "{e.mini_id}"
-loginFailExit = true
-auth.method = "token"
-auth.token = "{e.frp_token}"
-transport.tls.enable = true
-transport.tls.serverName = "{e.relay_hostname}"
-transport.tls.trustedCaFile = {json.dumps(str(ca_file))}
-transport.heartbeatInterval = 30
-transport.heartbeatTimeout = 90
-log.level = "info"
-metadatas.mini_id = "{e.mini_id}"
-metadatas.ts = "{ts}"
-metadatas.nonce = "{nonce}"
-metadatas.sig = "{sig}"
-
-[[proxies]]
-name = "ems"
-type = "https"
-subdomain = "{e.mini_id}"
-localIP = "127.0.0.1"
-localPort = {caddy_port}
-"""
-
-
 def _write(path: Path, text: str, mode: int = 0o600) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
@@ -129,28 +91,72 @@ def _write(path: Path, text: str, mode: int = 0o600) -> None:
         f.write(text)
 
 
+class TunnelThread:
+    """Runs a tunnel client (anything with ``async run()``) in its own thread and event loop."""
+
+    def __init__(self, client) -> None:
+        self.client = client
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._task: asyncio.Task | None = None
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._main, name="ems-remote-tunnel", daemon=True)
+        self.error: BaseException | None = None
+
+    def start(self) -> None:
+        self._thread.start()
+        self._ready.wait(5)
+
+    def _main(self) -> None:
+        loop = asyncio.new_event_loop()
+        self._loop = loop
+        try:
+            self._task = loop.create_task(self.client.run())
+            self._ready.set()
+            loop.run_until_complete(self._task)
+        except asyncio.CancelledError:
+            pass
+        except BaseException as exc:  # noqa: BLE001 - reported through alive()/error
+            self.error = exc
+            log.exception("remote access: tunnel thread stopped")
+        finally:
+            self._ready.set()
+            with contextlib.suppress(Exception):
+                loop.run_until_complete(loop.shutdown_asyncgens())
+            loop.close()
+
+    def alive(self) -> bool:
+        return self._thread.is_alive()
+
+    async def stop(self, timeout: float = 10.0) -> None:
+        loop, task = self._loop, self._task
+        if loop is not None and task is not None and not loop.is_closed():
+            with contextlib.suppress(RuntimeError):  # loop closed in the meantime
+                loop.call_soon_threadsafe(task.cancel)
+        await asyncio.to_thread(self._thread.join, timeout)
+
+
 class RemoteSupervisor:
     def __init__(self, *, data_dir: str | Path, state: RemoteState, remote_port: int,
                  binaries: bins.Binaries | None = None,
-                 client: Callable[[Enrolment], RelayClient] | None = None,
+                 tunnel_factory: Callable[[Enrolment, Callable[[str, str], None]], Any]
+                 | None = None,
                  acme_ca: str | None = None, caddy_port: int = CADDY_PORT,
                  ca_file: Path | None = None, clock: Callable[[], float] = time.time,
-                 min_backoff_s: float = 2.0, revoked_min_span_s: float = REVOKED_MIN_SPAN_S,
-                 term_grace_s: float = 5.0):
+                 min_backoff_s: float = 2.0, term_grace_s: float = 5.0,
+                 tunnel_check_s: float = TUNNEL_CHECK_S):
         self.root = Path(data_dir) / "remote"
         self.state = state
         self.remote_port = remote_port
         self.binaries = binaries or bins.Binaries(data_dir)
-        self._client = client or (lambda e: RelayClient(e.relay_hostname))
+        self._make_tunnel = tunnel_factory or self._default_tunnel
         self.acme_ca = acme_ca or os.environ.get("EMS_REMOTE_ACME_CA") or LE_PRODUCTION
         self.caddy_port = caddy_port
         self.ca_file = ca_file or LE_ROOTS
         self._clock = clock
         self.min_backoff_s = min_backoff_s
-        self.revoked_min_span_s = revoked_min_span_s
         self.term_grace_s = term_grace_s
-        self._connected_at: float | None = None
-        self._refused: list[float] = []  # times of refused session calls in a row
+        self.tunnel_check_s = tunnel_check_s
+        self.tunnel: TunnelThread | None = None
         self._stop = asyncio.Event()
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._tasks: list[asyncio.Task] = []
@@ -190,10 +196,10 @@ class RemoteSupervisor:
         return self.root / f"{name}.pid"
 
     def _reap_stale(self) -> None:
-        """Stop frpc/Caddy left running by an EMS that did not shut down cleanly (they would hold
-        the Mini's proxy name and port). Only a process whose command line is our own binary.
-        Blocking (``ps``, waits up to 3 s per process): run it in a thread."""
-        for name in ("frpc", "caddy"):
+        """Stop a Caddy left running by an EMS that did not shut down cleanly (it would hold the
+        port). Only a process whose command line is our own binary. Blocking (``ps``, waits up
+        to 3 s): run it in a thread."""
+        for name in ("caddy",):
             pidfile = self._pidfile(name)
             try:
                 pid = int(pidfile.read_text().strip())
@@ -221,6 +227,9 @@ class RemoteSupervisor:
 
     async def stop(self) -> None:
         self._stop.set()
+        if self.tunnel is not None:
+            await self.tunnel.stop()
+            self.tunnel = None
         # Tasks first, so none of them starts a process while we stop the others.
         for t in self._tasks:
             t.cancel()
@@ -283,7 +292,6 @@ class RemoteSupervisor:
             try:
                 arts = bins.artifacts()
                 caddy = await asyncio.to_thread(self.binaries.ensure, arts["caddy"])
-                frpc = await asyncio.to_thread(self.binaries.ensure, arts["frpc"])
                 break
             except bins.UnsupportedPlatform as exc:
                 self._set("error", f"unsupported platform {exc}")
@@ -299,7 +307,7 @@ class RemoteSupervisor:
             return
         self._prepare_caddy(e)
         self._tasks.append(asyncio.create_task(self._keep_caddy(caddy, e), name="ems-caddy"))
-        await self._keep_frpc(frpc)
+        await self._keep_tunnel(e)
 
     # caddy ----------------------------------------------------------------------------------
 
@@ -355,89 +363,37 @@ class RemoteSupervisor:
                 return
             delay = min(delay * 2, MAX_BACKOFF_S)
 
-    # frpc -----------------------------------------------------------------------------------
+    # tunnel ---------------------------------------------------------------------------------
 
-    async def _keep_frpc(self, binary: Path) -> None:
-        delay, failures = self.min_backoff_s, 0
-        conf = self.root / "frpc.toml"
+    def _default_tunnel(self, e: Enrolment, on_state: Callable[[str, str], None]) -> TunnelClient:
+        return TunnelClient(url=f"wss://{e.relay_hostname}", mini_id=e.mini_id,
+                            key=self.state.relay_key(), target=("127.0.0.1", self.caddy_port),
+                            ssl_context=tls_context(self.ca_file), on_state=on_state)
+
+    async def _keep_tunnel(self, e: Enrolment) -> None:
+        """Run the tunnel thread; start it again (with backoff) if it ever dies."""
+        loop = asyncio.get_running_loop()
+
+        def on_state(state: str, detail: str) -> None:  # called in the tunnel thread
+            with contextlib.suppress(RuntimeError):  # our loop is closing
+                loop.call_soon_threadsafe(self._set, state, detail or None)
+
+        delay = self.min_backoff_s
         while not self._stop.is_set():
-            e = self.state.load()
-            if e is None:
-                self._set("error", "not enrolled")
-                return
-            _write(conf, render_frpc(e, key=self.state.relay_key(), caddy_port=self.caddy_port,
-                                     ca_file=self.ca_file))
             self._set("connecting")
-            try:
-                p = await asyncio.create_subprocess_exec(
-                    str(binary), "-c", str(conf), env=self._env(),
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-            except OSError as exc:
-                self._set("error", f"frpc: {exc}")
-                if await self._sleep(delay):
+            started = self._clock()
+            self.tunnel = TunnelThread(self._make_tunnel(e, on_state))
+            self.tunnel.start()
+            while self.tunnel.alive():
+                if await self._sleep(self.tunnel_check_s):
                     return
-                delay = min(delay * 2, MAX_BACKOFF_S)
-                continue
-            self._track("frpc", p)
-            self._connected_at = None
-            outcome = await self._watch_frpc(p)
-            await self._end("frpc")
-            if self._stop.is_set():
-                return
-            if outcome == "connected_then_dropped":
-                failures = 0
-                up = self._clock() - (self._connected_at or self._clock())
-                if up >= STABLE_CONNECTION_S:
-                    delay = self.min_backoff_s
-                self._set("connecting", "connection lost; reconnecting")
-            elif outcome == "login_failed":
-                failures += 1
-                self._set("error", "relay refused the login")
-                if failures >= TOKEN_REFRESH_AFTER and await self._refresh(e) == "revoked":
-                    self._set("revoked", "this Mini was removed from the relay; enrol again")
-                    await self._stop_caddy()
-                    return
-            else:
-                self._set("error", "tunnel stopped")
+            err = self.tunnel.error
+            self._set("error", f"tunnel stopped: {type(err).__name__ if err else 'ended'}")
+            if self._clock() - started > 60:
+                delay = self.min_backoff_s
             if await self._sleep(delay):
                 return
             delay = min(delay * 2, MAX_BACKOFF_S)
-
-    async def _watch_frpc(self, p: asyncio.subprocess.Process) -> str:
-        connected = False
-        assert p.stdout is not None
-        async for raw in p.stdout:
-            line = raw.decode("utf-8", "replace")
-            if CONNECTED in line:
-                if not connected:
-                    connected, self._connected_at = True, self._clock()
-                    self._set("connected")
-            elif connected:
-                if CONNECTING in line:
-                    return "connected_then_dropped"
-            elif LOGIN_FAILED in line or PROXY_FAILED in line:
-                return "login_failed"
-        return "connected_then_dropped" if connected else "exited"
-
-    async def _refresh(self, e: Enrolment) -> str:
-        """Fetch the current frp token with a signed session request."""
-        try:
-            details = await self._client(e).session(e.mini_id, self.state.relay_key())
-        except RelayError as exc:
-            log.warning("remote access: session refresh failed (%s)", exc.code)
-            if exc.code != "unauthorized":
-                return "failed"
-            self._refused.append(self._clock())
-            if len(self._refused) >= REVOKED_AFTER and \
-                    self._refused[-1] - self._refused[0] >= self.revoked_min_span_s:
-                return "revoked"
-            return "refused"
-        self._refused.clear()
-        if details["frp_token"] != e.frp_token or details["frp_port"] != e.frp_port:
-            e.frp_token, e.frp_port = details["frp_token"], details["frp_port"]
-            self.state.save(e)
-            log.info("remote access: relay connection details refreshed")
-        return "ok"
 
 
 def _caddy_error(line: str) -> str | None:

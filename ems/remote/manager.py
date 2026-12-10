@@ -43,8 +43,7 @@ class RemoteManager:
 
     def _default_supervisor(self) -> RemoteSupervisor:
         return RemoteSupervisor(data_dir=self.data_dir, state=self.state,
-                                remote_port=self.remote_port,
-                                client=lambda e: self.client(e.relay_hostname))
+                                remote_port=self.remote_port)
 
     def client(self, hostname: str | None = None) -> RelayClient:
         return self._client or RelayClient(hostname or self.relay_hostname)
