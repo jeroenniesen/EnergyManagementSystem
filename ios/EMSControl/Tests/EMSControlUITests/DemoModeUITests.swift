@@ -60,7 +60,10 @@ final class DemoModeUITests: XCTestCase {
 
         tabBar.buttons["Dashboard"].tap()
         app.buttons["dashboard.settings"].tap()
-        app.buttons["settings.leaveDemo"].tap()
+        let leaveDemo = app.buttons["settings.leaveDemo"]
+        for _ in 0..<3 where !leaveDemo.isHittable { app.swipeUp() }
+        XCTAssertTrue(leaveDemo.isHittable)
+        leaveDemo.tap()
         app.sheets["Leave demo?"].buttons["Leave Demo"].tap()
 
         XCTAssertTrue(viewDemo.waitForExistence(timeout: 5))
