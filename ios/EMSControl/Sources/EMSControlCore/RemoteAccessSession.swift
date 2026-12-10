@@ -64,9 +64,11 @@ final class RemoteAccessSession {
             let newSigner = try keys.create(id: keyID)
             let newCredentials = try await RemotePairingClient(transport: lan, now: now)
                 .claim(link: request.link, name: name, signer: newSigner, keyID: keyID)
-            try relayPush.clear()
-            syncedRelayPush = nil
             try store.save(newCredentials)
+            // Best effort: a stale push key is replaced at the next registration anyway, and must
+            // never block pairing.
+            try? relayPush.clear()
+            syncedRelayPush = nil
             install(newCredentials, signer: newSigner)
         } catch {
             try? keys.delete(id: keyID)
@@ -203,9 +205,9 @@ final class RemoteAccessSession {
     }
 
     private func forgetLocal() throws {
-        try relayPush.clear()
-        syncedRelayPush = nil
         try store.delete()
+        try? relayPush.clear()  // best effort: never keeps a phone paired (#503 unpair rule)
+        syncedRelayPush = nil
         credentials = nil
         router = nil
         signer = nil

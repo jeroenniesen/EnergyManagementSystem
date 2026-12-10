@@ -25,6 +25,8 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         content.title = notification.title
         content.body = notification.body
+        // The app routes a tap by the notification key, as for a direct APNs push.
+        content.userInfo["key"] = notification.key
         finish(with: content)
     }
 

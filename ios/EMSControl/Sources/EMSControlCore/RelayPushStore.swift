@@ -90,9 +90,16 @@ struct KeychainRelayPushStorage: RelayPushStorage {
         let fd = open(directory.appending(path: "relay-push.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw RelayPushError.storageUnavailable }
         defer { close(fd) }
-        guard flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
-            throw RelayPushError.storageUnavailable
+        // The extension never blocks indefinitely: it tries for about a second (two pushes at
+        // once, or the app rotating the key), then shows the neutral fallback.
+        var locked = flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0
+        var attempts = 0
+        while !locked, !wait, attempts < 20 {
+            usleep(50_000)
+            attempts += 1
+            locked = flock(fd, LOCK_EX | LOCK_NB) == 0
         }
+        guard locked else { throw RelayPushError.storageUnavailable }
         try operation()
     }
 }

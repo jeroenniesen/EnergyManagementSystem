@@ -53,6 +53,7 @@ private struct RelayPushVectors: Decodable {
         let result = try #require(RelayPushNotification.decrypt(
             ["v": 1, "h": vectors.handle, "p": example.payload], store: store, now: now
         ))
+        #expect(result.key == message.key)
         #expect(result.title == message.title)
         #expect(result.body == message.body)
         #expect(try store.load()?.counter == UInt64(index + 1))

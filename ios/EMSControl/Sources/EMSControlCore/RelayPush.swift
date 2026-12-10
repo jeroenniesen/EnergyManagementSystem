@@ -13,6 +13,7 @@ struct RelayPushPlaintext: Decodable {
 }
 
 public struct RelayPushNotification {
+    public let key: String
     public let title: String
     public let body: String
 
@@ -34,7 +35,7 @@ public struct RelayPushNotification {
               message.v == 1, message.mini == state.miniID,
               (-300...86_400).contains(now.timeIntervalSince1970 - Double(message.ts)),
               (try? store.accept(message.n, for: state)) == true else { return nil }
-        return Self(title: message.title, body: message.body)
+        return Self(key: message.key, title: message.title, body: message.body)
     }
 
     static func open(_ payload: String, privateKey: Data, miniID: String, handle: String) throws -> Data {
