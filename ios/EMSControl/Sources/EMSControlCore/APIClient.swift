@@ -108,6 +108,10 @@ public struct APIClient: Sendable {
         return health.sources.first { $0.key == signal }?.updatedAt.flatMap(ISOTimestamp.parse)
     }
 
+    public func fetchWashAdvicePrices() async throws -> WashAdvicePrices {
+        try await get("api/prices", as: WashAdvicePrices.self)
+    }
+
     public func fetchApplianceTip() async throws -> ApplianceTip? {
         try await get("api/appliance-tip", as: ApplianceTipResponse.self).advice
     }

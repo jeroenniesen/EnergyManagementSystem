@@ -7,7 +7,7 @@ public final class DashboardStore {
     public var client: APIClient?
     public private(set) var snapshot: MobileDashboardSnapshot?
     public private(set) var monthlyFinance: FinanceSnapshot?
-    public private(set) var applianceTip: ApplianceTip?
+    public private(set) var washAdvicePrices: WashAdvicePrices?
     public private(set) var interactiveConnection = false
     public private(set) var isLoading = false
     public private(set) var isStale = false
@@ -26,7 +26,7 @@ public final class DashboardStore {
     /// Bumped when leaving a live session (demo / forget / 401) so in-flight fetches cannot apply.
     private var sessionGeneration = 0
     private var refreshGeneration = 0
-    private var applianceTipGeneration = 0
+    private var washAdviceGeneration = 0
 
     /// B-09 presentation flags — hide live status card / alerts under the outage banner; cold fail
     /// (saved client, no snapshot) surfaces the same banner with `Laatst bekend —`.
@@ -176,15 +176,15 @@ public final class DashboardStore {
 
     public func noteInteractiveConnection() { interactiveConnection = true }
 
-    public func refreshApplianceTip() async {
+    public func refreshWashAdvice() async {
         guard let client else { return }
-        let generation = sessionGeneration
-        applianceTipGeneration &+= 1
-        let request = applianceTipGeneration
-        let tip = try? await client.fetchApplianceTip()
-        guard !Task.isCancelled, generation == sessionGeneration, request == applianceTipGeneration,
+        let session = sessionGeneration
+        washAdviceGeneration &+= 1
+        let request = washAdviceGeneration
+        guard let prices = try? await client.fetchWashAdvicePrices(),
+              !Task.isCancelled, session == sessionGeneration, request == washAdviceGeneration,
               self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
-        applianceTip = tip
+        washAdvicePrices = prices
     }
 
     /// Fallback connect path for a MANUALLY-PASTED access token (machine-token users), not the
@@ -265,7 +265,7 @@ public final class DashboardStore {
         sessionGeneration &+= 1
         isLoading = false
         monthlyFinance = nil
-        applianceTip = nil
+        washAdvicePrices = nil
         interactiveConnection = false
     }
 

@@ -132,6 +132,53 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    func testWashAdviceCanRecommendStartingBeforeMidnight() async throws {
+        let start = Date(timeIntervalSince1970: 22 * 3600 + 30 * 60)
+        let prices = try await washPrices(start: start, rates: Array(repeating: 0.25, count: 16))
+        XCTAssertEqual(prices.advice(at: start.addingTimeInterval(8 * 60)), .startNow)
+    }
+
+    func testWashAdviceCanRecommendWaitingUntilTomorrow() async throws {
+        let start = Date(timeIntervalSince1970: 22 * 3600)
+        let prices = try await washPrices(
+            start: start, rates: Array(repeating: 0.37, count: 8) + Array(repeating: 0.13, count: 8)
+        )
+        guard case let .wait(windowStart, windowEnd, saving) = prices.advice(at: start) else {
+            return XCTFail("Expected a cheaper start after midnight")
+        }
+        XCTAssertEqual(windowStart, start.addingTimeInterval(2 * 3600))
+        XCTAssertEqual(windowEnd, start.addingTimeInterval(4 * 3600))
+        XCTAssertEqual(saving, 0.24, accuracy: 0.00001)
+    }
+
+    func testWashAdviceNeedsACompleteBaselineAndRealPrices() async throws {
+        let start = Date(timeIntervalSince1970: 22 * 3600)
+        let rates = Array(repeating: 0.25, count: 16)
+        let withGap = try await washPrices(start: start, rates: rates, backupSlot: 2)
+        XCTAssertNil(withGap.advice(at: start))
+        let fixed = try await washPrices(start: start, rates: rates, fixedBackup: true)
+        XCTAssertNil(fixed.advice(at: start))
+    }
+
+    private func washPrices(
+        start: Date, rates: [Double], backupSlot: Int? = nil, fixedBackup: Bool = false
+    ) async throws -> WashAdvicePrices {
+        let slots: [[String: Any]] = rates.enumerated().map { index, rate in
+            [
+                "start": start.addingTimeInterval(Double(index) * 900).ISO8601Format(),
+                "eur_per_kwh": rate, "origin": index == backupSlot ? "fixed_backup" : "live",
+            ]
+        }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "slots": slots, "serving_fixed_backup": fixedBackup,
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let prices = try await client.fetchWashAdvicePrices()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/prices")
+        return prices
+    }
+
     func testFetchDecisionDecodesHomeState() async throws {
         let transport = RecordingTransport(data: decisionJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)

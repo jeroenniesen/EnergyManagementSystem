@@ -35,6 +35,16 @@
       }
     },
     "About": {},
+    "About %@ cheaper than starting now.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongeveer %@ goedkoper dan nu starten."
+          }
+        }
+      }
+    },
     "About %@ less than an average time today.": {
       "localizations": {
         "nl": {
@@ -554,6 +564,16 @@
         }
       }
     },
+    "Current price advice": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actueel prijsadvies"
+          }
+        }
+      }
+    },
     "Dashboard": {
       "localizations": {
         "nl": {
@@ -718,6 +738,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ingeschakeld"
+          }
+        }
+      }
+    },
+    "Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatting voor één beurt van 1 kWh in twee uur, op basis van de stroomprijs. Eigen zonnestroom kan het goedkoper maken."
           }
         }
       }
@@ -1029,6 +1059,16 @@
         }
       }
     },
+    "It won't get noticeably cheaper in the next 24 hours.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het wordt de komende 24 uur niet merkbaar goedkoper."
+          }
+        }
+      }
+    },
     "Last checked": {
       "localizations": {
         "nl": {
@@ -1242,6 +1282,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meldingen"
+          }
+        }
+      }
+    },
+    "Now is a fine time for the washing machine or dishwasher": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu is een prima moment voor de was- of vaatwasser"
           }
         }
       }
@@ -1529,6 +1579,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Weekschema herstellen?"
+          }
+        }
+      }
+    },
+    "Run the washer or dishwasher today between %@ and %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zet de was- of vaatwasser vandaag aan tussen %1$@ en %2$@"
+          }
+        }
+      }
+    },
+    "Run the washer or dishwasher tomorrow between %@ and %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zet de was- of vaatwasser morgen aan tussen %1$@ en %2$@"
           }
         }
       }
