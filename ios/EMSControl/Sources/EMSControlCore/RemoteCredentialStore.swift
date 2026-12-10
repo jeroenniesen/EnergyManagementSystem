@@ -50,14 +50,17 @@ public final class InMemoryRemoteCredentialStore: RemoteCredentialStore, @unchec
 struct RemoteKeychainItem: Sendable {
     let service: String
     let account: String
+    var accessGroup: String? = nil
 
     private var query: [String: Any] {
-        [
+        var attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecUseDataProtectionKeychain as String: true
         ]
+        attributes[kSecAttrAccessGroup as String] = accessGroup
+        return attributes
     }
 
     func save(_ data: Data) throws {

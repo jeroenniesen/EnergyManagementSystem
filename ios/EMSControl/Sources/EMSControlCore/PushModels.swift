@@ -16,6 +16,18 @@ public enum APNSDeviceToken {
     }
 }
 
+public struct RelayPushRegistration: Equatable, Sendable {
+    let token: String
+    let environment: APNSEnvironment
+    let topic: String
+
+    public init(token: String, environment: APNSEnvironment, topic: String) {
+        self.token = token
+        self.environment = environment
+        self.topic = topic
+    }
+}
+
 public struct PushDeviceRegistration: Decodable, Sendable {
     public let registered: Bool
     public let apnsConfigured: Bool

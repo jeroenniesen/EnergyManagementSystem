@@ -2,7 +2,10 @@ import SwiftUI
 
 struct PushSettingsSection: View {
     @Environment(PushRegistration.self) private var registration
-    let isAvailable: Bool
+    let hasLANLogin: Bool
+    let isPaired: Bool
+
+    private var isAvailable: Bool { hasLANLogin || isPaired }
 
     var body: some View {
         Section {
@@ -12,7 +15,7 @@ struct PushSettingsSection: View {
             ))
             .disabled(!isAvailable || registration.isChangingPreference || registration.isSendingTest)
 
-            if isAvailable && registration.preferencesSupported && registration.isEnabled {
+            if hasLANLogin && registration.preferencesSupported && registration.isEnabled {
                 Group {
                     Toggle("Action alerts", isOn: Binding(
                         get: { registration.alertsEnabled },
@@ -26,7 +29,7 @@ struct PushSettingsSection: View {
                 .disabled(registration.isChangingPreference || registration.isRegistering)
             }
 
-            if isAvailable {
+            if hasLANLogin {
                 Button("push.sendTest") {
                     Task { await registration.sendTest() }
                 }
@@ -42,20 +45,22 @@ struct PushSettingsSection: View {
                          ? "iOS notification permission is off"
                          : "iOS notifications are allowed")
                 }
-                if let configured = registration.apnsConfigured {
-                    Text(configured ? "push.configured" : "push.unconfigured")
+                if hasLANLogin {
+                    if let configured = registration.apnsConfigured {
+                        Text(configured ? "push.configured" : "push.unconfigured")
+                    }
+                    if let message = registration.statusMessage { Text(message) }
+                    if registration.isRegistering { Text("push.registering") }
+                    if let message = registration.testMessage { Text(message) }
+                    if let date = registration.testReceivedAt {
+                        Text("Test received on this iPhone at \(date.formatted(date: .omitted, time: .shortened))")
+                    }
                 }
-                if let message = registration.statusMessage { Text(message) }
-                if registration.isRegistering { Text("push.registering") }
                 if let message = registration.registrationMessage { Text(message) }
-                if let message = registration.testMessage { Text(message) }
-                if let date = registration.testReceivedAt {
-                    Text("Test received on this iPhone at \(date.formatted(date: .omitted, time: .shortened))")
-                }
             }
         }
         .task(id: registration.session) {
-            if isAvailable { await registration.refreshStatus() }
+            if hasLANLogin { await registration.refreshStatus() }
         }
     }
 }

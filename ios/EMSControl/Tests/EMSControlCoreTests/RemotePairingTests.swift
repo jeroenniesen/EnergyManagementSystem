@@ -357,6 +357,56 @@ private func assertSigned(
     }
 }
 
+@Test(arguments: [APNSEnvironment.sandbox, .production])
+func signsRelayPushBodyAndKeepsDeviceBodyGuard(environment: APNSEnvironment) async throws {
+    let signer = SoftwareDeviceSigner()
+    let device = credentials()
+    let transport = PairingTransport { _ in (204, Data()) }
+    let authentication = DeviceRequestAuthentication(
+        deviceID: device.deviceID, token: device.token, signer: signer, now: { epoch }
+    )
+    let home = APIClient(baseURL: lan, transport: transport, authentication: authentication)
+    let away = APIClient(baseURL: remote, transport: transport, authentication: authentication,
+                         remoteFailures: .init(relayURL: relay, probe: transport))
+    let lanLogin = APIClient(baseURL: lan, token: "lan-login", transport: transport)
+    let token = String(repeating: "ab", count: 32)
+    let topic = environment == .sandbox ? "com.jeroenniesen.emscontrol.dev" : "com.jeroenniesen.emscontrol"
+    let registration = RelayPushRegistration(token: token, environment: environment, topic: topic)
+    let key = Data(repeating: 0xff, count: 32)
+    try await home.registerRelayPush(registration, publicKey: key)
+    let post = try #require(await transport.requests.first)
+    #expect(post.httpMethod == "POST")
+    #expect(post.url?.absoluteString == lan.absoluteString + "/api/remote/devices/self/push")
+    #expect(post.value(forHTTPHeaderField: "Content-Type") == "application/json")
+    let body = try #require(post.httpBody)
+    #expect(try JSONDecoder().decode([String: String].self, from: body) == [
+        "apns_token": token, "env": environment.rawValue, "topic": topic, "push_key": key.base64EncodedString()
+    ])
+    let nonce = try assertSigned(post, by: signer, forDevice: device)
+    let signature = try #require(post.value(forHTTPHeaderField: "X-EMS-Signature")?.components(separatedBy: "sig=").last)
+    let der = try decodeBase64URL(signature)
+    let publicKey = try P256.Signing.PublicKey(x963Representation: signer.publicKeyX963)
+    let unsignedBodyMessage = DeviceSignature.message(
+        deviceID: device.deviceID, method: "POST", pathAndQuery: "/api/remote/devices/self/push",
+        timestamp: 1_796_922_000, nonce: nonce, body: Data()
+    )
+    #expect(try !publicKey.isValidSignature(.init(derRepresentation: der), for: unsignedBodyMessage))
+
+    await #expect(throws: RemoteAccessFailure.notAvailableAway) {
+        try await away.registerRelayPush(registration, publicKey: key)
+    }
+    await #expect(throws: RemoteAccessFailure.pairAgainAtHome) {
+        try await lanLogin.registerRelayPush(registration, publicKey: key)
+    }
+    await #expect(throws: RemoteAccessFailure.homeLoginRequired) {
+        try await home.registerPushDevice(token: token, env: environment.rawValue, topic: topic)
+    }
+    await #expect(throws: RemoteAccessFailure.notAvailableAway) {
+        try await away.sendChat(question: "What is my battery status?")
+    }
+    #expect(await transport.requests.count == 1)
+}
+
 private final class PairingClock: @unchecked Sendable {
     private let lock = NSLock()
     private var date = epoch
@@ -514,6 +564,100 @@ private struct TestSigningKeys: DeviceSigningKeyStore {
     func delete(id: UUID) throws { try onDelete(id) }
 }
 
+@Test @MainActor func relayPushUsesAFreshProbeAndRotatesOnlyForANewPairing() async throws {
+    let saved = credentials()
+    let credentialsStore = InMemoryRemoteCredentialStore()
+    credentialsStore.save(saved)
+    let pushStore = RelayPushStore(storage: TestRelayPushStorage())
+    let probe = PairingTransport { _ in (200, Data()) }
+    let lanTransport = PairingTransport { request in
+        if request.url?.path() == "/api/remote/devices" {
+            return (201, try responseJSON(["device_id": "d_new"]))
+        }
+        return (204, Data())
+    }
+    let session = RemoteAccessSession(
+        store: credentialsStore, keys: TestSigningKeys(), relayPush: pushStore,
+        lan: lanTransport, probe: probe, now: { epoch }
+    )
+    let registration = RelayPushRegistration(token: "aa", environment: .sandbox, topic: "com.jeroenniesen.emscontrol.dev")
+    try session.restore()
+    #expect(await session.route() == .home)
+    await probe.setReply { _ in throw URLError(.timedOut) }
+    await session.syncRelayPush(registration, pairingID: saved.keyID)
+    #expect(await lanTransport.requests.isEmpty)
+    #expect(try pushStore.load() == nil)
+
+    await probe.setReply { _ in (200, Data()) }
+    await session.syncRelayPush(registration, pairingID: saved.keyID)
+    let first = try #require(try pushStore.load())
+    #expect(first.pairingID == saved.keyID)
+    #expect(first.miniID == "mini")
+    #expect(try pushStore.accept(12, for: first))
+    let rotation = RelayPushRegistration(token: "bb", environment: .sandbox, topic: "com.jeroenniesen.emscontrol.dev")
+    await session.syncRelayPush(rotation, pairingID: saved.keyID)
+    #expect(try pushStore.load()?.privateKey == first.privateKey)
+    #expect(try pushStore.load()?.counter == 12)
+
+    let replacement = try session.preparePairing(pairingURL())
+    try await session.claim(replacement, name: "iPhone")
+    let replacementID = try #require(session.credentials?.keyID)
+    #expect(try pushStore.load() == nil)
+    await session.syncRelayPush(rotation, pairingID: replacementID)
+    let second = try #require(try pushStore.load())
+    #expect(second.privateKey != first.privateKey)
+    #expect(second.pairingID == replacementID)
+    #expect(second.counter == nil)
+    #expect(try !pushStore.accept(13, for: first))
+
+    await lanTransport.setReply { _ in (500, Data()) }
+    try await session.unpair()
+    #expect(try pushStore.load() == nil)
+    #expect(credentialsStore.load() == nil)
+    let requests = await lanTransport.requests
+    let pushRequests = requests.filter { $0.url?.path() == "/api/remote/devices/self/push" }
+    #expect(pushRequests.map(\.httpMethod) == ["POST", "POST", "DELETE", "POST", "DELETE"])
+    let registrations = try pushRequests.filter { $0.httpMethod == "POST" }.map { request in
+        try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
+    }
+    #expect(registrations.compactMap { $0["apns_token"] } == ["aa", "bb", "bb"])
+    let oldPublicKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: first.privateKey).publicKey
+    let newPublicKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: second.privateKey).publicKey
+    #expect(registrations.compactMap { $0["push_key"] } == [
+        oldPublicKey.rawRepresentation.base64EncodedString(), oldPublicKey.rawRepresentation.base64EncodedString(),
+        newPublicKey.rawRepresentation.base64EncodedString()
+    ])
+    #expect(requests.suffix(2).map { $0.url?.path() } ==
+            ["/api/remote/devices/self/push", "/api/remote/devices/self"])
+}
+
+@Test @MainActor func unavailableRelayRetriesTheSameRegistrationAfterRestore() async throws {
+    let saved = credentials()
+    let store = InMemoryRemoteCredentialStore()
+    store.save(saved)
+    let pushStore = RelayPushStore(storage: TestRelayPushStorage())
+    let probe = PairingTransport { _ in (200, Data()) }
+    let transport = PairingTransport { _ in (409, Data(#"{"detail":"relay_unavailable"}"#.utf8)) }
+    func restore() throws -> RemoteAccessSession {
+        let session = RemoteAccessSession(store: store, keys: TestSigningKeys(), relayPush: pushStore,
+                                          lan: transport, probe: probe, now: { epoch })
+        try session.restore()
+        return session
+    }
+    let registration = RelayPushRegistration(token: "aa", environment: .sandbox, topic: "com.jeroenniesen.emscontrol.dev")
+    let session = try restore()
+    await session.syncRelayPush(registration, pairingID: saved.keyID)
+    await session.syncRelayPush(registration, pairingID: saved.keyID)
+    #expect(await transport.requests.count == 1)
+    let key = try #require(pushStore.load()?.privateKey)
+
+    await transport.setReply { _ in (204, Data()) }
+    let restored = try restore()
+    await restored.syncRelayPush(registration, pairingID: saved.keyID)
+    #expect(await transport.requests.count == 2)
+    #expect(try pushStore.load()?.privateKey == key)
+}
+
 @Test @MainActor func renewsAtMostOncePerDayAtHomeAcrossRestoresAndClearsAfterFailedUnpair() async throws {
     let clock = PairingClock()
     let store = InMemoryRemoteCredentialStore()
@@ -665,8 +809,9 @@ func replacementRevokesThePreviousDeviceWithItsOldKeyOnlyAfterAFreshHomeProbe(at
     #expect(await probe.requests.map { $0.url?.absoluteString } ==
             Array(repeating: oldLAN.absoluteString + "/health/live", count: 2))
     let requests = await transport.requests
-    #expect(requests.map(\.httpMethod) == (atHome ? ["POST", "DELETE"] : ["POST"]))
+    #expect(requests.map(\.httpMethod) == (atHome ? ["POST", "DELETE", "DELETE"] : ["POST"]))
     if atHome {
+        #expect(requests[1].url?.absoluteString == oldLAN.absoluteString + "/api/remote/devices/self/push")
         #expect(requests.last?.url?.absoluteString == oldLAN.absoluteString + "/api/remote/devices/self")
     }
 }

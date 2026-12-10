@@ -21,6 +21,9 @@ final class PushRegistration {
     private let notificationCenter = UNUserNotificationCenter.current()
     private var deviceWrite: Task<Void, Never>?
     private var sessionGeneration = 0
+    private var hasRelayPairing = false
+    private var awaitingDeviceToken = false
+    private(set) var relayRegistration: RelayPushRegistration?
 
     private(set) var session = Session(client: nil)
     private(set) var isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
@@ -37,6 +40,21 @@ final class PushRegistration {
     private(set) var statusMessage: LocalizedStringResource?
     private(set) var registrationMessage: LocalizedStringResource?
     private(set) var testMessage: LocalizedStringResource?
+
+    func updateRelayPairing(_ paired: Bool) {
+        guard hasRelayPairing != paired else { return }
+        hasRelayPairing = paired
+        guard paired, isEnabled, relayRegistration == nil else { return }
+        Task {
+            let settings = await notificationCenter.notificationSettings()
+            guard hasRelayPairing, isEnabled, !isChangingPreference, relayRegistration == nil else { return }
+            if settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional
+                || settings.authorizationStatus == .ephemeral {
+                registerWithAPNs()
+            }
+        }
+    }
 
     func updateSession(_ session: Session) {
         guard self.session != session else { return }
@@ -68,7 +86,8 @@ final class PushRegistration {
     }
 
     func setEnabled(_ enabled: Bool) async {
-        guard let client = session.client, enabled != isEnabled, !isChangingPreference else { return }
+        let client = session.client
+        guard client != nil || hasRelayPairing, enabled != isEnabled, !isChangingPreference else { return }
         isChangingPreference = true
         defer { isChangingPreference = false }
         let generation = sessionGeneration
@@ -87,7 +106,11 @@ final class PushRegistration {
                 guard generation == sessionGeneration else { return }
                 savePreference(true)
                 isChangingPreference = false
-                requestDeviceToken()
+                if client != nil {
+                    requestDeviceToken()
+                } else {
+                    registerWithAPNs()
+                }
             } catch {
                 if generation == sessionGeneration {
                     registrationMessage = "push.permissionFailed"
@@ -97,7 +120,7 @@ final class PushRegistration {
             // Wait for any POST already in flight so it cannot recreate the registration.
             await deviceWrite?.value
             do {
-                if let token = defaults.string(forKey: Self.tokenKey) {
+                if let client, let token = defaults.string(forKey: Self.tokenKey) {
                     _ = try await client.unregisterPushDevice(token: token)
                 }
                 savePreference(false)
@@ -112,13 +135,18 @@ final class PushRegistration {
     }
 
     func receiveDeviceToken(_ data: Data) {
-        guard let client = session.client, isEnabled, !isChangingPreference else { return }
+        awaitingDeviceToken = false
         let token = APNSDeviceToken.hexString(from: data)
+        let topic = Bundle.main.bundleIdentifier
+        let environment = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:])
+        if let topic, let environment {
+            relayRegistration = RelayPushRegistration(token: token, environment: environment, topic: topic)
+        }
+        guard let client = session.client, isEnabled, !isChangingPreference else { return }
         // A rotated APNs token: drop the old registration so EMS doesn't keep pushing to it.
         let previousToken = defaults.string(forKey: Self.tokenKey)
         defaults.set(token, forKey: Self.tokenKey)
-        guard let topic = Bundle.main.bundleIdentifier,
-              let env = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:]) else {
+        guard let topic, let env = environment else {
             isRegistering = false
             registrationMessage = "push.environmentInvalid"
             return
@@ -155,6 +183,7 @@ final class PushRegistration {
     }
 
     func deviceRegistrationFailed() {
+        awaitingDeviceToken = false
         guard session.client != nil, isEnabled, !isChangingPreference else { return }
         isRegistering = false
         registrationMessage = "push.deviceRegistrationFailed"
@@ -256,6 +285,12 @@ final class PushRegistration {
     private func requestDeviceToken() {
         isRegistering = true
         registrationMessage = nil
+        registerWithAPNs()
+    }
+
+    private func registerWithAPNs() {
+        guard !awaitingDeviceToken else { return }
+        awaitingDeviceToken = true
         UIApplication.shared.registerForRemoteNotifications()
     }
 

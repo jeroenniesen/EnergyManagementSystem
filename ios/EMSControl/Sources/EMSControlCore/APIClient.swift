@@ -41,6 +41,7 @@ extension APIClientError: LocalizedError {
 }
 
 public struct APIClient: Sendable {
+    private static let relayPushPath = "api/remote/devices/self/push"
     public let baseURL: URL
     public let token: String?
     private let transport: any HTTPTransport
@@ -363,6 +364,35 @@ public struct APIClient: Sendable {
         try await jsonRequest("api/push/devices", method: "DELETE", body: JSONEncoder().encode(["token": token]))
     }
 
+    func registerRelayPush(_ registration: RelayPushRegistration, publicKey: Data) async throws {
+        guard usesDeviceAuthentication else { throw RemoteAccessFailure.pairAgainAtHome }
+        struct Registration: Encodable {
+            let apnsToken: String
+            let env: String
+            let topic: String
+            let pushKey: String
+        }
+        let body = try JSONEncoder.ems.encode(Registration(
+            apnsToken: registration.token, env: registration.environment.rawValue, topic: registration.topic,
+            pushKey: publicKey.base64EncodedString()
+        ))
+        guard body.count <= 2_048 else { throw RemotePairingError.invalidRequest }
+        var request = URLRequest(url: url(Self.relayPushPath))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        _ = try await send(request, expectedStatus: 204)
+    }
+
+    func unregisterRelayPush() async throws {
+        guard usesDeviceAuthentication, !isAway else {
+            throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.pairAgainAtHome
+        }
+        var request = URLRequest(url: url(Self.relayPushPath), timeoutInterval: 5)
+        request.httpMethod = "DELETE"
+        _ = try await send(request, expectedStatus: 204)
+    }
+
     public func pushStatus() async throws -> PushStatus {
         try await get("api/push/status", as: PushStatus.self)
     }
@@ -392,11 +422,15 @@ public struct APIClient: Sendable {
         return try JSONDecoder.ems.decode(type, from: data)
     }
 
-    private func send(_ original: URLRequest, includeLANToken: Bool = true) async throws -> Data {
+    private func send(
+        _ original: URLRequest, includeLANToken: Bool = true, expectedStatus: Int? = nil
+    ) async throws -> Data {
         var request = original
         if let deviceAuthentication {
-            // The server rejects device authentication on requests with non-empty bodies.
-            guard request.httpBody?.isEmpty != false, request.httpBodyStream == nil else {
+            let isLANRelayRegistration = !isAway && request.httpMethod == "POST"
+                && request.url == url(Self.relayPushPath)
+            guard request.httpBodyStream == nil,
+                  request.httpBody?.isEmpty != false || isLANRelayRegistration else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired
             }
             do {
@@ -424,7 +458,8 @@ public struct APIClient: Sendable {
             throw request.url == url("health/live") ? RemoteAccessFailure.remoteAccessOff
                 : RemoteAccessFailure.notAvailableAway
         }
-        guard (200 ..< 300).contains(response.statusCode) else {
+        guard (200 ..< 300).contains(response.statusCode),
+              expectedStatus == nil || response.statusCode == expectedStatus else {
             throw APIClientError.httpStatus(response.statusCode)
         }
         return data

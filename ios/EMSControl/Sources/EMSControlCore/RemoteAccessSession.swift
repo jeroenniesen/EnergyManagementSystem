@@ -9,9 +9,12 @@ final class RemoteAccessSession {
     private var router: HomeAwayRouter?
     private var signer: (any DeviceSigner)?
     private var awayClient: APIClient?
+    private var relayPushWrite: Task<Void, Never>?
+    private var syncedRelayPush: RelayPushChange?
 
     private let store: any RemoteCredentialStore
     private let keys: any DeviceSigningKeyStore
+    private let relayPush: RelayPushStore
     private let lan: any HTTPTransport
     private let probe: any HTTPTransport
     private let remoteTransport: @Sendable (URL, RemotePins) -> any HTTPTransport
@@ -20,6 +23,7 @@ final class RemoteAccessSession {
     init(
         store: any RemoteCredentialStore = KeychainRemoteCredentialStore(),
         keys: any DeviceSigningKeyStore = KeychainDeviceSigningKeyStore(),
+        relayPush: RelayPushStore = RelayPushStore(),
         lan: any HTTPTransport = RemoteURLSessionTransport.direct,
         probe: any HTTPTransport = RemoteURLSessionTransport.probe,
         remoteTransport: @escaping @Sendable (URL, RemotePins) -> any HTTPTransport = {
@@ -29,6 +33,7 @@ final class RemoteAccessSession {
     ) {
         self.store = store
         self.keys = keys
+        self.relayPush = relayPush
         self.lan = lan
         self.probe = probe
         self.remoteTransport = remoteTransport
@@ -59,6 +64,8 @@ final class RemoteAccessSession {
             let newSigner = try keys.create(id: keyID)
             let newCredentials = try await RemotePairingClient(transport: lan, now: now)
                 .claim(link: request.link, name: name, signer: newSigner, keyID: keyID)
+            try relayPush.clear()
+            syncedRelayPush = nil
             try store.save(newCredentials)
             install(newCredentials, signer: newSigner)
         } catch {
@@ -66,6 +73,7 @@ final class RemoteAccessSession {
             throw error
         }
         if let previous {
+            await relayPushWrite?.value
             if let previousSigner = try? keys.load(id: previous.keyID) {
                 await revokeOnLAN(previous, signer: previousSigner, router: previousRouter)
             }
@@ -84,17 +92,66 @@ final class RemoteAccessSession {
         }
         if route == .away, let awayClient { return awayClient }
         guard let signer else { throw RemoteAccessFailure.pairAgainAtHome }
+        if route == .home { return signedLANClient(credentials, signer: signer) }
         let authentication = DeviceRequestAuthentication(deviceID: credentials.deviceID, token: credentials.token,
                                                          signer: signer, now: now)
-        if route == .home {
-            return APIClient(baseURL: credentials.lanURL, transport: lan, authentication: authentication)
-        }
         let client = APIClient(baseURL: credentials.remoteURL,
                                transport: remoteTransport(credentials.remoteURL, credentials.pins),
                                authentication: authentication,
                                remoteFailures: RemoteFailureClassifier(relayURL: credentials.relayURL, probe: probe))
         awayClient = client
         return client
+    }
+
+    private func signedLANClient(_ credentials: RemoteCredentials, signer: any DeviceSigner) -> APIClient {
+        APIClient(baseURL: credentials.lanURL, transport: lan, authentication: .init(
+            deviceID: credentials.deviceID, token: credentials.token, signer: signer, now: now
+        ))
+    }
+
+    private enum RelayPushChange: Equatable {
+        case register(RelayPushRegistration)
+        case unregister
+    }
+
+    func syncRelayPush(_ registration: RelayPushRegistration?, pairingID: UUID) async {
+        guard !isChanging, credentials?.keyID == pairingID, !Task.isCancelled else { return }
+        let change = registration.map(RelayPushChange.register) ?? .unregister
+        let previous = relayPushWrite
+        // Token rotations and opt-out are sent in order, even when the view task is cancelled.
+        let task = Task {
+            await previous?.value
+            await applyRelayPush(change, pairingID: pairingID)
+        }
+        relayPushWrite = task
+        await task.value
+    }
+
+    private func applyRelayPush(_ change: RelayPushChange, pairingID: UUID) async {
+        guard !isChanging, syncedRelayPush != change, let credentials, credentials.keyID == pairingID,
+              let signer else { return }
+        if change == .unregister {
+            // Until this pairing has a push key, there is no relay registration to remove.
+            guard let state = try? relayPush.load(), state.pairingID == pairingID else { return }
+        }
+        guard await router?.freshRoute() == .home, !isChanging, self.credentials?.keyID == pairingID else { return }
+        let client = signedLANClient(credentials, signer: signer)
+        syncedRelayPush = nil
+        do {
+            switch change {
+            case .register(let registration):
+                let key = try relayPush.publicKey(for: credentials)
+                try await client.registerRelayPush(registration, publicKey: key)
+            case .unregister:
+                try await client.unregisterRelayPush()
+            }
+        } catch APIClientError.httpStatus(409) {
+            if change == .unregister { return }
+            // Try again on the next launch, or if the registration changes first.
+        } catch {
+            return
+        }
+        if self.credentials?.keyID == pairingID { syncedRelayPush = change }
     }
 
     func renewIfDue(route: ConnectionRoute) async {
@@ -126,6 +183,7 @@ final class RemoteAccessSession {
         let previousSigner = signer
         // Discard the saved token even if the Mini is unreachable or rejects deletion.
         try forgetLocal()
+        await relayPushWrite?.value
         if let previousSigner { await revokeOnLAN(credentials, signer: previousSigner, router: previousRouter) }
         try keys.delete(id: credentials.keyID)
     }
@@ -133,6 +191,7 @@ final class RemoteAccessSession {
     private func revokeOnLAN(_ credentials: RemoteCredentials, signer: any DeviceSigner, router: HomeAwayRouter?) async {
         let router = router ?? HomeAwayRouter(lanURL: credentials.lanURL, transport: probe, now: now)
         guard await router.freshRoute() == .home else { return }
+        try? await signedLANClient(credentials, signer: signer).unregisterRelayPush()
         try? await RemotePairingClient(transport: lan, now: now).unpair(credentials, signer: signer)
     }
 
@@ -144,6 +203,8 @@ final class RemoteAccessSession {
     }
 
     private func forgetLocal() throws {
+        try relayPush.clear()
+        syncedRelayPush = nil
         try store.delete()
         credentials = nil
         router = nil
@@ -156,5 +217,6 @@ final class RemoteAccessSession {
         self.signer = signer
         router = HomeAwayRouter(lanURL: credentials.lanURL, transport: probe, now: now)
         awayClient = nil
+        syncedRelayPush = nil
     }
 }
