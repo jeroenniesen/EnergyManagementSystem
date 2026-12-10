@@ -669,6 +669,108 @@
       }
     },
     "Discharge power": {},
+    "EMS_OFFLINE_BODY": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Mini hasn't been reachable for 20 minutes."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De Mini is al 20 minuten niet bereikbaar."
+          }
+        }
+      }
+    },
+    "EMS_OFFLINE_TITLE": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your EMS is offline"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je EMS is offline"
+          }
+        }
+      }
+    },
+    "EMS_ONLINE_BODY": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Mini is reachable again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De Mini is weer bereikbaar."
+          }
+        }
+      }
+    },
+    "EMS_ONLINE_TITLE": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your EMS is back online"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je EMS is weer online"
+          }
+        }
+      }
+    },
+    "EMS_PUSH_BODY": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New EMS notification"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nieuwe EMS-melding"
+          }
+        }
+      }
+    },
+    "EMS_PUSH_TITLE": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS"
+          }
+        }
+      }
+    },
     "EMS Server": {},
     "EMS is checking your home": {
       "localizations": {
@@ -2441,6 +2543,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meldingen zijn toegestaan in iOS"
+          }
+        }
+      }
+    },
+    "push.choicesAtHome": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes to these choices reach EMS the next time you open the app at home."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wijzigingen in deze keuzes komen bij EMS aan zodra je de app thuis opent."
           }
         }
       }

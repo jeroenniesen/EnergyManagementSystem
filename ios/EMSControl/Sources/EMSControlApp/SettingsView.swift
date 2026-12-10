@@ -75,7 +75,8 @@ struct SettingsView: View {
                     }
                 }
 
-                PushSettingsSection(isAvailable: !isDemo && dashboardStore.lanClient != nil)
+                PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
+                                    isPaired: !isDemo && dashboardStore.isRemotelyPaired)
 
                 Section("Appearance") {
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {

@@ -29,6 +29,7 @@ public final class DashboardStore {
     public private(set) var connectionRevision = 0
     public var isRemotelyPaired: Bool { remoteAccess.credentials != nil }
     public var isChangingRemotePairing: Bool { remoteAccess.isChanging }
+    public var remotePairingID: UUID? { remoteAccess.credentials?.keyID }
     public var refreshAddress: URL? { remoteAccess.credentials?.lanURL ?? client?.baseURL }
     public var lanClient: APIClient? {
         guard let client, !client.usesDeviceAuthentication else { return nil }
@@ -256,6 +257,11 @@ public final class DashboardStore {
     }
 
     public func clearRemotePairingError() { remotePairingError = nil }
+
+    public func syncRelayPush(_ registration: RelayPushRegistration?, pairingID: UUID) async {
+        guard !demoSessionActive else { return }
+        await remoteAccess.syncRelayPush(registration, pairingID: pairingID)
+    }
 
     public func monitorNetworkChanges() async {
         let monitor = NWPathMonitor()

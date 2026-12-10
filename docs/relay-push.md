@@ -46,7 +46,10 @@ own. The app sends them with every registration and registers again when the use
 - `DELETE {lan}/api/remote/devices/self/push`: signed, no body, `204`: stop relay push.
 - Unpairing or revoking the device also drops its push registration (and its relay handle).
 
-The app registers after pairing and whenever iOS hands it a new APNs token, at home only. A Mini
+The app registers after pairing and whenever iOS hands it a new APNs token, at home only. Turning
+push off or unpairing while away reaches the Mini only at the next launch at home; until then a
+push shows the neutral fallback (after unpairing the key is gone) or, with push switched off in the
+app only, its text. A Mini
 with its own APNs key (the direct channel, #483) keeps using `POST /api/push/devices` as before.
 
 ## 3. Mini → relay API

@@ -16,6 +16,29 @@ public enum APNSDeviceToken {
     }
 }
 
+public struct RelayPushRegistration: Equatable, Sendable {
+    let token: String
+    let environment: APNSEnvironment
+    let topic: String
+    /// This phone's own notification categories (#502): sent with every registration and
+    /// stored with the paired device on the Mini, so a change re-registers.
+    public let alerts: Bool
+    public let tips: Bool
+
+    public init(token: String, environment: APNSEnvironment, topic: String,
+                alerts: Bool = true, tips: Bool = false) {
+        self.token = token
+        self.environment = environment
+        self.topic = topic
+        self.alerts = alerts
+        self.tips = tips
+    }
+
+    public func with(alerts: Bool, tips: Bool) -> Self {
+        Self(token: token, environment: environment, topic: topic, alerts: alerts, tips: tips)
+    }
+}
+
 public struct PushDeviceRegistration: Decodable, Sendable {
     public let registered: Bool
     public let apnsConfigured: Bool

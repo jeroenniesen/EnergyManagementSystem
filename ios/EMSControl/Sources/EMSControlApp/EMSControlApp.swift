@@ -12,6 +12,7 @@ struct EMSControlApp: App {
 
     var body: some Scene {
         WindowGroup {
+            let relayPush = relayPushSession
             AppShellView()
                 .environment(dashboardStore)
                 .environment(appDelegate.notificationRouter)
@@ -19,10 +20,32 @@ struct EMSControlApp: App {
                 .onChange(of: pushSession, initial: true) { _, session in
                     appDelegate.pushRegistration.updateSession(session)
                 }
+                .onChange(of: relayPush.pairingID != nil, initial: true) { _, paired in
+                    appDelegate.pushRegistration.updateRelayPairing(paired)
+                }
+                .task(id: relayPush) {
+                    guard let pairingID = relayPush.pairingID, relayPush.ready else { return }
+                    await dashboardStore.syncRelayPush(relayPush.registration, pairingID: pairingID)
+                }
         }
     }
 
     private var pushSession: PushRegistration.Session {
         .init(client: dashboardStore.demoSessionActive ? nil : dashboardStore.lanClient)
+    }
+
+    private struct RelayPushSession: Equatable {
+        let pairingID: UUID?
+        let ready: Bool
+        let registration: RelayPushRegistration?
+    }
+
+    private var relayPushSession: RelayPushSession {
+        let push = appDelegate.pushRegistration
+        let pairingID = dashboardStore.demoSessionActive ? nil : dashboardStore.remotePairingID
+        let registration = push.isEnabled ? push.relayRegistration : nil
+        let ready = dashboardStore.connectionRoute == .home && !dashboardStore.isChangingRemotePairing
+            && (!push.isEnabled || registration != nil)
+        return RelayPushSession(pairingID: pairingID, ready: ready, registration: registration)
     }
 }

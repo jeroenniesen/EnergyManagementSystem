@@ -6,6 +6,13 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+    # Use the same team-prefixed value in the entitlements and in the runtime Keychain query.
+    RELAY_PUSH_KEYCHAIN_GROUP: $(DEVELOPMENT_TEAM).$(EMS_APP_BUNDLE_IDENTIFIER).shared
+  configs:
+    Debug:
+      EMS_APP_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol.dev
+    Release:
+      EMS_APP_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol
 targets:
   EMSControlCore:
     type: framework
@@ -22,6 +29,7 @@ targets:
         PRODUCT_NAME: EMSControlCore
         DEFINES_MODULE: YES
         GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol.core
   EMSControl:
@@ -42,12 +50,17 @@ targets:
     dependencies:
       - target: EMSControlCore
       - target: EMSWidget
+      - target: EMSNotificationService
     entitlements:
       path: Sources/EMSControlApp/EMSControl.entitlements
       properties:
         aps-environment: $(APS_SIGNING_ENVIRONMENT)
         com.apple.security.application-groups:
           - group.com.jeroenniesen.emscontrol
+        keychain-access-groups:
+          # Keep the original Keychain group first for existing LAN and device credentials.
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(RELAY_PUSH_KEYCHAIN_GROUP)
     settings:
       base:
         PRODUCT_NAME: EMSControl
@@ -67,11 +80,11 @@ targets:
       configs:
         # #253: Debug keeps side-by-side .dev install; Release is App Store identity.
         Debug:
-          PRODUCT_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol.dev
+          PRODUCT_BUNDLE_IDENTIFIER: $(EMS_APP_BUNDLE_IDENTIFIER)
           APS_SIGNING_ENVIRONMENT: development
           APS_ENVIRONMENT: sandbox
         Release:
-          PRODUCT_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol
+          PRODUCT_BUNDLE_IDENTIFIER: $(EMS_APP_BUNDLE_IDENTIFIER)
           APS_SIGNING_ENVIRONMENT: production
           APS_ENVIRONMENT: production
   # WidgetKit home-screen widget (BACKLOG B-59). App extension bundled inside the app; it links
@@ -126,6 +139,46 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol.dev.widget
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol.widget
+  EMSNotificationService:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources/EMSNotificationService
+    dependencies:
+      - target: EMSControlCore
+        embed: false
+    info:
+      path: Sources/EMSNotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: EMS Notifications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        EMSRelayPushKeychainGroup: $(RELAY_PUSH_KEYCHAIN_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Sources/EMSNotificationService/EMSNotificationService.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.jeroenniesen.emscontrol
+        keychain-access-groups:
+          - $(RELAY_PUSH_KEYCHAIN_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EMS_APP_BUNDLE_IDENTIFIER).notificationservice
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: C32G3GV975
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../../Frameworks"
   EMSControlUITests:
     type: bundle.ui-testing
     platform: iOS
