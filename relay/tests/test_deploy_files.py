@@ -22,3 +22,11 @@ def test_profile_allows_signals_inside_the_container_only():
                        "signal (send,receive) peer=ems-relay,",
                        "signal (send,receive) peer=crun,"]
     assert "deny mount," in rules
+
+
+def test_frp_is_gone_from_the_deployment():
+    quadlet = (DEPLOY / "ems-relay.container").read_text()
+    assert "7000" not in quadlet and "Secret=" not in quadlet
+    assert "PublishPort=443:8443\n" in quadlet
+    bicep = (DEPLOY.parent / "infra" / "main.bicep").read_text()
+    assert "7000" not in bicep

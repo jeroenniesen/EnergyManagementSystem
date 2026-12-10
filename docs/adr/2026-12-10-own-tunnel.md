@@ -1,6 +1,7 @@
 # ADR: our own tunnel between the Mini and the relay, replacing frp (#501)
 
-- **Status:** proposed
+- **Status:** accepted; relay side and the Mini's tunnel client built (`relay/ems_relay/tunnel.py`,
+  `ems/remote/tunnel.py`). EMS still has to run the client (#516 rework).
 - **Date:** 2026-12-10
 - **Amends:** [`2026-12-08-ems-relay.md`](2026-12-08-ems-relay.md). Everything there stays, except
   the parts about frp (the frps control channel, the server plugin, the shared frp token and frpc on
@@ -89,7 +90,8 @@ per new client connection: 2–3 round trips, about 30–60 ms within Western Eu
   - `max_size` 64 KiB and a small `max_queue`;
   - WebSocket pings every 30 s on every connection, data connections included, so NAT and
     idle-timeout paths stay open;
-  - uvicorn's own ping disabled, so there is one ping policy.
+  - one ping policy: the relay serves the tunnel with the `websockets` library directly (not
+    through uvicorn), pinging every 30 s and closing after 60 s more without a pong.
 - **Backpressure.** Every splice awaits `drain()` before reading more. The per-Mini bandwidth limit
   delays reads; it never buffers.
 
@@ -102,10 +104,8 @@ per new client connection: 2–3 round trips, about 30–60 ms within Western Eu
   - The relay checks it **before** the upgrade: ±5 min window, nonce used once, Mini known.
     Unauthenticated clients never get a WebSocket.
 - **Definite answers instead of the frp heuristic.** The relay refuses an upgrade with a normal
-  HTTP response. That uses the ASGI `websocket.http.response` extension (Starlette
-  `send_denial_response`). A test pins that these exact statuses and bodies reach the client with
-  the installed uvicorn and websockets versions, so a plain 403 can never be mistaken for one of
-  these:
+  HTTP response, from the `websockets` server's `process_request` hook. A test pins that these
+  exact statuses and bodies reach the client:
   - `401 bad_signature`. The body includes the relay's time, so the Mini can tell a clock problem
     (shown in the UI as "the clock on this Mac is wrong") from a key problem. The Mini retries with
     backoff.
@@ -159,7 +159,7 @@ per new client connection: 2–3 round trips, about 30–60 ms within Western Eu
   others. Here the relay derives the target from the name the client asked for, using its own exact
   lookup. A Mini cannot take another Mini's name or the relay's name.
 - **One process.** The SNI listener, the WebSocket endpoints and the ticket table share in-memory
-  state, so they run in one relay-app process with one uvicorn worker. That is fine at this scale,
+  state, so they run in one relay-app process (one worker). That is fine at this scale,
   and it is stated in `docs/relay.md`.
 
 ### Cleanup
@@ -222,7 +222,8 @@ local control. It is the same residual risk as with frp.
 
 - **`websockets` (BSD-3-Clause), pinned to a minor version, on both sides.**
   - On the Mini it is already installed through `uvicorn[standard]`; it becomes a direct dependency.
-  - On the relay it is new: the relay has plain `uvicorn`, which cannot serve WebSockets without it.
+  - On the relay it is new: it serves the tunnel's WebSockets directly, on its own loopback port
+    behind Caddy.
 
 ### Testing
 

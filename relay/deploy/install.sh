@@ -37,8 +37,7 @@ config_hash() {
 }
 before=$(config_hash)
 
-# 2. Configuration (no secrets) and the frp token as a Podman secret. The token is created once
-#    and never rotated here: enrolled Minis hold it.
+# 2. Configuration. The relay holds no secrets: Minis sign with their own keys.
 install -d -m 0750 /opt/ems-relay
 umask 027
 cat > /opt/ems-relay/relay.env <<ENV
@@ -51,10 +50,6 @@ RELAY_ACME_EMAIL=${RELAY_ACME_EMAIL}
 ENV
 [ -z "${RELAY_ACME_CA:-}" ] || echo "RELAY_ACME_CA=${RELAY_ACME_CA}" >> /opt/ems-relay/relay.env
 umask 022
-if ! podman secret exists ems-relay-frp-token; then
-  head -c 32 /dev/urandom | base64 -w0 | podman secret create ems-relay-frp-token - >/dev/null
-  echo "created the frp token secret"
-fi
 
 # 3. AppArmor profile (see ems-relay.apparmor: signals inside the container on Ubuntu 24.04).
 #    Files in /etc/apparmor.d are loaded again at boot by apparmor.service.
@@ -82,5 +77,10 @@ echo "$out"
 if [ "$before" != "$(config_hash)" ] && printf '%s' "$out" | grep -q "^up to date"; then
   echo "configuration changed; restarting"
   systemctl restart ems-relay.service
+fi
+# The frp token of the frp era (before the relay's own tunnel) is no longer used.
+if podman secret exists ems-relay-frp-token 2>/dev/null \
+    && podman secret rm ems-relay-frp-token >/dev/null 2>&1; then
+  echo "removed the old frp token secret"
 fi
 systemctl --no-pager --lines=0 status ems-relay.service | head -5

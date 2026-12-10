@@ -7,7 +7,7 @@ log in as a Mini, and no secret ever crosses the wire (enrolment included).
 Signed message (UTF-8, newline separated)::
 
     ems-relay/v1
-    <purpose>          e.g. "frp-login", "enroll", "api POST /v1/push"
+    <purpose>          e.g. "tunnel", "enroll", "api POST /v1/push"
     <mini_id>          "-" at enrolment, before the Mini has an id
     <unix timestamp>
     <nonce>
@@ -76,7 +76,7 @@ def invite_hash(code: str) -> str:
 
 
 def parse_ts(value: object) -> int:
-    """A unix timestamp from JSON or frp metas: plain ASCII digits only, bounded."""
+    """A unix timestamp from JSON or a header: plain ASCII digits only, bounded."""
     if isinstance(value, bool):
         raise ValueError("bad timestamp")
     if isinstance(value, int):

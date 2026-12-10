@@ -1,7 +1,5 @@
-"""Relay configuration from environment variables and secret files.
-
-Every secret can be given as ``NAME`` or as ``NAME_FILE`` (a path, e.g. a mounted secret); the
-file wins. Nothing here is logged.
+"""Relay configuration from environment variables. It holds no secrets: Minis sign with their own
+keys, and the APNs key stays in Key Vault.
 """
 
 from __future__ import annotations
@@ -16,14 +14,6 @@ _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-
 
 class ConfigError(ValueError):
     """Invalid or missing relay configuration."""
-
-
-def _secret(env: dict[str, str], name: str) -> str | None:
-    path = env.get(f"{name}_FILE")
-    if path:
-        return Path(path).read_text(encoding="utf-8").strip() or None
-    value = env.get(name)
-    return value.strip() if value else None
 
 
 def _hostname(value: str, name: str) -> str:
@@ -45,14 +35,13 @@ class RelayConfig:
     relay_hostname: str
     mini_zone: str
     store_url: str
-    frp_token: str
-    frp_public_port: int = 7000
     public_bind: tuple[str, int] = ("127.0.0.1", 8000)
-    plugin_bind: tuple[str, int] = ("127.0.0.1", 7400)
+    tunnel_bind: tuple[str, int] = ("127.0.0.1", 8002)  # WebSockets, behind Caddy
+    sni_bind: tuple[str, int] = ("127.0.0.1", 8445)  # Mini traffic, behind nginx
     nginx_map_path: Path | None = None
-    nginx_reload_cmd: tuple[str, ...] = ()
     invite_ttl_hours: int = 24
     max_minis: int = 100
+    tunnel_rate_bps: int = 1_000_000  # per Mini, sustained; bursts up to 4×
 
     def mini_hostname(self, mini_id: str) -> str:
         return f"{mini_id}.{self.mini_zone}"
@@ -68,24 +57,22 @@ class RelayConfig:
             raise ConfigError(f"{exc.args[0]} is required") from None
         if relay_hostname.endswith("." + mini_zone):
             raise ConfigError("RELAY_HOSTNAME must not be inside RELAY_MINI_ZONE")
-        frp_token = _secret(env, "RELAY_FRP_TOKEN")
-        if not frp_token or len(frp_token) < 32:
-            raise ConfigError("RELAY_FRP_TOKEN (or _FILE) must be at least 32 characters")
         map_path = env.get("RELAY_NGINX_MAP")
-        reload_cmd = tuple(env.get("RELAY_NGINX_RELOAD_CMD", "").split())
         ttl = int(env.get("RELAY_INVITE_TTL_HOURS", "24"))
         if not 1 <= ttl <= 168:
             raise ConfigError("RELAY_INVITE_TTL_HOURS must be 1..168")
+        rate = int(env.get("RELAY_TUNNEL_RATE_BPS", "1000000"))
+        if not 65_536 <= rate <= 1_000_000_000:
+            raise ConfigError("RELAY_TUNNEL_RATE_BPS must be 65536..1000000000 (bytes/s)")
         return cls(
             relay_hostname=relay_hostname,
             mini_zone=mini_zone,
             store_url=store_url,
-            frp_token=frp_token,
-            frp_public_port=int(env.get("RELAY_FRP_PUBLIC_PORT", "7000")),
             public_bind=_bind(env.get("RELAY_PUBLIC_BIND", "127.0.0.1:8000"), "RELAY_PUBLIC_BIND"),
-            plugin_bind=_bind(env.get("RELAY_PLUGIN_BIND", "127.0.0.1:7400"), "RELAY_PLUGIN_BIND"),
+            tunnel_bind=_bind(env.get("RELAY_TUNNEL_BIND", "127.0.0.1:8002"), "RELAY_TUNNEL_BIND"),
+            sni_bind=_bind(env.get("RELAY_SNI_BIND", "127.0.0.1:8445"), "RELAY_SNI_BIND"),
             nginx_map_path=Path(map_path) if map_path else None,
-            nginx_reload_cmd=reload_cmd,
             invite_ttl_hours=ttl,
             max_minis=int(env.get("RELAY_MAX_MINIS", "100")),
+            tunnel_rate_bps=rate,
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from collections import OrderedDict, deque
 
@@ -40,3 +41,22 @@ class RateLimiter:
 
     def reset(self, key: str) -> None:
         self._hits.pop(key, None)
+
+
+def ip_key(address: str | None) -> str:
+    """Rate-limit key for a client address: the IPv4 address, or the IPv6 /64."""
+    if not address:
+        return "?"
+    host = address
+    if address.count(":") == 1 or (address.startswith("[") and "]:" in address):
+        host = address.rsplit(":", 1)[0]
+    host = host.strip("[]")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host[:64]
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)

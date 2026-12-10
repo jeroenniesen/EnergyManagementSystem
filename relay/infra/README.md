@@ -14,7 +14,7 @@ Bicep for the relay host described in `docs/adr/2026-12-08-ems-relay.md`, deploy
 | VM availability alert | metric alert | 0.10 |
 
 **Total ≈ €13/month.** ARM sizes have Trusted Launch disabled. That is accepted: the VM holds no
-data or keys, exposes only 443/7000, and a suspected compromise means replacing it, not repairing
+data or keys, exposes only 443, and a suspected compromise means replacing it, not repairing
 it. For Secure Boot + vTPM set `vmSize = 'Standard_B2ats_v2'` and `cpuArch = 'x64'` (~€0.75 more);
 Trusted Launch then switches on. The relay image must be built for arm64 (multi-arch in CI).
 
@@ -26,7 +26,7 @@ cannot hold hyphens: `jnweuemsrelay01st`. The deployment stack is `ems-relay`.
 
 ## Design
 
-- **Inbound:** only TCP 443 (nginx SNI router) and 7000 (frps control). No port 80 (TLS-ALPN-01)
+- **Inbound:** only TCP 443 (nginx SNI router; the Minis' tunnel also runs over 443). No port 80 (TLS-ALPN-01)
   and **no SSH**: use `az vm run-command invoke`, or add a temporary NSG rule for one IP.
 - **No secrets on the VM:** the VM's managed identity has Key Vault Crypto User (sign with the APNs
   key), Storage Table Data Contributor and Storage Blob Data Contributor on `exports` only.

@@ -3,7 +3,7 @@
 # digest, tags it locally as :stable and rolls back when the new container is not healthy.
 # (Podman 4.9 on Ubuntu 24.04 has no --sdnotify=healthy, so `podman auto-update` could not.)
 [Unit]
-Description=EMS relay (nginx SNI router, Caddy, frps, relay app)
+Description=EMS relay (nginx SNI router, Caddy, relay app and tunnel)
 Wants=network-online.target
 After=network-online.target
 
@@ -15,10 +15,7 @@ ReadOnly=true
 Tmpfs=/run/ems-relay:rw,mode=0700,U
 Volume=ems-relay-data:/data
 PublishPort=443:8443
-PublishPort=7000:7000
 EnvironmentFile=/opt/ems-relay/relay.env
-Environment=RELAY_FRP_TOKEN_FILE=/run/secrets/frp_token
-Secret=ems-relay-frp-token,type=mount,uid=10001,gid=10001,mode=0400,target=/run/secrets/frp_token
 DropCapability=all
 NoNewPrivileges=true
 # Our AppArmor profile (ems-relay.apparmor, loaded by install.sh): the default plus signals

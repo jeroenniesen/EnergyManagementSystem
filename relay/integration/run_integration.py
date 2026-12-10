@@ -1,39 +1,37 @@
-"""End-to-end test of the relay image with a real frpc and a fake Mini (#499 acceptance).
+"""End-to-end test of the relay image with the Mini's real tunnel client and a fake Mini.
 
     cd relay && uv run python integration/run_integration.py --image ems-relay:dev
 
-Proves, against the real container (nginx + Caddy + frps + app):
+Proves, against the real container (nginx + Caddy + the relay app and its tunnel):
 1. a Mini enrols with an invite code and its own Ed25519 key;
-2. its frpc logs in and claims its own subdomain;
+2. its tunnel client (``ems/remote/tunnel.py``) connects over wss on 443 through Caddy;
 3. TLS passes through unopened: the client sees the **Mini's** certificate, which the relay never
    had, so the relay cannot decrypt the traffic;
-4. another Mini cannot claim that subdomain; a wrong key cannot log in;
+4. another Mini's key cannot connect as this Mini; a second Mini gets only its own name;
 5. an unknown name is dropped; the relay's own name serves /health over its own TLS;
-6. revoking the Mini takes its name off the router.
+6. revoking the Mini closes its tunnel and takes its name off the router, and the Mini is told.
 
-Needs Docker. Downloads the pinned frpc for this machine and checks its SHA-256.
+Needs Docker. Downloads nothing: the tunnel client is plain Python.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import datetime as dt
 import hashlib
-import io
+import importlib.util
 import json
 import os
-import platform
 import re
 import secrets
 import socket
 import ssl
 import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
 from cryptography import x509
@@ -45,17 +43,22 @@ from cryptography.x509.oid import NameOID
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ems_relay import crypto  # noqa: E402
 
-FRP_VERSION = "0.72.0"
-FRP_SHA256 = {
-    "darwin_arm64": "6e8576c5b6b9914a86850f6ff4fb81c5a09e706f91f70f64d5f398558bdc9db8",
-    "linux_amd64": "daf719b32ca2778770bb92955e231a07414d754378b9af328aa2642862479804",
-    "linux_arm64": "02180b857480302fd934e9ddbd50fe2f73229f99062f88756abc6de9df5e95cf",
-}
 RELAY = "relay.example.test"
 ZONE = "home.example.test"
 HTTPS_PORT = int(os.environ.get("RELAY_IT_HTTPS_PORT", "18443"))
-FRP_PORT = int(os.environ.get("RELAY_IT_FRP_PORT", "17000"))
 NAME = "ems-relay-it"
+
+
+def _load_tunnel_client():
+    path = Path(__file__).resolve().parents[2] / "ems" / "remote" / "tunnel.py"
+    spec = importlib.util.spec_from_file_location("ems_tunnel_client", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ems_tunnel_client"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+tunnel_client = _load_tunnel_client()
 
 failures: list[str] = []
 
@@ -73,87 +76,46 @@ def sh(*args: str, check_rc: bool = True) -> str:
     return out.stdout
 
 
-# --------------------------------------------------------------------------- frpc
+# --------------------------------------------------------------------------- tunnel
 
 
-def frpc_binary(workdir: Path) -> Path:
-    system = platform.system().lower()
-    machine = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[
-        platform.machine().lower()]
-    target = f"{system}_{machine}"
-    name = f"frp_{FRP_VERSION}_{target}"
-    url = f"https://github.com/fatedier/frp/releases/download/v{FRP_VERSION}/{name}.tar.gz"
-    for attempt in range(4):
+class MiniTunnel:
+    """The Mini's real tunnel client, in a background thread with its own event loop."""
+
+    def __init__(self, *, mini_id: str, key, ca: Path, local_port: int):
+        self.states: list[tuple[str, str]] = []
+        ctx = ssl.create_default_context(cafile=str(ca))
+        self.client = tunnel_client.TunnelClient(
+            url=f"wss://{RELAY}", mini_id=mini_id, key=key, target=("127.0.0.1", local_port),
+            ssl_context=ctx, on_state=lambda st, d: self.states.append((st, d)),
+            min_backoff_s=0.5, max_backoff_s=2, revoked_recheck_s=2,
+            dial=("127.0.0.1", HTTPS_PORT))
+        self.loop = asyncio.new_event_loop()
+        self.task = None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        asyncio.set_event_loop(self.loop)
+        self.task = self.loop.create_task(self.client.run())
         try:
-            data = urllib.request.urlopen(url, timeout=60).read()  # noqa: S310
-            break
-        except OSError:
-            if attempt == 3:
-                raise
-            time.sleep(5 * (attempt + 1))
-    if hashlib.sha256(data).hexdigest() != FRP_SHA256[target]:
-        raise RuntimeError("frpc checksum mismatch")
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        member = tar.getmember(f"{name}/frpc")
-        out = workdir / "frpc"
-        out.write_bytes(tar.extractfile(member).read())
-    out.chmod(0o755)
-    return out
+            self.loop.run_until_complete(self.task)
+        except asyncio.CancelledError:
+            pass
 
-
-class Frpc:
-    def __init__(self, binary: Path, workdir: Path, label: str, *, mini_id: str, key,
-                 token: str, ca: Path, subdomain: str, local_port: int):
-        ts = int(time.time())
-        nonce = secrets.token_urlsafe(16)
-        sig = crypto.b64url(key.sign(crypto.signing_message("frp-login", mini_id, ts, nonce)))
-        self.config = workdir / f"frpc-{label}.toml"
-        self.config.write_text(f'''
-serverAddr = "127.0.0.1"
-serverPort = {FRP_PORT}
-user = "{mini_id}"
-loginFailExit = true
-auth.method = "token"
-auth.token = "{token}"
-transport.tls.enable = true
-transport.tls.serverName = "{RELAY}"
-transport.tls.trustedCaFile = "{ca}"
-log.level = "info"
-metadatas.mini_id = "{mini_id}"
-metadatas.ts = "{ts}"
-metadatas.nonce = "{nonce}"
-metadatas.sig = "{sig}"
-
-[[proxies]]
-name = "ems"
-type = "https"
-subdomain = "{subdomain}"
-localIP = "127.0.0.1"
-localPort = {local_port}
-''')
-        self.proc = subprocess.Popen([str(binary), "-c", str(self.config)],
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        self.lines: list[str] = []
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self) -> None:
-        for line in self.proc.stdout:
-            self.lines.append(line.rstrip())
-
-    def wait_for(self, pattern: str, timeout: float = 20) -> bool:
+    def wait_for(self, state: str, timeout: float = 30) -> bool:
         end = time.time() + timeout
         while time.time() < end:
-            if any(re.search(pattern, line) for line in self.lines):
+            if any(s == state for s, _ in self.states):
                 return True
-            if self.proc.poll() is not None and not self.proc.stdout.readable():
-                break
             time.sleep(0.2)
-        return any(re.search(pattern, line) for line in self.lines)
+        return False
+
+    def details(self) -> str:
+        return "; ".join(f"{s}:{d}" for s, d in self.states[-5:])
 
     def stop(self) -> None:
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            self.proc.wait(5)
+        if self.task is not None:
+            self.loop.call_soon_threadsafe(self.task.cancel)
 
 
 # --------------------------------------------------------------------------- fake Mini
@@ -257,12 +219,11 @@ def main() -> int:
     sh("docker", "volume", "rm", "-f", f"{NAME}-data", check_rc=False)
     sh("docker", "run", "-d", "--name", NAME, "--read-only",
        "--tmpfs", "/run/ems-relay:uid=10001,gid=10001", "--tmpfs", "/tmp",
-       "-v", f"{NAME}-data:/data", "-p", f"{HTTPS_PORT}:8443", "-p", f"{FRP_PORT}:7000",
+       "-v", f"{NAME}-data:/data", "-p", f"{HTTPS_PORT}:8443",
        "-e", f"RELAY_HOSTNAME={RELAY}", "-e", f"RELAY_MINI_ZONE={ZONE}",
        "-e", "RELAY_STORE=sqlite:///data/relay.db",
-       "-e", f"RELAY_FRP_TOKEN={secrets.token_hex(24)}",
        "-e", "RELAY_TLS_MODE=internal", args.image)
-    frpcs: list[Frpc] = []
+    tunnels: list[MiniTunnel] = []
     try:
         for _ in range(60):
             if subprocess.run(["docker", "exec", NAME, "ems-relay", "healthcheck"],
@@ -271,7 +232,7 @@ def main() -> int:
             time.sleep(2)
         else:
             raise RuntimeError("container never became healthy:\n" + sh("docker", "logs", NAME))
-        # Healthy is not ready: wait for Caddy's CA, the relay certificate and frps.
+        # Healthy is not ready: wait for Caddy's CA and the relay certificate.
         ca = work / "ca.crt"
         for _ in range(60):
             root = subprocess.run(["docker", "exec", NAME, "cat",
@@ -281,48 +242,44 @@ def main() -> int:
                 ca.write_text(root.stdout)
                 try:
                     tls_get(RELAY, "/health", ca)
-                    with socket.create_connection(("127.0.0.1", FRP_PORT), timeout=2):
-                        break
+                    break
                 except (OSError, ssl.SSLError):
                     pass
             time.sleep(2)
         else:
             raise RuntimeError("relay never became ready:\n" + sh("docker", "logs", NAME))
-        frpc = frpc_binary(work)
-
         _, data, status = tls_get(RELAY, "/health", ca)
         check(" 200 " in status and b'"ok"' in data, "relay name serves /health over its own TLS")
-        _, _, status = tls_get(RELAY, "/frp/handler", ca, "POST", b"{}")
-        check(" 404 " in status, "plugin endpoint is not reachable from outside")
+        _, _, status = tls_get(RELAY, "/v1/tunnel", ca)
+        check(" 401 " in status, "the tunnel refuses an unsigned connection before any upgrade")
 
         a, key_a = enroll(invite(), ca)
         mid_a, host_a = a["mini_id"], a["hostname"]
         check(host_a == f"{mid_a}.{ZONE}", "enrolment returns the Mini's hostname")
         mini_a = FakeMini(host_a)
-        fa = Frpc(frpc, work, "a", mini_id=mid_a, key=key_a, token=a["relay"]["frp_token"],
-                  ca=ca, subdomain=mid_a, local_port=mini_a.port)
-        frpcs.append(fa)
-        check(fa.wait_for(r"start proxy success"), "frpc of Mini A logs in and claims its name")
+        ta = MiniTunnel(mini_id=mid_a, key=key_a, ca=ca, local_port=mini_a.port)
+        tunnels.append(ta)
+        check(ta.wait_for("connected"), f"Mini A's tunnel connects over 443 ({ta.details()})")
 
         fp, data, status = tls_get(host_a, "/", None)
         check(fp == mini_a.fingerprint, "client sees the Mini's own certificate (TLS unopened)")
         check(f"hello from mini {host_a}".encode() in data, "request reaches Mini A")
 
         b, key_b = enroll(invite(), ca)
-        fb = Frpc(frpc, work, "b", mini_id=b["mini_id"], key=key_b,
-                  token=b["relay"]["frp_token"], ca=ca, subdomain=mid_a, local_port=1)
-        frpcs.append(fb)
-        check(fb.wait_for(r"start error|proxy.*error|unauthorized") and
-              not fb.wait_for(r"start proxy success", timeout=2),
-              "Mini B cannot claim Mini A's subdomain")
+        mini_b = FakeMini(b["hostname"])
+        tb = MiniTunnel(mini_id=b["mini_id"], key=key_b, ca=ca, local_port=mini_b.port)
+        tunnels.append(tb)
+        check(tb.wait_for("connected"), "Mini B's tunnel connects")
+        fp, _, _ = tls_get(b["hostname"], "/", None)
+        check(fp == mini_b.fingerprint, "Mini B's name reaches Mini B")
         fp, _, _ = tls_get(host_a, "/", None)
         check(fp == mini_a.fingerprint, "Mini A's name still reaches Mini A")
 
-        fw = Frpc(frpc, work, "wrongkey", mini_id=mid_a, key=Ed25519PrivateKey.generate(),
-                  token=a["relay"]["frp_token"], ca=ca, subdomain=mid_a, local_port=1)
-        frpcs.append(fw)
-        check(fw.wait_for(r"unauthorized|login to the server failed|login to server failed"),
-              "a wrong key cannot log in as Mini A")
+        tw = MiniTunnel(mini_id=mid_a, key=key_b, ca=ca, local_port=mini_b.port)
+        tunnels.append(tw)
+        check(tw.wait_for("error") and not tw.wait_for("connected", timeout=2),
+              f"another Mini's key cannot connect as Mini A ({tw.details()})")
+        tw.stop()
 
         try:
             tls_get(f"zzzzzzzzzzzz.{ZONE}", "/", None)
@@ -357,9 +314,12 @@ def main() -> int:
                 break
             time.sleep(2)
         check(gone, "a revoked Mini is taken off the router (≤ 50 s)")
+        check(ta.wait_for("revoked"), f"the revoked Mini is told so ({ta.details()})")
+        fp, _, _ = tls_get(b["hostname"], "/", None)
+        check(fp == mini_b.fingerprint, "Mini B is unaffected by A's revocation")
     finally:
-        for f in frpcs:
-            f.stop()
+        for t in tunnels:
+            t.stop()
         if failures:
             print(sh("docker", "logs", NAME, check_rc=False)[-4000:])
         sh("docker", "rm", "-f", NAME, check_rc=False)
