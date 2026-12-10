@@ -38,7 +38,9 @@ from ems.remote.relay_client import (
 from ems.remote.state import Enrolment, RemoteState, spki_sha256
 from ems.remote.supervisor import (
     RemoteSupervisor,
+    TunnelThread,
     _caddy_error,
+    _clean,
     issuer_dir,
     render_caddyfile,
 )
@@ -331,27 +333,30 @@ class FakeTunnel:
 
 
 def run_tunnel_loop(tmp_path, state, *, until, behaviour="stay", states=("connecting",
-                    "connected"), timeout=10.0, **kw):
+                    "connected"), timeout=10.0, factory=None, then=None, **kw):
     made: list[FakeTunnel] = []
 
-    def factory(e, on_state):
+    def make(e, on_state):
         made.append(FakeTunnel(on_state, behaviour, states))
         return made[-1]
 
     kw.setdefault("min_backoff_s", 0.05)
     kw.setdefault("tunnel_check_s", 0.02)
     sup = RemoteSupervisor(data_dir=tmp_path / "data", state=state, remote_port=8081,
-                           tunnel_factory=factory, **kw)
-    seen: list[str] = []
+                           tunnel_factory=factory or make, **kw)
+    seen: list[str] = []  # every state the supervisor set, in order
+    original = sup._set
+    sup._set = lambda st, detail=None: seen.append(st) or original(st, detail)
 
     async def go():
         task = asyncio.create_task(sup._keep_tunnel(state.load()))
         sup._tasks = [task]
         deadline = asyncio.get_running_loop().time() + timeout
         while not until(sup, made):
-            seen.append(sup.status["state"])
             assert asyncio.get_running_loop().time() < deadline, sup.status
             await asyncio.sleep(0.02)
+        if then is not None:
+            await then(sup)
         thread = sup.tunnel
         await sup.stop()
         assert thread is None or not thread.alive()
@@ -362,25 +367,38 @@ def run_tunnel_loop(tmp_path, state, *, until, behaviour="stay", states=("connec
 
 def test_the_tunnel_runs_in_its_own_thread_and_reports_its_state(tmp_path, state):
     state.save(enrolment())
-    sup, made, _ = run_tunnel_loop(tmp_path, state,
+    since = []
+
+    async def check(sup):
+        since.append(sup.status["connected_since"])
+
+    sup, made, _ = run_tunnel_loop(tmp_path, state, then=check,
                                    until=lambda s, m: s.status["state"] == "connected")
+    assert since[0] is not None
     assert len(made) == 1 and made[0].thread not in (None, threading.get_ident())
-    assert sup.status["connected_since"] is None  # stopped since; was set while connected
     assert made[0].cancelled.is_set()  # stop() cancelled the client inside its own loop
+    assert sup.status["state"] == "off" and sup.status["connected_since"] is None
 
 
 def test_revoked_and_clock_states_reach_the_status(tmp_path, state):
     state.save(enrolment())
     for st in ("revoked", "clock_wrong"):
-        _, _, seen = run_tunnel_loop(tmp_path, state, states=("connecting", st),
+        kept = []
+
+        async def hold(sup, kept=kept):
+            await asyncio.sleep(0.2)  # ten liveness checks of the supervisor
+            kept.append(sup.status["state"])
+
+        _, made, _ = run_tunnel_loop(tmp_path, state, states=("connecting", st), then=hold,
                                      until=lambda s, m, st=st: s.status["state"] == st)
+        assert kept == [st] and len(made) == 1  # not overwritten, not restarted
 
 
 def test_a_crashed_tunnel_thread_is_started_again_with_backoff(tmp_path, state):
     state.save(enrolment())
     sup, made, seen = run_tunnel_loop(tmp_path, state, behaviour="crash", states=(),
                                       until=lambda s, m: len(m) >= 3)
-    assert "error" in seen
+    assert seen[:4] == ["connecting", "error", "connecting", "error"]
 
 
 def test_a_crash_reports_why(tmp_path, state):
@@ -390,13 +408,83 @@ def test_a_crash_reports_why(tmp_path, state):
         until=lambda s, m: s.status["detail"] == "tunnel stopped: RuntimeError")
 
 
-def test_the_real_tunnel_dials_the_relay_and_splices_to_caddy(tmp_path, state):
+def test_the_real_tunnel_is_set_up_for_the_relay_and_caddy(tmp_path, state):
     sup = RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081, caddy_port=18444)
     t = sup._default_tunnel(enrolment(), lambda st, detail: None)
     assert isinstance(t, TunnelClient)
     assert t.url == "wss://relay.example.test" and t.mini_id == MINI
     assert t.target == ("127.0.0.1", 18444) and t.dial is None
     assert len(t.ssl_context.get_ca_certs()) == 2  # Let's Encrypt roots only
+
+
+def test_a_tunnel_that_cannot_be_created_is_retried(tmp_path, state):
+    state.save(enrolment())
+    calls = []
+
+    def broken(e, on_state):
+        calls.append(1)
+        raise OSError("key unreadable")
+
+    sup, _, seen = run_tunnel_loop(tmp_path, state, factory=broken,
+                                   until=lambda s, m: len(calls) >= 3)
+    assert seen[:2] == ["connecting", "error"]
+
+
+def test_stopping_before_the_thread_runs_never_starts_the_client():
+    ran = []
+
+    class Client:
+        async def run(self):
+            ran.append(1)
+
+    async def go():
+        t = TunnelThread(Client())
+        await t.stop()  # before start(): nothing to join
+        t.start()
+        await asyncio.to_thread(t._thread.join, 5)
+        assert not t.alive()
+
+    asyncio.run(go())
+    assert ran == []
+
+
+def test_a_late_report_from_the_tunnel_does_not_overwrite_off(tmp_path, state):
+    state.save(enrolment())
+    reports = []
+
+    def make(e, on_state):
+        reports.append(on_state)
+        return FakeTunnel(on_state)
+
+    async def go():
+        sup = RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081,
+                               tunnel_factory=make, tunnel_check_s=0.02)
+        sup._tasks = [asyncio.create_task(sup._keep_tunnel(state.load()))]
+        while not reports:
+            await asyncio.sleep(0.01)
+        await sup.stop()
+        reports[0]("connected", "")  # e.g. a report that raced the join
+        await asyncio.sleep(0.05)
+        assert sup.status["state"] == "off"
+
+    asyncio.run(go())
+
+
+def test_status_details_from_the_relay_are_printable_and_short():
+    assert _clean("relay refused (401 bad_signature)") == "relay refused (401 bad_signature)"
+    assert _clean("a\x1b[31mb\nc" + "x" * 500) == "a?[31mb?c" + "x" * 191
+    assert _clean("") is None
+
+
+def test_the_frp_versions_leftovers_are_removed(tmp_path, state):
+    root = tmp_path / "remote"
+    (root / "bin").mkdir(parents=True)
+    (root / "frpc.toml").write_text("auth.token = secret")
+    (root / "bin" / "frpc-0.72.0").write_text("x")
+    (root / "bin" / "frpc-0.72.0.sha256").write_text("x")
+    (root / "bin" / "caddy-2.11.9").write_text("x")
+    RemoteSupervisor(data_dir=tmp_path, state=state, remote_port=8081)._reap_stale()
+    assert sorted(p.name for p in root.rglob("*")) == ["bin", "caddy-2.11.9"]
 
 
 def test_an_enrolment_from_the_frp_version_still_loads(state):

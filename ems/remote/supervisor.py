@@ -98,20 +98,23 @@ class TunnelThread:
         self.client = client
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task | None = None
-        self._ready = threading.Event()
+        self._lock = threading.Lock()  # orders stop() against the thread creating its task
+        self._stopping = False
         self._thread = threading.Thread(target=self._main, name="ems-remote-tunnel", daemon=True)
         self.error: BaseException | None = None
 
     def start(self) -> None:
+        """Start the thread; never waits for it (the caller is the main event loop)."""
         self._thread.start()
-        self._ready.wait(5)
 
     def _main(self) -> None:
         loop = asyncio.new_event_loop()
-        self._loop = loop
         try:
-            self._task = loop.create_task(self.client.run())
-            self._ready.set()
+            with self._lock:
+                if self._stopping:
+                    return
+                self._loop = loop
+                self._task = loop.create_task(self.client.run())
             loop.run_until_complete(self._task)
         except asyncio.CancelledError:
             pass
@@ -119,7 +122,6 @@ class TunnelThread:
             self.error = exc
             log.exception("remote access: tunnel thread stopped")
         finally:
-            self._ready.set()
             with contextlib.suppress(Exception):
                 loop.run_until_complete(loop.shutdown_asyncgens())
             loop.close()
@@ -128,11 +130,16 @@ class TunnelThread:
         return self._thread.is_alive()
 
     async def stop(self, timeout: float = 10.0) -> None:
-        loop, task = self._loop, self._task
-        if loop is not None and task is not None and not loop.is_closed():
+        with self._lock:
+            self._stopping = True
+            loop, task = self._loop, self._task
+        if loop is not None and task is not None:
             with contextlib.suppress(RuntimeError):  # loop closed in the meantime
                 loop.call_soon_threadsafe(task.cancel)
-        await asyncio.to_thread(self._thread.join, timeout)
+        if self._thread.ident is not None:
+            await asyncio.to_thread(self._thread.join, timeout)
+        if self._thread.is_alive():
+            log.warning("remote access: the tunnel thread did not stop within %.0f s", timeout)
 
 
 class RemoteSupervisor:
@@ -197,9 +204,10 @@ class RemoteSupervisor:
 
     def _reap_stale(self) -> None:
         """Stop a Caddy left running by an EMS that did not shut down cleanly (it would hold the
-        port). Only a process whose command line is our own binary. Blocking (``ps``, waits up
-        to 3 s): run it in a thread."""
-        for name in ("caddy",):
+        port), and an frpc left by the version before our own tunnel. Only a process whose
+        command line is our own binary. Blocking (``ps``, waits up to 3 s per process): run it in
+        a thread."""
+        for name in ("frpc", "caddy"):
             pidfile = self._pidfile(name)
             try:
                 pid = int(pidfile.read_text().strip())
@@ -213,6 +221,11 @@ class RemoteSupervisor:
                     for _ in range(30):
                         time.sleep(0.1)
                         os.kill(pid, 0)  # raises ProcessLookupError once it is gone
+        # Then the frp version's files: config (it held a relay token) and binary.
+        with contextlib.suppress(OSError):
+            (self.root / "frpc.toml").unlink(missing_ok=True)
+            for old in (self.root / "bin").glob("frpc-*"):
+                old.unlink(missing_ok=True)
 
     def _track(self, name: str, p: asyncio.subprocess.Process) -> None:
         self._procs[name] = p
@@ -374,26 +387,42 @@ class RemoteSupervisor:
         """Run the tunnel thread; start it again (with backoff) if it ever dies."""
         loop = asyncio.get_running_loop()
 
+        def report(state: str, detail: str | None) -> None:
+            if not self._stop.is_set():  # a late report must not overwrite "off"
+                self._set(state, detail)
+
         def on_state(state: str, detail: str) -> None:  # called in the tunnel thread
             with contextlib.suppress(RuntimeError):  # our loop is closing
-                loop.call_soon_threadsafe(self._set, state, detail or None)
+                loop.call_soon_threadsafe(report, state, _clean(detail))
 
         delay = self.min_backoff_s
         while not self._stop.is_set():
             self._set("connecting")
             started = self._clock()
-            self.tunnel = TunnelThread(self._make_tunnel(e, on_state))
-            self.tunnel.start()
-            while self.tunnel.alive():
-                if await self._sleep(self.tunnel_check_s):
-                    return
-            err = self.tunnel.error
+            try:
+                self.tunnel = TunnelThread(self._make_tunnel(e, on_state))
+                self.tunnel.start()
+            except Exception as exc:  # noqa: BLE001 - key unreadable, no thread: retry later
+                log.warning("remote access: tunnel did not start (%s)", type(exc).__name__)
+                self.tunnel, err = None, exc
+            else:
+                while self.tunnel.alive():
+                    if await self._sleep(self.tunnel_check_s):
+                        return
+                err = self.tunnel.error
             self._set("error", f"tunnel stopped: {type(err).__name__ if err else 'ended'}")
             if self._clock() - started > 60:
                 delay = self.min_backoff_s
             if await self._sleep(delay):
                 return
             delay = min(delay * 2, MAX_BACKOFF_S)
+
+
+def _clean(detail: str | None) -> str | None:
+    """A status detail as shown on the page and in the log: printable and short."""
+    if not detail:
+        return None
+    return "".join(c if c.isprintable() else "?" for c in detail)[:200]
 
 
 def _caddy_error(line: str) -> str | None:

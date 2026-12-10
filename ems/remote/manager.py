@@ -64,7 +64,9 @@ class RemoteManager:
 
     def _open(self) -> None:
         if self.supervisor is not None and not self.supervisor.alive():
-            self.supervisor = None  # gave up (revoked, unsupported platform): start afresh
+            # Gave up (unsupported platform, internal error): start afresh. A revoked Mini keeps
+            # running (its tunnel asks the relay again every 6 h); enrolling anew needs leave().
+            self.supervisor = None
         if self.supervisor is None:
             self.supervisor = self._make_supervisor()
             self.supervisor.start()
