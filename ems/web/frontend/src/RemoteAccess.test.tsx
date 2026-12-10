@@ -3,8 +3,10 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { setLangForTests } from "./i18n";
 import {
+  certExpired,
   codeLooksValid,
   errorText,
+  failureText,
   normalizeCode,
   pollDelayMs,
   RemoteAccessView,
@@ -23,7 +25,7 @@ const ENROLLED: RemoteStatus = {
   enrolled_at: "2026-12-10T18:00:00+00:00",
   tunnel: { state: "connected", detail: null, caddy_error: null },
   certificate: {
-    not_after: "2027-03-10T18:00:00+00:00",
+    not_after: "2027-03-10T12:00:00+00:00",
     issuer: "CN=R11,O=Let's Encrypt,C=US",
     spki_sha256: "pin1",
   },
@@ -102,7 +104,7 @@ describe("enrolled", () => {
     expect(html({ status: { ...ENROLLED, pin_ok: false } })).toContain("remote-pin-mismatch");
   });
 
-  test("while connecting, the last message and the pending certificate are shown", () => {
+  test("on a tunnel error, the last message and the pending certificate are shown", () => {
     const out = html({
       status: {
         ...ENROLLED,
@@ -143,7 +145,38 @@ test("an access token instead of a password session gets a hint, not the control
   expect(out).not.toContain("remote-code");
 });
 
+test("a failed refresh keeps the last known status and says so", () => {
+  const out = html({ stale: true });
+  expect(out).toContain("https://abcdefghjkmn.home.example.test");
+  expect(out).toContain("kon even niet worden bijgewerkt");
+});
+
+test("an expired certificate is not shown as valid", () => {
+  const now = Date.parse("2027-04-01T00:00:00Z");
+  expect(certExpired(ENROLLED.certificate, now)).toBe(true);
+  expect(certExpired(ENROLLED.certificate, Date.parse("2027-01-01T00:00:00Z"))).toBe(false);
+  expect(certExpired(null, now)).toBe(false);
+  const out = html({ now });
+  expect(out).toContain("Verlopen op 10 maart 2027");
+  expect(out).not.toContain("Geldig tot");
+});
+
+test("failed actions are explained in plain words", () => {
+  expect(failureText(null, null)).toContain("Geen verbinding met EMS");
+  expect(failureText(403, null)).toContain("Log in met je wachtwoord");
+  expect(failureText(400, "invalid_code")).toContain("Deze code klopt niet");
+  expect(failureText(502, "unreachable")).toContain("niet bereikbaar");
+  expect(failureText(500, null)).toBe("Er ging iets mis (HTTP 500).");
+});
+
+test("focus moves to the confirmation and back", () => {
+  expect(html({ confirmLeave: true })).toMatch(/data-testid="remote-leave-yes"[^>]*autofocus/i);
+  expect(html({ returnFocus: true })).toMatch(/data-testid="remote-leave"[^>]*autofocus/i);
+  expect(html()).not.toMatch(/autofocus/i);
+});
+
 test("polling: fast while changing, slow when settled, none when off", () => {
+  expect(pollDelayMs(null, true)).toBe(10_000); // retry after a failed fetch
   expect(pollDelayMs(ENROLLED)).toBe(30_000);
   expect(pollDelayMs({ ...ENROLLED, certificate: null })).toBe(5_000);
   expect(pollDelayMs({ ...ENROLLED, tunnel: { state: "connecting", detail: null } })).toBe(5_000);

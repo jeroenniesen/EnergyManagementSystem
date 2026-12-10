@@ -52,6 +52,10 @@ const T = localized({
     status: "Status",
     certificate: "Certificaat",
     certValid: (d: string) => `Geldig tot ${d}`,
+    certExpired: (d: string) => `Verlopen op ${d}. De Mini vernieuwt het zelf zodra de tunnel `
+      + "verbonden is.",
+    loadStale: "De status kon even niet worden bijgewerkt; EMS probeert het opnieuw.",
+    enrolledNotEnabled: (reason: string) => `Gekoppeld, maar aanzetten lukte niet: ${reason}`,
     certPending:
       "Nog geen certificaat. Dat haalt de Mini zelf op zodra de tunnel verbonden is; dat kan een "
       + "paar minuten duren.",
@@ -91,6 +95,7 @@ const T = localized({
       start_failed: "Toegang op afstand kon niet starten. Kijk in het log van EMS.",
     } as Record<string, string>,
     errorOther: (code: string) => `Er ging iets mis (${code}).`,
+    network: "Geen verbinding met EMS. Controleer je netwerk en probeer het opnieuw.",
   },
   en: {
     title: "Remote access",
@@ -113,6 +118,10 @@ const T = localized({
     status: "Status",
     certificate: "Certificate",
     certValid: (d: string) => `Valid until ${d}`,
+    certExpired: (d: string) => `Expired on ${d}. The Mini renews it itself once the tunnel is `
+      + "connected.",
+    loadStale: "Could not update the status just now; EMS keeps trying.",
+    enrolledNotEnabled: (reason: string) => `Connected, but switching it on failed: ${reason}`,
     certPending:
       "No certificate yet. The Mini gets one itself once the tunnel is connected; this can take a "
       + "few minutes.",
@@ -151,6 +160,7 @@ const T = localized({
       start_failed: "Remote access could not start. See the EMS log.",
     } as Record<string, string>,
     errorOther: (code: string) => `Something went wrong (${code}).`,
+    network: "No connection to EMS. Check your network and try again.",
   },
 });
 
@@ -165,6 +175,20 @@ export function codeLooksValid(code: string): boolean {
 
 export function errorText(code: string): string {
   return T.errors[code] ?? T.errorOther(code);
+}
+
+/** The message for a failed action: session-only and network failures in plain words too. */
+export function failureText(httpStatus: number | null, detail: string | null): string {
+  if (httpStatus === null) return T.network;
+  if (httpStatus === 401 || httpStatus === 403) {
+    return detail && detail in T.errors ? T.errors[detail] : T.sessionOnly;
+  }
+  return errorText(detail ?? `HTTP ${httpStatus}`);
+}
+
+export function certExpired(cert: { not_after: string } | null | undefined, now: number): boolean {
+  const t = cert ? Date.parse(cert.not_after) : NaN;
+  return !Number.isNaN(t) && t < now;
 }
 
 export function stateText(state: string): string {
@@ -186,8 +210,10 @@ function fmtDate(iso: string): string {
   return d.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
 }
 
-/** How soon to fetch the status again: quickly while things are changing, slowly once settled. */
-export function pollDelayMs(st: RemoteStatus | null): number | null {
+/** How soon to fetch the status again: quickly while things are changing, slowly once settled,
+ *  and again after a failed fetch. */
+export function pollDelayMs(st: RemoteStatus | null, failed = false): number | null {
+  if (failed) return 10_000;
   if (!st || !st.enrolled || !st.enabled) return null;
   const settled = st.tunnel?.state === "connected" && st.certificate;
   return settled ? 30_000 : 5_000;
@@ -201,6 +227,12 @@ export type RemoteAccessModel = {
   busy: boolean;
   error: string | null;
   confirmLeave: boolean;
+  /** The last refresh failed; the card keeps the last known status. */
+  stale?: boolean;
+  /** Put focus back where the user was: "Disconnect" after Cancel, the code field after
+   *  disconnecting. */
+  returnFocus?: boolean;
+  now?: number;
   onCode: (v: string) => void;
   onEnroll: () => void;
   onToggle: (on: boolean) => void;
@@ -232,20 +264,22 @@ export function RemoteAccessView(m: RemoteAccessModel) {
       </div>
     );
   }
-  const err = m.error && (
-    <p className="field-err" role="alert" data-testid="remote-error">{m.error}</p>
+  const err = (m.error || m.stale) && (
+    <p className="field-err" role="alert" data-testid="remote-error">{m.error ?? T.loadStale}</p>
   );
+  // Focus follows the confirmation: onto "Yes" when it appears, back to "Disconnect" on Cancel.
   const leave = m.confirmLeave ? (
-    <div className="remote-leave" role="group" aria-label={T.leave}>
-      <p className="settings-group-hint">{T.leaveConfirm}</p>
+    <div className="remote-leave" role="group" aria-label={T.leave}
+      aria-describedby="remote-leave-confirm">
+      <p className="settings-group-hint" id="remote-leave-confirm">{T.leaveConfirm}</p>
       <button type="button" className="btn-ghost" disabled={m.busy} data-testid="remote-leave-yes"
-        onClick={m.onLeave}>{T.leaveYes}</button>
+        autoFocus onClick={m.onLeave}>{T.leaveYes}</button>
       <button type="button" className="btn-ghost" disabled={m.busy}
         onClick={() => m.onConfirmLeave(false)}>{T.cancel}</button>
     </div>
   ) : (
     <button type="button" className="btn-ghost" disabled={m.busy} data-testid="remote-leave"
-      onClick={() => m.onConfirmLeave(true)}>{T.leave}</button>
+      autoFocus={m.returnFocus} onClick={() => m.onConfirmLeave(true)}>{T.leave}</button>
   );
 
   if (!st.enrolled) {
@@ -271,6 +305,7 @@ export function RemoteAccessView(m: RemoteAccessModel) {
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
+                autoFocus={m.returnFocus}
                 disabled={m.busy}
                 onChange={(e) => m.onCode(e.target.value)}
                 onKeyDown={(e) => {
@@ -316,7 +351,11 @@ export function RemoteAccessView(m: RemoteAccessModel) {
           <>
             <dt>{T.certificate}</dt>
             <dd data-testid="remote-cert">
-              {cert ? T.certValid(fmtDate(cert.not_after)) : T.certPending}
+              {!cert
+                ? T.certPending
+                : certExpired(cert, m.now ?? Date.now())
+                  ? T.certExpired(fmtDate(cert.not_after))
+                  : T.certValid(fmtDate(cert.not_after))}
               {!cert && st.tunnel?.caddy_error && (
                 <span className="remote-detail"> {T.lastMessage}: {st.tunnel.caddy_error}</span>
               )}
@@ -347,98 +386,159 @@ export function RemoteAccessView(m: RemoteAccessModel) {
   );
 }
 
-async function detailOf(r: Response): Promise<string> {
+async function detailOf(r: Response): Promise<string | null> {
   const b = await r.json().catch(() => ({}));
-  return typeof b?.detail === "string" ? b.detail : `HTTP ${r.status}`;
+  return typeof b?.detail === "string" ? b.detail : null;
 }
+
+type Outcome = { ok: true; status: RemoteStatus } | { ok: false; message: string };
 
 export function RemoteAccess() {
   const [status, setStatus] = useState<RemoteStatus | null>(null);
   const [blocked, setBlocked] = useState<RemoteAccessModel["blocked"]>(null);
+  const [stale, setStale] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [returnFocus, setReturnFocus] = useState(false);
+  const [tick, setTick] = useState(0); // bumps after every fetch, so the poll timer re-arms
   const alive = useRef(true);
+  // Every fetch and action takes a number; an answer older than the newest action is dropped, so
+  // a slow poll can never undo a switch or a disconnect.
+  const seq = useRef(0);
+  const actedAt = useRef(0);
 
   const load = useCallback(async () => {
+    const mine = ++seq.current;
+    let failed = false;
     try {
       const r = await apiFetch("/api/remote");
-      if (!alive.current) return;
-      if (r.status === 404) return setHidden(true);
-      if (r.status === 401 || r.status === 403) return setBlocked("session");
-      if (!r.ok) return setBlocked("load");
-      setStatus(await r.json());
-      setBlocked(null);
+      if (!alive.current || mine < actedAt.current) return;
+      if (r.status === 404) {
+        setHidden(true);
+      } else if (r.status === 401 || r.status === 403) {
+        setBlocked("session");
+      } else if (!r.ok) {
+        failed = true;
+      } else {
+        const body = (await r.json()) as RemoteStatus;
+        if (!alive.current || mine < actedAt.current) return;
+        setStatus(body);
+        setBlocked(null);
+        setStale(false);
+      }
     } catch {
-      if (alive.current) setBlocked("load");
+      failed = true;
     }
+    if (!alive.current) return;
+    if (failed) {
+      // Keep the last known status and say so; only an empty card shows the load error.
+      setStale(true);
+      setBlocked((b) => b ?? "load");
+    }
+    setTick((t) => t + 1);
   }, []);
 
   useEffect(() => {
     alive.current = true;
     void load();
+    const onVisible = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive.current = false;
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
 
-  // Poll while remote access is on: quickly until the tunnel and certificate are there.
+  // Poll while remote access is on (quickly until the tunnel and certificate are there) and after a
+  // failed fetch; never while an action runs or the browser tab is in the background.
   useEffect(() => {
-    const delay = pollDelayMs(status);
-    if (delay === null || busy) return;
-    const t = window.setTimeout(() => void load(), delay);
+    const delay = pollDelayMs(status, stale);
+    if (delay === null || busy || blocked === "session") return;
+    const t = window.setTimeout(() => {
+      if (!document.hidden) void load();
+    }, delay);
     return () => window.clearTimeout(t);
-  }, [status, busy, load]);
+  }, [status, stale, busy, blocked, tick, load]);
 
-  async function act(path: string, method: string, body?: unknown) {
-    setBusy(true);
-    setError(null);
+  async function call(path: string, method: string, body?: unknown): Promise<Outcome> {
+    actedAt.current = ++seq.current;
     try {
       const r = await apiFetch(path, {
         method,
         headers: body === undefined ? undefined : { "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      if (!r.ok) {
-        setError(errorText(await detailOf(r)));
-        await load();
-        return false;
-      }
-      if (alive.current) setStatus(await r.json());
-      return true;
-    } catch (e) {
-      setError(errorText(e instanceof Error ? e.message : String(e)));
-      return false;
-    } finally {
-      if (alive.current) setBusy(false);
+      if (!r.ok) return { ok: false, message: failureText(r.status, await detailOf(r)) };
+      return { ok: true, status: (await r.json()) as RemoteStatus };
+    } catch {
+      return { ok: false, message: failureText(null, null) };
     }
+  }
+
+  /** Run one user action (one or more calls) with the controls disabled throughout. */
+  async function run(steps: () => Promise<string | null>) {
+    setBusy(true);
+    setError(null);
+    const message = await steps();
+    if (!alive.current) return;
+    setError(message);
+    setBusy(false);
+    if (message) void load(); // show the real state next to the error
+  }
+
+  function apply(o: Outcome): string | null {
+    if (!o.ok) return o.message;
+    if (alive.current) {
+      setStatus(o.status);
+      setStale(false);
+      setBlocked(null);
+    }
+    return null;
   }
 
   if (hidden) return null;
   return (
     <RemoteAccessView
       status={status}
-      blocked={blocked}
+      blocked={status ? null : blocked}
+      stale={stale && status !== null}
       code={code}
       busy={busy}
       error={error}
       confirmLeave={confirmLeave}
+      returnFocus={returnFocus}
       onCode={setCode}
-      onEnroll={async () => {
-        // Enter the code and it works: a successful enrolment switches remote access on at once.
-        if (await act("/api/remote/enroll", "POST", { code: normalizeCode(code) })) {
+      onEnroll={() =>
+        void run(async () => {
+          const enrolled = await call("/api/remote/enroll", "POST", { code: normalizeCode(code) });
+          const failed = apply(enrolled);
+          if (failed) return failed;
           setCode("");
-          await act("/api/remote/enabled", "POST", { enabled: true });
-        }
+          // Enter the code and it works: a successful enrolment switches remote access on at once.
+          const on = await call("/api/remote/enabled", "POST", { enabled: true });
+          return on.ok ? apply(on) : T.enrolledNotEnabled(on.message);
+        })
+      }
+      onToggle={(on) =>
+        void run(async () => apply(await call("/api/remote/enabled", "POST", { enabled: on })))
+      }
+      onLeave={() =>
+        void run(async () => {
+          const failed = apply(await call("/api/remote", "DELETE"));
+          setConfirmLeave(false);
+          setReturnFocus(true); // the code field, or "Disconnect" again if it failed
+          return failed;
+        })
+      }
+      onConfirmLeave={(on) => {
+        setConfirmLeave(on);
+        setReturnFocus(!on);
       }}
-      onToggle={(on) => void act("/api/remote/enabled", "POST", { enabled: on })}
-      onLeave={async () => {
-        await act("/api/remote", "DELETE");
-        setConfirmLeave(false);
-      }}
-      onConfirmLeave={setConfirmLeave}
     />
   );
 }
