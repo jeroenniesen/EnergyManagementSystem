@@ -25,6 +25,7 @@ _PREFS_DDL = (
     "token TEXT PRIMARY KEY, user TEXT, alerts INTEGER NOT NULL, tips INTEGER NOT NULL)"
 )
 _TIPS = {"appliance_tip", "weekly_digest", "low_solar_tomorrow", "price_opportunity"}
+TIP_KEYS = frozenset(_TIPS)  # the "tips" category; every other pushed key is an "alert"
 
 MAX_DEVICES = 20  # a household, not a fleet: refuse runaway registrations
 MAX_PER_USER = 5  # one account can't crowd out the others
@@ -179,4 +180,4 @@ def preference_allows(db_path: str, token: str, notification_key: str) -> bool:
 
 
 __all__ = ["MAX_DEVICES", "MAX_PER_USER", "TABLE", "delete", "delete_many", "init",
-           "list_devices", "preference_allows", "upsert"]
+           "TIP_KEYS", "list_devices", "preference_allows", "upsert"]

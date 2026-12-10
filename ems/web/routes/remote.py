@@ -218,15 +218,17 @@ def build_router(ctx: AppContext) -> APIRouter:
         body = await _json(request)
         token, env, topic = (str(body.get(k) or "") for k in ("apns_token", "env", "topic"))
         push_key = decode_push_key(body.get("push_key"))
+        alerts, tips = body.get("alerts"), body.get("tips")
         if not (apns.valid_token(token) and apns.valid_env(env) and apns.valid_topic(topic)
-                and push_key is not None):
+                and push_key is not None and isinstance(alerts, bool | None)
+                and isinstance(tips, bool | None)):
             return JSONResponse({"detail": "invalid_request"}, status_code=400)
         relay = getattr(request.app.state, "relay_push", None)
         if relay is None or not relay.available():
             return JSONResponse({"detail": "relay_unavailable"}, status_code=409)
         try:
             await relay.register(device_id, token=token, env=env, topic=topic,
-                                 push_key=push_key)
+                                 push_key=push_key, alerts=alerts, tips=tips)
         except RelayError as exc:
             if exc.code == "invalid_request":  # e.g. a topic the relay does not push to
                 return JSONResponse({"detail": "invalid_request"}, status_code=400)

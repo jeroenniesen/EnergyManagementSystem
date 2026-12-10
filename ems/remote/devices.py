@@ -79,7 +79,10 @@ _DDL = (
 )
 # #502 (docs/relay-push.md §2): a paired phone's registration for push through the relay.
 _PUSH_COLUMNS = (("push_token", "TEXT"), ("push_env", "TEXT"), ("push_topic", "TEXT"),
-                 ("push_key", "BLOB"), ("push_handle", "TEXT"))
+                 ("push_key", "BLOB"), ("push_handle", "TEXT"),
+                 ("push_alerts", "INTEGER"), ("push_tips", "INTEGER"))
+_PUSH_CLEAR = ("push_token = NULL, push_env = NULL, push_topic = NULL, push_key = NULL, "
+               "push_handle = NULL, push_alerts = NULL, push_tips = NULL")
 # The one device route that carries a body; its SHA-256 is part of the signed message.
 DEVICE_BODY_PATHS = frozenset({"/api/remote/devices/self/push"})
 MAX_SIGNED_BODY = 2048
@@ -128,6 +131,10 @@ def signing_message(device_id: str, method: str, path: str, ts: int, nonce: str,
                     body: bytes = b"") -> bytes:
     return "\n".join([DOMAIN, device_id, method.upper(), path, str(ts), nonce,
                       hashlib.sha256(body).hexdigest()]).encode("utf-8")
+
+
+def _flag(value: Any) -> bool | None:
+    return None if value is None else bool(value)
 
 
 def parse_signature_header(value: str) -> tuple[int, str, str]:
@@ -386,7 +393,8 @@ class DeviceStore:
     # push through the relay (#502) ------------------------------------------------------------
 
     async def set_push(self, device_id: str, *, token: str, env: str, topic: str, key: bytes,
-                       handle: str) -> str | None:
+                       handle: str, alerts: bool | None = None,
+                       tips: bool | None = None) -> str | None:
         """Store the phone's registration; returns the handle it replaces (to drop at the relay)
         when that differs. The relay has one handle per APNs token, so a re-paired phone's older
         device row (same token or handle) gives its registration up here."""
@@ -396,14 +404,15 @@ class DeviceStore:
                                    (device_id,))
             row = await cur.fetchone()
             await db.execute(
-                "UPDATE remote_devices SET push_token = NULL, push_env = NULL, push_topic = NULL,"
-                " push_key = NULL, push_handle = NULL "
+                f"UPDATE remote_devices SET {_PUSH_CLEAR} "
                 "WHERE id <> ? AND (push_token = ? OR push_handle = ?)",
                 (device_id, token, handle))
             await db.execute(
                 "UPDATE remote_devices SET push_token = ?, push_env = ?, push_topic = ?, "
-                "push_key = ?, push_handle = ? WHERE id = ? AND revoked_at IS NULL",
-                (token, env, topic, key, handle, device_id))
+                "push_key = ?, push_handle = ?, push_alerts = ?, push_tips = ? "
+                "WHERE id = ? AND revoked_at IS NULL",
+                (token, env, topic, key, handle, None if alerts is None else int(alerts),
+                 None if tips is None else int(tips), device_id))
         finally:
             await db.close()
         old = row["push_handle"] if row else None
@@ -417,9 +426,8 @@ class DeviceStore:
             cur = await db.execute("SELECT push_handle FROM remote_devices WHERE id = ?",
                                    (device_id,))
             row = await cur.fetchone()
-            await db.execute(
-                "UPDATE remote_devices SET push_token = NULL, push_env = NULL, push_topic = NULL,"
-                " push_key = NULL, push_handle = NULL WHERE id = ?", (device_id,))
+            await db.execute(f"UPDATE remote_devices SET {_PUSH_CLEAR} WHERE id = ?",
+                             (device_id,))
             handle = row["push_handle"] if row else None
             if handle:
                 cur = await db.execute("SELECT 1 FROM remote_devices WHERE push_handle = ?",
@@ -434,9 +442,8 @@ class DeviceStore:
         """The relay says the phone's token is dead: forget that registration."""
         db = await self._connect()
         try:
-            await db.execute(
-                "UPDATE remote_devices SET push_token = NULL, push_env = NULL, push_topic = NULL,"
-                " push_key = NULL, push_handle = NULL WHERE push_handle = ?", (handle,))
+            await db.execute(f"UPDATE remote_devices SET {_PUSH_CLEAR} WHERE push_handle = ?",
+                             (handle,))
         finally:
             await db.close()
 
@@ -446,7 +453,8 @@ class DeviceStore:
         db = await self._connect()
         try:
             cur = await db.execute(
-                "SELECT d.id, d.push_token, d.push_key, d.push_handle FROM remote_devices d "
+                "SELECT d.id, d.push_token, d.push_key, d.push_handle, d.push_alerts, "
+                "d.push_tips FROM remote_devices d "
                 "JOIN users u ON u.id = d.user_id WHERE d.revoked_at IS NULL "
                 "AND COALESCE(u.disabled, 0) = 0 "
                 "AND d.push_handle IS NOT NULL AND d.push_key IS NOT NULL AND d.expires_at > ? "
@@ -459,7 +467,9 @@ class DeviceStore:
         for r in rows:  # one push per handle, whatever happened to the rows
             out.setdefault(r["push_handle"], {"device_id": r["id"], "token": r["push_token"],
                                               "key": bytes(r["push_key"]),
-                                              "handle": r["push_handle"]})
+                                              "handle": r["push_handle"],
+                                              "alerts": _flag(r["push_alerts"]),
+                                              "tips": _flag(r["push_tips"])})
         return list(out.values())
 
     # self-service ---------------------------------------------------------------------------

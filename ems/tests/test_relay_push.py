@@ -480,3 +480,36 @@ def test_a_re_paired_phone_keeps_push_when_its_old_entry_is_removed(pusher):
     run(rpush.unregister(old))
     assert not any(c[0] == "DELETE" for c in fake.calls)  # the handle is the new phone's now
     assert run(rpush.send("battery_down", "t", "b")) == 1
+
+
+def test_each_phone_keeps_its_own_alert_and_tip_choice(pusher):
+    rpush, fake, store, ids = pusher
+    run(rpush.register(ids[0], token="0" * 64, env="sandbox", topic=TOPIC,
+                       push_key=push_keypair()[1], alerts=False, tips=True))
+    run(rpush.register(ids[1], token="1" * 64, env="sandbox", topic=TOPIC,
+                       push_key=push_keypair()[1], alerts=True, tips=False))
+    rpush.allows = lambda token, key: True  # a LAN-login choice never overrides the phone's own
+    assert run(rpush.send("battery_down", "t", "b")) == 1
+    assert run(rpush.send("appliance_tip", "t", "b")) == 1
+    sent_to = [c[2]["handle"] for c in fake.calls if c[1] == "/v1/push"]
+    targets = {t["device_id"]: t["handle"] for t in run(store.push_targets())}
+    assert sent_to == [targets[ids[1]], targets[ids[0]]]
+
+
+def test_without_a_choice_of_its_own_the_lan_login_choice_applies(pusher):
+    rpush, fake, store, ids = pusher
+    run(rpush.register(ids[0], token="0" * 64, env="sandbox", topic=TOPIC,
+                       push_key=push_keypair()[1]))
+    rpush.allows = lambda token, key: key != "appliance_tip"
+    assert run(rpush.send("appliance_tip", "t", "b")) == 0
+    assert run(rpush.send("battery_down", "t", "b")) == 1
+
+
+def test_the_route_passes_the_phones_choices_on(web):  # noqa: F811
+    fake = web.app.state.relay_push = FakeRelayPush()
+    _, auth = claim(web)
+    r = web.lan.post(PUSH, json=registration(alerts=True, tips=False), auth=BodyAuth(auth))
+    assert r.status_code == 204
+    assert (fake.registered[0][1]["alerts"], fake.registered[0][1]["tips"]) == (True, False)
+    for bad in (registration(alerts="yes"), registration(tips=1)):
+        assert web.lan.post(PUSH, json=bad, auth=BodyAuth(auth)).status_code == 400

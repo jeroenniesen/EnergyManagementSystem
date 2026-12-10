@@ -31,8 +31,13 @@ relay ── Mini silent for 20 min ──► APNs ──► phone: "Your EMS is
 
 ```json
 {"apns_token": "<hex>", "env": "sandbox" | "production", "topic": "<bundle id>",
- "push_key": "<standard base64 of the 32-byte X25519 public key>"}
+ "push_key": "<standard base64 of the 32-byte X25519 public key>",
+ "alerts": true | false, "tips": true | false}
 ```
+
+`alerts` and `tips` (optional booleans) are this phone's own choice of notification categories.
+They are stored with the paired device, not with the APNs token, so a phone can only ever set its
+own. The app sends them with every registration and registers again when the user changes them.
 
 - `204`: registered; calling again replaces the token or key (token rotation, reinstall).
 - `400 invalid_request`: a field is malformed; `topic` must be one of the app's bundle ids.
@@ -142,8 +147,10 @@ instead of its text: a deliberate trade for replay protection.
   never breaks a control cycle or the store).
 - The watchdog's "EMS is down" push (#478) still goes through direct APNs only; on a Mini without
   an APNs key, the relay's offline push (section 6) covers EMS or the whole Mini being down.
-- A phone's alert/tip choices (`push_preferences`, by APNs token) apply as for direct push;
-  without a saved choice alerts and tips are on and the weekly digest is off.
+- **Preferences:** the phone's own `alerts`/`tips` from its registration decide. Without them, a
+  choice saved with a LAN login (`push_preferences`, by APNs token) applies; without either,
+  alerts and tips are on and the weekly digest is off. Tips are `appliance_tip`, `weekly_digest`,
+  `low_solar_tomorrow` and `price_opportunity`; every other pushed key is an alert.
 - No `collapse_id` is sent with encrypted pushes: it would show the relay which notification it is.
 - Removing a phone (by itself, its user or an admin) clears its registration and, best effort, its
   relay handle. A handle the relay reports gone (`410`/`404`) is cleared on the Mini.

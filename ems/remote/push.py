@@ -20,6 +20,8 @@ from typing import Any
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
+from ems.storage.push_devices import TIP_KEYS
+
 from .devices import DeviceStore
 from .relay_client import RelayClient, RelayError
 from .state import RemoteState, _write_private, b64url
@@ -76,7 +78,9 @@ class RelayPush:
         self.devices = devices
         self.client = client  # relay hostname -> client
         self.clock = clock
-        self.allows = allows or (lambda token, key: True)  # the phone's alert/tip preferences
+        # Preferences saved with a LAN login (by APNs token); used only when the phone sent none
+        # with its relay registration.
+        self.allows = allows or (lambda token, key: True)
 
     def _enrolment(self):
         e = self.state.load()
@@ -90,8 +94,16 @@ class RelayPush:
     def available(self) -> bool:
         return self._enrolment() is not None
 
+    def wants(self, target: dict[str, Any], key: str) -> bool:
+        """The phone's own choice (sent with its registration), else the LAN-login one."""
+        choice = target.get("tips") if key in TIP_KEYS else target.get("alerts")
+        if choice is None:
+            return self.allows(target["token"], key)
+        return choice
+
     async def register(self, device_id: str, *, token: str, env: str, topic: str,
-                       push_key: bytes) -> None:
+                       push_key: bytes, alerts: bool | None = None,
+                       tips: bool | None = None) -> None:
         """RelayError when not enrolled or the relay refuses; the phone retries later."""
         found = self._enrolment()
         if found is None:
@@ -101,7 +113,8 @@ class RelayPush:
         handle = await client.register_handle(mini_id=e.mini_id, key=key, token=token.lower(),
                                               env=env, topic=topic)
         old = await self.devices.set_push(device_id, token=token.lower(), env=env, topic=topic,
-                                          key=push_key, handle=handle)
+                                          key=push_key, handle=handle, alerts=alerts,
+                                          tips=tips)
         if old:
             with contextlib.suppress(RelayError):
                 await client.remove_handle(mini_id=e.mini_id, key=key, handle=old)
@@ -138,8 +151,7 @@ class RelayPush:
             if found is None:
                 return 0
             e, sign_key = found
-            targets = [t for t in await self.devices.push_targets()
-                       if self.allows(t["token"], key)]
+            targets = [t for t in await self.devices.push_targets() if self.wants(t, key)]
             if not targets:
                 return 0
             client = self.client(e.relay_hostname)
