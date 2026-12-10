@@ -10,6 +10,8 @@ dependencies = [
     "cryptography>=44",
     "azure-data-tables>=12.6",
     "azure-identity>=1.19",
+    "azure-keyvault-keys>=4.9",
+    "httpx[http2]>=0.27",
     "aiohttp>=3.10",
     "websockets>=15,<17",
 ]

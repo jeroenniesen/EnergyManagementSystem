@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+_APNS_ID_RE = re.compile(r"^[A-Z0-9]{10}$")
+_TOPIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]{2,154}$")
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
 
@@ -42,6 +44,21 @@ class RelayConfig:
     invite_ttl_hours: int = 24
     max_minis: int = 100
     tunnel_rate_bps: int = 1_000_000  # per Mini, sustained; bursts up to 4×
+    # #502 push (docs/relay-push.md). Without a team id and key id push stays off (503).
+    apns_team_id: str = ""
+    apns_key_id: str = ""
+    keyvault_url: str = ""  # production: sign the provider token in Key Vault
+    apns_key_name: str = "apns-signing"
+    apns_key_file: Path | None = None  # development only, instead of Key Vault
+    push_topics: tuple[str, ...] = ("com.jeroenniesen.emscontrol",
+                                    "com.jeroenniesen.emscontrol.dev")
+    offline_after_s: int = 20 * 60
+    online_after_s: int = 10 * 60
+
+    @property
+    def push_configured(self) -> bool:
+        return bool(self.apns_team_id and self.apns_key_id
+                    and (self.keyvault_url or self.apns_key_file))
 
     def mini_hostname(self, mini_id: str) -> str:
         return f"{mini_id}.{self.mini_zone}"
@@ -64,7 +81,31 @@ class RelayConfig:
         rate = int(env.get("RELAY_TUNNEL_RATE_BPS", "1000000"))
         if not 65_536 <= rate <= 1_000_000_000:
             raise ConfigError("RELAY_TUNNEL_RATE_BPS must be 65536..1000000000 (bytes/s)")
+        apns_ids = [env.get(k, "").strip().upper() for k in ("RELAY_APNS_TEAM_ID",
+                                                               "RELAY_APNS_KEY_ID")]
+        if any(apns_ids) and not all(_APNS_ID_RE.match(v) for v in apns_ids):
+            raise ConfigError("RELAY_APNS_TEAM_ID and RELAY_APNS_KEY_ID must both be 10 characters")
+        topics = tuple(t.strip() for t in env.get("RELAY_PUSH_TOPICS", "").split(",") if t.strip())
+        if any(not _TOPIC_RE.match(t) for t in topics):
+            raise ConfigError("RELAY_PUSH_TOPICS must be bundle ids, comma separated")
+        offline_after = int(env.get("RELAY_OFFLINE_AFTER_S", str(20 * 60)))
+        online_after = int(env.get("RELAY_ONLINE_AFTER_S", str(10 * 60)))
+        if not 300 <= offline_after <= 86400 or not 60 <= online_after <= 86400:
+            raise ConfigError("RELAY_OFFLINE_AFTER_S must be 300..86400, RELAY_ONLINE_AFTER_S"
+                              " 60..86400")
+        key_file = env.get("RELAY_APNS_KEY_FILE")
+        extra: dict = {}
+        if topics:
+            extra["push_topics"] = topics
         return cls(
+            apns_team_id=apns_ids[0],
+            apns_key_id=apns_ids[1],
+            keyvault_url=env.get("RELAY_KEYVAULT_URL", "").strip(),
+            apns_key_name=env.get("RELAY_APNS_KEY_NAME", "apns-signing").strip(),
+            apns_key_file=Path(key_file) if key_file else None,
+            offline_after_s=offline_after,
+            online_after_s=online_after,
+            **extra,
             relay_hostname=relay_hostname,
             mini_zone=mini_zone,
             store_url=store_url,

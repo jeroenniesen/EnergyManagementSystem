@@ -89,6 +89,17 @@ az keyvault network-rule remove --name "$kv" --ip-address "$myip/32"
 
 The next stack deploy also resets the firewall to the Bicep state.
 
+Then switch push on (#502, `docs/relay-push.md`): rerun `install` with the Apple team id and the
+key id (the 10 characters in the `.p8` file name). Only these ids reach the VM's `relay.env`; the
+key itself never leaves Key Vault, and the relay signs each APNs token there.
+
+```sh
+EMS_RELAY_APNS_TEAM_ID=XXXXXXXXXX EMS_RELAY_APNS_KEY_ID=XXXXXXXXXX relay/infra/deploy.sh install
+```
+
+Without these the push API answers `503` and the relay sends no offline pushes; everything else
+works as before.
+
 ## DNS (TransIP, by hand)
 
 Domain `smart-energy-manager.com` (TransIP, DNSSEC on). Records, with the IP from the `publicIp`

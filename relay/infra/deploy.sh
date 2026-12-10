@@ -12,6 +12,8 @@
 #   EMS_RELAY_ACME_EMAIL    Let's Encrypt contact for `install` (default EMS_RELAY_ALERT_EMAIL)
 #   EMS_RELAY_ACME_CA       ACME directory for `install` (default: Let's Encrypt production)
 #   EMS_RELAY_DOMAIN        public domain (default smart-energy-manager.com)
+#   EMS_RELAY_APNS_TEAM_ID  Apple team id, for push (#502); without it and the key id push is off
+#   EMS_RELAY_APNS_KEY_ID   id of the APNs key imported into Key Vault as `apns-signing`
 set -euo pipefail
 
 cmd="${1:-what-if}"
@@ -33,6 +35,9 @@ RELAY_STORE=$(q "azure-tables:https://$account.table.core.windows.net") \\
 RELAY_EXPORT_URL=$(q "https://$account.blob.core.windows.net/exports") \\
 RELAY_ACME_EMAIL=$(q "${EMS_RELAY_ACME_EMAIL:-$EMS_RELAY_ALERT_EMAIL}") \\
 RELAY_ACME_CA=$(q "${EMS_RELAY_ACME_CA:-}") \\
+RELAY_APNS_TEAM_ID=$(q "${EMS_RELAY_APNS_TEAM_ID:-}") \\
+RELAY_APNS_KEY_ID=$(q "${EMS_RELAY_APNS_KEY_ID:-}") \\
+RELAY_KEYVAULT_URL=$(q "https://jn-weu-emsrelay-01-kv.vault.azure.net/") \\
 bash /opt/ems-relay/src/install.sh 2>&1 && echo install-exit=0 || echo install-exit=\$?"
   # run-command succeeds whatever the script does: read the script's own exit status.
   out="$(az vm run-command invoke -g "$rg" -n jn-weu-emsrelay-01-vm --command-id RunShellScript \

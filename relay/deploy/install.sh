@@ -8,6 +8,8 @@
 #   RELAY_EXPORT_URL                  https://<account>.blob.core.windows.net/exports
 #   RELAY_ACME_EMAIL                  Let's Encrypt contact
 #   RELAY_ACME_CA                     optional: ACME directory (staging for the first run)
+#   RELAY_APNS_TEAM_ID, RELAY_APNS_KEY_ID, RELAY_KEYVAULT_URL
+#                                     optional: push (#502); the key itself stays in Key Vault
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${RELAY_HOSTNAME:?}" "${RELAY_MINI_ZONE:?}" "${RELAY_STORE:?}" "${RELAY_EXPORT_URL:?}" "${RELAY_ACME_EMAIL:?}"
@@ -49,6 +51,11 @@ RELAY_TLS_MODE=acme
 RELAY_ACME_EMAIL=${RELAY_ACME_EMAIL}
 ENV
 [ -z "${RELAY_ACME_CA:-}" ] || echo "RELAY_ACME_CA=${RELAY_ACME_CA}" >> /opt/ems-relay/relay.env
+if [ -n "${RELAY_APNS_TEAM_ID:-}" ] && [ -n "${RELAY_APNS_KEY_ID:-}" ]; then
+  { echo "RELAY_APNS_TEAM_ID=${RELAY_APNS_TEAM_ID}"; echo "RELAY_APNS_KEY_ID=${RELAY_APNS_KEY_ID}"
+    echo "RELAY_KEYVAULT_URL=${RELAY_KEYVAULT_URL:?RELAY_KEYVAULT_URL is required for push}"
+  } >> /opt/ems-relay/relay.env
+fi
 umask 022
 
 # 3. AppArmor profile (see ems-relay.apparmor: signals inside the container on Ubuntu 24.04).

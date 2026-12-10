@@ -223,8 +223,14 @@ itself. Details and the security model: [`remote-access.md`](remote-access.md).
   last_used_at, expires_at, expired}]}`; `DELETE /api/remote/devices/{id}` → 204 / 404.
 - `POST /api/remote/devices/self/renew` → `{expires_at}`, `DELETE /api/remote/devices/self` →
   204: a phone acting on itself, signed device token only (403 otherwise), LAN only.
+- `POST /api/remote/devices/self/push` `{apns_token, env, topic, push_key}` → 204 (#502): register
+  this phone for end-to-end encrypted push through the relay; the signature covers the JSON body
+  (≤ 2 KiB, 413 above). `invalid_request` 400, `relay_unavailable` 409 (not enrolled, or the
+  relay refused; retry later). `DELETE` (no body) → 204 stops it. Contract:
+  [`relay-push.md`](relay-push.md).
 - A **device token** is sent as `Authorization: Bearer <token>` plus
-  `X-EMS-Signature: v1 ts=…, nonce=…, sig=…`; VIEW tier, no request body. Refusals are 401 with
+  `X-EMS-Signature: v1 ts=…, nonce=…, sig=…`; VIEW tier, no request body (except the push
+  registration above). Refusals are 401 with
   `detail` `device_revoked`, `device_expired` or `bad_signature` (+ `server_time`).
 
 ## EMS `PATCH /api/auth/me/preferences` — personal UI language (SPEC §9.1)
