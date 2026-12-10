@@ -71,6 +71,16 @@
         }
       }
     },
+    "Waiting for charging prices": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wacht op laadprijzen"
+          }
+        }
+      }
+    },
     "Your home is running on solar power": {
       "localizations": {
         "nl": {

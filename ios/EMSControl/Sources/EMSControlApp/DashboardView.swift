@@ -323,16 +323,17 @@ struct DashboardView: View {
     }
 
     private func batteryReading(_ soc: Double?, lastKnown: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let symbol = batterySymbol(for: soc)
+        return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: "battery.50percent")
+                    Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: symbol)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer()
                     Text(percent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: "battery.50percent")
+                    Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: symbol)
                     Text(percent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
                 }
             }
@@ -346,6 +347,17 @@ struct DashboardView: View {
         .accessibilityLabel(lastKnown ? "Last known battery level" : "Home battery")
         .accessibilityValue(soc.map { percent($0) } ?? String(localized: "Unavailable"))
         .accessibilityIdentifier("dashboard.metric.battery")
+    }
+
+    private func batterySymbol(for charge: Double?) -> String {
+        guard let charge, charge.isFinite else { return "questionmark.circle" }
+        switch charge {
+        case ..<12.5: return "battery.0percent"
+        case ..<37.5: return "battery.25percent"
+        case ..<62.5: return "battery.50percent"
+        case ..<87.5: return "battery.75percent"
+        default: return "battery.100percent"
+        }
     }
 
     private func nextSection(_ snapshot: MobileDashboardSnapshot) -> some View {
@@ -438,20 +450,35 @@ struct DashboardView: View {
         if plan.soc?.stale == true {
             return (String(localized: "Update car battery level"), .battery)
         }
-        guard let deadline = plan.plan?.deadlines.first else {
+        guard let chargingPlan = plan.plan, let deadline = chargingPlan.deadlines.first else {
             return (String(localized: "No charging plan yet."), .plan)
         }
-        if deadline.alreadyMet == true {
-            return (String(localized: "Car charging target met"), .plan)
-        }
-        if deadline.feasible == false || (deadline.shortfallKwh ?? 0) > 0.05 {
-            return (String(localized: "Car may miss its charging target"), .plan)
-        }
+
+        let targetDescription: String?
         if let date = deadline.readyBy.flatMap(ISOTimestamp.parse), let target = deadline.minPct {
             let time = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-            return (String(localized: "Target \(percent(target)) by \(time)"), .plan)
+            targetDescription = String(localized: "Target \(percent(target)) by \(time)")
+        } else {
+            targetDescription = nil
         }
-        return (String(localized: "Car charging target"), .plan)
+
+        let status: String?
+        if deadline.alreadyMet == true {
+            status = String(localized: "Car charging target met")
+        } else if deadline.feasible == false || (deadline.shortfallKwh ?? 0) > 0.05 {
+            status = String(localized: "Car may miss its charging target")
+        } else if (deadline.pendingKwh ?? 0) > 0.05 {
+            status = String(localized: "Waiting for charging prices")
+        } else if chargingPlan.windows.isEmpty {
+            status = String(localized: "No charging plan yet.")
+        } else if plan.provisionalPrices == true {
+            status = String(localized: "Provisional charging advice")
+        } else {
+            status = nil
+        }
+
+        let summary = [status, targetDescription].compactMap { $0 }.joined(separator: " · ")
+        return (summary.isEmpty ? String(localized: "Car charging target") : summary, .plan)
     }
 
     private func primaryAlert(in snapshot: MobileDashboardSnapshot) -> DashboardAlert? {
