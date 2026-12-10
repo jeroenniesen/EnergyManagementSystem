@@ -146,3 +146,11 @@ plaintext: TLS ends on the Mini.
 `GET /api/remote/devices` (admin, password session) lists `{id, name, username, created_at,
 last_used_at, expires_at, expired}`; `DELETE /api/remote/devices/{id}` removes one. The Remote access
 screen shows the list with a remove button per device.
+
+## Known limitations
+
+- The home probe uses unauthenticated HTTP on the LAN. The app treats any host answering the probe
+  at the LAN address as home. A captured device token is useless without the Secure Enclave key.
+  Every device request is signed with a one-time nonce. The LAN login's exposure is unchanged from
+  before #503. A signed home probe is a follow-up.
+- Pinning supports EC P-256 leaf keys only. The Mini's pinned TLS key is P-256 by design.
