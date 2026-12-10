@@ -29,6 +29,7 @@ const PHONE: PairedPhone = {
 
 function model(over: Partial<RemotePhonesModel> = {}): RemotePhonesModel {
   return {
+    scope: "mine",
     phones: [],
     qr: null,
     expiresAt: null,
@@ -109,6 +110,15 @@ describe("RemotePhonesView", () => {
     expect(html).toContain("Nog niet gebruikt");
     expect(html).toContain('aria-label="iPhone van Sam verwijderen"');
     expect(html).toContain("Verlopen: koppel opnieuw");
+  });
+
+  test("the admin's list names each phone's user; your own list does not", () => {
+    const all = renderToStaticMarkup(<RemotePhonesView {...model({ scope: "all", phones: [PHONE] })} />);
+    expect(all).toContain("(sam)");
+    expect(all).toContain("via hun eigen Profiel");
+    const mine = renderToStaticMarkup(<RemotePhonesView {...model({ phones: [PHONE] })} />);
+    expect(mine).not.toContain("(sam)");
+    expect(mine).toContain("Je telefoon, ook onderweg");
   });
 
   test("English", () => {

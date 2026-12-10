@@ -4,6 +4,7 @@
 import { useState } from "react";
 
 import { LANGS, useI18n, type Lang } from "./i18n";
+import { RemotePhones } from "./RemotePhones";
 
 export function Profile({
   user,
@@ -17,6 +18,9 @@ export function Profile({
   const [busy, setBusy] = useState(false);
   const [pairingQR, setPairingQR] = useState<string>();
   const [qrState, setQRState] = useState<"idle" | "loading" | "failed">("idle");
+  // #503: once this Mini has remote access, pairing goes through RemotePhones (a one-time code for
+  // this user's own phone); the older LAN-only QR below is then not shown.
+  const [remotePairing, setRemotePairing] = useState<boolean | null>(null);
   const pairing = lang === "nl" ? {
     title: "Verbind de iPhone-app",
     show: "Toon koppelcode",
@@ -92,19 +96,23 @@ export function Profile({
           </p>
         )}
       </fieldset>
-      <section className="profile-lang" aria-labelledby="ios-pairing-title">
-        <h3 id="ios-pairing-title" className="settings-group-title">{pairing.title}</h3>
-        <p className="field-hint">{pairing.hint}</p>
-        {pairingQR ? (
-          <img src={pairingQR} alt={pairing.alt} width={240} height={240} />
-        ) : (
-          <button type="button" className="btn-primary" disabled={qrState === "loading"}
-            onClick={() => void showPairingCode()}>
-            {qrState === "loading" ? pairing.loading : pairing.show}
-          </button>
+      {identityAuth && <RemotePhones scope="mine" onAvailable={setRemotePairing} />}
+      {/* Only once it is known that remote pairing is not available here (no flash of the old QR). */}
+      {(!identityAuth || remotePairing === false) && (
+        <section className="profile-lang" aria-labelledby="ios-pairing-title">
+          <h3 id="ios-pairing-title" className="settings-group-title">{pairing.title}</h3>
+          <p className="field-hint">{pairing.hint}</p>
+          {pairingQR ? (
+            <img src={pairingQR} alt={pairing.alt} width={240} height={240} />
+          ) : (
+            <button type="button" className="btn-primary" disabled={qrState === "loading"}
+              onClick={() => void showPairingCode()}>
+              {qrState === "loading" ? pairing.loading : pairing.show}
+            </button>
         )}
         {qrState === "failed" && <p role="alert">{pairing.failed}</p>}
       </section>
+      )}
     </section>
   );
 }

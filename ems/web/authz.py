@@ -93,6 +93,20 @@ PAIR_CLAIM_PATH = "/api/remote/devices"
 # session-only (they would otherwise fall under the admin/session-only "/api/remote" prefix); the
 # handlers accept only a device principal and act only on that device.
 DEVICE_SELF_PATHS = frozenset({"/api/remote/devices/self", "/api/remote/devices/self/renew"})
+# #503: every user pairs and manages THEIR OWN phones — a pairing code is minted for the caller,
+# and /api/remote/phones lists or removes only the caller's devices. VIEW tier (any role), but
+# still session-only via the "/api/remote" prefix: a password session on the LAN, never a token.
+OWN_PHONE_PATHS = frozenset({"/api/remote/pairing", "/api/remote/phones"})
+_OWN_PHONE_PREFIX = "/api/remote/phones/"
+
+
+def is_own_phone_path(path: str) -> bool:
+    """The own-phone routes, and exactly one segment below /api/remote/phones/ (a device id), so
+    no future deeper route there lands on VIEW by accident."""
+    if path in OWN_PHONE_PATHS:
+        return True
+    rest = path[len(_OWN_PHONE_PREFIX):] if path.startswith(_OWN_PHONE_PREFIX) else ""
+    return bool(rest) and "/" not in rest
 
 
 def is_exempt(path: str, method: str) -> bool:
@@ -128,7 +142,7 @@ def effective_rank(role: str, kind: str, token_tier: str | None) -> int:
 
 def required_tier(path: str, method: str) -> Tier:
     # Checked first so no future prefix rule can silently re-tier a personal-preference route.
-    if path in SELF_PREFERENCE_PATHS or path in DEVICE_SELF_PATHS:
+    if path in SELF_PREFERENCE_PATHS or path in DEVICE_SELF_PATHS or is_own_phone_path(path):
         return Tier.VIEW
     if path.startswith(_ADMIN_PREFIXES) or path in ADMIN_PATHS:
         return Tier.ADMIN

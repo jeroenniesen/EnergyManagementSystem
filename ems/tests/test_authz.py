@@ -114,3 +114,13 @@ def test_user_and_invite_management_is_session_only():
     # accept stays reachable unauthenticated — it's exempt, checked before requires_session.
     from ems.web.authz import EXEMPT_PATHS
     assert "/api/invites/accept" in EXEMPT_PATHS
+
+
+def test_own_phone_routes_are_view_but_only_one_level_deep():
+    from ems.web.authz import Tier, required_tier, requires_session
+
+    for path in ("/api/remote/pairing", "/api/remote/phones", "/api/remote/phones/d_abc"):
+        assert required_tier(path, "POST") == Tier.VIEW and requires_session(path)
+    for path in ("/api/remote/phones/d_abc/x", "/api/remote/phones/", "/api/remote/phonesx",
+                 "/api/remote/devices", "/api/remote/enroll"):
+        assert required_tier(path, "GET") == Tier.ADMIN

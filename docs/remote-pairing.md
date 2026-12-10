@@ -6,8 +6,11 @@ the ADR [`2026-12-08-ems-relay`](adr/2026-12-08-ems-relay.md) ("Pinning", "Pairi
 
 ## Overview
 
-1. An admin, signed in with a password on the LAN, opens **Settings → Access & security → Remote
-   access** and clicks **Pair a phone**. EMS shows a QR code that is valid for 10 minutes.
+1. Any user, signed in with their own password on the LAN, opens **Manage → Profile** and clicks
+   **Pair a phone** (an admin can also do it from **Settings → Access & security → Remote
+   access**). EMS shows a QR code that is valid for 10 minutes. The code is minted for the
+   signed-in user, so the phone belongs to whoever showed the QR: everyone pairs their own phone
+   under their own login.
 2. The app scans it (in-app scanner, or the camera opening the `emscontrol://` link), creates a
    P-256 key in the Secure Enclave and claims a **device token** from the Mini **over the LAN**.
 3. From then on the app reaches the Mini **at home directly** and **away through the relay**, and
@@ -22,7 +25,7 @@ emscontrol://pair?v=1&c=<code>&lan=<lan>&r=<remote>&p=<pin>&b=<backup pin>
 | Field | Meaning |
 |---|---|
 | `v` | Format version, `1`. Reject anything else ("update the app"). |
-| `c` | One-time pairing code: 26 characters `[A-Z2-9]` (≥ 128 bits), single use, 10 minutes. |
+| `c` | One-time pairing code: 26 characters `[A-Z2-9]` (≥ 128 bits), single use, 10 minutes. A new code replaces the user's previous unused one. |
 | `lan` | The EMS address the admin's browser used, e.g. `http://192.168.1.20:8080` (URL-encoded). `http` is allowed here: the LAN is a trusted boundary (SPEC §12). |
 | `r` | The Mini's remote base URL, e.g. `https://ahue8c4zzaaj.home.smart-energy-manager.com` (URL-encoded). Always `https`, never a port. |
 | `p`, `b` | The primary and backup **SPKI pins**: standard base64 (with padding) of SHA-256 over the DER SubjectPublicKeyInfo of the Mini's TLS key (URL-encoded). The same values as `pins.primary`/`pins.backup` in `GET /api/remote`. |
@@ -141,11 +144,16 @@ plaintext: TLS ends on the Mini.
 | Device removed or expired | `401 device_revoked` / `device_expired` / `unauthorized` | "Koppel opnieuw thuis" / "Pair again at home" |
 | Clock off | `401 bad_signature` with a large `server_time` difference | "De klok van je telefoon loopt verkeerd" / "Your phone's clock is off" |
 
-## 8. Admin view in EMS
+## 8. Managing phones in EMS
 
-`GET /api/remote/devices` (admin, password session) lists `{id, name, username, created_at,
-last_used_at, expires_at, expired}`; `DELETE /api/remote/devices/{id}` removes one. The Remote access
-screen shows the list with a remove button per device.
+- **Your own phones** (any user, password session): `GET /api/remote/phones` →
+  `{available, devices:[{id, name, username, created_at, last_used_at, expires_at, expired}]}`
+  (`available` is false until the admin has connected the Mini to the relay);
+  `DELETE /api/remote/phones/{id}` removes one of your own (404 for anyone else's). Shown in
+  **Manage → Profile**, which also has **Pair a phone**.
+- **Every phone** (admin, password session): `GET /api/remote/devices` lists the same fields for
+  all users; `DELETE /api/remote/devices/{id}` removes any. Shown on the Remote access screen.
+- `POST /api/remote/pairing` (any user, password session) mints a code for the caller.
 
 ## Known limitations
 

@@ -218,8 +218,10 @@ class DeviceStore:
         async with self._lock:
             db = await self._connect()
             try:
-                await db.execute("DELETE FROM remote_pairing_codes WHERE expires_at < ?",
-                                 (now.isoformat(),))
+                # Expired codes go, and so does this user's unused one: a new QR replaces the
+                # last, so each user has at most one pending code (any user may mint them).
+                await db.execute("DELETE FROM remote_pairing_codes WHERE expires_at < ? OR "
+                                 "(user_id = ? AND used_at IS NULL)", (now.isoformat(), user_id))
                 await db.execute(
                     "INSERT INTO remote_pairing_codes (code_hash, user_id, created_at, expires_at)"
                     " VALUES (?,?,?,?)", (_hash(code), user_id, now.isoformat(),
@@ -391,13 +393,18 @@ class DeviceStore:
         finally:
             await db.close()
 
-    async def list_devices(self) -> list[dict[str, Any]]:
+    async def list_devices(self, user_id: int | None = None) -> list[dict[str, Any]]:
+        """Paired phones that are not revoked: all of them, or only ``user_id``'s."""
         db = await self._connect()
         try:
-            cur = await db.execute(
-                "SELECT d.id, d.name, u.username, d.created_at, d.last_used_at, d.expires_at, "
-                "d.renewed_at FROM remote_devices d JOIN users u ON u.id = d.user_id "
-                "WHERE d.revoked_at IS NULL ORDER BY d.created_at")
+            sql = ("SELECT d.id, d.name, u.username, d.created_at, d.last_used_at, d.expires_at, "
+                   "d.renewed_at FROM remote_devices d JOIN users u ON u.id = d.user_id "
+                   "WHERE d.revoked_at IS NULL")
+            args: tuple = ()
+            if user_id is not None:
+                sql += " AND d.user_id = ?"
+                args = (user_id,)
+            cur = await db.execute(sql + " ORDER BY d.created_at", args)
             rows = [dict(r) for r in await cur.fetchall()]
         finally:
             await db.close()

@@ -539,7 +539,7 @@ export function RemoteAccess() {
           return failed;
         })
       }
-      phones={status?.enrolled && status.pins ? <RemotePhones /> : null}
+      phones={status?.enrolled && status.pins ? <RemotePhones scope="all" /> : null}
       onConfirmLeave={(on) => {
         setConfirmLeave(on);
         setReturnFocus(!on);

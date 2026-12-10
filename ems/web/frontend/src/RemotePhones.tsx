@@ -1,5 +1,7 @@
-// Settings → Access & security → Remote access → Phones (#503): pair the iOS app with a QR code
-// and see / remove the paired phones. The QR carries the `emscontrol://pair` link from
+// Pair the iOS app with a QR code and see / remove paired phones (#503). Two places:
+// Settings → Access & security → Remote access (admin, every user's phones: scope "all") and
+// Manage → Profile (any user, their own phones: scope "mine"). A pairing code is always minted for
+// the signed-in user, so the phone belongs to whoever showed the QR. The QR carries the `emscontrol://pair` link from
 // docs/remote-pairing.md §1 (a one-time code, valid 10 minutes, plus this page's LAN address, the
 // remote URL and the TLS pins). Split like RemoteAccess: `RemotePhonesView` is pure.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,9 +29,13 @@ export type PairedPhone = {
 const T = localized({
   nl: {
     title: "Telefoons",
+    titleMine: "Je telefoon, ook onderweg",
     intro:
       "Koppel de EMS-app op je iPhone. Daarna werkt de app thuis en onderweg. Op afstand kan de "
       + "app alleen kijken, niet bedienen.",
+    introAll:
+      "Alle gekoppelde telefoons van alle gebruikers. Met de knop koppel je een telefoon aan jouw "
+      + "eigen account; anderen koppelen hun telefoon via hun eigen Profiel.",
     pair: "Telefoon koppelen",
     pairing: "Code maken…",
     scan:
@@ -55,9 +61,13 @@ const T = localized({
   },
   en: {
     title: "Phones",
+    titleMine: "Your phone, also away from home",
     intro:
       "Pair the EMS app on your iPhone. It then works at home and away. Away, the app can only "
       + "view, not control.",
+    introAll:
+      "Every paired phone of every user. The button pairs a phone to your own account; others pair "
+      + "their phone from their own Profile.",
     pair: "Pair a phone",
     pairing: "Creating code…",
     scan:
@@ -119,7 +129,10 @@ function fmtDate(iso: string): string {
     minute: "2-digit" });
 }
 
+export type PhoneScope = "all" | "mine";
+
 export type RemotePhonesModel = {
+  scope: PhoneScope;
   phones: PairedPhone[] | null;
   qr: string | null;
   expiresAt: string | null;
@@ -139,8 +152,10 @@ export function RemotePhonesView(m: RemotePhonesModel) {
   return (
     <section className="remote-phones" aria-labelledby="remote-phones-title"
       data-testid="remote-phones">
-      <h3 id="remote-phones-title" className="settings-group-title">{T.title}</h3>
-      <p className="settings-group-hint">{T.intro}</p>
+      <h3 id="remote-phones-title" className="settings-group-title">
+        {m.scope === "all" ? T.title : T.titleMine}
+      </h3>
+      <p className="settings-group-hint">{m.scope === "all" ? T.introAll : T.intro}</p>
       {m.paired && <p className="remote-detail" role="status">{T.paired(m.paired)}</p>}
       {m.loopback ? (
         <p className="field-err" role="alert" data-testid="remote-pair-loopback">{T.loopback}</p>
@@ -176,7 +191,8 @@ export function RemotePhonesView(m: RemotePhonesModel) {
           {m.phones.map((p) => (
             <li key={p.id} data-testid={`remote-phone-${p.id}`}>
               <div>
-                <strong>{p.name}</strong> <span className="remote-detail">({p.username})</span>
+                <strong>{p.name}</strong>
+                {m.scope === "all" && <span className="remote-detail"> ({p.username})</span>}
                 <div className="remote-detail">
                   {p.last_used_at ? T.lastUsed(fmtDate(p.last_used_at)) : T.neverUsed}
                   {p.expired && <> · <span className="badge badge-danger">{T.expiredBadge}</span></>}
@@ -194,7 +210,19 @@ export function RemotePhonesView(m: RemotePhonesModel) {
   );
 }
 
-export function RemotePhones() {
+const ENDPOINTS: Record<PhoneScope, { list: string; remove: string }> = {
+  all: { list: "/api/remote/devices", remove: "/api/remote/devices/" },
+  mine: { list: "/api/remote/phones", remove: "/api/remote/phones/" },
+};
+
+/** `onAvailable` reports whether pairing is possible here (scope "mine": only when this Mini has
+ *  remote access and the user is signed in with a password); the section hides itself when not. */
+export function RemotePhones({ scope = "all", onAvailable }: {
+  scope?: PhoneScope;
+  onAvailable?: (available: boolean) => void;
+} = {}) {
+  const urls = ENDPOINTS[scope];
+  const [available, setAvailable] = useState<boolean | null>(scope === "all" ? true : null);
   const [phones, setPhones] = useState<PairedPhone[] | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
@@ -208,9 +236,20 @@ export function RemotePhones() {
 
   const loadPhones = useCallback(async () => {
     try {
-      const r = await apiFetch("/api/remote/devices");
-      if (!r.ok || !alive.current) return;
-      const body = (await r.json()) as { devices?: unknown };
+      const r = await apiFetch(urls.list);
+      if (!alive.current) return;
+      if (scope === "mine" && (r.status === 401 || r.status === 403 || r.status === 404)) {
+        setAvailable(false);  // no remote access here, or not a password session
+        return;
+      }
+      if (!r.ok) {
+        // "mine": an error before the first answer means "not here" (the Profile then shows the
+        // LAN-only QR); later failures keep the last list.
+        if (scope === "mine") setAvailable((a) => a ?? false);
+        return;
+      }
+      const body = (await r.json()) as { devices?: unknown; available?: unknown };
+      if (scope === "mine") setAvailable(body.available === true);
       if (!Array.isArray(body.devices)) return;
       const list = body.devices as PairedPhone[];
       setPhones(list);
@@ -223,9 +262,14 @@ export function RemotePhones() {
         setPaired(fresh.name);
       }
     } catch {
-      /* the list is informative; a failed refresh keeps the last one */
+      // The list is informative; a failed refresh keeps the last one.
+      if (alive.current && scope === "mine") setAvailable((a) => a ?? false);
     }
-  }, []);
+  }, [scope, urls.list]);
+
+  useEffect(() => {
+    if (available !== null) onAvailable?.(available);
+  }, [available, onAvailable]);
 
   useEffect(() => {
     alive.current = true;
@@ -273,7 +317,7 @@ export function RemotePhones() {
     setBusy(true);
     setError(null);
     try {
-      const r = await apiFetch(`/api/remote/devices/${encodeURIComponent(id)}`,
+      const r = await apiFetch(`${urls.remove}${encodeURIComponent(id)}`,
         { method: "DELETE" });
       if (!r.ok && r.status !== 404) throw new Error(String(r.status));
     } catch {
@@ -284,8 +328,10 @@ export function RemotePhones() {
     }
   }
 
+  if (!available) return null;
   return (
     <RemotePhonesView
+      scope={scope}
       phones={phones}
       qr={qr}
       expiresAt={expiresAt}
