@@ -59,9 +59,12 @@ struct ConnectionView: View {
                             UnreachableFailureBanner(
                                 lastUpdatedAt: dashboardStore.failureState.lastContactAt,
                                 theme: theme,
+                                remoteFailure: dashboardStore.failureState.remoteFailure,
                                 retry: { await dashboardStore.refresh() }
                             )
-                        } else if dashboardStore.isLoading, dashboardStore.client != nil {
+                        } else if dashboardStore.isChangingRemotePairing {
+                            ProgressView("Updating remote access…")
+                        } else if dashboardStore.isLoading {
                             ProgressView("Loading EMS dashboard…")
                         }
 
@@ -72,6 +75,7 @@ struct ConnectionView: View {
                             } label: {
                                 Label("Scan pairing code", systemImage: "qrcode.viewfinder")
                             }
+                            .disabled(dashboardStore.isChangingRemotePairing)
                             if let pairing = scannedPairing, pairing.baseURL.absoluteString == baseURL,
                                let label = pairing.serverLabel {
                                 Text(label).font(.subheadline.weight(.semibold))
@@ -136,13 +140,19 @@ struct ConnectionView: View {
                                 Task { await submit() }
                             }
                             .buttonStyle(PrimaryEMSButtonStyle(theme: theme))
-                            .disabled(isConnecting)
+                            .disabled(isConnecting || dashboardStore.isChangingRemotePairing)
 
                             Button("View Demo") {
                                 dashboardStore.loadDemo()
                             }
                             .buttonStyle(SecondaryEMSButtonStyle(theme: theme))
                             .accessibilityIdentifier("connection.viewDemo")
+                        }
+
+                        if let pairingError = dashboardStore.remotePairingError {
+                            Text(LocalizedStringKey(pairingError.messageKey))
+                                .font(.footnote)
+                                .foregroundStyle(themeColor(theme.error))
                         }
 
                         if let error = errorMessage, !dashboardStore.failureState.showUnreachableBanner {
@@ -178,16 +188,7 @@ struct ConnectionView: View {
             }
             .navigationTitle("EMS Server")
             .sheet(isPresented: $showsScanner) {
-                NavigationStack {
-                    PairingCodeScanner(finish: acceptPairingCode)
-                        .navigationTitle("Scan pairing code")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") { showsScanner = false }
-                            }
-                        }
-                }
+                PairingScannerSheet(finish: acceptPairingCode)
             }
             .sheet(isPresented: $showsSettings) {
                 SettingsView(showsSignOut: false)
@@ -197,9 +198,7 @@ struct ConnectionView: View {
     }
 
     private func openScanner() async {
-        guard DataScannerViewController.isSupported,
-              await AVCaptureDevice.requestAccess(for: .video),
-              DataScannerViewController.isAvailable else {
+        guard await PairingCodeScanner.isAvailable() else {
             validationError = String(localized: "Scanning unavailable. Enter the server address below.")
             return
         }
@@ -212,6 +211,7 @@ struct ConnectionView: View {
             validationError = String(localized: "Scanning unavailable. Enter the server address below.")
             return
         }
+        dashboardStore.clearRemotePairingError()
         do {
             let payload = try discovery.parsePairingPayload(raw)
             username = ""
@@ -413,8 +413,96 @@ private struct SecondaryEMSButtonStyle: ButtonStyle {
 }
 
 
-private struct PairingCodeScanner: UIViewControllerRepresentable {
+struct RemotePairingConfirmation: View {
+    let request: RemotePairingRequest
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        List {
+            Section("Home network address") {
+                Text(request.link.lanURL.absoluteString)
+            }
+            Section("Remote address") {
+                Text(request.link.remoteURL.absoluteString)
+            }
+            Section {
+                if request.replacesExistingPairing {
+                    Button("Replace current pairing", role: .destructive, action: confirm)
+                } else {
+                    Button("Pair", action: confirm)
+                }
+            }
+        }
+        .navigationTitle("Pair with this Mini?")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", role: .cancel, action: cancel)
+            }
+        }
+    }
+}
+
+struct PairingScannerSheet: View {
+    @Environment(DashboardStore.self) private var dashboardStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var replacement: RemotePairingRequest?
     let finish: (String?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            if let replacement {
+                RemotePairingConfirmation(request: replacement) {
+                    dismiss()
+                } confirm: {
+                    claim(replacement)
+                }
+            } else {
+                PairingCodeScanner(finish: accept)
+                    .navigationTitle("Scan pairing code")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { dismiss() }
+                        }
+                    }
+            }
+        }
+    }
+
+    private func accept(_ raw: String?) {
+        guard let raw, RemotePairingLink.recognizes(raw) else {
+            dismiss()
+            finish(raw)
+            return
+        }
+        guard let request = dashboardStore.prepareRemotePairing(raw) else {
+            dismiss()
+            return
+        }
+        if request.replacesExistingPairing {
+            replacement = request
+        } else {
+            claim(request)
+        }
+    }
+
+    private func claim(_ request: RemotePairingRequest) {
+        dismiss()
+        Task { await dashboardStore.pairRemote(request, deviceName: UIDevice.current.model) }
+    }
+}
+
+struct PairingCodeScanner: UIViewControllerRepresentable {
+    let finish: (String?) -> Void
+
+    @MainActor
+    static func isAvailable() async -> Bool {
+        guard DataScannerViewController.isSupported,
+              await AVCaptureDevice.requestAccess(for: .video) else { return false }
+        return DataScannerViewController.isAvailable
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
 

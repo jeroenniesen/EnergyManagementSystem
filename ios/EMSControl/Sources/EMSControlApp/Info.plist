@@ -14,6 +14,12 @@
 			<key>CFBundleURLSchemes</key>
 			<array><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string></array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>emscontrol</string></array>
+		</dict>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>

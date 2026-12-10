@@ -13,17 +13,20 @@ public struct DashboardFailureState: Equatable, Sendable {
     public let hideServerAlerts: Bool
     /// Drives `formatLaatstBekend`. Nil → cold fail → "Laatst bekend —".
     public let lastContactAt: Date?
+    public let remoteFailure: RemoteAccessFailure?
 
     public init(
         showUnreachableBanner: Bool,
         hideLiveStatusCard: Bool,
         hideServerAlerts: Bool,
-        lastContactAt: Date?
+        lastContactAt: Date?,
+        remoteFailure: RemoteAccessFailure? = nil
     ) {
         self.showUnreachableBanner = showUnreachableBanner
         self.hideLiveStatusCard = hideLiveStatusCard
         self.hideServerAlerts = hideServerAlerts
         self.lastContactAt = lastContactAt
+        self.remoteFailure = remoteFailure
     }
 
     public static let reachable = DashboardFailureState(
@@ -42,8 +45,18 @@ public struct DashboardFailureState: Equatable, Sendable {
         hasClient: Bool,
         authFailed: Bool,
         lastError: String?,
-        lastUpdatedAt: Date?
+        lastUpdatedAt: Date?,
+        remoteFailure: RemoteAccessFailure? = nil
     ) -> DashboardFailureState {
+        if let remoteFailure {
+            return DashboardFailureState(
+                showUnreachableBanner: true,
+                hideLiveStatusCard: true,
+                hideServerAlerts: true,
+                lastContactAt: lastUpdatedAt,
+                remoteFailure: remoteFailure
+            )
+        }
         if isStale, hasSnapshot {
             return DashboardFailureState(
                 showUnreachableBanner: true,
