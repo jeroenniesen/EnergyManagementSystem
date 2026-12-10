@@ -26,7 +26,7 @@ Why this and not a public tunnel/proxy:
 
 ### Planned: the EMS relay (#505)
 
-A second path is designed but **not built yet**: a self-hosted relay (`ems-relay`) that the Mini
+A second path is **being built**: a self-hosted relay (`ems-relay`) that the Mini
 dials out to. TLS ends on the Mini, the relay only routes on the hostname and never sees data, and
 remote requests reach EMS on a separate loopback listener. It will be **off by default** and
 **read-only** remotely at first; the app pins the Mini's key, and browser access is a separate
@@ -52,7 +52,41 @@ arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy conne
   tokens always pass (nobody can lock the owner out); each token is rate limited; forwarded headers
   are dropped before the app sees them.
 
-The enrolment, tunnel and certificate parts follow in the next #501 PRs.
+**Enrolment, tunnel and certificate (#501, backend):** no configuration on the Mini beyond the
+invite code. An admin, signed in interactively on the LAN, calls the admin-only and
+session-only `/api/remote` routes (the settings screen follows in the next PR):
+
+| Route | What |
+|---|---|
+| `GET /api/remote` | enrolment, tunnel state, certificate expiry and SPKI, the app's pins |
+| `POST /api/remote/enroll` `{code}` | enrol with the invite code from the relay admin |
+| `POST /api/remote/enabled` `{enabled}` | switch remote access on or off (off after enrolment) |
+| `DELETE /api/remote` | forget the enrolment on this Mini (revoke it on the relay too) |
+
+- **Keys** live in `<data dir>/secrets/remote/` (0700, files 0600) and are in EMS backups: the
+  Ed25519 relay key (the relay stores only its public half), the long-lived TLS key the app pins,
+  and a backup pin key that is never used online. Leaving the relay drops the relay key and the
+  enrolment but keeps the TLS keys, so the app's pins survive a re-enrolment.
+- **Caddy** is the only downloaded binary: EMS fetches it itself to `<data dir>/remote/bin/`, a
+  pinned version (`ems/remote/binaries.py`), verified against the recorded upstream checksum
+  before extraction and re-verified before every start. No installer, LaunchAgent or port
+  forwarding.
+- **Caddy** listens on 127.0.0.1:18444 only, has no admin API, and obtains its certificate with
+  TLS-ALPN-01 through the relay's SNI passthrough, always for the Mini's own TLS key
+  (pre-seeded into its storage, `reuse_private_keys`), so renewals keep the pinned SPKI.
+  `GET /api/remote` reports `pin_ok`.
+- **The tunnel** is EMS's own code (`ems/remote/tunnel.py`, ADR
+  [`2026-12-10-own-tunnel`](adr/2026-12-10-own-tunnel.md)); no third-party tunnel binary. It runs
+  in its own thread and event loop, so it cannot slow down the control loop or the web UI. It
+  dials out over wss to the relay on 443 (TLS trusting only the Let's Encrypt roots, never a
+  system proxy), signs every login afresh with the Ed25519 key, and splices each client
+  connection to Caddy without reading it. Drops reconnect with backoff and jitter. A clock that
+  is more than 4 minutes off shows as `clock_wrong`; a Mini the relay has removed shows as
+  `revoked`, keeps its keys and asks again every 6 hours. If the thread itself ever dies, the
+  supervisor starts it again.
+- **Fail-safe:** nothing here blocks start-up or touches control. Problems show up in the status
+  and the log; local EMS keeps working. `EMS_REMOTE_PORT=off` removes the listener entirely.
+- Overrides for tests only: `EMS_RELAY_HOST`, `EMS_REMOTE_ACME_CA`, `EMS_REMOTE_CADDY_PORT`.
 
 ### Explicitly out of scope for v1
 

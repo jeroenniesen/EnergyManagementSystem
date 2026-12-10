@@ -236,6 +236,7 @@ from ems.web.routes.export import build_router as build_export_router
 from ems.web.routes.notify import build_router as build_notify_router
 from ems.web.routes.plan import build_router as build_plan_router
 from ems.web.routes.push import build_router as build_push_router
+from ems.web.routes.remote import build_router as build_remote_router
 from ems.web.routes.report import build_router as build_report_router
 from ems.web.routes.reserve_advice import build_router as build_reserve_advice_router
 from ems.web.routes.users import build_router as build_users_router
@@ -1204,8 +1205,10 @@ def create_app(
     static_dir: str | Path | None = None,
     clock: Clock | None = None,
     http_runtime: HttpRuntime | None = None,
-    # #501: loopback port for the relay's remote listener (ems/remote). None = not started.
+    # #501: loopback port for the relay's remote listener and the data dir for its keys and
+    # binaries (ems/remote). Either None = remote access not available on this install.
     remote_port: int | None = None,
+    remote_data_dir: str | Path | None = None,
 ) -> FastAPI:
     application_clock = clock or SystemClock()
 
@@ -1942,10 +1945,18 @@ def create_app(
             remote_listener = RemoteListener(app.state.remote_app, remote_port)
             remote_listener.start()
         app.state.remote_listener = remote_listener
+        if app.state.remote_manager is not None:
+            try:
+                await app.state.remote_manager.start()
+            except Exception:
+                _log.exception("remote access did not start (local control is unaffected)")
         try:
             yield
         finally:
             stop.set()
+            if app.state.remote_manager is not None:
+                with suppress(Exception):
+                    await app.state.remote_manager.stop()
             if remote_listener is not None:
                 await remote_listener.stop()
             # In operational mode, hand the battery back to its safe vendor mode before we go — a
@@ -1986,6 +1997,14 @@ def create_app(
     from ems.remote.gate import RemoteGate
 
     app.state.remote_enabled = False
+    app.state.remote_manager = None
+    # Only with the user system: the legacy shared-token branch of _AccessMiddleware gates just
+    # _WRITE_API_PATHS, so /api/remote would be open on the LAN there (and the gate serves
+    # nothing to legacy installs anyway).
+    if remote_port is not None and remote_data_dir is not None and auth_store is not None:
+        from ems.remote.manager import RemoteManager
+
+        app.state.remote_manager = RemoteManager(app.state, remote_data_dir, remote_port)
     app.state.remote_app = RemoteGate(
         app, enabled=lambda: bool(app.state.remote_enabled),
         resolve=auth_store.resolve if auth_store is not None else None,
@@ -6460,7 +6479,8 @@ def create_app(
     diagnostics_service = DiagnosticsService(app.state.application_context)
     for build in (build_auth_router, build_users_router, build_car_router, build_digest_router,
                   build_notify_router, build_export_router, build_accuracy_router,
-                  build_whatif_router, build_reserve_advice_router, build_push_router):
+                  build_whatif_router, build_reserve_advice_router, build_push_router,
+                  build_remote_router):
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(
