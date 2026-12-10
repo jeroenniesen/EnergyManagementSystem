@@ -4,8 +4,9 @@ Two implementations: :mod:`.sqlite` (local development, tests, hosting outside A
 :mod:`.tables` (Azure Table Storage via managed identity, production). Both must pass
 ``tests/test_store_contract.py``.
 
-The store holds no energy data: Minis (public keys, status), hashed invites, nonces and the
-audit log. Push handles and admin accounts arrive with #502 and the admin portal.
+The store holds no energy data: Minis (public keys, status), hashed invites, nonces, the audit
+log and push handles (#502: a phone's APNs token, bound to one Mini). Admin accounts arrive with the
+admin portal.
 """
 
 from __future__ import annotations
@@ -38,10 +39,24 @@ class Mini:
     invite_hash: str = ""
     revoked_at: float | None = None
     last_seen_at: float | None = None
+    # #502: when the relay told this Mini's phones it was offline; cleared by "back online".
+    offline_alert_at: float | None = None
 
     @property
     def active(self) -> bool:
         return self.revoked_at is None
+
+
+@dataclass
+class PushHandle:
+    """A phone's APNs token, registered by one Mini. Only that Mini can push to it."""
+
+    handle: str
+    mini_id: str
+    token: str
+    env: str  # "sandbox" | "production"
+    topic: str
+    created_at: float
 
 
 @dataclass
@@ -81,6 +96,16 @@ class Store(Protocol):
     async def list_minis(self) -> list[Mini]: ...
     async def revoke_mini(self, mini_id: str, now: float) -> bool: ...
     async def set_last_seen(self, seen: dict[str, float]) -> None: ...
+    async def set_offline_alert(self, mini_id: str, at: float | None) -> None: ...
+
+    async def put_handle(self, handle: PushHandle) -> PushHandle:
+        """Store ``handle``; if this Mini already registered the same token, update that one's env
+        and topic and return it instead (one handle per token per Mini)."""
+        ...
+
+    async def get_handle(self, mini_id: str, handle: str) -> PushHandle | None: ...
+    async def list_handles(self, mini_id: str) -> list[PushHandle]: ...
+    async def delete_handle(self, mini_id: str, handle: str) -> bool: ...
 
     async def use_nonce(self, scope: str, nonce: str, expires_at: float) -> bool:
         """Record a nonce; False if it was already used (a replay)."""

@@ -1,0 +1,156 @@
+# Push through the relay, end-to-end encrypted (#502)
+
+Shared contract for the relay (`relay/`), EMS on the Mini (`ems/`) and the iOS app (`ios/`).
+Design and threat model: ADR [`2026-12-08-ems-relay`](adr/2026-12-08-ems-relay.md) ("Push crypto",
+"APNs key handling"). Test vectors: [`test-vectors/relay-push-v1.json`](test-vectors/relay-push-v1.json).
+
+**Why:** the APNs key can push to every user of the app, so it never goes to a household's Mini. It
+stays in the relay's Key Vault. A Mini asks the relay to deliver a push, and only the phone can read
+it: the relay and Apple see an opaque blob and a neutral text.
+
+```
+phone ──(LAN, signed device request)──► Mini: APNs token + push public key
+Mini  ──(signed relay API)────────────► relay: register token → handle
+Mini  ──(signed relay API: handle, HPKE blob)──► relay ──► APNs ──► phone (NSE decrypts)
+relay ── Mini silent for 20 min ──► APNs ──► phone: "Your EMS is offline" (neutral, not encrypted)
+```
+
+## 1. Keys on the phone
+
+- **Push key:** an **X25519** key pair, made by the app when it registers for relay push, kept in
+  a Keychain access group shared by the app and its Notification Service Extension (NSE),
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. Separate from the P-256 signing key of #503.
+  A new pairing makes a new push key.
+- The app also keeps, in the shared group: the paired `mini_id` (the first label of the remote URL
+  host, `<mini_id>.home.<domain>`) and the highest counter seen (section 5).
+
+## 2. Phone → Mini: register for push (LAN only)
+
+`POST {lan}/api/remote/devices/self/push`, a **signed device request** (`docs/remote-pairing.md`
+§3) **with a JSON body**; the body's SHA-256 is part of the signed message. Body at most 2 KiB.
+
+```json
+{"apns_token": "<hex>", "env": "sandbox" | "production", "topic": "<bundle id>",
+ "push_key": "<standard base64 of the 32-byte X25519 public key>",
+ "alerts": true | false, "tips": true | false}
+```
+
+`alerts` and `tips` (optional booleans) are this phone's own choice of notification categories.
+They are stored with the paired device, not with the APNs token, so a phone can only ever set its
+own. The app sends them with every registration and registers again when the user changes them.
+
+- `204`: registered; calling again replaces the token or key (token rotation, reinstall).
+- `400 invalid_request`: a field is malformed; `topic` must be one of the app's bundle ids.
+- `409 relay_unavailable`: this Mini is not enrolled with the relay, or the relay refused; the app
+  retries later (next launch).
+- `DELETE {lan}/api/remote/devices/self/push`: signed, no body, `204`: stop relay push.
+- Unpairing or revoking the device also drops its push registration (and its relay handle).
+
+The app registers after pairing and whenever iOS hands it a new APNs token, at home only. A Mini
+with its own APNs key (the direct channel, #483) keeps using `POST /api/push/devices` as before.
+
+## 3. Mini → relay API
+
+`https://relay.<domain>`, TLS trusting only the Let's Encrypt roots (as for enrolment). Every call
+is signed with the Mini's Ed25519 key:
+
+```
+Authorization: EMS-Ed25519 mini_id=<id>, ts=<unix>, nonce=<b64url 16–48 bytes>, sig=<b64url>
+```
+
+The signed message is the relay's (`relay/ems_relay/crypto.py`) with purpose
+`api <METHOD> <path>` and the SHA-256 hex of the body (`-` without a body):
+
+```
+ems-relay/v1\napi POST /v1/push\n<mini_id>\n<ts>\n<nonce>\n<sha256 hex of body>
+```
+
+±300 s window; a nonce works once. Errors are `{"error": <code>}`.
+
+| Call | Body → answer |
+|---|---|
+| `POST /v1/push/handles` | `{"token": "<hex>", "env": "sandbox"\|"production", "topic": "<bundle id>"}` → `201 {"handle": "<b64url, 16 bytes>"}`. The same token again returns the same handle. |
+| `DELETE /v1/push/handles/<handle>` | `204`; `404` if it is not this Mini's handle. |
+| `POST /v1/push` | `{"handle": "<handle>", "payload": "<b64url HPKE blob>", "collapse_id"?: "<≤ 64 chars>", "priority"?: "high"\|"normal"}` → `202`; `404 unknown_handle` (none, or another Mini's); `410 gone` (Apple says the token is dead; the relay has deleted the handle, the Mini drops it too); `413 too_large` (payload over 3 KiB); `429 rate_limited`. |
+
+Common errors: `401 bad_signature` (with `relay_time`), `403 revoked` (a valid signature of a
+revoked Mini), `400 invalid_request`, `503 unavailable` (storage or Key Vault down; retry later).
+
+**Topics:** the relay only pushes to the app's own bundle ids (relay config `push_topics`, default
+`com.jeroenniesen.emscontrol` and `com.jeroenniesen.emscontrol.dev`). Anything else is `400`: the key
+must never push to another app of the team.
+
+**Limits:** at most 50 handles per Mini; per Mini 300 pushes per day; per handle 60 per hour.
+
+## 4. What the relay sends to Apple
+
+```json
+{"aps": {"alert": {"title-loc-key": "EMS_PUSH_TITLE", "loc-key": "EMS_PUSH_BODY"},
+         "mutable-content": 1, "sound": "default", "thread-id": "ems"},
+ "ems": {"v": 1, "h": "<handle>", "p": "<payload>"}}
+```
+
+- `apns-push-type: alert`, `apns-topic` from the handle, `apns-priority` 10 (high) or 5 (normal),
+  `apns-collapse-id` when given, `apns-expiration` now + 24 h.
+- The `loc-key`s are localized **on the phone** (NL+EN in the app): the fallback text the user sees
+  if the NSE cannot decrypt ("EMS" / "Nieuwe EMS-melding" · "New EMS notification").
+- The provider JWT (ES256) is signed **inside Key Vault** (`apns-signing`), never with a key in the
+  relay's memory. Apple's 410, `BadDeviceToken`, `DeviceTokenNotForTopic` and `Unregistered` delete
+  the handle.
+
+## 5. The encrypted payload
+
+**HPKE** (RFC 9180), base mode, `DHKEM(X25519, HKDF-SHA256)`, `HKDF-SHA256`, `ChaCha20-Poly1305`
+(CryptoKit `HPKE.Ciphersuite.Curve25519_SHA256_ChachaPoly`):
+
+- recipient: the phone's push public key;
+- `info` = UTF-8 `ems-push/v1\n<mini_id>\n<handle>` (binds the Mini and the handle; there is no
+  separate AAD, it is empty);
+- `payload` = `enc` (32 bytes) ‖ ciphertext, base64url without padding.
+
+The plaintext is UTF-8 JSON:
+
+```json
+{"v": 1, "mini": "<mini_id>", "n": <counter>, "ts": <unix>, "key": "<notification key>",
+ "title": "<text>", "body": "<text>"}
+```
+
+`n` is a per-Mini counter that only goes up (stored on the Mini). The NSE:
+
+1. decrypts with the push private key, `info` built from its stored `mini_id` and `ems.h`;
+2. checks `v == 1`, `mini` equals its paired `mini_id`, `ts` not older than 24 h nor more than
+   5 min in the future, and `n` greater than the highest counter it has seen (then stores `n`);
+3. on success shows `title`/`body`; on any failure leaves the neutral fallback untouched.
+
+The counter starts at the Mini's clock in milliseconds and only goes up (it survives a lost
+counter file). If Apple delivers two pushes out of order, the older one shows the neutral fallback
+instead of its text: a deliberate trade for replay protection.
+
+## 6. Offline and back online (relay)
+
+- A Mini is **offline** when the relay has not seen it (tunnel connected or a login) for
+  **20 minutes** (relay config `offline_after_s`).
+- Then the relay sends **one** push to each of that Mini's handles: loc-keys `EMS_OFFLINE_TITLE` /
+  `EMS_OFFLINE_BODY` ("Je EMS is offline" / "Your EMS is offline"), without `mutable-content`, with
+  `"ems": {"v": 1, "kind": "offline"}`.
+- **Back online** after it has been seen continuously for **10 minutes** (`online_after_s`): one push
+  `EMS_ONLINE_TITLE` / `EMS_ONLINE_BODY`, `"kind": "online"`. Short drops in between send nothing.
+- The state survives a relay restart. A revoked Mini gets neither.
+- These texts are neutral and not encrypted (the relay cannot encrypt for a Mini). A compromised
+  relay could forge or suppress them; residents are told so.
+
+## 7. On the Mini
+
+- **Channel choice:** with its own APNs key configured, the Mini pushes directly (#483) as today.
+  Without one, and enrolled with the relay, it pushes through the relay to every phone registered
+  as in section 2. Same `Notifier` rules: the push keys, the daily cap, fail-safe (a relay error
+  never breaks a control cycle or the store).
+- The watchdog's "EMS is down" push (#478) still goes through direct APNs only; on a Mini without
+  an APNs key, the relay's offline push (section 6) covers EMS or the whole Mini being down.
+- **Preferences:** the phone's own `alerts`/`tips` from its registration decide. Without them, a
+  choice saved with a LAN login (`push_preferences`, by APNs token) applies; without either,
+  alerts and tips are on and the weekly digest is off. Tips are `appliance_tip`, `weekly_digest`,
+  `low_solar_tomorrow` and `price_opportunity`; every other pushed key is an alert.
+- No `collapse_id` is sent with encrypted pushes: it would show the relay which notification it is.
+- Removing a phone (by itself, its user or an admin) clears its registration and, best effort, its
+  relay handle. A handle the relay reports gone (`410`/`404`) is cleared on the Mini.

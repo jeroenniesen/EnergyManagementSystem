@@ -1,0 +1,36 @@
+{
+  "_note": "docs/relay-push.md §5. The recipient key is a TEST key (bytes 1..32); never use it.",
+  "suite": "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305, base mode",
+  "recipient_private_key_raw_b64": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+  "recipient_public_key_raw_b64": "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+  "mini_id": "abcdefghjkmn",
+  "handle": "AAECAwQFBgcICQoLDA0ODw",
+  "cases": [
+    {
+      "plaintext": "{\"v\":1,\"mini\":\"abcdefghjkmn\",\"n\":1,\"ts\":1796922001,\"key\":\"battery_full\",\"title\":\"Batterij vol\",\"body\":\"De batterij is 100% geladen.\"}",
+      "info": "ems-push/v1\nabcdefghjkmn\nAAECAwQFBgcICQoLDA0ODw",
+      "payload": "QMnYeUZBlivjAhqtNg4oR1MY-C3dqMlsJbV4ySZn2E7iOlmoS2TLOG3z4N6OK7ssA_dw9dw3Bq1XbD4-_fIpoI0WP_fMxnxRzx4FF5M4akQAABvacGTGiKXBVbTFDuFrx9oiHsjgREi1FWe8Kc8sav0pGfNZZ-8yjN4xQOVH9vcXZMx90a6I1dsXrVgXj7tUy0xix00g7QbhT-nNXmRr_xH-NUP6bu_HLfGZTjWvUwmE6HmOwQ"
+    },
+    {
+      "plaintext": "{\"v\":1,\"mini\":\"abcdefghjkmn\",\"n\":2,\"ts\":1796922002,\"key\":\"price_spike\",\"title\":\"Prijspiek om 18:00\",\"body\":\"Zet de vaatwasser later aan — € 0,42/kWh.\"}",
+      "info": "ems-push/v1\nabcdefghjkmn\nAAECAwQFBgcICQoLDA0ODw",
+      "payload": "9Pf49JE6TU2_GkLxYKkRyGuFmbyx1aQiEY6hDZ0oxjnukSmRgTjlqs3fleY1hjCVZapzkkF6etnmR4N0QOnBGki6yW-X1oAt2Ru7GEhpbCmzso_ncE72ToimW7FzjNczLtgrJYGbXvWuq3ZyMcSuNRvIQhGEK7joF4zENfvJg4JaDVcl_ObfFrruw7zxMkOTHHjjJNxZbckTOPkM-5YMhUKw1MLao3Z_GrDJ7DSiotwU5f5kBjog9xtSmeUjdO2rqGTmsNMFZL6pW6M"
+    }
+  ],
+  "apns_payload_example": {
+    "aps": {
+      "alert": {
+        "title-loc-key": "EMS_PUSH_TITLE",
+        "loc-key": "EMS_PUSH_BODY"
+      },
+      "mutable-content": 1,
+      "sound": "default",
+      "thread-id": "ems"
+    },
+    "ems": {
+      "v": 1,
+      "h": "AAECAwQFBgcICQoLDA0ODw",
+      "p": "QMnYeUZBlivjAhqtNg4oR1MY-C3dqMlsJbV4ySZn2E7iOlmoS2TLOG3z4N6OK7ssA_dw9dw3Bq1XbD4-_fIpoI0WP_fMxnxRzx4FF5M4akQAABvacGTGiKXBVbTFDuFrx9oiHsjgREi1FWe8Kc8sav0pGfNZZ-8yjN4xQOVH9vcXZMx90a6I1dsXrVgXj7tUy0xix00g7QbhT-nNXmRr_xH-NUP6bu_HLfGZTjWvUwmE6HmOwQ"
+    }
+  }
+}

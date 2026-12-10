@@ -102,7 +102,10 @@ EMS refuses with `401` and `{"detail": <code>}`:
 | `device_expired` | 90 days since pairing or the last renewal, or 14 days unused | Pair again at home |
 | `bad_signature` | Signature, nonce or timestamp wrong. Also carries `"server_time": <unix seconds>` | If `abs(server_time − now) > 300`: "your phone's clock is off". Else pair again |
 
-Timestamps more than 300 s off are refused; each nonce works once.
+Timestamps more than 300 s off are refused; each nonce works once. Device requests carry no body,
+with one exception: the push registration (`POST /api/remote/devices/self/push`,
+[`relay-push.md`](relay-push.md) §2, at most 2 KiB), whose body hash is part of the signed message.
+A body on any other device request is refused as `bad_signature`.
 
 ## 4. Renew and unpair (LAN only, signed)
 
@@ -110,6 +113,9 @@ Timestamps more than 300 s off are refused; each nonce works once.
   The app calls it at most once a day while it is at home.
 - `DELETE {lan}/api/remote/devices/self` → `204`. The app forgets everything locally even if this
   fails (it can only be called at home; an admin can also remove the device in EMS).
+- `POST` / `DELETE {lan}/api/remote/devices/self/push`: register for, or stop, end-to-end
+  encrypted push through the relay (#502, [`relay-push.md`](relay-push.md) §2). Removing a phone
+  in any way also drops its push registration.
 
 ## 5. Home or away
 

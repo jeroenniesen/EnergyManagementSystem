@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from ems_relay.store import AuditEvent, Invite, Mini, MiniIdTaken
+from ems_relay.store import AuditEvent, Invite, Mini, MiniIdTaken, PushHandle
 from ems_relay.store.sqlite import SqliteStore
 
 from .conftest import AZURITE
@@ -173,3 +173,36 @@ def test_tables_audit_page_size_is_capped():
     store = TableStore(FakeService())
     assert asyncio.run(store.list_audit(10_000)) == []
     assert seen["page"] == MAX_PAGE == 1000
+
+
+def test_push_handles_are_per_mini_and_one_per_token(make):
+    async def body(s):
+        a = await s.put_handle(PushHandle("A" * 22, "aaaaaaaaaaaa", "t1", "sandbox", "x.y", 1.0))
+        again = await s.put_handle(PushHandle("B" * 22, "aaaaaaaaaaaa", "t1", "production",
+                                              "x.y", 2.0))
+        assert again.handle == a.handle and again.env == "production"
+        other = await s.put_handle(PushHandle("C" * 22, "bbbbbbbbbbbb", "t1", "sandbox", "x.y",
+                                              3.0))
+        assert other.handle == "C" * 22  # the same token at another Mini is its own handle
+        assert await s.get_handle("bbbbbbbbbbbb", a.handle) is None
+        got = await s.get_handle("aaaaaaaaaaaa", a.handle)
+        assert got is not None and got.env == "production" and got.token == "t1"
+        assert [h.handle for h in await s.list_handles("aaaaaaaaaaaa")] == [a.handle]
+        assert not await s.delete_handle("bbbbbbbbbbbb", a.handle)
+        assert await s.delete_handle("aaaaaaaaaaaa", a.handle)
+        assert await s.list_handles("aaaaaaaaaaaa") == []
+
+    scenario(make, body)
+
+
+def test_the_offline_alert_flag(make):
+    async def body(s):
+        await s.create_invite(Invite("i" * 64, 0.0, 1e10))
+        assert await s.claim_invite("i" * 64, Mini("cccccccccccc", "k", 1.0), 1.0)
+        assert (await s.get_mini("cccccccccccc")).offline_alert_at is None
+        await s.set_offline_alert("cccccccccccc", 123.0)
+        assert (await s.get_mini("cccccccccccc")).offline_alert_at == 123.0
+        await s.set_offline_alert("cccccccccccc", None)
+        assert (await s.get_mini("cccccccccccc")).offline_alert_at is None
+
+    scenario(make, body)

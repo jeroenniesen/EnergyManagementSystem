@@ -2,7 +2,7 @@
 
 The relay VM reaches the account with its managed identity; shared-key access is off on the
 account. Tables are created by the Bicep stack (relay/infra): ``minis``, ``invites``, ``nonces``,
-``audit`` (plus ``admins``/``pushhandles`` for later PRs).
+``audit``, ``pushhandles`` (partition = the Mini, row = the handle), plus ``admins`` later.
 
 Atomicity without cross-table transactions:
 - an invite is claimed with an ETag-conditional update, so only one concurrent claim wins;
@@ -12,6 +12,7 @@ Atomicity without cross-table transactions:
 
 from __future__ import annotations
 
+import contextlib
 import secrets
 from collections.abc import Callable
 from typing import Any
@@ -26,7 +27,7 @@ from azure.core.exceptions import (
 from azure.data.tables import UpdateMode
 from azure.data.tables.aio import TableServiceClient
 
-from . import AuditEvent, Invite, Mini, MiniIdTaken, StoreError
+from . import AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, StoreError
 
 _INVITE_PK = "invite"
 _MINI_PK = "mini"
@@ -50,7 +51,13 @@ def _mini(e: Any) -> Mini:
         mini_id=e["RowKey"], public_key=e["public_key"], created_at=e["created_at"],
         note=e.get("note", ""), invite_hash=e.get("invite_hash", ""),
         revoked_at=e.get("revoked_at"), last_seen_at=e.get("last_seen_at"),
+        offline_alert_at=e.get("offline_alert_at") or None,  # 0 = cleared
     )
+
+
+def _handle(e: Any) -> PushHandle:
+    return PushHandle(handle=e["RowKey"], mini_id=e["PartitionKey"], token=e["token"],
+                      env=e["env"], topic=e["topic"], created_at=e["created_at"])
 
 
 # Table Storage returns at most 1000 entities per page; a larger page size is a 400.
@@ -61,7 +68,8 @@ class TableStore:
     def __init__(self, service: TableServiceClient, on_close: Callable[[], Any] | None = None):
         self._svc = service
         self._on_close = on_close
-        self._t = {n: service.get_table_client(n) for n in ("minis", "invites", "nonces", "audit")}
+        self._t = {n: service.get_table_client(n)
+                   for n in ("minis", "invites", "nonces", "audit", "pushhandles")}
 
     @classmethod
     def with_managed_identity(cls, endpoint: str) -> TableStore:
@@ -220,6 +228,60 @@ class TableStore:
                 ))
             except ResourceNotFoundError:
                 continue
+
+    async def set_offline_alert(self, mini_id: str, at: float | None) -> None:
+        # Table Storage drops a property only on REPLACE; MERGE with a sentinel 0 means "none".
+        try:
+            await self._call(self._t["minis"].update_entity(
+                {"PartitionKey": _MINI_PK, "RowKey": mini_id, "offline_alert_at": at or 0.0},
+                mode=UpdateMode.MERGE,
+            ))
+        except ResourceNotFoundError:
+            pass
+
+    # push handles -------------------------------------------------------------------------
+
+    async def put_handle(self, handle: PushHandle) -> PushHandle:
+        for h in await self.list_handles(handle.mini_id):
+            if h.token == handle.token:
+                if (h.env, h.topic) != (handle.env, handle.topic):
+                    await self._call(self._t["pushhandles"].update_entity(
+                        {"PartitionKey": h.mini_id, "RowKey": h.handle, "env": handle.env,
+                         "topic": handle.topic}, mode=UpdateMode.MERGE))
+                return PushHandle(h.handle, h.mini_id, h.token, handle.env, handle.topic,
+                                  h.created_at)
+        await self._call(self._t["pushhandles"].create_entity({
+            "PartitionKey": handle.mini_id, "RowKey": handle.handle, "token": handle.token,
+            "env": handle.env, "topic": handle.topic, "created_at": handle.created_at,
+        }))
+        # Table Storage has no unique index: two racing registrations of one token converge on
+        # the oldest handle, and the other is removed.
+        same = sorted((h for h in await self.list_handles(handle.mini_id)
+                       if h.token == handle.token), key=lambda h: (h.created_at, h.handle))
+        for extra in same[1:]:
+            with contextlib.suppress(ResourceNotFoundError):
+                await self._call(self._t["pushhandles"].delete_entity(extra.mini_id,
+                                                                      extra.handle))
+        return same[0] if same else handle
+
+    async def get_handle(self, mini_id: str, handle: str) -> PushHandle | None:
+        try:
+            return _handle(await self._call(self._t["pushhandles"].get_entity(mini_id, handle)))
+        except ResourceNotFoundError:
+            return None
+
+    async def list_handles(self, mini_id: str) -> list[PushHandle]:
+        rows = await self._list("pushhandles", "PartitionKey eq @pk", pk=mini_id)
+        return sorted((_handle(e) for e in rows), key=lambda h: h.created_at)
+
+    async def delete_handle(self, mini_id: str, handle: str) -> bool:
+        if await self.get_handle(mini_id, handle) is None:
+            return False
+        try:
+            await self._call(self._t["pushhandles"].delete_entity(mini_id, handle))
+        except ResourceNotFoundError:
+            return False
+        return True
 
     # nonces -------------------------------------------------------------------------------
 

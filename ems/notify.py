@@ -80,6 +80,9 @@ class Notifier:
         self._apns_post = apns_post  # None = real HTTP/2 to Apple (ems.apns._default_post)
         self._db_path = db_path or getattr(store, "db_path", None)
         self._apns_day: tuple[str, int] = ("", 0)  # (UTC date, pushes sent) — daily cap
+        # #502: push through the relay (ems.remote.push.RelayPush), set by the app when the Mini
+        # can enrol with a relay. Used only when no APNs key of its own is configured.
+        self.relay_push: Any = None
 
     def _cfg(self) -> dict[str, Any]:
         return self._settings() if callable(self._settings) else self._settings
@@ -122,6 +125,8 @@ class Notifier:
             channels.append("ntfy")
         if await self._push_apns(cfg, key, title, body):
             channels.append("apns")
+        elif await self._push_relay(cfg, key, title, body):
+            channels.append("relay")
         if row_id is not None and len(channels) > 1:  # no row when the store write failed
             try:
                 await self.store.set_notification_delivered(row_id, channels)
@@ -164,6 +169,24 @@ class Notifier:
             return False
         self._apns_day = (day, n + 1)
         return True
+
+    async def _push_relay(self, cfg: dict[str, Any], key: str, title: str, body: str) -> bool:
+        """#502: end-to-end encrypted push through the relay, for a Mini without its own APNs key
+        (docs/relay-push.md §7). Same push keys and daily cap as direct APNs. Never raises."""
+        relay = self.relay_push
+        if relay is None:
+            return False
+        try:
+            from ems import apns
+
+            if apns.ApnsConfig.from_settings(cfg, db_path=self._db_path) is not None:
+                return False  # the direct channel owns push on this Mini
+            if not relay.available() or not self._apns_budget_ok(cfg):
+                return False
+            return await relay.send(key, title, body) > 0
+        except Exception as exc:
+            _log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
+            return False
 
     async def _push_apns(self, cfg: dict[str, Any], key: str, title: str, body: str) -> bool:
         """APNs (#483) to every registered iOS device. Never raises; drops tokens Apple rejects."""

@@ -36,6 +36,7 @@ log = logging.getLogger("ems_relay")
 REFRESH_S = 30
 FLUSH_S = 300
 PURGE_S = 3600
+PRESENCE_S = 60
 
 
 def _fmt_ts(ts: float | None) -> str:
@@ -65,6 +66,7 @@ async def serve(cfg: RelayConfig) -> None:
                                     burst_bytes=4 * cfg.tunnel_rate_bps))
     service.hub = hub
     await service.refresh_minis()
+    service.apns = _apns(cfg)
 
     async def purge() -> None:
         await store.purge_nonces(time.time())
@@ -80,6 +82,7 @@ async def serve(cfg: RelayConfig) -> None:
         asyncio.create_task(_periodic(REFRESH_S, service.refresh_minis)),
         asyncio.create_task(_periodic(FLUSH_S, service.flush_last_seen)),
         asyncio.create_task(_periodic(PURGE_S, purge)),
+        asyncio.create_task(_periodic(PRESENCE_S, service.check_presence)),
     ]
     log.info("relay started", extra={"relay": cfg.relay_hostname, "zone": cfg.mini_zone})
     try:
@@ -93,7 +96,26 @@ async def serve(cfg: RelayConfig) -> None:
             t.cancel()
         with contextlib.suppress(Exception):
             await service.flush_last_seen()
+        if service.apns is not None:
+            with contextlib.suppress(Exception):
+                await service.apns.close()
         await store.close()
+
+
+def _apns(cfg: RelayConfig):
+    """The APNs sender (#502), or None when push is not configured (the push API then says 503).
+    Production signs in Key Vault; a key file is for development only."""
+    if not cfg.push_configured:
+        log.warning("push is not configured; the push API answers 503")
+        return None
+    from .apns import Apns, KeyVaultSigner, LocalSigner
+
+    if cfg.keyvault_url:
+        signer = KeyVaultSigner(cfg.keyvault_url, cfg.apns_key_name, cfg.apns_key_id)
+    else:
+        assert cfg.apns_key_file is not None
+        signer = LocalSigner(cfg.apns_key_file.read_bytes(), cfg.apns_key_id)
+    return Apns(signer, cfg.apns_team_id)
 
 
 async def _admin(cfg: RelayConfig, args: argparse.Namespace) -> int:

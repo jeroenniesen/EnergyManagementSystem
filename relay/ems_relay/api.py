@@ -1,6 +1,6 @@
-"""The public HTTP app, behind the relay's Caddy on ``relay.<domain>``: ``/health`` and
-``/v1/enroll``. The admin portal joins it later. The tunnel's WebSockets are served separately
-(``tunnel.py``).
+"""The public HTTP app, behind the relay's Caddy on ``relay.<domain>``: ``/health``,
+``/v1/enroll`` and the signed push API for Minis (#502, docs/relay-push.md §3). The admin portal
+joins it later. The tunnel's WebSockets are served separately (``tunnel.py``).
 """
 
 from __future__ import annotations
@@ -9,9 +9,9 @@ import json
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
-from .service import EnrollError, RateLimited, RelayService, Unavailable
+from .service import ApiError, EnrollError, RateLimited, RelayService, Unavailable
 from .tunnel import forwarded_ip
 
 MAX_BODY = 4096
@@ -93,5 +93,55 @@ def public_app(service: RelayService) -> FastAPI:
         except Unavailable:
             return _error(503, "unavailable")
         return JSONResponse(result, status_code=201)
+
+    # Mini push API (#502) ----------------------------------------------------------------
+
+    async def signed(request: Request) -> tuple[str, dict[str, Any] | None]:
+        """(mini_id, JSON body or None) of a signed call; ApiError otherwise."""
+        body = await _read_capped(request, MAX_BODY)
+        if body is None:
+            raise ApiError(413, "too_large")
+        mini_id = await service.authenticate_api(
+            request.headers.get("authorization", ""), request.method, request.url.path, body,
+            client_ip(request))
+        if not body:
+            return mini_id, None
+        try:
+            data = json.loads(body)
+        except ValueError:
+            raise ApiError(400, "invalid_request") from None
+        if not isinstance(data, dict):
+            raise ApiError(400, "invalid_request")
+        return mini_id, data
+
+    def refused(exc: ApiError) -> JSONResponse:
+        return JSONResponse(exc.body(), status_code=exc.status)
+
+    @app.post("/v1/push/handles")
+    async def push_handle_create(request: Request):
+        try:
+            mini_id, data = await signed(request)
+            handle = await service.register_handle(mini_id, data or {})
+        except ApiError as exc:
+            return refused(exc)
+        return JSONResponse({"handle": handle}, status_code=201)
+
+    @app.delete("/v1/push/handles/{handle}")
+    async def push_handle_delete(request: Request, handle: str):
+        try:
+            mini_id, _ = await signed(request)
+            await service.remove_handle(mini_id, handle)
+        except ApiError as exc:
+            return refused(exc)
+        return Response(status_code=204)
+
+    @app.post("/v1/push")
+    async def push_send(request: Request):
+        try:
+            mini_id, data = await signed(request)
+            await service.push(mini_id, data or {})
+        except ApiError as exc:
+            return refused(exc)
+        return Response(status_code=202)
 
     return app

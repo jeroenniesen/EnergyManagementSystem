@@ -16,6 +16,9 @@ DELETE /api/remote/devices/{id}          remove any phone (admin)
 POST   /api/remote/devices               a phone claims its device token with the code (no auth)
 POST   /api/remote/devices/self/renew    a phone extends its own token (signed device token)
 DELETE /api/remote/devices/self          a phone removes itself (signed device token)
+POST   /api/remote/devices/self/push     a phone registers for push through the relay (#502;
+                                         signed, the signature covers the JSON body)
+DELETE /api/remote/devices/self/push     a phone stops push through the relay (signed)
 
 ADMIN and interactive-session only (ems/web/authz.py), except the pairing and own-phone routes
 (any user, still session-only) and the claim and device-self routes, which authz lists
@@ -28,8 +31,11 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from ems import apns
 from ems.remote.devices import DEVICE_IDLE, PairingError
 from ems.remote.manager import RemoteError
+from ems.remote.push import decode_push_key
+from ems.remote.relay_client import RelayError
 from ems.web.context import AppContext
 
 _PAIRING_STATUS = {"invalid_request": 400, "invalid_code": 403, "too_many_devices": 409,
@@ -104,6 +110,16 @@ def build_router(ctx: AppContext) -> APIRouter:
     def _devices(request: Request):
         return getattr(request.app.state, "device_store", None)
 
+    async def _drop_push(request: Request, device_id: str) -> None:
+        """A removed phone loses its relay push registration too (#502); best effort."""
+        relay = getattr(request.app.state, "relay_push", None)
+        if relay is not None:
+            await relay.unregister(device_id)
+        else:
+            store = _devices(request)
+            if store is not None:
+                await store.clear_push(device_id)
+
     def _principal(request: Request):
         return request.scope.get("auth_principal")
 
@@ -138,6 +154,7 @@ def build_router(ctx: AppContext) -> APIRouter:
             return _off()
         if not await store.revoke(device_id, user_id=who.user_id):  # only your own
             return JSONResponse({"detail": "not found"}, status_code=404)
+        await _drop_push(request, device_id)
         return Response(status_code=204)
 
     @router.post("/api/remote/devices", response_model=None, status_code=201)
@@ -185,6 +202,47 @@ def build_router(ctx: AppContext) -> APIRouter:
         if device_id is None:
             return JSONResponse({"detail": "device token required"}, status_code=403)
         await store.revoke(device_id)
+        await _drop_push(request, device_id)
+        return Response(status_code=204)
+
+    @router.post("/api/remote/devices/self/push", response_model=None)
+    async def remote_device_push(request: Request):
+        """#502 (docs/relay-push.md §2): register this phone for end-to-end encrypted push
+        through the relay. The access middleware has already verified the signature over the
+        body."""
+        store, device_id = _devices(request), _self_device(request)
+        if store is None:
+            return _off()
+        if device_id is None:
+            return JSONResponse({"detail": "device token required"}, status_code=403)
+        body = await _json(request)
+        token, env, topic = (str(body.get(k) or "") for k in ("apns_token", "env", "topic"))
+        push_key = decode_push_key(body.get("push_key"))
+        alerts, tips = body.get("alerts"), body.get("tips")
+        if not (apns.valid_token(token) and apns.valid_env(env) and apns.valid_topic(topic)
+                and push_key is not None and isinstance(alerts, bool | None)
+                and isinstance(tips, bool | None)):
+            return JSONResponse({"detail": "invalid_request"}, status_code=400)
+        relay = getattr(request.app.state, "relay_push", None)
+        if relay is None or not relay.available():
+            return JSONResponse({"detail": "relay_unavailable"}, status_code=409)
+        try:
+            await relay.register(device_id, token=token, env=env, topic=topic,
+                                 push_key=push_key, alerts=alerts, tips=tips)
+        except RelayError as exc:
+            if exc.code == "invalid_request":  # e.g. a topic the relay does not push to
+                return JSONResponse({"detail": "invalid_request"}, status_code=400)
+            return JSONResponse({"detail": "relay_unavailable"}, status_code=409)
+        return Response(status_code=204)
+
+    @router.delete("/api/remote/devices/self/push", response_model=None)
+    async def remote_device_push_stop(request: Request):
+        store, device_id = _devices(request), _self_device(request)
+        if store is None:
+            return _off()
+        if device_id is None:
+            return JSONResponse({"detail": "device token required"}, status_code=403)
+        await _drop_push(request, device_id)
         return Response(status_code=204)
 
     @router.delete("/api/remote/devices/{device_id}", response_model=None)
@@ -194,6 +252,7 @@ def build_router(ctx: AppContext) -> APIRouter:
             return _off()
         if not await store.revoke(device_id):
             return JSONResponse({"detail": "not found"}, status_code=404)
+        await _drop_push(request, device_id)
         return Response(status_code=204)
 
     return router

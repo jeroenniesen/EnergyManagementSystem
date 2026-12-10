@@ -151,7 +151,13 @@ from ems.planner.summer import sunset_after
 from ems.planner.trading import evaluate_trading, trading_config_from_settings
 from ems.planner.validator import PlanValidation, clamp_plan_power, validate_plan
 from ems.readiness import Readiness, compute_readiness, home_state
-from ems.remote.devices import SIGNATURE_HEADER, DeviceAuthError, DeviceStore
+from ems.remote.devices import (
+    DEVICE_BODY_PATHS,
+    MAX_SIGNED_BODY,
+    SIGNATURE_HEADER,
+    DeviceAuthError,
+    DeviceStore,
+)
 from ems.reporting import (
     apply_year_totals,
     build_report,
@@ -1316,7 +1322,9 @@ def create_app(
         # refusal reason (revoked, expired, bad signature + server time) is kept for the 401.
         if device_store is not None and SIGNATURE_HEADER in request.headers:
             try:
-                device = await device_store.authenticate(token, request.scope, request.headers)
+                device = await device_store.authenticate(
+                    token, request.scope, request.headers,
+                    request.scope.get("ems_signed_body"))
             except DeviceAuthError as exc:
                 request.scope["ems_device_error"] = exc
                 return None
@@ -2031,6 +2039,21 @@ def create_app(
 
         app.state.remote_manager = RemoteManager(app.state, remote_data_dir, remote_port)
     app.state.device_store = device_store
+    # #502: end-to-end encrypted push through the relay, for Minis without an APNs key.
+    app.state.relay_push = None
+    if app.state.remote_manager is not None and device_store is not None:
+        from ems.remote.push import RelayPush
+        from ems.storage.push_devices import preference_allows
+
+        _manager_ref = app.state.remote_manager
+        _prefs_db = auth_store.db_path if auth_store is not None else None
+        app.state.relay_push = RelayPush(
+            _manager_ref.state, device_store, _manager_ref.client,
+            allows=(lambda token, key: preference_allows(_prefs_db, token, key))
+            if _prefs_db else None,
+        )
+        if notifier is not None:
+            notifier.relay_push = app.state.relay_push
     app.state.remote_app = RemoteGate(
         app, enabled=lambda: bool(app.state.remote_enabled),
         resolve=_remote_resolve if device_store is not None else None,
@@ -2141,6 +2164,33 @@ def create_app(
         return JSONResponse(
             {"detail": "cross-origin writes are not allowed"}, status_code=403)
 
+    async def _read_capped_body(receive, limit: int) -> bytes | None:
+        """The whole request body, or None once it passes ``limit`` bytes."""
+        chunks, size = [], 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                return b"".join(chunks)  # disconnected: the route sees what arrived
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > limit:
+                return None
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                return b"".join(chunks)
+
+    def _replay_body(body: bytes):
+        sent = False
+
+        async def receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        return receive
+
     class _AccessMiddleware:
         """One choke point for the whole JSON API (finding 1) — reuses the same `_authorized`
         check the writes always used. Deliberately a PURE-ASGI middleware, not
@@ -2163,6 +2213,17 @@ def create_app(
             if scope["type"] == "http":
                 path = scope.get("path", "")
                 is_write_method = scope.get("method", "GET").upper() in _WRITE_METHODS
+                # #502: the one signed device route with a body. Read it here (capped) so the
+                # device signature can cover it, then hand the same bytes on to the route.
+                if (path in DEVICE_BODY_PATHS and scope.get("method", "GET").upper() == "POST"
+                        and SIGNATURE_HEADER in Request(scope).headers):
+                    body = await _read_capped_body(receive, MAX_SIGNED_BODY)
+                    if body is None:
+                        await JSONResponse({"detail": "request body too large"},
+                                           status_code=413)(scope, receive, send)
+                        return
+                    scope["ems_signed_body"] = body
+                    receive = _replay_body(body)
                 # (1) Same-origin gate — checked BEFORE the token so a cross-site request with a
                 # planted token is still rejected. Covers EVERY /api write (incl. the review's
                 # /api/ai/validate + /api/chat) via this one path; no per-endpoint code.

@@ -77,6 +77,15 @@ _DDL = (
     )
     """,
 )
+# #502 (docs/relay-push.md §2): a paired phone's registration for push through the relay.
+_PUSH_COLUMNS = (("push_token", "TEXT"), ("push_env", "TEXT"), ("push_topic", "TEXT"),
+                 ("push_key", "BLOB"), ("push_handle", "TEXT"),
+                 ("push_alerts", "INTEGER"), ("push_tips", "INTEGER"))
+_PUSH_CLEAR = ("push_token = NULL, push_env = NULL, push_topic = NULL, push_key = NULL, "
+               "push_handle = NULL, push_alerts = NULL, push_tips = NULL")
+# The one device route that carries a body; its SHA-256 is part of the signed message.
+DEVICE_BODY_PATHS = frozenset({"/api/remote/devices/self/push"})
+MAX_SIGNED_BODY = 2048
 
 
 class PairingError(Exception):
@@ -122,6 +131,10 @@ def signing_message(device_id: str, method: str, path: str, ts: int, nonce: str,
                     body: bytes = b"") -> bytes:
     return "\n".join([DOMAIN, device_id, method.upper(), path, str(ts), nonce,
                       hashlib.sha256(body).hexdigest()]).encode("utf-8")
+
+
+def _flag(value: Any) -> bool | None:
+    return None if value is None else bool(value)
 
 
 def parse_signature_header(value: str) -> tuple[int, str, str]:
@@ -206,6 +219,11 @@ class DeviceStore:
         if not self._ready:
             for ddl in _DDL:
                 await db.execute(ddl)
+            cur = await db.execute("PRAGMA table_info(remote_devices)")
+            have = {r[1] for r in await cur.fetchall()}
+            for name, kind in _PUSH_COLUMNS:  # databases from before #502
+                if name not in have:
+                    await db.execute(f"ALTER TABLE remote_devices ADD COLUMN {name} {kind}")
             self._ready = True
         return db
 
@@ -313,7 +331,8 @@ class DeviceStore:
     # signed requests ------------------------------------------------------------------------
 
     async def authenticate(self, token: str, scope: Mapping[str, Any],
-                           headers: Mapping[str, str]) -> Principal | None:
+                           headers: Mapping[str, str],
+                           body: bytes | None = None) -> Principal | None:
         """The principal for a device token with a valid signature; None when ``token`` is not a
         device token at all (so other credential kinds can be tried); DeviceAuthError when it is
         one but the request must be refused."""
@@ -331,7 +350,7 @@ class DeviceStore:
             idle_ref = datetime.fromisoformat(row["last_used_at"] or row["renewed_at"])
             if datetime.fromisoformat(row["expires_at"]) <= now or now - idle_ref > DEVICE_IDLE:
                 raise DeviceAuthError("device_expired")
-            self._verify(row, scope, headers)
+            self._verify(row, scope, headers, body)
             if row["last_used_at"] is None or \
                     now - datetime.fromisoformat(row["last_used_at"]) > _LAST_USED_THROTTLE:
                 await db.execute("UPDATE remote_devices SET last_used_at = ? WHERE id = ?",
@@ -342,7 +361,8 @@ class DeviceStore:
                          token_id=-1, kind=DEVICE_KIND, token_tier=DEVICE_TIER,
                          device_id=row["id"])
 
-    def _verify(self, row, scope: Mapping[str, Any], headers: Mapping[str, str]) -> None:
+    def _verify(self, row, scope: Mapping[str, Any], headers: Mapping[str, str],
+                body: bytes | None = None) -> None:
         server_time = int(self._clock())
         bad = DeviceAuthError("bad_signature", server_time=server_time)
         try:
@@ -350,14 +370,18 @@ class DeviceStore:
             signature = _b64u_decode(sig)
         except ValueError:
             raise bad from None
-        # Device requests never carry a body in v1 (reads, renew, unpair): refuse one outright
-        # rather than buffer it here, so the signature always covers everything that arrives.
-        length = headers.get("content-length", "0").strip() or "0"
-        if length != "0" or "transfer-encoding" in headers:
+        # Device requests carry no body, except on DEVICE_BODY_PATHS, whose body the access
+        # middleware has read (capped) and hands over: the signature then covers it.
+        if body is None:
+            length = headers.get("content-length", "0").strip() or "0"
+            if length != "0" or "transfer-encoding" in headers:
+                raise bad
+        elif scope.get("path") not in DEVICE_BODY_PATHS:
             raise bad
         if abs(server_time - ts) > SKEW_S:
             raise bad
-        msg = signing_message(row["id"], scope.get("method", "GET"), wire_path(scope), ts, nonce)
+        msg = signing_message(row["id"], scope.get("method", "GET"), wire_path(scope), ts, nonce,
+                              body or b"")
         try:
             load_public_key(bytes(row["public_key"])).verify(signature, msg,
                                                             ec.ECDSA(hashes.SHA256()))
@@ -365,6 +389,88 @@ class DeviceStore:
             raise bad from None
         if not self._nonces.fresh(row["id"], nonce):
             raise bad
+
+    # push through the relay (#502) ------------------------------------------------------------
+
+    async def set_push(self, device_id: str, *, token: str, env: str, topic: str, key: bytes,
+                       handle: str, alerts: bool | None = None,
+                       tips: bool | None = None) -> str | None:
+        """Store the phone's registration; returns the handle it replaces (to drop at the relay)
+        when that differs. The relay has one handle per APNs token, so a re-paired phone's older
+        device row (same token or handle) gives its registration up here."""
+        db = await self._connect()
+        try:
+            cur = await db.execute("SELECT push_handle FROM remote_devices WHERE id = ?",
+                                   (device_id,))
+            row = await cur.fetchone()
+            await db.execute(
+                f"UPDATE remote_devices SET {_PUSH_CLEAR} "
+                "WHERE id <> ? AND (push_token = ? OR push_handle = ?)",
+                (device_id, token, handle))
+            await db.execute(
+                "UPDATE remote_devices SET push_token = ?, push_env = ?, push_topic = ?, "
+                "push_key = ?, push_handle = ?, push_alerts = ?, push_tips = ? "
+                "WHERE id = ? AND revoked_at IS NULL",
+                (token, env, topic, key, handle, None if alerts is None else int(alerts),
+                 None if tips is None else int(tips), device_id))
+        finally:
+            await db.close()
+        old = row["push_handle"] if row else None
+        return old if old and old != handle else None
+
+    async def clear_push(self, device_id: str) -> str | None:
+        """Forget a phone's push registration; returns its relay handle when no other device row
+        still uses it (only then may the relay drop it)."""
+        db = await self._connect()
+        try:
+            cur = await db.execute("SELECT push_handle FROM remote_devices WHERE id = ?",
+                                   (device_id,))
+            row = await cur.fetchone()
+            await db.execute(f"UPDATE remote_devices SET {_PUSH_CLEAR} WHERE id = ?",
+                             (device_id,))
+            handle = row["push_handle"] if row else None
+            if handle:
+                cur = await db.execute("SELECT 1 FROM remote_devices WHERE push_handle = ?",
+                                       (handle,))
+                if await cur.fetchone() is not None:
+                    handle = None
+        finally:
+            await db.close()
+        return handle
+
+    async def drop_handle(self, handle: str) -> None:
+        """The relay says the phone's token is dead: forget that registration."""
+        db = await self._connect()
+        try:
+            await db.execute(f"UPDATE remote_devices SET {_PUSH_CLEAR} WHERE push_handle = ?",
+                             (handle,))
+        finally:
+            await db.close()
+
+    async def push_targets(self) -> list[dict[str, Any]]:
+        """Paired phones registered for relay push that may still use their token."""
+        now = self._now()
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT d.id, d.push_token, d.push_key, d.push_handle, d.push_alerts, "
+                "d.push_tips FROM remote_devices d "
+                "JOIN users u ON u.id = d.user_id WHERE d.revoked_at IS NULL "
+                "AND COALESCE(u.disabled, 0) = 0 "
+                "AND d.push_handle IS NOT NULL AND d.push_key IS NOT NULL AND d.expires_at > ? "
+                "AND COALESCE(d.last_used_at, d.renewed_at) > ?",
+                (now.isoformat(), (now - DEVICE_IDLE).isoformat()))
+            rows = await cur.fetchall()
+        finally:
+            await db.close()
+        out: dict[str, dict[str, Any]] = {}
+        for r in rows:  # one push per handle, whatever happened to the rows
+            out.setdefault(r["push_handle"], {"device_id": r["id"], "token": r["push_token"],
+                                              "key": bytes(r["push_key"]),
+                                              "handle": r["push_handle"],
+                                              "alerts": _flag(r["push_alerts"]),
+                                              "tips": _flag(r["push_tips"])})
+        return list(out.values())
 
     # self-service ---------------------------------------------------------------------------
 

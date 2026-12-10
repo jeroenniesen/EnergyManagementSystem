@@ -1,4 +1,4 @@
-"""Relay core: enrolment, invites, Mini revocation and tunnel authentication.
+"""Relay core: enrolment, invites, Mini revocation, tunnel authentication and push (#502).
 
 Every rejection returns the same opaque reason. Details go to the log (never keys, signatures,
 invite codes or tokens).
@@ -9,22 +9,32 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
 from . import crypto
 from .config import RelayConfig
 from .ratelimit import RateLimiter, ip_key
-from .store import AuditEvent, Invite, Mini, MiniIdTaken, Store, StoreError
+from .store import AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, Store, StoreError
 from .tunnel import TunnelDenied
 
 if TYPE_CHECKING:
+    from .apns import Apns
     from .tunnel import TunnelHub
 
 log = logging.getLogger(__name__)
 
 NONCE_TTL_S = 2 * crypto.SIGNATURE_WINDOW_S
 TUNNEL_PURPOSE = "tunnel"
+MAX_HANDLES_PER_MINI = 50
+MAX_PUSH_PAYLOAD = 3072  # base64url characters of the HPKE blob
+PUSHES_PER_MINI_PER_DAY = 300
+PUSHES_PER_HANDLE_PER_HOUR = 60
+_TOKEN_RE = re.compile(r"[0-9a-fA-F]{64,200}")
+_HANDLE_RE = re.compile(r"[A-Za-z0-9_-]{22}")
+_COLLAPSE_RE = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+_PAYLOAD_RE = re.compile(r"[A-Za-z0-9_-]+")
 _AUTH_PARAM = re.compile(r"\s*([a-z_]+)=([A-Za-z0-9_-]{1,128})\s*")
 
 
@@ -38,6 +48,17 @@ class RateLimited(Exception):
 
 class Unavailable(Exception):
     """The store is unreachable; the caller fails closed (503)."""
+
+
+class ApiError(Exception):
+    """A refused Mini API call (docs/relay-push.md §3): HTTP status and error code."""
+
+    def __init__(self, status: int, code: str, **extra: Any):
+        super().__init__(code)
+        self.status, self.code, self.extra = status, code, extra
+
+    def body(self) -> dict[str, Any]:
+        return {"error": self.code, **self.extra}
 
 
 def parse_tunnel_auth(header: str) -> dict[str, str] | None:
@@ -73,6 +94,13 @@ class RelayService:
         self.enroll_global = RateLimiter(100, 3600)  # counts verified attempts only
         self.login_fail_ip = RateLimiter(30, 600)
         self.login_mini = RateLimiter(20, 600)
+        # #502 push
+        self.apns: Apns | None = None  # set by ``serve`` when push is configured
+        self.api_fail_ip = RateLimiter(30, 600)
+        self.push_mini = RateLimiter(PUSHES_PER_MINI_PER_DAY, 86400)
+        self.push_handle = RateLimiter(PUSHES_PER_HANDLE_PER_HOUR, 3600)
+        self.started_at = clock()
+        self._up_since: dict[str, float] = {}  # mini_id → first presence check it was connected
 
     # cache ------------------------------------------------------------------------------
 
@@ -263,6 +291,181 @@ class RelayService:
             raise fail("nonce replay")
         self._seen[mini_id] = now
         return mini_id
+
+    # Mini API (#502) ------------------------------------------------------------------------
+
+    async def authenticate_api(self, header: str, method: str, path: str, body: bytes,
+                               client_ip: str) -> str:
+        """The Mini id of a signed API call, or ``ApiError``. Same rules as the tunnel login:
+        401 for anything unproven, 403 ``revoked`` only after a valid signature."""
+        ip = ip_key(client_ip)
+        now = self.clock()
+        if self.api_fail_ip.blocked(ip):
+            raise ApiError(429, "rate_limited")
+        fields = parse_tunnel_auth(header)
+
+        def fail(why: str) -> ApiError:
+            self.api_fail_ip.hit(ip)
+            log.info("api call rejected", extra={"why": why, "ip": ip,
+                                                "mini_id": (fields or {}).get("mini_id", "")[:12]})
+            return ApiError(401, "bad_signature", relay_time=int(now))
+
+        if fields is None:
+            raise fail("header")
+        try:
+            mini = await self._get_mini(fields["mini_id"])
+        except Unavailable:
+            raise ApiError(503, "unavailable") from None
+        if mini is None:
+            raise fail("unknown")
+        try:
+            req = crypto.SignedRequest(f"api {method.upper()} {path}", mini.mini_id,
+                                       crypto.parse_ts(fields["ts"]), fields["nonce"],
+                                       fields["sig"], digest=crypto.body_digest(body))
+            crypto.verify(req, mini.public_key, now=now)
+        except (ValueError, crypto.SignatureError) as exc:
+            raise fail(str(exc)) from None
+        if not mini.active:
+            raise ApiError(403, "revoked")
+        try:
+            fresh = await self.store.use_nonce(mini.mini_id, req.nonce, now + NONCE_TTL_S)
+        except StoreError:
+            raise ApiError(503, "unavailable") from None
+        if not fresh:
+            raise fail("nonce replay")
+        return mini.mini_id
+
+    async def register_handle(self, mini_id: str, data: dict[str, Any]) -> str:
+        token, env, topic = data.get("token"), data.get("env"), data.get("topic")
+        if not (isinstance(token, str) and _TOKEN_RE.fullmatch(token)
+                and env in ("sandbox", "production") and topic in self.cfg.push_topics):
+            raise ApiError(400, "invalid_request")
+        try:
+            existing = await self.store.list_handles(mini_id)
+            if len(existing) >= MAX_HANDLES_PER_MINI \
+                    and all(h.token != token.lower() for h in existing):
+                raise ApiError(409, "too_many_handles")
+            handle = await self.store.put_handle(PushHandle(
+                crypto.b64url(secrets.token_bytes(16)), mini_id, token.lower(), env, topic,
+                self.clock()))
+        except StoreError:
+            raise ApiError(503, "unavailable") from None
+        return handle.handle
+
+    async def remove_handle(self, mini_id: str, handle: str) -> None:
+        if not _HANDLE_RE.fullmatch(handle):
+            raise ApiError(404, "unknown_handle")
+        try:
+            if not await self.store.delete_handle(mini_id, handle):
+                raise ApiError(404, "unknown_handle")
+        except StoreError:
+            raise ApiError(503, "unavailable") from None
+
+    async def push(self, mini_id: str, data: dict[str, Any]) -> None:
+        """Deliver one encrypted push (§3/§4). Raises ``ApiError`` for every refusal."""
+        from .apns import encrypted_alert
+
+        handle, payload = data.get("handle"), data.get("payload")
+        collapse, priority = data.get("collapse_id"), data.get("priority", "high")
+        if not (isinstance(handle, str) and _HANDLE_RE.fullmatch(handle)
+                and isinstance(payload, str) and _PAYLOAD_RE.fullmatch(payload)
+                and (collapse is None or (isinstance(collapse, str)
+                                          and _COLLAPSE_RE.fullmatch(collapse)))
+                and priority in ("high", "normal")):
+            raise ApiError(400, "invalid_request")
+        if len(payload) > MAX_PUSH_PAYLOAD:
+            raise ApiError(413, "too_large")
+        if self.apns is None:
+            raise ApiError(503, "unavailable")
+        try:
+            h = await self.store.get_handle(mini_id, handle)
+        except StoreError:
+            raise ApiError(503, "unavailable") from None
+        if h is None:  # none, or another Mini's: the same answer
+            raise ApiError(404, "unknown_handle")
+        if h.topic not in self.cfg.push_topics:  # the allowlist was tightened since
+            await self._drop_dead_handle(h)
+            raise ApiError(410, "gone")
+        if not self.push_handle.hit(handle) or not self.push_mini.hit(mini_id):
+            raise ApiError(429, "rate_limited")
+        result = await self.apns.send(token=h.token, env=h.env, topic=h.topic,
+                                      payload=encrypted_alert(handle, payload),
+                                      priority=priority, collapse_id=collapse)
+        if result.gone:
+            await self._drop_dead_handle(h)
+            raise ApiError(410, "gone")
+        if not result.ok:
+            log.warning("apns refused a push", extra={"mini_id": mini_id, "status": result.status,
+                                                      "reason": result.reason})
+            raise ApiError(503, "unavailable")
+
+    async def _drop_dead_handle(self, h: PushHandle) -> None:
+        try:
+            await self.store.delete_handle(h.mini_id, h.handle)
+        except StoreError:
+            log.warning("could not delete a dead push handle", extra={"mini_id": h.mini_id})
+
+    # presence (#502 §6) ---------------------------------------------------------------------
+
+    async def check_presence(self) -> None:
+        """Tell a Mini's phones once when it has been silent for ``offline_after_s``, and once
+        when it has been back for ``online_after_s``. Never raises."""
+        if self.apns is None:
+            return
+        now = self.clock()
+        connected = set(self.hub.connected()) if self.hub is not None else set()
+        for mini_id in connected:
+            self._up_since.setdefault(mini_id, now)
+            self._seen[mini_id] = now  # so silence is measured from the moment it dropped
+        for mini_id in list(self._up_since):
+            if mini_id not in connected:
+                del self._up_since[mini_id]
+        # The relay itself may have been down: its start counts as "seen", so a relay restart
+        # never makes every Mini look offline.
+        seen = self.online()
+        for mini in list(self._minis.values()):
+            if not mini.active:
+                continue
+            try:
+                if mini.offline_alert_at is None:
+                    last = max(seen.get(mini.mini_id, 0.0), self.started_at)
+                    if (mini.mini_id not in connected and now - last >= self.cfg.offline_after_s
+                            and await self._presence_push(mini, "offline")):
+                        mini.offline_alert_at = now
+                        await self.store.set_offline_alert(mini.mini_id, now)
+                else:
+                    up = self._up_since.get(mini.mini_id)
+                    if (up is not None and now - up >= self.cfg.online_after_s
+                            and await self._presence_push(mini, "online")):
+                        mini.offline_alert_at = None
+                        await self.store.set_offline_alert(mini.mini_id, None)
+            except StoreError:
+                log.warning("presence check: store unavailable", extra={"mini_id": mini.mini_id})
+            except Exception as exc:  # noqa: BLE001 - one Mini never stops the sweep
+                log.warning("presence check failed", extra={"mini_id": mini.mini_id,
+                                                            "error": type(exc).__name__})
+
+    async def _presence_push(self, mini: Mini, kind: str) -> bool:
+        """True when the notice is done: delivered to at least one phone, or there is no phone
+        to tell. False (Apple or the network down) retries on the next sweep."""
+        from .apns import presence_alert
+
+        assert self.apns is not None
+        handles = [h for h in await self.store.list_handles(mini.mini_id)
+                   if h.topic in self.cfg.push_topics]
+        log.info("presence push", extra={"mini_id": mini.mini_id, "kind": kind,
+                                         "phones": len(handles)})
+        delivered = live = 0
+        for h in handles:
+            result = await self.apns.send(token=h.token, env=h.env, topic=h.topic,
+                                          payload=presence_alert(kind),
+                                          collapse_id=f"ems-presence-{mini.mini_id}")
+            if result.gone:
+                await self._drop_dead_handle(h)
+                continue
+            live += 1
+            delivered += result.ok
+        return live == 0 or delivered > 0
 
     # housekeeping -------------------------------------------------------------------------
 

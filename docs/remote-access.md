@@ -34,6 +34,12 @@ opt-in. Design, trust boundaries and threat model:
 [`adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Until it ships, VPN is the only
 supported remote path.
 
+**Push through the relay (#502, [`relay-push.md`](relay-push.md)):** a Mini without its own APNs
+key pushes to its paired phones through the relay. Each phone registers an X25519 key at home;
+every notification is HPKE-encrypted for that phone, so the relay and Apple see only an opaque
+handle and ciphertext. The relay also sends one neutral "your EMS is offline" push after 20 minutes
+without contact, and "back online" after 10 minutes of steady contact.
+
 **Built so far (#501):** the remote listener and its policy (`ems/remote/gate.py`). Requests that
 arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy connects) are:
 

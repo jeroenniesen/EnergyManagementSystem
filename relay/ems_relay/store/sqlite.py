@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from . import AuditEvent, Invite, Mini, MiniIdTaken, StoreError
+from . import AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, StoreError
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS invites (
@@ -18,7 +18,12 @@ CREATE TABLE IF NOT EXISTS invites (
 CREATE TABLE IF NOT EXISTS minis (
     mini_id TEXT PRIMARY KEY, public_key TEXT NOT NULL, created_at REAL NOT NULL,
     note TEXT NOT NULL DEFAULT '', invite_hash TEXT NOT NULL DEFAULT '',
-    revoked_at REAL, last_seen_at REAL
+    revoked_at REAL, last_seen_at REAL, offline_alert_at REAL
+);
+CREATE TABLE IF NOT EXISTS push_handles (
+    mini_id TEXT NOT NULL, handle TEXT NOT NULL, token TEXT NOT NULL, env TEXT NOT NULL,
+    topic TEXT NOT NULL, created_at REAL NOT NULL,
+    PRIMARY KEY (mini_id, handle), UNIQUE (mini_id, token)
 );
 CREATE TABLE IF NOT EXISTS nonces (
     scope TEXT NOT NULL, nonce TEXT NOT NULL, expires_at REAL NOT NULL,
@@ -45,6 +50,9 @@ class SqliteStore:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=5000")
         conn.executescript(_SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(minis)")}
+        if "offline_alert_at" not in cols:  # databases from before #502
+            conn.execute("ALTER TABLE minis ADD COLUMN offline_alert_at REAL")
         self._conn = conn
 
     async def close(self) -> None:
@@ -153,6 +161,54 @@ class SqliteStore:
                     [(ts, mid) for mid, ts in seen.items()],
                 )
             )
+
+    async def set_offline_alert(self, mini_id: str, at: float | None) -> None:
+        await self._run(lambda c: c.execute(
+            "UPDATE minis SET offline_alert_at = ? WHERE mini_id = ?", (at, mini_id)))
+
+    # push handles -------------------------------------------------------------------------
+
+    async def put_handle(self, handle: PushHandle) -> PushHandle:
+        def tx(c: sqlite3.Connection) -> PushHandle:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                row = c.execute("SELECT * FROM push_handles WHERE mini_id = ? AND token = ?",
+                                (handle.mini_id, handle.token)).fetchone()
+                if row is not None:
+                    c.execute("UPDATE push_handles SET env = ?, topic = ? WHERE mini_id = ? AND"
+                              " handle = ?", (handle.env, handle.topic, handle.mini_id,
+                                              row["handle"]))
+                    out = PushHandle(**{**dict(row), "env": handle.env, "topic": handle.topic})
+                else:
+                    c.execute("INSERT INTO push_handles (mini_id, handle, token, env, topic,"
+                              " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                              (handle.mini_id, handle.handle, handle.token, handle.env,
+                               handle.topic, handle.created_at))
+                    out = handle
+                c.execute("COMMIT")
+                return out
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+
+        return await self._run(tx)
+
+    async def get_handle(self, mini_id: str, handle: str) -> PushHandle | None:
+        row = await self._run(lambda c: c.execute(
+            "SELECT * FROM push_handles WHERE mini_id = ? AND handle = ?",
+            (mini_id, handle)).fetchone())
+        return PushHandle(**dict(row)) if row else None
+
+    async def list_handles(self, mini_id: str) -> list[PushHandle]:
+        rows = await self._run(lambda c: c.execute(
+            "SELECT * FROM push_handles WHERE mini_id = ? ORDER BY created_at",
+            (mini_id,)).fetchall())
+        return [PushHandle(**dict(r)) for r in rows]
+
+    async def delete_handle(self, mini_id: str, handle: str) -> bool:
+        cur = await self._run(lambda c: c.execute(
+            "DELETE FROM push_handles WHERE mini_id = ? AND handle = ?", (mini_id, handle)))
+        return cur.rowcount == 1
 
     # nonces -------------------------------------------------------------------------------
 

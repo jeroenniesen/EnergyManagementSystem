@@ -25,6 +25,7 @@ _PREFS_DDL = (
     "token TEXT PRIMARY KEY, user TEXT, alerts INTEGER NOT NULL, tips INTEGER NOT NULL)"
 )
 _TIPS = {"appliance_tip", "weekly_digest", "low_solar_tomorrow", "price_opportunity"}
+TIP_KEYS = frozenset(_TIPS)  # the "tips" category; every other pushed key is an "alert"
 
 MAX_DEVICES = 20  # a household, not a fleet: refuse runaway registrations
 MAX_PER_USER = 5  # one account can't crowd out the others
@@ -157,5 +158,26 @@ def list_devices(db_path: str, *, readonly: bool = False, user: str | None = Non
     return [Device(token=t, env=e, topic=tp, user=u) for t, e, tp, u in rows]
 
 
+def preference_allows(db_path: str, token: str, notification_key: str) -> bool:
+    """A phone's alert/tip choice for one notification, by APNs token (also for phones that push
+    through the relay, #502). Without a saved choice: alerts and tips on, the weekly digest off."""
+    column = "tips" if notification_key in _TIPS else "alerts"
+    default = notification_key != "weekly_digest"
+    if not Path(db_path).is_file():
+        return default
+    try:
+        conn = _connect(db_path)
+    except sqlite3.Error:
+        return default
+    try:
+        row = conn.execute(f"SELECT {column} FROM push_preferences WHERE token = ?",
+                           (token,)).fetchone()
+    except sqlite3.Error:
+        return default
+    finally:
+        conn.close()
+    return default if row is None else bool(row[0])
+
+
 __all__ = ["MAX_DEVICES", "MAX_PER_USER", "TABLE", "delete", "delete_many", "init",
-           "list_devices", "upsert"]
+           "TIP_KEYS", "list_devices", "preference_allows", "upsert"]
