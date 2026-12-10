@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from ems.sources.mock import MockSource
 from ems.web.api import create_app
 from ems.web.authz import (
+    DEVICE_SELF_PATHS,
     EXEMPT_PATHS,
     SELF_PREFERENCE_PATHS,
     Tier,
@@ -235,7 +236,10 @@ def test_every_mutating_route_is_write_gated_or_explicitly_exempt():
     # A new mutating route that is none of these fails LOUDLY here with its path, so it can never
     # ship un-triaged past the auth choke point.
     app = create_app(MockSource(), dry_run=True, dev_mode="mock")
-    exempt = EXEMPT_PATHS | app.state.write_exempt_paths | SELF_PREFERENCE_PATHS
+    # #503: a paired phone renewing/removing ITSELF (authz.DEVICE_SELF_PATHS): VIEW, but the
+    # handlers accept only a signed device principal and act only on that one device.
+    exempt = (EXEMPT_PATHS | app.state.write_exempt_paths | SELF_PREFERENCE_PATHS
+              | DEVICE_SELF_PATHS)
     for path in _all_mutating_routes(app):
         assert (
             path in exempt

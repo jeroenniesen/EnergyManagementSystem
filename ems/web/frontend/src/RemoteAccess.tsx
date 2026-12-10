@@ -7,10 +7,11 @@
 // password session) shows a hint instead, and a 404 (an install without remote support) renders
 // nothing. Split like ConsumersCard: `RemoteAccessView` is pure (unit-tested), `RemoteAccess`
 // fetches and polls.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { locale, localized } from "./i18n";
+import { RemotePhones } from "./RemotePhones";
 
 export type TunnelState =
   | "off" | "starting" | "connecting" | "connected" | "error" | "clock_wrong" | "revoked";
@@ -238,6 +239,8 @@ export type RemoteAccessModel = {
   onToggle: (on: boolean) => void;
   onLeave: () => void;
   onConfirmLeave: (on: boolean) => void;
+  /** Paired phones (#503), shown once this Mini is connected; a slot keeps this view pure. */
+  phones?: ReactNode;
 };
 
 export function RemoteAccessView(m: RemoteAccessModel) {
@@ -380,6 +383,7 @@ export function RemoteAccessView(m: RemoteAccessModel) {
           )}
         </dl>
       </details>
+      {m.phones}
       {err}
       {leave}
     </div>
@@ -535,6 +539,7 @@ export function RemoteAccess() {
           return failed;
         })
       }
+      phones={status?.enrolled && status.pins ? <RemotePhones /> : null}
       onConfirmLeave={(on) => {
         setConfirmLeave(on);
         setReturnFocus(!on);

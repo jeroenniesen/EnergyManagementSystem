@@ -1,0 +1,410 @@
+"""Paired phones: one-time pairing codes, device tokens and signed requests (#503).
+
+The contract is ``docs/remote-pairing.md``. In short:
+
+- an admin (password session, LAN) creates a **pairing code**: 128-bit, single use, 10 minutes,
+  stored hashed;
+- the app claims a **device token** with that code over the LAN and registers the public half of a
+  P-256 key that lives in its Secure Enclave;
+- every request with a device token carries an ECDSA signature over method, path, a timestamp, a
+  nonce and the body hash. A token copied off the phone is useless without the key.
+
+Device tokens are VIEW-scoped, expire 90 days after pairing or the last renewal, after 14 days
+unused, and are revocable per device; at most five per user. They live in their own tables in the
+auth database (next to ``users``, so a disabled user's devices stop working at once).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import re
+import secrets
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import aiosqlite
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from ems.storage.auth import Principal
+
+PAIRING_TTL = timedelta(minutes=10)
+DEVICE_TTL = timedelta(days=90)
+DEVICE_IDLE = timedelta(days=14)
+MAX_DEVICES_PER_USER = 5
+SKEW_S = 300
+NONCE_TTL_S = 2 * SKEW_S
+SIGNATURE_HEADER = "x-ems-signature"
+DOMAIN = "ems-device/v1"
+DEVICE_KIND = "device"
+DEVICE_TIER = "view"
+_LAST_USED_THROTTLE = timedelta(minutes=5)
+_CODE_RE = re.compile(r"[A-Z2-9]{26}")
+_NAME_MAX = 64
+# Claim failures (wrong, used or expired codes): a small global budget; the codes are 128-bit, so
+# this only keeps a guessing loop from hammering the database.
+CLAIM_FAILURES = 20
+CLAIM_WINDOW_S = 600.0
+
+_DDL = (
+    """
+    CREATE TABLE IF NOT EXISTS remote_pairing_codes (
+      code_hash  TEXT PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at    TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS remote_devices (
+      id           TEXT PRIMARY KEY,
+      user_id      INTEGER NOT NULL REFERENCES users(id),
+      name         TEXT NOT NULL,
+      token_hash   TEXT NOT NULL UNIQUE,
+      public_key   BLOB NOT NULL,
+      created_at   TEXT NOT NULL,
+      renewed_at   TEXT NOT NULL,
+      expires_at   TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at   TEXT
+    )
+    """,
+)
+
+
+class PairingError(Exception):
+    """A refused claim. ``code`` is safe to return: invalid_request, invalid_code,
+    too_many_devices or rate_limited."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class DeviceAuthError(Exception):
+    """A refused device request; ``detail`` is the contract's 401 code."""
+
+    def __init__(self, detail: str, *, server_time: int | None = None):
+        super().__init__(detail)
+        self.detail = detail
+        self.server_time = server_time
+
+    def body(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"detail": self.detail}
+        if self.server_time is not None:
+            out["server_time"] = self.server_time
+        return out
+
+
+def _hash(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _b64u_decode(s: str) -> bytes:
+    if not re.fullmatch(r"[A-Za-z0-9_-]*", s):
+        raise ValueError("not base64url")
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def new_pairing_code() -> str:
+    """26 characters of RFC 4648 base32 (A-Z, 2-7) over 16 random bytes: 128 bits."""
+    return base64.b32encode(secrets.token_bytes(16)).decode("ascii").rstrip("=")
+
+
+def signing_message(device_id: str, method: str, path: str, ts: int, nonce: str,
+                    body: bytes = b"") -> bytes:
+    return "\n".join([DOMAIN, device_id, method.upper(), path, str(ts), nonce,
+                      hashlib.sha256(body).hexdigest()]).encode("utf-8")
+
+
+def parse_signature_header(value: str) -> tuple[int, str, str]:
+    """``v1 ts=<unix>, nonce=<b64url>, sig=<b64url>`` -> (ts, nonce, sig). ValueError otherwise."""
+    version, _, rest = value.strip().partition(" ")
+    if version != "v1":
+        raise ValueError("unsupported signature version")
+    fields: dict[str, str] = {}
+    for part in rest.split(","):
+        key, sep, val = part.strip().partition("=")
+        if not sep or key in fields or key not in ("ts", "nonce", "sig"):
+            raise ValueError("bad signature header")
+        fields[key] = val
+    if set(fields) != {"ts", "nonce", "sig"} or not re.fullmatch(r"\d{1,12}", fields["ts"]):
+        raise ValueError("bad signature header")
+    if len(_b64u_decode(fields["nonce"])) != 16 or not 8 <= len(fields["sig"]) <= 200:
+        raise ValueError("bad signature header")
+    return int(fields["ts"]), fields["nonce"], fields["sig"]
+
+
+def load_public_key(x963: bytes) -> ec.EllipticCurvePublicKey:
+    if len(x963) != 65 or x963[0] != 4:
+        raise ValueError("expected an uncompressed P-256 point")
+    return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), x963)
+
+
+def wire_path(scope: Mapping[str, Any]) -> str:
+    """The path and query exactly as they came in (what the app signed)."""
+    raw = scope.get("raw_path") or scope.get("path", "").encode("utf-8")
+    path = raw.decode("latin-1") if isinstance(raw, bytes) else str(raw)
+    query = scope.get("query_string") or b""
+    return path + ("?" + query.decode("latin-1") if query else "")
+
+
+@dataclass(frozen=True)
+class Device:
+    id: str
+    user_id: int
+    name: str
+    created_at: str
+    expires_at: str
+    last_used_at: str | None
+
+
+class _Nonces:
+    """Nonces seen in the last ``NONCE_TTL_S`` per device; each works once. In memory: after a
+    restart a request captured in the last five minutes could be replayed once — it would still
+    need to come through TLS that ends on this Mini."""
+
+    def __init__(self, clock: Callable[[], float]):
+        self._clock = clock
+        self._seen: dict[tuple[str, str], float] = {}
+
+    def fresh(self, device_id: str, nonce: str) -> bool:
+        now = self._clock()
+        if len(self._seen) >= 10_000:  # drop what can no longer be replayed
+            self._seen = {k: t for k, t in self._seen.items() if now - t < NONCE_TTL_S}
+        key = (device_id, nonce)
+        t = self._seen.get(key)
+        if t is not None and now - t < NONCE_TTL_S:
+            return False
+        self._seen[key] = now
+        return True
+
+
+class DeviceStore:
+    def __init__(self, db_path: str, *, clock: Callable[[], float] = time.time):
+        self.db_path = db_path
+        self._clock = clock
+        self._nonces = _Nonces(clock)
+        self._claim_failures: dict[str, list[float]] = {}  # per client address
+        self._lock = asyncio.Lock()
+        self._ready = False
+
+    def _now(self) -> datetime:
+        return datetime.fromtimestamp(self._clock(), UTC)
+
+    async def _connect(self) -> aiosqlite.Connection:
+        db = await aiosqlite.connect(self.db_path, isolation_level=None)
+        db.row_factory = aiosqlite.Row
+        await db.execute("PRAGMA busy_timeout=5000")
+        if not self._ready:
+            for ddl in _DDL:
+                await db.execute(ddl)
+            self._ready = True
+        return db
+
+    # pairing codes ----------------------------------------------------------------------------
+
+    async def create_pairing_code(self, user_id: int) -> tuple[str, datetime]:
+        code = new_pairing_code()
+        now = self._now()
+        expires = now + PAIRING_TTL
+        async with self._lock:
+            db = await self._connect()
+            try:
+                await db.execute("DELETE FROM remote_pairing_codes WHERE expires_at < ?",
+                                 (now.isoformat(),))
+                await db.execute(
+                    "INSERT INTO remote_pairing_codes (code_hash, user_id, created_at, expires_at)"
+                    " VALUES (?,?,?,?)", (_hash(code), user_id, now.isoformat(),
+                                          expires.isoformat()))
+            finally:
+                await db.close()
+        return code, expires
+
+    def _claim_budget_left(self, client: str) -> bool:
+        """Failed claims are limited per client address, so one noisy device on the LAN cannot
+        block pairing for everyone (the 128-bit code is what stops guessing)."""
+        now = self._clock()
+        for key in list(self._claim_failures):
+            kept = [t for t in self._claim_failures[key] if now - t < CLAIM_WINDOW_S]
+            if kept:
+                self._claim_failures[key] = kept
+            else:
+                del self._claim_failures[key]
+        return len(self._claim_failures.get(client, ())) < CLAIM_FAILURES
+
+    def _claim_failed(self, client: str) -> None:
+        self._claim_failures.setdefault(client, []).append(self._clock())
+
+    async def claim(self, code: Any, name: Any, public_key_b64: Any,
+                    client: str = "") -> tuple[Device, str]:
+        """Use a pairing code once and register a device. Returns the device and its token.
+        ``client`` is the caller's address, for the failure budget."""
+        if not self._claim_budget_left(client):
+            raise PairingError("rate_limited")
+        if not (isinstance(code, str) and isinstance(name, str)
+                and isinstance(public_key_b64, str)):
+            raise PairingError("invalid_request")
+        name = name.strip()
+        if not 1 <= len(name) <= _NAME_MAX or not name.isprintable():
+            raise PairingError("invalid_request")
+        try:
+            raw_key = base64.b64decode(public_key_b64, validate=True)
+            load_public_key(raw_key)
+        except ValueError:
+            raise PairingError("invalid_request") from None
+        code = re.sub(r"[\s-]", "", code).upper()
+        if not _CODE_RE.fullmatch(code):
+            self._claim_failed(client)
+            raise PairingError("invalid_code")
+        now = self._now()
+        token = secrets.token_urlsafe(32)
+        device_id = "d_" + secrets.token_hex(8)
+        async with self._lock:
+            db = await self._connect()
+            try:
+                await db.execute("BEGIN IMMEDIATE")
+                try:
+                    cur = await db.execute(
+                        "SELECT p.user_id, u.disabled FROM remote_pairing_codes p "
+                        "JOIN users u ON u.id = p.user_id "
+                        "WHERE p.code_hash = ? AND p.used_at IS NULL AND p.expires_at > ?",
+                        (_hash(code), now.isoformat()))
+                    row = await cur.fetchone()
+                    if row is None or row["disabled"]:
+                        await db.execute("ROLLBACK")
+                        self._claim_failed(client)
+                        raise PairingError("invalid_code")
+                    user_id = int(row["user_id"])
+                    await db.execute("UPDATE remote_pairing_codes SET used_at = ? "
+                                     "WHERE code_hash = ?", (now.isoformat(), _hash(code)))
+                    cur = await db.execute(
+                        "SELECT COUNT(*) FROM remote_devices WHERE user_id = ? AND revoked_at "
+                        "IS NULL AND expires_at > ? AND COALESCE(last_used_at, renewed_at) > ?",
+                        (user_id, now.isoformat(), (now - DEVICE_IDLE).isoformat()))
+                    if (await cur.fetchone())[0] >= MAX_DEVICES_PER_USER:
+                        await db.execute("COMMIT")  # the code is spent either way
+                        raise PairingError("too_many_devices")
+                    expires = now + DEVICE_TTL
+                    await db.execute(
+                        "INSERT INTO remote_devices (id, user_id, name, token_hash, public_key, "
+                        "created_at, renewed_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+                        (device_id, user_id, name, _hash(token), raw_key, now.isoformat(),
+                         now.isoformat(), expires.isoformat()))
+                    await db.execute("COMMIT")
+                except PairingError:
+                    raise
+                except BaseException:
+                    await db.execute("ROLLBACK")
+                    raise
+            finally:
+                await db.close()
+        return Device(device_id, user_id, name, now.isoformat(), expires.isoformat(), None), token
+
+    # signed requests ------------------------------------------------------------------------
+
+    async def authenticate(self, token: str, scope: Mapping[str, Any],
+                           headers: Mapping[str, str]) -> Principal | None:
+        """The principal for a device token with a valid signature; None when ``token`` is not a
+        device token at all (so other credential kinds can be tried); DeviceAuthError when it is
+        one but the request must be refused."""
+        now = self._now()
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT d.*, u.username, u.role, u.disabled FROM remote_devices d "
+                "JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?", (_hash(token),))
+            row = await cur.fetchone()
+            if row is None:
+                return None
+            if row["revoked_at"] is not None or row["disabled"]:
+                raise DeviceAuthError("device_revoked")
+            idle_ref = datetime.fromisoformat(row["last_used_at"] or row["renewed_at"])
+            if datetime.fromisoformat(row["expires_at"]) <= now or now - idle_ref > DEVICE_IDLE:
+                raise DeviceAuthError("device_expired")
+            self._verify(row, scope, headers)
+            if row["last_used_at"] is None or \
+                    now - datetime.fromisoformat(row["last_used_at"]) > _LAST_USED_THROTTLE:
+                await db.execute("UPDATE remote_devices SET last_used_at = ? WHERE id = ?",
+                                 (now.isoformat(), row["id"]))
+        finally:
+            await db.close()
+        return Principal(user_id=row["user_id"], username=row["username"], role=row["role"],
+                         token_id=-1, kind=DEVICE_KIND, token_tier=DEVICE_TIER,
+                         device_id=row["id"])
+
+    def _verify(self, row, scope: Mapping[str, Any], headers: Mapping[str, str]) -> None:
+        server_time = int(self._clock())
+        bad = DeviceAuthError("bad_signature", server_time=server_time)
+        try:
+            ts, nonce, sig = parse_signature_header(headers.get(SIGNATURE_HEADER, ""))
+            signature = _b64u_decode(sig)
+        except ValueError:
+            raise bad from None
+        # Device requests never carry a body in v1 (reads, renew, unpair): refuse one outright
+        # rather than buffer it here, so the signature always covers everything that arrives.
+        length = headers.get("content-length", "0").strip() or "0"
+        if length != "0" or "transfer-encoding" in headers:
+            raise bad
+        if abs(server_time - ts) > SKEW_S:
+            raise bad
+        msg = signing_message(row["id"], scope.get("method", "GET"), wire_path(scope), ts, nonce)
+        try:
+            load_public_key(bytes(row["public_key"])).verify(signature, msg,
+                                                            ec.ECDSA(hashes.SHA256()))
+        except (InvalidSignature, ValueError):
+            raise bad from None
+        if not self._nonces.fresh(row["id"], nonce):
+            raise bad
+
+    # self-service ---------------------------------------------------------------------------
+
+    async def renew(self, device_id: str) -> str:
+        now = self._now()
+        expires = (now + DEVICE_TTL).isoformat()
+        db = await self._connect()
+        try:
+            await db.execute("UPDATE remote_devices SET renewed_at = ?, expires_at = ? "
+                             "WHERE id = ? AND revoked_at IS NULL",
+                             (now.isoformat(), expires, device_id))
+        finally:
+            await db.close()
+        return expires
+
+    async def revoke(self, device_id: str, *, user_id: int | None = None) -> bool:
+        db = await self._connect()
+        try:
+            sql = "UPDATE remote_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"
+            args: tuple = (self._now().isoformat(), device_id)
+            if user_id is not None:
+                sql += " AND user_id = ?"
+                args += (user_id,)
+            cur = await db.execute(sql, args)
+            return cur.rowcount > 0
+        finally:
+            await db.close()
+
+    async def list_devices(self) -> list[dict[str, Any]]:
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT d.id, d.name, u.username, d.created_at, d.last_used_at, d.expires_at, "
+                "d.renewed_at FROM remote_devices d JOIN users u ON u.id = d.user_id "
+                "WHERE d.revoked_at IS NULL ORDER BY d.created_at")
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await db.close()
+        now = self._now()
+        for r in rows:
+            idle_ref = datetime.fromisoformat(r["last_used_at"] or r["renewed_at"])
+            r["expired"] = (datetime.fromisoformat(r["expires_at"]) <= now
+                            or now - idle_ref > DEVICE_IDLE)
+            del r["renewed_at"]
+        return rows

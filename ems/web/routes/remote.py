@@ -5,18 +5,31 @@ POST   /api/remote/enroll     {code}     — enrol this Mini with the relay
 POST   /api/remote/enabled    {enabled}  — switch remote access on or off
 DELETE /api/remote            forget the enrolment on this Mini
 
-ADMIN and interactive-session only (ems/web/authz.py). Never reachable on the remote listener.
+Paired phones (#503, docs/remote-pairing.md):
+
+POST   /api/remote/pairing               a one-time pairing code for the QR (admin)
+GET    /api/remote/devices               paired phones (admin)
+DELETE /api/remote/devices/{id}          remove a phone (admin)
+POST   /api/remote/devices               a phone claims its device token with the code (no auth)
+POST   /api/remote/devices/self/renew    a phone extends its own token (signed device token)
+DELETE /api/remote/devices/self          a phone removes itself (signed device token)
+
+ADMIN and interactive-session only (ems/web/authz.py), except the last three, which authz lists
+separately. None of them is reachable on the remote listener.
 """
 from __future__ import annotations
 
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
+from ems.remote.devices import DEVICE_IDLE, PairingError
 from ems.remote.manager import RemoteError
 from ems.web.context import AppContext
 
+_PAIRING_STATUS = {"invalid_request": 400, "invalid_code": 403, "too_many_devices": 409,
+                   "rate_limited": 429}
 _STATUS = {"invalid_code": 400, "already_enrolled": 409, "not_enrolled": 409,
            "state_damaged": 409, "start_failed": 500,
            "rate_limited": 429, "unavailable": 503, "unreachable": 502, "bad_response": 502,
@@ -83,5 +96,83 @@ def build_router(ctx: AppContext) -> APIRouter:
     async def remote_leave(request: Request):
         m = _manager(request)
         return await m.leave() if m is not None else _off()
+
+    def _devices(request: Request):
+        return getattr(request.app.state, "device_store", None)
+
+    def _principal(request: Request):
+        return request.scope.get("auth_principal")
+
+    def _enrolled(request: Request) -> dict[str, Any] | None:
+        m = _manager(request)
+        st = m.status() if m is not None else None
+        return st if st and st.get("enrolled") and st.get("pins") else None
+
+    @router.post("/api/remote/pairing", response_model=None)
+    async def remote_pairing(request: Request):
+        store, st, who = _devices(request), _enrolled(request), _principal(request)
+        if store is None or _manager(request) is None or who is None:
+            return _off()
+        if st is None:
+            return JSONResponse({"detail": "not_enrolled"}, status_code=409)
+        code, expires = await store.create_pairing_code(who.user_id)
+        return {"code": code, "expires_at": expires.isoformat(timespec="seconds"),
+                "remote_url": st["url"], "pins": st["pins"]}
+
+    @router.post("/api/remote/devices", response_model=None, status_code=201)
+    async def remote_device_claim(request: Request):
+        store, st = _devices(request), _enrolled(request)
+        if store is None or st is None:
+            return _off()
+        body = await _json(request)
+        try:
+            device, token = await store.claim(body.get("code"), body.get("name"),
+                                              body.get("public_key"),
+                                              request.client.host if request.client else "")
+        except PairingError as exc:
+            return JSONResponse({"detail": exc.code}, status_code=_PAIRING_STATUS[exc.code])
+        return JSONResponse({
+            "device_id": device.id, "token": token, "remote_url": st["url"],
+            "relay_url": f"https://{st['relay']}", "pins": st["pins"],
+            "expires_at": device.expires_at, "idle_days": DEVICE_IDLE.days,
+        }, status_code=201, headers={"cache-control": "no-store"})
+
+    @router.get("/api/remote/devices", response_model=None)
+    async def remote_devices(request: Request):
+        store = _devices(request)
+        return {"devices": await store.list_devices()} if store is not None else _off()
+
+    def _self_device(request: Request):
+        who = _principal(request)
+        return who.device_id if who is not None and who.kind == "device" else None
+
+    @router.post("/api/remote/devices/self/renew", response_model=None)
+    async def remote_device_renew(request: Request):
+        store, device_id = _devices(request), _self_device(request)
+        if store is None:
+            return _off()
+        if device_id is None:
+            return JSONResponse({"detail": "device token required"}, status_code=403)
+        return {"expires_at": await store.renew(device_id)}
+
+    # Declared before /{device_id}: "self" is never a device id.
+    @router.delete("/api/remote/devices/self", response_model=None)
+    async def remote_device_leave(request: Request):
+        store, device_id = _devices(request), _self_device(request)
+        if store is None:
+            return _off()
+        if device_id is None:
+            return JSONResponse({"detail": "device token required"}, status_code=403)
+        await store.revoke(device_id)
+        return Response(status_code=204)
+
+    @router.delete("/api/remote/devices/{device_id}", response_model=None)
+    async def remote_device_remove(request: Request, device_id: str):
+        store = _devices(request)
+        if store is None:
+            return _off()
+        if not await store.revoke(device_id):
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        return Response(status_code=204)
 
     return router

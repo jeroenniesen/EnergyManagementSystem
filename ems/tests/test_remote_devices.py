@@ -1,0 +1,462 @@
+"""Paired phones (#503, docs/remote-pairing.md): pairing codes, device tokens, signed requests,
+and the routes around them. The signature format is checked against the vectors the iOS app is
+tested with (docs/test-vectors/remote-pairing-v1.json)."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import secrets
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+
+from ems.authn import hash_password
+from ems.remote import devices as dev
+from ems.remote.devices import DeviceAuthError, DeviceStore, PairingError
+from ems.sources.mock import MockSource
+from ems.storage.auth import AuthStore
+from ems.storage.settings import SettingsStore
+from ems.tests.test_remote_gate import DeviceAuth
+from ems.web.api import create_app
+
+VECTORS = json.loads((Path(__file__).parents[2] / "docs" / "test-vectors"
+                      / "remote-pairing-v1.json").read_text())
+PW = "pw12345678"
+URL = "https://abcdefghjkmn.home.example.test"
+PINS = {"primary": "cHJpbWFyeQ==", "backup": "YmFja3Vw"}
+
+
+def b64u(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def new_key() -> tuple[ec.EllipticCurvePrivateKey, str]:
+    key = ec.generate_private_key(ec.SECP256R1())
+    pub = key.public_key().public_bytes(serialization.Encoding.X962,
+                                        serialization.PublicFormat.UncompressedPoint)
+    return key, base64.b64encode(pub).decode()
+
+
+# shared vectors ------------------------------------------------------------------------------
+
+
+def test_the_signature_format_matches_the_shared_vectors():
+    v = VECTORS["device_signature_v1"]
+    pub = dev.load_public_key(base64.b64decode(v["public_key_x963_b64"]))
+    assert len(v["cases"]) >= 3
+    for case in v["cases"]:
+        msg = dev.signing_message(case["device_id"], case["method"], case["path"], case["ts"],
+                                  case["nonce"])
+        assert msg.decode() == case["message"]
+        ts, nonce, sig = dev.parse_signature_header(case["header"])
+        assert (ts, nonce, sig) == (case["ts"], case["nonce"], case["signature"])
+        pub.verify(dev._b64u_decode(sig), msg, ec.ECDSA(hashes.SHA256()))
+
+
+@pytest.mark.parametrize("header", [
+    "", "v2 ts=1, nonce=AAECAwQFBgcICQoLDA0ODw, sig=abcdefgh",
+    "v1 ts=1, nonce=AAECAwQFBgcICQoLDA0ODw",                       # no sig
+    "v1 ts=x, nonce=AAECAwQFBgcICQoLDA0ODw, sig=abcdefgh",         # ts not a number
+    "v1 ts=1, nonce=AAEC, sig=abcdefgh",                           # nonce not 16 bytes
+    "v1 ts=1, ts=2, nonce=AAECAwQFBgcICQoLDA0ODw, sig=abcdefgh",   # duplicate
+    "v1 ts=1, nonce=AAECAwQFBgcICQoLDA0ODw, sig=abc+/def",         # not base64url
+])
+def test_bad_signature_headers_are_refused(header):
+    with pytest.raises(ValueError):
+        ts, nonce, sig = dev.parse_signature_header(header)
+        dev._b64u_decode(sig)
+
+
+def test_pairing_codes_are_128_bit_and_fit_the_contract():
+    codes = {dev.new_pairing_code() for _ in range(50)}
+    assert len(codes) == 50
+    assert all(dev._CODE_RE.fullmatch(c) for c in codes)
+
+
+# the store -----------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self):
+        self.t = time.time()
+
+    def __call__(self) -> float:
+        return self.t
+
+
+@pytest.fixture
+def store(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    clock = Clock()
+
+    async def seed():
+        s = AuthStore(db)
+        await s.init()
+        uid = await s.create_user("admin", hash_password(PW), "admin")
+        other = await s.create_user("viewer", hash_password(PW), "reader")
+        await s.close()
+        return uid, other
+
+    uid, other = asyncio.run(seed())
+    return SimpleNamespace(s=DeviceStore(db, clock=clock), clock=clock, uid=uid, other=other,
+                           db=db)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def signed(device_id: str, key, method="GET", path="/api/status", *, ts=None, nonce=None,
+           sign_path=None) -> dict[str, str]:
+    ts = int(time.time()) if ts is None else ts
+    nonce = nonce or b64u(secrets.token_bytes(16))
+    msg = dev.signing_message(device_id, method, sign_path or path, ts, nonce)
+    sig = b64u(key.sign(msg, ec.ECDSA(hashes.SHA256())))
+    return {"x-ems-signature": f"v1 ts={ts}, nonce={nonce}, sig={sig}"}
+
+
+def scope(method="GET", path="/api/status", query=b""):
+    return {"method": method, "path": path, "raw_path": path.encode(), "query_string": query}
+
+
+def test_a_code_works_once_and_binds_the_device_to_its_user(store):
+    key, pub = new_key()
+    code, expires = run(store.s.create_pairing_code(store.uid))
+    device, token = run(store.s.claim(code, " Phone ", pub))
+    assert device.user_id == store.uid and device.name == "Phone"
+    assert device.id.startswith("d_") and len(token) >= 40
+    with pytest.raises(PairingError) as exc:
+        run(store.s.claim(code, "Phone", pub))
+    assert exc.value.code == "invalid_code"
+    p = run(store.s.authenticate(token, scope(), signed(device.id, key)))
+    assert (p.kind, p.token_tier, p.user_id, p.device_id) == ("device", "view", store.uid,
+                                                               device.id)
+
+
+def test_codes_expire_after_ten_minutes(store):
+    _, pub = new_key()
+    code, _ = run(store.s.create_pairing_code(store.uid))
+    store.clock.t += dev.PAIRING_TTL.total_seconds() + 1
+    with pytest.raises(PairingError) as exc:
+        run(store.s.claim(code, "Phone", pub))
+    assert exc.value.code == "invalid_code"
+
+
+@pytest.mark.parametrize(("code", "name", "pub", "err"), [
+    ("A" * 26, "Phone", "x", "invalid_request"),           # key not base64
+    ("A" * 26, "Phone", base64.b64encode(b"\x04" + b"\x00" * 64).decode(), "invalid_request"),
+    ("A" * 26, "", None, "invalid_request"),                # empty name
+    ("A" * 26, "x" * 65, None, "invalid_request"),          # name too long
+    ("A" * 26, "a\nb", None, "invalid_request"),            # not printable
+    (123, "Phone", None, "invalid_request"),
+    ("short", "Phone", None, "invalid_code"),
+    ("A" * 26, "Phone", None, "invalid_code"),              # well-formed but unknown
+])
+def test_bad_claims(store, code, name, pub, err):
+    pub = pub if pub is not None else new_key()[1]
+    with pytest.raises(PairingError) as exc:
+        run(store.s.claim(code, name, pub))
+    assert exc.value.code == err
+
+
+def test_failed_claims_are_rate_limited(store):
+    _, pub = new_key()
+    for _ in range(dev.CLAIM_FAILURES):
+        with pytest.raises(PairingError):
+            run(store.s.claim("A" * 26, "Phone", pub))
+    code, _ = run(store.s.create_pairing_code(store.uid))
+    with pytest.raises(PairingError) as exc:
+        run(store.s.claim(code, "Phone", pub))  # even a good code waits
+    assert exc.value.code == "rate_limited"
+    store.clock.t += dev.CLAIM_WINDOW_S + 1
+    code, _ = run(store.s.create_pairing_code(store.uid))  # the first one has expired by now
+    run(store.s.claim(code, "Phone", pub))
+
+
+def test_the_claim_budget_is_per_client(store):
+    _, pub = new_key()
+    for _ in range(dev.CLAIM_FAILURES):
+        with pytest.raises(PairingError):
+            run(store.s.claim("A" * 26, "Phone", pub, "10.0.0.66"))
+    code, _ = run(store.s.create_pairing_code(store.uid))
+    run(store.s.claim(code, "Phone", pub, "10.0.0.7"))  # the noisy neighbour blocks only itself
+
+
+def test_at_most_five_devices_per_user(store):
+    for i in range(dev.MAX_DEVICES_PER_USER):
+        code, _ = run(store.s.create_pairing_code(store.uid))
+        run(store.s.claim(code, f"Phone {i}", new_key()[1]))
+    code, _ = run(store.s.create_pairing_code(store.uid))
+    with pytest.raises(PairingError) as exc:
+        run(store.s.claim(code, "One too many", new_key()[1]))
+    assert exc.value.code == "too_many_devices"
+    other, _ = run(store.s.create_pairing_code(store.other))  # another user is not affected
+    run(store.s.claim(other, "Theirs", new_key()[1]))
+
+
+def pair(store, name="Phone"):
+    key, pub = new_key()
+    code, _ = run(store.s.create_pairing_code(store.uid))
+    device, token = run(store.s.claim(code, name, pub))
+    return device, token, key
+
+
+def refused(store, token, sc, headers) -> DeviceAuthError:
+    with pytest.raises(DeviceAuthError) as exc:
+        run(store.s.authenticate(token, sc, headers))
+    return exc.value
+
+
+def test_every_refusal_has_its_reason(store):
+    device, token, key = pair(store)
+    other_key, _ = new_key()
+    now = int(store.clock())
+    assert refused(store, token, scope(), signed(device.id, other_key)).detail == "bad_signature"
+    e = refused(store, token, scope(), signed(device.id, key, ts=now - dev.SKEW_S - 5))
+    assert e.detail == "bad_signature" and e.server_time == now  # the app can spot its clock
+    assert refused(store, token, scope(path="/api/dashboard"),
+                   signed(device.id, key)).detail == "bad_signature"  # signed another path
+    assert refused(store, token, scope(method="POST"),
+                   signed(device.id, key)).detail == "bad_signature"  # signed another method
+    assert refused(store, token, scope(), {}).detail == "bad_signature"
+    body = {**signed(device.id, key), "content-length": "2"}
+    assert refused(store, token, scope(), body).detail == "bad_signature"
+    assert run(store.s.authenticate("not-a-device-token", scope(), signed(device.id, key))) \
+        is None
+
+
+def test_the_query_string_is_signed(store):
+    device, token, key = pair(store)
+    sc = scope(path="/api/car/sessions", query=b"days=7")
+    ok = signed(device.id, key, path="/api/car/sessions?days=7")
+    assert run(store.s.authenticate(token, sc, ok)) is not None
+    wrong = signed(device.id, key, path="/api/car/sessions?days=8")
+    assert refused(store, token, sc, wrong).detail == "bad_signature"
+
+
+def test_a_nonce_works_once(store):
+    device, token, key = pair(store)
+    headers = signed(device.id, key)
+    assert run(store.s.authenticate(token, scope(), headers)) is not None
+    assert refused(store, token, scope(), headers).detail == "bad_signature"
+
+
+def test_revoked_and_expired_devices(store):
+    device, token, key = pair(store)
+    assert run(store.s.revoke(device.id))
+    assert refused(store, token, scope(), signed(device.id, key)).detail == "device_revoked"
+
+    device, token, key = pair(store, "Second")
+    store.clock.t += dev.DEVICE_IDLE.total_seconds() + 60  # 14 days unused
+    e = refused(store, token, scope(), signed(device.id, key, ts=int(store.clock())))
+    assert e.detail == "device_expired"
+
+
+def test_renewal_extends_the_absolute_lifetime(store):
+    device, token, key = pair(store)
+    for _ in range(9):  # used every 10 days, renewed each time: still valid after 90 days
+        store.clock.t += 10 * 86400
+        assert run(store.s.authenticate(token, scope(),
+                                        signed(device.id, key, ts=int(store.clock()))))
+        run(store.s.renew(device.id))
+    store.clock.t += 10 * 86400
+    assert run(store.s.authenticate(token, scope(), signed(device.id, key, ts=int(store.clock()))))
+
+    other, token2, key2 = pair(store, "Not renewed")
+    for _ in range(8):  # used every 10 days, never renewed: refused after 90 days
+        store.clock.t += 10 * 86400
+        run(store.s.authenticate(token2, scope(), signed(other.id, key2, ts=int(store.clock()))))
+    store.clock.t += 10 * 86400 + 60
+    e = refused(store, token2, scope(), signed(other.id, key2, ts=int(store.clock())))
+    assert e.detail == "device_expired"
+
+
+def test_a_disabled_user_loses_their_devices(store):
+    device, token, key = pair(store)
+
+    async def disable():
+        import aiosqlite
+
+        async with aiosqlite.connect(store.db) as db:
+            await db.execute("UPDATE users SET disabled = 1 WHERE id = ?", (store.uid,))
+            await db.commit()
+
+    run(disable())
+    assert refused(store, token, scope(), signed(device.id, key)).detail == "device_revoked"
+
+
+def test_the_device_list_shows_no_secrets(store):
+    pair(store, "Kitchen")
+    rows = run(store.s.list_devices())
+    assert [r["name"] for r in rows] == ["Kitchen"]
+    assert set(rows[0]) == {"id", "name", "username", "created_at", "last_used_at", "expires_at",
+                            "expired"}
+
+
+# routes, through the real app ----------------------------------------------------------------
+
+
+class FakeManager:
+    def status(self):
+        return {"enrolled": True, "enabled": True, "relay": "relay.example.test", "url": URL,
+                "pins": PINS}
+
+    async def start(self):
+        pass
+
+    async def stop(self):
+        pass
+
+
+@pytest.fixture
+def web(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+
+    async def seed():
+        s = AuthStore(db)
+        await s.init()
+        uid = await s.create_user("admin", hash_password(PW), "admin")
+        access = await s.create_token(uid, "access", name="admin", tier="admin")
+        await s.close()
+        return access
+
+    access = asyncio.run(seed())
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock",
+                     settings_store=SettingsStore(db),
+                     override_store=SettingsStore(db, table="runtime_state"),
+                     auth_store=AuthStore(db))
+    with TestClient(app) as lan:
+        app.state.remote_manager = FakeManager()
+        login = lan.post("/api/auth/login", json={"username": "admin", "password": PW})
+        session = {"Authorization": f"Bearer {login.json()['token']}"}
+        yield SimpleNamespace(app=app, lan=lan, session=session,
+                              access={"Authorization": f"Bearer {access}"})
+
+
+def claim(w, name="iPhone"):
+    code = w.lan.post("/api/remote/pairing", headers=w.session).json()["code"]
+    key, pub = new_key()
+    r = w.lan.post("/api/remote/devices", json={"code": code, "name": name, "public_key": pub})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    return body, DeviceAuth(body["device_id"], body["token"], key)
+
+
+def test_pairing_flow_over_the_lan(web):
+    r = web.lan.post("/api/remote/pairing", headers=web.session)
+    assert r.status_code == 200
+    p = r.json()
+    assert dev._CODE_RE.fullmatch(p["code"]) and p["remote_url"] == URL and p["pins"] == PINS
+    body, auth = claim(web)
+    assert body["remote_url"] == URL and body["pins"] == PINS
+    assert body["relay_url"] == "https://relay.example.test" and body["idle_days"] == 14
+    # A signed device token reads on the LAN, VIEW only.
+    assert web.lan.get("/api/status", auth=auth).status_code == 200
+    assert web.lan.post("/api/override", auth=auth).status_code == 403
+    # A device request never carries a body: refused before anything reads it.
+    assert web.lan.post("/api/override", json={}, auth=auth).json()["detail"] == "bad_signature"
+    assert web.lan.get("/api/remote", auth=auth).status_code == 403
+    assert web.lan.get("/api/remote/devices", auth=auth).status_code == 403
+    # Without the signature the token is nothing.
+    assert web.lan.get("/api/status",
+                       headers={"Authorization": f"Bearer {body['token']}"}).status_code == 401
+
+
+def test_pairing_needs_an_admin_session(web):
+    assert web.lan.post("/api/remote/pairing").status_code == 401
+    assert web.lan.post("/api/remote/pairing", headers=web.access).status_code == 403
+    assert web.lan.get("/api/remote/devices", headers=web.access).status_code == 403
+
+
+def test_pairing_needs_an_enrolled_mini(web):
+    web.app.state.remote_manager = SimpleNamespace(status=lambda: {"enrolled": False})
+    r = web.lan.post("/api/remote/pairing", headers=web.session)
+    assert r.status_code == 409 and r.json() == {"detail": "not_enrolled"}
+    r = web.lan.post("/api/remote/devices", json={"code": "A" * 26, "name": "x",
+                                                   "public_key": new_key()[1]})
+    assert r.status_code == 404
+
+
+def test_claim_errors(web):
+    r = web.lan.post("/api/remote/devices", json={"code": "A" * 26, "name": "x",
+                                                   "public_key": new_key()[1]})
+    assert r.status_code == 403 and r.json() == {"detail": "invalid_code"}
+    r = web.lan.post("/api/remote/devices", json={"code": "A" * 26})
+    assert r.status_code == 400 and r.json() == {"detail": "invalid_request"}
+
+
+def test_a_phone_renews_and_removes_itself(web):
+    body, auth = claim(web)
+    r = web.lan.post("/api/remote/devices/self/renew", auth=auth)
+    assert r.status_code == 200 and r.json()["expires_at"] >= body["expires_at"]
+    # A LAN session cannot pose as a device.
+    assert web.lan.post("/api/remote/devices/self/renew",
+                        headers=web.session).status_code == 403
+    assert web.lan.delete("/api/remote/devices/self", auth=auth).status_code == 204
+    r = web.lan.get("/api/status", auth=auth)
+    assert r.status_code == 401 and r.json() == {"detail": "device_revoked"}
+
+
+def test_the_admin_lists_and_removes_phones(web):
+    body, auth = claim(web, "Kitchen iPad")
+    devices = web.lan.get("/api/remote/devices", headers=web.session).json()["devices"]
+    assert [d["name"] for d in devices] == ["Kitchen iPad"]
+    assert "token" not in json.dumps(devices) and body["token"] not in json.dumps(devices)
+    assert web.lan.delete(f"/api/remote/devices/{body['device_id']}",
+                          headers=web.session).status_code == 204
+    assert web.lan.delete(f"/api/remote/devices/{body['device_id']}",
+                          headers=web.session).status_code == 404
+    assert web.lan.get("/api/status", auth=auth).json() == {"detail": "device_revoked"}
+
+
+def test_away_a_paired_phone_reads_and_nothing_else(web):
+    body, auth = claim(web)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    assert remote.get("/api/status", auth=auth).status_code == 200
+    assert remote.get("/api/dashboard", auth=auth).status_code == 200
+    # Pairing and self-service are LAN only.
+    assert remote.post("/api/remote/devices", json={}).status_code == 404
+    assert remote.post("/api/remote/devices/self/renew", auth=auth).status_code == 404
+    assert remote.post("/api/remote/pairing", auth=auth).status_code == 404
+    # The refusal reason reaches the app.
+    web.lan.delete(f"/api/remote/devices/{body['device_id']}", headers=web.session)
+    r = remote.get("/api/status", auth=auth)
+    assert r.status_code == 401 and r.json() == {"detail": "device_revoked"}
+
+
+def test_a_session_with_a_stray_signature_header_still_works(web):
+    headers = {**web.session, "X-EMS-Signature": "v1 ts=1, nonce=x, sig=y"}
+    assert web.lan.get("/api/status", headers=headers).status_code == 200
+
+
+def test_a_refused_device_never_locks_the_listener(web, monkeypatch):
+    from ems.remote import gate as gate_mod
+
+    body, auth = claim(web)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    web.lan.delete(f"/api/remote/devices/{body['device_id']}", headers=web.session)
+    for _ in range(gate_mod.FAIL_LIMIT + 3):  # the app keeps telling why, never "locked out"
+        r = remote.get("/api/status", auth=auth)
+        assert r.status_code == 401 and r.json() == {"detail": "device_revoked"}
+    _, other = claim(web, "Other")
+    assert remote.get("/api/status", auth=other).status_code == 200
+
+
+def test_each_phone_has_its_own_rate_limit(web, monkeypatch):
+    from ems.remote import gate as gate_mod
+
+    monkeypatch.setattr(gate_mod, "PER_TOKEN_LIMIT", 2)
+    _, a = claim(web, "A")
+    _, b = claim(web, "B")
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    assert [remote.get("/api/status", auth=a).status_code for _ in range(3)] == [200, 200, 429]
+    assert remote.get("/api/status", auth=b).status_code == 200
