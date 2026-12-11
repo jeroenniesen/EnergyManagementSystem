@@ -3959,6 +3959,66 @@
           }
         }
       }
+    },
+    "Today and tomorrow": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vandaag en morgen"
+          }
+        }
+      }
+    },
+    "Cheap hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkope uren"
+          }
+        }
+      }
+    },
+    "Expensive hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dure uren"
+          }
+        }
+      }
+    },
+    "- - Battery plan": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- - Batterijplan"
+          }
+        }
+      }
+    },
+    "Cheap %@–%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop %1$@–%2$@"
+          }
+        }
+      }
+    },
+    "Opens the battery plan": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opent het batterijplan"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
