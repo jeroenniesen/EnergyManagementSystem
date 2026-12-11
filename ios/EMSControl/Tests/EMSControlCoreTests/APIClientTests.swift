@@ -255,7 +255,7 @@ final class APIClientTests: XCTestCase {
                 "kind": "shift", "start": start.addingTimeInterval(3600).ISO8601Format(),
                 "end": start.addingTimeInterval(3 * 3600).ISO8601Format(), "saving_eur": 0.27,
                 "avg_eur_per_kwh": 0.08, "assumed_kwh": 2.2, "uses_solar": true,
-                "time_zone": "Europe/Amsterdam",
+                "time_zone": "Europe/Amsterdam", "quiet_hours": "22:00-07:00",
             ],
         ])
         let transport = RecordingTransport(data: data)
@@ -265,6 +265,8 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(transport.lastRequest?.url?.query, "horizon=24h")
         XCTAssertEqual(response.horizonHours, 24)
         let tip = try XCTUnwrap(response.advice)
+        XCTAssertTrue(tip.usesSolar)
+        XCTAssertTrue(tip.respectsQuietHours)
         XCTAssertEqual(tip.washAdvice(at: start),
                        .wait(start: start.addingTimeInterval(3600), end: start.addingTimeInterval(3 * 3600), savingEUR: 0.27))
         XCTAssertEqual(tip.washAdvice(at: start.addingTimeInterval(4000)), .startNow)

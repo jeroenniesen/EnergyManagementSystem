@@ -170,7 +170,15 @@ struct DashboardView: View {
                                         Text("Prices are close together.")
                                     }
                                     if current.fromServer {
-                                        Text("Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power and quiet hours are included.")
+                                        let tip = dashboardStore.washAdviceAhead?.advice
+                                        if tip?.usesSolar == true {
+                                            Text("Mostly on your own solar power.")
+                                        }
+                                        if tip?.respectsQuietHours == true {
+                                            Text("Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power and quiet hours are included.")
+                                        } else {
+                                            Text("Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power is included.")
+                                        }
                                     } else {
                                         Text("Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.")
                                     }

@@ -199,6 +199,12 @@ public struct ApplianceTip: Decodable, Equatable, Sendable {
     public let timeZone: String?
     /// "now" / "shift" / "flat" on the 24 h dashboard advice; absent on the push-style advice.
     public let kind: String?
+    /// The quiet hours the 24 h advice respected ("22:00-07:00"); empty or absent when none are set.
+    public let quietHours: String?
+
+    public var respectsQuietHours: Bool {
+        !(quietHours ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     /// The card's advice at `now`: a window that has started reads as "now", one that has ended
     /// is no advice. Saving is against an average moment in the next 24 hours.

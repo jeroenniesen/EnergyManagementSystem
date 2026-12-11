@@ -15,7 +15,7 @@ const DONE_KEY = "ems.move.done";
 
 export const MOVE_COPY = localized({
   nl: {
-    title: "Jouw zet vandaag",
+    title: "Handig moment",
     shift: (day: string, from: string, to: string) => `Zet de was- of vaatwasser aan ${day} tussen ${from} en ${to}`,
     today: "vandaag",
     tomorrow: "morgen",
@@ -25,8 +25,9 @@ export const MOVE_COPY = localized({
     nowDetail: "Goedkoper wordt het de komende 24 uur niet.",
     flat: "Het maakt de komende 24 uur weinig uit wanneer je wast",
     flatDetail: "De prijzen liggen dicht bij elkaar.",
-    assumption: (kwh: string) =>
-      `Aanname: een was- én een vaatwasbeurt samen (${kwh} kWh) in 2 uur. Je eigen zon en stille uren zijn meegerekend.`,
+    assumption: (kwh: string, quiet: boolean) =>
+      `Aanname: een was- én een vaatwasbeurt samen (${kwh} kWh) in 2 uur. ${
+        quiet ? "Je eigen zon en stille uren zijn meegerekend." : "Je eigen zon is meegerekend."}`,
     done: "Gedaan",
     doneMsg: "Top — gedaan voor vandaag.",
     undo: "Ongedaan maken",
@@ -35,7 +36,7 @@ export const MOVE_COPY = localized({
     icsBody: (v: string) => `Goedkoopste moment in de komende 24 uur (≈ ${v} goedkoper dan gemiddeld).`,
   },
   en: {
-    title: "Your move today",
+    title: "Good time to run appliances",
     shift: (day: string, from: string, to: string) =>
       `Run the washing machine or dishwasher ${day} between ${from} and ${to}`,
     today: "today",
@@ -46,8 +47,9 @@ export const MOVE_COPY = localized({
     nowDetail: "It won't get cheaper in the next 24 hours.",
     flat: "It hardly matters when you run it in the next 24 hours",
     flatDetail: "Prices are close together.",
-    assumption: (kwh: string) =>
-      `Assumption: one washing machine and one dishwasher run together (${kwh} kWh) over 2 hours. Your own solar and quiet hours are included.`,
+    assumption: (kwh: string, quiet: boolean) =>
+      `Assumption: one washing machine and one dishwasher run together (${kwh} kWh) over 2 hours. ${
+        quiet ? "Your own solar and quiet hours are included." : "Your own solar is included."}`,
     done: "Done",
     doneMsg: "Nice — done for today.",
     undo: "Undo",
@@ -67,24 +69,26 @@ export type ApplianceAdvice = {
   avg_eur_per_kwh: number;
   assumed_kwh: number;
   uses_solar: boolean;
+  quiet_hours?: string;
 };
 
 export type DashboardMove =
-  | { kind: "shift" | "now"; start: Date; end: Date; savingEur: number; avgEur: number; usesSolar: boolean; kwh: number }
-  | { kind: "flat"; kwh: number }
+  | { kind: "shift" | "now"; start: Date; end: Date; savingEur: number; avgEur: number; usesSolar: boolean; kwh: number; quiet: boolean }
+  | { kind: "flat"; kwh: number; quiet: boolean }
   | { kind: "none" };
 
 export function moveFromAdvice(advice: ApplianceAdvice | null | undefined, now: Date): DashboardMove {
   if (!advice) return { kind: "none" };
   const kwh = Number.isFinite(advice.assumed_kwh) ? advice.assumed_kwh : 2.2;
-  if (advice.kind === "flat") return { kind: "flat", kwh };
+  const quiet = Boolean(advice.quiet_hours?.trim());
+  if (advice.kind === "flat") return { kind: "flat", kwh, quiet };
   const start = new Date(advice.start);
   const end = new Date(advice.end);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return { kind: "none" };
   // A window that has already ended is no advice; one that has started is "now".
   if (end.getTime() <= now.getTime()) return { kind: "none" };
   const kind = advice.kind === "shift" && start.getTime() > now.getTime() ? "shift" : "now";
-  return { kind, start, end, savingEur: advice.saving_eur, avgEur: advice.avg_eur_per_kwh, usesSolar: advice.uses_solar, kwh };
+  return { kind, start, end, savingEur: advice.saving_eur, avgEur: advice.avg_eur_per_kwh, usesSolar: advice.uses_solar, kwh, quiet };
 }
 
 function dayKey(d: Date): string {
@@ -217,7 +221,7 @@ export function TodaysMove({ move, now }: TodaysMoveState) {
               <p className="todays-move-saving">{T.flatDetail}</p>
             </>
           )}
-          <p className="todays-move-assumption">{T.assumption(move.kwh.toLocaleString(locale()))}</p>
+          <p className="todays-move-assumption">{T.assumption(move.kwh.toLocaleString(locale()), move.quiet)}</p>
           <div className="todays-move-actions">
             <button type="button" className="btn-primary" data-testid="todays-move-mark-done" onClick={() => setDoneState(true)}>
               {T.done}
