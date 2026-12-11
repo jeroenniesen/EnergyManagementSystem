@@ -5,6 +5,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
+  ([docs/ios-testflight.md](docs/ios-testflight.md)).
+
 ## [0.1.0] - 2026-12-11
 
 First tagged release. Installs and upgrades now follow releases instead of `main`.
