@@ -39,6 +39,13 @@ PAGE_CSP = ("default-src 'none'; style-src 'self'; img-src 'self'; form-action '
 
 ClientIp = Callable[[Request], str]
 
+# The admin menu, in order. A POST from one of these pages returns to it.
+ADMIN_PAGES = (("/admin", "Overview"), ("/admin/requests", "Requests"),
+               ("/admin/accounts", "Accounts"), ("/admin/homes", "Homes"),
+               ("/admin/invites", "Invites"), ("/admin/log", "Log"),
+               ("/admin/settings", "Your login"))
+ADMIN_PATHS = frozenset(p for p, _ in ADMIN_PAGES)
+
 
 def esc(value: object) -> str:
     return html.escape(str(value), quote=True)
@@ -72,6 +79,14 @@ def field(name: str, label: str, kind: str = "text", value: str = "",
     val = f' value="{esc(value)}"' if value and kind != "password" else ""
     return (f'<label for="f-{name}">{esc(label)}</label>'
             f'<input id="f-{name}" name="{name}" type="{kind}"{val}{ac}{req}>')
+
+
+def code_box(value: str, label: str) -> str:
+    """A code shown once: a read-only field, so one tap selects all of it for copying (no
+    JavaScript under the CSP)."""
+    return (f'<p class="invite"><input class="code" type="text" readonly value="{esc(value)}" '
+            f'aria-label="{esc(label)}" size="{max(len(value), 8)}" spellcheck="false" '
+            f'autocomplete="off"></p>')
 
 
 def hidden(name: str, value: str) -> str:
@@ -181,7 +196,11 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
                     s.flash = {"error": exc.code}
                 except StoreError:
                     s.flash = {"error": "unavailable"}
-                return redirect("/admin" if role == "admin" else "/account")
+                if role == "admin":
+                    back = form.get("back", "")
+                    return redirect(back if back in ADMIN_PATHS else "/admin")
+                return redirect("/account/password" if request.url.path == "/account/password"
+                                else "/account")
             handler.__name__ = fn.__name__
             return handler
         return wrap
@@ -210,8 +229,17 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
     def user_nav(lg: str, csrf: str | None) -> str:
         if csrf is None:
             return ""
-        return (f'<nav><a href="/account">{esc(t("account", lg))}</a>'
+        return (f'<nav><a href="/account">{esc(t("your_home", lg))}</a>'
+                f'<a href="/account/password">{esc(t("change_password", lg))}</a>'
                 f'{button_form("/logout", csrf, t("logout", lg))}</nav>')
+
+    def steps(lg: str, done: int = 0) -> str:
+        """The three steps from account to a connected home; ``done`` of them are ticked."""
+        items = ""
+        for i, key in enumerate(("step_account", "step_code", "step_paste")):
+            cls = "done" if i < done else "current" if i == done else ""
+            items += f'<li class="{cls}">{esc(t(key, lg))}</li>'
+        return f'<ol class="steps">{items}</ol>'
 
     # static and landing ------------------------------------------------------------------
 
@@ -227,8 +255,9 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
         if cfg.signup_mode != "off":
             links = (f'<a class="button primary" href="/signup">{esc(t("signup", lg))}</a> '
                      + links)
-        body = (f'<h1>{esc(t("product", lg))}</h1><p>{esc(t("intro", lg))}</p>'
-                f'<p class="actions">{links}</p>')
+        body = (f'<h1>{esc(t("product", lg))}</h1><p class="lead">{esc(t("intro", lg))}</p>'
+                f'<p class="actions">{links}</p><h2>{esc(t("how_title", lg))}</h2>'
+                + steps(lg) + f'<p class="muted">{esc(t("needs", lg))}</p>')
         return page(t("product", lg), body, lg)
 
     # sign-up -------------------------------------------------------------------------------
@@ -346,53 +375,84 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
             return redirect("/login")
         s, account = got
         flash, s.flash = s.flash, {}
-        body = f'<h1>{esc(t("account", lg))}</h1><p class="muted">{esc(account.email)}</p>'
+        greeting = t("hello", lg, name=account.name) if account.name else t("your_home", lg)
+        body = f'<h1>{esc(greeting)}</h1><p class="muted">{esc(account.email)}</p>'
         if flash.get("error"):
             body += notice(t(flash["error"], lg), "error")
         if flash.get("ok"):
             body += notice(t(flash["ok"], lg))
         if flash.get("code"):
             body += (f'<section class="code" aria-labelledby="new-code"><h2 id="new-code">'
-                     f'{esc(t("new_code", lg))}</h2><p class="invite"><code>{esc(flash["code"])}'
-                     f'</code></p><p>{esc(t("new_code_note", lg, h=cfg.invite_ttl_hours))}</p>'
-                     '</section>')
+                     f'{esc(t("new_code", lg))}</h2>' + code_box(flash["code"], t("new_code", lg))
+                     + f'<p>{esc(t("new_code_note", lg, h=cfg.invite_ttl_hours))}</p>'
+                     + steps(lg, 2) + '</section>')
         if account.status == "pending":
-            body += notice(t("pending_note", lg))
+            body += notice(t("pending_note", lg)) + steps(lg, 0)
+            return page(t("account", lg), body, lg, nav=user_nav(lg, s.csrf))
+        try:
+            homes, codes = await portal.homes(account)
+        except StoreError:
+            return page(t("account", lg), body + notice(t("unavailable", lg), "error"),
+                        lg, 503, user_nav(lg, s.csrf))
+        body += f'<h2>{esc(t("homes", lg))}</h2>'
+        if not homes:
+            body += f'<p>{esc(t("no_homes", lg))}</p>'
+            if not flash.get("code"):
+                body += steps(lg, 2 if codes else 1)
         else:
-            try:
-                homes, codes = await portal.homes(account)
-            except StoreError:
-                return page(t("account", lg), body + notice(t("unavailable", lg), "error"),
-                            lg, 503, user_nav(lg, s.csrf))
-            body += f'<h2>{esc(t("homes", lg))}</h2>'
-            if not homes:
-                body += f'<p>{esc(t("no_homes", lg))}</p>'
-            else:
-                body += '<ul class="list">'
-                for h in homes:
-                    state = t("online", lg) if h.online else t("offline", lg)
-                    body += (f'<li><span class="dot {"on" if h.online else "off"}"></span>'
-                             f'<strong>{esc(state)}</strong> · {esc(t("address", lg))} '
-                             f'<code>{esc(cfg.mini_hostname(h.mini.mini_id))}</code> · '
-                             f'{esc(t("last_seen", lg))} {esc(fmt_ts(h.last_seen))} '
-                             + button_form("/account/homes/remove", s.csrf, t("remove", lg),
-                                           {"mini_id": h.mini.mini_id}, danger=True)
-                             + "</li>")
-                body += f'</ul><p class="muted">{esc(t("remove_home_note", lg))}</p>'
-            if codes:
-                body += f'<h2>{esc(t("codes", lg))}</h2><ul class="list">'
-                for inv in codes:
-                    body += (f'<li><code>{esc(inv.code_hash[:12])}</code> · '
-                             f'{esc(t("expires", lg))} {esc(fmt_ts(inv.expires_at))} '
-                             + button_form("/account/codes/revoke", s.csrf, t("revoke", lg),
-                                           {"id": inv.code_hash})
-                             + "</li>")
-                body += "</ul>"
-            if len(homes) + len(codes) < cfg.minis_per_account:
-                body += button_form("/account/codes", s.csrf, t("make_code", lg))
-            body += f'<p class="muted">{esc(t("limit_note", lg, n=cfg.minis_per_account))}</p>'
-        body += password_form("/account/password", s.csrf, lg)
+            body += '<ul class="cards">'
+            for n, h in enumerate(homes, 1):
+                state = t("online", lg) if h.online else t("offline", lg)
+                seen = (f'{esc(t("last_seen", lg))} {esc(fmt_ts(h.last_seen))}' if h.last_seen
+                        else esc(t("never_connected", lg)))
+                label = t("home_n", lg, n=n) if len(homes) > 1 else t("home", lg)
+                body += (f'<li><p><strong>{esc(label)}</strong> <span class="state '
+                         f'{"online" if h.online else "offline"}">{esc(state)}</span></p>'
+                         f'<p class="muted">{seen}</p>'
+                         f'<p class="muted small">{esc(t("address", lg))} '
+                         f'<code>{esc(cfg.mini_hostname(h.mini.mini_id))}</code></p>'
+                         f'<details class="confirm"><summary class="danger">'
+                         f'{esc(t("remove", lg))}</summary>'
+                         f'<form method="post" action="/account/homes/remove">'
+                         f'{hidden("csrf", s.csrf)}{hidden("mini_id", h.mini.mini_id)}'
+                         f'<p>{esc(t("remove_home_note", lg))}</p><button type="submit" '
+                         f'class="danger">{esc(t("remove_yes", lg))}</button></form></details>'
+                         '</li>')
+            body += "</ul>"
+        if codes:
+            body += f'<h2>{esc(t("codes", lg))}</h2><ul class="list">'
+            for inv in codes:
+                body += (f'<li>{esc(t("code_made", lg, at=fmt_ts(inv.created_at)))} · '
+                         f'{esc(t("expires", lg))} {esc(fmt_ts(inv.expires_at))} '
+                         + button_form("/account/codes/revoke", s.csrf, t("revoke", lg),
+                                       {"id": inv.code_hash})
+                         + "</li>")
+            body += f'</ul><p class="muted small">{esc(t("code_lost", lg))}</p>'
+        left = cfg.minis_per_account - len(homes) - len(codes)
+        if left > 0:
+            body += (f'<h2>{esc(t("add_home" if homes else "connect_home", lg))}</h2>'
+                     f'<p>{esc(t("make_code_hint", lg))}</p>'
+                     + button_form("/account/codes", s.csrf, t("make_code", lg)).replace(
+                         'class="inline"', 'class="block"').replace(
+                         '<button type="submit">', '<button type="submit" class="primary">'))
+        body += f'<p class="muted small">{esc(t("limit_note", lg, n=cfg.minis_per_account))}</p>'
         return page(t("account", lg), body, lg, nav=user_nav(lg, s.csrf))
+
+    @app.get("/account/password")
+    async def account_password_page(request: Request) -> Response:
+        lg = lang(request)
+        got = await signed_in(request, "user")
+        if got is None:
+            return redirect("/login")
+        s, account = got
+        flash, s.flash = s.flash, {}
+        body = f'<h1>{esc(t("change_password", lg))}</h1><p class="muted">{esc(account.email)}</p>'
+        if flash.get("error"):
+            body += notice(t(flash["error"], lg), "error")
+        if flash.get("ok"):
+            body += notice(t(flash["ok"], lg))
+        body += password_form("/account/password", s.csrf, lg).split("</h2>", 1)[1]
+        return page(t("change_password", lg), body, lg, nav=user_nav(lg, s.csrf))
 
     @app.post("/account/codes")
     @guarded("user")
@@ -419,7 +479,7 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
     @guarded("user")
     async def account_password(request, s, account, form) -> Response:
         await own_password(s, account, form)
-        return redirect("/account")
+        return redirect("/account/password")
 
     # admin -----------------------------------------------------------------------------------
 
@@ -500,151 +560,289 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
                               429 if exc.code == "rate_limited" else 400)
         return redirect("/admin/login")
 
-    def admin_nav(csrf: str) -> str:
-        return ('<nav><a href="/admin">Admin</a>'
+    # The admin portal is one page per task, with a menu: an overview with what needs doing, then
+    # requests, accounts, homes, invites, the log and your own login. Every POST keeps its route
+    # and fields (an open tab from an older version still works) and returns to the page it came
+    # from (``back``, checked against ADMIN_PAGES).
+
+    async def admin_counts() -> dict[str, int]:
+        accounts = await portal.store.list_accounts()
+        return {"requests": sum(a.status == "pending" for a in accounts)}
+
+    def admin_nav(csrf: str, current: str, counts: dict[str, int]) -> str:
+        items = ""
+        for path, label in ADMIN_PAGES:
+            n = counts.get(path.rsplit("/", 1)[-1], 0) if path != "/admin" else 0
+            badge = f' <span class="count">{n}</span>' if n else ""
+            cur = ' aria-current="page"' if path == current else ""
+            items += f'<a href="{path}"{cur}>{esc(label)}{badge}</a>'
+        return (f'<nav class="admin" aria-label="Admin">{items}'
                 f'{button_form("/logout", csrf, "Log out")}</nav>')
 
-    @app.get("/admin")
-    async def admin_page(request: Request) -> Response:
-        if not admin_ip_ok(request):
-            return Response(status_code=404)
-        got = await signed_in(request, "admin")
-        if got is None:
-            return redirect("/admin/login")
-        s, me = got
-        flash, s.flash = s.flash, {}
-        try:
-            body = await admin_body(s, me, flash)
-        except StoreError:
-            return page("Admin", notice(t("unavailable", "en"), "error"), "en", 503,
-                        admin_nav(s.csrf))
-        return page("Relay admin", body, "en", nav=admin_nav(s.csrf))
-
-    async def admin_body(s: auth.Session, me: Account, flash: dict[str, str]) -> str:
-        store = portal.store
-        accounts = await store.list_accounts()
-        minis = await store.list_minis()
-        invites = await store.list_invites()
-        audit = await store.list_audit(50)
-        owners = await portal.owners()
-        connected = set(portal.service.hub.connected()) if portal.service.hub else set()
-        seen = portal.service.online()
-        now = portal.clock()
-        by_account = {a.account_id: a for a in accounts}
-        homes_of: dict[str, int] = {}
-        for mini_id, owner in owners.items():
-            if any(m.mini_id == mini_id and m.active for m in minis):
-                homes_of[owner.account_id] = homes_of.get(owner.account_id, 0) + 1
-        pending = [a for a in accounts if a.status == "pending"]
-        active_minis = [m for m in minis if m.active]
-
-        body = "<h1>Relay admin</h1>"
+    def admin_flash(flash: dict[str, str]) -> str:
+        body = ""
         if flash.get("error"):
             body += notice(t(flash["error"], "en"), "error")
         if flash.get("ok"):
             body += notice(t(flash["ok"], "en"))  # a text key, or a literal message
         if flash.get("code"):
-            body += ('<section class="code"><h2>New invite code</h2><p class="invite"><code>'
-                     f'{esc(flash["code"])}</code></p><p>Shown once.</p></section>')
-        body += (f'<p class="stats"><span>{len(active_minis)} / {cfg.max_minis} homes</span>'
-                 f'<span>{len(connected)} online</span>'
-                 f'<span>{sum(a.role == "user" for a in accounts)} accounts</span>'
-                 f'<span>{len(pending)} waiting</span>'
-                 f'<span>sign-up: {esc(cfg.signup_mode)}</span></p>')
+            body += ('<section class="code"><h2>New invite code</h2>'
+                     + code_box(flash["code"], "Invite code")
+                     + '<p>Shown once. The household pastes it in the EMS at home under '
+                       'Settings → Remote access.</p></section>')
+        if flash.get("password"):
+            body += ('<section class="code"><h2>New password for '
+                     f'{esc(flash.get("for", ""))}</h2>'
+                     + code_box(flash["password"], "New password")
+                     + '<p>Shown once, pass it on safely. Their sessions have ended.</p>'
+                       '</section>')
+        return body
 
-        body += f"<h2>Waiting for approval ({len(pending)})</h2>"
+    def admin_view(handler: Callable[..., Awaitable[str]], path: str, title: str):
+        async def view(request: Request) -> Response:
+            if not admin_ip_ok(request):
+                return Response(status_code=404)
+            got = await signed_in(request, "admin")
+            if got is None:
+                return redirect("/admin/login")
+            s, me = got
+            flash, s.flash = s.flash, {}
+            try:
+                counts = await admin_counts()
+                body = await handler(request, s, me)
+            except StoreError:
+                return page("Admin", notice(t("unavailable", "en"), "error"), "en", 503,
+                            admin_nav(s.csrf, path, {}))
+            return page(f"{title} · Relay admin", admin_flash(flash) + body, "en",
+                        nav=admin_nav(s.csrf, path, counts))
+        view.__name__ = "admin_" + (path.rsplit("/", 1)[-1] or "overview")
+        app.add_api_route(path, view, methods=["GET"])
+
+    def confirm_form(action: str, csrf: str, label: str, question: str,
+                     fields: dict[str, str], back: str) -> str:
+        """A destructive action behind a second click, without JavaScript."""
+        inner = "".join(hidden(k, v) for k, v in {**fields, "back": back}.items())
+        return (f'<details class="confirm"><summary class="danger">{esc(label)}</summary>'
+                f'<form method="post" action="{esc(action)}">{hidden("csrf", csrf)}{inner}'
+                f'<p>{esc(question)}</p><button type="submit" class="danger">'
+                f'Yes, {esc(label.lower())}</button></form></details>')
+
+    def back_form(action: str, csrf: str, label: str, fields: dict[str, str], back: str,
+                  primary: bool = False) -> str:
+        form = button_form(action, csrf, label, {**fields, "back": back})
+        return form.replace('<button type="submit">', '<button type="submit" class="primary">') \
+            if primary else form
+
+    def search_form(path: str, q: str, placeholder: str) -> str:
+        return (f'<form method="get" action="{path}" class="row search" role="search">'
+                f'<label for="f-q" class="sr-only">Search</label>'
+                f'<input id="f-q" name="q" type="search" value="{esc(q)}" '
+                f'placeholder="{esc(placeholder)}"><button type="submit">Search</button></form>')
+
+    def td(label: str, value: str) -> str:
+        return f'<td data-l="{esc(label)}">{value}</td>'
+
+    def account_state(a: Account) -> str:
+        if a.status == "disabled" and a.approved_at is None:
+            return "rejected"
+        return a.status
+
+    def pending_rows(pending: list[Account], csrf: str, back: str) -> str:
         if not pending:
-            body += '<p class="muted">Nobody is waiting.</p>'
-        else:
-            body += '<table><thead><tr><th scope="col">E-mail</th><th scope="col">Name</th>' \
-                    '<th scope="col">Signed up</th><th scope="col">Action</th></tr></thead><tbody>'
-            for a in pending:
-                body += (f"<tr><td>{esc(a.email)}</td><td>{esc(a.name)}</td>"
-                         f"<td>{esc(fmt_ts(a.created_at))}</td><td>"
-                         + button_form("/admin/accounts", s.csrf, "Approve",
-                                       {"account_id": a.account_id, "action": "approve"})
-                         + button_form("/admin/accounts", s.csrf, "Reject",
-                                       {"account_id": a.account_id, "action": "disable"},
-                                       danger=True)
-                         + "</td></tr>")
-            body += "</tbody></table>"
+            return '<p class="muted">Nobody is waiting.</p>'
+        rows = ""
+        for a in pending:
+            rows += ("<tr>" + td("E-mail", esc(a.email)) + td("Name", esc(a.name) or "-")
+                     + td("Signed up", esc(fmt_ts(a.created_at)))
+                     + td("Action", back_form("/admin/accounts", csrf, "Approve",
+                                              {"account_id": a.account_id, "action": "approve"},
+                                              back, primary=True)
+                          + confirm_form("/admin/accounts", csrf, "Reject",
+                                         f"Turn down {a.email}? They can't log in.",
+                                         {"account_id": a.account_id, "action": "reject"}, back))
+                     + "</tr>")
+        return ('<table class="stack"><thead><tr><th scope="col">E-mail</th>'
+                '<th scope="col">Name</th><th scope="col">Signed up</th>'
+                f'<th scope="col">Action</th></tr></thead><tbody>{rows}</tbody></table>')
 
-        body += "<h2>Accounts</h2><table><thead><tr><th scope=\"col\">E-mail</th>" \
-                "<th scope=\"col\">Role</th><th scope=\"col\">Status</th>" \
-                "<th scope=\"col\">Homes</th><th scope=\"col\">Created</th>" \
-                "<th scope=\"col\">Action</th></tr></thead><tbody>"
-        for a in accounts:
-            if a.status == "pending":
-                continue
+    def matches(q: str, *values: str) -> bool:
+        q = q.strip().lower()
+        return not q or any(q in (v or "").lower() for v in values)
+
+    async def overview(request: Request, s: auth.Session, me: Account) -> str:
+        store = portal.store
+        accounts = await store.list_accounts()
+        minis = await store.list_minis()
+        connected = set(portal.service.hub.connected()) if portal.service.hub else set()
+        pending = [a for a in accounts if a.status == "pending"]
+        active_minis = [m for m in minis if m.active]
+        tiles = [(f"{len(active_minis)}", f"of {cfg.max_minis} homes"),
+                 (f"{len(connected)}", "online now"),
+                 (f"{sum(a.role == 'user' for a in accounts)}", "household accounts"),
+                 (f"{len(pending)}", "waiting for approval")]
+        body = "<h1>Overview</h1>"
+        body += '<div class="tiles">' + "".join(
+            f'<div><b>{esc(n)}</b><span>{esc(label)}</span></div>' for n, label in tiles) + "</div>"
+        body += (f'<p class="muted">Sign-up: {esc(cfg.signup_mode)} · '
+                 f'{cfg.minis_per_account} homes per account</p>')
+        body += f"<h2>Waiting for approval ({len(pending)})</h2>"
+        body += pending_rows(pending, s.csrf, "/admin")
+        body += ('<h2>Invite a household</h2><p>Make a one-time code for someone without an '
+                 'account, or <a href="/admin/invites">see all invite codes</a>.</p>'
+                 + invite_form(s.csrf, "/admin"))
+        return body
+
+    def invite_form(csrf: str, back: str) -> str:
+        return ('<form method="post" action="/admin/invites" class="row">'
+                + hidden("csrf", csrf) + hidden("back", back)
+                + field("note", "Note (who is it for)", "text", required=False)
+                + field("hours", "Valid (hours)", "number", str(cfg.invite_ttl_hours))
+                + '<button type="submit" class="primary">Create invite</button></form>')
+
+    async def requests_page(request: Request, s: auth.Session, me: Account) -> str:
+        pending = [a for a in await portal.store.list_accounts() if a.status == "pending"]
+        return (f"<h1>Requests ({len(pending)})</h1>"
+                '<p class="muted">New sign-ups wait here until you approve them.</p>'
+                + pending_rows(pending, s.csrf, "/admin/requests"))
+
+    async def accounts_page(request: Request, s: auth.Session, me: Account) -> str:
+        q = request.query_params.get("q", "")[:100]
+        back = "/admin/accounts"
+        accounts = await portal.store.list_accounts()
+        owners = await portal.owners()
+        minis = {m.mini_id: m for m in await portal.store.list_minis()}
+        homes_of: dict[str, int] = {}
+        for mini_id, owner in owners.items():
+            if mini_id in minis and minis[mini_id].active:
+                homes_of[owner.account_id] = homes_of.get(owner.account_id, 0) + 1
+        shown = [a for a in accounts if a.status != "pending" and matches(q, a.email, a.name)]
+        body = "<h1>Accounts</h1>" + search_form(back, q, "E-mail or name")
+        rows = ""
+        for a in shown:
+            state = account_state(a)
             action = ""
             if a.account_id != me.account_id:
-                action = button_form("/admin/accounts", s.csrf, "Reset password",
-                                     {"account_id": a.account_id, "action": "reset_password"})
+                action = confirm_form("/admin/accounts", s.csrf, "Reset password",
+                                      f"Give {a.email} a new password? Their sessions end.",
+                                      {"account_id": a.account_id, "action": "reset_password"},
+                                      back)
                 if a.status == "active":
-                    action += button_form("/admin/accounts", s.csrf, "Disable",
-                                         {"account_id": a.account_id, "action": "disable"},
-                                         danger=True)
+                    action += confirm_form(
+                        "/admin/accounts", s.csrf, "Disable",
+                        f"Disable {a.email}? Their homes lose remote access at once and stay "
+                        "revoked.", {"account_id": a.account_id, "action": "disable"}, back)
                 else:
-                    action += button_form("/admin/accounts", s.csrf, "Enable",
-                                         {"account_id": a.account_id, "action": "enable"})
-            body += (f"<tr><td>{esc(a.email)}</td><td>{esc(a.role)}</td>"
-                     f"<td>{esc(a.status)}</td><td>{homes_of.get(a.account_id, 0)}</td>"
-                     f"<td>{esc(fmt_ts(a.created_at))}</td><td>{action}</td></tr>")
-        body += "</tbody></table>"
+                    action += back_form("/admin/accounts", s.csrf,
+                                        "Approve" if state == "rejected" else "Enable",
+                                        {"account_id": a.account_id, "action": "enable"}, back)
+            name = f'<br><span class="muted">{esc(a.name)}</span>' if a.name else ""
+            rows += ("<tr>" + td("E-mail", esc(a.email) + name) + td("Role", esc(a.role))
+                     + td("Status", f'<span class="state {esc(state)}">{esc(state)}</span>')
+                     + td("Homes", str(homes_of.get(a.account_id, 0)))
+                     + td("Created", esc(fmt_ts(a.created_at))) + td("Action", action) + "</tr>")
+        if not shown:
+            return body + '<p class="muted">No accounts match.</p>'
+        return body + ('<table class="stack"><thead><tr><th scope="col">Account</th>'
+                       '<th scope="col">Role</th><th scope="col">Status</th>'
+                       '<th scope="col">Homes</th><th scope="col">Created</th>'
+                       f'<th scope="col">Action</th></tr></thead><tbody>{rows}</tbody></table>')
 
-        body += "<h2>Homes</h2><table><thead><tr><th scope=\"col\">Mini</th>" \
-                "<th scope=\"col\">Owner</th><th scope=\"col\">State</th>" \
-                "<th scope=\"col\">Last seen</th><th scope=\"col\">Enrolled</th>" \
-                "<th scope=\"col\">Action</th></tr></thead><tbody>"
+    async def homes_page(request: Request, s: auth.Session, me: Account) -> str:
+        q = request.query_params.get("q", "")[:100]
+        back = "/admin/homes"
+        minis = await portal.store.list_minis()
+        owners = await portal.owners()
+        connected = set(portal.service.hub.connected()) if portal.service.hub else set()
+        seen = portal.service.online()
+        body = "<h1>Homes</h1>" + search_form(back, q, "Owner, note or home id")
+        rows = ""
         for m in sorted(minis, key=lambda m: (not m.active, -m.created_at)):
             owner = owners.get(m.mini_id)
+            who = owner.email if owner else (m.note or "-")
+            if not matches(q, who, m.mini_id):
+                continue
             state = "revoked" if not m.active else \
                 "online" if m.mini_id in connected else "offline"
-            action = button_form("/admin/minis/revoke", s.csrf, "Revoke",
-                                 {"mini_id": m.mini_id}, danger=True) if m.active else ""
-            body += (f"<tr><td><code>{esc(m.mini_id)}</code></td>"
-                     f"<td>{esc(owner.email if owner else m.note or '-')}</td>"
-                     f"<td>{esc(state)}</td>"
-                     f"<td>{esc(fmt_ts(seen.get(m.mini_id) or m.last_seen_at))}</td>"
-                     f"<td>{esc(fmt_ts(m.created_at))}</td><td>{action}</td></tr>")
-        body += "</tbody></table>"
+            last = seen.get(m.mini_id) or m.last_seen_at
+            action = confirm_form("/admin/minis/revoke", s.csrf, "Revoke",
+                                  f"Revoke this home of {who}? Its tunnel closes at once; it "
+                                  "needs a new code to come back.", {"mini_id": m.mini_id}, back) \
+                if m.active else ""
+            rows += ("<tr>" + td("Owner", esc(who))
+                     + td("State", f'<span class="state {state}">{state}</span>')
+                     + td("Last seen", esc(fmt_ts(last)) if last else "never connected")
+                     + td("Enrolled", esc(fmt_ts(m.created_at)))
+                     + td("Home id", f"<code>{esc(m.mini_id)}</code>") + td("Action", action)
+                     + "</tr>")
+        if not rows:
+            return body + '<p class="muted">No homes match.</p>'
+        return body + ('<table class="stack"><thead><tr><th scope="col">Owner</th>'
+                       '<th scope="col">State</th><th scope="col">Last seen</th>'
+                       '<th scope="col">Enrolled</th><th scope="col">Home id</th>'
+                       f'<th scope="col">Action</th></tr></thead><tbody>{rows}</tbody></table>')
 
-        body += "<h2>Invite codes</h2>"
-        body += ('<form method="post" action="/admin/invites" class="row">'
-                 + hidden("csrf", s.csrf)
-                 + field("note", "Note (who is it for)", "text", required=False)
-                 + field("hours", "Valid (hours)", "number", str(cfg.invite_ttl_hours))
-                 + '<button type="submit">Create invite</button></form>')
-        body += "<table><thead><tr><th scope=\"col\">Id</th><th scope=\"col\">For</th>" \
-                "<th scope=\"col\">State</th><th scope=\"col\">Expires</th>" \
-                "<th scope=\"col\">Action</th></tr></thead><tbody>"
+    async def invites_page(request: Request, s: auth.Session, me: Account) -> str:
+        back = "/admin/invites"
+        invites = await portal.store.list_invites()
+        by_account = {a.account_id: a for a in await portal.store.list_accounts()}
+        owners = await portal.owners()
+        now = portal.clock()
+        body = ("<h1>Invite codes</h1><p class=\"muted\">One-time codes a household pastes in its "
+                "EMS. Households make their own on their account page; make one here for someone "
+                "without an account.</p>" + invite_form(s.csrf, back))
+        rows = ""
         for inv in invites[:100]:
             who = by_account[inv.account_id].email if inv.account_id in by_account else inv.note
-            state = ("used by " + (inv.used_by or "?")) if inv.used_at else \
-                "revoked" if inv.revoked_at else "expired" if now >= inv.expires_at else "open"
-            action = button_form("/admin/invites/revoke", s.csrf, "Revoke",
-                                 {"id": inv.code_hash}) if inv.usable(now) else ""
-            body += (f"<tr><td><code>{esc(inv.code_hash[:12])}</code></td><td>{esc(who)}</td>"
-                     f"<td>{esc(state)}</td><td>{esc(fmt_ts(inv.expires_at))}</td>"
-                     f"<td>{action}</td></tr>")
-        body += "</tbody></table>"
+            if inv.used_at:
+                owner = owners.get(inv.used_by or "")
+                state = f"used by {owner.email}" if owner else f"used by home {inv.used_by or '?'}"
+            else:
+                state = "revoked" if inv.revoked_at else \
+                    "expired" if now >= inv.expires_at else "open"
+            action = confirm_form("/admin/invites/revoke", s.csrf, "Revoke",
+                                  "Revoke this code? It can't be used any more.",
+                                  {"id": inv.code_hash}, back) if inv.usable(now) else ""
+            rows += ("<tr>" + td("For", esc(who or "-")) + td("Made", esc(fmt_ts(inv.created_at)))
+                     + td("State", esc(state)) + td("Expires", esc(fmt_ts(inv.expires_at)))
+                     + td("Action", action) + "</tr>")
+        if not rows:
+            return body + '<p class="muted">No invite codes yet.</p>'
+        return body + ('<table class="stack"><thead><tr><th scope="col">For</th>'
+                       '<th scope="col">Made</th><th scope="col">State</th>'
+                       '<th scope="col">Expires</th><th scope="col">Action</th></tr></thead>'
+                       f'<tbody>{rows}</tbody></table>')
 
-        body += "<h2>Audit log</h2><table><thead><tr><th scope=\"col\">When</th>" \
-                "<th scope=\"col\">Who</th><th scope=\"col\">What</th>" \
-                "<th scope=\"col\">Target</th><th scope=\"col\">Detail</th></tr></thead><tbody>"
-        for e in audit:
-            body += (f"<tr><td>{esc(fmt_ts(e.ts))}</td><td>{esc(e.actor)}</td>"
-                     f"<td>{esc(e.action)}</td><td>{esc(e.target)}</td>"
-                     f"<td>{esc(e.detail)}</td></tr>")
-        body += "</tbody></table>"
-        body += password_form("/admin/password", s.csrf, "en", totp=True)
-        return body
+    async def log_page(request: Request, s: auth.Session, me: Account) -> str:
+        audit = await portal.store.list_audit(200)
+        rows = "".join("<tr>" + td("When", esc(fmt_ts(e.ts))) + td("Who", esc(e.actor))
+                       + td("What", esc(e.action)) + td("Target", esc(e.target))
+                       + td("Detail", esc(e.detail)) + "</tr>" for e in audit)
+        return ("<h1>Log</h1><p class=\"muted\">The last 200 actions, newest first.</p>"
+                '<table class="stack"><thead><tr><th scope="col">When</th><th scope="col">Who</th>'
+                '<th scope="col">What</th><th scope="col">Target</th><th scope="col">Detail</th>'
+                f"</tr></thead><tbody>{rows}</tbody></table>")
+
+    async def settings_page(request: Request, s: auth.Session, me: Account) -> str:
+        return (f'<h1>Your login</h1><p class="muted">{esc(me.email)}</p>'
+                + password_form("/admin/password", s.csrf, "en", totp=True))
+
+    admin_view(overview, "/admin", "Overview")
+    admin_view(requests_page, "/admin/requests", "Requests")
+    admin_view(accounts_page, "/admin/accounts", "Accounts")
+    admin_view(homes_page, "/admin/homes", "Homes")
+    admin_view(invites_page, "/admin/invites", "Invites")
+    admin_view(log_page, "/admin/log", "Log")
+    admin_view(settings_page, "/admin/settings", "Your login")
+
+    def go_back(form: dict[str, str]) -> RedirectResponse:
+        back = form.get("back", "")
+        return redirect(back if back in ADMIN_PATHS else "/admin")
 
     @app.post("/admin/password")
     @guarded("admin")
     async def admin_password(request, s, me, form) -> Response:
         await own_password(s, me, form)
-        return redirect("/admin")
+        return redirect("/admin/settings")
 
     @app.post("/admin/accounts")
     @guarded("admin")
@@ -653,25 +851,29 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
         if action == "approve":
             await portal.approve(me, account_id)
             s.flash = {"ok": "Account approved."}
+        elif action == "reject":
+            await portal.reject(me, account_id)
+            s.flash = {"ok": "Sign-up rejected."}
         elif action == "disable":
             n = await portal.disable(me, account_id)
             s.flash = {"ok": f"Account disabled; {n} home(s) revoked."}
         elif action == "reset_password":
+            target = await portal.store.get_account(account_id)
             password = await portal.reset_password(me, account_id)
-            s.flash = {"ok": f"New password (shown once, pass it on safely): {password}"}
+            s.flash = {"password": password, "for": target.email if target else ""}
         elif action == "enable":
             await portal.enable(me, account_id)
             s.flash = {"ok": "Account enabled."}
         else:
             s.flash = {"error": "not_found"}
-        return redirect("/admin")
+        return go_back(form)
 
     @app.post("/admin/minis/revoke")
     @guarded("admin")
     async def admin_mini_revoke(request, s, me, form) -> Response:
         ok = await portal.service.revoke_mini(form.get("mini_id", ""), actor=portal.actor(me))
         s.flash = {"ok": "Home revoked; its tunnel is closed."} if ok else {"error": "not_found"}
-        return redirect("/admin")
+        return go_back(form)
 
     @app.post("/admin/invites")
     @guarded("admin")
@@ -685,7 +887,7 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
             s.flash = {"error": "bad_request"}
         else:
             s.flash = {"code": code}
-        return redirect("/admin")
+        return go_back(form)
 
     @app.post("/admin/invites/revoke")
     @guarded("admin")
@@ -696,4 +898,4 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
         except ValueError:
             ok = False
         s.flash = {"ok": "Invite revoked."} if ok else {"error": "not_found"}
-        return redirect("/admin")
+        return go_back(form)

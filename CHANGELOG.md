@@ -10,6 +10,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   to the relay. It replaces the card at the bottom of Access & security and the pairing QR in
   Profile. The live-writing checklist moved to a new **Overview** item at the top of Settings, and
   the Settings menu is now in Dutch too.
+- Relay portal: the admin pages are split into Overview, Requests, Accounts, Homes, Invites, Log
+  and Your login, with a count of waiting sign-ups, search, a second click for destructive actions,
+  a real "Reject" for sign-ups and tables that fit a phone. The household page shows the steps to a
+  connected home, a code field that one tap selects, "never connected yet", and the password form
+  on its own page.
 - iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
   ([docs/ios-testflight.md](docs/ios-testflight.md)).
 

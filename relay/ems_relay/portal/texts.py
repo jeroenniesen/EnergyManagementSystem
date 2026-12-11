@@ -34,10 +34,49 @@ T: dict[str, dict[str, str]] = {
               "account, log daar dan mee in.",
     },
     "account": {"en": "Your account", "nl": "Je account"},
+    "your_home": {"en": "Your home", "nl": "Je huis"},
+    "hello": {"en": "Hello {name}", "nl": "Hoi {name}"},
+    "how_title": {"en": "How it works", "nl": "Zo werkt het"},
+    "step_account": {"en": "Create an account here (we approve new accounts by hand).",
+                     "nl": "Maak hier een account (we keuren nieuwe accounts met de hand goed)."},
+    "step_code": {"en": "Log in and make a connection code for your home.",
+                  "nl": "Log in en maak een koppelcode voor je huis."},
+    "step_paste": {
+        "en": "At home, paste the code in the EMS under Settings → Remote access. Then pair the "
+              "app on your phone there.",
+        "nl": "Plak de code thuis in de EMS onder Instellingen → Toegang op afstand. Koppel daar "
+              "daarna de app op je telefoon.",
+    },
+    "needs": {
+        "en": "You need an EMS at home that you can sign in to as an admin, and the EMS app on "
+              "your iPhone. Away from home the app can view, not control.",
+        "nl": "Je hebt een EMS thuis nodig waarop je als beheerder kunt inloggen, en de EMS-app "
+              "op je iPhone. Onderweg kan de app kijken, niet bedienen.",
+    },
+    "never_connected": {"en": "Never connected yet", "nl": "Nog nooit verbonden"},
+    "home": {"en": "Your home", "nl": "Je huis"},
+    "home_n": {"en": "Home {n}", "nl": "Huis {n}"},
+    "remove_yes": {"en": "Yes, remove this home", "nl": "Ja, dit huis verwijderen"},
+    "code_made": {"en": "Code made {at}", "nl": "Code van {at}"},
+    "code_lost": {
+        "en": "Lost the code? Revoke it and make a new one: a code is only shown once.",
+        "nl": "Code kwijt? Trek hem in en maak een nieuwe: een code wordt maar één keer getoond.",
+    },
+    "connect_home": {"en": "Connect your home", "nl": "Je huis koppelen"},
+    "add_home": {"en": "Add another home", "nl": "Nog een huis toevoegen"},
+    "make_code_hint": {
+        "en": "Make a code, then paste it in the EMS at home under Settings → Remote access.",
+        "nl": "Maak een code en plak hem thuis in de EMS onder Instellingen → Toegang op afstand.",
+    },
+    "not_pending": {"en": "That account is not waiting for approval.",
+                    "nl": "Dat account wacht niet op goedkeuring."},
+    "not_yourself": {"en": "You can't do that to your own account.",
+                     "nl": "Dat kan niet met je eigen account."},
     "pending_note": {
-        "en": "Your account is waiting for approval. You can make connection codes once it is "
-              "approved.",
-        "nl": "Je account wacht op goedkeuring. Daarna kun je koppelcodes maken.",
+        "en": "Your account is waiting for approval. We check new accounts by hand; come back "
+              "here later. Once it is approved you can make a connection code.",
+        "nl": "Je account wacht op goedkeuring. We controleren nieuwe accounts met de hand; kijk "
+              "later nog eens. Daarna kun je hier een koppelcode maken.",
     },
     "homes": {"en": "Your homes", "nl": "Je huizen"},
     "no_homes": {"en": "No home is connected yet.", "nl": "Er is nog geen huis gekoppeld."},
@@ -57,11 +96,14 @@ T: dict[str, dict[str, str]] = {
     "limit_note": {"en": "Homes per account: {n}.", "nl": "Huizen per account: {n}."},
     "new_code": {"en": "Your connection code", "nl": "Je koppelcode"},
     "new_code_note": {
-        "en": "Shown once, valid for {h} hours and for one home. On the EMS at home, sign in as "
-              "an admin, open Settings → Access & security → Remote access and paste this code.",
-        "nl": "Wordt één keer getoond, {h} uur geldig en voor één huis. Log thuis op de EMS in "
-              "als beheerder, open Instellingen → Access & security → Toegang op afstand en "
-              "plak deze code.",
+        "en": "Shown once, valid for {h} hours and for one home. Tap the code to select it and "
+              "copy it. On the EMS at home, sign in as an admin with your password, open "
+              "Settings → Remote access (older versions: Settings → Access & security, at the "
+              "bottom) and paste it.",
+        "nl": "Wordt één keer getoond, {h} uur geldig en voor één huis. Tik op de code om hem te "
+              "selecteren en kopieer hem. Log thuis op de EMS in als beheerder met je wachtwoord, "
+              "open Instellingen → Toegang op afstand (oudere versies: Instellingen → Access & "
+              "security, onderaan) en plak de code.",
     },
     "change_password": {"en": "Change password", "nl": "Wachtwoord wijzigen"},
     "old_password": {"en": "Current password", "nl": "Huidig wachtwoord"},
