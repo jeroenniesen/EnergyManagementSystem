@@ -2829,6 +2829,22 @@
         }
       }
     },
+    "push.relayTestMiniNotEnrolled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This EMS is not connected to the relay. An administrator turns it on in EMS under Settings → Access & security."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze EMS is niet met de relay verbonden. Een beheerder zet dat aan in EMS onder Instellingen → Toegang & beveiliging."
+          }
+        }
+      }
+    },
     "push.relayTestNotAtHome": {
       "localizations": {
         "en": {

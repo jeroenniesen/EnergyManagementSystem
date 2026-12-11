@@ -570,10 +570,27 @@ def test_a_phone_tests_relay_push_for_itself(web):  # noqa: F811
     assert web.lan.post(TEST, json={}, auth=BodyAuth(auth)).status_code == 401  # no body
 
 
-@pytest.mark.parametrize("answer,status", [("not_registered", 409), ("not_enrolled", 409),
+@pytest.mark.parametrize("answer,status", [("not_registered", 409), ("not_enrolled", 404),
                                            ("unreachable", 502), ("gone", 502)])
 def test_test_push_failures_are_reported(web, answer, status):  # noqa: F811
     web.app.state.relay_push = TestingRelayPush(answer)
     _, auth = claim(web)
     r = web.lan.post(TEST, auth=auth)
     assert r.status_code == status and r.json() == {"detail": answer}
+
+
+def test_the_test_push_speaks_the_users_language(web):  # noqa: F811
+    fake = web.app.state.relay_push = TestingRelayPush()
+    sent = []
+
+    async def send_test(device_id, title, body):
+        sent.append(title)
+
+    fake.send_test = send_test
+    _, auth = claim(web)
+    assert web.lan.post(TEST, auth=auth).status_code == 200
+    assert web.lan.patch("/api/auth/me/preferences", json={"language": "en"},
+                         headers=web.session).status_code == 200
+    _, auth2 = claim(web)
+    assert web.lan.post(TEST, auth=auth2).status_code == 200
+    assert sent == ["EMS testmelding", "EMS test notification"]

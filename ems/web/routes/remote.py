@@ -44,7 +44,13 @@ from ems.web.context import AppContext
 _PAIRING_STATUS = {"invalid_request": 400, "invalid_code": 403, "too_many_devices": 409,
                    "rate_limited": 429}
 RELAY_TEST_INTERVAL_S = 60.0
-_RELAY_TEST_STATUS = {"not_enrolled": 409, "not_registered": 409, "rate_limited": 429}
+_RELAY_TEST_TEXT = {
+    "nl": ("EMS testmelding",
+           "Deze melding kwam versleuteld via de relay en is op je telefoon geopend."),
+    "en": ("EMS test notification",
+           "This notification came encrypted through the relay and was opened on your phone."),
+}
+_RELAY_TEST_STATUS = {"not_enrolled": 404, "not_registered": 409, "rate_limited": 429}
 _STATUS = {"invalid_code": 400, "already_enrolled": 409, "not_enrolled": 409,
            "state_damaged": 409, "start_failed": 500,
            "rate_limited": 429, "unavailable": 503, "unreachable": 502, "bad_response": 502,
@@ -73,7 +79,6 @@ async def _json(request: Request) -> dict[str, Any]:
 
 
 def build_router(ctx: AppContext) -> APIRouter:
-    del ctx
     router = APIRouter()
 
     @router.get("/api/remote", response_model=None)
@@ -253,14 +258,20 @@ def build_router(ctx: AppContext) -> APIRouter:
             return JSONResponse({"detail": "device token required"}, status_code=403)
         relay = getattr(request.app.state, "relay_push", None)
         if relay is None:
-            return JSONResponse({"detail": "not_enrolled"}, status_code=409)
+            return JSONResponse({"detail": "not_enrolled"}, status_code=404)
         now = time.monotonic()
         if now - relay_tests.get(device_id, -RELAY_TEST_INTERVAL_S) < RELAY_TEST_INTERVAL_S:
             return JSONResponse({"detail": "rate_limited"}, status_code=429)
         relay_tests[device_id] = now
-        error = await relay.send_test(
-            device_id, "EMS testmelding",
-            "Deze melding kwam versleuteld via de relay en is op je telefoon geopend.")
+        language = "nl"
+        who = _principal(request)
+        if ctx.auth_store is not None and who is not None:
+            try:
+                language = await ctx.auth_store.get_language(who.user_id) or "nl"
+            except Exception:  # the user's language is a nicety, never a reason to fail
+                language = "nl"
+        title, text = _RELAY_TEST_TEXT.get(language, _RELAY_TEST_TEXT["nl"])
+        error = await relay.send_test(device_id, title, text)
         if error is not None:
             return JSONResponse({"detail": error},
                                 status_code=_RELAY_TEST_STATUS.get(error, 502))

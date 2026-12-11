@@ -162,6 +162,8 @@ final class RemoteAccessSession {
         do {
             try await signedLANClient(credentials, signer: signer).testRelayPush()
             return .sent
+        } catch APIClientError.httpStatus(404) {
+            return .miniNotEnrolled  // this Mini has no relay (yet)
         } catch APIClientError.httpStatus(409) {
             return .notRegistered
         } catch APIClientError.httpStatus(429) {

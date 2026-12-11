@@ -228,7 +228,7 @@ itself. Details and the security model: [`remote-access.md`](remote-access.md).
   (≤ 2 KiB, 413 above). `invalid_request` 400, `relay_unavailable` 409 (not enrolled, or the
   relay refused; retry later). `DELETE` (no body) → 204 stops it.
   `POST /api/remote/devices/self/push/test` (signed, no body) → 200 `{sent: true}`: one encrypted
-  test push to this phone via the relay; 409 `not_registered`/`not_enrolled`, 429, 502. Contract:
+  test push to this phone via the relay; 409 `not_registered`, 404 `not_enrolled`, 429, 502. Contract:
   [`relay-push.md`](relay-push.md).
 - A **device token** is sent as `Authorization: Bearer <token>` plus
   `X-EMS-Signature: v1 ts=…, nonce=…, sig=…`; VIEW tier, no request body (except the push
