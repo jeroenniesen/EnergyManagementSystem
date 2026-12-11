@@ -15,6 +15,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   a real "Reject" for sign-ups and tables that fit a phone. The household page shows the steps to a
   connected home, a code field that one tap selects, "never connected yet", and the password form
   on its own page.
+- iOS: the first screen leads with **Scan QR code** and says where the code is in EMS; the address,
+  username/password and access-token fields fold under "Other ways to connect" (open by itself for
+  a saved server, an expired session or an error). The screen and its messages are in Dutch too.
+  CI now also compiles the app target.
 - iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
   ([docs/ios-testflight.md](docs/ios-testflight.md)).
 

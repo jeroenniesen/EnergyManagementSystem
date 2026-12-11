@@ -18,6 +18,10 @@ struct ConnectionView: View {
     @State private var showsSettings = false
     @State private var showsScanner = false
     @State private var scannedPairing: PairingPayload?
+    // Scanning the QR from EMS is the normal way in; typing an address and signing in is the
+    // exception, folded away until it is needed (a saved server, an expired session, an old
+    // address-only QR that still needs a password, or an error).
+    @State private var showsManual = false
 
     private let discovery = ServerDiscovery()
     private let credentialStore = KeychainCredentialStore()
@@ -39,10 +43,24 @@ struct ConnectionView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("EMS Server")
+                            Text("Connect to your EMS")
                                 .font(.title2.weight(.semibold))
                                 .foregroundStyle(themeColor(theme.text))
-                            Text("Sign in to a live server or open the packaged demo.")
+                            Text("Scan the QR code from EMS on your computer, or look around first with the demo.")
+                                .foregroundStyle(themeColor(theme.muted))
+                        }
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Button {
+                                Task { await openScanner() }
+                            } label: {
+                                Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                            }
+                            .buttonStyle(PrimaryEMSButtonStyle(theme: theme))
+                            .disabled(dashboardStore.isChangingRemotePairing)
+                            .accessibilityIdentifier("connection.scan")
+                            Text("In EMS, open Manage → Settings → Remote access. Your iPhone needs to be on your home Wi-Fi.")
+                                .font(.footnote)
                                 .foregroundStyle(themeColor(theme.muted))
                         }
 
@@ -68,80 +86,82 @@ struct ConnectionView: View {
                             ProgressView("Loading EMS dashboard…")
                         }
 
-                        VStack(alignment: .leading, spacing: 12) {
-                            fieldLabel("Server URL")
-                            Button {
-                                Task { await openScanner() }
-                            } label: {
-                                Label("Scan pairing code", systemImage: "qrcode.viewfinder")
-                            }
-                            .disabled(dashboardStore.isChangingRemotePairing)
-                            if let pairing = scannedPairing, pairing.baseURL.absoluteString == baseURL,
-                               let label = pairing.serverLabel {
-                                Text(label).font(.subheadline.weight(.semibold))
-                            }
-                            TextField("http://ems.local:8080", text: $baseURL)
-                                .textInputAutocapitalization(.never)
-                                .keyboardType(.URL)
-                                .autocorrectionDisabled()
-                                .textContentType(.URL)
-                                .modifier(EMSFieldStyle(theme: theme, invalid: validationError != nil))
-                                .onChange(of: baseURL) { _, _ in validationError = nil }
-
-                            if useTokenLogin {
-                                fieldLabel("Access token")
-                                SecureField("Paste an access token", text: $accessToken)
+                        DisclosureGroup(isExpanded: $showsManual) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                fieldLabel("Server address")
+                                if let pairing = scannedPairing, pairing.baseURL.absoluteString == baseURL,
+                                   let label = pairing.serverLabel {
+                                    Text(label).font(.subheadline.weight(.semibold))
+                                }
+                                TextField("http://ems.local:8080", text: $baseURL)
                                     .textInputAutocapitalization(.never)
+                                    .keyboardType(.URL)
                                     .autocorrectionDisabled()
-                                    .textContentType(.password)
-                                    .modifier(EMSFieldStyle(theme: theme, invalid: false))
-                            } else {
-                                fieldLabel("Username")
-                                TextField("username", text: $username)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    .textContentType(.username)
-                                    .modifier(EMSFieldStyle(theme: theme, invalid: false))
+                                    .textContentType(.URL)
+                                    .modifier(EMSFieldStyle(theme: theme, invalid: validationError != nil))
+                                    .onChange(of: baseURL) { _, _ in validationError = nil }
 
-                                fieldLabel("Password")
-                                SecureField("password", text: $password)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    .textContentType(.password)
-                                    .submitLabel(.go)
-                                    .onSubmit { Task { await submit() } }
-                                    .modifier(EMSFieldStyle(theme: theme, invalid: false))
+                                if useTokenLogin {
+                                    fieldLabel("Access token")
+                                    SecureField("Paste an access token", text: $accessToken)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .textContentType(.password)
+                                        .modifier(EMSFieldStyle(theme: theme, invalid: false))
+                                } else {
+                                    fieldLabel("Username")
+                                    TextField("username", text: $username)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .textContentType(.username)
+                                        .modifier(EMSFieldStyle(theme: theme, invalid: false))
+
+                                    fieldLabel("Password")
+                                    SecureField("password", text: $password)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .textContentType(.password)
+                                        .submitLabel(.go)
+                                        .onSubmit { Task { await submit() } }
+                                        .modifier(EMSFieldStyle(theme: theme, invalid: false))
+                                }
+
+                                if showsHTTPWarning {
+                                    Text("Local HTTP can expose your credentials to devices on the same trusted LAN or VPN.")
+                                        .font(.footnote)
+                                        .foregroundStyle(themeColor(theme.amber))
+                                }
+
+                                Button(useTokenLogin ? "Use username & password" : "Use an access token instead") {
+                                    useTokenLogin.toggle()
+                                    validationError = nil
+                                }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(themeColor(theme.accent))
+                                .padding(.top, 2)
+                            }
+                            .padding(20)
+                            .background(themeColor(theme.panel))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(themeColor(theme.line), lineWidth: 1)
                             }
 
-                            if showsHTTPWarning {
-                                Text("Local HTTP can expose your credentials to devices on the same trusted LAN or VPN.")
-                                    .font(.footnote)
-                                    .foregroundStyle(themeColor(theme.amber))
-                            }
-
-                            Button(useTokenLogin ? "Use username & password" : "Use an access token instead") {
-                                useTokenLogin.toggle()
-                                validationError = nil
-                            }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.accent))
-                            .padding(.top, 2)
-                        }
-                        .padding(20)
-                        .background(themeColor(theme.panel))
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(themeColor(theme.line), lineWidth: 1)
-                        }
-
-                        VStack(spacing: 12) {
                             Button(connectButtonTitle) {
                                 Task { await submit() }
                             }
                             .buttonStyle(PrimaryEMSButtonStyle(theme: theme))
                             .disabled(isConnecting || dashboardStore.isChangingRemotePairing)
+                            .padding(.top, 4)
+                        } label: {
+                            Text("Other ways to connect")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(themeColor(theme.accent))
+                        }
+                        .accessibilityIdentifier("connection.manual")
 
+                        VStack(spacing: 12) {
                             Button("View Demo") {
                                 dashboardStore.loadDemo()
                             }
@@ -186,7 +206,7 @@ struct ConnectionView: View {
                     .padding(20)
                 }
             }
-            .navigationTitle("EMS Server")
+            .navigationTitle("EMS")
             .sheet(isPresented: $showsScanner) {
                 PairingScannerSheet(finish: acceptPairingCode)
             }
@@ -194,7 +214,13 @@ struct ConnectionView: View {
                 SettingsView(showsSignOut: false)
             }
         }
-        .onAppear(perform: prefillSavedServer)
+        .onAppear {
+            prefillSavedServer()
+            if dashboardStore.authFailed { showsManual = true }
+        }
+        .onChange(of: validationError) { _, error in
+            if error != nil { showsManual = true }
+        }
     }
 
     private func openScanner() async {
@@ -221,20 +247,21 @@ struct ConnectionView: View {
             scannedPairing = payload
             baseURL = payload.baseURL.absoluteString
             validationError = nil
+            showsManual = true  // an address-only code: sign in next
         } catch {
             validationError = String(localized: "This pairing code is invalid. Enter the server address below.")
         }
     }
 
-    private func fieldLabel(_ text: String) -> some View {
+    private func fieldLabel(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
             .foregroundStyle(themeColor(theme.muted))
     }
 
     private var connectButtonTitle: String {
-        if isConnecting { return "Connecting..." }
-        return useTokenLogin ? "Connect" : "Sign In"
+        if isConnecting { return String(localized: "Connecting...") }
+        return useTokenLogin ? String(localized: "Connect") : String(localized: "Sign In")
     }
 
     private var trimmedToken: String {
@@ -254,6 +281,7 @@ struct ConnectionView: View {
         didPrefill = true
         if let saved = try? credentialStore.lastBaseURL() {
             baseURL = saved.absoluteString
+            showsManual = true
         }
     }
 
@@ -281,7 +309,7 @@ struct ConnectionView: View {
             // login() calls refresh(); if the dashboard couldn't load, surface why (but we ARE
             // signed in — the token is stored, a pull-to-refresh will recover).
             if dashboardStore.snapshot == nil {
-                validationError = dashboardStore.lastError ?? "Signed in, but couldn't load the dashboard."
+                validationError = dashboardStore.lastError ?? String(localized: "Signed in, but couldn't load the dashboard.")
             } else {
                 validationError = nil
             }
@@ -316,11 +344,11 @@ struct ConnectionView: View {
             let auth = try await client.fetchAuthStatus()
 
             if auth.required && (token ?? "").isEmpty {
-                validationError = "This EMS requires an access token."
+                validationError = String(localized: "This EMS requires an access token.")
                 return
             }
             if auth.required && !auth.authenticated {
-                validationError = "Access token rejected."
+                validationError = String(localized: "Access token rejected.")
                 return
             }
             validationError = nil
@@ -342,18 +370,18 @@ struct ConnectionView: View {
     private func loginErrorMessage(_ error: APIClientError) -> String {
         switch error {
         case .httpStatus(401):
-            return useTokenLogin ? "Access token rejected." : "Invalid username or password."
+            return useTokenLogin ? String(localized: "Access token rejected.") : String(localized: "Invalid username or password.")
         case let .httpStatus(code):
-            return "The server returned an error (HTTP \(code))."
+            return String(localized: "The server returned an error (HTTP \(code)).")
         case .invalidResponse:
-            return "The server sent a response the app couldn't read."
+            return String(localized: "The server sent a response the app couldn't read.")
         case let .incompatibleServer(version):
-            return "This app isn't compatible with the EMS server (API v\(version))."
+            return String(localized: "This app isn't compatible with the EMS server (API v\(version)).")
         }
     }
 
     private func networkErrorMessage(_ error: URLError) -> String {
-        "Couldn't reach the server. Check the address and your connection."
+        String(localized: "Couldn't reach the server. Check the address and your connection.")
     }
 }
 
