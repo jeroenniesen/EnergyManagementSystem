@@ -112,8 +112,10 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
     origin = f"https://{cfg.relay_hostname}"
 
     def same_origin(request: Request) -> bool:
+        # A browser sends "Origin: null" when a referrer policy or privacy setting hides the
+        # origin. Then only the browser-set Sec-Fetch-Site (a page cannot forge it) decides.
         got = request.headers.get("origin")
-        if got is not None:
+        if got is not None and got != "null":
             return got == origin
         return request.headers.get("sec-fetch-site") == "same-origin"
 
