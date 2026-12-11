@@ -45,6 +45,13 @@ MARKER = "$ems_enc"
 VERSION = "v1"
 _NONCE_LEN = 12
 
+# Secrets that GUARD access must fail CLOSED: if the shared web token can't be decrypted, treating
+# it as unset would silently open writes (no token ⇒ writes open). Instead it decodes to a random
+# per-process value nobody knows, so the API stays locked until the key is restored or the row is
+# reset (see docs/operator-runbook.md). Every other secret fails safe by reading as unset.
+FAIL_CLOSED_KEYS: frozenset[str] = frozenset({"web.auth_token"})
+_LOCKED_SENTINEL = base64.urlsafe_b64encode(os.urandom(48)).decode("ascii")
+
 _cache: dict[str, bytes] = {}
 _cache_lock = threading.Lock()
 
@@ -168,13 +175,18 @@ def decode_from_store(db_path: str, name: str, raw: str) -> tuple[bool, Any]:
     try:
         key = load_key(db_path)
     except (SecretKeyError, OSError) as exc:
-        _warn_once(db_path, name, f"key unavailable ({exc})")
-        return False, None
+        return _undecryptable(db_path, name, f"key unavailable ({exc})")
     pt = decrypt_value(key, name, value)
     if pt is None:
-        _warn_once(db_path, name, "wrong key or tampered value")
-        return False, None
+        return _undecryptable(db_path, name, "wrong key or tampered value")
     return True, pt
+
+
+def _undecryptable(db_path: str, name: str, why: str) -> tuple[bool, Any]:
+    _warn_once(db_path, name, why)
+    if name in FAIL_CLOSED_KEYS:
+        return True, _LOCKED_SENTINEL
+    return False, None
 
 
 def _warn_once(db_path: str, name: str, why: str) -> None:
@@ -182,6 +194,12 @@ def _warn_once(db_path: str, name: str, why: str) -> None:
     if marker in _undecryptable_warned:
         return
     _undecryptable_warned.add(marker)
+    if name in FAIL_CLOSED_KEYS:
+        _log.error("secrets: cannot decrypt stored %s (%s) — keeping the API LOCKED (fail-closed). "
+                   "Restore secrets/settings.key (or EMS_SECRET_KEY), sign in with an admin "
+                   "account to set a new token, or delete the row: see the operator runbook",
+                   name, why)
+        return
     _log.warning("secrets: cannot decrypt stored %s (%s) — treating it as unset; re-enter it in "
                  "Settings", name, why)
 

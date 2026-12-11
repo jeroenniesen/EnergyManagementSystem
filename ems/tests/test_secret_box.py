@@ -136,12 +136,12 @@ def test_ciphertext_is_bound_to_its_setting(tmp_path):
     _roundtrip(db, {"prices.tibber_token": TOKEN})
     raw = _raw_rows(db)["prices.tibber_token"]
     con = sqlite3.connect(db)
-    con.execute("INSERT INTO settings VALUES (?, ?)", ("web.auth_token", raw))
+    con.execute("INSERT INTO settings VALUES (?, ?)", ("solar.solcast_api_key", raw))
     con.commit()
     con.close()
     out = _all(db)
     assert out["prices.tibber_token"] == TOKEN
-    assert "web.auth_token" not in out  # moved ciphertext fails authentication
+    assert "solar.solcast_api_key" not in out  # moved ciphertext fails authentication
 
 
 def test_env_key_overrides_file(tmp_path, monkeypatch):
@@ -183,3 +183,15 @@ def test_older_plaintext_backups_are_scrubbed_on_init(tmp_path):
     raw = json.loads(_raw_rows(old)["prices.tibber_token"])
     key = secret_box.load_key(db)
     assert secret_box.decrypt_value(key, "prices.tibber_token", raw) == TOKEN
+
+
+def test_lost_key_keeps_web_token_locked_not_open(tmp_path, caplog):
+    """Fail closed: an undecryptable shared web token must never read as "no token" (= open)."""
+    db = str(tmp_path / "ems.sqlite")
+    _roundtrip(db, {"web.auth_token": "the-real-token"})
+    secret_box.key_path_for(db).unlink()
+    secret_box._clear_cache()
+    for out in (_all(db), _read_store(db)):
+        tok = out.get("web.auth_token")
+        assert tok and tok != "the-real-token"  # still "set", and matches nothing anyone has
+    assert "keeping the API LOCKED" in caplog.text
