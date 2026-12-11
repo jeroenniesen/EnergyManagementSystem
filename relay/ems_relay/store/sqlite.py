@@ -7,13 +7,19 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from . import AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, StoreError
+from . import Account, AccountExists, AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, StoreError
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS invites (
     code_hash TEXT PRIMARY KEY, created_at REAL NOT NULL, expires_at REAL NOT NULL,
     note TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '',
-    used_at REAL, used_by TEXT, revoked_at REAL
+    used_at REAL, used_by TEXT, revoked_at REAL, account_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS accounts (
+    account_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, role TEXT NOT NULL,
+    password_hash TEXT NOT NULL, created_at REAL NOT NULL, status TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '', totp_secret TEXT NOT NULL DEFAULT '',
+    approved_at REAL, disabled_at REAL
 );
 CREATE TABLE IF NOT EXISTS minis (
     mini_id TEXT PRIMARY KEY, public_key TEXT NOT NULL, created_at REAL NOT NULL,
@@ -53,6 +59,9 @@ class SqliteStore:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(minis)")}
         if "offline_alert_at" not in cols:  # databases from before #502
             conn.execute("ALTER TABLE minis ADD COLUMN offline_alert_at REAL")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(invites)")}
+        if "account_id" not in cols:  # databases from before the portal
+            conn.execute("ALTER TABLE invites ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
         self._conn = conn
 
     async def close(self) -> None:
@@ -79,10 +88,10 @@ class SqliteStore:
     async def create_invite(self, invite: Invite) -> None:
         await self._run(
             lambda c: c.execute(
-                "INSERT INTO invites (code_hash, created_at, expires_at, note, created_by)"
-                " VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO invites (code_hash, created_at, expires_at, note, created_by,"
+                " account_id) VALUES (?, ?, ?, ?, ?, ?)",
                 (invite.code_hash, invite.created_at, invite.expires_at, invite.note,
-                 invite.created_by),
+                 invite.created_by, invite.account_id),
             )
         )
 
@@ -230,6 +239,46 @@ class SqliteStore:
             lambda c: c.execute("DELETE FROM nonces WHERE expires_at < ?", (now,))
         )
         return cur.rowcount
+
+    # accounts -----------------------------------------------------------------------------
+
+    async def create_account(self, account: Account) -> None:
+        def ins(c: sqlite3.Connection) -> None:
+            try:
+                c.execute(
+                    "INSERT INTO accounts (account_id, email, role, password_hash, created_at,"
+                    " status, name, totp_secret, approved_at, disabled_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (account.account_id, account.email, account.role, account.password_hash,
+                     account.created_at, account.status, account.name, account.totp_secret,
+                     account.approved_at, account.disabled_at))
+            except sqlite3.IntegrityError as exc:
+                raise AccountExists(account.email) from exc
+
+        await self._run(ins)
+
+    async def get_account(self, account_id: str) -> Account | None:
+        row = await self._run(lambda c: c.execute(
+            "SELECT * FROM accounts WHERE account_id = ?", (account_id,)).fetchone())
+        return Account(**dict(row)) if row else None
+
+    async def get_account_by_email(self, email: str) -> Account | None:
+        row = await self._run(lambda c: c.execute(
+            "SELECT * FROM accounts WHERE email = ?", (email,)).fetchone())
+        return Account(**dict(row)) if row else None
+
+    async def list_accounts(self) -> list[Account]:
+        rows = await self._run(lambda c: c.execute(
+            "SELECT * FROM accounts ORDER BY created_at").fetchall())
+        return [Account(**dict(r)) for r in rows]
+
+    async def update_account(self, account: Account) -> None:
+        await self._run(lambda c: c.execute(
+            "UPDATE accounts SET role = ?, password_hash = ?, status = ?, name = ?,"
+            " totp_secret = ?, approved_at = ?, disabled_at = ? WHERE account_id = ?",
+            (account.role, account.password_hash, account.status, account.name,
+             account.totp_secret, account.approved_at, account.disabled_at,
+             account.account_id)))
 
     # audit --------------------------------------------------------------------------------
 
