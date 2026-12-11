@@ -8,6 +8,8 @@ public final class DashboardStore {
     public var client: APIClient?
     public private(set) var snapshot: MobileDashboardSnapshot?
     public private(set) var monthlyFinance: FinanceSnapshot?
+    /// "Vandaag verbruikt" (dashboard alignment), refreshed on the 5-minute dashboard task.
+    public private(set) var usageToday: UsageToday?
     public private(set) var washAdvicePrices: WashAdvicePrices?
     /// "Stroom nu" (dashboard alignment) — same fetch as `washAdvicePrices`.
     public private(set) var priceOverview: PriceOverview?
@@ -320,6 +322,15 @@ public final class DashboardStore {
         monthlyFinance = finance
     }
 
+    public func refreshUsageToday() async {
+        guard let client else { return }
+        let generation = sessionGeneration
+        guard let usage = try? await client.fetchUsageToday(),
+              !Task.isCancelled, generation == sessionGeneration,
+              self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
+        usageToday = usage
+    }
+
     public func noteInteractiveConnection() { interactiveConnection = true }
 
     public func refreshWashAdvice() async {
@@ -432,6 +443,7 @@ public final class DashboardStore {
         sessionGeneration &+= 1
         isLoading = false
         monthlyFinance = nil
+        usageToday = nil
         washAdvicePrices = nil
         priceOverview = nil
         washAdviceAhead = nil

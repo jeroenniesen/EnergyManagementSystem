@@ -3949,6 +3949,16 @@
           }
         }
       }
+    },
+    "%@ used today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vandaag %@ verbruikt"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
