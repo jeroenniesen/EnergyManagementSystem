@@ -71,6 +71,7 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("DELETE", "/api/override/must-charge"),
     ("POST", "/api/plan-preview"),
     ("POST", "/api/settings"),
+    ("GET", "/api/control/go-live"),
     ("POST", "/api/setup/settings"),
     ("POST", "/api/setup/discover"),
     ("POST", "/api/trading/test-battery"),

@@ -143,9 +143,9 @@ type LiveWritingConditionCopy = Record<
 export const LIVE_WRITING_CONDITION = localized<LiveWritingConditionCopy>({
   nl: {
     yaml: {
-      label: "config.yaml",
-      ok: "config.yaml laat live schrijven toe (dev.mode live, dry_run uit).",
-      fail: "config.yaml of demo/mock blokkeert schrijven. Pas config.yaml aan en herstart.",
+      label: "Geen slot op deze computer",
+      ok: "config.yaml vergrendelt deze computer niet op alleen kijken.",
+      fail: "Demo, of config.yaml vergrendelt deze computer op alleen kijken (dev.mode mock/replay of control.dry_run: true). Haal die regels weg en herstart.",
     },
     watch_only: {
       label: "Alleen kijken",
@@ -170,9 +170,9 @@ export const LIVE_WRITING_CONDITION = localized<LiveWritingConditionCopy>({
   },
   en: {
     yaml: {
-      label: "config.yaml",
-      ok: "config.yaml allows live writing (dev.mode live, dry_run off).",
-      fail: "config.yaml or demo/mock blocks writing. Change config.yaml and restart.",
+      label: "No lock on this computer",
+      ok: "config.yaml does not lock this computer in watch-only.",
+      fail: "Demo, or config.yaml locks this computer in watch-only (dev.mode mock/replay or control.dry_run: true). Remove those lines and restart.",
     },
     watch_only: {
       label: "Watch only",
@@ -1510,10 +1510,10 @@ export const MODE_BLOCK_RECOVERY = {
     "EMS stuurt de batterij nu niet: zet Alleen kijken uit onder Control & safety en herstart, "
     + "of zet ‘Let the system control the battery’ uit als je wilt blijven kijken.",
   more:
-    "In config.yaml moeten dev.mode op live en control.dry_run op false staan; "
-    + "anders blijft alleen kijken geforceerd. Als dat bestand al klopt maar de UI nog "
-    + "‘config forces watch-only’ toont (vaak met Wacht op herstart), doe Apply & restart — "
-    + "yaml en Control-toggles worden niet hot-reload.",
+    "Alleen kijken uitzetten kan alleen een beheerder, en pas als de controles onder Live gaan "
+    + "allemaal groen zijn. Staat er in config.yaml dev.mode: mock/replay of control.dry_run: "
+    + "true, dan blijft deze computer vergrendeld op alleen kijken — haal die regels weg en doe "
+    + "Apply & restart (yaml en Control-toggles worden niet hot-reload).",
 } as const;
 
 /** TRD-02 (#367) — battery test card copy and gate helpers (Trading.tsx). */
@@ -1563,3 +1563,17 @@ export function tradingTestStartDisabled(
   if (!s.writes_allowed) return true;
   return tradingTestBlockedByStatus(s);
 }
+
+/** In-app go-live gate: why POST /api/settings refused to turn control on (403 / 409). */
+export const GO_LIVE_SAVE_REFUSED = localized({
+  nl: {
+    adminOnly:
+      "Alleen een beheerder die met een wachtwoord is ingelogd kan de batterijsturing aanzetten.",
+    notReady:
+      "Nog niet klaar om de batterij te sturen. Bekijk Beheer → Live gaan voor wat er nog ontbreekt.",
+  },
+  en: {
+    adminOnly: "Only an admin signed in with a password can turn on battery control.",
+    notReady: "Not ready to control the battery yet. See Manage → Go live for what's still missing.",
+  },
+});

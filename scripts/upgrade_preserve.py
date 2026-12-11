@@ -36,9 +36,13 @@ def arming_snapshot(data: dict[str, Any]) -> dict[str, Any]:
     control = data.get("control") if isinstance(data.get("control"), dict) else {}
     sources = data.get("sources") if isinstance(data.get("sources"), dict) else {}
     prices = data.get("prices") if isinstance(data.get("prices"), dict) else {}
+    # None = key absent. Since the in-app go-live flow an absent dev.mode / control.dry_run means
+    # "no host lock" (ems.config._yaml_host_lock), so absent must stay distinguishable from an
+    # explicit lock — and losing an explicit value in an upgrade is still drift.
+    dry_run = control.get("dry_run") if "dry_run" in control else None
     return {
-        "dev.mode": dev.get("mode", "mock"),
-        "control.dry_run": bool(control.get("dry_run", True)),
+        "dev.mode": dev.get("mode"),
+        "control.dry_run": None if dry_run is None else bool(dry_run),
         "sources.mode": sources.get("mode", "mock"),
         "prices.provider": prices.get("provider", "mock"),
     }

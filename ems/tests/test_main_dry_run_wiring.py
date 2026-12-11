@@ -240,7 +240,7 @@ def test_status_stale_boot_when_disk_yaml_already_allows_live(tmp_path):
         body = client.get("/api/status").json()
     assert body["dry_run_cause"] == "config_dry_run"
     assert body["dry_run_reason"] == CONFIG_STALE_BOOT_WATCH_REASON
-    assert "already allows live" in body["dry_run_reason"]
+    assert "no longer locks" in body["dry_run_reason"]
     assert "Apply & restart" in body["dry_run_reason"]
 
 
