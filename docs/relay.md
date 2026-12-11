@@ -115,13 +115,21 @@ browser's language; the admin pages are English.
    page. An address that already has an account gets the same answer as a new one.
 2. Once active, the household makes a **connection code** on `/account`: an ordinary single-use
    invite code (same 128-bit format, expiry and rate limits as the CLI's), tied to the account.
-   It is shown once. The household pastes it in the EMS at home (Settings → Access & security →
-   Remote access), which enrols that Mini as before.
-3. `/account` lists the account's homes (online/offline, address, last seen) and open codes,
-   lets the household remove a home (revokes the Mini at once) or revoke a code, and change the
+   It is shown once. The household pastes it in the EMS at home (Settings → Remote access; before
+   this EMS version: Settings → Access & security → Remote access), which enrols that Mini as before.
+3. `/account` shows the three steps from account to connected home, the account's homes
+   (online/offline, "never connected yet", address) and open codes, and lets the household remove
+   a home (behind a second "Yes, remove" click; revokes the Mini at once) or revoke a code. The
+   code is shown once in a read-only field, so one tap selects it. `/account/password` changes the
    password (current password, then the new one twice; other sessions end). An account holds at most `RELAY_MINIS_PER_ACCOUNT` homes, enrolled plus open codes.
 
-**Admins** (`/admin`): approve or reject sign-ups; list accounts (disable, enable, reset a
+**Admins** (`/admin`), one page per task with a menu (the Requests item counts sign-ups waiting):
+Overview (figures, waiting sign-ups, a quick invite form), Requests, Accounts and Homes (both
+searchable), Invites, Log (last 200 actions) and Your login. Every destructive action (reject,
+disable, reset a password, revoke) asks for a second click; a POST returns to the page it came
+from (`back`, only these paths). Rejecting a sign-up stores it as a disabled account that was
+never approved (no new status value), shown as "rejected"; Approve lets it in after all. Tables
+stack into labelled rows on a phone. The actions: approve or reject sign-ups; list accounts (disable, enable, reset a
 password); list every home with its owner, state and last seen, and revoke one; create and revoke
 invite codes by hand (for someone without an account); read the audit log; change their own
 password (same form as households, plus a current authenticator code). Disabling an account

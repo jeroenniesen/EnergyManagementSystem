@@ -1,4 +1,4 @@
-// Settings → Access & security → "Remote access" (#501): enrol this Mini with the EMS relay using
+// Settings → "Remote access" (#501; was the bottom of Access & security): enrol this Mini with the EMS relay using
 // an invite code, switch remote access on/off, and see the tunnel and certificate status. The
 // user's requirement: no technical configuration on the Mini — enter the code and it works.
 //
@@ -9,7 +9,7 @@
 // fetches and polls.
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import { apiFetch } from "./auth";
+import { apiFetch, clearToken } from "./auth";
 import { locale, localized } from "./i18n";
 import { RemotePhones } from "./RemotePhones";
 
@@ -32,16 +32,23 @@ export type RemoteStatus = {
 
 const T = localized({
   nl: {
-    title: "Toegang op afstand",
+    title: "Ook buiten de deur",
     intro:
       "Bekijk je EMS ook buiten je eigen netwerk, via de EMS-relay. Alleen bekijken: bedienen op "
       + "afstand kan nog niet. De verbinding is versleuteld tot op deze Mini; de relay kan niet "
       + "meekijken.",
-    sessionOnly: "Log in met je wachtwoord om toegang op afstand te beheren.",
+    sessionOnly:
+      "Je bent ingelogd met een access token. Toegang op afstand beheer je alleen met je "
+      + "wachtwoord: log uit en log opnieuw in met je gebruikersnaam en wachtwoord.",
+    relogin: "Uitloggen en opnieuw inloggen",
+    openRelay: (host: string) => `Open ${host}`,
     loadFailed: "De status van toegang op afstand kon niet worden geladen.",
-    notEnrolled:
-      "Maak een account op de website van de relay en maak daar een koppelcode (of vraag de "
-      + "beheerder van de relay om een code). Vul de code hier in. Meer is niet nodig.",
+    stepsTitle: "Zo zet je het aan",
+    steps: [
+      "Open de relay-website hieronder en maak een account (of log in).",
+      "Klik daar op Koppelcode maken en kopieer de code.",
+      "Plak de code hier en klik op Koppelen.",
+    ],
     codeLabel: "Uitnodigingscode",
     enroll: "Koppelen",
     enrolling: "Koppelen…",
@@ -99,16 +106,23 @@ const T = localized({
     network: "Geen verbinding met EMS. Controleer je netwerk en probeer het opnieuw.",
   },
   en: {
-    title: "Remote access",
+    title: "Away from home",
     intro:
       "View your EMS outside your home network too, through the EMS relay. View only: remote "
       + "control is not available yet. The connection is encrypted all the way to this Mini; the "
       + "relay cannot read it.",
-    sessionOnly: "Sign in with your password to manage remote access.",
+    sessionOnly:
+      "You are signed in with an access token. Remote access is managed with your password only: "
+      + "log out and sign in again with your username and password.",
+    relogin: "Log out and sign in again",
+    openRelay: (host: string) => `Open ${host}`,
     loadFailed: "Could not load the remote access status.",
-    notEnrolled:
-      "Create an account on the relay's website and make a connection code there (or ask the "
-      + "relay's administrator for one). Enter the code here. That's all it takes.",
+    stepsTitle: "How to switch it on",
+    steps: [
+      "Open the relay website below and create an account (or sign in).",
+      "Click Make a connection code there and copy the code.",
+      "Paste the code here and click Connect.",
+    ],
     codeLabel: "Invite code",
     enroll: "Connect",
     enrolling: "Connecting…",
@@ -188,6 +202,13 @@ export function failureText(httpStatus: number | null, detail: string | null): s
   return errorText(detail ?? `HTTP ${httpStatus}`);
 }
 
+/** The relay's website, from the bare host name EMS reports (`relay` in GET /api/remote). Only a
+ *  plain host name becomes a link; anything else (empty, a URL, a path) gives null. */
+export function relayHref(relay: string | undefined): string | null {
+  if (!relay || !/^[a-z0-9.-]+(:\d+)?$/i.test(relay)) return null;
+  return `https://${relay}/`;
+}
+
 export function certExpired(cert: { not_after: string } | null | undefined, now: number): boolean {
   const t = cert ? Date.parse(cert.not_after) : NaN;
   return !Number.isNaN(t) && t < now;
@@ -240,6 +261,8 @@ export type RemoteAccessModel = {
   onToggle: (on: boolean) => void;
   onLeave: () => void;
   onConfirmLeave: (on: boolean) => void;
+  /** Sign out so the user can sign in with a password (shown with the session-only hint). */
+  onRelogin?: () => void;
   /** Paired phones (#503), shown once this Mini is connected; a slot keeps this view pure. */
   phones?: ReactNode;
 };
@@ -257,6 +280,10 @@ export function RemoteAccessView(m: RemoteAccessModel) {
       <div className="settings-access-bar" data-testid="remote-access">
         {head}
         <p className="settings-group-hint" data-testid="remote-session-hint">{T.sessionOnly}</p>
+        {m.onRelogin && (
+          <button type="button" className="btn-ghost" data-testid="remote-relogin"
+            onClick={m.onRelogin}>{T.relogin}</button>
+        )}
       </div>
     );
   }
@@ -297,7 +324,19 @@ export function RemoteAccessView(m: RemoteAccessModel) {
           </>
         ) : (
           <>
-            <p className="settings-group-hint">{T.notEnrolled}</p>
+            <p className="settings-group-hint" id="remote-steps-title">{T.stepsTitle}</p>
+            <ol className="settings-group-hint remote-steps" aria-labelledby="remote-steps-title"
+              data-testid="remote-steps">
+              {T.steps.map((step) => <li key={step}>{step}</li>)}
+            </ol>
+            {relayHref(st.relay) && (
+              <p>
+                <a className="btn-ghost" href={relayHref(st.relay) ?? undefined} target="_blank"
+                  rel="noopener noreferrer" data-testid="remote-relay-link">
+                  {T.openRelay(st.relay)} ↗
+                </a>
+              </p>
+            )}
             <div className="admin-invite-create">
               <label className="admin-row-field-label" htmlFor="remote-code">{T.codeLabel}</label>
               <input
@@ -541,6 +580,12 @@ export function RemoteAccess() {
         })
       }
       phones={status?.enrolled && status.pins ? <RemotePhones scope="all" /> : null}
+      onRelogin={() => {
+        // Only forget the token in this browser: /api/auth/logout would REVOKE it, and an access
+        // token is usually shared with widgets or scripts.
+        clearToken();
+        location.reload();
+      }}
       onConfirmLeave={(on) => {
         setConfirmLeave(on);
         setReturnFocus(!on);

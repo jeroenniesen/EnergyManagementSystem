@@ -3519,6 +3519,286 @@
           }
         }
       }
+    },
+    "Connect to your EMS": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind met je EMS"
+          }
+        }
+      }
+    },
+    "Scan the QR code from EMS on your computer, or look around first with the demo.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan de QR-code uit EMS op je computer, of kijk eerst rond in de demo."
+          }
+        }
+      }
+    },
+    "Scan QR code": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-code scannen"
+          }
+        }
+      }
+    },
+    "In EMS, open Manage → Settings → Remote access. Your iPhone needs to be on your home Wi-Fi.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in EMS Beheer → Instellingen → Toegang op afstand. Je iPhone moet thuis op de wifi zitten."
+          }
+        }
+      }
+    },
+    "Other ways to connect": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere manieren om te verbinden"
+          }
+        }
+      }
+    },
+    "Server address": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveradres"
+          }
+        }
+      }
+    },
+    "Access token": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access token"
+          }
+        }
+      }
+    },
+    "Paste an access token": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plak een access token"
+          }
+        }
+      }
+    },
+    "Username": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam"
+          }
+        }
+      }
+    },
+    "username": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gebruikersnaam"
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wachtwoord"
+          }
+        }
+      }
+    },
+    "password": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wachtwoord"
+          }
+        }
+      }
+    },
+    "Use username & password": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam en wachtwoord gebruiken"
+          }
+        }
+      }
+    },
+    "Use an access token instead": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liever een access token gebruiken"
+          }
+        }
+      }
+    },
+    "View Demo": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk de demo"
+          }
+        }
+      }
+    },
+    "Privacy Policy": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacybeleid"
+          }
+        }
+      }
+    },
+    "Support": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        }
+      }
+    },
+    "Connecting...": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden..."
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        }
+      }
+    },
+    "Sign In": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inloggen"
+          }
+        }
+      }
+    },
+    "Signed in, but couldn't load the dashboard.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingelogd, maar het dashboard kon niet worden geladen."
+          }
+        }
+      }
+    },
+    "This EMS requires an access token.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze EMS vraagt een access token."
+          }
+        }
+      }
+    },
+    "Access token rejected.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access token geweigerd."
+          }
+        }
+      }
+    },
+    "Invalid username or password.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam of wachtwoord klopt niet."
+          }
+        }
+      }
+    },
+    "The server returned an error (HTTP %lld).": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server gaf een fout (HTTP %lld)."
+          }
+        }
+      }
+    },
+    "The server sent a response the app couldn't read.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server stuurde een antwoord dat de app niet kan lezen."
+          }
+        }
+      }
+    },
+    "Couldn't reach the server. Check the address and your connection.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server is niet bereikbaar. Controleer het adres en je verbinding."
+          }
+        }
+      }
+    },
+    "This app isn't compatible with the EMS server (API v%lld).": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze app past niet bij deze EMS-server (API v%lld)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

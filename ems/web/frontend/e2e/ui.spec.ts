@@ -3033,7 +3033,7 @@ test.describe("EMS dashboard", () => {
     await openMoreNest(page, "strategy");
     await page.getByTestId("strategy-more").click();
     await expect(page.getByTestId("settings")).toBeVisible();
-    await expect(page.getByTestId("settings")).toContainText("Strategy");
+    await expect(page.getByTestId("settings")).toContainText("Strategie");
   });
 
   test("shows a 'car charging — battery held' badge when the car is charging", async ({ page }) => {

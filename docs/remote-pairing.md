@@ -6,9 +6,9 @@ the ADR [`2026-12-08-ems-relay`](adr/2026-12-08-ems-relay.md) ("Pinning", "Pairi
 
 ## Overview
 
-1. Any user, signed in with their own password on the LAN, opens **Manage → Profile** and clicks
-   **Pair a phone** (an admin can also do it from **Settings → Access & security → Remote
-   access**). EMS shows a QR code that is valid for 10 minutes. The code is minted for the
+1. Any user, signed in with their own password on the LAN, opens **Settings → Remote access**
+   (`#manage/settings/remote`; it used to be Manage → Profile and the bottom of Access & security)
+   and clicks **Pair a phone**. EMS shows a QR code that is valid for 10 minutes. The code is minted for the
    signed-in user, so the phone belongs to whoever showed the QR: everyone pairs their own phone
    under their own login.
 2. The app scans it (in-app scanner, or the camera opening the `emscontrol://` link), creates a
@@ -156,7 +156,7 @@ plaintext: TLS ends on the Mini.
   `{available, devices:[{id, name, username, created_at, last_used_at, expires_at, expired}]}`
   (`available` is false until the admin has connected the Mini to the relay);
   `DELETE /api/remote/phones/{id}` removes one of your own (404 for anyone else's). Shown in
-  **Manage → Profile**, which also has **Pair a phone**.
+  **Settings → Remote access**, which also has **Pair a phone**.
 - **Every phone** (admin, password session): `GET /api/remote/devices` lists the same fields for
   all users; `DELETE /api/remote/devices/{id}` removes any. Shown on the Remote access screen.
 - `POST /api/remote/pairing` (any user, password session) mints a code for the caller.

@@ -277,6 +277,18 @@ class Portal:
         await self.store.update_account(a)
         await self._audit(self.actor(admin), "account.approved", a.account_id, a.email)
 
+    async def reject(self, admin: Account, account_id: str) -> None:
+        """Turn down a pending sign-up. Stored like a disabled account that was never approved
+        (``status="disabled"``, ``approved_at=None``), so no new status reaches the store and an
+        older relay reads it the same way; the admin pages show it as "rejected"."""
+        a = await self._target(account_id)
+        if a.status != "pending":
+            raise PortalError("not_pending")
+        a.status, a.disabled_at = "disabled", self.clock()
+        await self.store.update_account(a)
+        self.sessions.drop_account(a.account_id)
+        await self._audit(self.actor(admin), "account.rejected", a.account_id, a.email)
+
     async def disable(self, admin: Account, account_id: str) -> int:
         """Disable an account (or reject a pending sign-up): its sessions end, its open codes
         are revoked and its homes lose remote access at once. Returns the homes revoked."""

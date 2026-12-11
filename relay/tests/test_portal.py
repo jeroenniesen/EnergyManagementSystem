@@ -42,6 +42,12 @@ def csrf_of(html: str) -> str:
     return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
 
 
+def shown_code(html: str) -> str:
+    """The once-shown code: a read-only field on the account and admin pages."""
+    return re.search(r'<input class="code" type="text" readonly value="([A-Za-z0-9_-]+)"',
+                     html).group(1)
+
+
 def signup(c, email="anna@example.test", password=PASSWORD, **extra):
     return c.post("/signup", data={"email": email, "name": "Anna", "password": password,
                                    "password2": password, **extra})
@@ -116,8 +122,8 @@ def test_signup_needs_approval_then_codes_enrol_a_home(env):
     r = c.post("/account/codes", data={"csrf": csrf_of(page.text)})
     assert r.status_code == 303 and r.headers["location"] == "/account"
     page = c.get("/account")
-    code = re.search(r'class="invite"><code>([A-Z0-9-]+)</code>', page.text).group(1)
-    assert "Settings → Access &amp; security → Remote access" in page.text
+    code = shown_code(page.text)
+    assert "Settings → Remote access" in page.text
     assert code not in c.get("/account").text  # shown once
 
     mini = MiniKey()
@@ -303,15 +309,15 @@ def test_admin_approves_disables_and_revokes(env):
     # the household enrols a home, then the admin disables the account
     upage = user.get("/account")
     user.post("/account/codes", data={"csrf": csrf_of(upage.text)})
-    code = re.search(r'<code>([A-Z0-9-]{30,})</code>', user.get("/account").text).group(1)
+    code = shown_code(user.get("/account").text)
     mini_id = client(app).post("/v1/enroll", json=MiniKey().enroll_body(code)).json()["mini_id"]
     user.post("/account/codes", data={"csrf": csrf_of(user.get("/account").text)})  # open code
-    page = a.get("/admin").text
-    assert mini_id in page
+    assert mini_id in a.get("/admin/homes").text
+    page = a.get("/admin/accounts").text
     r = a.post("/admin/accounts", data={"csrf": csrf_of(page), "account_id": account.account_id,
-                                        "action": "disable"})
-    assert r.status_code == 303
-    assert "1 home(s) revoked" in a.get("/admin").text
+                                        "action": "disable", "back": "/admin/accounts"})
+    assert r.status_code == 303 and r.headers["location"] == "/admin/accounts"
+    assert "1 home(s) revoked" in a.get("/admin/accounts").text
     assert not run(service.store.get_mini(mini_id)).active
     assert not any(i.usable(service.clock()) for i in run(service.store.list_invites()))
     assert user.get("/account").headers["location"] == "/login"  # signed out
@@ -331,7 +337,9 @@ def test_admin_invites_and_password_reset(env):
     page = a.get("/admin").text
     a.post("/admin/invites", data={"csrf": csrf_of(page), "note": "for Bob", "hours": "48"})
     page = a.get("/admin").text
-    assert "New invite code" in page and "for Bob" in page
+    assert "New invite code" in page and len(shown_code(page)) > 20
+    page = a.get("/admin/invites").text
+    assert "for Bob" in page
     inv = run(service.store.list_invites())[0]
     a.post("/admin/invites/revoke", data={"csrf": csrf_of(page), "id": inv.code_hash})
     assert run(service.store.list_invites())[0].revoked_at is not None
@@ -340,9 +348,9 @@ def test_admin_invites_and_password_reset(env):
     page = a.get("/admin").text
     a.post("/admin/accounts", data={"csrf": csrf_of(page), "account_id": account.account_id,
                                     "action": "reset_password"})
-    new = re.search(r"shown once, pass it on safely\): (\S+)</p>", a.get("/admin").text)
-    assert new is not None
-    assert login(client(app), password=new.group(1)).status_code == 303
+    shown = a.get("/admin").text
+    assert "New password for anna@example.test" in shown
+    assert login(client(app), password=shown_code(shown)).status_code == 303
 
 
 def test_admin_changes_own_password_with_code(env):
@@ -362,7 +370,7 @@ def test_admin_changes_own_password_with_code(env):
     a, other = client(app), client(app)
     assert admin_login(a, portal, secret, now[0]).status_code == 303
     assert admin_login(other, portal, secret, step()).status_code == 303  # a second session
-    page = a.get("/admin").text
+    page = a.get("/admin/settings").text
     assert 'action="/admin/password"' in page
     assert 'name="new2"' in page and 'name="code"' in page.split('action="/admin/password"')[1]
     new = "a brand new passphrase"
@@ -370,7 +378,7 @@ def test_admin_changes_own_password_with_code(env):
     def change(old, new1, new2, totp):
         a.post("/admin/password", data={"csrf": csrf_of(a.get("/admin").text), "old": old,
                                         "new": new1, "new2": new2, "code": totp})
-        return a.get("/admin").text
+        return a.get("/admin/settings").text
 
     wrong = "The current password or the authenticator code is wrong."
     assert wrong in change("wrong password!!", new, new, code())
@@ -455,3 +463,62 @@ def test_admin_ip_allowlist(cfg, store):
     assert c.get("/admin").status_code == 404
     assert c.get("/admin/login").status_code == 404
     assert c.get("/signup").status_code == 200  # the household pages stay public
+
+
+def test_admin_pages_reject_and_return(env):
+    service, portal, app = env
+    _, secret = make_admin(portal)
+    run(portal.signup("anna@example.test", PASSWORD, "Anna", "1.2.3.4"))
+    run(portal.signup("bob@example.test", PASSWORD, "", "1.2.3.4"))
+    a = client(app)
+    admin_login(a, portal, secret)
+    for path in ("/admin", "/admin/requests", "/admin/accounts", "/admin/homes",
+                 "/admin/invites", "/admin/log", "/admin/settings"):
+        r = a.get(path)
+        assert r.status_code == 200, path
+        assert f'href="{path}" aria-current="page"' in r.text
+    assert '<span class="count">2</span>' in a.get("/admin").text  # the menu counts requests
+    page = a.get("/admin/requests").text
+    assert '<details class="confirm"><summary class="danger">Reject</summary>' in page
+    assert 'data-l="E-mail"' in page  # labelled cells for the stacked phone layout
+
+    anna = run(service.store.get_account_by_email("anna@example.test"))
+    r = a.post("/admin/accounts", data={"csrf": csrf_of(page), "account_id": anna.account_id,
+                                        "action": "reject", "back": "/admin/requests"})
+    assert r.headers["location"] == "/admin/requests"
+    stored = run(service.store.get_account(anna.account_id))
+    assert stored.status == "disabled" and stored.approved_at is None  # no new status stored
+    assert run(service.store.list_audit(1))[0].action == "account.rejected"
+    accounts = a.get("/admin/accounts").text
+    assert '<span class="state rejected">rejected</span>' in accounts
+    assert ">Approve</button>" in accounts  # a rejected sign-up can still be let in
+    # rejecting twice, or an active account, is refused
+    a.post("/admin/accounts", data={"csrf": csrf_of(accounts), "account_id": anna.account_id,
+                                    "action": "reject"})
+    assert "not waiting for approval" in a.get("/admin").text
+
+    # an old open tab: "disable" on a pending sign-up still works, and back is checked
+    bob = run(service.store.get_account_by_email("bob@example.test"))
+    r = a.post("/admin/accounts", data={"csrf": csrf_of(accounts), "account_id": bob.account_id,
+                                        "action": "disable", "back": "https://evil.example/"})
+    assert r.headers["location"] == "/admin"
+    assert run(service.store.get_account(bob.account_id)).status == "disabled"
+    assert "bob@example.test" in a.get("/admin/accounts", params={"q": "bob"}).text
+    assert "anna@example.test" not in a.get("/admin/accounts", params={"q": "bob"}).text
+
+
+def test_account_page_steps_and_confirmed_removal(cfg, store):
+    service, portal, app = make_app(cfg, store, signup_mode="open")
+    c = client(app)
+    signup(c)
+    login(c)
+    page = c.get("/account").text
+    assert '<ol class="steps">' in page and "Make a connection code" in page
+    assert c.get("/account/password").status_code == 200
+    c.post("/account/codes", data={"csrf": csrf_of(page)})
+    code = shown_code(c.get("/account").text)
+    mini_id = client(app).post("/v1/enroll", json=MiniKey().enroll_body(code)).json()["mini_id"]
+    page = c.get("/account").text
+    assert "Never connected yet" in page and "63f6" not in page
+    assert '<details class="confirm"><summary class="danger">Remove</summary>' in page
+    assert run(service.store.get_mini(mini_id)).active

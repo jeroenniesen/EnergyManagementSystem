@@ -8,7 +8,8 @@ import {
   exportModelFromSettingsValues,
 } from "./ExportModelConfirmBanner";
 import { AdminAccess } from "./Admin";
-import { RemoteAccess } from "./RemoteAccess";
+import { RemoteSection } from "./RemoteSection";
+import { localized } from "./i18n";
 import { AutomationBoundsCard } from "./AutomationBounds";
 import { apiFetch, clearToken } from "./auth";
 import {
@@ -150,64 +151,149 @@ function restartPollConfig(): { intervalMs: number; timeoutMs: number } {
   };
 }
 
-// Two-pane menu: sidebar sections grouped under three intent headers. This order REPLACES the old
-// flat GROUP_ORDER for navigation; any unknown/future group appends under "App" (see below).
-const NAV_GROUPS: { header: string; sections: string[] }[] = [
-  {
-    header: "Your setup",
-    sections: ["connection", "meters", "battery", "prices", "consumers", "site"],
-  },
-  { header: "How it runs", sections: ["strategy", "planner", "control", "ev"] },
-  { header: "App", sections: ["ai", "reporting", "notify", "access", "ui"] },
+// Two-pane menu: sidebar sections grouped under intent headers. This order REPLACES the old flat
+// GROUP_ORDER for navigation; any unknown/future group appends under "App" (see below). "overview"
+// and "remote" are chrome-only sections (no schema fields): the live-writing checklist, and the
+// phone app + relay (moved out of Access & security so people can find it).
+const NAV_GROUPS: { id: string; sections: string[] }[] = [
+  { id: "top", sections: ["overview"] },
+  { id: "setup", sections: ["connection", "meters", "battery", "prices", "consumers", "site"] },
+  { id: "runs", sections: ["strategy", "planner", "control", "ev"] },
+  { id: "app", sections: ["ai", "reporting", "notify", "remote", "access", "ui"] },
 ];
-const GROUP_TITLE: Record<string, string> = {
-  strategy: "Strategy",
-  connection: "Connection",
-  meters: "Energy meters (HomeWizard)",
-  battery: "Battery (Indevolt)",
-  prices: "Electricity prices (Tibber)",
-  consumers: "Appliances",
-  site: "Solar & location",
-  control: "Control & safety",
-  planner: "Planner economics",
-  ai: "AI explanations & chat",
-  access: "Access & security",
-  ui: "Appearance",
-  reporting: "Insights & reporting",
-  notify: "Notifications",
-  ev: "Car",
-};
-const GROUP_HINT: Record<string, string> = {
-  strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
-  connection: "Read your real devices, or run the built-in simulator.",
-  meters: "Local IP addresses of your HomeWizard meters.",
-  battery: "Battery address, capacity and reserves.",
-  prices: "Your Tibber token for live day-ahead prices.",
-  consumers:
-    "Link washers and dryers from Home Assistant (read-only). URL and token need Apply & restart; "
-    + "which appliances you select apply as soon as you save.",
-  site: "Location & array — these drive the solar forecast.",
-  control: CONTROL_SECTION_HINT,
-  planner: "Arbitrage maths — these apply as soon as you save; the next plan uses them (active now).",
-  ai: "Optional. Off by default. Turn on to get natural-language explanations and the chat — a tiny, "
-    + "redacted summary is sent to MiniMax; never your address, history or tokens.",
-  access: "Optional. Set a token to require it for saving/control. Blank = open on your LAN. "
-    + "When signed in, log out and manage API tokens from this page.",
-  ui: "How the dashboard looks.",
-  reporting: "CO₂ accounting factors and the gas price used by the Insights tab.",
-  notify: "Optional. Off by default. Get a real push to your phone via ntfy (ntfy.sh or "
-    + "self-hosted) — no Apple/Google account, no cloud subscription. The bell in the header always "
-    + "shows notifications in-app regardless.",
-  ev: "Optional. Off by default. Shows a dashboard card suggesting the cheapest window to plug "
-    + "in the car — advisory only, the EMS never controls the car. Schedule & car choice live in "
-    + "the Car tab.",
-};
+const NAV_HEADER = localized<Record<string, string>>({
+  nl: { top: "", setup: "Je installatie", runs: "Hoe het draait", app: "App" },
+  en: { top: "", setup: "Your setup", runs: "How it runs", app: "App" },
+});
+const GROUP_TITLE = localized<Record<string, string>>({
+  nl: {
+    overview: "Overzicht",
+    strategy: "Strategie",
+    connection: "Verbinding",
+    meters: "Energiemeters (HomeWizard)",
+    battery: "Batterij (Indevolt)",
+    prices: "Stroomprijzen (Tibber)",
+    consumers: "Apparaten",
+    site: "Zon & locatie",
+    control: "Bediening & veiligheid",
+    planner: "Planner-economie",
+    ai: "AI-uitleg & chat",
+    remote: "Toegang op afstand",
+    access: "Toegang & beveiliging",
+    ui: "Weergave",
+    reporting: "Inzichten & rapportage",
+    notify: "Meldingen",
+    ev: "Auto",
+  },
+  en: {
+    overview: "Overview",
+    strategy: "Strategy",
+    connection: "Connection",
+    meters: "Energy meters (HomeWizard)",
+    battery: "Battery (Indevolt)",
+    prices: "Electricity prices (Tibber)",
+    consumers: "Appliances",
+    site: "Solar & location",
+    control: "Control & safety",
+    planner: "Planner economics",
+    ai: "AI explanations & chat",
+    remote: "Remote access",
+    access: "Access & security",
+    ui: "Appearance",
+    reporting: "Insights & reporting",
+    notify: "Notifications",
+    ev: "Car",
+  },
+});
+const GROUP_HINT = localized<Record<string, string>>({
+  nl: {
+    overview: "Wat er nog tussen EMS en het echt aansturen van de batterij staat.",
+    strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
+    connection: "Lees je echte apparaten uit, of gebruik de ingebouwde simulator.",
+    meters: "Lokale IP-adressen van je HomeWizard-meters.",
+    battery: "Adres, capaciteit en reserves van de batterij.",
+    prices: "Je Tibber-token voor live day-ahead prijzen.",
+    consumers:
+      "Koppel wasmachines en drogers uit Home Assistant (alleen lezen). URL en token vragen "
+      + "Toepassen & herstarten; welke apparaten je kiest geldt zodra je opslaat.",
+    site: "Locatie en panelen: hiermee wordt de zonnevoorspelling gemaakt.",
+    control: CONTROL_SECTION_HINT,
+    planner: "De rekensom achter handelen. Geldt zodra je opslaat; het volgende plan gebruikt het.",
+    ai: "Optioneel, standaard uit. Zet aan voor uitleg in gewone taal en de chat. Er gaat een kleine, "
+      + "geanonimiseerde samenvatting naar MiniMax; nooit je adres, historie of tokens.",
+    remote: "Verbind de iPhone-app, thuis en onderweg.",
+    access: "Optioneel. Stel een token in om opslaan en bediening af te schermen. Leeg = open op je "
+      + "netwerk. Als je bent ingelogd, log je hier uit en beheer je API-tokens.",
+    ui: "Hoe het dashboard eruitziet.",
+    reporting: "CO₂-factoren en de gasprijs voor de tab Inzichten.",
+    notify: "Optioneel, standaard uit. Echte pushmeldingen op je telefoon via ntfy (ntfy.sh of "
+      + "zelf gehost), zonder Apple- of Google-account. De bel bovenin toont meldingen altijd.",
+    ev: "Optioneel, standaard uit. Een kaart op het dashboard met het goedkoopste moment om de auto "
+      + "te laden. Alleen advies: EMS bedient de auto nooit. Schema en auto kies je in de tab Auto.",
+  },
+  en: {
+    overview: "What still stands between EMS and actually driving the battery.",
+    strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
+    connection: "Read your real devices, or run the built-in simulator.",
+    meters: "Local IP addresses of your HomeWizard meters.",
+    battery: "Battery address, capacity and reserves.",
+    prices: "Your Tibber token for live day-ahead prices.",
+    consumers:
+      "Link washers and dryers from Home Assistant (read-only). URL and token need Apply & restart; "
+      + "which appliances you select apply as soon as you save.",
+    site: "Location & array — these drive the solar forecast.",
+    control: CONTROL_SECTION_HINT,
+    planner: "Arbitrage maths — these apply as soon as you save; the next plan uses them (active now).",
+    ai: "Optional. Off by default. Turn on to get natural-language explanations and the chat — a tiny, "
+      + "redacted summary is sent to MiniMax; never your address, history or tokens.",
+    remote: "Connect the iPhone app, at home and away.",
+    access: "Optional. Set a token to require it for saving/control. Blank = open on your LAN. "
+      + "When signed in, log out and manage API tokens from this page.",
+    ui: "How the dashboard looks.",
+    reporting: "CO₂ accounting factors and the gas price used by the Insights tab.",
+    notify: "Optional. Off by default. Get a real push to your phone via ntfy (ntfy.sh or "
+      + "self-hosted) — no Apple/Google account, no cloud subscription. The bell in the header always "
+      + "shows notifications in-app regardless.",
+    ev: "Optional. Off by default. Shows a dashboard card suggesting the cheapest window to plug "
+      + "in the car — advisory only, the EMS never controls the car. Schedule & car choice live in "
+      + "the Car tab.",
+  },
+});
+const SHELL = localized({
+  nl: {
+    search: "Instellingen zoeken…",
+    back: "← Alle instellingen",
+    noMatch: (q: string) => `Geen instellingen gevonden voor “${q}”.`,
+    accountTitle: "Account",
+    accountHint:
+      "Je bent ingelogd. Log uit om de sessie in deze browser te beëindigen. Access tokens "
+      + "(widgets, scripts) maak en trek je apart in; die blijven werken.",
+    logout: "Uitloggen",
+  },
+  en: {
+    search: "Search settings…",
+    back: "← All settings",
+    noMatch: (q: string) => `No settings match “${q}”.`,
+    accountTitle: "Account",
+    accountHint:
+      "Signed in. Log out to end this browser's session — machine/access tokens (widgets, "
+      + "scripts) are minted and revoked separately and are unaffected.",
+    logout: "Log out",
+  },
+});
 
 /** Identity-auth Access blurb — shared by the section hint and settings search chrome matching. */
-const ACCESS_IDENTITY_HINT =
-  "Manage who can sign in, log out of this browser, and mint access tokens "
-  + "for widgets and scripts. Every request already requires a signed-in "
-  + "user or an access token.";
+const ACCESS_IDENTITY = localized({
+  nl: {
+    hint: "Beheer wie kan inloggen, log uit in deze browser en maak access tokens voor widgets en "
+      + "scripts. Elk verzoek vraagt al een ingelogde gebruiker of een access token.",
+  },
+  en: {
+    hint: "Manage who can sign in, log out of this browser, and mint access tokens "
+      + "for widgets and scripts. Every request already requires a signed-in "
+      + "user or an access token.",
+  },
+});
 
 /**
  * Extra Access chrome searchable when signed in (Account / API tokens live there; legacy
@@ -221,10 +307,12 @@ const ACCESS_SIGNED_IN_SEARCH_TERMS = [
   "logout",
   "api token",
   "api tokens",
-  "remote",
-  "remote access",
-  "op afstand",
-  "relay",
+] as const;
+
+/** Remote access has no schema fields; these keep it findable in the settings search. */
+const REMOTE_SEARCH_TERMS = [
+  "remote", "remote access", "op afstand", "relay", "iphone", "app", "telefoon", "phone",
+  "koppelen", "pair", "qr",
 ] as const;
 
 // Fields moved OUT of Settings into the Car tab: the weekly schedule, the car picker, and the
@@ -1105,12 +1193,13 @@ export function Settings({
     const title = (GROUP_TITLE[group] ?? group).toLowerCase();
     if (title.includes(q)) return true;
     const hint = (
-      group === "access" && identityAuth ? ACCESS_IDENTITY_HINT : (GROUP_HINT[group] ?? "")
+      group === "access" && identityAuth ? ACCESS_IDENTITY.hint : (GROUP_HINT[group] ?? "")
     ).toLowerCase();
     if (hint.includes(q)) return true;
     if (group === "access" && auth?.authenticated) {
       return ACCESS_SIGNED_IN_SEARCH_TERMS.some((term) => term.includes(q));
     }
+    if (group === "remote") return REMOTE_SEARCH_TERMS.some((term) => term.includes(q));
     return false;
   }
 
@@ -1253,10 +1342,13 @@ export function Settings({
   const present = new Set(schema.map((f) => f.group));
   present.add("consumers");
   if (auth?.authenticated) present.add("access");
+  present.add("overview");
+  present.add("remote");
   const known = new Set(NAV_GROUPS.flatMap((g) => g.sections));
   const unknown = [...present].filter((g) => !known.has(g));
   const navGroups = NAV_GROUPS.map((g, i) => ({
-    header: g.header,
+    id: g.id,
+    header: NAV_HEADER[g.id] ?? "",
     sections: (i === NAV_GROUPS.length - 1 ? [...g.sections, ...unknown] : g.sections).filter((s) =>
       present.has(s),
     ),
@@ -1506,11 +1598,6 @@ export function Settings({
         </div>
       )}
 
-      <LiveWritingPanel
-        values={values}
-        status={liveStatus}
-        onOpen={(section, highlight) => openSection(section, highlight)}
-      />
 
       <div className="settings-panes">
         <aside className="settings-sidebar">
@@ -1520,8 +1607,8 @@ export function Settings({
               data-testid="settings-search"
               type="search"
               value={search}
-              placeholder="Search settings…"
-              aria-label="Search settings"
+              placeholder={SHELL.search}
+              aria-label={SHELL.search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setSearch("");
@@ -1533,8 +1620,8 @@ export function Settings({
               const secs = grp.sections.filter((s) => visibleSections.includes(s));
               if (!secs.length) return null;
               return (
-                <div className="settings-nav-group" key={grp.header}>
-                  <p className="settings-nav-header">{grp.header}</p>
+                <div className="settings-nav-group" key={grp.id}>
+                  {grp.header && <p className="settings-nav-header">{grp.header}</p>}
                   {secs.map((s) => {
                     const secDirty = schema.some((f) => f.group === s && f.key in changed);
                     const secRestart = restartPending.has(s);
@@ -1569,7 +1656,7 @@ export function Settings({
             })}
             {q && visibleSections.length === 0 && (
               <p className="settings-nav-empty" data-testid="settings-search-empty">
-                No settings match “{search}”.
+                {SHELL.noMatch(search)}
               </p>
             )}
           </nav>
@@ -1582,7 +1669,7 @@ export function Settings({
             data-testid="settings-back"
             onClick={backToAllSettings}
           >
-            ← All settings
+            {SHELL.back}
           </button>
 
           {active && (
@@ -1598,22 +1685,29 @@ export function Settings({
                   {(() => {
                     const hint =
                       active === "access" && identityAuth
-                        ? ACCESS_IDENTITY_HINT
+                        ? ACCESS_IDENTITY.hint
                         : GROUP_HINT[active];
                     return hint ? <p className="settings-section-hint">{hint}</p> : null;
                   })()}
                 </div>
               </header>
 
+              {/* Overview: the read-only live-writing checklist (#314), out of the way of the menu. */}
+              {active === "overview" && (
+                <LiveWritingPanel
+                  values={values}
+                  status={liveStatus}
+                  onOpen={(section, highlight) => openSection(section, highlight)}
+                />
+              )}
+              {active === "remote" && <RemoteSection isAdmin={isAdmin} identityAuth={identityAuth} />}
+
               {/* Account + API tokens live inside Access & security (not above the Settings menu).
                   Every logged-in role manages its OWN tokens — role-agnostic, unlike AdminAccess. */}
               {active === "access" && auth?.authenticated && (
                 <div className="settings-access-bar" data-testid="settings-access">
-                  <h2 className="settings-group-title">Account</h2>
-                  <p className="settings-group-hint">
-                    Signed in. Log out to end this browser&apos;s session — machine/access tokens
-                    (widgets, scripts) are minted and revoked separately and are unaffected.
-                  </p>
+                  <h2 className="settings-group-title">{SHELL.accountTitle}</h2>
+                  <p className="settings-group-hint">{SHELL.accountHint}</p>
                   <button
                     className="btn-ghost"
                     data-testid="logout"
@@ -1623,14 +1717,12 @@ export function Settings({
                       location.reload();
                     }}
                   >
-                    Log out
+                    {SHELL.logout}
                   </button>
                 </div>
               )}
               {active === "access" && auth?.authenticated && <AccountTokens />}
               {active === "access" && isAdmin && <AdminAccess />}
-              {/* #501: enrol with the EMS relay; admin + password session only (server-enforced). */}
-              {active === "access" && isAdmin && <RemoteAccess />}
 
               {COMMISSIONING_SECTIONS.has(active) && onOpenSetup && (
                 <div className="settings-access-bar" data-testid="settings-setup-link">

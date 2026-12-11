@@ -31,11 +31,11 @@ describe("settings section hash (#368)", () => {
       settingsSection: "not-a-section",
       settingsSectionKnown: false,
     });
-    expect(resolveSettingsSection("not-a-section", SETTINGS_SECTION_IDS)).toBe("connection");
+    expect(resolveSettingsSection("not-a-section", SETTINGS_SECTION_IDS)).toBe("overview");
     expect(resolveSettingsSection("control", SETTINGS_SECTION_IDS)).toBe("control");
     expect(resolveSettingsSection(undefined, SETTINGS_SECTION_IDS)).toBeUndefined();
     expect(resolveSettingsSection("not-a-section", [])).toBeUndefined();
-    expect(SETTINGS_SECTION_IDS[0]).toBe("connection");
+    expect(SETTINGS_SECTION_IDS[0]).toBe("overview");
   });
 
   it("keeps the old manage routes and falls unknown views back to the dashboard", () => {
@@ -71,6 +71,7 @@ describe("settings section hash (#368)", () => {
 
   it("uses the existing settings section ids", () => {
     expect([...SETTINGS_SECTION_IDS]).toEqual([
+      "overview",
       "connection",
       "meters",
       "battery",
@@ -84,6 +85,7 @@ describe("settings section hash (#368)", () => {
       "ai",
       "reporting",
       "notify",
+      "remote",
       "access",
       "ui",
     ]);
