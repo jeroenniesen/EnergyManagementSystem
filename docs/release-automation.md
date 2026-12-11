@@ -84,9 +84,10 @@ resource group: read VMs and run commands. No secret exists to leak or rotate.
 Running a workflow that names an environment creates it automatically without protection, so
 create both environments first.
 
-## GitHub hardening (proposals, not applied)
+## GitHub hardening
 
-These change repository settings, so they are only proposed here. In order of value:
+Applied on 2026-12-11 at the owner's request (items 1-6; 7 waits for a second maintainer). To
+change them: Settings → Rules → Rulesets, Settings → Actions → General, Settings → Code security.
 
 1. **Ruleset on `main`:** require a pull request, require the status checks *Backend (ruff +
    pytest)*, *Relay (ruff + pytest)* and *Frontend (build + bundle-size + e2e)*, block force pushes
@@ -102,7 +103,7 @@ These change repository settings, so they are only proposed here. In order of va
 5. **Security:** Dependabot alerts + security updates, Dependabot version updates for
    `github-actions`, secret scanning with push protection (free on public repos), private
    vulnerability reporting.
-6. **Pin actions by SHA** in `ci.yml`, `ios.yml`, `release.yml` and `testflight.yml`, as
-   `relay-image.yml` already does; Dependabot then keeps the pins current.
+6. **Actions pinned by SHA** in every workflow (tag in the comment); `.github/dependabot.yml`
+   keeps the pins current with one grouped PR a week.
 7. **CODEOWNERS** for `.github/`, `relay/infra/` and `relay/deploy/`, once there is a second
    maintainer.

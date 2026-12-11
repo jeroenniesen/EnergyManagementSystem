@@ -25,7 +25,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # #251: privacy manifests must be well-formed plists (TestFlight required-reason APIs).
       - name: Lint PrivacyInfo.xcprivacy
@@ -213,7 +213,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 26
         run: |
           set -euo pipefail
