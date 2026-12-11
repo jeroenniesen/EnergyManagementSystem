@@ -339,7 +339,7 @@ struct DashboardView: View {
 
             Divider().padding(.vertical, 3)
             batteryReading(soc, lastKnown: false)
-            if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageToday,
+            if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
                let parts = usage.parts {
                 Divider().padding(.vertical, 3)
                 UsageTodayView(total: usage.totalKwh, parts: parts, theme: theme)

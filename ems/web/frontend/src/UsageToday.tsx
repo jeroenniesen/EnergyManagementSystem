@@ -77,6 +77,13 @@ export function useUsageToday(): Distribution | null {
         .catch(() => {});
     load();
     const id = window.setInterval(load, REFRESH_MS);
+    // Yesterday's total must not sit under "today": reload just after local midnight too.
+    const midnight = new Date();
+    midnight.setHours(24, 0, 30, 0);
+    const atMidnight = window.setTimeout(() => {
+      setD(null);
+      load();
+    }, midnight.getTime() - Date.now());
     const onVisible = () => {
       if (document.visibilityState === "visible") load();
     };
@@ -84,6 +91,7 @@ export function useUsageToday(): Distribution | null {
     return () => {
       alive = false;
       window.clearInterval(id);
+      window.clearTimeout(atMidnight);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);

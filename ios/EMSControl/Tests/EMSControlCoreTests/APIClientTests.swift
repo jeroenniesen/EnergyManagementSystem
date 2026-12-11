@@ -300,6 +300,21 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(empty.parts)
     }
 
+    // Yesterday's total must not stay under "today" after midnight until the next refresh.
+    @MainActor
+    func testUsageTodayIsHiddenOnceTheDayTurns() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "date": "2026-12-11", "has_data": true, "home_kwh": 9.6,
+            "battery_to_home": 4.8, "solar_to_home": 2.1, "grid_to_home": 2.7,
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let store = DashboardStore(client: client)
+        await store.refreshUsageToday()
+        XCTAssertNotNil(store.usageTodayIfCurrent(at: Date()))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        XCTAssertNil(store.usageTodayIfCurrent(at: tomorrow))
+    }
+
     func testFetchDecisionDecodesHomeState() async throws {
         let transport = RecordingTransport(data: decisionJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
