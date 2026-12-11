@@ -43,6 +43,13 @@ case "$OS" in
   *) die "Unsupported operating system: $OS (use --foreground on a supported macOS or Linux host)" ;;
 esac
 
+# Never as root, and nothing in the checkout (or npm's cache) owned by someone else: a single
+# earlier `sudo` run otherwise makes npm/uv/git fail halfway with EACCES.
+# shellcheck source=scripts/preflight.sh
+. "$REPO/scripts/preflight.sh"
+ems_refuse_root
+ems_check_ownership "$REPO" "${npm_config_cache:-$HOME/.npm}"
+
 # Linux auto-start needs a reachable systemd *user* manager. Check before the (slow) build so a
 # shell without a login session (su / sudo -u / cron) fails fast with a fix instead of at the end.
 if [ "$OS" = "Linux" ] && [ "$FOREGROUND" = "0" ] && [ "$START" = "1" ]; then

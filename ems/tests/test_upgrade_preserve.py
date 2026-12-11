@@ -3,6 +3,7 @@
 The shell orchestrator (scripts/upgrade.sh) is smoke-tested via --dry-run by operators;
 arming snapshot / verify / merge-missing are exercised here so CI catches drift logic.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -108,6 +109,10 @@ def test_cli_snapshot_json(tmp_path: Path):
     assert data["control.dry_run"] is False
 
 
+# upgrade.sh refuses to run as root; dev containers often are root, so tests opt in explicitly.
+_UPGRADE_ENV = {**os.environ, "EMS_ALLOW_ROOT": "1"}
+
+
 def _upgrade_backup_entries() -> list[Path]:
     root = REPO / "ems" / "data" / "upgrade-backups"
     return list(root.glob("*")) if root.exists() else []
@@ -121,6 +126,7 @@ def test_upgrade_sh_dry_run_smoke():
     proc = subprocess.run(
         ["bash", str(script), "--dry-run"],
         cwd=str(REPO),
+        env=_UPGRADE_ENV,
         capture_output=True,
         text=True,
         check=False,
@@ -142,13 +148,9 @@ def test_upgrade_sh_no_unbraced_var_glued_to_ellipsis():
     # Unbraced $IDENT immediately followed by Unicode ellipsis (U+2026).
     anti = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\u2026")
     hits = [
-        f"L{i}: {line.rstrip()}"
-        for i, line in enumerate(text.splitlines(), 1)
-        if anti.search(line)
+        f"L{i}: {line.rstrip()}" for i, line in enumerate(text.splitlines(), 1) if anti.search(line)
     ]
-    assert not hits, (
-        "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
-    )
+    assert not hits, "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
 
     # Positive check: braced BRANCH messages expand cleanly with set -u.
     probe = subprocess.run(
@@ -242,13 +244,9 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
         "dev:\n  mode: live\ncontrol:\n  dry_run: false\n"
         "sources:\n  mode: mock\nprices:\n  provider: mock\n"
     )
-    upgrade_v1 = (
-        "#!/usr/bin/env bash\n# Upgrade a RUNNING install\necho placeholder-v1\n"
-    )
+    upgrade_v1 = "#!/usr/bin/env bash\n# Upgrade a RUNNING install\necho placeholder-v1\n"
     upgrade_v2 = (
-        "#!/usr/bin/env bash\n"
-        "# Upgrade a RUNNING install (upstream-v2)\n"
-        "echo placeholder-v2\n"
+        "#!/usr/bin/env bash\n# Upgrade a RUNNING install (upstream-v2)\necho placeholder-v2\n"
     )
     dirty_local = (
         "#!/usr/bin/env bash\n"
@@ -288,7 +286,7 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     proc = subprocess.run(
         ["bash", str(tip_script), "--no-restart"],
         cwd=str(install),
-        env={**os.environ, "EMS_DIR": str(install)},
+        env={**_UPGRADE_ENV, "EMS_DIR": str(install)},
         capture_output=True,
         text=True,
         check=False,
@@ -296,10 +294,7 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     assert proc.returncode == 0, combined
     assert "stub-install ok" in proc.stdout
-    assert (
-        "Stashed local tracked changes" in combined
-        or "dirty-workdir" in combined
-    )
+    assert "Stashed local tracked changes" in combined or "dirty-workdir" in combined
     assert (install / "VERSION.txt").read_text(encoding="utf-8") == "v2\n"
     head = _git(install, "rev-parse", "HEAD").stdout.strip()
     assert head == upstream_sha
@@ -329,9 +324,7 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     assert "config.yaml" in manifest
     assert "pre_merge_dirty=1" in manifest
     assert (backups[-1] / "pre-merge-dirty-status.txt").is_file()
-    assert (
-        "dirty_stash_message=" in manifest or "dirty_workdir_backup=" in manifest
-    )
+    assert "dirty_stash_message=" in manifest or "dirty_workdir_backup=" in manifest
 
 
 def _seed_tagged_remote(tmp_path: Path) -> tuple[Path, dict[str, str]]:
@@ -377,7 +370,7 @@ def _clone_install_at(tmp_path: Path, remote: Path, sha: str) -> Path:
 
 
 def _run_upgrade(install: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "EMS_DIR": str(install)}
+    env = {**_UPGRADE_ENV, "EMS_DIR": str(install)}
     env.pop("EMS_REF", None)
     return subprocess.run(
         ["bash", str(REPO / "scripts" / "upgrade.sh"), "--no-restart", *args],
