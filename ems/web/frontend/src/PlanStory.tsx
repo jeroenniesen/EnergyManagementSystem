@@ -22,8 +22,18 @@ import {
   SLOT_MS,
   slotTipRows,
   type BuyPool,
+  type PlanAction,
 } from "./planStoryModel";
+import { eur } from "./format";
 import { HOME_WHY_NOT_BUY } from "./labels";
+
+// Two ribbons can share a label ("discharge" and "self_consume" are both Zelfconsumptie in the
+// Nu line). In the legend each pattern needs its own words, so the discharge one uses its phrase.
+function legendLabel(action: PlanAction, present: readonly PlanAction[]): string {
+  const label = ACTION_META[action].label;
+  const clash = present.some((other) => other !== action && ACTION_META[other].label === label);
+  return clash && action === "discharge" ? ACTION_META[action].phrase : label;
+}
 
 const W = 1000;
 const H = 360;
@@ -244,6 +254,39 @@ export function PlanStory({
             ))}
           </defs>
 
+          {/* Dashboard alignment: cheap / expensive hours (server labels) as full-height bands,
+              named in place so no legend lookup is needed. */}
+          {model.tierBands.length > 0 && (
+            <g className="plan-story-tiers" data-testid="plan-story-tiers">
+              {model.tierBands.map((band) => (
+                <Fragment key={`${band.tier}-${band.startMs}`}>
+                  <rect
+                    data-testid="plan-story-tier-band"
+                    data-tier={band.tier}
+                    className={`plan-story-tier plan-story-tier-${band.tier}`}
+                    x={band.x}
+                    y={PAD.t}
+                    width={band.width}
+                    height={PLOT_H}
+                  />
+                  {band.width >= 70 && (
+                    <text
+                      className={`plan-story-tier-label plan-story-tier-label-${band.tier}`}
+                      x={band.x + band.width / 2}
+                      y={PAD.t + 14}
+                      textAnchor="middle"
+                    >
+                      {(band.tier === "cheap" ? HOME_PLAN_STORY.bandCheap : HOME_PLAN_STORY.bandExpensive)(
+                        formatClock(band.startMs),
+                        formatClock(band.endMs),
+                      )}
+                    </text>
+                  )}
+                </Fragment>
+              ))}
+            </g>
+          )}
+
           <g className="plan-story-prices" data-testid="plan-story-prices">
             <line
               data-price-zero
@@ -254,13 +297,17 @@ export function PlanStory({
             />
             {model.spans.map((span) => {
               const price = model.slots[span.index].eur_per_kwh;
+              const tier = model.slots[span.index].price_tier;
+              const tierClass =
+                tier === "cheap" || tier === "expensive" ? ` plan-story-price-${tier}` : "";
               return typeof price === "number" && Number.isFinite(price) ? (
                 <rect
                   key={span.startMs}
                   data-testid="plan-story-price"
                   data-price-negative={price < 0 ? "true" : undefined}
+                  data-tier={tier ?? undefined}
                   className={`plan-story-price${
-                    price < 0 ? " plan-story-price-negative" : ""
+                    price < 0 ? " plan-story-price-negative" : tierClass
                   }`}
                   x={span.x + span.width * 0.23}
                   y={Math.min(priceY(price), priceY(0))}
@@ -371,7 +418,11 @@ export function PlanStory({
           {model.nowX != null && (
             <g className="plan-story-now" data-testid="plan-story-now">
               <line x1={model.nowX} x2={model.nowX} y1={PAD.t} y2={PAD.t + PLOT_H} />
-              <text x={model.nowX + 5} y={PAD.t + 14}>{HOME_PLAN_STORY.now}</text>
+              <text x={model.nowX + 5} y={PAD.t + (model.tierBands.length > 0 ? 32 : 14)}>
+                {typeof story.current_price_eur_per_kwh === "number"
+                  ? HOME_PLAN_STORY.nowPrice(eur(story.current_price_eur_per_kwh))
+                  : HOME_PLAN_STORY.now}
+              </text>
             </g>
           )}
 
@@ -454,9 +505,21 @@ export function PlanStory({
         {presentActions.map((action) => (
           <span className="legend-item" key={action} data-action-cue={action}>
             <span className={`legend-dot plan-story-legend-action action-${action}`} />
-            {ACTION_META[action].label}
+            {legendLabel(action, presentActions)}
           </span>
         ))}
+        {model.tierBands.some((band) => band.tier === "cheap") && (
+          <span className="legend-item" data-tier-cue="cheap">
+            <span className="legend-dot plan-story-tier-key plan-story-tier-cheap" />
+            {HOME_PLAN_STORY.legendCheap}
+          </span>
+        )}
+        {model.tierBands.some((band) => band.tier === "expensive") && (
+          <span className="legend-item" data-tier-cue="expensive">
+            <span className="legend-dot plan-story-tier-key plan-story-tier-expensive" />
+            {HOME_PLAN_STORY.legendExpensive}
+          </span>
+        )}
       </div>
 
       {nightReserveConfiguredKwh != null && nightReserveLearnedKwh != null && (

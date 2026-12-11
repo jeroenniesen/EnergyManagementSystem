@@ -86,6 +86,101 @@ public struct WashAdvicePrices: Decodable, Sendable {
     }
 }
 
+/// Dashboard alignment: "Stroom nu" — the price right now plus the server's cheap / normal /
+/// expensive labels (ems/price_tiers.py), decoded from the same `/api/prices` response the wash
+/// advice uses. Every field is optional: an older server without tiers still yields the price,
+/// just without labels, and an unknown tier string is ignored instead of failing the decode.
+public struct PriceOverview: Decodable, Equatable, Sendable {
+    struct Slot: Decodable, Equatable, Sendable {
+        let start: String
+        let eurPerKwh: Double?
+        let origin: String?
+        let tier: String?
+    }
+
+    public struct Band: Decodable, Equatable, Sendable {
+        public let start: String
+        public let end: String
+        public let tier: String
+        public let minEurPerKwh: Double?
+        public let maxEurPerKwh: Double?
+    }
+
+    let servingFixedBackup: Bool?
+    let slots: [Slot]?
+    public let bands: [Band]?
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        servingFixedBackup = try? container.decodeIfPresent(Bool.self, forKey: .servingFixedBackup)
+        slots = try? container.decodeIfPresent([Slot].self, forKey: .slots)
+        bands = try? container.decodeIfPresent([Band].self, forKey: .bands)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case servingFixedBackup, slots, bands
+    }
+
+    /// The price status at `now`, computed on the device so it flips with each quarter-hour
+    /// without waiting for the next fetch. `nil` when no price slot covers `now`.
+    public func status(at now: Date) -> PriceNowStatus? {
+        let quarter: TimeInterval = 15 * 60
+        guard let slot = (slots ?? []).first(where: { slot in
+            guard let start = ISOTimestamp.parse(slot.start) else { return false }
+            return start <= now && now < start.addingTimeInterval(quarter)
+        }), let price = slot.eurPerKwh, price.isFinite else { return nil }
+
+        let fixed = servingFixedBackup == true || slot.origin == "fixed_backup"
+        if fixed {
+            return PriceNowStatus(eurPerKwh: price, tier: nil, fixedBackup: true, cheap: nil, expensive: nil)
+        }
+        typealias ParsedBand = (start: Date, end: Date, tier: PriceNowStatus.Tier, min: Double?)
+        let parsed: [ParsedBand] = (bands ?? []).compactMap { band -> ParsedBand? in
+            guard let start = ISOTimestamp.parse(band.start), let end = ISOTimestamp.parse(band.end),
+                  let tier = PriceNowStatus.Tier(rawValue: band.tier) else { return nil }
+            return (start, end, tier, band.minEurPerKwh)
+        }.sorted { $0.start < $1.start }
+        let current = parsed.first { $0.start <= now && now < $0.end }
+
+        func window(_ tier: PriceNowStatus.Tier) -> PriceNowStatus.Window? {
+            if let current, current.tier == tier {
+                return PriceNowStatus.Window(start: current.start, end: current.end,
+                                             minEurPerKwh: current.min, isNow: true)
+            }
+            guard let next = parsed.first(where: { $0.start > now && $0.tier == tier }) else { return nil }
+            return PriceNowStatus.Window(start: next.start, end: next.end, minEurPerKwh: next.min, isNow: false)
+        }
+
+        return PriceNowStatus(
+            eurPerKwh: price,
+            tier: slot.tier.flatMap(PriceNowStatus.Tier.init(rawValue:)),
+            fixedBackup: false,
+            cheap: window(.cheap),
+            expensive: window(.expensive)
+        )
+    }
+}
+
+public struct PriceNowStatus: Equatable, Sendable {
+    public enum Tier: String, Sendable {
+        case cheap, normal, expensive
+    }
+
+    public struct Window: Equatable, Sendable {
+        public let start: Date
+        public let end: Date
+        public let minEurPerKwh: Double?
+        /// True when `now` falls inside this window ("cheap until 06:00").
+        public let isNow: Bool
+    }
+
+    public let eurPerKwh: Double
+    public let tier: Tier?
+    public let fixedBackup: Bool
+    public let cheap: Window?
+    public let expensive: Window?
+}
+
 public struct ApplianceTipResponse: Decodable, Sendable {
     public let advice: ApplianceTip?
 }
