@@ -77,6 +77,7 @@ def test_build_app_passes_dry_run_false_when_config_allows_live(monkeypatch, tmp
         timezone="Europe/Amsterdam",
         dev_mode="live",
         dry_run=False,
+        yaml_dry_run=False,  # explicit control.dry_run: false → pre-gate live install
         web_port=8080,
         db_path=str(db),
         cycle_seconds=300.0,
@@ -109,6 +110,51 @@ def test_build_app_passes_dry_run_false_when_config_allows_live(monkeypatch, tmp
     assert seen.get("force_dry_run") is False
     assert seen.get("config_dry_run") is False
     assert app.state.application_context.runtime_state["dry_run"] is False
+
+
+def test_build_app_reverts_watch_only_off_without_go_live_stamp(monkeypatch, tmp_path):
+    """Review blocker on #532: Watch only OFF saved while config.yaml still locked the host must
+    not arm once the lock is gone — boot resets it to ON (no go-live stamp, no explicit yaml)."""
+    from ems import main as main_mod
+    from ems.connection import build_wiring as real_build_wiring
+
+    db = tmp_path / "ems.sqlite"
+    cfg = Config(
+        timezone="Europe/Amsterdam",
+        dev_mode="live",
+        dry_run=False,
+        yaml_dry_run=None,  # starter: no lock, and no explicit yaml intent
+        web_port=8080,
+        db_path=str(db),
+        cycle_seconds=300.0,
+        retention_days=90,
+    )
+    _seed_settings(str(db), {
+        "connection.use_live_devices": True,
+        "meters.p1_ip": "192.0.2.10",
+        "battery.indevolt_ip": "192.0.2.20",
+        "control.operational": True,
+        "control.dry_run": False,
+        "connection.use_live_prices": True,
+        "prices.tibber_token": "tok",
+    })
+    seen: dict[str, object] = {}
+
+    def wrap(eff, tz, cache_store=None, *, force_dry_run=True, config_dry_run=None, **kw):
+        seen["force_dry_run"] = force_dry_run
+        seen["settings_dry_run"] = eff.get("control.dry_run")
+        return real_build_wiring(
+            eff, tz, cache_store=cache_store,
+            force_dry_run=force_dry_run, config_dry_run=config_dry_run, **kw,
+        )
+
+    monkeypatch.setattr(main_mod, "load_config", lambda _path: cfg)
+    monkeypatch.setattr(main_mod, "build_wiring", wrap)
+
+    app, _loaded = main_mod.build_app()
+    assert seen.get("force_dry_run") is True
+    assert seen.get("settings_dry_run") is True
+    assert app.state.application_context.runtime_state["dry_run"] is True
 
 
 def test_build_app_settings_watch_only_forces_dry_run_when_config_allows(monkeypatch, tmp_path):

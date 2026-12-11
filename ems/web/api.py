@@ -1226,6 +1226,8 @@ def create_app(
     # (``connection._would_otherwise_arm``). Starts/clears the live-watch clock. None = derive
     # from dev_mode + price source (tests / older callers).
     live_watch_capable: bool | None = None,
+    # What boot did about the go-live stamp (connection.enforce_go_live_stamp): audited once.
+    go_live_boot_action: str | None = None,
 ) -> FastAPI:
     application_clock = clock or SystemClock()
 
@@ -1913,6 +1915,21 @@ def create_app(
                 _live_watch_box["since"] = None
         if audit_store is not None:
             await audit_store.init()
+            if go_live_boot_action in ("revert", "grandfather", "error"):
+                summary = {
+                    "revert": "Watch only reset to ON at startup: it was OFF without a confirmed "
+                              "go-live (use Manage → Go live)",
+                    "grandfather": "Go-live recorded at startup for an install that was already "
+                                   "live via config.yaml (control.dry_run: false)",
+                    "error": "Go-live check failed at startup — watch-only for this boot",
+                }[go_live_boot_action]
+                try:
+                    await audit_store.append(
+                        _now_utc().isoformat(), "config_change", summary,
+                        {"event": f"go_live_boot_{go_live_boot_action}"},
+                    )
+                except Exception:
+                    _log.exception("go-live boot audit failed")
         if auth_store is not None:
             await auth_store.init()
             _app.state.users_exist = (await auth_store.user_count()) > 0
@@ -6247,6 +6264,9 @@ def create_app(
             # Disable the adapter until the homeowner re-saves URL+token together.
             clean = {**clean, "consumers.ha.enabled": False}
         await settings_store.set_many(clean)
+        if go_live_lift and override_store is not None:
+            # Stamp the confirmed go-live; boot requires it (enforce_go_live_stamp).
+            await override_store.set_many({go_live.GO_LIVE_STAMP_KEY: _now_utc().isoformat()})
         if clear_ha_token:
             await settings_store.delete("consumers.ha.token")
         # In-place update ONLY (never clear()+update): the effective set is always the full keyset,

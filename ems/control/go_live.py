@@ -27,6 +27,12 @@ RECOMMENDED_WATCH_DAYS = 3
 # Cleared when a boot is no longer live-capable, so the clock restarts from the next live boot.
 LIVE_WATCH_SINCE_KEY = "control.live_watch_since"
 
+# runtime_state key: ISO time of the last go-live that passed this gate (or a grandfathered
+# pre-gate live install). Checked at BOOT: Settings with Watch only OFF but no stamp were never
+# confirmed through the checklist (e.g. set while config.yaml still locked the host, before the
+# lock was removed) → boot resets Watch only to ON instead of arming.
+GO_LIVE_STAMP_KEY = "control.go_live_at"
+
 WATCH_ONLY_KEY = "control.dry_run"
 OPERATIONAL_KEY = "control.operational"
 
@@ -167,3 +173,25 @@ def parse_watch_since(stored: object) -> datetime | None:
         return datetime.fromisoformat(stored)
     except ValueError:
         return None
+
+
+def boot_stamp_action(
+    *, settings_dry_run: object, stamp: object, yaml_dry_run: bool | None, host_locked: bool,
+) -> str:
+    """What boot must do about the go-live stamp: ``"ok"`` | ``"grandfather"`` | ``"revert"``.
+
+    * ``ok`` — a stamp exists, or Settings keep Watch only ON (nothing armed; a missing or
+      non-bool value already means watch-only, #171).
+    * ``grandfather`` — Watch only OFF without a stamp, on a host whose config.yaml explicitly says
+      ``control.dry_run: false`` and is not locked: a pre-gate install that went live the old way.
+      Boot writes the stamp so removing those yaml lines later does not revert it.
+    * ``revert`` — Watch only OFF without a stamp on any other host: never confirmed through the
+      go-live checklist. Boot sets Watch only back ON (the safe direction) and audits it.
+    """
+    if isinstance(stamp, str) and stamp:
+        return "ok"
+    if settings_dry_run is not False:
+        return "ok"
+    if yaml_dry_run is False and not host_locked:
+        return "grandfather"
+    return "revert"

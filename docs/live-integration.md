@@ -91,7 +91,11 @@ for at least 24 h, then an **admin** uses Settings **Watch only OFF** + **operat
 **Apply & restart**. The server refuses that lift (403/409) unless the caller is an admin password
 session and the go-live checks pass (`GET /api/control/go-live`, Manage → Go live;
 `ems/control/go_live.py`). The live-watch clock starts on the first boot with live meters +
-battery + Tibber and resets on a boot without them. A restart while charging still hands the battery back to AUTO
+battery + Tibber and resets on a boot without them. A go-live that passes the gate writes a stamp
+(`runtime_state` `control.go_live_at`); **boot requires it**: Settings Watch only OFF without a
+stamp (e.g. saved while config.yaml still locked the host) is reset to ON before wiring and
+audited. Installs whose yaml explicitly says `control.dry_run: false` (and is not otherwise
+locked) are pre-gate live installs: boot writes the stamp for them once. A restart while charging still hands the battery back to AUTO
 (`shutdown_restore`, #127). Active `GRID_CHARGE` commitments are **persisted** (#177): after
 restart EMS either **resumes** the charge (if still valid and live) or **aborts with an explicit
 audit reason** (e.g. `commitment_aborted: dry_run`) — never a silent wipe. Prefer flipping

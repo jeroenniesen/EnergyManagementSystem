@@ -249,3 +249,122 @@ def test_live_capable_boot_starts_the_watch_clock(tmp_path):
     with TestClient(app2):
         pass
     assert go_live.LIVE_WATCH_SINCE_KEY not in asyncio.run(stored())
+
+
+# ---------------------------------------------------------------- boot: go-live stamp
+
+
+@pytest.mark.parametrize("kw, expected", [
+    ({"settings_dry_run": True, "stamp": None, "yaml_dry_run": None, "host_locked": False}, "ok"),
+    ({"settings_dry_run": "x", "stamp": None, "yaml_dry_run": None, "host_locked": False}, "ok"),
+    ({"settings_dry_run": False, "stamp": "2026-12-11T00:00:00+00:00", "yaml_dry_run": None,
+      "host_locked": False}, "ok"),
+    # The review's case: Watch only OFF set while yaml locked; lock removed → never confirmed.
+    ({"settings_dry_run": False, "stamp": None, "yaml_dry_run": None, "host_locked": False},
+     "revert"),
+    ({"settings_dry_run": False, "stamp": None, "yaml_dry_run": True, "host_locked": True},
+     "revert"),
+    # Explicit yaml false but dev.mode mock → still locked → not a pre-gate live install.
+    ({"settings_dry_run": False, "stamp": None, "yaml_dry_run": False, "host_locked": True},
+     "revert"),
+    ({"settings_dry_run": False, "stamp": None, "yaml_dry_run": False, "host_locked": False},
+     "grandfather"),
+])
+def test_boot_stamp_action(kw, expected):
+    assert go_live.boot_stamp_action(**kw) == expected
+
+
+def _seed_rows(db: str, settings: dict, runtime: dict | None = None) -> None:
+    import json
+    import sqlite3
+
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS runtime_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    for k, v in settings.items():
+        con.execute("INSERT INTO settings VALUES (?, ?)", (k, json.dumps(v)))
+    for k, v in (runtime or {}).items():
+        con.execute("INSERT INTO runtime_state VALUES (?, ?)", (k, json.dumps(v)))
+    con.commit()
+    con.close()
+
+
+def _rows(db: str, table: str) -> dict:
+    import json
+    import sqlite3
+
+    con = sqlite3.connect(db)
+    out = {k: json.loads(v) for k, v in con.execute(f"SELECT key, value FROM {table}")}
+    con.close()
+    return out
+
+
+def test_boot_reverts_unconfirmed_watch_only_off(tmp_path):
+    from ems.connection import enforce_go_live_stamp
+
+    db = str(tmp_path / "ems.sqlite")
+    _seed_rows(db, {"control.dry_run": False, "control.operational": True})
+    cfg = SimpleNamespace(dry_run=False, yaml_dry_run=None)
+    assert enforce_go_live_stamp(db, cfg, now_iso=NOW.isoformat()) == "revert"
+    assert _rows(db, "settings")["control.dry_run"] is True
+    assert go_live.GO_LIVE_STAMP_KEY not in _rows(db, "runtime_state")
+
+
+def test_boot_grandfathers_explicit_yaml_live_install(tmp_path):
+    from ems.connection import enforce_go_live_stamp
+
+    db = str(tmp_path / "ems.sqlite")
+    _seed_rows(db, {"control.dry_run": False, "control.operational": True})
+    cfg = SimpleNamespace(dry_run=False, yaml_dry_run=False)
+    assert enforce_go_live_stamp(db, cfg, now_iso=NOW.isoformat()) == "grandfather"
+    assert _rows(db, "settings")["control.dry_run"] is False
+    assert _rows(db, "runtime_state")[go_live.GO_LIVE_STAMP_KEY] == NOW.isoformat()
+    # Removing the yaml lines afterwards keeps it live: the stamp now exists.
+    cfg2 = SimpleNamespace(dry_run=False, yaml_dry_run=None)
+    assert enforce_go_live_stamp(db, cfg2, now_iso=NOW.isoformat()) == "ok"
+    assert _rows(db, "settings")["control.dry_run"] is False
+
+
+def test_boot_keeps_stamped_go_live(tmp_path):
+    from ems.connection import enforce_go_live_stamp
+
+    db = str(tmp_path / "ems.sqlite")
+    _seed_rows(db, {"control.dry_run": False},
+               {go_live.GO_LIVE_STAMP_KEY: NOW.isoformat()})
+    assert enforce_go_live_stamp(
+        db, SimpleNamespace(dry_run=False, yaml_dry_run=None), now_iso=NOW.isoformat(),
+    ) == "ok"
+    assert _rows(db, "settings")["control.dry_run"] is False
+
+
+def test_successful_go_live_writes_the_stamp(tmp_path, ready):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_user(db, "admin", "pw12345678", "admin")
+    with TestClient(_app(db)) as c:
+        h = _login(c, "admin", "pw12345678")
+        r = c.post("/api/settings", json={"control.dry_run": False}, headers=h)
+        assert r.status_code == 200, r.text
+    assert go_live.GO_LIVE_STAMP_KEY in _rows(db, "runtime_state")
+
+
+def test_refused_go_live_writes_no_stamp(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_user(db, "admin", "pw12345678", "admin")
+    with TestClient(_app(db)) as c:
+        h = _login(c, "admin", "pw12345678")
+        assert c.post("/api/settings", json={"control.dry_run": False},
+                      headers=h).status_code == 409
+    assert go_live.GO_LIVE_STAMP_KEY not in _rows(db, "runtime_state")
+
+
+def test_boot_revert_is_audited(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    app = create_app(
+        MockSource(), dry_run=True, dev_mode="mock",
+        settings_store=SettingsStore(db), audit_store=AuditStore(db),
+        go_live_boot_action="revert",
+    )
+    with TestClient(app) as c:
+        entries = c.get("/api/audit").json()["entries"]
+    assert any((e.get("detail") or {}).get("event") == "go_live_boot_revert" for e in entries)
