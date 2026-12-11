@@ -1,0 +1,163 @@
+name: TestFlight
+
+# #255: one click in Actions → a new EMSControl build in TestFlight for internal testers.
+# Manual only (workflow_dispatch). Signing is Xcode's automatic provisioning with an
+# App Store Connect API key, so no certificates or profiles live in the repo or in secrets.
+# Setup and the secrets it needs: docs/ios-testflight.md.
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (leave empty to use the run number)"
+        required: false
+        default: ""
+      marketing_version:
+        description: "Version shown to testers, e.g. 1.0 (leave empty to keep project.yml)"
+        required: false
+        default: ""
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: ios/EMSControl/EMSControl.xcodeproj
+  SCHEME: EMSControl
+  TEAM_ID: C32G3GV975
+
+jobs:
+  testflight:
+    name: Archive and upload to TestFlight
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing (see docs/ios-testflight.md)"
+            exit 1
+          fi
+
+      # Since 2026-04-28 App Store Connect only accepts builds made with the iOS 26 SDK or later.
+      - name: Select Xcode 26 or newer
+        run: |
+          set -euo pipefail
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | grep -v -i beta | tail -1 || true)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iphoneos SDK $sdk"
+          major=${sdk%%.*}
+          if [ "$major" -lt 26 ]; then
+            echo "::error::iOS SDK $sdk is too old; App Store Connect needs the iOS 26 SDK"
+            exit 1
+          fi
+
+      - name: Write API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          chmod 600 "$key"
+          grep -q 'BEGIN PRIVATE KEY' "$key" || { echo "::error::ASC_KEY_P8 is not a .p8 private key"; exit 1; }
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Resolve version
+        env:
+          INPUT_BUILD: ${{ inputs.build_number }}
+          INPUT_VERSION: ${{ inputs.marketing_version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          build="${INPUT_BUILD:-$RUN_NUMBER}"
+          echo "$build" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "::error::bad build number: $build"; exit 1; }
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          version_args=""
+          if [ -n "$INPUT_VERSION" ]; then
+            echo "$INPUT_VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "::error::bad version: $INPUT_VERSION"; exit 1; }
+            version_args="MARKETING_VERSION=$INPUT_VERSION"
+          fi
+          echo "VERSION_ARGS=$version_args" >> "$GITHUB_ENV"
+          echo "build $build ${INPUT_VERSION:+version $INPUT_VERSION}"
+
+      - name: Archive (Release)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          # CURRENT_PROJECT_VERSION on the command line applies to the app and both
+          # extensions, which App Store Connect requires to match.
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/EMSControl.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            $VERSION_ARGS
+
+      # destination=upload: the export step itself uploads to App Store Connect,
+      # so no altool/fastlane is needed.
+      - name: Export and upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          opts="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$opts" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$opts"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/EMSControl.xcarchive" \
+            -exportOptionsPlist "$opts" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          {
+            echo "### Uploaded build $BUILD_NUMBER to App Store Connect"
+            echo
+            echo "Processing takes about 5 to 30 minutes. The build then appears under TestFlight"
+            echo "for the internal testers group."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
