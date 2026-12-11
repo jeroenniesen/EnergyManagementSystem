@@ -218,6 +218,11 @@ public struct APIClient: Sendable {
         try await get(insightsPath("api/finance", period: period, anchor: anchor), as: FinanceSnapshot.self)
     }
 
+    /// Today's (site-local) house use split by source — history rollup, no device reads.
+    public func fetchUsageToday() async throws -> UsageToday {
+        try await get("api/energy-distribution", as: UsageToday.self)
+    }
+
     public func fetchOpportunities() async throws -> OpportunitiesSnapshot {
         try await get("api/opportunities", as: OpportunitiesSnapshot.self)
     }

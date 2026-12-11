@@ -8,6 +8,9 @@ public final class DashboardStore {
     public var client: APIClient?
     public private(set) var snapshot: MobileDashboardSnapshot?
     public private(set) var monthlyFinance: FinanceSnapshot?
+    /// "Vandaag verbruikt" (dashboard alignment), refreshed on the 5-minute dashboard task.
+    public private(set) var usageToday: UsageToday?
+    public private(set) var usageTodayFetchedAt: Date?
     public private(set) var washAdvicePrices: WashAdvicePrices?
     /// "Stroom nu" (dashboard alignment) — same fetch as `washAdvicePrices`.
     public private(set) var priceOverview: PriceOverview?
@@ -320,6 +323,24 @@ public final class DashboardStore {
         monthlyFinance = finance
     }
 
+    public func refreshUsageToday() async {
+        guard let client else { return }
+        let generation = sessionGeneration
+        guard let usage = try? await client.fetchUsageToday(),
+              !Task.isCancelled, generation == sessionGeneration,
+              self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
+        usageToday = usage
+        usageTodayFetchedAt = Date()
+    }
+
+    /// Today's usage, or `nil` once the local day has turned since it was fetched (yesterday's
+    /// total must not sit under "today" until the next refresh).
+    public func usageTodayIfCurrent(at now: Date, calendar: Calendar = .current) -> UsageToday? {
+        guard let usage = usageToday, let fetched = usageTodayFetchedAt,
+              calendar.isDate(fetched, inSameDayAs: now) else { return nil }
+        return usage
+    }
+
     public func noteInteractiveConnection() { interactiveConnection = true }
 
     public func refreshWashAdvice() async {
@@ -432,6 +453,8 @@ public final class DashboardStore {
         sessionGeneration &+= 1
         isLoading = false
         monthlyFinance = nil
+        usageToday = nil
+        usageTodayFetchedAt = nil
         washAdvicePrices = nil
         priceOverview = nil
         washAdviceAhead = nil
