@@ -335,6 +335,84 @@ def appliance_advice(
     }
 
 
+APPLIANCE_AHEAD_HORIZON = timedelta(hours=24)
+
+
+def appliance_advice_ahead(
+    price_slots: list[Any],
+    *,
+    now: datetime,
+    scoring: Any = None,
+    min_saving_eur: float = 0.10,
+    horizon: timedelta = APPLIANCE_AHEAD_HORIZON,
+) -> dict[str, Any] | None:
+    """Home-screen wash advice for web AND app: the cheapest 2 h window in the next 24 hours.
+
+    Same scoring as the morning push (`appliance_advice`): one washing-machine + one dishwasher
+    run (2.2 kWh over 2 h), own solar valued at the export price, quiet hours respected, planned
+    grid charges avoided. Unlike the push it looks past midnight, and it always answers:
+
+      - ``kind == "now"``   — the cheapest allowed window starts this quarter-hour;
+      - ``kind == "shift"`` — a later window saves at least ``min_saving_eur`` against an
+        average allowed moment in the horizon;
+      - ``kind == "flat"``  — it hardly matters when (saving below the minimum).
+
+    ``None`` only when there are no real prices (fixed backup, too few slots) or every window
+    falls in quiet hours. `now` is local time."""
+    from ems.consumers.start_advice import (
+        _slot_economics,
+        instant_in_quiet_hours,
+        propose_start_window,
+    )
+
+    if not price_slots:
+        return None
+    if any(getattr(s, "origin", "live") == "fixed_backup" for s in price_slots):
+        return None
+    first = _floor(now)
+    end = now + horizon
+    remaining = sorted((s for s in price_slots if first <= s.start < end), key=lambda s: s.start)
+    if len(remaining) < APPLIANCE_TIP_SLOTS:
+        return None
+    window = propose_start_window(
+        remaining, duration_slots=APPLIANCE_TIP_SLOTS, now=first, horizon_end=end,
+        assumed_kwh=APPLIANCE_TIP_KWH, scoring=scoring,
+    )
+    if window is None:
+        return None
+    best = float(window["avg_eur_per_kwh"])
+    use_solar = bool(scoring is not None and scoring.p50_w_by_slot is not None
+                     and scoring.load_w_by_slot)
+    quiet = str(getattr(scoring, "quiet_hours", "") or "").strip()
+    tz = getattr(scoring, "site_tz", None) or now.tzinfo
+    allowed = [s for s in remaining
+               if not (quiet and instant_in_quiet_hours(s.start, quiet, tz))]
+    typical = _mean([
+        _slot_economics(s, APPLIANCE_TIP_KWH / APPLIANCE_TIP_SLOTS, scoring,
+                        use_solar=use_solar)[0]
+        for s in allowed
+    ])
+    saving = max(0.0, (typical - best) * APPLIANCE_TIP_KWH)
+    start = datetime.fromisoformat(window["start"]).astimezone(now.tzinfo)
+    stop = datetime.fromisoformat(window["end"]).astimezone(now.tzinfo)
+    if start <= first:
+        kind = "now"
+    elif saving >= max(0.0, float(min_saving_eur)):
+        kind = "shift"
+    else:
+        kind = "flat"
+    return {
+        "kind": kind,
+        "start": start.isoformat(),
+        "end": stop.isoformat(),
+        "saving_eur": round(saving, 2),
+        "avg_eur_per_kwh": round(best, 4),
+        "assumed_kwh": APPLIANCE_TIP_KWH,
+        "uses_solar": "use solar export value" in str(window.get("reason", "")),
+        "horizon_hours": round(horizon.total_seconds() / 3600),
+    }
+
+
 def typical_daily_solar_kwh(
     raw_rows: list[dict],
     tz: ZoneInfo,

@@ -21,6 +21,8 @@ public extension JSONEncoder {
 public enum WashAdvice: Equatable, Sendable {
     case startNow
     case wait(start: Date, end: Date, savingEUR: Double)
+    /// Server advice only: prices are so close it hardly matters when.
+    case flat
 }
 
 public struct WashAdvicePrices: Decodable, Sendable {
@@ -183,6 +185,9 @@ public struct PriceNowStatus: Equatable, Sendable {
 
 public struct ApplianceTipResponse: Decodable, Sendable {
     public let advice: ApplianceTip?
+    /// Set only by servers that serve the shared 24 h dashboard advice (`?horizon=24h`). An older
+    /// server ignores the query and answers without it: then the app keeps its own estimate.
+    public let horizonHours: Int?
 }
 
 public struct ApplianceTip: Decodable, Equatable, Sendable {
@@ -192,6 +197,21 @@ public struct ApplianceTip: Decodable, Equatable, Sendable {
     public let assumedKwh: Double
     public let usesSolar: Bool
     public let timeZone: String?
+    /// "now" / "shift" / "flat" on the 24 h dashboard advice; absent on the push-style advice.
+    public let kind: String?
+
+    /// The card's advice at `now`: a window that has started reads as "now", one that has ended
+    /// is no advice. Saving is against an average moment in the next 24 hours.
+    public func washAdvice(at now: Date) -> WashAdvice? {
+        if kind == "flat" { return .flat }
+        guard let start = ISOTimestamp.parse(start), let end = ISOTimestamp.parse(end), end > now else {
+            return nil
+        }
+        if kind == "shift", start > now {
+            return .wait(start: start, end: end, savingEUR: savingEur)
+        }
+        return .startNow
+    }
 }
 
 public enum SectionState: String, Codable, Equatable, Sendable {

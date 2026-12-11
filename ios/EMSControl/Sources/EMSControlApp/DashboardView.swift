@@ -58,7 +58,7 @@ struct DashboardView: View {
                                 }
                             }
                             TimelineView(.everyMinute) { context in
-                                let advice = dashboardStore.washAdvicePrices?.advice(at: context.date)
+                                let advice = dashboardStore.washAdvice(at: context.date).advice
                                 if dashboardStore.demoSessionActive || advice != nil {
                                     Button {
                                         washNotificationText = nil
@@ -153,16 +153,27 @@ struct DashboardView: View {
                                     Text("Example advice")
                                 }
                             } else if !dashboardStore.failureState.showUnreachableBanner,
-                                      let advice = dashboardStore.washAdvicePrices?.advice(at: context.date) {
+                                      let current = Optional(dashboardStore.washAdvice(at: context.date)),
+                                      let advice = current.advice {
                                 Section {
                                     Text(washAdviceTitle(advice, at: context.date)).font(.headline)
                                     switch advice {
                                     case .startNow:
                                         Text("It won't get noticeably cheaper in the next 24 hours.")
                                     case let .wait(_, _, saving):
-                                        Text("About \(euro(saving)) cheaper than starting now.")
+                                        if current.fromServer {
+                                            Text("About \(euro(saving)) cheaper than an average time in the next 24 hours.")
+                                        } else {
+                                            Text("About \(euro(saving)) cheaper than starting now.")
+                                        }
+                                    case .flat:
+                                        Text("Prices are close together.")
                                     }
-                                    Text("Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.")
+                                    if current.fromServer {
+                                        Text("Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power and quiet hours are included.")
+                                    } else {
+                                        Text("Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.")
+                                    }
                                 } header: {
                                     if washNotificationText != nil { Text("Current price advice") }
                                 }
@@ -214,6 +225,8 @@ struct DashboardView: View {
             return Calendar.current.isDate(start, inSameDayAs: now)
                 ? "Wash or run the dishwasher later today"
                 : "Wash or run the dishwasher tomorrow"
+        case .flat:
+            return "Wash whenever suits you"
         case nil:
             return "Wash or run the dishwasher later today"
         }
@@ -231,6 +244,8 @@ struct DashboardView: View {
             }
             let day = end.formatted(.dateTime.weekday(.abbreviated).hour().minute())
             return String(localized: "\(from)–\(day) · About \(euro(saving)) cheaper")
+        case .flat:
+            return String(localized: "Prices are close together.")
         case nil:
             return String(localized: "12:30–14:30")
         }
@@ -247,6 +262,8 @@ struct DashboardView: View {
                 return String(localized: "Run the washer or dishwasher today between \(from) and \(to)")
             }
             return String(localized: "Run the washer or dishwasher tomorrow between \(from) and \(to)")
+        case .flat:
+            return String(localized: "It hardly matters when you run the washer or dishwasher")
         }
     }
 

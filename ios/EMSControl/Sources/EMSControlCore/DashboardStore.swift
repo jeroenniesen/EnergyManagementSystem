@@ -11,6 +11,8 @@ public final class DashboardStore {
     public private(set) var washAdvicePrices: WashAdvicePrices?
     /// "Stroom nu" (dashboard alignment) — same fetch as `washAdvicePrices`.
     public private(set) var priceOverview: PriceOverview?
+    /// Shared 24 h wash advice from the server; `nil` (or no `horizonHours`) → local estimate.
+    public private(set) var washAdviceAhead: ApplianceTipResponse?
     public private(set) var interactiveConnection = false
     public private(set) var isLoading = false
     public private(set) var isStale = false
@@ -325,11 +327,25 @@ public final class DashboardStore {
         let session = sessionGeneration
         washAdviceGeneration &+= 1
         let request = washAdviceGeneration
-        guard let prices = try? await client.fetchPriceData(),
-              !Task.isCancelled, session == sessionGeneration, request == washAdviceGeneration,
+        async let priceData = try? client.fetchPriceData()
+        async let aheadTip = try? client.fetchApplianceTipAhead()
+        let (prices, ahead) = await (priceData, aheadTip)
+        guard !Task.isCancelled, session == sessionGeneration, request == washAdviceGeneration,
               self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
-        washAdvicePrices = prices.washAdvice
-        priceOverview = prices.overview
+        if let prices {
+            washAdvicePrices = prices.washAdvice
+            priceOverview = prices.overview
+        }
+        if let ahead { washAdviceAhead = ahead }
+    }
+
+    /// The wash advice the card shows: the server's shared 24 h advice when this server offers
+    /// it, otherwise the app's own price-only estimate (older servers).
+    public func washAdvice(at now: Date) -> (advice: WashAdvice?, fromServer: Bool) {
+        if let ahead = washAdviceAhead, ahead.horizonHours != nil {
+            return (ahead.advice?.washAdvice(at: now), true)
+        }
+        return (washAdvicePrices?.advice(at: now), false)
     }
 
     /// Fallback connect path for a MANUALLY-PASTED access token (machine-token users), not the
@@ -418,6 +434,7 @@ public final class DashboardStore {
         monthlyFinance = nil
         washAdvicePrices = nil
         priceOverview = nil
+        washAdviceAhead = nil
         interactiveConnection = false
     }
 
