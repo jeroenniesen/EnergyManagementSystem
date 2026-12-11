@@ -6,7 +6,8 @@ name: Release
 #   3. the GitHub Release is published with a ready-to-install package for macOS and Linux
 #      (ems-vX.Y.Z.zip / .tar.gz with the dashboard prebuilt, plus SHA256SUMS); installers and
 #      upgrade.sh pick the release up from here;
-#   4. the hosted relay is rolled out to the verified :stable image (relay-deploy.yml);
+#   4. the relay image of the tagged tree becomes :stable and is installed on the hosted relay
+#      now (relay-deploy.yml). Production only moves with a release; main merges do not touch it;
 #   5. a TestFlight build of the iOS app is uploaded (testflight.yml).
 # Steps 4 and 5 run after the release is published and do not undo it when they fail; each can be
 # re-run on its own from Actions (Relay deploy / TestFlight).
@@ -170,10 +171,11 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: write
       id-token: write
     uses: ./.github/workflows/relay-deploy.yml
     with:
-      reason: "Release ${{ needs.check-version.outputs.tag }}"
+      ref: ${{ needs.check-version.outputs.tag }}
 
   testflight:
     name: TestFlight

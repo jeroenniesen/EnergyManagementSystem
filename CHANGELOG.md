@@ -24,6 +24,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   prebuilt, so Node is not needed), rolls the hosted relay out and uploads a TestFlight build
   ([docs/release-automation.md](docs/release-automation.md)). `install.sh` skips the dashboard
   build when the prebuilt one matches its sources.
+- Relay: production only changes with a release. A merge to main still builds and tests the relay
+  image but no longer moves `:stable`; the release promotes the image of the tagged tree, and the
+  weekly rebuild rebuilds the latest release.
 - iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
   ([docs/ios-testflight.md](docs/ios-testflight.md)).
 

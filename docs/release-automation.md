@@ -8,15 +8,15 @@ One run of **Actions → Release → Run workflow** (on `main`) ships a release 
 | 2 | CI on the release commit | The full `ci.yml` suite on exactly that commit | Nothing is published |
 | 2 | Build the macOS/Linux package | Dashboard built, `ems-vX.Y.Z.zip` / `.tar.gz` + `SHA256SUMS` | Nothing is published |
 | 3 | Publish GitHub Release | Creates the tag on that commit and the release with the package attached. From here `bootstrap.sh` / `upgrade.sh` install it | — |
-| 4 | Roll out the relay | `relay-deploy.yml`: the live relay takes the verified `:stable` image now, not at 03:00 | The release stays; the VM rolled back itself; re-run **Relay deploy** |
+| 4 | Roll out the relay | `relay-deploy.yml`: the relay image of the tagged tree becomes `:stable` and the live relay takes it now | The release stays; the VM rolled back itself; re-run **Relay deploy** |
 | 4 | TestFlight | `testflight.yml`: archive + upload the iOS app | The release stays; re-run **TestFlight** |
 
 Pushing a `vX.Y.Z` tag by hand still works and runs the same jobs. Pre-releases
 (`vX.Y.Z-rc.1`) go to TestFlight and get a package, but never touch the live relay. The two
 checkboxes on Run workflow switch the relay or TestFlight step off for one run.
 
-Relay deploy and TestFlight can also be run on their own from Actions, e.g. a relay fix between
-EMS releases.
+Relay deploy (for a release tag) and TestFlight can also be run on their own from Actions, e.g.
+to retry after a failed step.
 
 ## The package (zip / tar.gz)
 
@@ -29,19 +29,24 @@ fetches Python 3.12 on the machine.
 
 ## How the relay rollout stays safe
 
-The relay image pipeline is unchanged: every merge to `main` that touches `relay/` builds, scans,
-signs (keyless cosign), tests the published image on amd64 and arm64, and only then moves
-`:stable` (`relay-image.yml`). The nightly timer on the VM still runs too. `relay-deploy.yml` only
-makes the VM take `:stable` **now**:
+**Production only moves with a release.** Every merge to `main` that touches `relay/` still
+builds, scans, signs (keyless cosign) and tests the published image on amd64 and arm64
+(`relay-image.yml`), as `:sha-<commit>`, but no longer moves `:stable`. The weekly rebuild
+rebuilds the **latest release** (for base-image fixes) and promotes that. The VM's nightly timer
+still runs, but only ever finds a released image. A relay hotfix is a PATCH release.
 
-1. **Preflight:** the newest `relay-image.yml` run on `main` must be finished and green, so
-   `:stable` is not about to move and the last build did not fail. `:stable` must resolve at GHCR.
-2. **Rollout:** `az vm run-command` → `systemctl start ems-relay-update` — the VM's own updater:
-   cosign verifies the digest was signed by `relay-image.yml@main`, pulls by digest, restarts and
-   needs three healthy checks in a row within 5 minutes. Otherwise it **rolls back** to the
-   previous image and marks the digest bad. A rollback or a VM that does not run the `:stable`
-   digest afterwards fails the job.
-3. **External check** from GitHub's network: `/health`, certificate valid ≥ 14 days, tunnel
+`relay-deploy.yml` (called by the release, or by hand with a release tag; empty = latest release):
+
+1. **Preflight:** the newest commit in the release that touched the relay must have a successful
+   `relay-image.yml` run on `main`, so its image was built, scanned, signed and tested.
+2. **Promote:** cosign verifies `:sha-<commit>` with the identity the VM checks, then it becomes
+   `:stable`.
+3. **Rollout:** `az vm run-command` → `systemctl start ems-relay-update`, the VM's own updater:
+   it verifies the signature again, pulls by digest, restarts and needs three healthy checks in a
+   row within 5 minutes. Otherwise it **rolls back** to the previous image and marks the digest
+   bad (it is not retried). A rollback, or a VM that does not run the promoted digest afterwards,
+   fails the job. Then fix main and release a patch.
+4. **External check** from GitHub's network: `/health`, certificate valid ≥ 14 days, tunnel
    endpoint answers `401` (same as `relay-uptime.yml`).
 
 **Infrastructure is not deployed by any workflow.** `relay/infra/deploy.sh what-if` / `deploy`

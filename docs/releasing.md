@@ -24,10 +24,11 @@ The single source of the version is `version` in `pyproject.toml`. The tag must 
 `v` + that version, and `CHANGELOG.md` must have a `## [x.y.z]` section for it; the release
 workflow refuses to publish otherwise.
 
-The relay (`relay/`) is a hosted service with its own image pipeline
-(`.github/workflows/relay-image.yml`) and its own version in `relay/pyproject.toml`. A release
-rolls the live relay out to the newest verified image and uploads a TestFlight build of the iOS
-app; see [release-automation.md](release-automation.md). The EMS releases must keep working
+The relay (`relay/`) is a hosted service with its own version in `relay/pyproject.toml`. Its
+production image only changes with a release: the release promotes the relay image of the tagged
+tree and installs it on the relay host at once, and uploads a TestFlight build of the iOS app; see
+[release-automation.md](release-automation.md). A relay hotfix is therefore a PATCH release, not
+just a merge to main. The EMS releases must keep working
 against the relay that is live.
 
 ## Cutting a release

@@ -1,16 +1,19 @@
 name: Relay deploy
 
-# Rolls the live relay out to the signed :stable image now, instead of waiting for the nightly
-# ems-relay-update.timer (docs/release-automation.md). It never builds or promotes anything:
-# relay-image.yml publishes, verifies and promotes :stable; this only tells the VM to take it.
+# Puts a release's relay into production now (docs/release-automation.md). Called by release.yml
+# for every stable release; can be run by hand to (re)deploy a release, e.g. after a failed step.
 #
-# Safety, in order:
-#   1. preflight: the newest relay-image.yml run on main has finished green (else :stable may be
-#      about to move, or the last build failed) and :stable resolves at the registry;
-#   2. the VM runs its own ems-relay-update.sh (systemctl start ems-relay-update): cosign verifies
-#      the digest against relay-image.yml@main, three healthy checks in a row or it rolls back to
-#      the previous image and marks the digest bad. A rollback fails this run;
-#   3. the same external checks as relay-uptime.yml, from outside Azure.
+# `:stable` only moves here (and in the weekly rebuild of the latest release, relay-image.yml).
+# A merge to main builds, signs and verifies ghcr.io/<owner>/ems-relay:sha-<commit> but does not
+# touch production. For a release ref this workflow:
+#   1. preflight: takes the newest commit in that tree that touched the relay, and requires a
+#      successful relay-image.yml push run for exactly that commit (built, scanned, signed,
+#      integration-tested on amd64 + arm64);
+#   2. promote: cosign-verifies sha-<commit> with the identity the host checks, tags it :stable;
+#   3. rollout: the VM's own updater (systemctl start ems-relay-update via az run-command):
+#      verify again, pull, three healthy checks in a row or automatic rollback. A rollback, or a VM
+#      that does not run the promoted digest afterwards, fails the run;
+#   4. the same external checks as relay-uptime.yml, from outside Azure.
 # Infrastructure (Bicep stack) is NOT deployed from here: relay/infra/deploy.sh what-if/deploy
 # stays a manual operator step because the stack deletes resources removed from main.bicep.
 #
@@ -20,16 +23,15 @@ name: Relay deploy
 on:
   workflow_dispatch:
     inputs:
-      reason:
-        description: "Why now (shown in the run summary)"
+      ref:
+        description: "Release tag to deploy (empty = the latest release)"
         required: false
         default: ""
   workflow_call:
     inputs:
-      reason:
+      ref:
         type: string
-        required: false
-        default: ""
+        required: true
 
 # One rollout at a time; never cancel one halfway (the VM finishes its own update anyway).
 concurrency:
@@ -42,72 +44,80 @@ permissions:
 env:
   RG: JN-WEU-EMSRELAY-01
   VM: jn-weu-emsrelay-01-vm
-  REPO_IMAGE: jeroenniesen/ems-relay
+  IMAGE: ghcr.io/jeroenniesen/ems-relay
+  # The identity the relay host verifies (relay/deploy/ems-relay-update.sh).
+  SIGNER: https://github.com/jeroenniesen/EnergyManagementSystem/.github/workflows/relay-image.yml@refs/heads/main
 
 jobs:
   preflight:
-    name: Preflight (image promoted, registry)
+    name: Preflight (release image built and verified)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       actions: read
     outputs:
-      digest: ${{ steps.stable.outputs.digest }}
+      ref: ${{ steps.ref.outputs.ref }}
+      commit: ${{ steps.image.outputs.commit }}
     steps:
-      - name: Newest relay image run on main finished green
+      - name: Release to deploy
+        id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          ref="$INPUT_REF"
+          if [ -z "$ref" ]; then
+            ref=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)
+            [ -n "$ref" ] || { echo "::error::no published release yet; run Release first"; exit 1; }
+          fi
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$ref is not a stable release tag vX.Y.Z"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Deploying the relay of $ref"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+          fetch-depth: 0
+
+      - name: The release's relay image passed relay-image.yml on main
+        id: image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/relay-image.yml/runs?branch=main&per_page=20" \
-            --jq '[.workflow_runs[] | select(.event != "pull_request")][0] // empty
-                  | "\(.status) \(.conclusion // "-") \(.head_sha[0:7]) \(.html_url)"')
-          [ -n "$run" ] || { echo "::error::no relay-image.yml run on main yet"; exit 1; }
-          read -r status conclusion sha url <<<"$run"
-          echo "relay-image.yml on main: $status/$conclusion at $sha ($url)"
-          if [ "$status" != completed ]; then
-            echo "::error::relay-image.yml is still running on main ($url); :stable may still move. Retry when it is done."
+          commit=$(git log -1 --format=%H HEAD -- relay .github/workflows/relay-image.yml)
+          [ -n "$commit" ] || { echo "::error::no relay commit in this release"; exit 1; }
+          ok=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/relay-image.yml/runs?head_sha=${commit}&event=push&status=success&per_page=1" --jq .total_count)
+          if [ "$ok" = 0 ]; then
+            echo "::error::relay-image.yml has no successful main run for ${commit}: that image was not built, scanned and tested. Fix main and release a patch."
             exit 1
           fi
-          if [ "$conclusion" != success ]; then
-            echo "::error::the newest relay-image.yml run on main ended $conclusion ($url); :stable was not promoted. Fix that first."
-            exit 1
-          fi
-          echo "IMAGE_RUN=$url" >> "$GITHUB_ENV"
-
-      - name: Resolve :stable at the registry
-        id: stable
-        run: |
-          set -euo pipefail
-          token=$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:${REPO_IMAGE}:pull" | jq -r .token)
-          digest=$(curl -fsS --retry 3 -o /dev/null -D - -I \
-            -H "Authorization: Bearer $token" \
-            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
-            "https://ghcr.io/v2/${REPO_IMAGE}/manifests/stable" \
-            | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}')
-          case "$digest" in sha256:*) ;; *) echo "::error::could not resolve ghcr.io/${REPO_IMAGE}:stable"; exit 1 ;; esac
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo ":stable = $digest"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "relay image: ${IMAGE}:sha-${commit}"
 
   rollout:
-    name: Roll out on the relay VM
+    name: Promote and roll out on the relay VM
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # Environment-scoped: only this job can get an Azure token (federated credential subject
-    # repo:<owner>/<repo>:environment:relay-production). Restrict the environment to `main`.
+    # repo:<owner>/<repo>:environment:relay-production) or move :stable. Restrict the environment
+    # to `main` and tags `v*`.
     environment:
       name: relay-production
       url: https://${{ vars.RELAY_UPTIME_HOST }}/health
     permissions:
       contents: read
-      id-token: write
+      packages: write   # move :stable
+      id-token: write   # Azure sign-in (OIDC)
     env:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      DIGEST: ${{ needs.preflight.outputs.digest }}
-      REASON: ${{ inputs.reason }}
+      REF: ${{ needs.preflight.outputs.ref }}
+      COMMIT: ${{ needs.preflight.outputs.commit }}
     steps:
       - name: Check environment variables
         run: |
@@ -120,7 +130,30 @@ jobs:
             exit 1
           fi
 
-      # GitHub OIDC → Entra, with the az CLI that ships on the runner: no third-party login action.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6   # same version the relay host verifies with
+
+      - name: Verify the image as the relay host will, then promote it to stable
+        id: promote
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "${IMAGE}:sha-${COMMIT}" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::cannot resolve ${IMAGE}:sha-${COMMIT}"; exit 1 ;; esac
+          cosign verify "${IMAGE}@${digest}" --certificate-identity "$SIGNER" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          docker buildx imagetools create -t "${IMAGE}:stable" "${IMAGE}@${digest}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo ":stable -> ${IMAGE}@${digest} (sha-${COMMIT:0:7}, $REF)"
+
       - name: Azure login (OIDC, no stored secret)
         run: |
           set -euo pipefail
@@ -132,6 +165,8 @@ jobs:
           az account set -s "$AZURE_SUBSCRIPTION_ID"
 
       - name: Run the VM's own updater (verify signature, health check, rollback)
+        env:
+          DIGEST: ${{ steps.promote.outputs.digest }}
         run: |
           set -euo pipefail
           # systemctl start waits for the oneshot to finish (≤ 15 min). The script's exit status
@@ -147,11 +182,11 @@ jobs:
           running=$(sed -n 's/^running-digest=//p' <<<"$out" | tail -1)
           {
             echo "### Relay rollout"
-            [ -z "$REASON" ] || echo "Reason: $REASON"
+            echo "Release: $REF (relay commit \`${COMMIT:0:7}\`)"
             echo
             echo "| | |"
             echo "|---|---|"
-            echo "| \`:stable\` at the registry | \`$DIGEST\` |"
+            echo "| Promoted to \`:stable\` | \`$DIGEST\` |"
             echo "| Running on the VM | \`$running\` |"
             echo "| Updater exit | \`$(sed -n 's/^update-exit=//p' <<<"$out" | tail -1)\` |"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -160,7 +195,7 @@ jobs:
             exit 1
           fi
           if [ "$running" != "$DIGEST" ]; then
-            echo "::error::the VM runs $running, not :stable $DIGEST"
+            echo "::error::the VM runs $running, not the promoted $DIGEST"
             exit 1
           fi
 
