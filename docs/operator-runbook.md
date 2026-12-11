@@ -103,6 +103,11 @@ schedule, plus:
    `EMS_SECRET_KEY`) is the one the snapshot was written with. Wrong/missing key ⇒ EMS logs
    `cannot decrypt stored …`, treats those tokens as unset (fail-safe: self-consumption), and
    you re-enter them in Settings.
+   **Exception — the shared web token (`web.auth_token`) fails closed:** it stays "set" to a value
+   nobody knows, so the API stays locked instead of opening up. Recover by restoring the key, by
+   signing in with an admin account and setting a new token, or (stopped app) with
+   `sqlite3 ems.sqlite "DELETE FROM settings WHERE key='web.auth_token'"` and then setting
+   `EMS_WEB_TOKEN`.
 4. Start the app; verify `/health/ready`, freshness, and that the last plan loads.
 
 ## Health & maintenance
