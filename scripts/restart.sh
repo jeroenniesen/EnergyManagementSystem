@@ -19,6 +19,12 @@ fi
 
 if [ "$OS" = "Linux" ]; then
   SERVICE_NAME="smart-energy-manager.service"
+  # shellcheck source=scripts/systemd-user.sh
+  . "$REPO/scripts/systemd-user.sh"
+  if ! ems_systemd_user_ready; then
+    ems_systemd_user_help
+    exit 1
+  fi
   if ! systemctl --user restart "$SERVICE_NAME"; then
     echo "No systemd user service is installed. Run ./scripts/install.sh to set it up." >&2
     exit 1
