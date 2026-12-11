@@ -2024,7 +2024,7 @@ def create_app(
                     set_default_runtime(None)
                 http_runtime.close()
 
-    app = FastAPI(title="Smart Energy Manager", version="0.0.1", lifespan=lifespan)
+    app = FastAPI(title="Smart Energy Manager", version=expkg.app_version(), lifespan=lifespan)
     # #501: what the remote listener serves. Off until an admin turns remote access on (the
     # remote-access routes set `remote_enabled`); see ems/remote/gate.py for the policy.
     from ems.remote.gate import RemoteGate

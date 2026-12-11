@@ -332,3 +332,105 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     assert (
         "dirty_stash_message=" in manifest or "dirty_workdir_backup=" in manifest
     )
+
+
+def _seed_tagged_remote(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """A remote with two releases, one pre-release and unreleased work on main.
+
+    c1 = v0.1.0, c2 = v0.2.0 (newest stable), c3 = main tip tagged v0.3.0-rc.1.
+    """
+    remote = tmp_path / "remote.git"
+    remote.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    work = tmp_path / "seed"
+    work.mkdir()
+    _git(work, "init", "-b", "main")
+    _git(work, "config", "user.email", "ems-test@example.com")
+    _git(work, "config", "user.name", "EMS Test")
+    _git(work, "remote", "add", "origin", str(remote))
+    _seed_minimal_install(
+        work,
+        upgrade_body="#!/usr/bin/env bash\necho placeholder\n",
+        config_body="dev:\n  mode: mock\ncontrol:\n  dry_run: true\n",
+    )
+    shas: dict[str, str] = {}
+    for name, tag in (("c1", "v0.1.0"), ("c2", "v0.2.0"), ("c3", "v0.3.0-rc.1")):
+        (work / "VERSION.txt").write_text(f"{name}\n", encoding="utf-8")
+        _git(work, "add", "-A")
+        _git(work, "commit", "-m", name)
+        _git(work, "tag", tag)
+        shas[name] = _git(work, "rev-parse", "HEAD").stdout.strip()
+    _git(work, "push", "origin", "main", "--tags")
+    return remote, shas
+
+
+def _clone_install_at(tmp_path: Path, remote: Path, sha: str) -> Path:
+    install = tmp_path / "install"
+    _git(tmp_path, "clone", str(remote), str(install))
+    _git(install, "config", "user.email", "ems-test@example.com")
+    _git(install, "config", "user.name", "EMS Test")
+    _git(install, "reset", "--hard", sha)
+    (install / "config.yaml").write_text(
+        "dev:\n  mode: live\ncontrol:\n  dry_run: false\n", encoding="utf-8"
+    )
+    return install
+
+
+def _run_upgrade(install: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "EMS_DIR": str(install)}
+    env.pop("EMS_REF", None)
+    return subprocess.run(
+        ["bash", str(REPO / "scripts" / "upgrade.sh"), "--no-restart", *args],
+        cwd=str(install),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_upgrade_sh_installs_latest_stable_release_not_main(tmp_path: Path):
+    """Default upgrade lands on the newest vX.Y.Z tag — not main, not a pre-release."""
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+
+    proc = _run_upgrade(install)
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    assert proc.returncode == 0, combined
+    assert "Installed release v0.2.0" in combined
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c2"]
+    assert (install / "VERSION.txt").read_text(encoding="utf-8") == "c2\n"
+    # Operator arming survives the tag checkout.
+    restored = yaml.safe_load((install / "config.yaml").read_text(encoding="utf-8"))
+    assert restored["dev"]["mode"] == "live"
+    assert restored["control"]["dry_run"] is False
+
+
+def test_upgrade_sh_never_downgrades_an_install_that_followed_main(tmp_path: Path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c3"])
+
+    proc = _run_upgrade(install)
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    assert proc.returncode == 0, combined
+    assert "already newer than v0.2.0" in combined
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c3"]
+
+
+def test_upgrade_sh_ref_pins_a_release_and_branch_follows_main(tmp_path: Path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+
+    proc = _run_upgrade(install, "--ref", "v0.1.0")
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
+
+    proc = _run_upgrade(install, "--ref", "v0.2.0")
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c2"]
+
+    # From a detached release checkout, --branch main returns to following main.
+    proc = _run_upgrade(install, "--branch", "main")
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c3"]
+    assert _git(install, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"

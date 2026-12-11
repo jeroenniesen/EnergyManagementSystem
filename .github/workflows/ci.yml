@@ -7,6 +7,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # release.yml runs this whole suite against the tagged commit before it publishes a release.
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

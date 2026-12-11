@@ -73,7 +73,8 @@ with the tracked mock starter, or abort on local edits):
 ```
 
 It writes `ems/data/upgrade-backups/<UTC-timestamp>/config.yaml` (plus any `*.local.yaml` /
-`secrets.yaml`), updates code, restores operator arming keys (`dev.mode`, `control.dry_run`),
+`secrets.yaml`), updates code to the latest `vX.Y.Z` release (pin one with `--ref vX.Y.Z`, follow
+development with `--branch main`; see `docs/releasing.md`), restores operator arming keys (`dev.mode`, `control.dry_run`),
 rebuilds, and restarts the LaunchAgent or `systemd --user` unit. Settings in SQLite (`ems/data/`)
 stay put. Optional `--merge-keys` fills *missing* yaml keys from the new upstream starter
 (operator values always win; rewrites the file and drops comments).

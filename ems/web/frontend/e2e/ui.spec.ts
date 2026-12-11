@@ -65,6 +65,36 @@ async function resolvedSvgPalette(
   }, tokenNames);
 }
 
+// The browser's zone (playwright.config.ts pins it). Node's local calendar day differs from it
+// for an hour or two every night on a UTC runner, so date-keyed mocks must use this, not new Date().
+const E2E_TZ = "Europe/Amsterdam";
+
+function amsterdamToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: E2E_TZ, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+}
+
+// A deterministic day report for specs that only need the score pills to render. The live server's
+// report has no samples just after local midnight (its fresh DB only holds what it recorded since
+// boot), so a suite that crosses midnight would hide the pills and fail for no product reason.
+async function mockScoresReport(page: Page) {
+  await page.route("**/api/report?period=day", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        period: "day", label: "today", partial: true,
+        flows: { has_data: true, home_kwh: 5.0, solar_kwh: 6.0, self_sufficiency_pct: 90 },
+        scores: [
+          { key: "co2", label: "CO2", value: 80, raw: null, unit: "%", explanation: "x" },
+          { key: "best_price", label: "Best price", value: 70, raw: null, unit: "%", explanation: "x" },
+          { key: "self_consumption", label: "Self consumption", value: 60, raw: null, unit: "%", explanation: "x" },
+        ],
+      }),
+    }),
+  );
+}
+
 async function openMore(page: Page) {
   const more = page.getByTestId("home-more");
   if ((await more.getAttribute("open")) === null) {
@@ -673,8 +703,9 @@ test.describe("EMS dashboard", () => {
     const fallbackStatusMock = await mockRoute(page, "**/api/status", (route) =>
       route.fulfill({ status: 503, body: "offline" }),
     );
-    const d = new Date();
-    const todayYmd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    // The browser is pinned to Europe/Amsterdam; CI's Node runs in UTC. Key "today" in the
+    // browser's zone, or the mock misses the tile's call between 22:00/23:00 UTC and midnight.
+    const todayYmd = amsterdamToday();
     const financeMock = await mockRoute(page, "**/api/finance?**", async (route) => {
       // Only the Home tile's own "today" call drives this scenario; the money card's
       // month / yesterday calls are answered but not counted.
@@ -842,6 +873,7 @@ test.describe("EMS dashboard", () => {
   });
 
   test("approved dashboard hierarchy keeps four primary surfaces above one disclosure", async ({ page }) => {
+    await mockScoresReport(page);
     await page.goto("/");
     // B-99: data-quality is attention-only (hidden when complete); run-mode stays.
     for (const id of ["run-mode-badge", "home-state", "outcome-tiles",
@@ -4398,6 +4430,7 @@ test.describe("EMS dashboard", () => {
   });
 
   test("the score pills link through to Insights", async ({ page }) => {
+    await mockScoresReport(page);
     await page.goto("/");
     await openMore(page);
     const pills = page.getByTestId("home-scores");
