@@ -1,11 +1,38 @@
 name: Release
 
-# Publishes a GitHub Release for a version tag (docs/releasing.md). The installer and upgrader
-# install the newest published vMAJOR.MINOR.PATCH release, so a tag only becomes a release after
-# the full CI suite has passed on exactly that commit.
+# One release, everything rolled out (docs/releasing.md, docs/release-automation.md):
+#   1. the tag matches pyproject.toml and CHANGELOG.md;
+#   2. the full CI suite passes on exactly that commit;
+#   3. the GitHub Release is published with a ready-to-install package for macOS and Linux
+#      (ems-vX.Y.Z.zip / .tar.gz with the dashboard prebuilt, plus SHA256SUMS); installers and
+#      upgrade.sh pick the release up from here;
+#   4. the relay image of the tagged tree becomes :stable and is installed on the hosted relay
+#      now (relay-deploy.yml). Production only moves with a release; main merges do not touch it;
+#   5. a TestFlight build of the iOS app is uploaded (testflight.yml).
+# Steps 4 and 5 run after the release is published and do not undo it when they fail; each can be
+# re-run on its own from Actions (Relay deploy / TestFlight).
+#
+# Two ways to start it:
+#   - Actions → Release → Run workflow (on main): tags v<pyproject version> on that commit itself;
+#   - push a vX.Y.Z tag by hand, as before.
+# Pre-releases (vX.Y.Z-rc.1) go to TestFlight but never touch the live relay.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+  workflow_dispatch:
+    inputs:
+      relay:
+        description: "Roll out the relay"
+        type: boolean
+        default: true
+      ios:
+        description: "Upload a TestFlight build"
+        type: boolean
+        default: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -14,37 +41,98 @@ jobs:
   check-version:
     name: Tag matches pyproject version
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
-      - name: Compare tag and pyproject.toml
+
+      - name: Work out the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${GITHUB_REF_NAME}"
+          set -euo pipefail
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
-          if [ "v${version}" != "${tag}" ]; then
-            echo "::error::Tag ${tag} does not match pyproject.toml version ${version}. Bump the version, merge, then tag."
-            exit 1
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Run the Release workflow on main (it ran on $GITHUB_REF)."
+              exit 1
+            fi
+            tag="v${version}"
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+              echo "::error::Tag ${tag} already exists. Bump version in pyproject.toml (docs/releasing.md), merge, then run Release again."
+              exit 1
+            fi
+          else
+            tag="${GITHUB_REF_NAME}"
+            if [ "v${version}" != "${tag}" ]; then
+              echo "::error::Tag ${tag} does not match pyproject.toml version ${version}. Bump the version, merge, then tag."
+              exit 1
+            fi
           fi
           if ! grep -q "^## \[${version}\]" CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no '## [${version}]' section."
             exit 1
           fi
+          case "$tag" in *-*) pre=true ;; *) pre=false ;; esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag (pre-release: $pre) from ${GITHUB_SHA:0:7}"
 
   ci:
-    name: CI on the tagged commit
+    name: CI on the release commit
     needs: check-version
     uses: ./.github/workflows/ci.yml
 
+  package:
+    name: Build the macOS/Linux package
+    needs: check-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ needs.check-version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ems/web/frontend/package-lock.json
+
+      - name: Build the dashboard
+        working-directory: ems/web/frontend
+        run: npm ci --no-audit --no-fund && npm run build
+
+      - name: Package
+        run: scripts/package-release.sh "$TAG" dist-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish GitHub Release
-    needs: ci
+    needs: [check-version, ci, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.check-version.outputs.tag }}
+      PRERELEASE: ${{ needs.check-version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: dist-release
       - name: Extract this version's changelog
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           awk -v v="$version" '
             $0 ~ "^## \\[" v "\\]" { on = 1; next }
             on && /^## \[/ { exit }
@@ -57,6 +145,43 @@ jobs:
         run: |
           flags=()
           # vX.Y.Z-rc.1 and friends are pre-releases: never "latest", so installers skip them.
-          case "${GITHUB_REF_NAME}" in *-*) flags+=(--prerelease) ;; *) flags+=(--latest) ;; esac
-          gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" \
-            --notes-file release-notes.md "${flags[@]}"
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # Creates the tag on exactly the commit CI just passed.
+            flags+=(--target "$GITHUB_SHA")
+          else
+            flags+=(--verify-tag)
+          fi
+          {
+            cat release-notes.md
+            echo
+            echo "### Install without git"
+            echo
+            echo "Download \`ems-${TAG}.zip\` (or \`.tar.gz\`) below, unpack it and run \`./scripts/install.sh\`"
+            echo "inside it. The dashboard is prebuilt, so Node is not needed. Check the download against"
+            echo "\`SHA256SUMS\`. Existing installs upgrade with \`./scripts/upgrade.sh\` as usual."
+          } > release-body.md
+          gh release create "$TAG" --title "$TAG" --notes-file release-body.md "${flags[@]}" \
+            dist-release/ems-"$TAG".zip dist-release/ems-"$TAG".tar.gz dist-release/SHA256SUMS
+
+  relay:
+    name: Roll out the relay
+    needs: [check-version, publish]
+    if: needs.check-version.outputs.prerelease == 'false' && (github.event_name != 'workflow_dispatch' || inputs.relay)
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/relay-deploy.yml
+    with:
+      ref: ${{ needs.check-version.outputs.tag }}
+
+  testflight:
+    name: TestFlight
+    needs: [check-version, publish]
+    if: github.event_name != 'workflow_dispatch' || inputs.ios
+    permissions:
+      contents: read
+    uses: ./.github/workflows/testflight.yml
+    secrets: inherit

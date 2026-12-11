@@ -211,8 +211,9 @@ docker run -d --name ems-relay --read-only \
 - **CI** (`.github/workflows/relay-image.yml`): build, Trivy scan (fails on fixable critical) and
   the integration test on every PR; on main a multi-arch build with SBOM and provenance and a
   keyless cosign signature, then the *published* digest is scanned and integration-tested on
-  amd64 and arm64 runners before it gets the `stable` tag. A weekly rebuild picks up base-image
-  fixes. Actions are pinned by commit SHA.
+  amd64 and arm64 runners. It gets the `stable` tag only with a release (`relay-deploy.yml`,
+  called by `release.yml`, which also installs it on the host at once). A weekly rebuild of the
+  latest release picks up base-image fixes. Actions are pinned by commit SHA.
 
 ### Notes for the host deployment (#500)
 

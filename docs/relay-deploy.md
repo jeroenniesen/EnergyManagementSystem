@@ -15,6 +15,12 @@ the image in `relay/` (see `docs/relay.md`), the host configuration in `relay/de
 | `ems-relay-data` volume | Podman | Caddy's certificates and ACME account |
 | `cosign` | `/usr/local/bin`, pinned and checksummed | signature check |
 
+`:stable` only moves with a release: `.github/workflows/relay-deploy.yml` (called by
+`release.yml`) promotes the image of the tagged tree and starts `ems-relay-update` on the VM
+straight away (via run-command, as the GitHub identity `ems-relay-github-deploy`), and the weekly
+rebuild of the latest release promotes that rebuild. A merge to main builds and verifies
+`:sha-<commit>` but changes nothing in production. See `docs/release-automation.md`.
+
 OS patches: unattended-upgrades nightly, reboot at 04:00 if needed (cloud-init). The relay image
 update runs before that window. `podman-auto-update.timer` from cloud-init is disabled by the
 installer: Podman 4.9 cannot roll back on health.
@@ -70,7 +76,7 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 | First admin | add `RELAY_ADMIN_SETUP_TOKEN=<≥32 random chars>` to `/opt/ems-relay/relay.env`, restart, open `/admin/setup`; remove the token afterwards. Or `podman exec -it ems-relay ems-relay admin create <e-mail>` |
 | Revoke a Mini | `podman exec ems-relay ems-relay mini revoke <id>` (its tunnel and streams close ≤ 30 s) |
 | Who is connected | `journalctl -u ems-relay --since -1h \| grep -E 'tunnel (connected\|disconnected)'` |
-| Update now | `systemctl start ems-relay-update; journalctl -u ems-relay-update -n 20` |
+| Update now | GitHub → Actions → **Relay deploy** (also part of every release, `docs/release-automation.md`), or `systemctl start ems-relay-update; journalctl -u ems-relay-update -n 20` |
 | Export now | `systemctl start ems-relay-export` |
 | Last update result | `systemctl status ems-relay-update; cat /var/lib/ems-relay/digest` |
 
@@ -89,7 +95,7 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 
 | Situation | Action |
 |---|---|
-| Bad image got through | the updater rolls back by itself. To pin a known-good version (from `history`): `systemctl stop ems-relay-update.timer; id=$(podman pull -q ghcr.io/jeroenniesen/ems-relay@sha256:<good>); podman tag $id ghcr.io/jeroenniesen/ems-relay:stable; systemctl restart ems-relay` — fix main, then `systemctl start ems-relay-update.timer` |
+| Bad image got through | the updater rolls back by itself. To pin a known-good version (from `history`): `systemctl stop ems-relay-update.timer; id=$(podman pull -q ghcr.io/jeroenniesen/ems-relay@sha256:<good>); podman tag $id ghcr.io/jeroenniesen/ems-relay:stable; systemctl restart ems-relay` — fix main and release a patch version, then `systemctl start ems-relay-update.timer` |
 | VM broken | it is stateless: delete the VM and its role assignments, `deploy.sh deploy`, `deploy.sh install`. Certificates are re-issued; Minis reconnect by themselves (they hold their own keys; the relay holds no secret) |
 | Table data damaged | restore from `exports/` (JSON; Minis, invites, audit) — a restore command follows with the admin portal |
 | Container stops take the full 30 s | `dmesg \| grep DENIED` shows an AppArmor signal denial when the profile is missing or not selected: run `deploy.sh install` again |

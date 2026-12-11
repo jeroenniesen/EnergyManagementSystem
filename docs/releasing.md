@@ -24,16 +24,21 @@ The single source of the version is `version` in `pyproject.toml`. The tag must 
 `v` + that version, and `CHANGELOG.md` must have a `## [x.y.z]` section for it; the release
 workflow refuses to publish otherwise.
 
-The relay (`relay/`) is a hosted service with its own continuous deployment
-(`.github/workflows/relay-image.yml`) and its own version in `relay/pyproject.toml`; it is not part
-of an EMS release. The EMS releases must keep working against the relay that is live.
+The relay (`relay/`) is a hosted service with its own version in `relay/pyproject.toml`. Its
+production image only changes with a release: the release promotes the relay image of the tagged
+tree and installs it on the relay host at once, and uploads a TestFlight build of the iOS app; see
+[release-automation.md](release-automation.md). A relay hotfix is therefore a PATCH release, not
+just a merge to main. The EMS releases must keep working
+against the relay that is live.
 
 ## Cutting a release
 
 1. On a branch, bump `version` in `pyproject.toml` and run `uv lock` so `uv.lock` matches.
 2. Move the `Unreleased` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
 3. Open a PR, let CI pass, merge it.
-4. Tag the merge commit on `main` and push the tag:
+4. GitHub → Actions → **Release** → Run workflow on `main`. It tags `v<version>` on that commit
+   itself and does everything below, plus the relay rollout and TestFlight
+   ([release-automation.md](release-automation.md)). Or tag by hand, as before:
 
    ```bash
    git fetch origin main
@@ -43,7 +48,8 @@ of an EMS release. The EMS releases must keep working against the relay that is 
 
 5. `.github/workflows/release.yml` checks the tag against `pyproject.toml` and `CHANGELOG.md`,
    runs the full CI suite on the tagged commit, and only then publishes the GitHub Release with
-   that version's changelog section as its notes. From that moment `bootstrap.sh` and
+   that version's changelog section as its notes and the macOS/Linux package
+   (`ems-vX.Y.Z.zip` / `.tar.gz`, `SHA256SUMS`) attached. From that moment `bootstrap.sh` and
    `upgrade.sh` install it.
 
 If CI fails on the tag, nothing is published. Fix forward on `main`, then delete the tag
