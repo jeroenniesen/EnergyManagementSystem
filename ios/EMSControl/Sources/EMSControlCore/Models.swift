@@ -163,6 +163,26 @@ public struct PriceOverview: Decodable, Equatable, Sendable {
     }
 }
 
+public struct PriceBandWindow: Equatable, Identifiable, Sendable {
+    public let start: Date
+    public let end: Date
+    public let tier: PriceNowStatus.Tier
+    public var id: Date { start }
+}
+
+public extension PriceOverview {
+    /// Cheap and expensive bands overlapping `range`, clipped to it — for the day chart.
+    func bandWindows(in range: ClosedRange<Date>) -> [PriceBandWindow] {
+        guard servingFixedBackup != true else { return [] }
+        return (bands ?? []).compactMap { band in
+            guard let tier = PriceNowStatus.Tier(rawValue: band.tier), tier != .normal,
+                  let start = ISOTimestamp.parse(band.start), let end = ISOTimestamp.parse(band.end),
+                  end > range.lowerBound, start < range.upperBound else { return nil }
+            return PriceBandWindow(start: max(start, range.lowerBound), end: min(end, range.upperBound), tier: tier)
+        }
+    }
+}
+
 public struct PriceNowStatus: Equatable, Sendable {
     public enum Tier: String, Sendable {
         case cheap, normal, expensive
