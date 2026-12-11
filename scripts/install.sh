@@ -43,6 +43,18 @@ case "$OS" in
   *) die "Unsupported operating system: $OS (use --foreground on a supported macOS or Linux host)" ;;
 esac
 
+# Linux auto-start needs a reachable systemd *user* manager. Check before the (slow) build so a
+# shell without a login session (su / sudo -u / cron) fails fast with a fix instead of at the end.
+if [ "$OS" = "Linux" ] && [ "$FOREGROUND" = "0" ] && [ "$START" = "1" ]; then
+  command -v systemctl >/dev/null 2>&1 || die "systemctl is required for Linux auto-start; use --foreground instead"
+  # shellcheck source=scripts/systemd-user.sh
+  . "$REPO/scripts/systemd-user.sh"
+  if ! ems_systemd_user_ready; then
+    ems_systemd_user_help
+    die "systemctl --user is not reachable from this shell (see above)"
+  fi
+fi
+
 # 1. uv (Python toolchain) -----------------------------------------------------------------------
 if ! command -v uv >/dev/null 2>&1; then
   say "Installing uv (Python package/Python-version manager)…"
@@ -190,7 +202,7 @@ SERVICE
 Description=Run the Smart Energy Manager watchdog every minute
 
 [Timer]
-# OnActiveSec: also fire right after `enable --now` (OnBootSec is long past on a running system,
+# OnActiveSec: also fire right after enable --now (OnBootSec is long past on a running system,
 # and OnUnitActiveSec needs a first run to count from).
 OnActiveSec=1min
 OnBootSec=2min
@@ -202,6 +214,7 @@ TIMER
   systemctl --user daemon-reload
   systemctl --user enable --now "$SERVICE_NAME"
   systemctl --user enable --now smart-energy-manager-watchdog.timer
+  ems_systemd_linger_hint
 fi
 
 # 5. Wait for health + report --------------------------------------------------------------------
