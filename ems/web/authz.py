@@ -60,10 +60,12 @@ ADMIN_PATHS = frozenset({
     "/api/export/package",
     "/api/system/restart",
     "/api/setup/settings",
+    # Onboarding LAN sweep: read-only, but it probes the home network — owner only.
+    "/api/setup/discover",
 })
 # Interactive-session-only surfaces (kind == 'session'); no access/machine token allowed.
 _SESSION_ONLY_PATHS = frozenset(
-    {"/api/auth/password", "/api/auth/logout", "/api/system/restart"})
+    {"/api/auth/password", "/api/auth/logout", "/api/system/restart", "/api/setup/discover"})
 _SESSION_ONLY_PREFIXES = ("/api/auth/tokens", "/api/users", "/api/invites", "/api/remote")
 # Personal-preference writes (reviewed classification): VIEW tier for ANY authenticated principal
 # and any token kind — they only change the caller's own presentation settings (UI language) and

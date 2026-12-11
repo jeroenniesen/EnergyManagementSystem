@@ -72,6 +72,7 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("POST", "/api/plan-preview"),
     ("POST", "/api/settings"),
     ("POST", "/api/setup/settings"),
+    ("POST", "/api/setup/discover"),
     ("POST", "/api/trading/test-battery"),
     ("POST", "/api/trading/dry-run-reviewed"),
     # The catch-all is registered for every write method + GET.

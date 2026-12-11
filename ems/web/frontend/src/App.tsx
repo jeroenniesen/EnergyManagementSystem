@@ -56,6 +56,14 @@ import { OverrideCard } from "./Override";
 import { CarCard } from "./CarCard";
 import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
+import {
+  readSessionFlag,
+  SETUP_AUTO_OPENED_KEY,
+  SETUP_FOCUS_KEY,
+  shouldAutoOpenSetup,
+  writeSessionFlag,
+  type SetupChecklistLike,
+} from "./setupFlow";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { Opportunities } from "./Opportunities";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
@@ -512,6 +520,42 @@ export function App() {
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth]);
+  // #295: after an interactive login (or first-admin onboarding) open the guided setup once, but
+  // only while its checklist is not complete. Page loads with a remembered session never redirect.
+  const justLoggedInRef = useRef(false);
+  const onInteractiveLogin = useCallback(async () => {
+    justLoggedInRef.current = true;
+    await refreshAuth();
+  }, [refreshAuth]);
+  useEffect(() => {
+    if (!auth?.authenticated || !justLoggedInRef.current) return;
+    justLoggedInRef.current = false;
+    let alive = true;
+    void (async () => {
+      try {
+        const r = await apiFetch("/api/setup/checklist");
+        if (!r.ok || !alive) return;
+        const checklist = (await r.json()) as SetupChecklistLike;
+        const open = shouldAutoOpenSetup({
+          justLoggedIn: true,
+          role: auth.user?.role ?? null,
+          checklist,
+          alreadyOpenedThisSession: readSessionFlag(SETUP_AUTO_OPENED_KEY),
+        });
+        if (open && alive) {
+          writeSessionFlag(SETUP_AUTO_OPENED_KEY, true);
+          writeSessionFlag(SETUP_FOCUS_KEY, true);
+          navigate("setup");
+        }
+      } catch {
+        /* the dashboard is a fine landing page when the checklist can't load */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth?.authenticated]);
   // UI language: adopt the signed-in user's saved profile language (SPEC §9.1) once per signed-in
   // user — never on later auth refreshes, because a switch remounts the app (open edits would be
   // lost). Same-device changes go through Profile → setLang directly. The ref lives at module
@@ -1013,14 +1057,16 @@ export function App() {
   // the branch here, once all hooks are done, is the safe equivalent.
   if (auth === null) return null; // splash while the first GET /api/auth is in flight
   if (auth.onboarding_needed) {
-    return <Onboarding sharedTokenRequired={auth.shared_token_required} onDone={refreshAuth} />;
+    return (
+      <Onboarding sharedTokenRequired={auth.shared_token_required} onDone={onInteractiveLogin} />
+    );
   }
   // Reachable while logged out (BEFORE the login gate below), like Onboarding — but onboarding
   // still wins when both are true (a fresh install has no invites to accept yet anyway).
   if (isAcceptInviteHash(window.location.hash)) {
     return <AcceptInvite onDone={refreshAuth} />;
   }
-  if (!auth.authenticated) return <Login onDone={refreshAuth} />;
+  if (!auth.authenticated) return <Login onDone={onInteractiveLogin} />;
 
   // Reader read-only mode + admin panel gating (auth slice 2 web, design §7): a reader gets every
   // OPERATE control hidden/disabled (mirrors the API's 403); an admin additionally sees the
@@ -1318,6 +1364,7 @@ export function App() {
           isAdmin={isAdmin}
           identityAuth={role !== null}
           user={auth.user}
+          onHome={() => navigate("dashboard")}
         />
       )}
 

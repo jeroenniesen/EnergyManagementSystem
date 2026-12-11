@@ -125,8 +125,6 @@ test.describe("EMS settings", () => {
     await expect(page.getByTestId("account-tokens")).toHaveCount(0);
     await expect(page.getByTestId("settings-access")).toHaveCount(0);
     // Opening a section shows its fields in the (single-column) content pane.
-    await page.getByTestId("group-meters").click();
-    await expect(page.getByTestId("field-meters.p1_ip")).toBeVisible();
     await page.getByTestId("group-ui").click();
     await expect(page.getByTestId("field-ui.theme")).toBeVisible();
     // The dashboard panels must be hidden while the Settings view is active.
@@ -147,18 +145,24 @@ test.describe("EMS settings", () => {
     await expect(page.getByTestId("field-planner.round_trip_efficiency")).toBeVisible();
   });
 
-  test("device IPs and the Tibber token are configurable (grouped by type)", async ({ page }) => {
+  test("device IPs live in the guided setup; the Tibber token stays in Settings (#296)", async ({
+    page,
+  }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    // Devices are editable fields grouped by type — open each section from the sidebar.
+    // Commissioning-only fields are not editable here; the section points to Setup instead.
     await page.getByTestId("group-meters").click();
-    await expect(page.getByTestId("field-meters.p1_ip")).toBeVisible();
-    // Connection fields are flagged as needing a restart (#178: explicit apply badge).
-    await expect(page.getByTestId("apply-meters.p1_ip")).toHaveText("needs restart");
+    await expect(page.getByTestId("settings-setup-link")).toBeVisible();
+    await expect(page.getByTestId("field-meters.p1_ip")).toHaveCount(0);
     await page.getByTestId("group-battery").click();
-    await expect(page.getByTestId("field-battery.indevolt_ip")).toBeVisible();
+    await expect(page.getByTestId("field-battery.indevolt_ip")).toHaveCount(0);
+    await page.getByTestId("group-site").click();
+    await expect(page.getByTestId("field-site.lat")).toHaveCount(0);
+    await expect(page.getByTestId("field-site.kwp")).toBeVisible();
     await page.getByTestId("group-prices").click();
     await expect(page.getByTestId("field-prices.tibber_token")).toBeVisible();
+    // Connection fields are flagged as needing a restart (#178: explicit apply badge).
+    await expect(page.getByTestId("apply-prices.tibber_token")).toHaveText("needs restart");
   });
 
   test("live planner knobs show active-now apply badge", async ({ page }) => {

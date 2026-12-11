@@ -189,7 +189,11 @@ from ems.settings import (
     setup_settings_key_allowed,
     validate_settings,
 )
-from ems.setup_checklist import build_setup_checklist
+from ems.setup_checklist import (
+    build_setup_checklist,
+    real_forecast_fetched_at,
+    tomorrow_forecast_kwh,
+)
 from ems.sky import sun_times
 from ems.sources.base import Source
 from ems.sources.battery import BatteryDriver
@@ -3191,6 +3195,15 @@ def create_app(
         battery_present = driver is not None
         battery_ok = cap is not None
         grid_fuse_unset = settings_cache.get("control.grid_fuse", "unset") == "unset"
+        # #294: the location step is done only when the user saved a pin (not the schema default).
+        stored_keys: set[str] = set()
+        if settings_store is not None:
+            try:
+                stored_keys = set((await settings_store.all()).keys())
+            except Exception:
+                _log.debug("setup checklist: settings read failed (non-fatal)", exc_info=True)
+        location_set = "site.lat" in stored_keys and "site.lon" in stored_keys
+        car_ip_set = bool(str(settings_cache.get("meters.car_ip") or "").strip())
 
         def _core():
             dq = _data_quality(now)
@@ -3206,6 +3219,14 @@ def create_app(
             soc_ready = control.soc_ready(now) if control is not None else False
             sensing_ok = dq != "unsafe" and soc_ready
             snap = freshness.snapshot(now) if freshness is not None else {}
+            tomorrow_kwh = None
+            if location_set and solar_forecast is not None and tz is not None:
+                try:
+                    tomorrow_kwh = tomorrow_forecast_kwh(
+                        solar_forecast.slots(), real_forecast_fetched_at(solar_forecast), now, tz,
+                    )
+                except Exception:
+                    _log.debug("setup checklist: forecast read failed (non-fatal)", exc_info=True)
             return build_setup_checklist(
                 store_ok=store_ok,
                 sensing_ok=sensing_ok,
@@ -3222,6 +3243,9 @@ def create_app(
                 prices_live=_prices_kind() == "live",
                 forecast_ok=_forecast_ok_for_quality(),
                 grid_fuse_unset=grid_fuse_unset,
+                location_set=location_set,
+                forecast_tomorrow_kwh=tomorrow_kwh,
+                ev_ok=car_ip_set and snap.get("ev") == "fresh",
             ).to_dict()
 
         return await asyncio.to_thread(_core)
@@ -6249,6 +6273,35 @@ def create_app(
                 {"detail": "invalid settings", "errors": errors}, status_code=422
             )
         return await _commit_settings_update(clean, request)
+
+    _discover_lock = asyncio.Lock()
+
+    @app.post("/api/setup/discover")
+    async def post_setup_discover() -> JSONResponse:
+        """Look for supported devices on the home network (onboarding). ADMIN, session only.
+
+        Read-only: HomeWizard ``GET /api`` and Indevolt ``GetData`` on private /24 addresses this
+        host derived itself. Writes no settings and never touches control state.
+        """
+        from ems import discovery
+
+        if _discover_lock.locked():
+            return JSONResponse({"detail": "discovery already running"}, status_code=409)
+        async with _discover_lock:
+            hints = [
+                str(settings_cache.get(k) or "")
+                for k in ("battery.indevolt_ip", "meters.p1_ip", "meters.solar_ip", "meters.car_ip")
+            ]
+            local = await asyncio.to_thread(discovery.local_ipv4_addresses)
+            subnets = discovery.candidate_subnets(local, hints)
+            if not subnets:
+                return JSONResponse({"devices": [], "subnets": [], "duration_ms": 0})
+            result = await discovery.discover(subnets)
+            _log.info(
+                "setup discovery: %d device(s) on %s in %d ms",
+                len(result["devices"]), ",".join(subnets), result["duration_ms"],
+            )
+            return JSONResponse(result)
 
     @app.get("/api/status", response_model=StatusResponse, response_model_exclude_unset=True)
     def status() -> dict:

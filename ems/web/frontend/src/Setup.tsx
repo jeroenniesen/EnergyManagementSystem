@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { SETUP_CHECKLIST } from "./labels";
@@ -20,7 +20,27 @@ import {
   interpretRestartResponse,
   restartPollConfig,
   type BatteryWizardPhase,
+  type DiscoveredDevice,
+  readLocalFlag,
+  readSessionFlag,
+  SETUP_EV_LATER_KEY,
+  SETUP_FOCUS_KEY,
+  writeLocalFlag,
+  writeSessionFlag,
 } from "./setupFlow";
+import { SETUP_DONE, SETUP_EV } from "./setupCopy";
+import {
+  WizardFormRestartExtras,
+  WizardRestartStatus,
+  type WizardRestartHandle,
+} from "./setupRestart";
+import {
+  EvStep,
+  forecastNote,
+  LocationStep,
+  SetupDiscoveryPanel,
+  type DiscoveryRole,
+} from "./SetupSteps";
 
 type ChecklistItem = {
   key: string;
@@ -28,12 +48,16 @@ type ChecklistItem = {
   status: "Werkt" | "Ontbreekt" | "Optioneel" | "Nodig om te sturen";
   button_label: string;
   settings_section: string;
+  optional?: boolean;
 };
 
 type Checklist = {
   headline: string;
   steps_remaining: number;
   watch_ready: boolean;
+  complete?: boolean;
+  first_open_step?: string | null;
+  forecast_tomorrow_kwh?: number | null;
   items: ChecklistItem[];
 };
 
@@ -85,75 +109,15 @@ export function ReserveInput({
 
 type Props = {
   onOpenSettings: (section: string) => void;
+  onDone?: () => void;
 };
+
+const DEVICE_IP_KEYS = ["battery.indevolt_ip", "meters.p1_ip", "meters.solar_ip", "meters.car_ip"];
 
 const BATTERY_RESTART_MESSAGE =
   "EMS start opnieuw om je batterij te zoeken. Dit duurt even, laat dit scherm open.";
 const PRICES_RESTART_MESSAGE =
   "EMS start opnieuw om je dynamische prijzen op te halen. Dit duurt even, laat dit scherm open.";
-
-type WizardRestartHandle = {
-  requestedRef: MutableRefObject<boolean>;
-  setPhase: (phase: BatteryWizardPhase) => void;
-  setPollTimedOut: (timedOut: boolean) => void;
-  setBusyMsg: (msg: string | null) => void;
-  setSaveError: (msg: string | null) => void;
-};
-
-function WizardRestartStatus({
-  phase,
-  restartingMessage,
-  restartingTestId,
-  manualTestId,
-}: {
-  phase: BatteryWizardPhase;
-  restartingMessage: string;
-  restartingTestId: string;
-  manualTestId: string;
-}) {
-  return (
-    <>
-      {phase === "restarting" && (
-        <p className="setup-wizard-msg" data-testid={restartingTestId}>
-          {restartingMessage}
-        </p>
-      )}
-      {phase === "manual_restart" && (
-        <p className="setup-wizard-msg" data-testid={manualTestId}>
-          Herstart EMS handmatig met{" "}
-          <code>make restart</code> of <code>scripts/restart.sh</code>, en herlaad daarna deze
-          pagina.
-        </p>
-      )}
-    </>
-  );
-}
-
-function WizardFormRestartExtras({
-  pollTimedOut,
-  busyMsg,
-  reloadTestId,
-}: {
-  pollTimedOut: boolean;
-  busyMsg: string | null;
-  reloadTestId: string;
-}) {
-  return (
-    <>
-      {busyMsg && <p className="setup-wizard-hint" role="status">{busyMsg}</p>}
-      {pollTimedOut && (
-        <button
-          type="button"
-          className="btn secondary"
-          data-testid={reloadTestId}
-          onClick={() => window.location.reload()}
-        >
-          Pagina herladen
-        </button>
-      )}
-    </>
-  );
-}
 
 function statusClass(status: ChecklistItem["status"]): string {
   switch (status) {
@@ -169,7 +133,7 @@ function statusClass(status: ChecklistItem["status"]): string {
 }
 
 /** Onboarding checklist (#290) + battery link step (#291). */
-export function Setup({ onOpenSettings }: Props) {
+export function Setup({ onOpenSettings, onDone }: Props) {
   const [data, setData] = useState<Checklist | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fetchGen, setFetchGen] = useState(0);
@@ -211,6 +175,13 @@ export function Setup({ onOpenSettings }: Props) {
   const restartRequestedRef = useRef(false);
   const p1RestartRequestedRef = useRef(false);
   const pricesRestartRequestedRef = useRef(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [evOpen, setEvOpen] = useState(false);
+  const [evLater, setEvLater] = useState(() => readLocalFlag(SETUP_EV_LATER_KEY));
+  const [prefillSolarIp, setPrefillSolarIp] = useState("");
+  const [prefillCarIp, setPrefillCarIp] = useState("");
+  const [deviceIps, setDeviceIps] = useState<Record<string, string>>({});
+  const focusPendingRef = useRef(readSessionFlag(SETUP_FOCUS_KEY));
 
   const retry = useCallback(() => setFetchGen((g) => g + 1), []);
 
@@ -263,6 +234,12 @@ export function Setup({ onOpenSettings }: Props) {
       const b = await r.json();
       const val = String(b.values?.["meters.p1_ip"] ?? "");
       setSettingsP1(val);
+      const ips: Record<string, string> = {};
+      for (const k of DEVICE_IP_KEYS) {
+        const v = String(b.values?.[k] ?? "").trim();
+        if (v) ips[k] = v;
+      }
+      setDeviceIps(ips);
       return val;
     } catch {
       return "";
@@ -344,6 +321,80 @@ export function Setup({ onOpenSettings }: Props) {
       setPricesMessage("Er komen nog geen live prijzen binnen. Controleer je Tibber-token en probeer het opnieuw.");
     }
   }, [pricesOpen, data]);
+
+  useEffect(() => {
+    void refreshSettingsP1();
+  }, []);
+
+  // #295: "Setup opnieuw doorlopen" in Settings lands here and opens the first step that is not green.
+  useEffect(() => {
+    if (!data || !focusPendingRef.current) return;
+    focusPendingRef.current = false;
+    writeSessionFlag(SETUP_FOCUS_KEY, false);
+    const step = data.first_open_step;
+    if (!step) return;
+    openStep(step);
+    requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-testid="setup-item-${step}"]`)
+        ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }, [data]);
+
+  function openStep(step: string) {
+    if (step === "battery") openBatteryWizard();
+    else if (step === "p1") openP1Wizard();
+    else if (step === "prices") openPricesWizard();
+    else if (step === "forecast") openLocationWizard();
+    else if (step === "ev") openEvWizard();
+  }
+
+  function openLocationWizard() {
+    setLocationOpen(true);
+    void refreshRestartCapability();
+  }
+
+  function openEvWizard() {
+    setEvOpen(true);
+    void refreshRestartCapability();
+  }
+
+  function deferEv() {
+    setEvOpen(false);
+    setEvLater(true);
+    writeLocalFlag(SETUP_EV_LATER_KEY, true);
+  }
+
+  async function reloadChecklistQuietly() {
+    try {
+      setData(await loadChecklist());
+    } catch {
+      /* keep the last good checklist */
+    }
+    void refreshSettingsP1();
+  }
+
+  function applyDiscovered(device: DiscoveredDevice, role: DiscoveryRole) {
+    if (role === "battery") {
+      openBatteryWizard();
+      setBatteryIp(device.ip);
+    } else if (role === "p1") {
+      openP1Wizard();
+      setP1WizardIp(device.ip);
+    } else if (role === "solar") {
+      setPrefillSolarIp(device.ip);
+      openLocationWizard();
+    } else {
+      setPrefillCarIp(device.ip);
+      openEvWizard();
+    }
+    requestAnimationFrame(() => {
+      const key = role === "solar" ? "forecast" : role === "car" ? "ev" : role;
+      document
+        .querySelector(`[data-testid="setup-item-${key}"]`)
+        ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }
 
   const batteryRestartHandle: WizardRestartHandle = {
     requestedRef: restartRequestedRef,
@@ -727,9 +778,29 @@ export function Setup({ onOpenSettings }: Props) {
       )}
       {data && (
         <>
-          <p className="setup-checklist-headline" data-testid="setup-checklist-headline">
-            {data.headline}
-          </p>
+          {data.complete ? (
+            <section className="setup-done" data-testid="setup-done" role="status">
+              <h3>{SETUP_DONE.title}</h3>
+              <p data-testid="setup-done-text">{SETUP_DONE.text}</p>
+              {onDone && (
+                <div className="setup-row-actions">
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    data-testid="setup-done-dashboard"
+                    onClick={onDone}
+                  >
+                    {SETUP_DONE.toDashboard}
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : (
+            <p className="setup-checklist-headline" data-testid="setup-checklist-headline">
+              {data.headline}
+            </p>
+          )}
+          {!data.complete && <SetupDiscoveryPanel onUse={applyDiscovered} inUse={deviceIps} />}
           <ul className="setup-checklist-items">
             {data.items.map((item) => (
               <li key={item.key} className="setup-checklist-item" data-testid={`setup-item-${item.key}`}>
@@ -739,7 +810,34 @@ export function Setup({ onOpenSettings }: Props) {
                   </span>
                   <p className="setup-checklist-sentence">{item.sentence}</p>
                 </div>
-                {item.key === "p1" && p1Open ? (
+                {item.key === "forecast" && item.status === "Werkt" && !locationOpen && (
+                  <p className="setup-forecast-note" data-testid="setup-forecast-note" role="status">
+                    {forecastNote(data.forecast_tomorrow_kwh)}
+                  </p>
+                )}
+                {item.key === "ev" && evLater && !evOpen && item.status !== "Werkt" && (
+                  <p className="setup-wizard-hint" data-testid="setup-ev-later-note">
+                    {SETUP_EV.laterNote}
+                  </p>
+                )}
+                {item.key === "forecast" && locationOpen ? (
+                  <LocationStep
+                    locationSet={item.status === "Werkt"}
+                    forecastKwh={data.forecast_tomorrow_kwh}
+                    prefillSolarIp={prefillSolarIp}
+                    requestRestart={requestRestartOnce}
+                    restartAvailable={restartAvailable ? restartAvailable.available : null}
+                    onSaved={() => void reloadChecklistQuietly()}
+                  />
+                ) : item.key === "ev" && evOpen ? (
+                  <EvStep
+                    prefillCarIp={prefillCarIp}
+                    requestRestart={requestRestartOnce}
+                    restartAvailable={restartAvailable ? restartAvailable.available : null}
+                    onSaved={() => void reloadChecklistQuietly()}
+                    onLater={deferEv}
+                  />
+                ) : item.key === "p1" && p1Open ? (
                   <div className="setup-p1-wizard" data-testid="setup-p1-wizard">
                     <WizardRestartStatus
                       phase={p1WizardPhase}
@@ -961,6 +1059,8 @@ export function Setup({ onOpenSettings }: Props) {
                       if (item.key === "battery") openBatteryWizard();
                       else if (item.key === "p1") openP1Wizard();
                       else if (item.key === "prices") openPricesWizard();
+                      else if (item.key === "forecast") openLocationWizard();
+                      else if (item.key === "ev") openEvWizard();
                       else onOpenSettings(item.settings_section);
                     }}
                   >

@@ -1,9 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 // These two tests share the ONE hermetic webServer/DB for this file (see playwright.config.ts —
 // the DB is wiped once per run, not per test) and Playwright runs tests within a file in
 // declaration order, in one worker, by default. So the "fresh DB" contract check below MUST stay
 // first, before the onboarding flow creates the admin — reordering these breaks that assumption.
+
+/** Specs about other features opt out of the one-time setup redirect after login (#295). */
+async function skipSetupAutoOpen(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem("ems.setup.autoOpened", "1"));
+}
 
 test("discovery reports onboarding needed on a fresh database", async ({ request }) => {
   // Task 10 supersedes the old "dev mode has no auth" 2-key legacy shape: `ems.main:app` always
@@ -38,6 +43,10 @@ test("onboarding then login then logout", async ({ page }) => {
   await page.getByLabel("Password").fill("pw12345678");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByTestId("login")).toBeHidden();
+  // #295: a fresh (demo) install is not set up yet, so the guided setup opens by itself once.
+  await expect(page.getByTestId("setup-checklist")).toBeVisible();
+  await expect(page).toHaveURL(/#setup$/);
+  await page.getByTestId("nav-dashboard").click();
 
   // Task 11 regression guard, asserted at the NETWORK layer: before the apiFetch retrofit every
   // dashboard card fetched its /api/* data WITHOUT the bearer token, so the identity gate 401'd them
@@ -118,6 +127,7 @@ test("account tokens: mint shows the raw once, works as a bearer, revoke kills i
   page,
   request,
 }) => {
+  await skipSetupAutoOpen(page);
   await page.goto("/");
   await expect(page.getByTestId("login")).toBeVisible();
   await page.getByLabel("Username").fill("admin");
@@ -179,6 +189,7 @@ test("account tokens: mint shows the raw once, works as a bearer, revoke kills i
 
 test("account tokens: tier selector defaults to read-only and minted tokens show a tier badge",
   async ({ page }) => {
+    await skipSetupAutoOpen(page);
     await page.goto("/");
     await expect(page.getByTestId("login")).toBeVisible();
     await page.getByLabel("Username").fill("admin");
@@ -210,3 +221,44 @@ test("account tokens: tier selector defaults to read-only and minted tokens show
     const badge = row.getByTestId("account-token-tier-badge");
     await expect(badge).toHaveText("Read-only");
   });
+
+// #295: the guided setup opens by itself right after login only while it is not complete.
+test.describe("setup auto-open after login (#295)", () => {
+  for (const complete of [true, false]) {
+    test(`checklist complete=${complete}`, async ({ page }) => {
+      await page.route("**/api/setup/checklist", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            headline: complete ? "EMS kan meekijken" : "Nog 1 stap tot EMS kan meekijken",
+            steps_remaining: complete ? 0 : 1,
+            watch_ready: complete,
+            complete,
+            first_open_step: complete ? null : "prices",
+            forecast_tomorrow_kwh: null,
+            readiness: { control_ready: false, sensing_ready: complete },
+            items: [],
+          }),
+        }),
+      );
+      await page.goto("/");
+      await expect(page.getByTestId("login")).toBeVisible();
+      await page.getByLabel("Username").fill("admin");
+      await page.getByLabel("Password").fill("pw12345678");
+      const checklistRead = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === "/api/setup/checklist",
+      );
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await expect(page.getByTestId("login")).toBeHidden();
+      await checklistRead;
+      if (complete) {
+        await expect(page.getByTestId("nav-manage")).toBeVisible();
+        await page.waitForTimeout(300);
+        await expect(page).not.toHaveURL(/#setup/);
+      } else {
+        await expect(page).toHaveURL(/#setup$/);
+      }
+    });
+  }
+});

@@ -2092,6 +2092,54 @@ body {
 .setup-wizard-success { margin: 0; font-size: 0.85rem; color: var(--accent-text); }
 .setup-battery-save { align-self: flex-start; margin-top: 4px; }
 
+/* #294 location step, #295 EV + end screen, LAN discovery. */
+.setup-location-wizard, .setup-ev-wizard, .setup-discovery {
+  display: flex; flex-direction: column; gap: 8px; margin-top: 8px;
+}
+.setup-discovery {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px;
+  background: var(--panel);
+}
+.setup-discovery h3, .setup-done h3 { margin: 0; font-size: 1rem; }
+.setup-discovery-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.setup-discovery-device {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  border-top: 1px solid var(--border); padding-top: 8px;
+}
+.setup-discovery-device-main { flex: 1 1 14rem; display: flex; flex-direction: column; font-size: 0.9rem; }
+.setup-discovery-device-meta { color: var(--muted); font-size: 0.8rem; }
+.setup-discovery-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-coords { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.setup-coords > div { display: flex; flex-direction: column; gap: 4px; }
+.setup-coords .setup-field-input { max-width: 10rem; }
+.setup-forecast-note { margin: 0; font-size: 0.9rem; font-weight: 600; }
+.setup-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup-done {
+  border: 1px solid var(--accent-text); border-radius: 12px; padding: 14px 16px; margin: 0 0 16px;
+  display: flex; flex-direction: column; gap: 8px; background: var(--panel);
+}
+.setup-done p { margin: 0; line-height: 1.5; }
+.setup-map {
+  position: relative; overflow: hidden; width: 100%; max-width: 32rem; border-radius: 10px;
+  border: 1px solid var(--border); background: #dfe7ea; cursor: crosshair; touch-action: none;
+  user-select: none;
+}
+.setup-map-tile { position: absolute; width: 256px; height: 256px; pointer-events: none; }
+.setup-map-pin {
+  position: absolute; width: 18px; height: 18px; margin: -18px 0 0 -9px; border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg); background: var(--danger); border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); pointer-events: none;
+}
+.setup-map-zoom { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+.setup-map-zoom button {
+  width: 30px; height: 30px; border-radius: 6px; border: 1px solid #888; background: #fff; color: #111;
+  font-size: 1.1rem; line-height: 1; cursor: pointer;
+}
+.setup-map-attribution {
+  position: absolute; right: 0; bottom: 0; padding: 1px 6px; font-size: 0.7rem;
+  background: rgba(255, 255, 255, 0.85); color: #222;
+}
+
 /* Advanced disclosure at the section's end (replaces the old global "Show advanced" toggle). */
 .settings-advanced { margin-top: 22px; }
 .settings-advanced-toggle {

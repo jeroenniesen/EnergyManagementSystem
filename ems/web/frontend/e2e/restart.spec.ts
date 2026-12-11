@@ -8,12 +8,13 @@ import { expect, type Page, test } from "@playwright/test";
 
 const SCHEMA = [
   {
-    key: "meters.p1_ip", label: "P1 meter IP", type: "text", default: "",
-    group: "meters", help: "", min: null, max: null, options: null, step: null, unit: "",
+    // Device IPs moved to the guided setup (#296) — any restart-tagged daily setting will do.
+    key: "consumers.ha.url", label: "Home Assistant URL", type: "text", default: "",
+    group: "consumers", help: "", min: null, max: null, options: null, step: null, unit: "",
     advanced: false, applies: "restart",
   },
 ];
-const BASE_VALUES: Record<string, string> = { "meters.p1_ip": "192.168.1.10" };
+const BASE_VALUES: Record<string, string> = { "consumers.ha.url": "http://192.168.1.5:8123" };
 
 // `pending` may be a single value (every call answers the same) or a sequence (each call advances
 // one step, clamped at the last entry) — the first test uses a sequence to prove the button is
@@ -82,12 +83,12 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-meters").click();
+    await page.getByTestId("group-consumers").click();
 
     // Not pending yet (first /api/auth/me answer) — no button.
     await expect(page.getByTestId("restart-apply-button")).toHaveCount(0);
 
-    await page.locator("#set-meters\\.p1_ip").fill("192.168.1.20");
+    await page.locator("#set-consumers\\.ha\\.url").fill("http://192.168.1.6:8123");
     await page.getByTestId("settings-save").click();
     await expect(page.getByTestId("settings-saved")).toBeVisible();
 
@@ -117,7 +118,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-meters").click();
+    await page.getByTestId("group-consumers").click();
 
     const hint = page.getByTestId("restart-manual-hint");
     await expect(hint).toBeVisible();
@@ -145,7 +146,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-meters").click();
+    await page.getByTestId("group-consumers").click();
 
     const applyBtn = page.getByTestId("restart-apply-button");
     await expect(applyBtn).toBeVisible();
@@ -200,7 +201,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-meters").click();
+    await page.getByTestId("group-consumers").click();
 
     const applyBtn = page.getByTestId("restart-apply-button");
     await expect(applyBtn).toBeVisible();
@@ -240,7 +241,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-meters").click();
+    await page.getByTestId("group-consumers").click();
 
     const applyBtn = page.getByTestId("restart-apply-button");
     await expect(applyBtn).toBeVisible();
