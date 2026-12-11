@@ -5,6 +5,23 @@
 import type { ReactNode } from "react";
 
 const SECTION_PATHS: Record<string, ReactNode> = {
+  // Overview — a checklist (what still stands between EMS and live writing).
+  overview: (
+    <>
+      <path d="m4.5 7 1.5 1.5L8.5 6" />
+      <path d="M11 7.5h8.5" />
+      <path d="m4.5 13 1.5 1.5 2.5-2.5" />
+      <path d="M11 13.5h8.5" />
+      <path d="M11 19h8.5" />
+    </>
+  ),
+  // Remote access — a phone.
+  remote: (
+    <>
+      <rect x="7" y="3" width="10" height="18" rx="2" />
+      <path d="M11 17.5h2" />
+    </>
+  ),
   // Connection — two chain links (device/service wiring).
   connection: (
     <>

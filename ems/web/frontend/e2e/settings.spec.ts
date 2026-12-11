@@ -117,10 +117,10 @@ test.describe("EMS settings", () => {
     const s = page.getByTestId("settings");
     await expect(s).toBeVisible();
     // The sidebar lists the section titles (grouped under the three intent headers).
-    await expect(s).toContainText("Connection");
-    await expect(s).toContainText("Energy meters (HomeWizard)");
-    await expect(s).toContainText("Your setup");
-    await expect(s).toContainText("How it runs");
+    await expect(s).toContainText("Verbinding");
+    await expect(s).toContainText("Energiemeters (HomeWizard)");
+    await expect(s).toContainText("Je installatie");
+    await expect(s).toContainText("Hoe het draait");
     // Account / API tokens must not clutter the top of Settings — they live under Access.
     await expect(page.getByTestId("account-tokens")).toHaveCount(0);
     await expect(page.getByTestId("settings-access")).toHaveCount(0);
@@ -978,7 +978,7 @@ test.describe("EMS settings", () => {
     await expect(page.getByTestId("live-writing-row-prices")).toHaveAttribute("data-ok", "yes");
     const before = posts.length;
     await page.getByTestId("live-writing-link-watch_only").click();
-    await expect(page.getByRole("heading", { name: "Control & safety" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
     expect(posts.slice(before)).toEqual([]);
     expect(posts.filter((path) => path.includes("/api/settings"))).toEqual([]);
   });
@@ -1096,6 +1096,7 @@ test.describe("#366 stable number inputs", () => {
     const { mocked } = await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await expect(input).toBeVisible();
     await expect(input).toHaveValue("10");
@@ -1114,6 +1115,7 @@ test.describe("#366 stable number inputs", () => {
     await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.click();
     await expect(input).toBeFocused();
@@ -1159,6 +1161,7 @@ test.describe("#366 stable number inputs", () => {
     const { posts } = await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.fill("20");
     await input.blur();
@@ -1173,6 +1176,7 @@ test.describe("#366 stable number inputs", () => {
     await mockReserveSettings(page, { rejectOutOfRange: true });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.fill("1");
     await input.blur();

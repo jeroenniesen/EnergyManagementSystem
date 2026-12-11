@@ -115,8 +115,8 @@ browser's language; the admin pages are English.
    page. An address that already has an account gets the same answer as a new one.
 2. Once active, the household makes a **connection code** on `/account`: an ordinary single-use
    invite code (same 128-bit format, expiry and rate limits as the CLI's), tied to the account.
-   It is shown once. The household pastes it in the EMS at home (Settings → Access & security →
-   Remote access), which enrols that Mini as before.
+   It is shown once. The household pastes it in the EMS at home (Settings → Remote access; before
+   this EMS version: Settings → Access & security → Remote access), which enrols that Mini as before.
 3. `/account` lists the account's homes (online/offline, address, last seen) and open codes,
    lets the household remove a home (revokes the Mini at once) or revoke a code, and change the
    password (current password, then the new one twice; other sessions end). An account holds at most `RELAY_MINIS_PER_ACCOUNT` homes, enrolled plus open codes.

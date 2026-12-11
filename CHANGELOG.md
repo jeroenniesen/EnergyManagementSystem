@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Web: remote access and connecting the iPhone app have their own Settings menu item, **Remote
+  access** (`#manage/settings/remote`), visible to every signed-in user, with the steps and a link
+  to the relay. It replaces the card at the bottom of Access & security and the pairing QR in
+  Profile. The live-writing checklist moved to a new **Overview** item at the top of Settings, and
+  the Settings menu is now in Dutch too.
 - iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
   ([docs/ios-testflight.md](docs/ios-testflight.md)).
 

@@ -108,7 +108,7 @@ test.describe("Manage view + hash routing", () => {
     await page.goto("/#manage");
     await expect(page.getByTestId("settings")).toBeVisible();
     await page.getByTestId("group-planner").click();
-    await expect(page.getByTestId("settings")).toContainText("Planner economics");
+    await expect(page.getByTestId("settings")).toContainText("Planner-economie");
     // And a real field of that section is rendered (the section actually opened, not just its nav).
     await expect(page.getByTestId("field-planner.solar_confidence")).toBeVisible();
   });
@@ -250,10 +250,10 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage");
     await page.getByTestId("group-control").click();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
-    await expect(page.getByRole("heading", { name: "Control & safety" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
     await page.reload();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
-    await expect(page.getByRole("heading", { name: "Control & safety" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
     await expect(page.getByTestId("group-control")).toHaveAttribute("aria-current", "page");
   });
 
@@ -261,7 +261,7 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage/settings/ev");
     await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("group-ev")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Car" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Auto" })).toBeVisible();
     await expect(page.getByTestId("field-ev.advice_enabled")).toBeVisible();
   });
 
@@ -273,10 +273,10 @@ test.describe("Settings section hash (#368)", () => {
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
     await page.getByTestId("group-planner").click();
     await expect(page).toHaveURL(/#manage\/settings\/planner$/);
-    await expect(page.getByRole("heading", { name: "Planner economics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Planner-economie" })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
-    await expect(page.getByRole("heading", { name: "Control & safety" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
     await expect(page.getByTestId("group-control")).toHaveAttribute("aria-current", "page");
   });
 
@@ -284,14 +284,14 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage/settings/battery");
     await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("group-battery")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Battery (Indevolt)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Batterij (Indevolt)" })).toBeVisible();
     await expect(page).toHaveURL(/#manage\/settings\/battery$/);
 
     await page.goto("/#manage");
     await page.getByTestId("group-battery").click();
     await expect(page).toHaveURL(/#manage\/settings\/battery$/);
     await expect(page.getByTestId("group-battery")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Battery (Indevolt)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Batterij (Indevolt)" })).toBeVisible();
 
     await page.goto("/#setup");
     await page.getByTestId("setup-btn-battery").click();
@@ -342,15 +342,15 @@ test.describe("Settings section hash (#368)", () => {
     await expect(page.getByTestId("settings")).toHaveAttribute("data-mobile", "list");
     await expect(page.getByTestId("group-control")).toBeVisible();
     await expect(page.getByTestId("settings-back")).toBeHidden();
-    await expect(page.getByRole("heading", { name: "Control & safety" })).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeHidden();
   });
 
   test("an unknown section id opens the first section; manage routes stay put", async ({ page }) => {
     await page.goto("/#manage/settings/not-a-real-section");
     await expect(page).toHaveURL(/#manage\/settings\/not-a-real-section$/);
     await expect(page.getByTestId("settings-error")).toHaveCount(0);
-    await expect(page.getByTestId("group-connection")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Connection" })).toBeVisible();
+    await expect(page.getByTestId("group-overview")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Overzicht" })).toBeVisible();
 
     await page.goto("/#manage");
     await expect(page).toHaveURL(/#manage$/);
