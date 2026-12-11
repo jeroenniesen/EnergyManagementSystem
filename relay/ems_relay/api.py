@@ -22,7 +22,9 @@ MAX_BODY = 4096
 _SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    # Not "no-referrer": with it, browsers send "Origin: null" on form posts, and the portal's
+    # same-origin check then refuses every form. "same-origin" still sends nothing cross-site.
+    "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 }
 

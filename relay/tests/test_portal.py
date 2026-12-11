@@ -214,6 +214,17 @@ def test_posts_need_same_origin_and_csrf(cfg, store):
     assert r.status_code == 400  # no Origin
     r = c.post("/signup", data={"email": "a@example.test"}, headers={"Origin": "https://evil"})
     assert r.status_code == 400
+    # "Origin: null" (a referrer policy or privacy setting hid it): Sec-Fetch-Site decides.
+    r = c.post("/signup", data={"email": "a@example.test"},
+               headers={"Origin": "null", "Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 400
+    r = c.post("/signup", data={"email": "a@example.test"}, headers={"Origin": "null"})
+    assert r.status_code == 400  # no Sec-Fetch-Site either
+    r = c.post("/signup", data={"email": "nul@example.test", "name": "Nul", "password": PASSWORD,
+                                "password2": PASSWORD},
+               headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    assert r.status_code == 201
+    assert run(store.get_account_by_email("nul@example.test")) is not None
     signup(c)
     login(c)
     assert c.post("/account/codes", data={"csrf": "forged"}).status_code == 400
@@ -227,6 +238,8 @@ def test_pages_have_strict_headers(env):
     csp = r.headers["content-security-policy"]
     assert "script-src" not in csp and "default-src 'none'" in csp and "style-src 'self'" in csp
     assert r.headers["cache-control"] == "no-store"
+    # Not "no-referrer": that makes browsers send "Origin: null" on every form post.
+    assert r.headers["referrer-policy"] == "same-origin"
     assert client(app).get("/static/relay.css").headers["content-type"].startswith("text/css")
 
 
