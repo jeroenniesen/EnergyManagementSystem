@@ -12,7 +12,6 @@ is wired (config dry_run / mock|replay always wins over Settings — #136 / #126
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import sqlite3
@@ -21,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from ems.battery_profile import normalize_tower_ips
 from ems.settings import effective_settings
+from ems.storage import secret_box
 
 _log = logging.getLogger("ems.connection")
 
@@ -326,10 +326,9 @@ def _read_store(db_path: str) -> dict:
             con.close()
         out = {}
         for k, v in rows:
-            try:
-                out[k] = json.loads(v)
-            except (ValueError, TypeError):
-                continue
+            ok, value = secret_box.decode_from_store(db_path, k, v)  # #231: decrypt secrets
+            if ok:
+                out[k] = value
         return out
     except sqlite3.Error:
         return {}  # table not created yet (first boot) -> empty
@@ -353,8 +352,9 @@ def _seed_store(db_path: str, seed: dict) -> None:
             # to whatever URL is left (including a hostile host) on the next restart.
             if key == "consumers.ha.token" and "consumers.ha.url" in existing:
                 continue
-            con.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value))
+            con.execute(  # #231: env-seeded tokens are encrypted before they ever hit disk
+                "INSERT INTO settings (key, value) VALUES (?, ?)",
+                (key, secret_box.encode_for_store(db_path, key, value)),
             )
         con.commit()
     finally:

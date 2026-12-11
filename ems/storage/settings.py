@@ -16,6 +16,7 @@ from typing import Any
 import aiosqlite
 
 from ems.perf import atimed
+from ems.storage import secret_box
 from ems.storage.history import _connection_is_dead, _log, self_healing
 from ems.storage.sqlite_guard import hold_db_writer, run_async_write, short_busy_connection
 
@@ -35,6 +36,9 @@ class SettingsStore:
         self._connect_lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
         self._last_reheal_at: datetime | None = None  # see HistoryStore for the self-heal rationale
+        # #231: secret-typed settings are encrypted at rest — only in the real settings table
+        # (runtime_state / overrides never hold secrets).
+        self._encrypt_secrets = table == "settings"
 
     async def _connection(self) -> aiosqlite.Connection:
         db = self._db
@@ -132,6 +136,44 @@ class SettingsStore:
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
             await db.commit()
+            if self._encrypt_secrets:
+                await self._encrypt_legacy_plaintext(db)
+        if self._encrypt_secrets:
+            try:
+                await asyncio.to_thread(secret_box.scrub_backups, self.db_path)
+            except Exception:
+                _log.warning("secrets: backup scrub failed (non-fatal)", exc_info=True)
+
+    async def _encrypt_legacy_plaintext(self, db: aiosqlite.Connection) -> None:
+        """#231 migration: re-encrypt any secret row still stored as plaintext (installs from
+        before encryption at rest, or a row seeded by an older build). Idempotent; runs on every
+        init and is a no-op once all secrets are ciphertext. A failure is logged, never fatal —
+        the plaintext keeps working and the next boot retries."""
+        keys = sorted(secret_box.secret_keys())
+        if not keys:
+            return
+        marks = ",".join("?" for _ in keys)
+        cur = await db.execute(
+            f"SELECT key, value FROM {self.table} WHERE key IN ({marks})", keys)
+        rows = await cur.fetchall()
+        updates: list[tuple[str, str]] = []
+        for key, raw in rows:
+            try:
+                value = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if secret_box.needs_encryption(key, value):
+                try:
+                    updates.append((secret_box.encode_for_store(self.db_path, key, value), key))
+                except Exception:
+                    _log.warning("secrets: could not encrypt stored %s — left as is; retrying "
+                                 "next boot", key, exc_info=True)
+                    return
+        if not updates:
+            return
+        await db.executemany(f"UPDATE {self.table} SET value = ? WHERE key = ?", updates)
+        await db.commit()
+        _log.info("secrets: encrypted %d plaintext secret setting(s) at rest", len(updates))
 
     async def all(self) -> dict[str, Any]:
         """Every stored key → decoded JSON value. A corrupt row is skipped, not fatal."""
@@ -142,6 +184,11 @@ class SettingsStore:
                 rows = await cur.fetchall()
         out: dict[str, Any] = {}
         for r in rows:
+            if self._encrypt_secrets:
+                ok, value = secret_box.decode_from_store(self.db_path, r["key"], r["value"])
+                if ok:
+                    out[r["key"]] = value
+                continue
             try:
                 out[r["key"]] = json.loads(r["value"])
             except (ValueError, TypeError):
@@ -156,15 +203,22 @@ class SettingsStore:
         """
         if not items:
             return
+        # Encode (and encrypt secrets, #231) before taking the write lock: a key-file problem
+        # fails the save loudly instead of silently persisting plaintext.
+        encoded = [
+            (key, secret_box.encode_for_store(self.db_path, key, value)
+             if self._encrypt_secrets else json.dumps(value))
+            for key, value in items.items()
+        ]
 
         async def _body() -> None:
             async with atimed("store.settings.write"):
                 async with self._write_conn() as db:
-                    for key, value in items.items():
+                    for key, raw in encoded:
                         await db.execute(
                             f"INSERT INTO {self.table} (key, value) VALUES (?, ?) "
                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                            (key, json.dumps(value)),
+                            (key, raw),
                         )
                     await db.commit()
 
