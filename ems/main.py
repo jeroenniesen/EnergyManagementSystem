@@ -13,6 +13,7 @@ from ems.connection import (
     build_carbon_source,
     build_wiring,
     effective_connection,
+    enforce_go_live_stamp,
     live_control_capable,
     resolve_force_dry_run,
     watch_only_block_reason,
@@ -72,7 +73,18 @@ def build_app():
     # Settings (#136); missing Settings value ⇒ watch-only (#171 fail-safe). Lifting the Settings
     # floors is gated server-side (admin session + readiness — ems/control/go_live.py).
     eff = effective_connection(str(db_path), cfg)
+    # Go-live stamp (ems/control/go_live.py): Watch only OFF that never passed the go-live
+    # checklist (e.g. set while config.yaml still locked the host) is reset to ON here, before
+    # wiring — the toggle-time gate alone would miss it once the yaml lock is removed.
+    from datetime import UTC, datetime
+    go_live_boot = enforce_go_live_stamp(
+        str(db_path), cfg, now_iso=datetime.now(UTC).isoformat(),
+    )
+    if go_live_boot == "revert":
+        eff = effective_connection(str(db_path), cfg)
     force_dry_run = resolve_force_dry_run(eff, config_dry_run=cfg.dry_run)
+    if go_live_boot == "error":
+        force_dry_run = True  # could not verify the stamp → fail safe for this boot
     # Settings floor alone (ignore yaml) — frozen for status copy when Settings change pre-restart.
     boot_settings_dry_run = resolve_force_dry_run(eff, config_dry_run=False)
     # Shared sync httpx client for all outbound LAN/cloud I/O (Phase 1). Passed into wiring and
@@ -163,6 +175,7 @@ def build_app():
         remote_data_dir=str(db_path.parent),
         # In-app go-live: this boot watches live meters + Indevolt + live Tibber (#126 wiring).
         live_watch_capable=bool(dev_mode == "live" and live_control_capable(eff)),
+        go_live_boot_action=go_live_boot,
     )
     return app, cfg
 

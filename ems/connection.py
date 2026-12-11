@@ -13,6 +13,7 @@ is wired (config dry_run / mock|replay always wins over Settings — #136 / #126
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
@@ -375,6 +376,64 @@ def _battery_ips(main_ip: str, extra: object) -> list[str]:
     """Ordered, de-duplicated tower IPs: the master first, then any comma-separated extras.
     Blanks are dropped; the master is never listed twice."""
     return list(normalize_tower_ips(main_ip, extra))
+
+
+def enforce_go_live_stamp(db_path: str, cfg, *, now_iso: str) -> str:
+    """Boot check of the go-live stamp (``ems.control.go_live.boot_stamp_action``).
+
+    Runs after first-boot seeding and BEFORE wiring, so an unconfirmed Watch only OFF can never
+    arm the writer. Returns the action taken (``ok`` | ``grandfather`` | ``revert``). Sync
+    sqlite like ``_seed_store``; a failure to read or write fails safe (revert is attempted, and
+    a failed revert is reported so the caller forces watch-only for this boot).
+    """
+    from ems.control import go_live
+
+    stored = _read_store(db_path)
+    try:
+        con = sqlite3.connect(db_path)
+        try:
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS runtime_state "
+                "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            row = con.execute(
+                "SELECT value FROM runtime_state WHERE key = ?", (go_live.GO_LIVE_STAMP_KEY,)
+            ).fetchone()
+            stamp = None
+            if row is not None:
+                try:
+                    stamp = json.loads(row[0])
+                except (ValueError, TypeError):
+                    stamp = None
+            action = go_live.boot_stamp_action(
+                settings_dry_run=stored.get("control.dry_run", True),
+                stamp=stamp,
+                yaml_dry_run=getattr(cfg, "yaml_dry_run", None),
+                host_locked=bool(cfg.dry_run),
+            )
+            if action == "grandfather":
+                con.execute(
+                    "INSERT OR REPLACE INTO runtime_state (key, value) VALUES (?, ?)",
+                    (go_live.GO_LIVE_STAMP_KEY, json.dumps(now_iso)),
+                )
+            elif action == "revert":
+                con.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    ("control.dry_run",
+                     secret_box.encode_for_store(db_path, "control.dry_run", True)),
+                )
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        _log.exception("go-live stamp check failed — this boot stays watch-only")
+        return "error"
+    if action == "revert":
+        _log.warning(
+            "Watch only was OFF without a confirmed go-live — reset to Watch only ON. "
+            "Use Manage → Go live; an admin can turn it off once the checks pass."
+        )
+    return action
 
 
 def effective_connection(db_path: str, cfg) -> dict:
