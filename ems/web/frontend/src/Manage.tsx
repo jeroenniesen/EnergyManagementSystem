@@ -36,6 +36,7 @@ export function Manage({
   isAdmin = false,
   identityAuth = false,
   user = null,
+  onHome,
 }: {
   tab: ManageTab;
   // `section` is an optional second argument so this same callback can also carry a Settings
@@ -53,6 +54,8 @@ export function Manage({
   identityAuth?: boolean;
   // Signed-in user (identity auth) for the Profile tab; null in legacy shared-token mode.
   user?: { username: string; role: string } | null;
+  // Setup's end screen "Go to the overview" (#295).
+  onHome?: () => void;
 }) {
   const { s } = useI18n();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -116,9 +119,12 @@ export function Manage({
             canOperate={canOperate}
             isAdmin={isAdmin}
             identityAuth={identityAuth}
+            onOpenSetup={() => onTab("setup")}
           />
         )}
-        {tab === "setup" && <Setup onOpenSettings={(section) => onTab("settings", section)} />}
+        {tab === "setup" && (
+          <Setup onOpenSettings={(section) => onTab("settings", section)} onDone={onHome} />
+        )}
         {tab === "golive" && <GoLive onOpenSettings={(section) => onTab("settings", section)} />}
         {tab === "system" && <SystemView onNavigate={onTab} />}
         {tab === "audit" && <AuditView />}

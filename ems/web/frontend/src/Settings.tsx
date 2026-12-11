@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { AccountTokens } from "./AccountTokens";
+import { SETTINGS_SETUP_LINK } from "./setupCopy";
+import { SETUP_FOCUS_KEY, writeSessionFlag } from "./setupFlow";
 import {
   ExportModelConfirmBanner,
   exportModelFromSettingsValues,
@@ -243,6 +245,15 @@ const CAR_TAB_KEYS = new Set([
 // the "access" section itself stays in the nav (Account logout, API tokens, and admin Users/
 // Invites all live in that section's content pane — not above the Settings menu).
 const LEGACY_SHARED_TOKEN_KEYS = new Set(["web.auth_token", "web.require_auth"]);
+
+// #296: commissioning-only fields live in the guided setup (Manage → Setup), not in daily Settings.
+// Device addresses and the home's location are set once; "Run setup again" reopens the wizard.
+export const COMMISSIONING_KEYS = new Set([
+  "battery.indevolt_ip", "battery.indevolt_ips_extra", "battery.indevolt_port",
+  "meters.p1_ip", "meters.solar_ip", "meters.car_ip",
+  "site.lat", "site.lon",
+]);
+const COMMISSIONING_SECTIONS = new Set(["battery", "meters", "site"]);
 
 // First sentence of the help (always shown) + the remainder (behind a "More" disclosure). Splits
 // on the FIRST sentence-ending punctuation that is followed by whitespace, so mid-word dots
@@ -643,8 +654,11 @@ export function Settings({
   canOperate = true,
   isAdmin = false,
   identityAuth = false,
+  onOpenSetup,
 }: {
   onSaved?: (values: Values) => void;
+  // #295: "Run setup again" — opens the guided setup on its first step that is not green.
+  onOpenSetup?: () => void;
   // Deep-link: open this section (#manage/settings/<id>, e.g. System's solar action → "planner",
   // or Car's "Manage → Settings → Car" → "ev"). Kept in sync with the hash, including back/forward.
   initialSection?: string;
@@ -827,8 +841,8 @@ export function Settings({
   // Keys never rendered as editable fields: the car-tab knobs (owned by Car.tsx) always, plus the
   // deprecated legacy shared-token knobs when identity auth is active (design §8).
   const hiddenFieldKeys = identityAuth
-    ? new Set([...CAR_TAB_KEYS, ...LEGACY_SHARED_TOKEN_KEYS])
-    : CAR_TAB_KEYS;
+    ? new Set([...CAR_TAB_KEYS, ...LEGACY_SHARED_TOKEN_KEYS, ...COMMISSIONING_KEYS])
+    : new Set([...CAR_TAB_KEYS, ...COMMISSIONING_KEYS]);
 
   function isFieldVisible(f: SettingField): boolean {
     if (hiddenFieldKeys.has(f.key)) return false;
@@ -1604,6 +1618,26 @@ export function Settings({
               {active === "access" && isAdmin && <AdminAccess />}
               {/* #501: enrol with the EMS relay; admin + password session only (server-enforced). */}
               {active === "access" && isAdmin && <RemoteAccess />}
+
+              {COMMISSIONING_SECTIONS.has(active) && onOpenSetup && (
+                <div className="settings-access-bar" data-testid="settings-setup-link">
+                  <h2 className="settings-group-title">{SETTINGS_SETUP_LINK.title}</h2>
+                  <p className="settings-group-hint">{SETTINGS_SETUP_LINK.text}</p>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      data-testid="settings-rerun-setup"
+                      onClick={() => {
+                        writeSessionFlag(SETUP_FOCUS_KEY, true);
+                        onOpenSetup();
+                      }}
+                    >
+                      {SETTINGS_SETUP_LINK.button}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* #246 / B-35 slice 1: read-only "what EMS may do" before editable control fields. */}
               {active === "control" && <AutomationBoundsCard refreshKey={boundsRefreshKey} />}
