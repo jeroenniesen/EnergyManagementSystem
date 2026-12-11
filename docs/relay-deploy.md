@@ -66,7 +66,8 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 |---|---|
 | Status | `systemctl status ems-relay; podman healthcheck run ems-relay && echo healthy` |
 | Logs (incl. nginx IP + SNI) | `journalctl -u ems-relay --since -1h` |
-| Invite a household | `podman exec ems-relay ems-relay invite create --note "family X"` (until the admin portal) |
+| Invite a household | they sign up at `https://relay.<domain>/signup`; approve them in `/admin`. By hand: `podman exec ems-relay ems-relay invite create --note "family X"` |
+| First admin | add `RELAY_ADMIN_SETUP_TOKEN=<≥32 random chars>` to `/opt/ems-relay/relay.env`, restart, open `/admin/setup`; remove the token afterwards. Or `podman exec -it ems-relay ems-relay admin create <e-mail>` |
 | Revoke a Mini | `podman exec ems-relay ems-relay mini revoke <id>` (its tunnel and streams close ≤ 30 s) |
 | Who is connected | `journalctl -u ems-relay --since -1h \| grep -E 'tunnel (connected\|disconnected)'` |
 | Update now | `systemctl start ems-relay-update; journalctl -u ems-relay-update -n 20` |

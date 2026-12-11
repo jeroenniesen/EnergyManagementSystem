@@ -8,6 +8,10 @@
     ems-relay invite revoke <id-prefix>
     ems-relay mini list
     ems-relay mini revoke <mini-id>
+    ems-relay account list
+    ems-relay account approve|disable|enable|reset-password <e-mail>
+    ems-relay admin create <e-mail>     (asks for a password; prints the TOTP key)
+    ems-relay admin reset-totp <e-mail>
     ems-relay audit [--limit N]
     ems-relay purge-nonces
     ems-relay export [--out FILE]   (default: blob container $RELAY_EXPORT_URL, managed identity)
@@ -150,6 +154,8 @@ async def _admin(cfg: RelayConfig, args: argparse.Namespace) -> int:
                 print("no active mini with that id", file=sys.stderr)
                 return 1
             print(f"revoked; the running relay drops it within {REFRESH_S} s")
+        elif args.cmd in ("account", "admin"):
+            return await _accounts(svc, args)
         elif args.cmd == "audit":
             for e in await store.list_audit(args.limit):
                 print(f"{_fmt_ts(e.ts)}  {e.actor:<8} {e.action:<16} {e.target}  {e.detail}")
@@ -160,6 +166,60 @@ async def _admin(cfg: RelayConfig, args: argparse.Namespace) -> int:
         return 0
     finally:
         await store.close()
+
+
+async def _accounts(svc: RelayService, args: argparse.Namespace) -> int:
+    import getpass
+
+    from .portal import auth
+    from .portal.accounts import CLI_ADMIN, Portal, PortalError, normalize_email
+
+    portal = Portal(svc)
+    if args.cmd == "account" and args.action == "list":
+        for a in await svc.store.list_accounts():
+            print(f"{a.account_id}  {a.role:<5} {a.status:<8} created {_fmt_ts(a.created_at)}"
+                  f"  {a.email}")
+        return 0
+    if args.cmd == "admin" and args.action == "create":
+        password = getpass.getpass("Password (at least 12 characters): ")
+        if password != getpass.getpass("Again: "):
+            print("the passwords differ", file=sys.stderr)
+            return 1
+        secret = auth.new_totp_secret()
+        try:
+            await portal.create_admin(args.email, password, secret, actor="cli")
+        except PortalError as exc:
+            print(f"refused: {exc.code}", file=sys.stderr)
+            return 1
+        print(f"Admin created. TOTP key (add it to an authenticator app): {secret}")
+        print(auth.totp_uri(secret, normalize_email(args.email), svc.cfg.relay_hostname))
+        return 0
+    account = await svc.store.get_account_by_email(normalize_email(args.email))
+    if account is None:
+        print("no account with that e-mail address", file=sys.stderr)
+        return 1
+    try:
+        if args.action == "approve":
+            await portal.approve(CLI_ADMIN, account.account_id)
+            print("approved")
+        elif args.action == "disable":
+            n = await portal.disable(CLI_ADMIN, account.account_id)
+            print(f"disabled; {n} home(s) revoked (the running relay drops them within "
+                  f"{REFRESH_S} s)")
+        elif args.action == "enable":
+            await portal.enable(CLI_ADMIN, account.account_id)
+            print("enabled")
+        elif args.action == "reset-password":
+            print(f"New password (shown once): "
+                  f"{await portal.reset_password(CLI_ADMIN, account.account_id)}")
+        elif args.action == "reset-totp":
+            secret = await portal.reset_totp(CLI_ADMIN, account.account_id)
+            print(f"New TOTP key: {secret}")
+            print(auth.totp_uri(secret, account.email, svc.cfg.relay_hostname))
+    except PortalError as exc:
+        print(f"refused: {exc.code}", file=sys.stderr)
+        return 1
+    return 0
 
 
 async def _export(store, args: argparse.Namespace) -> int:
@@ -206,6 +266,13 @@ def parser() -> argparse.ArgumentParser:
     mini = sub.add_parser("mini").add_subparsers(dest="action", required=True)
     mini.add_parser("list")
     mini.add_parser("revoke").add_argument("target")
+    acc = sub.add_parser("account").add_subparsers(dest="action", required=True)
+    acc.add_parser("list")
+    for action in ("approve", "disable", "enable", "reset-password"):
+        acc.add_parser(action).add_argument("email")
+    adm = sub.add_parser("admin").add_subparsers(dest="action", required=True)
+    adm.add_parser("create").add_argument("email")
+    adm.add_parser("reset-totp").add_argument("email")
     sub.add_parser("audit").add_argument("--limit", type=int, default=50)
     sub.add_parser("purge-nonces")
     sub.add_parser("export").add_argument("--out", default=None)

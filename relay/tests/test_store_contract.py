@@ -206,3 +206,31 @@ def test_the_offline_alert_flag(make):
         assert (await s.get_mini("cccccccccccc")).offline_alert_at is None
 
     scenario(make, body)
+
+
+def test_accounts(make):
+    from ems_relay.store import Account, AccountExists
+
+    async def body(s):
+        a = Account("acc1", "anna@example.test", "user", "scrypt$x", 1.0, "pending", name="Anna")
+        await s.create_account(a)
+        with pytest.raises(AccountExists):  # the address is unique
+            await s.create_account(Account("acc2", "anna@example.test", "user", "h", 2.0))
+        assert (await s.get_account_by_email("anna@example.test")).account_id == "acc1"
+        assert await s.get_account_by_email("bob@example.test") is None
+        assert await s.get_account("nope") is None
+        a.status, a.approved_at, a.password_hash = "active", 5.0, "scrypt$y"
+        await s.update_account(a)
+        got = await s.get_account("acc1")
+        assert (got.status, got.approved_at, got.password_hash, got.name) == \
+            ("active", 5.0, "scrypt$y", "Anna")
+        a.status, a.approved_at = "disabled", None
+        await s.update_account(a)
+        assert (await s.get_account("acc1")).approved_at is None
+        await s.create_account(Account("acc3", "bob@example.test", "admin", "h", 3.0, "active",
+                                       totp_secret="ABC"))
+        assert [x.account_id for x in await s.list_accounts()] == ["acc1", "acc3"]
+        await s.create_invite(Invite("h9", 1.0, 99.0, account_id="acc1"))
+        assert (await s.list_invites())[0].account_id == "acc1"
+
+    scenario(make, body)

@@ -1,18 +1,22 @@
 """The public HTTP app, behind the relay's Caddy on ``relay.<domain>``: ``/health``,
-``/v1/enroll`` and the signed push API for Minis (#502, docs/relay-push.md §3). The admin portal
-joins it later. The tunnel's WebSockets are served separately (``tunnel.py``).
+``/v1/enroll``, the signed push API for Minis (#502, docs/relay-push.md §3) and the web portal
+(self sign-up, household accounts, admin; ``portal/``). The tunnel's WebSockets are served
+separately (``tunnel.py``).
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from .service import ApiError, EnrollError, RateLimited, RelayService, Unavailable
 from .tunnel import forwarded_ip
+
+if TYPE_CHECKING:
+    from .portal.accounts import Portal
 
 MAX_BODY = 4096
 _SECURITY_HEADERS = {
@@ -57,7 +61,10 @@ async def _json_body(request: Request, cap: int = MAX_BODY) -> dict[str, Any] | 
     return data if isinstance(data, dict) else None
 
 
-def public_app(service: RelayService) -> FastAPI:
+def public_app(service: RelayService, portal: Portal | None = None) -> FastAPI:
+    from .portal import web
+    from .portal.accounts import Portal
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -144,4 +151,5 @@ def public_app(service: RelayService) -> FastAPI:
             return refused(exc)
         return Response(status_code=202)
 
+    web.install(app, portal or Portal(service), client_ip)
     return app

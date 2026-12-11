@@ -43,7 +43,8 @@
 			stream_close_delay 30m
 		}
 	}
-	@api path /health /v1/*
+	# API, plus the web portal: self sign-up, household accounts and /admin.
+	@api path /health /v1/* / /signup /login /logout /account /account/* /admin /admin/* /static/*
 	handle @api {
 		reverse_proxy 127.0.0.1:8000
 	}

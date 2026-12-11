@@ -40,8 +40,8 @@ const T = localized({
     sessionOnly: "Log in met je wachtwoord om toegang op afstand te beheren.",
     loadFailed: "De status van toegang op afstand kon niet worden geladen.",
     notEnrolled:
-      "Vraag de beheerder van de relay om een uitnodigingscode en vul die hier in. Meer is niet "
-      + "nodig.",
+      "Maak een account op de website van de relay en maak daar een koppelcode (of vraag de "
+      + "beheerder van de relay om een code). Vul de code hier in. Meer is niet nodig.",
     codeLabel: "Uitnodigingscode",
     enroll: "Koppelen",
     enrolling: "Koppelen…",
@@ -107,7 +107,8 @@ const T = localized({
     sessionOnly: "Sign in with your password to manage remote access.",
     loadFailed: "Could not load the remote access status.",
     notEnrolled:
-      "Ask the relay's administrator for an invite code and enter it here. That's all it takes.",
+      "Create an account on the relay's website and make a connection code there (or ask the "
+      + "relay's administrator for one). Enter the code here. That's all it takes.",
     codeLabel: "Invite code",
     enroll: "Connect",
     enrolling: "Connecting…",
