@@ -5,6 +5,29 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+First tagged release. Installs and upgrades now follow releases instead of `main`.
+
+- Battery mode switching for an Indevolt SolidFlex 2000 (Gen-2) from a solar forecast and Tibber
+  prices: summer overnight self-consumption and winter price arbitrage, behind dry-run by default.
+- Web dashboard (Dutch and English) with plan, outcomes, scores, insights and settings.
+- HomeWizard P1 and kWh meters; Solcast or Forecast.Solar forecasts.
+- Remote access through the hosted relay, and an iPhone app you connect by scanning a QR code.
+- Go live from the app: Settings → Overview shows a server-side checklist (live meters, battery and
+  Tibber, safe data, at least 24 h watched) and only an admin can switch Watch only off. A go-live
+  that did not pass the checklist is reverted to watch-only at boot. `config.yaml` is now only an
+  optional host lock; installs with explicit `dev.mode: live` + `control.dry_run: false` keep
+  running live.
+- API tokens are encrypted at rest (AES-256-GCM), including in backups. The key lives in
+  `ems/data/secrets/settings.key` (or `EMS_SECRET_KEY`): back it up separately from the database.
+  If the key is lost, tokens read as unset and the web API stays locked.
+- Guided setup finishes the whole first run (location on a map, forecast, devices, EV meter) and
+  can find HomeWizard and Indevolt devices on the local network.
+- The installer refuses to run as root and the Linux upgrade no longer fails without a systemd user
+  bus.
+- `scripts/bootstrap.sh` and `scripts/upgrade.sh` install the newest tagged release; pin one with
+  `--ref vX.Y.Z` / `EMS_REF`, or follow development with `--branch main`.
 - Web: remote access and connecting the iPhone app have their own Settings menu item, **Remote
   access** (`#manage/settings/remote`), visible to every signed-in user, with the steps and a link
   to the relay. It replaces the card at the bottom of Access & security and the pairing QR in
@@ -21,15 +44,3 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   CI now also compiles the app target.
 - iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
   ([docs/ios-testflight.md](docs/ios-testflight.md)).
-
-## [0.1.0] - 2026-12-11
-
-First tagged release. Installs and upgrades now follow releases instead of `main`.
-
-- Battery mode switching for an Indevolt SolidFlex 2000 (Gen-2) from a solar forecast and Tibber
-  prices: summer overnight self-consumption and winter price arbitrage, behind dry-run by default.
-- Web dashboard (Dutch and English) with plan, outcomes, scores, insights and settings.
-- HomeWizard P1 and kWh meters; Solcast or Forecast.Solar forecasts.
-- Remote access through the hosted relay, and pairing an iPhone from your Profile.
-- `scripts/bootstrap.sh` and `scripts/upgrade.sh` install the newest tagged release; pin one with
-  `--ref vX.Y.Z` / `EMS_REF`, or follow development with `--branch main`.
