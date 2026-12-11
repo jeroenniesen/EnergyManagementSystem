@@ -88,13 +88,21 @@ These snapshots live on the **same disk** — still copy the newest one off-mach
 schedule, plus:
 - `config.yaml` (also snapshotted on every `./scripts/upgrade.sh`)
 - a note of **where** each secret lives (env/secret file path) — **not** the secret values
+- **`<db_dir>/secrets/settings.key`** (or your `EMS_SECRET_KEY` env value), stored **separately**
+  from the DB snapshots (e.g. a password manager). API tokens in the DB and its snapshots are
+  encrypted with this key (#231); a snapshot is useless to a thief without it — and without it,
+  a restore on a new machine loses the stored tokens (you re-enter them in Settings; nothing else
+  is affected).
 
 **Restore:**
 1. Stop the app (`docker compose stop ems` or `./scripts/uninstall.sh`). The scripts use LaunchAgent
    on macOS and a systemd user service on Linux.
 2. Copy a snapshot from `backups/ems-YYYYMMDD.sqlite` over `ems.sqlite` (remove any leftover
    `ems.sqlite-wal`/`-shm` files); restore `config.yaml`.
-3. Ensure secrets are present in their env/secret source.
+3. Ensure secrets are present in their env/secret source, and that `secrets/settings.key` (or
+   `EMS_SECRET_KEY`) is the one the snapshot was written with. Wrong/missing key ⇒ EMS logs
+   `cannot decrypt stored …`, treats those tokens as unset (fail-safe: self-consumption), and
+   you re-enter them in Settings.
 4. Start the app; verify `/health/ready`, freshness, and that the last plan loads.
 
 ## Health & maintenance
