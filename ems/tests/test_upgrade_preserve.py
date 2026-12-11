@@ -108,6 +108,10 @@ def test_cli_snapshot_json(tmp_path: Path):
     assert data["control.dry_run"] is False
 
 
+# upgrade.sh refuses to run as root; dev containers often are root, so tests opt in explicitly.
+_UPGRADE_ENV = {**os.environ, "EMS_ALLOW_ROOT": "1"}
+
+
 def _upgrade_backup_entries() -> list[Path]:
     root = REPO / "ems" / "data" / "upgrade-backups"
     return list(root.glob("*")) if root.exists() else []
@@ -121,6 +125,7 @@ def test_upgrade_sh_dry_run_smoke():
     proc = subprocess.run(
         ["bash", str(script), "--dry-run"],
         cwd=str(REPO),
+        env=_UPGRADE_ENV,
         capture_output=True,
         text=True,
         check=False,
@@ -288,7 +293,7 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     proc = subprocess.run(
         ["bash", str(tip_script), "--no-restart"],
         cwd=str(install),
-        env={**os.environ, "EMS_DIR": str(install)},
+        env={**_UPGRADE_ENV, "EMS_DIR": str(install)},
         capture_output=True,
         text=True,
         check=False,
@@ -377,7 +382,7 @@ def _clone_install_at(tmp_path: Path, remote: Path, sha: str) -> Path:
 
 
 def _run_upgrade(install: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "EMS_DIR": str(install)}
+    env = {**_UPGRADE_ENV, "EMS_DIR": str(install)}
     env.pop("EMS_REF", None)
     return subprocess.run(
         ["bash", str(REPO / "scripts" / "upgrade.sh"), "--no-restart", *args],

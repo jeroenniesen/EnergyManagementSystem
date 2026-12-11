@@ -102,3 +102,74 @@ def test_helper_explains_linger_when_no_user_manager(tmp_path: Path):
 def test_linux_scripts_use_the_helper():
     for name in ("install.sh", "restart.sh", "uninstall.sh"):
         assert "systemd-user.sh" in (SCRIPTS / name).read_text(), name
+
+
+# --- preflight: refuse root, catch files left behind by an earlier sudo run ---------------------
+PREFLIGHT = SCRIPTS / "preflight.sh"
+
+
+def _stub_id(bin_dir: Path, *, uid: int, name: str = "jack") -> None:
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / "id"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1" in\n'
+        f"  -u) echo {uid} ;;\n"
+        f"  -un) echo {name} ;;\n"
+        f"  -gn) echo {name} ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n"
+    )
+    stub.chmod(0o755)
+
+
+def _run_preflight(tmp_path: Path, *, uid: int, call: str, extra_env: dict | None = None):
+    bin_dir = tmp_path / "bin"
+    _stub_id(bin_dir, uid=uid)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), **(extra_env or {})}
+    script = f'set -euo pipefail\n. "{PREFLIGHT}"\n{call}\necho PASSED\n'
+    return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+
+
+def test_preflight_refuses_root_and_names_the_sudo_user(tmp_path: Path):
+    proc = _run_preflight(tmp_path, uid=0, call="ems_refuse_root", extra_env={"SUDO_USER": "jack"})
+    assert proc.returncode == 1
+    assert "PASSED" not in proc.stdout
+    assert "Run it again as jack, without sudo" in proc.stderr
+
+
+def test_preflight_root_override_for_containers(tmp_path: Path):
+    proc = _run_preflight(
+        tmp_path, uid=0, call="ems_refuse_root", extra_env={"EMS_ALLOW_ROOT": "1"}
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "PASSED" in proc.stdout
+
+
+def test_preflight_passes_when_everything_is_ours(tmp_path: Path):
+    repo = tmp_path / "repo"
+    (repo / "node_modules" / ".bin").mkdir(parents=True)
+    proc = _run_preflight(tmp_path, uid=os.getuid(), call=f'ems_check_ownership "{repo}"')
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_preflight_lists_foreign_files_with_the_chown_fix(tmp_path: Path):
+    # Pretend to be another uid: every file in the tree is then "someone else's".
+    repo = tmp_path / "repo"
+    (repo / "node_modules" / ".bin").mkdir(parents=True)
+    (repo / "node_modules" / ".bin" / "baseline-browser-mapping").write_text("x")
+    other = os.getuid() + 4242
+    proc = _run_preflight(
+        tmp_path, uid=other, call=f'ems_check_ownership "{repo}" "{tmp_path}/no-npm-cache"'
+    )
+    assert proc.returncode == 1
+    assert "PASSED" not in proc.stdout
+    assert "owned by another user" in proc.stderr
+    assert f"sudo chown -R jack:jack {repo}" in proc.stderr
+    assert "no-npm-cache" not in proc.stderr  # missing dirs are skipped, not chowned
+
+
+def test_install_and_upgrade_run_the_preflight():
+    for name in ("install.sh", "upgrade.sh"):
+        text = (SCRIPTS / name).read_text()
+        assert "ems_refuse_root" in text and "ems_check_ownership" in text, name

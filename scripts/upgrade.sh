@@ -149,6 +149,20 @@ run_preserve() {
   Install first:  curl -fsSL $REPO_URL/raw/main/scripts/bootstrap.sh | bash
   Or point at it: EMS_DIR=/path/to/EnergyManagementSystem $0"
 
+# Never as root, and stop before git/npm when an earlier sudo run left root-owned files.
+PREFLIGHT=""
+for _pf in "$TARGET/scripts/preflight.sh" "${SCRIPT_REPO:+$SCRIPT_REPO/scripts/preflight.sh}"; do
+  if [ -n "$_pf" ] && [ -f "$_pf" ]; then PREFLIGHT="$_pf"; break; fi
+done
+if [ -n "$PREFLIGHT" ]; then
+  # shellcheck source=scripts/preflight.sh
+  . "$PREFLIGHT"
+  ems_refuse_root
+  ems_check_ownership "$TARGET" "${npm_config_cache:-$HOME/.npm}"
+elif [ "$(id -u)" = "0" ] && [ "${EMS_ALLOW_ROOT:-0}" != "1" ]; then
+  die "Do not run the upgrade with sudo or as root — run it as the user that owns $TARGET."
+fi
+
 cd "$TARGET"
 CONFIG="$TARGET/config.yaml"
 DATA_DIR="$TARGET/ems/data"
