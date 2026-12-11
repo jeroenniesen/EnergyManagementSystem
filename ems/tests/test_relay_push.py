@@ -513,3 +513,67 @@ def test_the_route_passes_the_phones_choices_on(web):  # noqa: F811
     assert (fake.registered[0][1]["alerts"], fake.registered[0][1]["tips"]) == (True, False)
     for bad in (registration(alerts="yes"), registration(tips=1)):
         assert web.lan.post(PUSH, json=bad, auth=BodyAuth(auth)).status_code == 400
+
+
+# the end-to-end test push --------------------------------------------------------------------
+
+
+def test_a_test_push_goes_to_that_phone_only_whatever_its_choices(pusher):
+    rpush, fake, store, ids = pusher
+    keys = {}
+    for i, device_id in enumerate(ids):
+        k, pub = push_keypair()
+        keys[device_id] = k
+        run(rpush.register(device_id, token=f"{i}" * 64, env="sandbox", topic=TOPIC,
+                           push_key=pub, alerts=False, tips=False))
+    assert run(rpush.send_test(ids[1], "EMS testmelding", "via de relay")) is None
+    pushes = [c[2] for c in fake.calls if c[1] == "/v1/push"]
+    targets = {t["device_id"]: t["handle"] for t in run(store.push_targets())}
+    assert [p["handle"] for p in pushes] == [targets[ids[1]]]
+    msg = open_payload(keys[ids[1]], pushes[0]["payload"], MINI, pushes[0]["handle"])
+    assert (msg["key"], msg["title"]) == ("push_test", "EMS testmelding")
+
+
+def test_test_push_reasons(pusher):
+    rpush, fake, store, ids = pusher
+    assert run(rpush.send_test(ids[0], "t", "b")) == "not_registered"
+    run(rpush.register(ids[0], token=TOKEN, env="sandbox", topic=TOPIC,
+                       push_key=push_keypair()[1]))
+    fake.answer["POST /v1/push"] = (503, {"error": "unavailable"})
+    assert run(rpush.send_test(ids[0], "t", "b")) == "unavailable"
+    rpush.state.forget()
+    assert run(rpush.send_test(ids[0], "t", "b")) == "not_enrolled"
+
+
+class TestingRelayPush(FakeRelayPush):
+    def __init__(self, answer=None):
+        super().__init__()
+        self.tested: list[str] = []
+        self.answer = answer
+
+    async def send_test(self, device_id, title, body):
+        self.tested.append(device_id)
+        return self.answer
+
+
+TEST = "/api/remote/devices/self/push/test"
+
+
+def test_a_phone_tests_relay_push_for_itself(web):  # noqa: F811
+    fake = web.app.state.relay_push = TestingRelayPush()
+    body, auth = claim(web)
+    r = web.lan.post(TEST, auth=auth)
+    assert r.status_code == 200 and r.json() == {"sent": True}
+    assert fake.tested == [body["device_id"]]
+    assert web.lan.post(TEST, auth=auth).status_code == 429  # once a minute
+    assert web.lan.post(TEST, headers=web.session).status_code == 403  # a session is no phone
+    assert web.lan.post(TEST, json={}, auth=BodyAuth(auth)).status_code == 401  # no body
+
+
+@pytest.mark.parametrize("answer,status", [("not_registered", 409), ("not_enrolled", 409),
+                                           ("unreachable", 502), ("gone", 502)])
+def test_test_push_failures_are_reported(web, answer, status):  # noqa: F811
+    web.app.state.relay_push = TestingRelayPush(answer)
+    _, auth = claim(web)
+    r = web.lan.post(TEST, auth=auth)
+    assert r.status_code == status and r.json() == {"detail": answer}

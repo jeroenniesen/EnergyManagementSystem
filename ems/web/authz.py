@@ -93,7 +93,8 @@ PAIR_CLAIM_PATH = "/api/remote/devices"
 # session-only (they would otherwise fall under the admin/session-only "/api/remote" prefix); the
 # handlers accept only a device principal and act only on that device.
 DEVICE_SELF_PATHS = frozenset({"/api/remote/devices/self", "/api/remote/devices/self/renew",
-                               "/api/remote/devices/self/push"})  # push: #502, LAN only
+                               "/api/remote/devices/self/push",  # push: #502, LAN only
+                               "/api/remote/devices/self/push/test"})
 # #503: every user pairs and manages THEIR OWN phones — a pairing code is minted for the caller,
 # and /api/remote/phones lists or removes only the caller's devices. VIEW tier (any role), but
 # still session-only via the "/api/remote" prefix: a password session on the LAN, never a token.

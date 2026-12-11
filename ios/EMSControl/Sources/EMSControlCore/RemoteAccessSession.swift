@@ -156,6 +156,21 @@ final class RemoteAccessSession {
         if self.credentials?.keyID == pairingID { syncedRelayPush = change }
     }
 
+    func sendRelayPushTest() async -> RelayPushTestOutcome {
+        guard !isChanging, let credentials, let signer else { return .failed }
+        guard await router?.freshRoute() == .home, !isChanging else { return .notAtHome }
+        do {
+            try await signedLANClient(credentials, signer: signer).testRelayPush()
+            return .sent
+        } catch APIClientError.httpStatus(409) {
+            return .notRegistered
+        } catch APIClientError.httpStatus(429) {
+            return .rateLimited
+        } catch {
+            return .failed
+        }
+    }
+
     func renewIfDue(route: ConnectionRoute) async {
         guard !isChanging, route == .home, var credentials, let signer else { return }
         let date = now()

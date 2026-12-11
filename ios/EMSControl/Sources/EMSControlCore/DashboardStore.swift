@@ -258,6 +258,11 @@ public final class DashboardStore {
 
     public func clearRemotePairingError() { remotePairingError = nil }
 
+    public func sendRelayPushTest() async -> RelayPushTestOutcome {
+        guard !demoSessionActive else { return .failed }
+        return await remoteAccess.sendRelayPushTest()
+    }
+
     public func syncRelayPush(_ registration: RelayPushRegistration?, pairingID: UUID) async {
         guard !demoSessionActive else { return }
         await remoteAccess.syncRelayPush(registration, pairingID: pairingID)

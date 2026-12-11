@@ -19,6 +19,8 @@ DELETE /api/remote/devices/self          a phone removes itself (signed device t
 POST   /api/remote/devices/self/push     a phone registers for push through the relay (#502;
                                          signed, the signature covers the JSON body)
 DELETE /api/remote/devices/self/push     a phone stops push through the relay (signed)
+POST   /api/remote/devices/self/push/test  one encrypted test push to this phone via the relay
+                                         (signed, no body, once a minute)
 
 ADMIN and interactive-session only (ems/web/authz.py), except the pairing and own-phone routes
 (any user, still session-only) and the claim and device-self routes, which authz lists
@@ -26,6 +28,7 @@ separately. None of them is reachable on the remote listener.
 """
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -40,6 +43,8 @@ from ems.web.context import AppContext
 
 _PAIRING_STATUS = {"invalid_request": 400, "invalid_code": 403, "too_many_devices": 409,
                    "rate_limited": 429}
+RELAY_TEST_INTERVAL_S = 60.0
+_RELAY_TEST_STATUS = {"not_enrolled": 409, "not_registered": 409, "rate_limited": 429}
 _STATUS = {"invalid_code": 400, "already_enrolled": 409, "not_enrolled": 409,
            "state_damaged": 409, "start_failed": 500,
            "rate_limited": 429, "unavailable": 503, "unreachable": 502, "bad_response": 502,
@@ -234,6 +239,32 @@ def build_router(ctx: AppContext) -> APIRouter:
                 return JSONResponse({"detail": "invalid_request"}, status_code=400)
             return JSONResponse({"detail": "relay_unavailable"}, status_code=409)
         return Response(status_code=204)
+
+    relay_tests: dict[str, float] = {}
+
+    @router.post("/api/remote/devices/self/push/test", response_model=None)
+    async def remote_device_push_test(request: Request):
+        """#502: an end-to-end test of relay push for this phone: encrypted on the Mini, through
+        the relay and Apple, opened by the phone's Notification Service Extension."""
+        store, device_id = _devices(request), _self_device(request)
+        if store is None:
+            return _off()
+        if device_id is None:
+            return JSONResponse({"detail": "device token required"}, status_code=403)
+        relay = getattr(request.app.state, "relay_push", None)
+        if relay is None:
+            return JSONResponse({"detail": "not_enrolled"}, status_code=409)
+        now = time.monotonic()
+        if now - relay_tests.get(device_id, -RELAY_TEST_INTERVAL_S) < RELAY_TEST_INTERVAL_S:
+            return JSONResponse({"detail": "rate_limited"}, status_code=429)
+        relay_tests[device_id] = now
+        error = await relay.send_test(
+            device_id, "EMS testmelding",
+            "Deze melding kwam versleuteld via de relay en is op je telefoon geopend.")
+        if error is not None:
+            return JSONResponse({"detail": error},
+                                status_code=_RELAY_TEST_STATUS.get(error, 502))
+        return {"sent": True}
 
     @router.delete("/api/remote/devices/self/push", response_model=None)
     async def remote_device_push_stop(request: Request):

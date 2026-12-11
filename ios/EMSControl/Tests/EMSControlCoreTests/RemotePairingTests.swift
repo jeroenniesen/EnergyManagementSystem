@@ -1022,3 +1022,25 @@ private final class TestLANCredentials: CredentialStore {
     #expect(notifications.unread == 1)
     #expect(notifications.items == feed.items)
 }
+
+@Test
+func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
+    let signer = SoftwareDeviceSigner()
+    let device = credentials()
+    let transport = PairingTransport { _ in (200, Data(#"{"sent":true}"#.utf8)) }
+    let authentication = DeviceRequestAuthentication(
+        deviceID: device.deviceID, token: device.token, signer: signer, now: { epoch }
+    )
+    let home = APIClient(baseURL: lan, transport: transport, authentication: authentication)
+    let away = APIClient(baseURL: remote, transport: transport, authentication: authentication,
+                         remoteFailures: .init(relayURL: relay, probe: transport))
+    try await home.testRelayPush()
+    let post = try #require(await transport.requests.first)
+    #expect(post.httpMethod == "POST")
+    #expect(post.url?.absoluteString == lan.absoluteString + "/api/remote/devices/self/push/test")
+    #expect(post.httpBody?.isEmpty != false)
+    _ = try assertSigned(post, by: signer, forDevice: device)
+    await #expect(throws: RemoteAccessFailure.notAvailableAway) {
+        try await away.testRelayPush()
+    }
+}

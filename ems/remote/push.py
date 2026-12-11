@@ -150,29 +150,47 @@ class RelayPush:
             found = self._enrolment()
             if found is None:
                 return 0
-            e, sign_key = found
             targets = [t for t in await self.devices.push_targets() if self.wants(t, key)]
-            if not targets:
-                return 0
-            client = self.client(e.relay_hostname)
-            sent = 0
-            for t in targets:
-                msg = message(mini_id=e.mini_id, n=self._next_counter(), ts=int(self.clock()),
-                              key=key, title=title, body=body)
-                payload = seal(t["key"], mini_id=e.mini_id, handle=t["handle"], message=msg)
-                try:
-                    await client.push(mini_id=e.mini_id, key=sign_key, handle=t["handle"],
-                                      payload=payload)
-                    sent += 1
-                except RelayError as exc:
-                    if exc.code in ("gone", "unknown_handle"):
-                        await self.devices.drop_handle(t["handle"])
-                        log.info("relay push: dropped a registration the relay no longer has")
-                    else:
-                        log.warning("relay push failed: %s", exc.code)
-                    if exc.code in ("unreachable", "unavailable", "revoked", "bad_signature"):
-                        break  # the same for every phone: do not hammer the relay
+            sent, _ = await self._deliver(found, targets, key, title, body)
             return sent
         except Exception as exc:
             log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
             return 0
+
+    async def send_test(self, device_id: str, title: str, body: str) -> str | None:
+        """One test push to one phone, whatever its preferences: None when the relay took it,
+        else why not (not_enrolled, not_registered, or the relay's error code)."""
+        found = self._enrolment()
+        if found is None:
+            return "not_enrolled"
+        targets = [t for t in await self.devices.push_targets() if t["device_id"] == device_id]
+        if not targets:
+            return "not_registered"
+        sent, error = await self._deliver(found, targets, "push_test", title, body)
+        return None if sent else (error or "unavailable")
+
+    async def _deliver(self, found, targets: list[dict[str, Any]], key: str, title: str,
+                       body: str) -> tuple[int, str | None]:
+        e, sign_key = found
+        if not targets:
+            return 0, None
+        client = self.client(e.relay_hostname)
+        sent, error = 0, None
+        for t in targets:
+            msg = message(mini_id=e.mini_id, n=self._next_counter(), ts=int(self.clock()),
+                          key=key, title=title, body=body)
+            payload = seal(t["key"], mini_id=e.mini_id, handle=t["handle"], message=msg)
+            try:
+                await client.push(mini_id=e.mini_id, key=sign_key, handle=t["handle"],
+                                  payload=payload)
+                sent += 1
+            except RelayError as exc:
+                error = exc.code
+                if exc.code in ("gone", "unknown_handle"):
+                    await self.devices.drop_handle(t["handle"])
+                    log.info("relay push: dropped a registration the relay no longer has")
+                else:
+                    log.warning("relay push failed: %s", exc.code)
+                if exc.code in ("unreachable", "unavailable", "revoked", "bad_signature"):
+                    break  # the same for every phone: do not hammer the relay
+        return sent, error
