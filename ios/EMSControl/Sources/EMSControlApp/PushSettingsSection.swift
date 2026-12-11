@@ -1,7 +1,11 @@
+import EMSControlCore
 import SwiftUI
 
 struct PushSettingsSection: View {
     @Environment(PushRegistration.self) private var registration
+    @Environment(DashboardStore.self) private var dashboardStore
+    @State private var relayTest: RelayPushTestOutcome?
+    @State private var isSendingRelayTest = false
     let hasLANLogin: Bool
     let isPaired: Bool
 
@@ -38,6 +42,16 @@ struct PushSettingsSection: View {
                 .disabled(!registration.isEnabled || registration.apnsConfigured == false
                     || registration.isRegistering || registration.isChangingPreference || registration.isSendingTest)
             }
+            if isPaired && registration.isEnabled {
+                Button("push.sendRelayTest") {
+                    Task {
+                        isSendingRelayTest = true
+                        relayTest = await dashboardStore.sendRelayPushTest()
+                        isSendingRelayTest = false
+                    }
+                }
+                .disabled(isSendingRelayTest || registration.relayRegistration == nil)
+            }
         } header: {
             Text("Notifications")
         } footer: {
@@ -61,6 +75,7 @@ struct PushSettingsSection: View {
                 if isPaired && !hasLANLogin && registration.isEnabled {
                     Text("push.choicesAtHome")
                 }
+                if let relayTest { Text(LocalizedStringKey(relayTest.messageKey)) }
                 if let message = registration.registrationMessage { Text(message) }
             }
         }

@@ -44,6 +44,11 @@ own. The app sends them with every registration and registers again when the use
 - `409 relay_unavailable`: this Mini is not enrolled with the relay, or the relay refused; the app
   retries later (next launch).
 - `DELETE {lan}/api/remote/devices/self/push`: signed, no body, `204`: stop relay push.
+- `POST {lan}/api/remote/devices/self/push/test`: signed, no body: one encrypted test push to this
+  phone only (key `push_test`, whatever its alert/tip choice), the whole way: sealed on the Mini,
+  through the relay and Apple, opened by the NSE. `200 {"sent": true}`; `409 not_registered`; `404 not_enrolled` (no relay on this
+  Mini); `429 rate_limited` (once a minute per phone); `502` with the relay's error code.
+  The app's "Send test via relay" button in Settings uses it, at home.
 - Unpairing or revoking the device also drops its push registration (and its relay handle).
 
 The app registers after pairing and whenever iOS hands it a new APNs token, at home only. Turning

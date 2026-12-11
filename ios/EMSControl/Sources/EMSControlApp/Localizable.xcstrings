@@ -2813,6 +2813,102 @@
         }
       }
     },
+    "push.relayTestFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The test push via the relay failed. Try again later."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De testmelding via de relay is mislukt. Probeer het later opnieuw."
+          }
+        }
+      }
+    },
+    "push.relayTestMiniNotEnrolled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This EMS is not connected to the relay. An administrator turns it on in EMS under Settings → Access & security."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze EMS is niet met de relay verbonden. Een beheerder zet dat aan in EMS onder Instellingen → Toegang & beveiliging."
+          }
+        }
+      }
+    },
+    "push.relayTestNotAtHome": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the relay test at home, on your home network."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuur de relaytest thuis, op je thuisnetwerk."
+          }
+        }
+      }
+    },
+    "push.relayTestNotRegistered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone is not registered for push via the relay yet. Open the app at home and try again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze iPhone is nog niet aangemeld voor push via de relay. Open de app thuis en probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "push.relayTestSent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent encrypted via the relay. It should appear in a moment."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versleuteld verstuurd via de relay. Hij verschijnt zo."
+          }
+        }
+      }
+    },
+    "push.sendRelayTest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send test via relay"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test via relay versturen"
+          }
+        }
+      }
+    },
     "push.sendTest": {
       "localizations": {
         "en": {

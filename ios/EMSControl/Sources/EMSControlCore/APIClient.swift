@@ -42,6 +42,7 @@ extension APIClientError: LocalizedError {
 
 public struct APIClient: Sendable {
     private static let relayPushPath = "api/remote/devices/self/push"
+    private static let relayPushTestPath = "api/remote/devices/self/push/test"
     public let baseURL: URL
     public let token: String?
     private let transport: any HTTPTransport
@@ -384,6 +385,16 @@ public struct APIClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         _ = try await send(request, expectedStatus: 204)
+    }
+
+    /// #502: ask the Mini for one encrypted test push to this phone through the relay (home only).
+    func testRelayPush() async throws {
+        guard usesDeviceAuthentication, !isAway else {
+            throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.pairAgainAtHome
+        }
+        var request = URLRequest(url: url(Self.relayPushTestPath), timeoutInterval: 30)
+        request.httpMethod = "POST"
+        _ = try await send(request, expectedStatus: 200)
     }
 
     func unregisterRelayPush() async throws {
