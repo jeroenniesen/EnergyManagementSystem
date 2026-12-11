@@ -7,6 +7,9 @@ export type StorySlot = {
   load_w: number;
   eur_per_kwh: number | null;
   action: string;
+  /** Server label (ems/price_tiers.py): cheap / normal / expensive for its day. Absent on older
+   * servers and on recorded slots — then the chart shows no bands. */
+  price_tier?: "cheap" | "normal" | "expensive" | null;
 };
 
 export type StoryTotals = {

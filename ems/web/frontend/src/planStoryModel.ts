@@ -297,6 +297,37 @@ export type ActionWindow = {
   endSocPct: number | null;
 };
 
+export type PriceTierBand = {
+  tier: "cheap" | "expensive";
+  startMs: number;
+  endMs: number;
+  x: number;
+  width: number;
+};
+
+/** Contiguous cheap / expensive runs (server labels) as chart bands; normal hours get none. */
+export function priceTierBands(
+  scale: TimeScale,
+  slots: readonly TimedStorySlot[],
+): PriceTierBand[] {
+  const bands: PriceTierBand[] = [];
+  for (const slot of slots) {
+    const tier = slot.price_tier;
+    if (tier !== "cheap" && tier !== "expensive") continue;
+    const last = bands[bands.length - 1];
+    if (last && last.tier === tier && last.endMs === slot.startMs) {
+      last.endMs = slot.startMs + SLOT_MS;
+    } else {
+      bands.push({ tier, startMs: slot.startMs, endMs: slot.startMs + SLOT_MS, x: 0, width: 0 });
+    }
+  }
+  for (const band of bands) {
+    band.x = scale.x(band.startMs);
+    band.width = scale.x(band.endMs) - band.x;
+  }
+  return bands;
+}
+
 export type SlotTipRow = {
   label: string;
   value: string;
@@ -308,6 +339,7 @@ export type PlanStoryModel = {
   slots: TimedStorySlot[];
   scale: TimeScale;
   spans: SlotSpan[];
+  tierBands: PriceTierBand[];
   gaps: GapWindow[];
   soc: SocRun[];
   solar: SolarPoint[][];
@@ -582,6 +614,7 @@ export function buildPlanStoryModel(
     slots,
     scale,
     spans: slotSpans(scale, slots),
+    tierBands: priceTierBands(scale, slots),
     gaps: gapWindows(slots, nowMs),
     soc: socRuns(slots, nowMs),
     solar: solarRuns(slots, nowMs),

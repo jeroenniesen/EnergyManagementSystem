@@ -3799,6 +3799,106 @@
           }
         }
       }
+    },
+    "Power price now": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroom nu"
+          }
+        }
+      }
+    },
+    "cheap": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "goedkoop"
+          }
+        }
+      }
+    },
+    "normal": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "normaal"
+          }
+        }
+      }
+    },
+    "expensive": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "duur"
+          }
+        }
+      }
+    },
+    "Fixed backup price: no live market prices right now.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vaste reserveprijs: er zijn nu geen actuele marktprijzen."
+          }
+        }
+      }
+    },
+    "Cheap until %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop tot %@"
+          }
+        }
+      }
+    },
+    "Cheap from %@ to %@ (%@)": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop vanaf %1$@ tot %2$@ (%3$@)"
+          }
+        }
+      }
+    },
+    "Cheap from %@ to %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop vanaf %1$@ tot %2$@"
+          }
+        }
+      }
+    },
+    "Expensive until %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duur tot %@"
+          }
+        }
+      }
+    },
+    "Expensive %@–%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duur %1$@–%2$@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

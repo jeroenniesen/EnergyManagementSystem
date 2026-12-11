@@ -132,6 +132,16 @@ public struct APIClient: Sendable {
         try await get("api/prices", as: WashAdvicePrices.self)
     }
 
+    /// One `/api/prices` fetch for both the wash advice and the "Stroom nu" card.
+    public func fetchPriceData() async throws -> (washAdvice: WashAdvicePrices, overview: PriceOverview) {
+        var request = URLRequest(url: url("api/prices"))
+        request.httpMethod = "GET"
+        let data = try await send(request)
+        let wash = try JSONDecoder.ems.decode(WashAdvicePrices.self, from: data)
+        let overview = try JSONDecoder.ems.decode(PriceOverview.self, from: data)
+        return (wash, overview)
+    }
+
     public func fetchApplianceTip() async throws -> ApplianceTip? {
         try await get("api/appliance-tip", as: ApplianceTipResponse.self).advice
     }
