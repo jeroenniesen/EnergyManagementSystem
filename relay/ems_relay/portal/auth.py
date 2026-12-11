@@ -149,8 +149,9 @@ class Sessions:
     def drop(self, token: str | None) -> None:
         self._s.pop(token or "", None)
 
-    def drop_account(self, account_id: str) -> None:
-        for t in [t for t, s in self._s.items() if s.account_id == account_id]:
+    def drop_account(self, account_id: str, keep: str | None = None) -> None:
+        """End the account's sessions, except ``keep`` (the session that asked, if any)."""
+        for t in [t for t, s in self._s.items() if s.account_id == account_id and t != keep]:
             del self._s[t]
 
     def purge(self) -> None:

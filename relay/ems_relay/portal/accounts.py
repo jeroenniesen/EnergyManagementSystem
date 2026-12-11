@@ -156,14 +156,31 @@ class Portal:
             return None
         return s, account
 
-    async def change_password(self, account: Account, old: str, new: str) -> None:
-        if not await asyncio.to_thread(auth.verify_password, old, account.password_hash):
-            raise PortalError("wrong_password")
+    async def change_password(self, account: Account, old: str, new: str, again: str,
+                              code: str = "", keep_session: str | None = None) -> None:
+        """Change the caller's own password. Admins also give a current authenticator code, so
+        a stolen admin session plus a leaked password cannot take the account over. A wrong
+        password or code counts as a failed login for the account, so a stolen session cannot
+        guess them. Other sessions end."""
+        if self.login_fail_account.blocked(account.email):
+            raise PortalError("rate_limited")
+        # The new password first: a typo there must not use up the one-time code.
+        if new != again:
+            raise PortalError("mismatch")
         problem = auth.password_problem(new)
         if problem:
             raise PortalError(problem)
+        ok = await asyncio.to_thread(auth.verify_password, old, account.password_hash)
+        if ok and account.role == "admin":
+            ok = await self._use_totp(account, code)
+        if not ok:
+            self.login_fail_account.hit(account.email)
+            raise PortalError("wrong_password" if account.role != "admin" else
+                              "wrong_password_or_code")
         account.password_hash = await asyncio.to_thread(auth.hash_password, new)
         await self.store.update_account(account)
+        self.sessions.drop_account(account.account_id, keep=keep_session)
+        self.login_fail_account.reset(account.email)
         await self._audit(self.actor(account), "account.password_changed", account.account_id)
 
     # first admin ---------------------------------------------------------------------------
