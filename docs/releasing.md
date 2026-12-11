@@ -1,0 +1,66 @@
+# Releasing
+
+Users install and upgrade to **tagged releases**, never to whatever is on `main`.
+`scripts/bootstrap.sh` (first install) and `scripts/upgrade.sh` (every upgrade) pick the newest
+published release; `main` is the development branch.
+
+## Version scheme
+
+[Semantic Versioning](https://semver.org): tags `vMAJOR.MINOR.PATCH`, e.g. `v0.1.0`.
+
+| Bump | When |
+|------|------|
+| **PATCH** `v0.1.1` | Bug fixes only. No config, settings-store or database changes a user has to notice. |
+| **MINOR** `v0.2.0` | New features, new settings, new supported hardware, additive DB migrations. |
+| **MAJOR** `v1.0.0` | A change that needs the user to act: a removed setting, a config.yaml key that must be edited by hand, an upgrade that cannot be rolled back. |
+
+While the version is `0.x`, the API and settings may still change between minor releases; `v1.0.0`
+marks the point where a general user can install it without help (see the release-readiness gaps).
+
+Pre-releases use a suffix: `v0.2.0-rc.1`. They are published as GitHub pre-releases, which the
+installer and upgrader **skip** by default; testers install one with `--ref v0.2.0-rc.1`.
+
+The single source of the version is `version` in `pyproject.toml`. The tag must equal
+`v` + that version, and `CHANGELOG.md` must have a `## [x.y.z]` section for it; the release
+workflow refuses to publish otherwise.
+
+The relay (`relay/`) is a hosted service with its own continuous deployment
+(`.github/workflows/relay-image.yml`) and its own version in `relay/pyproject.toml`; it is not part
+of an EMS release. The EMS releases must keep working against the relay that is live.
+
+## Cutting a release
+
+1. On a branch, bump `version` in `pyproject.toml` and run `uv lock` so `uv.lock` matches.
+2. Move the `Unreleased` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
+3. Open a PR, let CI pass, merge it.
+4. Tag the merge commit on `main` and push the tag:
+
+   ```bash
+   git fetch origin main
+   git tag -a v0.1.0 origin/main -m "v0.1.0"
+   git push origin v0.1.0
+   ```
+
+5. `.github/workflows/release.yml` checks the tag against `pyproject.toml` and `CHANGELOG.md`,
+   runs the full CI suite on the tagged commit, and only then publishes the GitHub Release with
+   that version's changelog section as its notes. From that moment `bootstrap.sh` and
+   `upgrade.sh` install it.
+
+If CI fails on the tag, nothing is published. Fix forward on `main`, then delete the tag
+(`git push --delete origin v0.1.0 && git tag -d v0.1.0`) and tag again; a tag that was never
+published as a release is safe to move.
+
+## What users get
+
+| Command | Installs |
+|---------|----------|
+| `curl -fsSL …/scripts/bootstrap.sh \| bash` | the latest release |
+| `./scripts/upgrade.sh` / `make upgrade` | the latest release |
+| `./scripts/upgrade.sh --ref v0.1.0` | that release (also a pre-release) |
+| `./scripts/upgrade.sh --branch main` | the tip of `main` (development) |
+| `EMS_REF=v0.1.0` or `EMS_REF=main` | the same, for the `curl \| bash` one-liners |
+
+A release checkout is a detached HEAD on the tag; `git describe --tags` shows the installed
+version. An install that already runs code newer than the latest release (because it followed
+`main`) is never moved backwards: `upgrade.sh` keeps its code and only rebuilds until a newer
+release exists. If no release has been published yet, both scripts fall back to `main`.

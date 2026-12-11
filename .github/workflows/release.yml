@@ -1,0 +1,62 @@
+name: Release
+
+# Publishes a GitHub Release for a version tag (docs/releasing.md). The installer and upgrader
+# install the newest published vMAJOR.MINOR.PATCH release, so a tag only becomes a release after
+# the full CI suite has passed on exactly that commit.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    name: Tag matches pyproject version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare tag and pyproject.toml
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+          if [ "v${version}" != "${tag}" ]; then
+            echo "::error::Tag ${tag} does not match pyproject.toml version ${version}. Bump the version, merge, then tag."
+            exit 1
+          fi
+          if ! grep -q "^## \[${version}\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [${version}]' section."
+            exit 1
+          fi
+
+  ci:
+    name: CI on the tagged commit
+    needs: check-version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish GitHub Release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract this version's changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > release-notes.md
+          cat release-notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          # vX.Y.Z-rc.1 and friends are pre-releases: never "latest", so installers skip them.
+          case "${GITHUB_REF_NAME}" in *-*) flags+=(--prerelease) ;; *) flags+=(--latest) ;; esac
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md "${flags[@]}"

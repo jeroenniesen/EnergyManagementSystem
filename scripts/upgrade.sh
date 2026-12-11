@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
-# Upgrade a RUNNING install to the latest version — preserving operator configuration.
+# Upgrade a RUNNING install to the latest release — preserving operator configuration.
+#
+# By default this installs the newest tagged release (vMAJOR.MINOR.PATCH, see docs/releasing.md),
+# not whatever is on main. Follow main instead with --branch main, or pin a release with --ref.
 #
 #   curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/upgrade.sh | bash
 #   # or from a checkout:
@@ -15,7 +18,7 @@
 #
 # What it does
 #   1. Back up config (+ local secrets) under ems/data/upgrade-backups/<timestamp>/
-#   2. Update code (git pull --ff-only, or tarball) without clobbering that config
+#   2. Update code (check out the latest release tag, or tarball) without clobbering that config
 #      — if the working tree has staged/unstaged tracked edits (e.g. a dirty
 #        scripts/upgrade.sh), stash or backup them first so ff-only merge can proceed,
 #        then restore/report leftovers. Never discards live config.yaml or ems/data/.
@@ -27,12 +30,15 @@
 #   --no-restart    Update + rebuild but skip service reload (passes --no-start to install.sh)
 #   --merge-keys    After restore, fill *missing* yaml keys from the new upstream starter
 #                   (operator values always win; rewrites yaml and drops comments)
-#   --branch NAME   Git/tarball branch (default: main)
+#   --ref REF       Install this release tag (e.g. v0.2.0) or branch instead of the latest release
+#   --branch NAME   Follow a branch (e.g. main) instead of releases: git fetch + ff-only merge
 #   --foreground    Passed through to install.sh
 #   --no-start      Alias of --no-restart (install.sh compatible)
 #
 # Env: EMS_DIR=/path/to/checkout  (default: this repo when run from a clone, else
-# ~/EnergyManagementSystem). Idempotent: re-running with nothing new to pull is a rebuild.
+# ~/EnergyManagementSystem). EMS_REF=<tag|branch> is the same as --ref. Idempotent: re-running
+# with nothing new to pull is a rebuild. An install that is already newer than the latest
+# release (it used to follow main) is left on its code and only rebuilt — never downgraded.
 #
 # Smoke:  ./scripts/upgrade.sh --dry-run
 # Tests:  uv run pytest ems/tests/test_upgrade_preserve.py
@@ -40,6 +46,10 @@ set -euo pipefail
 
 REPO_URL="https://github.com/jeroenniesen/EnergyManagementSystem"
 BRANCH="main"
+# What to install: "" = the latest stable release tag (default); a tag (vX.Y.Z) or a branch name
+# otherwise. A value that looks like a version tag is installed as a release; anything else is
+# followed as a branch. EMS_REF is the curl|bash friendly spelling of --ref.
+REF="${EMS_REF:-}"
 DRY_RUN=0
 NO_RESTART=0
 MERGE_KEYS=0
@@ -55,7 +65,7 @@ warn() { printf '\033[1;33m! %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,38p' "$0" | sed 's/^# \?//'
+  sed -n '2,45p' "$0" | sed 's/^# \?//'
   exit 0
 }
 
@@ -66,17 +76,33 @@ while [ $# -gt 0 ]; do
     --no-restart|--no-start) NO_RESTART=1 ;;
     --merge-keys) MERGE_KEYS=1 ;;
     --foreground) INSTALL_ARGS+=(--foreground) ;;
-    --branch)
-      [ $# -ge 2 ] || die "--branch requires a value"
-      BRANCH="$2"
+    --branch|--ref)
+      [ $# -ge 2 ] || die "$1 requires a value"
+      REF="$2"
       shift
       ;;
-    --branch=*) BRANCH="${1#--branch=}" ;;
+    --branch=*) REF="${1#--branch=}" ;;
+    --ref=*) REF="${1#--ref=}" ;;
     *) die "Unknown flag: $1 (try --help)" ;;
   esac
   shift
 done
 [ "$NO_RESTART" = 1 ] && INSTALL_ARGS+=(--no-start)
+
+# Release tags are vMAJOR.MINOR.PATCH; a "-suffix" (v0.2.0-rc.1) is a pre-release that the
+# default channel skips. Anything that is not a version tag is treated as a branch.
+is_version_tag() { [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; }
+if [ -n "$REF" ] && ! is_version_tag "$REF"; then
+  BRANCH="$REF"
+fi
+# MODE: release (latest tag), tag (pinned tag) or branch.
+if [ -z "$REF" ]; then
+  MODE="release"
+elif is_version_tag "$REF"; then
+  MODE="tag"
+else
+  MODE="branch"
+fi
 
 # Resolve install root: EMS_DIR, else this script's repo (when not curl|bash), else ~/…
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
@@ -120,7 +146,7 @@ run_preserve() {
 }
 
 [ -d "$TARGET" ] || die "No install found at $TARGET.
-  Install first:  curl -fsSL $REPO_URL/raw/$BRANCH/scripts/bootstrap.sh | bash
+  Install first:  curl -fsSL $REPO_URL/raw/main/scripts/bootstrap.sh | bash
   Or point at it: EMS_DIR=/path/to/EnergyManagementSystem $0"
 
 cd "$TARGET"
@@ -130,7 +156,11 @@ BACKUP_ROOT="$DATA_DIR/upgrade-backups"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="$BACKUP_ROOT/$TS"
 
-say "Upgrade target: $TARGET  (branch=$BRANCH)"
+case "$MODE" in
+  release) say "Upgrade target: $TARGET  (latest release)" ;;
+  tag)     say "Upgrade target: $TARGET  (release $REF)" ;;
+  *)       say "Upgrade target: $TARGET  (branch=${BRANCH})" ;;
+esac
 [ "$DRY_RUN" = 1 ] && say "Dry-run — no files will change, no service restart"
 
 # ---------------------------------------------------------------------------
@@ -142,7 +172,9 @@ backup_files() {
   {
     echo "ems_upgrade_backup $TS"
     echo "target=$TARGET"
-    echo "branch=$BRANCH"
+    echo "mode=$MODE"
+    echo "ref=${REF:-latest-release}"
+    echo "from=$(git -C "$TARGET" describe --tags --always 2>/dev/null || echo unknown)"
     echo "host=$(hostname 2>/dev/null || true)"
     echo "user=${USER:-}"
   } > "$manifest"
@@ -196,13 +228,21 @@ if [ "$DRY_RUN" = 1 ]; then
   say "Would create backup under $BACKUP_DIR"
   [ -f "$CONFIG" ] && run_preserve snapshot "$CONFIG" || true
   if [ -d "$TARGET/.git" ] && command -v git >/dev/null 2>&1; then
-    say "Would: git fetch + ff-only merge of origin/$BRANCH (config.yaml side-stepped then restored)"
+    case "$MODE" in
+      release) say "Would: git fetch --tags + check out the newest vX.Y.Z release tag (config.yaml side-stepped then restored; falls back to origin/main when no release exists)" ;;
+      tag)     say "Would: git fetch --tags + check out release $REF (config.yaml side-stepped then restored)" ;;
+      *)       say "Would: git fetch + ff-only merge of origin/${BRANCH} (config.yaml side-stepped then restored)" ;;
+    esac
     # Tracked dirty only (--untracked-files=no): never treat ems/data as blocking.
     if [ -n "$(git -C "$TARGET" status --porcelain --untracked-files=no 2>/dev/null || true)" ]; then
       say "Would: stash/backup staged+unstaged tracked edits before ff-merge, then restore/report"
     fi
   else
-    say "Would: download tarball refs/heads/$BRANCH and rsync excluding config.yaml + ems/data"
+    case "$MODE" in
+      release) say "Would: download the latest release tarball and rsync excluding config.yaml + ems/data" ;;
+      tag)     say "Would: download tarball refs/tags/$REF and rsync excluding config.yaml + ems/data" ;;
+      *)       say "Would: download tarball refs/heads/${BRANCH} and rsync excluding config.yaml + ems/data" ;;
+    esac
   fi
   [ "$MERGE_KEYS" = 1 ] && say "Would: merge missing keys from new upstream starter into operator config"
   if [ "$NO_RESTART" = 1 ]; then
@@ -379,7 +419,82 @@ restore_dirty_tree_after_merge() {
   fi
 }
 
+# Newest stable release tag known locally (after a fetch --tags); empty when there is none.
+latest_local_release_tag() {
+  git tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
+}
+
+# Newest stable release from GitHub (for installs without git): follow the /releases/latest
+# redirect, which needs no API token and no JSON parser. Empty when no release is published.
+latest_remote_release_tag() {
+  local url tag
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest" 2>/dev/null || true)"
+  tag="${url##*/tag/}"
+  if [ "$tag" != "$url" ] && is_version_tag "$tag"; then
+    printf '%s\n' "$tag"
+  fi
+}
+
+update_via_git_tag() {
+  local tag="$1"
+  local target_sha head_sha
+  target_sha="$(git rev-parse "refs/tags/${tag}^{commit}")"
+  head_sha="$(git rev-parse HEAD)"
+  if [ "$target_sha" = "$head_sha" ]; then
+    ok "Already on ${tag} — rebuilding only"
+    return 0
+  fi
+  # Never move an install backwards: a checkout that followed main past the newest release keeps
+  # its code (and is just rebuilt) until a newer release catches up with it.
+  if git merge-base --is-ancestor "$target_sha" "$head_sha" 2>/dev/null; then
+    warn "This install is already newer than ${tag} (it followed main) — keeping its code.
+  It moves onto releases once a newer one is tagged. Keep following main: --branch main"
+    return 0
+  fi
+
+  side_step_config
+  if git show HEAD:config.yaml >/dev/null 2>&1; then
+    git checkout HEAD -- config.yaml
+  fi
+  stash_or_backup_dirty_tree
+  if git show "${tag}:config.yaml" >/dev/null 2>&1; then
+    git checkout "$tag" -- config.yaml
+  fi
+
+  say "Checking out release ${tag}..."
+  if ! git checkout --quiet --detach "$tag"; then
+    restore_operator_config
+    die "git checkout ${tag} failed. Resolve manually, then re-run. Your config backup is at:
+    $BACKUP_DIR/config.yaml
+  Autostash (if any): $DIRTY_STASH_MESSAGE"
+  fi
+  echo "installed_ref=${tag}" >> "$BACKUP_DIR/MANIFEST.txt"
+
+  if [ -f "$CONFIG" ]; then
+    cp -p "$CONFIG" "$UPSTREAM_STARTER"
+  fi
+  restore_operator_config
+  restore_dirty_tree_after_merge
+  ok "Installed release ${tag}"
+}
+
 update_via_git() {
+  if [ "$MODE" != "branch" ]; then
+    say "Fetching release tags..."
+    git fetch --tags --force origin
+    local tag="$REF"
+    if [ "$MODE" = "release" ]; then
+      tag="$(latest_local_release_tag)"
+    fi
+    if [ -n "$tag" ]; then
+      git rev-parse -q --verify "refs/tags/${tag}" >/dev/null \
+        || die "Release ${tag} not found. See $REPO_URL/releases"
+      update_via_git_tag "$tag"
+      return 0
+    fi
+    warn "No release has been published yet — following origin/${BRANCH} instead"
+  fi
   # Brace ${BRANCH}: under set -u, macOS bash can treat unbraced $BRANCH + U+2026
   # ellipsis glued to the name as an unbound parameter. Keep the ellipsis literal.
   say "Fetching origin/${BRANCH}..."
@@ -404,7 +519,8 @@ update_via_git() {
   # stash or backup it now. Untracked ems/data stays untouched.
   stash_or_backup_dirty_tree
 
-  if [ "$cur" != "$BRANCH" ] && [ "$cur" != "HEAD" ]; then
+  # A detached HEAD (an install that was on a release tag) also switches back to the branch.
+  if [ "$cur" != "$BRANCH" ]; then
     warn "Checkout is on '$cur' — switching to '$BRANCH' for the upgrade"
     git checkout "$BRANCH"
   fi
@@ -433,10 +549,22 @@ update_via_git() {
 }
 
 update_via_tarball() {
-  say "Downloading snapshot (git unavailable) — excluding config.yaml + ems/data…"
+  local archive="refs/heads/${BRANCH}"
+  if [ "$MODE" = "tag" ]; then
+    archive="refs/tags/${REF}"
+  elif [ "$MODE" = "release" ]; then
+    local tag
+    tag="$(latest_remote_release_tag)"
+    if [ -n "$tag" ]; then
+      archive="refs/tags/${tag}"
+    else
+      warn "No release has been published yet — downloading ${BRANCH} instead"
+    fi
+  fi
+  say "Downloading ${archive#refs/*/} (git unavailable) — excluding config.yaml + ems/data…"
   local tmp
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/ems-upgrade.XXXXXX")"
-  curl -fsSL "$REPO_URL/archive/refs/heads/$BRANCH.tar.gz" \
+  curl -fsSL "$REPO_URL/archive/${archive}.tar.gz" \
     | tar -xz -C "$tmp" --strip-components=1
 
   side_step_config

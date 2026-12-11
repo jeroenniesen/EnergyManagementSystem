@@ -19,7 +19,8 @@ On macOS (including Apple Silicon) or Linux, run:
 curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/bootstrap.sh | bash
 ```
 
-That's it. It downloads the app to `~/EnergyManagementSystem` and bootstraps everything (no sudo,
+That's it. It downloads the latest [release](https://github.com/jeroenniesen/EnergyManagementSystem/releases)
+to `~/EnergyManagementSystem` and bootstraps everything (no sudo,
 Homebrew, or system-wide package changes): installs `uv` if needed, fetches a repo-local Node only
 if needed, builds the dashboard, syncs the Python environment, starts the app, and prints the URL.
 On macOS it installs a LaunchAgent; on Linux it installs a `systemd --user` service. Then open
@@ -34,6 +35,7 @@ for your account (`loginctl enable-linger "$USER"`, subject to your administrato
 ```bash
 git clone https://github.com/jeroenniesen/EnergyManagementSystem.git
 cd EnergyManagementSystem
+git checkout "$(git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1)"  # latest release; skip for main
 ./scripts/install.sh        # auto-start for macOS/Linux
 ./scripts/install.sh --foreground  # run in this terminal, no service
 # or: make install / make dev
@@ -42,20 +44,24 @@ cd EnergyManagementSystem
 
 ### Upgrading
 
-To update a running install (macOS or Linux) without losing configuration:
+To update a running install (macOS or Linux) to the latest release without losing configuration:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/upgrade.sh | bash
 # or from a checkout:  make upgrade   /   ./scripts/upgrade.sh
 # plan only:            ./scripts/upgrade.sh --dry-run
+# a specific release:   ./scripts/upgrade.sh --ref v0.1.0
+# development (main):   ./scripts/upgrade.sh --branch main
 ```
 
 `upgrade.sh` **backs up** `config.yaml` (and any `*.local.yaml` / `secrets.yaml`) under
-`ems/data/upgrade-backups/<timestamp>/`, updates the code (`git pull --ff-only` or a tarball),
+`ems/data/upgrade-backups/<timestamp>/`, updates the code to the newest `vX.Y.Z` release tag
+(git checkout, or a release tarball without git; never backwards),
 **restores your operator `config.yaml`**, verifies live arming keys did not drift back to the
 tracked `mock` / `dry_run: true` starter, then rebuilds and restarts the LaunchAgent or
 `systemd --user` service. Runtime Settings in `ems/data/` (SQLite) are never touched by the
-pull/tarball. See `scripts/upgrade.sh --help`.
+pull/tarball. See `scripts/upgrade.sh --help`, [CHANGELOG.md](CHANGELOG.md) for what changed, and
+[docs/releasing.md](docs/releasing.md) for the version scheme.
 
 ### Managing it
 
