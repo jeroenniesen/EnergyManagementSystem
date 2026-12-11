@@ -413,3 +413,27 @@ def test_unknown_api_path_returns_json_404(tmp_path):
     r = TestClient(app).get("/api/nonexistent")
     assert r.status_code == 404
     assert r.headers["content-type"].startswith("application/json")
+
+
+def test_appliance_tip_ahead_horizon_answers_on_demo_prices(monkeypatch):
+    """Dashboard alignment: ?horizon=24h is the one wash advice for web + app; the bare endpoint
+    keeps its original (push-aligned, today-only, off in mock mode) contract."""
+    from datetime import UTC
+    from zoneinfo import ZoneInfo
+
+    from ems.sources import prices as prices_mod
+    from ems.sources.prices import MockPriceSource
+    from ems.tests.conftest import freeze_wall_clock_utc
+
+    freeze_wall_clock_utc(monkeypatch, _parse_amsterdam_local("2026-12-11T21:57").astimezone(UTC))
+    tz = ZoneInfo("Europe/Amsterdam")
+    app = create_app(
+        MockSource(), dry_run=True, dev_mode="mock",
+        price_source=MockPriceSource(tz, clock=prices_mod._utcnow), tz=tz,
+    )
+    client = TestClient(app)
+    ahead = client.get("/api/appliance-tip?horizon=24h").json()
+    assert ahead["horizon_hours"] == 24
+    assert ahead["advice"]["kind"] in ("now", "shift", "flat")
+    assert ahead["advice"]["assumed_kwh"] == 2.2
+    assert client.get("/api/appliance-tip").json() == {"advice": None}

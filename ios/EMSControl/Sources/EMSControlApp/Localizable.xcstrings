@@ -3905,6 +3905,76 @@
           }
         }
       }
+    },
+    "About %@ cheaper than an average time in the next 24 hours.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongeveer %@ goedkoper dan een gemiddeld moment in de komende 24 uur."
+          }
+        }
+      }
+    },
+    "Prices are close together.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De prijzen liggen dicht bij elkaar."
+          }
+        }
+      }
+    },
+    "Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power and quiet hours are included.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom en stille uren zijn meegerekend."
+          }
+        }
+      }
+    },
+    "Wash whenever suits you": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was wanneer het je uitkomt"
+          }
+        }
+      }
+    },
+    "It hardly matters when you run the washer or dishwasher": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het maakt weinig uit wanneer je de was- of vaatwasser aanzet"
+          }
+        }
+      }
+    },
+    "Mostly on your own solar power.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grotendeels op eigen zonnestroom."
+          }
+        }
+      }
+    },
+    "Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power is included.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom is meegerekend."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

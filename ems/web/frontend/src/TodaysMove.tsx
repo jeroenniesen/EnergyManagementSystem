@@ -1,53 +1,95 @@
-// "Jouw zet vandaag" card (UX review PR 6) — see moveWindow.ts for the honesty rules. Advice only:
-// nothing is switched; "Gedaan" is remembered on this device for the day, and the reminder is a
-// local .ics file (no service, nothing leaves the device).
+// "Jouw zet vandaag" card (UX review PR 6). Advice only: nothing is switched; "Gedaan" is
+// remembered on this device for the day, and the reminder is a local .ics file (nothing leaves the
+// device). Dashboard alignment: the advice itself now comes from the server
+// (/api/appliance-tip?horizon=24h, ems/detectors.py appliance_advice_ahead) — the same scoring as
+// the morning push and the iOS app (own solar, quiet hours), instead of a browser-side estimate.
 import { useEffect, useMemo, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { eur } from "./format";
 import { locale, localized } from "./i18n";
-import { ASSUMED_KWH, findMove, moveIcs, type Move, type PriceSlot } from "./moveWindow";
+import { moveIcs, type Move } from "./moveWindow";
 
 const REFRESH_MS = 15 * 60 * 1000;
 const DONE_KEY = "ems.move.done";
 
-const T = localized({
+export const MOVE_COPY = localized({
   nl: {
-    title: "Jouw zet vandaag",
+    title: "Handig moment",
     shift: (day: string, from: string, to: string) => `Zet de was- of vaatwasser aan ${day} tussen ${from} en ${to}`,
     today: "vandaag",
     tomorrow: "morgen",
-    saving: (v: string) => `≈ ${v} goedkoper dan nu starten`,
+    saving: (v: string) => `≈ ${v} goedkoper dan een gemiddeld moment`,
+    solar: "grotendeels op eigen zonnestroom",
     now: "Nu is een prima moment voor de was- of vaatwasser",
-    nowDetail: "Het wordt de komende 24 uur niet merkbaar goedkoper.",
-    assumption: `Aanname: één wasbeurt van ${ASSUMED_KWH} kWh in 2 uur, op basis van de stroomprijs. Eigen zonnestroom kan het nog goedkoper maken.`,
+    nowDetail: "Goedkoper wordt het de komende 24 uur niet.",
+    flat: "Het maakt de komende 24 uur weinig uit wanneer je wast",
+    flatDetail: "De prijzen liggen dicht bij elkaar.",
+    assumption: (kwh: string, quiet: boolean) =>
+      `Aanname: een was- én een vaatwasbeurt samen (${kwh} kWh) in 2 uur. ${
+        quiet ? "Je eigen zon en stille uren zijn meegerekend." : "Je eigen zon is meegerekend."}`,
     done: "Gedaan",
     doneMsg: "Top — gedaan voor vandaag.",
     undo: "Ongedaan maken",
     remind: "Zet in agenda",
     icsTitle: "Was- of vaatwasser aanzetten",
-    icsBody: (v: string) =>
-      `Goedkoopste moment in de komende 24 uur (≈ ${v} goedkoper). Aanname: ${ASSUMED_KWH} kWh in 2 uur.`,
+    icsBody: (v: string) => `Goedkoopste moment in de komende 24 uur (≈ ${v} goedkoper dan gemiddeld).`,
   },
   en: {
-    title: "Your move today",
+    title: "Good time to run appliances",
     shift: (day: string, from: string, to: string) =>
       `Run the washing machine or dishwasher ${day} between ${from} and ${to}`,
     today: "today",
     tomorrow: "tomorrow",
-    saving: (v: string) => `≈ ${v} cheaper than starting now`,
+    saving: (v: string) => `≈ ${v} cheaper than an average time`,
+    solar: "mostly on your own solar",
     now: "Now is a fine time for the washing machine or dishwasher",
-    nowDetail: "It won't get noticeably cheaper in the next 24 hours.",
-    assumption: `Assumption: one run of ${ASSUMED_KWH} kWh over 2 hours, based on the power price. Your own solar can make it cheaper still.`,
+    nowDetail: "It won't get cheaper in the next 24 hours.",
+    flat: "It hardly matters when you run it in the next 24 hours",
+    flatDetail: "Prices are close together.",
+    assumption: (kwh: string, quiet: boolean) =>
+      `Assumption: one washing machine and one dishwasher run together (${kwh} kWh) over 2 hours. ${
+        quiet ? "Your own solar and quiet hours are included." : "Your own solar is included."}`,
     done: "Done",
     doneMsg: "Nice — done for today.",
     undo: "Undo",
     remind: "Add to calendar",
     icsTitle: "Start washing machine or dishwasher",
-    icsBody: (v: string) =>
-      `Cheapest moment in the next 24 hours (≈ ${v} cheaper). Assumption: ${ASSUMED_KWH} kWh over 2 hours.`,
+    icsBody: (v: string) => `Cheapest moment in the next 24 hours (≈ ${v} cheaper than average).`,
   },
 });
+const T = MOVE_COPY;
+
+/** Server advice (/api/appliance-tip?horizon=24h). */
+export type ApplianceAdvice = {
+  kind: "now" | "shift" | "flat";
+  start: string;
+  end: string;
+  saving_eur: number;
+  avg_eur_per_kwh: number;
+  assumed_kwh: number;
+  uses_solar: boolean;
+  quiet_hours?: string;
+};
+
+export type DashboardMove =
+  | { kind: "shift" | "now"; start: Date; end: Date; savingEur: number; avgEur: number; usesSolar: boolean; kwh: number; quiet: boolean }
+  | { kind: "flat"; kwh: number; quiet: boolean }
+  | { kind: "none" };
+
+export function moveFromAdvice(advice: ApplianceAdvice | null | undefined, now: Date): DashboardMove {
+  if (!advice) return { kind: "none" };
+  const kwh = Number.isFinite(advice.assumed_kwh) ? advice.assumed_kwh : 2.2;
+  const quiet = Boolean(advice.quiet_hours?.trim());
+  if (advice.kind === "flat") return { kind: "flat", kwh, quiet };
+  const start = new Date(advice.start);
+  const end = new Date(advice.end);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return { kind: "none" };
+  // A window that has already ended is no advice; one that has started is "now".
+  if (end.getTime() <= now.getTime()) return { kind: "none" };
+  const kind = advice.kind === "shift" && start.getTime() > now.getTime() ? "shift" : "now";
+  return { kind, start, end, savingEur: advice.saving_eur, avgEur: advice.avg_eur_per_kwh, usesSolar: advice.uses_solar, kwh, quiet };
+}
 
 function dayKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -65,18 +107,18 @@ function hhmm(d: Date): string {
   return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 }
 
-export type TodaysMoveState = { move: Move | null; now: Date };
+export type TodaysMoveState = { move: DashboardMove | null; now: Date };
 
 export function useTodaysMove(): TodaysMoveState {
-  const [prices, setPrices] = useState<{ slots: PriceSlot[]; fixed: boolean } | null>(null);
+  const [advice, setAdvice] = useState<ApplianceAdvice | null | undefined>(undefined);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let alive = true;
     const load = () =>
-      apiFetch("/api/prices")
+      apiFetch("/api/appliance-tip?horizon=24h")
         .then((r) => (r.ok ? r.json() : null))
-        .then((v: { slots?: PriceSlot[]; serving_fixed_backup?: boolean } | null) => {
-          if (alive && v) setPrices({ slots: v.slots ?? [], fixed: Boolean(v.serving_fixed_backup) });
+        .then((v: { advice?: ApplianceAdvice | null } | null) => {
+          if (alive && v) setAdvice(v.advice ?? null);
         })
         .catch(() => undefined);
     void load();
@@ -98,10 +140,7 @@ export function useTodaysMove(): TodaysMoveState {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
-  const move = useMemo(
-    () => (prices ? findMove({ slots: prices.slots, now, fixedBackup: prices.fixed }) : null),
-    [prices, now],
-  );
+  const move = useMemo(() => (advice === undefined ? null : moveFromAdvice(advice, now)), [advice, now]);
   return { move, now };
 }
 
@@ -126,7 +165,11 @@ export function TodaysMove({ move, now }: TodaysMoveState) {
 
   const downloadIcs = () => {
     if (move.kind !== "shift") return;
-    const blob = new Blob([moveIcs(move, T.icsTitle, T.icsBody(eur(move.savingEur)))], {
+    const icsMove: Extract<Move, { kind: "shift" }> = {
+      kind: "shift", start: move.start, end: move.end, avgEur: move.avgEur, nowAvgEur: move.avgEur,
+      savingEur: move.savingEur,
+    };
+    const blob = new Blob([moveIcs(icsMove, T.icsTitle, T.icsBody(eur(move.savingEur)))], {
       type: "text/calendar;charset=utf-8",
     });
     const url = URL.createObjectURL(blob);
@@ -152,22 +195,33 @@ export function TodaysMove({ move, now }: TodaysMoveState) {
         </div>
       ) : (
         <>
-          {move.kind === "shift" ? (
+          {move.kind === "shift" && (
             <>
               <p className="todays-move-main" data-testid="todays-move-window">
                 {T.shift(dayKey(move.start) === today ? T.today : T.tomorrow, hhmm(move.start), hhmm(move.end))}
               </p>
               <p className="todays-move-saving" data-testid="todays-move-saving">
                 {T.saving(eur(move.savingEur))}
+                {move.usesSolar ? ` · ${T.solar}` : ""}
               </p>
             </>
-          ) : (
+          )}
+          {move.kind === "now" && (
             <>
               <p className="todays-move-main" data-testid="todays-move-now">{T.now}</p>
-              <p className="todays-move-saving">{T.nowDetail}</p>
+              <p className="todays-move-saving">
+                {T.nowDetail}
+                {move.usesSolar ? ` · ${T.solar}` : ""}
+              </p>
             </>
           )}
-          <p className="todays-move-assumption">{T.assumption}</p>
+          {move.kind === "flat" && (
+            <>
+              <p className="todays-move-main" data-testid="todays-move-flat">{T.flat}</p>
+              <p className="todays-move-saving">{T.flatDetail}</p>
+            </>
+          )}
+          <p className="todays-move-assumption">{T.assumption(move.kwh.toLocaleString(locale()), move.quiet)}</p>
           <div className="todays-move-actions">
             <button type="button" className="btn-primary" data-testid="todays-move-mark-done" onClick={() => setDoneState(true)}>
               {T.done}
