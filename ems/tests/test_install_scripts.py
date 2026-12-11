@@ -45,7 +45,8 @@ def test_no_backticks_in_unquoted_heredocs(script: Path):
     """Backticks in an unquoted heredoc are command substitution: they run, they don't print."""
     for tag, first_line, body in _unquoted_heredoc_bodies(script.read_text()):
         for off, line in enumerate(body):
-            assert "`" not in line, f"{script.name}:{first_line + off} backtick inside <<{tag} heredoc"
+            where = f"{script.name}:{first_line + off}"
+            assert "`" not in line, f"{where} backtick inside <<{tag} heredoc"
 
 
 def _stub_systemctl(bin_dir: Path, runtime_root: Path) -> None:
