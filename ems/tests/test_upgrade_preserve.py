@@ -3,7 +3,6 @@
 The shell orchestrator (scripts/upgrade.sh) is smoke-tested via --dry-run by operators;
 arming snapshot / verify / merge-missing are exercised here so CI catches drift logic.
 """
-
 from __future__ import annotations
 
 import importlib.util
@@ -148,9 +147,13 @@ def test_upgrade_sh_no_unbraced_var_glued_to_ellipsis():
     # Unbraced $IDENT immediately followed by Unicode ellipsis (U+2026).
     anti = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\u2026")
     hits = [
-        f"L{i}: {line.rstrip()}" for i, line in enumerate(text.splitlines(), 1) if anti.search(line)
+        f"L{i}: {line.rstrip()}"
+        for i, line in enumerate(text.splitlines(), 1)
+        if anti.search(line)
     ]
-    assert not hits, "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
+    assert not hits, (
+        "unbraced $VAR… under set -u breaks macOS bash:\n" + "\n".join(hits)
+    )
 
     # Positive check: braced BRANCH messages expand cleanly with set -u.
     probe = subprocess.run(
@@ -244,9 +247,13 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
         "dev:\n  mode: live\ncontrol:\n  dry_run: false\n"
         "sources:\n  mode: mock\nprices:\n  provider: mock\n"
     )
-    upgrade_v1 = "#!/usr/bin/env bash\n# Upgrade a RUNNING install\necho placeholder-v1\n"
+    upgrade_v1 = (
+        "#!/usr/bin/env bash\n# Upgrade a RUNNING install\necho placeholder-v1\n"
+    )
     upgrade_v2 = (
-        "#!/usr/bin/env bash\n# Upgrade a RUNNING install (upstream-v2)\necho placeholder-v2\n"
+        "#!/usr/bin/env bash\n"
+        "# Upgrade a RUNNING install (upstream-v2)\n"
+        "echo placeholder-v2\n"
     )
     dirty_local = (
         "#!/usr/bin/env bash\n"
@@ -294,7 +301,10 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     assert proc.returncode == 0, combined
     assert "stub-install ok" in proc.stdout
-    assert "Stashed local tracked changes" in combined or "dirty-workdir" in combined
+    assert (
+        "Stashed local tracked changes" in combined
+        or "dirty-workdir" in combined
+    )
     assert (install / "VERSION.txt").read_text(encoding="utf-8") == "v2\n"
     head = _git(install, "rev-parse", "HEAD").stdout.strip()
     assert head == upstream_sha
@@ -324,7 +334,9 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     assert "config.yaml" in manifest
     assert "pre_merge_dirty=1" in manifest
     assert (backups[-1] / "pre-merge-dirty-status.txt").is_file()
-    assert "dirty_stash_message=" in manifest or "dirty_workdir_backup=" in manifest
+    assert (
+        "dirty_stash_message=" in manifest or "dirty_workdir_backup=" in manifest
+    )
 
 
 def _seed_tagged_remote(tmp_path: Path) -> tuple[Path, dict[str, str]]:
