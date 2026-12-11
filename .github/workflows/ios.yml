@@ -136,6 +136,19 @@ jobs:
             plutil -extract CFBundleShortVersionString raw -o - "$f" | grep -qx '$(MARKETING_VERSION)'
             plutil -extract CFBundleVersion raw -o - "$f" | grep -qx '$(CURRENT_PROJECT_VERSION)'
           done
+          # Embedded EMSControlCore.framework needs a version too, or the TestFlight upload is
+          # rejected ("missing plist key CFBundleShortVersionString").
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("ios/EMSControl/EMSControl.xcodeproj/project.pbxproj").read_text()
+          core = [b for b in re.findall(r"buildSettings = \{(.*?)\};", text, flags=re.S)
+                  if "PRODUCT_NAME = EMSControlCore;" in b]
+          assert len(core) == 2, len(core)
+          for b in core:
+              assert "MARKETING_VERSION = " in b and "CURRENT_PROJECT_VERSION = " in b, b
+          print("EMSControlCore versions OK")
+          PY
           # Shared App Group in both entitlements (Debug + Release).
           for f in \
             ios/EMSControl/Sources/EMSControlApp/EMSControl.entitlements \

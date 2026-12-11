@@ -32,6 +32,10 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.jeroenniesen.emscontrol.core
+        # App Store Connect rejects an embedded framework whose generated Info.plist has no
+        # CFBundleShortVersionString; keep it in step with the app (CI overrides the build number).
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0
   EMSControl:
     type: application
     platform: iOS
