@@ -1,0 +1,11 @@
+# Keeps the SHA-pinned GitHub Actions current (docs/release-automation.md, hardening).
+# Dependabot opens one grouped PR a week; CI must pass before it can merge.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
