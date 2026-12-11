@@ -186,6 +186,24 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
             return handler
         return wrap
 
+    def password_form(action: str, csrf: str, lg: str) -> str:
+        """Change your own password: the current one, then the new one twice."""
+        return (f'<h2>{esc(t("change_password", lg))}</h2>'
+                f'<form method="post" action="{esc(action)}" class="stack">'
+                + hidden("csrf", csrf)
+                + field("old", t("old_password", lg), "password",
+                        autocomplete="current-password")
+                + field("new", t("new_password", lg), "password", autocomplete="new-password")
+                + field("new2", t("new_password_again", lg), "password",
+                        autocomplete="new-password")
+                + f'<button type="submit">{esc(t("save", lg))}</button></form>')
+
+    async def own_password(s: auth.Session, account: Account, form: dict[str, str],
+                           ok: str) -> None:
+        await portal.change_password(account, form.get("old", ""), form.get("new", ""),
+                                     form.get("new2", ""), keep_session=s.token)
+        s.flash = {"ok": ok}
+
     def user_nav(lg: str, csrf: str | None) -> str:
         if csrf is None:
             return ""
@@ -370,13 +388,7 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
             if len(homes) + len(codes) < cfg.minis_per_account:
                 body += button_form("/account/codes", s.csrf, t("make_code", lg))
             body += f'<p class="muted">{esc(t("limit_note", lg, n=cfg.minis_per_account))}</p>'
-        body += (f'<h2>{esc(t("change_password", lg))}</h2>'
-                 '<form method="post" action="/account/password" class="stack">'
-                 + hidden("csrf", s.csrf)
-                 + field("old", t("old_password", lg), "password",
-                         autocomplete="current-password")
-                 + field("new", t("new_password", lg), "password", autocomplete="new-password")
-                 + f'<button type="submit">{esc(t("save", lg))}</button></form>')
+        body += password_form("/account/password", s.csrf, lg)
         return page(t("account", lg), body, lg, nav=user_nav(lg, s.csrf))
 
     @app.post("/account/codes")
@@ -403,8 +415,7 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
     @app.post("/account/password")
     @guarded("user")
     async def account_password(request, s, account, form) -> Response:
-        await portal.change_password(account, form.get("old", ""), form.get("new", ""))
-        s.flash = {"ok": "password_changed"}
+        await own_password(s, account, form, "password_changed")  # translated on the page
         return redirect("/account")
 
     # admin -----------------------------------------------------------------------------------
@@ -623,7 +634,14 @@ def install(app: FastAPI, portal: Portal, client_ip: ClientIp) -> None:  # noqa:
                      f"<td>{esc(e.action)}</td><td>{esc(e.target)}</td>"
                      f"<td>{esc(e.detail)}</td></tr>")
         body += "</tbody></table>"
+        body += password_form("/admin/password", s.csrf, "en")
         return body
+
+    @app.post("/admin/password")
+    @guarded("admin")
+    async def admin_password(request, s, me, form) -> Response:
+        await own_password(s, me, form, t("password_changed", "en"))
+        return redirect("/admin")
 
     @app.post("/admin/accounts")
     @guarded("admin")
