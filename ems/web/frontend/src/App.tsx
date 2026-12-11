@@ -1324,7 +1324,8 @@ export function App() {
         </section>
       )}
 
-      {/* Dashboard alignment: price now + next cheap/expensive hours, same block as the app. */}
+      {/* Dashboard alignment: today's usage (battery / solar / grid), then price now + next
+          cheap/expensive hours, in the same order as the app. */}
       {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
       {view === "dashboard" && !error && <PriceNow prices={prices} />}
       {/* Same order as the app: price now, then the wash moment, then money. */}

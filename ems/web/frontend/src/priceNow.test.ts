@@ -67,7 +67,7 @@ describe("PriceNowView", () => {
     expect(html).toContain("Stroom nu");
     expect(html).toContain("€0.12");
     expect(html).toContain("normaal");
-    expect(html).toMatch(/Goedkoop (morgen )?vanaf \d\d:\d\d tot \d\d:\d\d \(€0\.08\)/);
+    expect(html).toMatch(/Goedkoop (morgen )?\d\d:\d\d–\d\d:\d\d, vanaf €0\.08\/kWh/);
     expect(html).toContain('data-testid="price-now-expensive"');
   });
 

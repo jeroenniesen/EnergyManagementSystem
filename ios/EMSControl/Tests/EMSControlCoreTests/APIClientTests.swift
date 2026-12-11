@@ -259,7 +259,7 @@ final class APIClientTests: XCTestCase {
                 "kind": "shift", "start": start.addingTimeInterval(3600).ISO8601Format(),
                 "end": start.addingTimeInterval(3 * 3600).ISO8601Format(), "saving_eur": 0.27,
                 "avg_eur_per_kwh": 0.08, "assumed_kwh": 2.2, "uses_solar": true,
-                "time_zone": "Europe/Amsterdam",
+                "time_zone": "Europe/Amsterdam", "quiet_hours": "22:00-07:00",
             ],
         ])
         let transport = RecordingTransport(data: data)
@@ -269,6 +269,8 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(transport.lastRequest?.url?.query, "horizon=24h")
         XCTAssertEqual(response.horizonHours, 24)
         let tip = try XCTUnwrap(response.advice)
+        XCTAssertTrue(tip.usesSolar)
+        XCTAssertTrue(tip.respectsQuietHours)
         XCTAssertEqual(tip.washAdvice(at: start),
                        .wait(start: start.addingTimeInterval(3600), end: start.addingTimeInterval(3 * 3600), savingEUR: 0.27))
         XCTAssertEqual(tip.washAdvice(at: start.addingTimeInterval(4000)), .startNow)
@@ -300,6 +302,21 @@ final class APIClientTests: XCTestCase {
         let empty = UsageToday(hasData: false, homeKwh: nil, carKwh: nil, solarToHome: nil,
                                batteryToHome: nil, gridToHome: nil)
         XCTAssertNil(empty.parts)
+    }
+
+    // Yesterday's total must not stay under "today" after midnight until the next refresh.
+    @MainActor
+    func testUsageTodayIsHiddenOnceTheDayTurns() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "date": "2026-12-11", "has_data": true, "home_kwh": 9.6,
+            "battery_to_home": 4.8, "solar_to_home": 2.1, "grid_to_home": 2.7,
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let store = DashboardStore(client: client)
+        await store.refreshUsageToday()
+        XCTAssertNotNil(store.usageTodayIfCurrent(at: Date()))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        XCTAssertNil(store.usageTodayIfCurrent(at: tomorrow))
     }
 
     func testFetchDecisionDecodesHomeState() async throws {

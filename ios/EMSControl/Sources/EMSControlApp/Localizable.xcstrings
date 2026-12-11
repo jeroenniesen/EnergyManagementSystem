@@ -3865,7 +3865,13 @@
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Goedkoop vanaf %1$@ tot %2$@ (%3$@)"
+            "value": "Goedkoop %1$@–%2$@, vanaf %3$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheap %1$@–%2$@, from %3$@"
           }
         }
       }
@@ -4016,6 +4022,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opent het batterijplan"
+          }
+        }
+      }
+    },
+    "Mostly on your own solar power.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grotendeels op eigen zonnestroom."
+          }
+        }
+      }
+    },
+    "Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power is included.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom is meegerekend."
           }
         }
       }

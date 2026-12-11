@@ -194,3 +194,23 @@ def test_ahead_advice_respects_quiet_hours_and_fixed_backup():
     assert start.hour >= 7 and start.hour < 22
     backup = [Slot(s.start, s.eur_per_kwh, "fixed_backup") for s in slots]
     assert appliance_advice_ahead(backup, now=DAY.replace(hour=21)) is None
+
+
+def test_ahead_advice_says_solar_only_when_half_the_run_is_on_solar():
+    from ems.consumers.start_advice import StartAdviceScoring
+
+    slots = _two_days(lambda i: 0.25)
+
+    def scoring(solar_quarters: range) -> StartAdviceScoring:
+        noon = DAY.replace(hour=12)
+        p50 = {noon + timedelta(minutes=15 * q): 4000.0 for q in solar_quarters}
+        load = {s.start: 0.0 for s in slots}
+        return StartAdviceScoring(p50_w_by_slot=p50, load_w_by_slot=load, site_tz=TZ)
+
+    now = DAY.replace(hour=9, minute=5)
+    one = appliance_advice_ahead(slots, now=now, scoring=scoring(range(1)))
+    assert one is not None and one["solar_slots"] == 1 and one["uses_solar"] is False
+    six = appliance_advice_ahead(slots, now=now, scoring=scoring(range(6)))
+    assert six is not None and six["solar_slots"] == 6 and six["uses_solar"] is True
+    plain = appliance_advice_ahead(slots, now=now)
+    assert plain is not None and plain["solar_slots"] == 0 and plain["uses_solar"] is False

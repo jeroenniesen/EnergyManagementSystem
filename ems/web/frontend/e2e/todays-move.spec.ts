@@ -11,6 +11,7 @@ type Advice = {
   end: string;
   saving_eur: number;
   uses_solar?: boolean;
+  quiet_hours?: string;
 };
 
 async function mockAdvice(page: Page, advice: Advice | null) {
@@ -38,7 +39,7 @@ test.describe("Jouw zet vandaag", () => {
   });
 
   test("names the server's window and saving, with the assumption", async ({ page }) => {
-    await mockAdvice(page, { ...afternoon, uses_solar: true });
+    await mockAdvice(page, { ...afternoon, uses_solar: true, quiet_hours: "22:00-07:00" });
     await page.goto("/");
     const card = page.getByTestId("todays-move");
     await expect(card).toBeVisible();
@@ -46,6 +47,7 @@ test.describe("Jouw zet vandaag", () => {
     await expect(page.getByTestId("todays-move-saving")).toContainText("≈ €0.44 goedkoper");
     await expect(page.getByTestId("todays-move-saving")).toContainText("eigen zonnestroom");
     await expect(card).toContainText("Aanname: een was- én een vaatwasbeurt samen");
+    await expect(card).toContainText("stille uren zijn meegerekend");
   });
 
   test("done is remembered for the day and can be undone; reminder downloads a calendar file", async ({ page }) => {

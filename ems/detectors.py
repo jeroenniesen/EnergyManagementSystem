@@ -408,7 +408,10 @@ def appliance_advice_ahead(
         "saving_eur": round(saving, 2),
         "avg_eur_per_kwh": round(best, 4),
         "assumed_kwh": APPLIANCE_TIP_KWH,
-        "uses_solar": "use solar export value" in str(window.get("reason", "")),
+        # "Mostly on your own solar" only when at least half the run is covered by solar.
+        "uses_solar": int(window.get("solar_slots", 0)) * 2 >= APPLIANCE_TIP_SLOTS,
+        "solar_slots": int(window.get("solar_slots", 0)),
+        "quiet_hours": quiet,
         "horizon_hours": round(horizon.total_seconds() / 3600),
     }
 
