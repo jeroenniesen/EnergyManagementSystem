@@ -124,7 +124,7 @@ browser's language; the admin pages are English.
 **Admins** (`/admin`): approve or reject sign-ups; list accounts (disable, enable, reset a
 password); list every home with its owner, state and last seen, and revoke one; create and revoke
 invite codes by hand (for someone without an account); read the audit log; change their own
-password (same form as households). Disabling an account
+password (same form as households, plus a current authenticator code). Disabling an account
 ends its sessions, revokes its open codes and revokes all its homes.
 
 **First admin:** set `RELAY_ADMIN_SETUP_TOKEN` (≥ 32 random characters, or
@@ -135,8 +135,9 @@ exists; remove the token afterwards. `ems-relay admin create <e-mail>` does the 
 **Protection:**
 
 - passwords as scrypt hashes; admins log in with password **and** TOTP (each code works once);
-- a wrong current password on "change password" counts as a failed login for the account, so a
-  stolen session cannot guess it;
+- a wrong current password (or, for admins, code) on "change password" counts as a failed login
+  for the account, so a stolen session cannot guess it; an admin's change also needs a code, so a
+  stolen admin session plus a leaked password cannot take the account over;
 - uniform login errors (unknown address and wrong password take the same time and answer);
   lockout after 5 failures per address or 20 per IP in 15 minutes; sign-ups 5/h per IP, 50/day;
 - session cookie `__Host-relay_session` (`Secure`, `HttpOnly`, `SameSite=Strict`), held in the

@@ -345,44 +345,73 @@ def test_admin_invites_and_password_reset(env):
     assert login(client(app), password=new.group(1)).status_code == 303
 
 
-def test_admin_changes_own_password(env):
+def test_admin_changes_own_password_with_code(env):
     import time
     _, portal, app = env
     _, secret = make_admin(portal)
-    now = time.time()
+    now = [time.time()]
+    portal.clock = lambda: now[0]  # each TOTP code works once: step the clock per code
+
+    def step() -> float:
+        now[0] += auth.TOTP_STEP
+        return now[0]
+
+    def code() -> str:
+        return auth.totp_now(secret, step())
+
     a, other = client(app), client(app)
-    assert admin_login(a, portal, secret, now).status_code == 303
-    assert admin_login(other, portal, secret, now + 30).status_code == 303  # a second session
+    assert admin_login(a, portal, secret, now[0]).status_code == 303
+    assert admin_login(other, portal, secret, step()).status_code == 303  # a second session
     page = a.get("/admin").text
-    assert 'action="/admin/password"' in page and 'name="new2"' in page
+    assert 'action="/admin/password"' in page
+    assert 'name="new2"' in page and 'name="code"' in page.split('action="/admin/password"')[1]
     new = "a brand new passphrase"
 
-    def change(old, new1, new2):
+    def change(old, new1, new2, totp):
         a.post("/admin/password", data={"csrf": csrf_of(a.get("/admin").text), "old": old,
-                                        "new": new1, "new2": new2})
+                                        "new": new1, "new2": new2, "code": totp})
         return a.get("/admin").text
 
-    assert "The current password is wrong." in change("wrong password!!", new, new)
-    assert "The two passwords differ." in change(PASSWORD, new, new + "x")
-    assert "at least 12 characters" in change(PASSWORD, "short", "short")
-    assert "Password changed." in change(PASSWORD, new, new)
+    wrong = "The current password or the authenticator code is wrong."
+    assert wrong in change("wrong password!!", new, new, code())
+    assert wrong in change(PASSWORD, new, new, "000000")
+    assert "The two passwords differ." in change(PASSWORD, new, new + "x", code())
+    assert "at least 12 characters" in change(PASSWORD, "short", "short", code())
+    assert "Password changed." in change(PASSWORD, new, new, code())
     assert a.get("/admin").status_code == 200  # this session stays
     assert other.get("/admin").status_code == 303  # the other one ended
     assert run(portal.store.list_audit(5))[0].action == "account.password_changed"
-    old_login = client(app).post("/admin/login", data={
-        "email": "root@example.test", "password": PASSWORD,
-        "code": auth.totp_now(secret, now - 30)})
-    assert old_login.status_code == 401
-    new_login = client(app).post("/admin/login", data={
-        "email": "root@example.test", "password": new, "code": auth.totp_now(secret, now - 30)})
-    assert new_login.status_code == 303
+    stored = run(portal.store.get_account_by_email("root@example.test")).password_hash
+    assert auth.verify_password(new, stored) and not auth.verify_password(PASSWORD, stored)
+    assert admin_login(client(app), portal, secret, step()).status_code == 401  # old password
+    r = client(app).post("/admin/login", data={"email": "root@example.test", "password": new,
+                                               "code": code()})
+    assert r.status_code == 303
 
 
-def test_household_password_change_needs_confirmation_and_is_throttled(cfg, store):
+def test_admin_password_change_is_throttled(env):
+    _, portal, app = env
+    _, secret = make_admin(portal)
+    a = client(app)
+    admin_login(a, portal, secret)
+    for _ in range(6):  # five wrong, then the sixth is refused
+        a.post("/admin/password", data={"csrf": csrf_of(a.get("/admin").text),
+                                        "old": "wrong password!!", "new": "a brand new one!",
+                                        "new2": "a brand new one!", "code": "000000"})
+    assert "Too many attempts" in a.get("/admin").text
+    stored = run(portal.store.get_account_by_email("root@example.test")).password_hash
+    assert auth.verify_password(PASSWORD, stored)
+    # without the CSRF token the form is refused outright
+    r = a.post("/admin/password", data={"old": PASSWORD, "new": "x" * 20, "new2": "x" * 20})
+    assert r.status_code == 400
+
+
+def test_household_changes_own_password(cfg, store):
     _, portal, app = make_app(cfg, store, signup_mode="open")
-    c = client(app)
+    c, other = client(app), client(app)
     signup(c)
     login(c)
+    login(other)
     new = "a brand new passphrase"
 
     def change(old, new1, new2):
@@ -393,10 +422,28 @@ def test_household_password_change_needs_confirmation_and_is_throttled(cfg, stor
     assert "The two passwords differ." in change(PASSWORD, new, "other passphrase")
     c.headers["Accept-Language"] = "nl"
     assert "De twee wachtwoorden verschillen." in change(PASSWORD, new, "other passphrase")
+    assert "Het huidige wachtwoord klopt niet." in change("wrong password!!", new, new)
+    assert "Wachtwoord gewijzigd." in change(PASSWORD, new, new)
+    assert c.get("/account").status_code == 200  # this session stays
+    assert other.get("/account").status_code == 303  # the other one ended
+    assert login(client(app)).status_code == 401  # the old password
+    assert login(client(app), password=new).status_code == 303
+
+
+def test_household_password_change_is_throttled(cfg, store):
+    _, portal, app = make_app(cfg, store, signup_mode="open")
+    c = client(app)
+    signup(c)
+    login(c)
+    new = "a brand new passphrase"
     for _ in range(5):  # a stolen session cannot guess the current password
-        assert "Het huidige wachtwoord klopt niet." in change("wrong password!!", new, new)
-    assert "Te veel pogingen" in change(PASSWORD, new, new)
-    assert login(client(app), password=new).status_code != 303  # unchanged
+        c.post("/account/password", data={"csrf": csrf_of(c.get("/account").text),
+                                          "old": "wrong password!!", "new": new, "new2": new})
+    c.post("/account/password", data={"csrf": csrf_of(c.get("/account").text),
+                                      "old": PASSWORD, "new": new, "new2": new})
+    assert "Too many attempts" in c.get("/account").text
+    stored = run(portal.store.get_account_by_email("anna@example.test")).password_hash
+    assert auth.verify_password(PASSWORD, stored)  # unchanged
 
 
 def test_admin_ip_allowlist(cfg, store):

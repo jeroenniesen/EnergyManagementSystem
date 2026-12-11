@@ -91,6 +91,8 @@ T: dict[str, dict[str, str]] = {
     "account_disabled": {"en": "This account is disabled.", "nl": "Dit account is uitgeschakeld."},
     "wrong_password": {"en": "The current password is wrong.",
                        "nl": "Het huidige wachtwoord klopt niet."},
+    "wrong_password_or_code": {"en": "The current password or the authenticator code is wrong.",
+                               "nl": "Het huidige wachtwoord of de authenticator-code klopt niet."},
     "limit_reached": {"en": "You have reached the number of homes for your account.",
                       "nl": "Je hebt het aantal huizen voor je account bereikt."},
     "not_active": {"en": "Your account is not approved yet.",
