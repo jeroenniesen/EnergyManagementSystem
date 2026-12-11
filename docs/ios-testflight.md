@@ -70,6 +70,9 @@ needs an APNs auth key to send them; see `relay/infra/README.md` → "Importing 
 
 ## Troubleshooting
 
+- *Invalid authentication key credential (invalidPEMDocument)*: the pasted `.p8` lost its line
+  breaks. The workflow now rebuilds the PEM itself; it also accepts `base64 -i AuthKey_….p8`. If it
+  still fails, the secret is not the whole `.p8` file: paste it again.
 - *No profiles for … were found* / *requires a provisioning profile*: the App ID or a capability
   is missing in the portal, or the API key is not Admin.
 - *The bundle version must be higher than the previously uploaded version*: rerun with a higher

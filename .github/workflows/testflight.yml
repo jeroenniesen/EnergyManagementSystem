@@ -74,9 +74,35 @@ jobs:
         run: |
           set -euo pipefail
           key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-          printf '%s\n' "$ASC_KEY_P8" > "$key"
-          chmod 600 "$key"
-          grep -q 'BEGIN PRIVATE KEY' "$key" || { echo "::error::ASC_KEY_P8 is not a .p8 private key"; exit 1; }
+          umask 077
+          # Pasting a .p8 into the GitHub secret box often loses or mangles the line breaks
+          # (CRLF, one long line, stray spaces), which xcodebuild rejects as an invalid PEM
+          # document. Rebuild a clean PEM from the base64 body. A base64-encoded copy of the
+          # whole .p8 file is accepted too.
+          python3 -I - "$key" <<'PY'
+          import base64, binascii, os, re, sys
+          raw = os.environ["ASC_KEY_P8"].strip()
+          if "BEGIN" not in raw:
+              try:
+                  raw = base64.b64decode(re.sub(r"\s+", "", raw), validate=True).decode()
+              except (binascii.Error, UnicodeDecodeError):
+                  sys.exit("::error::ASC_KEY_P8 is neither a .p8 key nor base64 of one")
+          m = re.search(r"-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----", raw, re.S)
+          if not m:
+              sys.exit("::error::ASC_KEY_P8 has no BEGIN/END PRIVATE KEY block")
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", m.group(1).replace("\\n", ""))
+          try:
+              base64.b64decode(body, validate=True)
+          except binascii.Error:
+              sys.exit("::error::ASC_KEY_P8 body is not valid base64; paste the whole .p8 file again")
+          lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+          with open(sys.argv[1], "w") as f:
+              f.write("-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n")
+          PY
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+            echo "::error::ASC_KEY_P8 does not parse as a private key; paste the whole .p8 file again"
+            exit 1
+          fi
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       - name: Resolve version
