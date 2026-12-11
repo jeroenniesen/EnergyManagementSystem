@@ -439,6 +439,8 @@ def propose_start_window(
         "slots": duration_slots,
         "avg_eur_per_kwh": round(avg, 4),
         "reason": reason,
+        # Quarters of the window that the solar forecast covers (0 when prices only).
+        "solar_slots": 0 if price_only else solar_slots,
     }
     if assumed_kwh is not None and assumed_kwh > 0:
         # Σ(price − solar_value) × kWh/slot. Penalties are not euros.

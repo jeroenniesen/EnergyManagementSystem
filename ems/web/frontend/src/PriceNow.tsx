@@ -27,7 +27,7 @@ export const PRICE_NOW_COPY = localized({
     tier: { cheap: "goedkoop", normal: "normaal", expensive: "duur" } as Record<PriceTier, string>,
     cheapUntil: (to: string) => `Goedkoop tot ${to}`,
     cheapFrom: (day: string, from: string, to: string, price: string) =>
-      `Goedkoop ${day}vanaf ${from} tot ${to} (${price})`,
+      `Goedkoop ${day}${from}–${to}, vanaf ${price}/kWh`,
     expensiveUntil: (to: string) => `Duur tot ${to}`,
     expensiveFrom: (day: string, from: string, to: string) => `Duur ${day}${from}–${to}`,
     today: "",
@@ -41,7 +41,7 @@ export const PRICE_NOW_COPY = localized({
     tier: { cheap: "cheap", normal: "normal", expensive: "expensive" } as Record<PriceTier, string>,
     cheapUntil: (to: string) => `Cheap until ${to}`,
     cheapFrom: (day: string, from: string, to: string, price: string) =>
-      `Cheap ${day}from ${from} to ${to} (${price})`,
+      `Cheap ${day}${from}–${to}, from ${price}/kWh`,
     expensiveUntil: (to: string) => `Expensive until ${to}`,
     expensiveFrom: (day: string, from: string, to: string) => `Expensive ${day}${from}–${to}`,
     today: "",
