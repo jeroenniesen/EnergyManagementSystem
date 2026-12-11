@@ -3865,7 +3865,13 @@
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Goedkoop vanaf %1$@ tot %2$@ (%3$@)"
+            "value": "Goedkoop %1$@–%2$@, vanaf %3$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheap %1$@–%2$@, from %3$@"
           }
         }
       }
