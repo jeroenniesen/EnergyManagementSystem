@@ -52,19 +52,26 @@ param encryptionAtHost bool = false
 @description('Extra IPv4 addresses allowed through the Key Vault firewall (e.g. during the key import). Normally empty.')
 param keyVaultOperatorIps array = []
 
+@description('GitHub repository whose release workflow installs a new relay image on the VM (owner/name).')
+param githubRepository string = 'jeroenniesen/EnergyManagementSystem'
+
+@description('GitHub environment the release workflow deploys from; only jobs in it can sign in.')
+param githubEnvironment string = 'relay-production'
+
 var tags = {
   project: 'ems-relay'
   managedBy: 'bicep-stack'
 }
 
 // Note: customData (cloud-init) is immutable. To change it, or to replace the VM, delete the VM and
-// its three role assignments first, then redeploy (the VM is stateless). See README.
+// its four role assignments first, then redeploy (the VM is stateless). See README.
 
 // Built-in role definition ids.
 var roleKeyVaultCryptoUser = '12338af0-0e69-4776-bea7-57ae8d297424'
 var roleKeyVaultCryptoOfficer = '14b46e9e-c2b7-41b4-b07b-48a6ebf60603'
 var roleStorageTableDataContributor = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 var roleStorageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+var roleVirtualMachineContributor = '9980e02c-c2be-4d73-94e8-173b1dc7cf3c'
 
 var relayTables = [
   'minis'
@@ -435,6 +442,42 @@ resource vmExportsContributor 'Microsoft.Authorization/roleAssignments@2022-04-0
   }
 }
 
+// ---------------------------------------------------------------- release deploys from GitHub
+
+// The release workflow (.github/workflows/release.yml) signs in with GitHub OIDC as this identity:
+// no secret is stored in GitHub. It may only run `az vm run-command` on the relay VM, which starts
+// the host's own updater (signature check + health check + rollback). Only jobs in the
+// `relay-production` environment of this repository match the federated credential.
+resource githubDeployer 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${prefix}-github-deploy'
+  location: location
+  tags: tags
+}
+
+resource githubDeployerFederation 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
+  parent: githubDeployer
+  name: 'github-${githubEnvironment}'
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    subject: 'repo:${githubRepository}:environment:${githubEnvironment}'
+    audiences: [
+      'api://AzureADTokenExchange'
+    ]
+  }
+}
+
+// Scoped to the VM only. Run-command needs runCommand/action on the VM; there is no narrower
+// built-in role, and the VM is stateless (replaced, not repaired).
+resource githubDeployerVm 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(vm.id, githubDeployer.id, roleVirtualMachineContributor)
+  scope: vm
+  properties: {
+    principalId: githubDeployer.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleVirtualMachineContributor)
+  }
+}
+
 // ---------------------------------------------------------------- cost and availability alerts
 
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
@@ -528,3 +571,8 @@ output vmPrincipalId string = vm.identity.principalId
 output storageAccount string = storage.name
 output tableEndpoint string = storage.properties.primaryEndpoints.table
 output keyVaultUri string = kv.properties.vaultUri
+// Set these as repository variables (Settings → Secrets and variables → Actions → Variables):
+// AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID. `deploy.sh github-vars` prints them.
+output githubDeployClientId string = githubDeployer.properties.clientId
+output tenantId string = tenant().tenantId
+output subscriptionId string = subscription().subscriptionId

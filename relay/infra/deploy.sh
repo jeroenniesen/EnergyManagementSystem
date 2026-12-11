@@ -4,6 +4,7 @@
 #   relay/infra/deploy.sh what-if   # show what would change, deploys nothing
 #   relay/infra/deploy.sh deploy    # create/update the stack
 #   relay/infra/deploy.sh install   # install/update the relay on the VM (relay/deploy, run-command)
+#   relay/infra/deploy.sh github-vars  # print the repository variables release.yml signs in with
 #
 # Personal values come from the environment, never from the repo:
 #   EMS_RELAY_ALERT_EMAIL   e-mail for budget and availability alerts (required)
@@ -21,6 +22,19 @@ here="$(cd "$(dirname "$0")" && pwd)"
 rg="${EMS_RELAY_RG:-JN-WEU-EMSRELAY-01}"
 pubkey_file="${EMS_RELAY_SSH_PUBKEY:-$HOME/.ssh/ems-relay.pub}"
 : "${EMS_RELAY_ALERT_EMAIL:?set EMS_RELAY_ALERT_EMAIL}"
+
+if [ "$cmd" = github-vars ]; then
+  # The stack's outputs: set them as repository *variables* (not secrets; none of them is secret)
+  # under GitHub → Settings → Secrets and variables → Actions → Variables.
+  read -r client tenant sub < <(az stack group show --name ems-relay -g "$rg" -o tsv \
+    --query '[outputs.githubDeployClientId.value, outputs.tenantId.value, outputs.subscriptionId.value]' \
+    | tr '\n' ' ')
+  echo "AZURE_CLIENT_ID=$client"
+  echo "AZURE_TENANT_ID=$tenant"
+  echo "AZURE_SUBSCRIPTION_ID=$sub"
+  echo "With the gh CLI: gh variable set NAME --body VALUE  (for each line above)"
+  exit 0
+fi
 
 if [ "$cmd" = install ]; then
   # Ship relay/deploy to the VM and run install.sh there. No SSH: az vm run-command.

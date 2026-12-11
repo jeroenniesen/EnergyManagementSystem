@@ -47,7 +47,7 @@ cannot hold hyphens: `jnweuemsrelay01st`. The deployment stack is `ems-relay`.
 ## Changing the VM or cloud-init
 
 `customData` cannot change on an existing VM. Because the VM holds no data, the procedure is:
-delete the VM and its three role assignments (they would otherwise point at the old identity),
+delete the VM and its four role assignments (they would otherwise point at the old identity),
 then run `deploy.sh deploy`. The budget start date is fixed in `main.bicepparam`; Cost Management
 rejects start dates too far in the past, so update it when redeploying the budget much later.
 

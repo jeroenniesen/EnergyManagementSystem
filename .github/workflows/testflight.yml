@@ -1,7 +1,7 @@
 name: TestFlight
 
 # #255: one click in Actions → a new EMSControl build in TestFlight for internal testers.
-# Manual only (workflow_dispatch). Signing is Xcode's automatic provisioning with an
+# Runs by hand (workflow_dispatch) and from release.yml for every stable release. Signing is Xcode's automatic provisioning with an
 # App Store Connect API key, so no certificates or profiles live in the repo or in secrets.
 # Setup and the secrets it needs: docs/ios-testflight.md.
 on:
@@ -13,6 +13,16 @@ on:
         default: ""
       marketing_version:
         description: "Version shown to testers, e.g. 1.0 (leave empty to keep project.yml)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      build_number:
+        type: string
+        required: false
+        default: ""
+      marketing_version:
+        type: string
         required: false
         default: ""
 
@@ -109,10 +119,12 @@ jobs:
         env:
           INPUT_BUILD: ${{ inputs.build_number }}
           INPUT_VERSION: ${{ inputs.marketing_version }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          build="${INPUT_BUILD:-$RUN_NUMBER}"
+          # Default: UTC yyDDDHHMM (year, day of year, time), e.g. 263452104. It only ever grows,
+          # whichever workflow starts the upload (a run number restarts per workflow), stays
+          # above the hand-numbered builds 1-3, and fits in 32 bits.
+          build="${INPUT_BUILD:-$(date -u +%y%j%H%M)}"
           echo "$build" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "::error::bad build number: $build"; exit 1; }
           echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
           version_args=""

@@ -8,8 +8,9 @@ Workflow: [`.github/workflows/testflight.yml`](../.github/workflows/testflight.y
 1. Runs on a `macos-26` runner and selects Xcode 26 or newer. Since 28 April 2026 App Store
    Connect only accepts builds made with the iOS 26 SDK.
 2. `xcodebuild archive` of the committed `ios/EMSControl/EMSControl.xcodeproj` (scheme
-   `EMSControl`, configuration `Release`). The build number is the workflow's run number
-   unless you type another one; it applies to the app and both extensions.
+   `EMSControl`, configuration `Release`). The build number is the UTC time as `yyDDDHHMM`
+   (e.g. `263452104`) unless you type another one, so it only grows whether you start the
+   workflow by hand or a release starts it; it applies to the app and both extensions.
 3. `xcodebuild -exportArchive` with `method = app-store-connect` and `destination = upload`,
    which uploads straight to App Store Connect. No fastlane, no altool.
 
@@ -50,8 +51,10 @@ Add them under GitHub → Settings → Secrets and variables → Actions.
 
 ## Making a build
 
-GitHub → Actions → **TestFlight** → Run workflow. Optionally type a build number (must be
-higher than the last uploaded one for that version) or a version such as `1.1`.
+Every stable release uploads a build by itself (`.github/workflows/release.yml`, see
+`docs/releasing.md`). For a build in between: GitHub → Actions → **TestFlight** → Run workflow.
+Optionally type a build number (must be higher than the last uploaded one for that version) or a
+version such as `1.1`.
 
 After upload, Apple processes the build in roughly 5 to 30 minutes. Then, in App Store
 Connect → TestFlight:

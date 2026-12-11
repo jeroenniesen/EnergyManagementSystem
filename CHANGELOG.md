@@ -28,6 +28,10 @@ First tagged release. Installs and upgrades now follow releases instead of `main
   bus.
 - `scripts/bootstrap.sh` and `scripts/upgrade.sh` install the newest tagged release; pin one with
   `--ref vX.Y.Z` / `EMS_REF`, or follow development with `--branch main`.
+- Releases are cut from Actions → Release (or by pushing a tag) and also deploy: the relay's
+  verified image is installed on the relay VM straight away (Azure sign-in via GitHub OIDC, no
+  stored secret) and the iOS app goes to TestFlight. A merge to main no longer changes the
+  production relay; the weekly security rebuild rebuilds the latest release instead of main.
 - Web: remote access and connecting the iPhone app have their own Settings menu item, **Remote
   access** (`#manage/settings/remote`), visible to every signed-in user, with the steps and a link
   to the relay. It replaces the card at the bottom of Access & security and the pairing QR in
