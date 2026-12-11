@@ -174,7 +174,9 @@ def test_secret_token_is_masked_in_get_and_post_responses(tmp_path):
 def test_post_flags_restart_required_for_connection_settings(tmp_path):
     with TestClient(_app(tmp_path)) as c:
         # A connection/operational setting needs a restart to take effect.
-        r = c.post("/api/settings", json={"control.operational": True})
+        # (safe direction — turning control ON is gated by the go-live checklist, see
+        # test_go_live.py)
+        r = c.post("/api/settings", json={"control.operational": False})
         assert r.json()["restart_required"] is True
         # A live setting does not.
         r2 = c.post("/api/settings", json={"ui.theme": "dark"})

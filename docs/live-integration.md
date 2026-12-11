@@ -73,11 +73,11 @@ Control is **off by default and gated** — the battery is never written until y
 it. In the shipped config the driver is built unarmed and `dry_run` stays on. `build_wiring`
 (`ems/connection.py`) arms the real driver (a real `SetData` transport, `armed=True`) and lifts
 `dry_run` **only when all of** these hold:
-1. **`dev.mode: live`** in `config.yaml` (shipped default is `mock`; mock/replay **force** dry-run
-   via `load_config`, so `control.dry_run: false` alone does nothing until mode is live),
-2. **`control.dry_run: false`** in **both** `config.yaml` **and** Settings → Watch only
-   (yaml/mock always wins over Settings — #136; Settings is the daily ops toggle — #171;
-   missing store value ⇒ watch-only),
+1. **no host lock in `config.yaml`** — `dev.mode: mock`/`replay` or an explicit
+   `control.dry_run: true` lock the machine in watch-only and always win (#136). The starter leaves
+   both keys out (= no lock); an explicit `false` / `live` also means no lock,
+2. **Settings → Watch only OFF** (`control.dry_run: false`; #171; missing store value ⇒
+   watch-only),
 3. **`control.operational` is enabled** (Settings → Control & safety; off by default),
 4. a live **Indevolt IP** is configured with live devices on, and
 5. a **live Tibber price source** is wired (`connection.use_live_prices` + `prices.tibber_token`).
@@ -86,9 +86,12 @@ it. In the shipped config the driver is built unarmed and `dry_run` stays on. `b
 When any gate fails (the default), `apply()` refuses to write and `decide()` is never even reached
 in dry-run. If the UI operational toggle is ON while config or Settings still forces dry-run,
 startup logs a WARNING and the System **Run mode** row explains why writes stay off. Going live is
-therefore: turn on live devices (read-only sensing), configure Tibber, set `dev.mode: live` +
-yaml `control.dry_run: false` once, then use Settings **Watch only OFF** + **operational ON** and
-**Apply & restart**. A restart while charging still hands the battery back to AUTO
+therefore: turn on live devices (read-only sensing), configure Tibber, restart and let EMS watch
+for at least 24 h, then an **admin** uses Settings **Watch only OFF** + **operational ON** and
+**Apply & restart**. The server refuses that lift (403/409) unless the caller is an admin password
+session and the go-live checks pass (`GET /api/control/go-live`, Manage → Go live;
+`ems/control/go_live.py`). The live-watch clock starts on the first boot with live meters +
+battery + Tibber and resets on a boot without them. A restart while charging still hands the battery back to AUTO
 (`shutdown_restore`, #127). Active `GRID_CHARGE` commitments are **persisted** (#177): after
 restart EMS either **resumes** the charge (if still valid and live) or **aborts with an explicit
 audit reason** (e.g. `commitment_aborted: dry_run`) — never a silent wipe. Prefer flipping
@@ -102,7 +105,8 @@ and restores operator `config.yaml`, then `git merge --ff-only` / tarball exclud
 `ems/data/`). After the #136 floors, an operational Mac Mini / Pi whose **operator** `config.yaml`
 still has `dev.mode: mock` and `control.dry_run: true` **stays watch-only** on restart (safe). To
 keep live control across upgrade, set `dev.mode: live` and `control.dry_run: false` in your
-config **before** upgrading (and keep live Tibber prices configured — #126). Do not use a raw
+config (or remove both lines — absent means no host lock since the in-app go-live flow)
+**before** upgrading (and keep live Tibber prices configured — #126). Do not use a raw
 `git pull` on a dirty `config.yaml` — use `./scripts/upgrade.sh` (or `--dry-run` first).
 
 Once armed, extra guardrails still apply: idempotency (no write unless the mode actually changes),

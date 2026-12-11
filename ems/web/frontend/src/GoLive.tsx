@@ -5,7 +5,10 @@
 //  3. the floors that still block live writing, each linking to the exact setting,
 //  4. once live: the rolling 90-day comparison with a simulated AUTO (/api/finance vs_auto),
 //     labelled as such — it is not "since you went live".
-// It NEVER arms anything: every floor is still changed in Settings or config.yaml.
+//  5. the SERVER's go-live checks (/api/control/go-live) — the same checks POST /api/settings
+//     enforces when an admin turns Watch only off or control on (ems/control/go_live.py).
+// It NEVER arms anything: the floors are still changed in Settings; config.yaml is only an
+// optional host lock now.
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
@@ -14,9 +17,11 @@ import {
   ACCEPTANCE_DAYS,
   direction,
   dryRunEvidence,
+  goLiveCheckRows,
   goLiveStage,
   type Counterfactual,
   type Direction,
+  type GoLiveServerReadiness,
 } from "./goLiveModel";
 import { localized } from "./i18n";
 import { LIVE_WRITING_PANEL } from "./labels";
@@ -61,6 +66,10 @@ const T = localized({
     dwell: "Net je instellingen veranderd? Kijk dan eerst een paar dagen mee voordat je live gaat.",
     forecastGap: "Er ontbreekt een zonverwachting voor de gemeten dagen — naspelen kan nog niet.",
     noEvidence: "Nog geen meetdagen om na te spelen.",
+    gateTitle: "Veiligheidscontroles",
+    gateIntro: (days: number) =>
+      `EMS laat een beheerder de batterijsturing pas aanzetten als deze controles groen zijn. We raden aan om ${days} dagen mee te kijken.`,
+    gateReady: "Alle controles zijn groen. Een beheerder kan nu ‘Alleen kijken’ uitzetten in Instellingen.",
     checklistTitle: "Wat nog moet gebeuren",
     checklistDone: "Alle voorwaarden in Instellingen zijn voldaan.",
     checklistDoneBlocked: "Alle voorwaarden in Instellingen zijn voldaan — de reden hierboven zegt waarom EMS toch nog niet stuurt.",
@@ -111,6 +120,10 @@ const T = localized({
     dwell: "Just changed your settings? Watch for a few days first before going live.",
     forecastGap: "A solar forecast is missing for the measured days — replaying isn't possible yet.",
     noEvidence: "No measured days to replay yet.",
+    gateTitle: "Safety checks",
+    gateIntro: (days: number) =>
+      `EMS only lets an admin turn on battery control once these checks pass. We recommend watching for ${days} days.`,
+    gateReady: "All checks pass. An admin can now turn off ‘Watch only’ in Settings.",
     checklistTitle: "What's still needed",
     checklistDone: "All conditions in Settings are met.",
     checklistDoneBlocked: "All conditions in Settings are met — the reason above says why EMS still isn't controlling.",
@@ -148,6 +161,7 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
   const [values, setValues] = useState<Record<string, unknown> | null>(null);
   const [cf, setCf] = useState<Counterfactual | null>(null);
   const [vsAuto, setVsAuto] = useState<VsAuto | null>(null);
+  const [gate, setGate] = useState<GoLiveServerReadiness | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -162,8 +176,14 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
       const stage = goLiveStage(st);
       // Only fetch what the stage shows: the 14-day replay is not free.
       if (stage === "watching" || stage === "blocked") {
-        const counter = await getJson<Counterfactual>("/api/counterfactual?days=14");
-        if (alive) setCf(counter);
+        const [counter, readiness] = await Promise.all([
+          getJson<Counterfactual>("/api/counterfactual?days=14"),
+          getJson<GoLiveServerReadiness>("/api/control/go-live"),
+        ]);
+        if (alive) {
+          setCf(counter);
+          setGate(readiness);
+        }
       } else if (stage === "live") {
         const d = new Date();
         const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -227,6 +247,24 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
               <p className="fin-caveat">{T.dwell}</p>
             </>
           )}
+        </div>
+      )}
+
+      {(stage === "watching" || stage === "blocked") && gate && (
+        <div className="go-live-block" data-testid="go-live-gate" data-ready={gate.ready ? "yes" : "no"}>
+          <h3 className="go-live-h">{T.gateTitle}</h3>
+          <p className="fin-caveat">{T.gateIntro(gate.recommended_watch_days)}</p>
+          <ul className="live-writing-list">
+            {goLiveCheckRows(gate).map((row) => (
+              <li key={row.id} className={`live-writing-row ${row.ok ? "is-ok" : "is-missing"}`}
+                data-testid={`go-live-gate-${row.id}`} data-ok={row.ok ? "true" : "false"}>
+                <span aria-hidden="true">{row.ok ? "✓" : "✗"}</span>
+                <span className="sr-only">{row.ok ? LIVE_WRITING_PANEL.met : LIVE_WRITING_PANEL.unmet}</span>{" "}
+                {row.text}
+              </li>
+            ))}
+          </ul>
+          {gate.ready && <p data-testid="go-live-gate-ready">{T.gateReady}</p>}
         </div>
       )}
 

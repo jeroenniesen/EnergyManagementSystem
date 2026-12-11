@@ -50,6 +50,7 @@ from ems.connection import (
     watch_only_block_reason,
     watching_only_primary_reason,
 )
+from ems.control import go_live
 from ems.control.mode_controller import ModeController
 from ems.control.override import (
     MAX_MINUTES,
@@ -1217,6 +1218,10 @@ def create_app(
     # binaries (ems/remote). Either None = remote access not available on this install.
     remote_port: int | None = None,
     remote_data_dir: str | Path | None = None,
+    # In-app go-live: whether this boot watches live meters + a real Indevolt + live Tibber
+    # (``connection._would_otherwise_arm``). Starts/clears the live-watch clock. None = derive
+    # from dev_mode + price source (tests / older callers).
+    live_watch_capable: bool | None = None,
 ) -> FastAPI:
     application_clock = clock or SystemClock()
 
@@ -1883,6 +1888,25 @@ def create_app(
                 stored.get(_OV_INTENT), stored.get(_OV_EXP)
             )
             must_charge_box["rec"] = must_charge_from_stored(stored)
+            # In-app go-live: start (or clear) the live-watch clock for this boot.
+            try:
+                capable = (
+                    live_watch_capable if live_watch_capable is not None
+                    else _boot_live_capable()
+                )
+                value, changed = go_live.next_watch_since(
+                    stored.get(go_live.LIVE_WATCH_SINCE_KEY),
+                    live_capable=capable, now=_now_utc(),
+                )
+                if changed:
+                    if value is None:
+                        await override_store.delete(go_live.LIVE_WATCH_SINCE_KEY)
+                    else:
+                        await override_store.set_many({go_live.LIVE_WATCH_SINCE_KEY: value})
+                _live_watch_box["since"] = go_live.parse_watch_since(value)
+            except Exception:  # never block boot on the go-live clock; gate stays closed
+                _log.exception("go-live watch clock update failed")
+                _live_watch_box["since"] = None
         if audit_store is not None:
             await audit_store.init()
         if auth_store is not None:
@@ -2334,6 +2358,41 @@ def create_app(
         if bool(getattr(price_source, "serving_fixed_backup", False)):
             return "fixed_backup"
         return "live"
+
+    # In-app go-live (ems/control/go_live.py). ``since`` = start of live-data watching.
+    _live_watch_box: dict[str, datetime | None] = {"since": None}
+
+    def _boot_live_devices() -> bool:
+        """This process runs live meters AND a real (non-mock) battery driver."""
+        if dev_mode != "live" or controller is None:
+            return False
+        from ems.sources.battery import MockBatteryDriver
+        return not isinstance(controller.driver, MockBatteryDriver)
+
+    def _boot_live_capable() -> bool:
+        return _boot_live_devices() and _prices_kind() == "live"
+
+    def _go_live_readiness(now: datetime) -> go_live.GoLiveReadiness:
+        reachable: bool | None = None
+        if control is not None:
+            try:
+                reachable = bool(_battery_reachable(now))
+            except Exception:
+                reachable = False
+        try:
+            quality: str | None = _data_quality(now)
+        except Exception:
+            quality = None
+        return go_live.evaluate(go_live.GoLiveInputs(
+            host_locked=bool(config_dry_run),
+            disk_host_locked=_disk_config_dry_run(),
+            live_devices=_boot_live_devices(),
+            live_prices=_prices_kind() == "live",
+            battery_reachable=reachable,
+            data_quality=quality,
+            watch_since=_live_watch_box["since"],
+            now=now,
+        ))
 
     def _device_health_payload(now: datetime) -> dict:
         detail = freshness.detail_snapshot(now) if freshness is not None else {}
@@ -6097,6 +6156,34 @@ def create_app(
 
     async def _commit_settings_update(clean: dict, request: Request) -> JSONResponse:
         """Persist validated settings, apply side-effects, audit — shared POST settings paths."""
+        # In-app go-live: lifting a watch-only floor (Watch only OFF / control ON) is the step
+        # config.yaml used to guard. Refuse it unless an admin session asks AND readiness passes.
+        # The safer direction is never gated. Shared by both POST settings paths.
+        go_live_lift = go_live.is_go_live_lift(settings_cache, clean)
+        if go_live_lift:
+            principal = request.scope.get("auth_principal")
+            rank = (
+                effective_rank(principal.role, principal.kind, principal.token_tier)
+                if principal is not None else None
+            )
+            if not go_live.actor_may_go_live(
+                principal, admin_rank=int(Tier.ADMIN), rank=rank,
+            ):
+                return JSONResponse(
+                    {"detail": "go_live_admin_only",
+                     "message": "Only an admin signed in with a password can turn on battery "
+                                "control."},
+                    status_code=403,
+                )
+            readiness = _go_live_readiness(_now_utc())
+            if not readiness.ready:
+                return JSONResponse(
+                    {"detail": "go_live_not_ready",
+                     "message": "Not ready to control the battery: " + "; ".join(
+                         c.detail for c in readiness.blocking()),
+                     "go_live": readiness.to_dict()},
+                    status_code=409,
+                )
         # #339: refuse the whole payload on a false→true arm until floors pass and stap 2
         # is recorded. Shared by POST /api/settings and POST /api/setup/settings.
         if clean.get("control.allow_export_discharge") is True:
@@ -6159,6 +6246,14 @@ def create_app(
                 {"keys": keys, "secrets": sorted(k for k in keys if k in SECRET_KEYS),
                  "actor": getattr(principal, "username", None)},
             )
+            if go_live_lift:
+                await audit_store.append(
+                    datetime.now(UTC).isoformat(), "config_change",
+                    "Go live: battery control allowed from the app (applies after restart)",
+                    {"keys": sorted(k for k in keys if k in (
+                        go_live.WATCH_ONLY_KEY, go_live.OPERATIONAL_KEY)),
+                     "actor": getattr(principal, "username", None), "event": "go_live"},
+                )
         # Tell the caller if any saved key needs a restart to take effect (connection / operational
         # mode are read at startup) — so the UI never implies operational control is live when it
         # isn't. Mask secrets in the response exactly like GET — never echo a stored token back.
@@ -6168,6 +6263,11 @@ def create_app(
         return JSONResponse(
             {"values": public_values(dict(settings_cache)), "restart_required": restart_required}
         )
+
+    @app.get("/api/control/go-live")
+    def get_go_live() -> dict:
+        """Readiness checklist for turning battery control on from the app (read-only)."""
+        return _go_live_readiness(_now_utc()).to_dict()
 
     @app.post("/api/settings")
     async def post_settings(request: Request, body: dict | None = None) -> JSONResponse:

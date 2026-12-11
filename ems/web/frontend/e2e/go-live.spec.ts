@@ -35,6 +35,19 @@ const CF = (days: number, vsAuto: number) => ({
   scenarios: {}, deltas: { planner_vs_no_battery: vsAuto + 6, planner_vs_auto: vsAuto }, note: "",
 });
 
+const GATE = {
+  ready: false, watched_hours: 5.2, min_watch_hours: 24, recommended_watch_days: 3,
+  host_locked: false, blocking: ["watched_long_enough"],
+  checks: [
+    { id: "host_unlocked", ok: true, detail: "" },
+    { id: "live_devices", ok: true, detail: "" },
+    { id: "live_prices", ok: true, detail: "" },
+    { id: "battery_reachable", ok: true, detail: "" },
+    { id: "data_ok", ok: true, detail: "" },
+    { id: "watched_long_enough", ok: false, detail: "" },
+  ],
+};
+
 test.describe("Live gaan", () => {
   test.afterEach(async ({ page }) => {
     // Pages keep polling; don't let an in-flight route.fetch outlive the test.
@@ -48,6 +61,9 @@ test.describe("Live gaan", () => {
     await page.route("**/api/counterfactual**", (route) =>
       route.fulfill({ contentType: "application/json", body: JSON.stringify(CF(9, 2.4)) }),
     );
+    await page.route("**/api/control/go-live", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(GATE) }),
+    );
     await page.goto("/");
     // Home nudge for a cause the resident can clear in Settings.
     await expect(page.getByTestId("go-live-nudge")).toBeVisible();
@@ -59,6 +75,11 @@ test.describe("Live gaan", () => {
     await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "yes");
     await expect(page.getByTestId("go-live-cond-watch_only")).toHaveAttribute("data-ok", "false");
     await expect(page.getByTestId("go-live-cond-operational")).toHaveAttribute("data-ok", "false");
+    // Server go-live gate (/api/control/go-live): shown read-only, here still 5 of 24 hours.
+    await expect(page.getByTestId("go-live-gate")).toHaveAttribute("data-ready", "no");
+    await expect(page.getByTestId("go-live-gate-watched_long_enough")).toHaveAttribute("data-ok", "false");
+    await expect(page.getByTestId("go-live-gate-watched_long_enough")).toContainText("5 van minstens 24 uur");
+    await expect(page.getByTestId("go-live-gate-live_prices")).toHaveAttribute("data-ok", "true");
     const results = await new AxeBuilder({ page }).include("[data-testid='go-live']").analyze();
     expect(results.violations).toEqual([]);
     await page.getByTestId("go-live-cond-watch_only").getByRole("button").click();

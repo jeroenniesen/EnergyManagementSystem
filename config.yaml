@@ -1,18 +1,16 @@
 # config.yaml (starter — subset of SPEC §9; grows with later milestones)
 site:
   timezone: Europe/Amsterdam
-dev:
-  mode: mock          # mock | replay | live  (mock/replay need no HA/battery and force dry_run;
-                      # must be `live` before control.dry_run: false can arm the battery)
+# Optional HOST LOCK on battery writes (#136). Leave these out for a normal install: you go live
+# in the app (Settings → Control & safety → readiness checklist), which only allows it after the
+# system has watched your live devices for a while. Add either line to lock THIS machine in
+# watch-only, whatever the app says (dev/demo machines, or to be extra sure):
+#   dev:
+#     mode: mock        # mock | replay — simulated data, never writes the battery
+#   control:
+#     dry_run: true     # always watch-only; the web UI can never lift this
+# Existing installs that already say `dev.mode: live` + `control.dry_run: false` keep working.
 control:
-  # Watch-only floor in config.yaml. When true — or when dev.mode is mock/replay — always wins
-  # over Settings → Watch only / operational (no battery writes; #136). Daily ops: toggle
-  # Watch only + operational in Settings (Apply & restart) — no need to edit this file.
-  # To allow live control: set dev.mode: live AND control.dry_run: false here once, then use the
-  # UI toggles (live Indevolt IP + live Tibber required). Restart while charging still runs
-  # shutdown_restore → AUTO (#127); the GRID_CHARGE commitment is persisted and either resumed
-  # or aborted with an explicit reason on the next boot (#177) — never a silent wipe.
-  dry_run: true
   # Production sampling cadence: one history row every 5 min — low write + device-read load for a
   # 24/7 install. The live dashboard tiles refresh independently (30 s coalesced read), so this does
   # NOT make the UI stale. For fast local dev, set EMS_CYCLE_SECONDS=5 (no need to edit this file).

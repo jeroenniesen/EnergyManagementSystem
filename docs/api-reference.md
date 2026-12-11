@@ -170,6 +170,8 @@ slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill wa
 | --- | --- | --- |
 | `GET /api/trading` | VIEW | Snapshot: floors, T-vs-Z evaluation, `steps` (advice / dry_run / arm), `dry_run_reviewed_at`, `arm_allowed`, `arm_block_reason`. |
 | `POST /api/trading/dry-run-reviewed` | OPERATE | Records `trading.dry_run_reviewed_at` (ISO UTC) + audit; does not arm. |
+| `POST /api/settings` with `control.dry_run: false` or `control.operational: true` (go live) | OPERATE + **admin session** | Only on a lift (Watch only ON→OFF / control OFF→ON). **403** `go_live_admin_only` unless an admin password session (no access tokens; legacy no-identity installs are not role-checked). **409** `go_live_not_ready` with `go_live` (the checklist below) unless every check passes. Whole payload refused. The safer direction is never gated. Audited as `event: go_live`. |
+| `GET /api/control/go-live` | VIEW | Go-live checklist: `{ready, checks:[{id, ok, detail}], blocking, watched_hours, min_watch_hours, recommended_watch_days, host_locked}`. Check ids: `host_unlocked`, `live_devices`, `live_prices`, `battery_reachable`, `data_ok`, `watched_long_enough`. Evaluated on what this process runs, not on saved-but-not-restarted Settings. Not on the remote allowlist. |
 | `POST /api/settings` with `control.allow_export_discharge: true` | OPERATE | **409** on false→true when Watch-only/dry-run floors block or stap 2 is missing (`Ontbreekt: stap 2 — bekijk de dry-run`). **422** if the client sends `trading.dry_run_reviewed_at`. Disarm (true→false) is never gated. |
 
 ## EMS planner advice (read-only, never applied)

@@ -13,6 +13,7 @@ from ems.connection import (
     build_carbon_source,
     build_wiring,
     effective_connection,
+    live_control_capable,
     resolve_force_dry_run,
     watch_only_block_reason,
 )
@@ -65,10 +66,11 @@ def build_app():
     freshness.register(*SIGNALS)
     tz = ZoneInfo(cfg.timezone)
     # Connection + run-mode come from the settings store (UI), seeded from config.yaml + env on
-    # first boot. dry_run stays True unless config allows live (dev.mode: live AND yaml
-    # control.dry_run: false — mock/replay force dry_run), Settings control.dry_run is OFF,
-    # AND control.operational is on with a live Indevolt + live prices. Config dry_run always
-    # wins over Settings (#136); missing Settings value ⇒ watch-only (#171 fail-safe).
+    # first boot. dry_run stays True unless config.yaml does not lock this host (no dev.mode
+    # mock/replay, no explicit control.dry_run: true), Settings control.dry_run is OFF, AND
+    # control.operational is on with a live Indevolt + live prices. A yaml lock always wins over
+    # Settings (#136); missing Settings value ⇒ watch-only (#171 fail-safe). Lifting the Settings
+    # floors is gated server-side (admin session + readiness — ems/control/go_live.py).
     eff = effective_connection(str(db_path), cfg)
     force_dry_run = resolve_force_dry_run(eff, config_dry_run=cfg.dry_run)
     # Settings floor alone (ignore yaml) — frozen for status copy when Settings change pre-restart.
@@ -159,6 +161,8 @@ def build_app():
         # Off until an admin enrols and switches it on; EMS_REMOTE_PORT=off removes it entirely.
         remote_port=_remote_port(),
         remote_data_dir=str(db_path.parent),
+        # In-app go-live: this boot watches live meters + Indevolt + live Tibber (#126 wiring).
+        live_watch_capable=bool(dev_mode == "live" and live_control_capable(eff)),
     )
     return app, cfg
 

@@ -29,6 +29,7 @@ import {
   CONTROL_ARM_CONSEQUENCE,
   CONTROL_SECTION_HINT,
   DAILY_GRID_CHARGE_CAP,
+  GO_LIVE_SAVE_REFUSED,
   MAX_BUY_PRICE_CAP,
   HOME_NIGHT_RESERVE,
   LIVE_WRITING_PANEL,
@@ -1169,6 +1170,18 @@ export function Settings({
       const b = await r.json();
       if (r.status === 422) {
         setErrors(b.errors ?? {});
+        setStatus("error");
+        return;
+      }
+      // In-app go-live gate: the server refuses Watch only OFF / control ON unless an admin
+      // session asks and the readiness checks pass. Show it in words, not as an error code.
+      if (b.detail === "go_live_admin_only" || b.detail === "go_live_not_ready") {
+        setErrors({
+          _: b.detail === "go_live_admin_only"
+            ? GO_LIVE_SAVE_REFUSED.adminOnly
+            : GO_LIVE_SAVE_REFUSED.notReady,
+        });
+        setArmConfirming(false);
         setStatus("error");
         return;
       }
