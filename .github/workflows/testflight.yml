@@ -1,18 +1,28 @@
 name: TestFlight
 
 # #255: one click in Actions → a new EMSControl build in TestFlight for internal testers.
-# Manual only (workflow_dispatch). Signing is Xcode's automatic provisioning with an
+# Run by hand (workflow_dispatch) or by release.yml after every published release (workflow_call). Signing is Xcode's automatic provisioning with an
 # App Store Connect API key, so no certificates or profiles live in the repo or in secrets.
 # Setup and the secrets it needs: docs/ios-testflight.md.
 on:
   workflow_dispatch:
     inputs:
       build_number:
-        description: "Build number (leave empty to use the run number)"
+        description: "Build number (leave empty for the UTC time as yyDDDHHMM)"
         required: false
         default: ""
       marketing_version:
         description: "Version shown to testers, e.g. 1.0 (leave empty to keep project.yml)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      build_number:
+        type: string
+        required: false
+        default: ""
+      marketing_version:
+        type: string
         required: false
         default: ""
 
@@ -33,6 +43,9 @@ jobs:
     name: Archive and upload to TestFlight
     runs-on: macos-26
     timeout-minutes: 45
+    # ASC_* can move from repository to environment secrets here (docs/release-automation.md);
+    # until they do, the repository secrets keep working.
+    environment: testflight
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +61,7 @@ jobs:
           [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
           [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
           if [ -n "$missing" ]; then
-            echo "::error::Missing repository secrets:$missing (see docs/ios-testflight.md)"
+            echo "::error::Missing secrets:$missing (repository or testflight environment; see docs/ios-testflight.md)"
             exit 1
           fi
 
@@ -109,10 +122,12 @@ jobs:
         env:
           INPUT_BUILD: ${{ inputs.build_number }}
           INPUT_VERSION: ${{ inputs.marketing_version }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          build="${INPUT_BUILD:-$RUN_NUMBER}"
+          # Default: UTC time as yyDDDHHMM (e.g. 263452130). Unlike a run number it only goes up
+          # whichever workflow uploads (Release or TestFlight each count their own runs), stays
+          # below 2^31, and is above the early builds 1-3.
+          build="${INPUT_BUILD:-$(date -u +%y%j%H%M)}"
           echo "$build" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "::error::bad build number: $build"; exit 1; }
           echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
           version_args=""

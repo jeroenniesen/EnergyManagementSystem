@@ -19,6 +19,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   username/password and access-token fields fold under "Other ways to connect" (open by itself for
   a saved server, an expired session or an error). The screen and its messages are in Dutch too.
   CI now also compiles the app target.
+- Releases: one **Release** run in GitHub Actions now tags, tests and publishes the release, attaches
+  a ready-to-install package for macOS and Linux (`ems-vX.Y.Z.zip` / `.tar.gz` with the dashboard
+  prebuilt, so Node is not needed), rolls the hosted relay out and uploads a TestFlight build
+  ([docs/release-automation.md](docs/release-automation.md)). `install.sh` skips the dashboard
+  build when the prebuilt one matches its sources.
 - iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
   ([docs/ios-testflight.md](docs/ios-testflight.md)).
 

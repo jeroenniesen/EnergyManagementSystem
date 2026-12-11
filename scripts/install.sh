@@ -6,6 +6,9 @@
 #   cd EnergyManagementSystem
 #   ./scripts/install.sh
 #
+# Or without git and Node: download ems-vX.Y.Z.zip (or .tar.gz) from GitHub Releases, unpack it,
+# and run ./scripts/install.sh inside it.
+#
 # Then open http://localhost:8080 and configure everything in the UI (devices, prices, location,
 # tokens, AI key). No credentials live in this repo — you add them through the web interface.
 # On a fresh install the service listens on localhost only until the first admin exists; restart
@@ -14,7 +17,8 @@
 # What it does (idempotent, no sudo, no system-wide changes):
 #   1. installs `uv` (user-local) if missing — manages Python 3.12 for you
 #   2. uses your Node if present (>=18), else downloads a repo-local Node just for the build
-#   3. builds the React dashboard and syncs the Python environment
+#      (skipped for a release package from GitHub Releases: its dashboard is prebuilt)
+#   3. builds the React dashboard (unless prebuilt) and syncs the Python environment
 #   4. installs LaunchAgent (macOS) or a systemd user service (Linux), plus the external watchdog
 #   5. starts it now and prints the URL
 #
@@ -74,8 +78,17 @@ UV="$(command -v uv)"
 say "uv: $UV"
 
 # 2. Node (only needed to build the dashboard) ---------------------------------------------------
+# A release package (ems-vX.Y.Z.zip / .tar.gz from GitHub Releases) ships the dashboard prebuilt,
+# with a fingerprint of its sources. Skip Node and the build only while those sources are unchanged.
+PREBUILT=0
+if [ -f ems/web/static/dist/.prebuilt ] && [ -f ems/web/static/dist/index.html ] \
+   && [ "$(cat ems/web/static/dist/.prebuilt)" = "$(bash scripts/frontend-hash.sh 2>/dev/null || true)" ]; then
+  PREBUILT=1
+fi
 node_major() { node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'; }
-if command -v node >/dev/null 2>&1 && [ "$(node_major)" -ge 18 ] 2>/dev/null; then
+if [ "$PREBUILT" = 1 ]; then
+  say "Dashboard is prebuilt (release package); Node is not needed"
+elif command -v node >/dev/null 2>&1 && [ "$(node_major)" -ge 18 ] 2>/dev/null; then
   say "Using existing Node $(node -v)"
 else
   arch="$(uname -m)"; [ "$arch" = "arm64" ] && narch="arm64" || narch="x64"
@@ -91,8 +104,14 @@ else
 fi
 
 # 3. Build the dashboard + sync the Python env ---------------------------------------------------
-say "Building the dashboard (React/Vite)…"
-( cd ems/web/frontend && npm ci --no-audit --no-fund && npm run build )
+if [ "$PREBUILT" = 1 ]; then
+  say "Using the prebuilt dashboard"
+else
+  say "Building the dashboard (React/Vite)…"
+  ( cd ems/web/frontend && npm ci --no-audit --no-fund && npm run build )
+  # A fresh build is not the packaged one: drop a stale marker so it is never trusted later.
+  rm -f ems/web/static/dist/.prebuilt
+fi
 say "Syncing the Python environment (uv will fetch Python 3.12 if needed)…"
 "$UV" sync
 mkdir -p ems/data   # SQLite history + UI settings live here (gitignored)

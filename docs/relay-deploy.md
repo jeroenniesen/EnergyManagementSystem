@@ -70,7 +70,7 @@ Run on the VM with `az vm run-command invoke -g JN-WEU-EMSRELAY-01 -n jn-weu-ems
 | First admin | add `RELAY_ADMIN_SETUP_TOKEN=<≥32 random chars>` to `/opt/ems-relay/relay.env`, restart, open `/admin/setup`; remove the token afterwards. Or `podman exec -it ems-relay ems-relay admin create <e-mail>` |
 | Revoke a Mini | `podman exec ems-relay ems-relay mini revoke <id>` (its tunnel and streams close ≤ 30 s) |
 | Who is connected | `journalctl -u ems-relay --since -1h \| grep -E 'tunnel (connected\|disconnected)'` |
-| Update now | `systemctl start ems-relay-update; journalctl -u ems-relay-update -n 20` |
+| Update now | GitHub → Actions → **Relay deploy** (also part of every release, `docs/release-automation.md`), or `systemctl start ems-relay-update; journalctl -u ems-relay-update -n 20` |
 | Export now | `systemctl start ems-relay-export` |
 | Last update result | `systemctl status ems-relay-update; cat /var/lib/ems-relay/digest` |
 

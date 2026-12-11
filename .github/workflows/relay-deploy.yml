@@ -1,0 +1,188 @@
+name: Relay deploy
+
+# Rolls the live relay out to the signed :stable image now, instead of waiting for the nightly
+# ems-relay-update.timer (docs/release-automation.md). It never builds or promotes anything:
+# relay-image.yml publishes, verifies and promotes :stable; this only tells the VM to take it.
+#
+# Safety, in order:
+#   1. preflight: the newest relay-image.yml run on main has finished green (else :stable may be
+#      about to move, or the last build failed) and :stable resolves at the registry;
+#   2. the VM runs its own ems-relay-update.sh (systemctl start ems-relay-update): cosign verifies
+#      the digest against relay-image.yml@main, three healthy checks in a row or it rolls back to
+#      the previous image and marks the digest bad. A rollback fails this run;
+#   3. the same external checks as relay-uptime.yml, from outside Azure.
+# Infrastructure (Bicep stack) is NOT deployed from here: relay/infra/deploy.sh what-if/deploy
+# stays a manual operator step because the stack deletes resources removed from main.bicep.
+#
+# Azure access: GitHub OIDC → an Entra app with a federated credential for the environment
+# `relay-production` only, and a custom role that may only run commands on the relay VM. No
+# stored Azure secrets. Setup: relay/infra/github-oidc.sh and docs/release-automation.md.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why now (shown in the run summary)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      reason:
+        type: string
+        required: false
+        default: ""
+
+# One rollout at a time; never cancel one halfway (the VM finishes its own update anyway).
+concurrency:
+  group: relay-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RG: JN-WEU-EMSRELAY-01
+  VM: jn-weu-emsrelay-01-vm
+  REPO_IMAGE: jeroenniesen/ems-relay
+
+jobs:
+  preflight:
+    name: Preflight (image promoted, registry)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      digest: ${{ steps.stable.outputs.digest }}
+    steps:
+      - name: Newest relay image run on main finished green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/relay-image.yml/runs?branch=main&per_page=20" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request")][0] // empty
+                  | "\(.status) \(.conclusion // "-") \(.head_sha[0:7]) \(.html_url)"')
+          [ -n "$run" ] || { echo "::error::no relay-image.yml run on main yet"; exit 1; }
+          read -r status conclusion sha url <<<"$run"
+          echo "relay-image.yml on main: $status/$conclusion at $sha ($url)"
+          if [ "$status" != completed ]; then
+            echo "::error::relay-image.yml is still running on main ($url); :stable may still move. Retry when it is done."
+            exit 1
+          fi
+          if [ "$conclusion" != success ]; then
+            echo "::error::the newest relay-image.yml run on main ended $conclusion ($url); :stable was not promoted. Fix that first."
+            exit 1
+          fi
+          echo "IMAGE_RUN=$url" >> "$GITHUB_ENV"
+
+      - name: Resolve :stable at the registry
+        id: stable
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:${REPO_IMAGE}:pull" | jq -r .token)
+          digest=$(curl -fsS --retry 3 -o /dev/null -D - -I \
+            -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+            "https://ghcr.io/v2/${REPO_IMAGE}/manifests/stable" \
+            | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}')
+          case "$digest" in sha256:*) ;; *) echo "::error::could not resolve ghcr.io/${REPO_IMAGE}:stable"; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo ":stable = $digest"
+
+  rollout:
+    name: Roll out on the relay VM
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Environment-scoped: only this job can get an Azure token (federated credential subject
+    # repo:<owner>/<repo>:environment:relay-production). Restrict the environment to `main`.
+    environment:
+      name: relay-production
+      url: https://${{ vars.RELAY_UPTIME_HOST }}/health
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      DIGEST: ${{ needs.preflight.outputs.digest }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - name: Check environment variables
+        run: |
+          missing=""
+          for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing variables in the relay-production environment:$missing (docs/release-automation.md)"
+            exit 1
+          fi
+
+      # GitHub OIDC → Entra, with the az CLI that ships on the runner: no third-party login action.
+      - name: Azure login (OIDC, no stored secret)
+        run: |
+          set -euo pipefail
+          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$oidc"
+          az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" \
+            --federated-token "$oidc" --allow-no-subscriptions -o none
+          az account set -s "$AZURE_SUBSCRIPTION_ID"
+
+      - name: Run the VM's own updater (verify signature, health check, rollback)
+        run: |
+          set -euo pipefail
+          # systemctl start waits for the oneshot to finish (≤ 15 min). The script's exit status
+          # is echoed, because run-command itself always "succeeds".
+          script='rc=0; systemctl start ems-relay-update.service || rc=$?
+          journalctl -u ems-relay-update.service --since "-20min" --no-pager -o cat | tail -n 40
+          echo "running-digest=$(cat /var/lib/ems-relay/digest 2>/dev/null || echo none)"
+          systemctl is-active -q ems-relay.service && echo relay-active=yes || echo relay-active=no
+          echo "update-exit=$rc"'
+          out=$(az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
+            --scripts "$script" --query 'value[0].message' -o tsv)
+          echo "$out"
+          running=$(sed -n 's/^running-digest=//p' <<<"$out" | tail -1)
+          {
+            echo "### Relay rollout"
+            [ -z "$REASON" ] || echo "Reason: $REASON"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| \`:stable\` at the registry | \`$DIGEST\` |"
+            echo "| Running on the VM | \`$running\` |"
+            echo "| Updater exit | \`$(sed -n 's/^update-exit=//p' <<<"$out" | tail -1)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if ! grep -q '^update-exit=0$' <<<"$out"; then
+            echo "::error::the relay updater failed; it rolled back to the previous image if the new one was unhealthy (see the log above)"
+            exit 1
+          fi
+          if [ "$running" != "$DIGEST" ]; then
+            echo "::error::the VM runs $running, not :stable $DIGEST"
+            exit 1
+          fi
+
+      - name: Azure logout
+        if: always()
+        run: az logout || true
+
+  verify:
+    name: External health check
+    needs: rollout
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HOST: ${{ vars.RELAY_UPTIME_HOST }}
+    steps:
+      - name: /health, certificate and tunnel endpoint (as relay-uptime.yml)
+        run: |
+          set -euo pipefail
+          [ -n "$HOST" ] || { echo "::warning::RELAY_UPTIME_HOST is not set; skipping the external check"; exit 0; }
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --max-time 10 "https://$HOST/health"
+          echo | openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error 2>/dev/null \
+            | openssl x509 -noout -enddate -checkend 1209600
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-all-errors \
+                   --max-time 10 "https://$HOST/v1/tunnel")
+          [ "$code" = 401 ] || { echo "::error::expected 401 from /v1/tunnel, got $code"; exit 1; }
