@@ -3966,16 +3966,6 @@
         }
       }
     },
-    "Today and tomorrow": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vandaag en morgen"
-          }
-        }
-      }
-    },
     "Cheap hours": {
       "localizations": {
         "nl": {
@@ -3992,16 +3982,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dure uren"
-          }
-        }
-      }
-    },
-    "- - Battery plan": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "- - Batterijplan"
           }
         }
       }
@@ -4042,6 +4022,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom is meegerekend."
+          }
+        }
+      }
+    },
+    "Next 24 hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komende 24 uur"
           }
         }
       }

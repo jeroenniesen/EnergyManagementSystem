@@ -598,7 +598,7 @@ private struct DayGlanceChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Today and tomorrow").font(.headline)
+                Text("Next 24 hours").font(.headline)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -641,7 +641,15 @@ private struct DayGlanceChart: View {
                     legendItem(.expensive, String(localized: "Expensive hours"))
                 }
                 if !glance.soc.isEmpty {
-                    Text("- - Battery plan")
+                    HStack(spacing: 4) {
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: 4))
+                            path.addLine(to: CGPoint(x: 16, y: 4))
+                        }
+                        .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 2, dash: [4, 2]))
+                        .frame(width: 16, height: 8)
+                        Text("Battery plan")
+                    }
                 }
             }
             .font(.caption)
@@ -649,7 +657,7 @@ private struct DayGlanceChart: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Today and tomorrow"))
+        .accessibilityLabel(Text("Next 24 hours"))
         .accessibilityValue(Text(summary))
         .accessibilityHint(Text("Opens the battery plan"))
     }
