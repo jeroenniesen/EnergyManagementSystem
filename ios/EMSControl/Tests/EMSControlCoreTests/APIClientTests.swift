@@ -179,6 +179,73 @@ final class APIClientTests: XCTestCase {
         return prices
     }
 
+    // Dashboard alignment: "Stroom nu" from the same /api/prices fetch as the wash advice.
+    func testPriceOverviewStatusUsesServerTiersAndBands() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400) // a quarter-hour boundary
+        let iso = { (offset: Int) in start.addingTimeInterval(Double(offset) * 900).ISO8601Format() }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "serving_fixed_backup": false,
+            "slots": [
+                ["start": iso(0), "eur_per_kwh": 0.12, "origin": "live", "tier": "normal"],
+                ["start": iso(1), "eur_per_kwh": 0.08, "origin": "live", "tier": "cheap"],
+                ["start": iso(2), "eur_per_kwh": 0.45, "origin": "live", "tier": "expensive"],
+            ],
+            "bands": [
+                ["start": iso(0), "end": iso(1), "tier": "normal", "min_eur_per_kwh": 0.12, "max_eur_per_kwh": 0.12],
+                ["start": iso(1), "end": iso(2), "tier": "cheap", "min_eur_per_kwh": 0.08, "max_eur_per_kwh": 0.08],
+                ["start": iso(2), "end": iso(3), "tier": "expensive", "min_eur_per_kwh": 0.45, "max_eur_per_kwh": 0.45],
+            ],
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let prices = try await client.fetchPriceData()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/prices")
+
+        let now = try XCTUnwrap(prices.overview.status(at: start.addingTimeInterval(60)))
+        XCTAssertEqual(now.eurPerKwh, 0.12)
+        XCTAssertEqual(now.tier, .normal)
+        XCTAssertEqual(now.cheap?.start, start.addingTimeInterval(900))
+        XCTAssertEqual(now.cheap?.isNow, false)
+        XCTAssertEqual(now.cheap?.minEurPerKwh, 0.08)
+        XCTAssertEqual(now.expensive?.start, start.addingTimeInterval(1800))
+
+        let inCheap = try XCTUnwrap(prices.overview.status(at: start.addingTimeInterval(1000)))
+        XCTAssertEqual(inCheap.tier, .cheap)
+        XCTAssertEqual(inCheap.cheap?.isNow, true)
+        XCTAssertEqual(inCheap.cheap?.end, start.addingTimeInterval(1800))
+
+        XCTAssertNil(prices.overview.status(at: start.addingTimeInterval(3 * 900)))
+    }
+
+    func testPriceOverviewFromOlderServerShowsPriceWithoutLabels() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "serving_fixed_backup": false,
+            "slots": [["start": start.ISO8601Format(), "eur_per_kwh": 0.21, "origin": "live"]],
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let overview = try await client.fetchPriceData().overview
+        let status = try XCTUnwrap(overview.status(at: start))
+        XCTAssertEqual(status.eurPerKwh, 0.21)
+        XCTAssertNil(status.tier)
+        XCTAssertNil(status.cheap)
+        XCTAssertFalse(status.fixedBackup)
+    }
+
+    func testPriceOverviewOnFixedBackupHasNoWindows() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "serving_fixed_backup": true,
+            "slots": [["start": start.ISO8601Format(), "eur_per_kwh": 0.30, "origin": "fixed_backup"]],
+            "bands": [],
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let overview = try await client.fetchPriceData().overview
+        let status = try XCTUnwrap(overview.status(at: start))
+        XCTAssertTrue(status.fixedBackup)
+        XCTAssertNil(status.tier)
+    }
+
     func testFetchDecisionDecodesHomeState() async throws {
         let transport = RecordingTransport(data: decisionJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)

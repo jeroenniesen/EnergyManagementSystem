@@ -161,6 +161,12 @@ def test_prices_endpoint_returns_slots_and_current(local_iso, expected_slots, mo
     assert b["currency"] == "EUR"
     assert len(b["slots"]) == expected_slots
     assert b["current_eur_per_kwh"] is not None
+    # Dashboard alignment: additive tier fields, consistent with the price now.
+    assert b["tier_basis"] == "day_quartiles"
+    assert all(s["tier"] in ("cheap", "normal", "expensive") for s in b["slots"])
+    assert b["now"]["eur_per_kwh"] == b["current_eur_per_kwh"]
+    assert b["now"]["tier"] in ("cheap", "normal", "expensive")
+    assert b["bands"] and {band["tier"] for band in b["bands"]} >= {"cheap", "expensive"}
 
 
 def test_prices_endpoint_without_source():
@@ -168,6 +174,7 @@ def test_prices_endpoint_without_source():
     assert b["slots"] == []
     assert b["current_eur_per_kwh"] is None
     assert b.get("serving_fixed_backup") is False
+    assert "now" not in b  # old contract unchanged when there is no price source
 
 
 # MockSolarForecastSource uses a fixed 2×96-slot horizon from local midnight (not calendar DST).

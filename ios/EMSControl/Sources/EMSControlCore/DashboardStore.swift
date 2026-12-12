@@ -9,6 +9,8 @@ public final class DashboardStore {
     public private(set) var snapshot: MobileDashboardSnapshot?
     public private(set) var monthlyFinance: FinanceSnapshot?
     public private(set) var washAdvicePrices: WashAdvicePrices?
+    /// "Stroom nu" (dashboard alignment) — same fetch as `washAdvicePrices`.
+    public private(set) var priceOverview: PriceOverview?
     public private(set) var interactiveConnection = false
     public private(set) var isLoading = false
     public private(set) var isStale = false
@@ -323,10 +325,11 @@ public final class DashboardStore {
         let session = sessionGeneration
         washAdviceGeneration &+= 1
         let request = washAdviceGeneration
-        guard let prices = try? await client.fetchWashAdvicePrices(),
+        guard let prices = try? await client.fetchPriceData(),
               !Task.isCancelled, session == sessionGeneration, request == washAdviceGeneration,
               self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
-        washAdvicePrices = prices
+        washAdvicePrices = prices.washAdvice
+        priceOverview = prices.overview
     }
 
     /// Fallback connect path for a MANUALLY-PASTED access token (machine-token users), not the
@@ -414,6 +417,7 @@ public final class DashboardStore {
         isLoading = false
         monthlyFinance = nil
         washAdvicePrices = nil
+        priceOverview = nil
         interactiveConnection = false
     }
 

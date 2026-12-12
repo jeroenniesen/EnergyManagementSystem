@@ -151,6 +151,7 @@ from ems.planner.strategy import HysteresisState, hysteresis_status
 from ems.planner.summer import sunset_after
 from ems.planner.trading import evaluate_trading, trading_config_from_settings
 from ems.planner.validator import PlanValidation, clamp_plan_power, validate_plan
+from ems.price_tiers import price_bands, price_now, tier_by_start
 from ems.readiness import Readiness, compute_readiness, home_state
 from ems.remote.devices import (
     DEVICE_BODY_PATHS,
@@ -3374,16 +3375,25 @@ def create_app(
             }
         slots = price_source.slots()
         serving_backup = bool(getattr(price_source, "serving_fixed_backup", False))
+        now = datetime.now(UTC)
+        # Additive (dashboard alignment): cheap/normal/expensive per slot + the "price now" block,
+        # one definition for web and app. Old clients ignore these keys. No labels on the fixed
+        # backup tariff — it is a stand-in, not a market signal.
+        tiers = {} if serving_backup else tier_by_start(slots, site_tz)
         return {
             "currency": "EUR",
             "resolution": "quarter_hourly",
-            "current_eur_per_kwh": current_price(slots, datetime.now(UTC)),
+            "current_eur_per_kwh": current_price(slots, now),
             "serving_fixed_backup": serving_backup,
+            "tier_basis": "day_quartiles",
+            "now": None if serving_backup else price_now(slots, tiers, now),
+            "bands": [] if serving_backup else price_bands(slots, tiers),
             "slots": [
                 {
                     "start": s.start.isoformat(),
                     "eur_per_kwh": s.eur_per_kwh,
                     "origin": getattr(s, "origin", "live"),
+                    "tier": tiers.get(s.start),
                 }
                 for s in slots
             ],
@@ -4781,6 +4791,8 @@ def create_app(
                 return {"now": now, "current_soc": soc, "projected": projected, "need": need,
                         "deadline": deadline,
                         "price_by": {p.start: p.eur_per_kwh for p in prices_},
+                        # Display-only cheap/normal/expensive labels (same as /api/prices).
+                        "tier_by": tier_by_start(prices_, site_tz),
                         # Resolved season ('summer'/'winter') the ACTIVE plan was built with —
                         # so /api/battery-plan provenance never rebuilds the plan (or re-touches
                         # seasonal-hysteresis) to know which planner ran.
@@ -5064,6 +5076,10 @@ def create_app(
                    ))
             for p in fp["projected"]
         ]
+        # Additive: price tier per slot so the chart can shade cheap/expensive hours.
+        tier_by = fp.get("tier_by") or {}
+        for slot, p in zip(slots, fp["projected"], strict=True):
+            slot["price_tier"] = tier_by.get(p.start)
         totals = _uslot_totals(slots)
         # GRID top-up only — solar charging the battery (self-consume slots) must NOT count as a
         # top-up. The totals already split charge by source from the slot action.

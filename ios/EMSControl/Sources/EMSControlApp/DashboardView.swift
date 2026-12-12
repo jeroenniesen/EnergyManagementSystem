@@ -49,6 +49,14 @@ struct DashboardView: View {
                                 alertPreview(alert)
                             }
                             currentState(snapshot)
+                            // Dashboard alignment: "Stroom nu" — same block as the web dashboard.
+                            TimelineView(.everyMinute) { context in
+                                if !dashboardStore.demoSessionActive,
+                                   let status = dashboardStore.priceOverview?.status(at: context.date) {
+                                    PriceNowCard(status: status, now: context.date, theme: theme)
+                                        .dashboardCard(theme)
+                                }
+                            }
                             TimelineView(.everyMinute) { context in
                                 let advice = dashboardStore.washAdvicePrices?.advice(at: context.date)
                                 if dashboardStore.demoSessionActive || advice != nil {
@@ -503,6 +511,96 @@ struct DashboardView: View {
         }
         .dashboardCard(theme, tint: themeColor(alert.severity == "critical" ? theme.error : theme.amber).opacity(0.13))
         .accessibilityIdentifier("dashboard.primaryAlert")
+    }
+}
+
+/// "Stroom nu": the price this quarter-hour, whether that is cheap / normal / expensive for the
+/// day (server labels), and the next cheap and expensive windows.
+private struct PriceNowCard: View {
+    let status: PriceNowStatus
+    let now: Date
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Power price now")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(themeColor(theme.muted))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(price(status.eurPerKwh))
+                    .font(.title2.weight(.bold))
+                    .monospacedDigit()
+                if let tier = status.tier {
+                    Text(tierLabel(tier))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(tierColor(tier).opacity(0.16)))
+                        .foregroundStyle(tierColor(tier))
+                }
+            }
+            if status.fixedBackup {
+                Text("Fixed backup price: no live market prices right now.")
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            if let cheap = status.cheap {
+                Text(cheapLine(cheap))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            if let expensive = status.expensive {
+                Text(expensiveLine(expensive))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.priceNow")
+    }
+
+    private func tierLabel(_ tier: PriceNowStatus.Tier) -> String {
+        switch tier {
+        case .cheap: return String(localized: "cheap")
+        case .normal: return String(localized: "normal")
+        case .expensive: return String(localized: "expensive")
+        }
+    }
+
+    private func tierColor(_ tier: PriceNowStatus.Tier) -> Color {
+        switch tier {
+        case .cheap: return themeColor(theme.accent)
+        case .normal: return themeColor(theme.muted)
+        case .expensive: return themeColor(theme.error)
+        }
+    }
+
+    private func time(_ date: Date) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+
+    private func cheapLine(_ window: PriceNowStatus.Window) -> String {
+        if window.isNow {
+            return String(localized: "Cheap until \(time(window.end))")
+        }
+        let from = time(window.start)
+        let to = window.end.formatted(date: .omitted, time: .shortened)
+        if let low = window.minEurPerKwh {
+            return String(localized: "Cheap from \(from) to \(to) (\(price(low)))")
+        }
+        return String(localized: "Cheap from \(from) to \(to)")
+    }
+
+    private func expensiveLine(_ window: PriceNowStatus.Window) -> String {
+        if window.isNow {
+            return String(localized: "Expensive until \(time(window.end))")
+        }
+        let from = time(window.start)
+        let to = window.end.formatted(date: .omitted, time: .shortened)
+        return String(localized: "Expensive \(from)–\(to)")
     }
 }
 

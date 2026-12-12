@@ -8,6 +8,7 @@ and concurrent clients. Mocks only — no real Indevolt / HomeWizard / Tibber.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -73,6 +74,11 @@ def _app(tmp_path, *, live_read_seconds: float = 60.0, clock: FrozenClock | None
 def test_hot_endpoints_share_one_plan_build_per_cycle(tmp_path):
     """One dashboard-like poll → exactly 1 plan_with_recovery compute (cache miss)."""
     app = _app(tmp_path)
+    # The coalesce key is the wall clock floored to 60 s: a poll that straddles a minute
+    # boundary rightly builds a second plan. Start the poll well inside one window.
+    into_window = time.time() % 60.0
+    if into_window > 45.0:
+        time.sleep(60.0 - into_window + 0.5)
     builds_before = app.state.control_service.plan_builds
 
     with TestClient(app) as client:

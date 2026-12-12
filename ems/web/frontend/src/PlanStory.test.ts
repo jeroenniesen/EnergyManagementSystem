@@ -423,3 +423,46 @@ describe("PlanStory rendering", () => {
     expect(html).not.toContain("NaN");
   });
 });
+
+describe("PlanStory price tiers (dashboard alignment)", () => {
+  const nowMinute = 0;
+  const future = [0, 15, 30, 45, 60, 75, 90, 105].map((m, i) =>
+    storySlot(m, { price_tier: i < 3 ? "cheap" : i < 6 ? "normal" : "expensive" }),
+  );
+
+  test("shades cheap and expensive runs and adds them to the legend", () => {
+    const html = renderToStaticMarkup(
+      createElement(PlanStory, { story: storyData([], future, nowMinute) }),
+    );
+    expect(html.match(/data-testid="plan-story-tier-band"/g)?.length).toBe(2);
+    expect(html).toContain('data-tier="cheap"');
+    expect(html).toContain('data-tier="expensive"');
+    expect(html).toContain('data-tier-cue="cheap"');
+    expect(html).toContain('data-tier-cue="expensive"');
+    // The price at the now line.
+    expect(html).toMatch(/(nu|now) · €0\.20/);
+  });
+
+  test("older servers without price_tier render no bands", () => {
+    const plain = future.map(({ price_tier: _drop, ...rest }) => rest);
+    const html = renderToStaticMarkup(
+      createElement(PlanStory, { story: storyData([], plain, nowMinute) }),
+    );
+    expect(html).not.toContain("plan-story-tier-band");
+    expect(html).not.toContain("data-tier-cue");
+  });
+
+  test("two ribbons with the same label get distinct legend words", () => {
+    const slots = [
+      storySlot(0, { action: "discharge" }),
+      storySlot(15, { action: "self_consume" }),
+      storySlot(30, { action: "self_consume" }),
+    ];
+    const html = renderToStaticMarkup(createElement(PlanStory, { story: storyData([], slots, 0) }));
+    const legend = html.slice(html.indexOf('data-testid="plan-story-legend"'));
+    const discharge = legend.match(/data-action-cue="discharge">.*?<\/span>([^<]+)</)?.[1];
+    const self = legend.match(/data-action-cue="self_consume">.*?<\/span>([^<]+)</)?.[1];
+    expect(discharge).toBeTruthy();
+    expect(discharge).not.toBe(self);
+  });
+});

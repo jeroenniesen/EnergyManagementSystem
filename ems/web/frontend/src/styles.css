@@ -35,6 +35,15 @@
   /* TOK-03: destructive actions (.btn-danger) — fill + label colour (contrast-checked). */
   --danger-fill: #b42318;
   --danger-fill-text: #ffffff;
+  /* Price tiers (dashboard alignment): cheap = green, expensive = red; text AA on its tint. */
+  --price-cheap: #46c8a8;
+  --price-expensive: #f07a7a;
+  --price-cheap-soft: rgba(70, 200, 168, 0.16);
+  --price-cheap-text: #6fdcc0;
+  --price-normal-soft: rgba(139, 149, 165, 0.18);
+  --price-normal-text: #c3cad6;
+  --price-expensive-soft: rgba(240, 122, 122, 0.16);
+  --price-expensive-text: #f7a3a3;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -72,6 +81,14 @@
   --warn-text: var(--amber-text);
   --danger-fill: #c0392b;
   --danger-fill-text: #ffffff;
+  --price-cheap: #1f9e84;
+  --price-expensive: #d64545;
+  --price-cheap-soft: #dff3ee;
+  --price-cheap-text: #0a6f5a;
+  --price-normal-soft: #eceff4;
+  --price-normal-text: #4a5462;
+  --price-expensive-soft: #fbe4e4;
+  --price-expensive-text: #a52a2a;
 }
 
 * { box-sizing: border-box; }
@@ -690,6 +707,21 @@ body {
   fill: var(--winter);
   opacity: 0.38;
 }
+.plan-story-prices rect.plan-story-price-cheap { fill: var(--price-cheap); opacity: 0.7; }
+.plan-story-prices rect.plan-story-price-expensive { fill: var(--price-expensive); opacity: 0.7; }
+/* Dashboard alignment: cheap / expensive hour bands behind the plan. */
+.plan-story-tier { opacity: 0.11; }
+.plan-story-tier-cheap { fill: var(--price-cheap); }
+.plan-story-tier-expensive { fill: var(--price-expensive); }
+.plan-story-tier-label {
+  font-size: 12px; font-weight: 600;
+  paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round;
+}
+.plan-story-tier-label-cheap { fill: var(--price-cheap-text); }
+.plan-story-tier-label-expensive { fill: var(--price-expensive-text); }
+.legend-dot.plan-story-tier-key { opacity: 0.55; }
+.legend-dot.plan-story-tier-key.plan-story-tier-cheap { background: var(--price-cheap); }
+.legend-dot.plan-story-tier-key.plan-story-tier-expensive { background: var(--price-expensive); }
 .plan-story-prices [data-price-zero] {
   stroke: var(--muted);
   stroke-width: 1;
@@ -3578,3 +3610,21 @@ body {
 .remote-pair img { background: #fff; border-radius: 8px; }
 .remote-phone-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .remote-phone-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* ---- Stroom nu (dashboard alignment) ---- */
+.price-now {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 18px; box-shadow: var(--shadow); margin: 12px 0;
+}
+.price-now-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 2px; }
+.price-now-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 4px; }
+.price-now-price { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.price-now-unit { color: var(--muted); font-size: 14px; }
+.price-now-line { margin: 2px 0; font-size: 14px; color: var(--muted); }
+.price-tier-chip {
+  display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px;
+  align-self: center;
+}
+.price-tier-cheap { background: var(--price-cheap-soft); color: var(--price-cheap-text); }
+.price-tier-normal { background: var(--price-normal-soft); color: var(--price-normal-text); }
+.price-tier-expensive { background: var(--price-expensive-soft); color: var(--price-expensive-text); }
