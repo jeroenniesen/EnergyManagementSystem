@@ -3966,6 +3966,46 @@
         }
       }
     },
+    "Cheap hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkope uren"
+          }
+        }
+      }
+    },
+    "Expensive hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dure uren"
+          }
+        }
+      }
+    },
+    "Cheap %@–%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop %1$@–%2$@"
+          }
+        }
+      }
+    },
+    "Opens the battery plan": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opent het batterijplan"
+          }
+        }
+      }
+    },
     "Mostly on your own solar power.": {
       "localizations": {
         "nl": {
@@ -3982,6 +4022,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom is meegerekend."
+          }
+        }
+      }
+    },
+    "Next 24 hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komende 24 uur"
           }
         }
       }

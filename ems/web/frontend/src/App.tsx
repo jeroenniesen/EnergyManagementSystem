@@ -1328,6 +1328,8 @@ export function App() {
           cheap/expensive hours, in the same order as the app. */}
       {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
       {view === "dashboard" && !error && <PriceNow prices={prices} />}
+      {/* Same order as the app: price now, then the wash moment, then money. */}
+      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
 
       {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
       {view === "dashboard" && !error && (
@@ -1339,7 +1341,6 @@ export function App() {
           }}
         />
       )}
-      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
       {view === "dashboard" && !error && (
         <GoLiveNudge show={shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
       )}

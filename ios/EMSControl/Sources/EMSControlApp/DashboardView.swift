@@ -76,6 +76,21 @@ struct DashboardView: View {
                                     .accessibilityIdentifier("dashboard.washTip")
                                 }
                             }
+                            // Dashboard alignment: the day at a glance (cheap/expensive hours + battery plan),
+                            // same story as the web chart; tap opens the full battery plan.
+                            TimelineView(.everyMinute) { context in
+                                if !dashboardStore.demoSessionActive,
+                                   let glance = DayGlance(snapshot: snapshot,
+                                                          prices: dashboardStore.priceOverview,
+                                                          now: context.date) {
+                                    NavigationLink(value: Route.plan) {
+                                        DayGlanceChart(glance: glance, theme: theme)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .dashboardCard(theme)
+                                    .accessibilityIdentifier("dashboard.dayGlance")
+                                }
+                            }
                             nextSection(snapshot)
                             savingsSection(snapshot)
                             NavigationLink(value: Route.system) {
@@ -543,6 +558,129 @@ struct DashboardView: View {
         }
         .dashboardCard(theme, tint: themeColor(alert.severity == "critical" ? theme.error : theme.amber).opacity(0.13))
         .accessibilityIdentifier("dashboard.primaryAlert")
+    }
+}
+
+/// Data for the compact day chart on Thuis: the next 24 hours of cheap/expensive bands and the
+/// planned battery level. `nil` when there is neither.
+private struct DayGlance {
+    struct Point: Identifiable {
+        let date: Date
+        let soc: Double
+        var id: Date { date }
+    }
+
+    let range: ClosedRange<Date>
+    let bands: [PriceBandWindow]
+    let soc: [Point]
+    let now: Date
+
+    init?(snapshot: MobileDashboardSnapshot, prices: PriceOverview?, now: Date) {
+        let range = now...now.addingTimeInterval(24 * 60 * 60)
+        let bands = prices?.bandWindows(in: range) ?? []
+        let soc = snapshot.energyStory.slots.compactMap { slot -> Point? in
+            guard let date = ISOTimestamp.parse(slot.start), range.contains(date),
+                  let value = slot.socPct, value.isFinite else { return nil }
+            return Point(date: date, soc: min(max(value, 0), 100))
+        }
+        guard !bands.isEmpty || soc.count > 1 else { return nil }
+        self.range = range
+        self.bands = bands
+        self.soc = soc
+        self.now = now
+    }
+}
+
+private struct DayGlanceChart: View {
+    let glance: DayGlance
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Next 24 hours").font(.headline)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            Chart {
+                ForEach(glance.bands) { band in
+                    RectangleMark(
+                        xStart: .value("Start", band.start),
+                        xEnd: .value("End", band.end),
+                        yStart: .value("Low", 0),
+                        yEnd: .value("High", 100)
+                    )
+                    .foregroundStyle(color(band.tier).opacity(0.18))
+                }
+                ForEach(glance.soc) { point in
+                    LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc))
+                        .foregroundStyle(themeColor(theme.text))
+                        .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                        .interpolationMethod(.monotone)
+                }
+                RuleMark(x: .value("Now", glance.now))
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            .chartXScale(domain: glance.range)
+            .chartYScale(domain: 0...100)
+            .chartYAxis(.hidden)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                    AxisValueLabel(format: .dateTime.hour())
+                }
+            }
+            .frame(height: 120)
+            .accessibilityHidden(true)
+            HStack(spacing: 12) {
+                if glance.bands.contains(where: { $0.tier == .cheap }) {
+                    legendItem(.cheap, String(localized: "Cheap hours"))
+                }
+                if glance.bands.contains(where: { $0.tier == .expensive }) {
+                    legendItem(.expensive, String(localized: "Expensive hours"))
+                }
+                if !glance.soc.isEmpty {
+                    HStack(spacing: 4) {
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: 4))
+                            path.addLine(to: CGPoint(x: 16, y: 4))
+                        }
+                        .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 2, dash: [4, 2]))
+                        .frame(width: 16, height: 8)
+                        Text("Battery plan")
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(themeColor(theme.muted))
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Next 24 hours"))
+        .accessibilityValue(Text(summary))
+        .accessibilityHint(Text("Opens the battery plan"))
+    }
+
+    private var summary: String {
+        glance.bands.map { band in
+            let from = band.start.formatted(date: .omitted, time: .shortened)
+            let to = band.end.formatted(date: .omitted, time: .shortened)
+            return band.tier == .cheap
+                ? String(localized: "Cheap \(from)–\(to)")
+                : String(localized: "Expensive \(from)–\(to)")
+        }.joined(separator: ", ")
+    }
+
+    private func legendItem(_ tier: PriceNowStatus.Tier, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(color(tier).opacity(0.5)).frame(width: 10, height: 10)
+            Text(text)
+        }
+    }
+
+    private func color(_ tier: PriceNowStatus.Tier) -> Color {
+        tier == .cheap ? themeColor(theme.accent) : themeColor(theme.error)
     }
 }
 

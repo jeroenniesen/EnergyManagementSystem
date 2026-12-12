@@ -215,6 +215,10 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(inCheap.cheap?.end, start.addingTimeInterval(1800))
 
         XCTAssertNil(prices.overview.status(at: start.addingTimeInterval(3 * 900)))
+
+        let windows = prices.overview.bandWindows(in: start.addingTimeInterval(1200)...start.addingTimeInterval(3 * 900))
+        XCTAssertEqual(windows.map(\.tier), [.cheap, .expensive])
+        XCTAssertEqual(windows.first?.start, start.addingTimeInterval(1200)) // clipped to the range
     }
 
     func testPriceOverviewFromOlderServerShowsPriceWithoutLabels() async throws {
