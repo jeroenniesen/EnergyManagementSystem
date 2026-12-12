@@ -142,6 +142,11 @@ public struct APIClient: Sendable {
         return (wash, overview)
     }
 
+    /// The shared 24 h wash advice (web Home, app and push use the same scoring).
+    public func fetchApplianceTipAhead() async throws -> ApplianceTipResponse {
+        try await get("api/appliance-tip?horizon=24h", as: ApplianceTipResponse.self)
+    }
+
     public func fetchApplianceTip() async throws -> ApplianceTip? {
         try await get("api/appliance-tip", as: ApplianceTipResponse.self).advice
     }

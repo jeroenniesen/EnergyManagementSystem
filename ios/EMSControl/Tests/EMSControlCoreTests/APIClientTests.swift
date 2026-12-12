@@ -246,6 +246,41 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(status.tier)
     }
 
+    // Dashboard alignment: one wash advice from the server (?horizon=24h), app estimate as fallback.
+    func testApplianceTipAheadDecodesSharedAdvice() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "horizon_hours": 24,
+            "advice": [
+                "kind": "shift", "start": start.addingTimeInterval(3600).ISO8601Format(),
+                "end": start.addingTimeInterval(3 * 3600).ISO8601Format(), "saving_eur": 0.27,
+                "avg_eur_per_kwh": 0.08, "assumed_kwh": 2.2, "uses_solar": true,
+                "time_zone": "Europe/Amsterdam", "quiet_hours": "22:00-07:00",
+            ],
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let response = try await client.fetchApplianceTipAhead()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/appliance-tip")
+        XCTAssertEqual(transport.lastRequest?.url?.query, "horizon=24h")
+        XCTAssertEqual(response.horizonHours, 24)
+        let tip = try XCTUnwrap(response.advice)
+        XCTAssertTrue(tip.usesSolar)
+        XCTAssertTrue(tip.respectsQuietHours)
+        XCTAssertEqual(tip.washAdvice(at: start),
+                       .wait(start: start.addingTimeInterval(3600), end: start.addingTimeInterval(3 * 3600), savingEUR: 0.27))
+        XCTAssertEqual(tip.washAdvice(at: start.addingTimeInterval(4000)), .startNow)
+        XCTAssertNil(tip.washAdvice(at: start.addingTimeInterval(3 * 3600)))
+    }
+
+    func testApplianceTipFromOlderServerHasNoHorizon() async throws {
+        let data = try JSONSerialization.data(withJSONObject: ["advice": NSNull()])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let response = try await client.fetchApplianceTipAhead()
+        XCTAssertNil(response.horizonHours)
+        XCTAssertNil(response.advice)
+    }
+
     func testFetchDecisionDecodesHomeState() async throws {
         let transport = RecordingTransport(data: decisionJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)

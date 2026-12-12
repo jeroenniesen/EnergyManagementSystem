@@ -6816,6 +6816,7 @@ def create_app(
         sources=consumer_sources,
         settings_store=settings_store,
         advice_inputs=_consumer_start_advice_inputs,
+        now_utc=_now_utc,  # the app clock (wall clock in production; pinned in tests)
     ))
     app.include_router(build_plan_router(ctx, plan_service))
     app.include_router(build_report_router(ctx, report_service))

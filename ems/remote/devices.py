@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from ems.storage.auth import Principal
+from ems.storage.sqlite_guard import run_pragma
 
 PAIRING_TTL = timedelta(minutes=10)
 DEVICE_TTL = timedelta(days=90)
@@ -215,7 +216,7 @@ class DeviceStore:
     async def _connect(self) -> aiosqlite.Connection:
         db = await aiosqlite.connect(self.db_path, isolation_level=None)
         db.row_factory = aiosqlite.Row
-        await db.execute("PRAGMA busy_timeout=5000")
+        await run_pragma(db, "PRAGMA busy_timeout=5000")
         if not self._ready:
             for ddl in _DDL:
                 await db.execute(ddl)
