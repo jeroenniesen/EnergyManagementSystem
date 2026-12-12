@@ -183,6 +183,55 @@ public struct PriceNowStatus: Equatable, Sendable {
     public let expensive: Window?
 }
 
+/// "Vandaag verbruikt" (dashboard alignment): today's house use split by source, from
+/// `/api/energy-distribution` (a rollup of recorded history, no device reads). All optional.
+public struct UsageToday: Decodable, Equatable, Sendable {
+    public let hasData: Bool?
+    public let homeKwh: Double?
+    public let carKwh: Double?
+    public let solarToHome: Double?
+    public let batteryToHome: Double?
+    public let gridToHome: Double?
+
+    public init(hasData: Bool?, homeKwh: Double?, carKwh: Double?, solarToHome: Double?,
+                batteryToHome: Double?, gridToHome: Double?) {
+        self.hasData = hasData
+        self.homeKwh = homeKwh
+        self.carKwh = carKwh
+        self.solarToHome = solarToHome
+        self.batteryToHome = batteryToHome
+        self.gridToHome = gridToHome
+    }
+
+    public struct Part: Equatable, Sendable {
+        public enum Source: String, Sendable { case battery, solar, grid }
+        public let source: Source
+        public let kwh: Double
+        public let share: Double
+    }
+
+    /// Battery / solar / grid parts with their share of the total, or `nil` while there is
+    /// nothing worth showing yet (no data, or under 0.05 kWh).
+    public var parts: [Part]? {
+        guard hasData != false else { return nil }
+        let clean = { (value: Double?) -> Double in
+            guard let value, value.isFinite, value > 0 else { return 0 }
+            return value
+        }
+        let values: [(Part.Source, Double)] = [
+            (.battery, clean(batteryToHome)), (.solar, clean(solarToHome)), (.grid, clean(gridToHome)),
+        ]
+        let sum = values.reduce(0) { $0 + $1.1 }
+        guard sum > 0, totalKwh >= 0.05 else { return nil }
+        return values.map { Part(source: $0.0, kwh: $0.1, share: $0.1 / sum) }
+    }
+
+    public var totalKwh: Double {
+        if let homeKwh, homeKwh.isFinite, homeKwh > 0 { return homeKwh }
+        return [batteryToHome, solarToHome, gridToHome].compactMap { $0 }.filter { $0 > 0 }.reduce(0, +)
+    }
+}
+
 public struct ApplianceTipResponse: Decodable, Sendable {
     public let advice: ApplianceTip?
     /// Set only by servers that serve the shared 24 h dashboard advice (`?horizon=24h`). An older

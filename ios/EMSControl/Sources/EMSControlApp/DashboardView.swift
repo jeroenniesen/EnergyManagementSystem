@@ -209,14 +209,16 @@ struct DashboardView: View {
                 async let finance: Void = dashboardStore.refreshMonthlyFinance()
                 async let notifications: Void = notificationsStore.refresh()
                 async let washTip: Void = dashboardStore.refreshWashAdvice()
-                _ = await (finance, notifications, washTip)
+                async let usage: Void = dashboardStore.refreshUsageToday()
+                _ = await (finance, notifications, washTip, usage)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active, dashboardStore.client != nil else { return }
                 while !Task.isCancelled {
                     async let finance: Void = dashboardStore.refreshMonthlyFinance()
                     async let washTip: Void = dashboardStore.refreshWashAdvice()
-                    _ = await (finance, washTip)
+                    async let usage: Void = dashboardStore.refreshUsageToday()
+                    _ = await (finance, washTip, usage)
                     try? await Task.sleep(for: .seconds(300))
                 }
             }
@@ -337,6 +339,11 @@ struct DashboardView: View {
 
             Divider().padding(.vertical, 3)
             batteryReading(soc, lastKnown: false)
+            if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
+               let parts = usage.parts {
+                Divider().padding(.vertical, 3)
+                UsageTodayView(total: usage.totalKwh, parts: parts, theme: theme)
+            }
         }
         .dashboardCard(theme)
     }
@@ -536,6 +543,65 @@ struct DashboardView: View {
         }
         .dashboardCard(theme, tint: themeColor(alert.severity == "critical" ? theme.error : theme.amber).opacity(0.13))
         .accessibilityIdentifier("dashboard.primaryAlert")
+    }
+}
+
+/// "Vandaag verbruikt": today's house use and how much came from battery, solar and grid.
+private struct UsageTodayView: View {
+    let total: Double
+    let parts: [UsageToday.Part]
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(kwh(total)) used today")
+                .font(.subheadline.weight(.semibold))
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    ForEach(parts, id: \.source) { part in
+                        Rectangle()
+                            .fill(color(part.source))
+                            .frame(width: proxy.size.width * part.share)
+                    }
+                }
+            }
+            .frame(height: 8)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { legend }
+                VStack(alignment: .leading, spacing: 2) { legend }
+            }
+            .font(.caption)
+            .foregroundStyle(themeColor(theme.muted))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.usageToday")
+    }
+
+    @ViewBuilder private var legend: some View {
+        ForEach(parts, id: \.source) { part in
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2).fill(color(part.source)).frame(width: 9, height: 9)
+                Text("\(label(part.source)) \(kwh(part.kwh))")
+            }
+        }
+    }
+
+    private func label(_ source: UsageToday.Part.Source) -> String {
+        switch source {
+        case .battery: return String(localized: "Battery")
+        case .solar: return String(localized: "Solar")
+        case .grid: return String(localized: "Grid")
+        }
+    }
+
+    private func color(_ source: UsageToday.Part.Source) -> Color {
+        switch source {
+        case .battery: return themeColor(theme.accent)
+        case .solar: return themeColor(theme.amber)
+        case .grid: return themeColor(theme.muted)
+        }
     }
 }
 

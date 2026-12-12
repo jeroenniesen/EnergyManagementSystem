@@ -3628,3 +3628,19 @@ body {
 .price-tier-cheap { background: var(--price-cheap-soft); color: var(--price-cheap-text); }
 .price-tier-normal { background: var(--price-normal-soft); color: var(--price-normal-text); }
 .price-tier-expensive { background: var(--price-expensive-soft); color: var(--price-expensive-text); }
+
+/* ---- Vandaag verbruikt (dashboard alignment) ---- */
+.usage-today {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 18px; box-shadow: var(--shadow); margin: 12px 0;
+}
+.usage-today-title { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.usage-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--panel-2); }
+.usage-seg { display: block; height: 100%; }
+.usage-battery { background: var(--accent); }
+.usage-solar { background: var(--summer); }
+.usage-grid { background: var(--muted); }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.usage-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.usage-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.usage-car { margin: 4px 0 0; font-size: 13px; color: var(--muted); }

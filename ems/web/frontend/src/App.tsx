@@ -67,6 +67,7 @@ import {
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { Opportunities } from "./Opportunities";
 import { PriceNow, usePrices } from "./PriceNow";
+import { UsageToday, useUsageToday } from "./UsageToday";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
 import { GoLiveNudge } from "./GoLive";
 import { shouldNudgeGoLive } from "./goLiveModel";
@@ -603,6 +604,7 @@ export function App() {
   // "Jouw zet vandaag": cheapest window for a flexible appliance run (advice only).
   const todaysMove = useTodaysMove();
   const prices = usePrices();
+  const usageToday = useUsageToday();
   const [report, setReport] = useState<Report | null>(null);
   const emptyFreshness = (): TileFreshness => ({ updatedAt: null, stale: true });
   const [tileFreshness, setTileFreshness] = useState({
@@ -1322,7 +1324,9 @@ export function App() {
         </section>
       )}
 
-      {/* Dashboard alignment: price now + next cheap/expensive hours, same block as the app. */}
+      {/* Dashboard alignment: today's usage (battery / solar / grid), then price now + next
+          cheap/expensive hours, in the same order as the app. */}
+      {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
       {view === "dashboard" && !error && <PriceNow prices={prices} />}
 
       {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}

@@ -3956,6 +3956,16 @@
         }
       }
     },
+    "%@ used today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vandaag %@ verbruikt"
+          }
+        }
+      }
+    },
     "Mostly on your own solar power.": {
       "localizations": {
         "nl": {

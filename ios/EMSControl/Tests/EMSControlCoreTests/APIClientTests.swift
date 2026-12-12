@@ -281,6 +281,40 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(response.advice)
     }
 
+    func testUsageTodaySplitsHouseUseBySource() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "date": "2026-12-11", "has_data": true, "home_kwh": 9.6, "car_kwh": 0.0,
+            "battery_to_home": 4.8, "solar_to_home": 2.1, "grid_to_home": 2.7,
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let usage = try await client.fetchUsageToday()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/energy-distribution")
+        XCTAssertEqual(usage.totalKwh, 9.6)
+        let parts = try XCTUnwrap(usage.parts)
+        XCTAssertEqual(parts.map(\.source), [.battery, .solar, .grid])
+        XCTAssertEqual(parts[0].share, 0.5, accuracy: 0.001)
+
+        let empty = UsageToday(hasData: false, homeKwh: nil, carKwh: nil, solarToHome: nil,
+                               batteryToHome: nil, gridToHome: nil)
+        XCTAssertNil(empty.parts)
+    }
+
+    // Yesterday's total must not stay under "today" after midnight until the next refresh.
+    @MainActor
+    func testUsageTodayIsHiddenOnceTheDayTurns() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "date": "2026-12-11", "has_data": true, "home_kwh": 9.6,
+            "battery_to_home": 4.8, "solar_to_home": 2.1, "grid_to_home": 2.7,
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let store = DashboardStore(client: client)
+        await store.refreshUsageToday()
+        XCTAssertNotNil(store.usageTodayIfCurrent(at: Date()))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        XCTAssertNil(store.usageTodayIfCurrent(at: tomorrow))
+    }
+
     func testFetchDecisionDecodesHomeState() async throws {
         let transport = RecordingTransport(data: decisionJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
