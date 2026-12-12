@@ -39,6 +39,25 @@ STORE_NAMES = ("history", "settings", "audit", "auth", "cache", "control_state")
 _short_busy: ContextVar[bool] = ContextVar("ems_sqlite_short_busy", default=False)
 _writer_name: ContextVar[str] = ContextVar("ems_sqlite_writer", default="store")
 
+async def run_pragma(db, sql: str) -> list:
+    """Run a PRAGMA on an aiosqlite connection and finish its statement.
+
+    Many PRAGMAs return a row (``journal_mode=WAL`` → ``wal``, ``busy_timeout=N`` → ``N``).
+    A bare ``await db.execute(...)`` leaves that statement un-stepped until the cursor is
+    garbage collected. SQLite 3.55 (bundled with newer Python builds) then fails the
+    connection's next DDL with ``database schema has changed`` once another connection has
+    changed the schema in between — which is exactly what store start-up does.
+    """
+    cur = await db.execute(sql)
+    try:
+        fetchall = getattr(cur, "fetchall", None)  # test doubles may return a bare value
+        return list(await fetchall()) if fetchall is not None else []
+    finally:
+        close = getattr(cur, "close", None)
+        if close is not None:
+            await close()
+
+
 def is_sqlite_lock_error(exc: BaseException) -> bool:
     """True for SQLite's transient writer contention (not a dead connection)."""
     if not isinstance(exc, sqlite3.OperationalError):
@@ -66,12 +85,12 @@ async def short_busy_connection(db, *, default_ms: int) -> AsyncIterator[None]:
     if not _short_busy.get():
         yield
         return
-    await db.execute(f"PRAGMA busy_timeout={SHORT_BUSY_MS}")
+    await run_pragma(db, f"PRAGMA busy_timeout={SHORT_BUSY_MS}")
     try:
         yield
     finally:
         try:
-            await db.execute(f"PRAGMA busy_timeout={int(default_ms)}")
+            await run_pragma(db, f"PRAGMA busy_timeout={int(default_ms)}")
         except Exception:
             _log.debug("could not restore busy_timeout", exc_info=True)
 

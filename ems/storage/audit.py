@@ -12,7 +12,12 @@ import aiosqlite
 
 from ems.perf import atimed
 from ems.storage.history import _connection_is_dead, _log, self_healing
-from ems.storage.sqlite_guard import hold_db_writer, run_async_write, short_busy_connection
+from ems.storage.sqlite_guard import (
+    hold_db_writer,
+    run_async_write,
+    run_pragma,
+    short_busy_connection,
+)
 
 _BUSY_TIMEOUT_MS = 5000  # see ems/storage/history.py for the WAL/synchronous/timeout rationale
 
@@ -41,8 +46,8 @@ class AuditStore:
                     conn = aiosqlite.connect(self.db_path)
                     conn._thread.daemon = True  # see HistoryStore._connection() for rationale
                     db = await conn
-                    await db.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
-                    await db.execute("PRAGMA synchronous=NORMAL")  # WAL-safe; see HistoryStore
+                    await run_pragma(db, f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+                    await run_pragma(db, "PRAGMA synchronous=NORMAL")  # WAL-safe; see HistoryStore
                     self._db = db
         return self._db
 
@@ -121,7 +126,7 @@ class AuditStore:
 
     async def init(self) -> None:
         async with self._write_conn() as db:
-            await db.execute("PRAGMA journal_mode=WAL")
+            await run_pragma(db, "PRAGMA journal_mode=WAL")
             await db.execute(
                 "CREATE TABLE IF NOT EXISTS audit_log "
                 "(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, category TEXT NOT NULL, "

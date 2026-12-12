@@ -421,15 +421,18 @@ def test_appliance_tip_ahead_horizon_answers_on_demo_prices(monkeypatch):
     from datetime import UTC
     from zoneinfo import ZoneInfo
 
+    from ems.clock import FrozenClock
     from ems.sources import prices as prices_mod
     from ems.sources.prices import MockPriceSource
     from ems.tests.conftest import freeze_wall_clock_utc
 
-    freeze_wall_clock_utc(monkeypatch, _parse_amsterdam_local("2026-12-11T21:57").astimezone(UTC))
+    frozen = _parse_amsterdam_local("2026-12-11T21:57").astimezone(UTC)
+    freeze_wall_clock_utc(monkeypatch, frozen)
     tz = ZoneInfo("Europe/Amsterdam")
     app = create_app(
         MockSource(), dry_run=True, dev_mode="mock",
         price_source=MockPriceSource(tz, clock=prices_mod._utcnow), tz=tz,
+        clock=FrozenClock(frozen),  # the route's "now" too, not just the price curve
     )
     client = TestClient(app)
     ahead = client.get("/api/appliance-tip?horizon=24h").json()
