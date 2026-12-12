@@ -17,7 +17,12 @@ from ems.domain import RawSample
 from ems.load_model import DerivedSample
 from ems.perf import atimed
 from ems.storage.migrations import Migration, has_table, run_migrations
-from ems.storage.sqlite_guard import hold_db_writer, run_async_write, short_busy_connection
+from ems.storage.sqlite_guard import (
+    hold_db_writer,
+    run_async_write,
+    run_pragma,
+    short_busy_connection,
+)
 
 _log = logging.getLogger("ems.storage")
 
@@ -606,13 +611,13 @@ class HistoryStore:
                     # keep the interpreter alive at exit.
                     conn._thread.daemon = True
                     db = await conn
-                    await db.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+                    await run_pragma(db, f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
                     # WAL + synchronous=NORMAL is SQLite's recommended concurrency pairing: still
                     # crash-safe (only a power/OS crash can drop the LAST commit — acceptable for
                     # this best-effort telemetry store), but it drops the per-commit fsync that,
                     # under WAL, stretched the write-lock hold and starved sibling-store writers
                     # under parallel load. Per-connection PRAGMA, so it is set on every open here.
-                    await db.execute("PRAGMA synchronous=NORMAL")
+                    await run_pragma(db, "PRAGMA synchronous=NORMAL")
                     self._db = db
         return self._db
 
@@ -721,12 +726,12 @@ class HistoryStore:
         # WAL allows concurrent reads during writes. Create both tables in one transaction
         # (single commit) so they appear atomically — a crash can't leave one without the other.
         async with self._write_conn() as db:
-            await db.execute("PRAGMA journal_mode=WAL")
+            await run_pragma(db, "PRAGMA journal_mode=WAL")
             # INCREMENTAL auto-vacuum lets maintenance reclaim space freed by retention purges
             # without a full table-locking VACUUM. Only takes effect on a fresh DB (set before the
             # first table AND before any header write); harmless no-op on an existing one (retention
             # still bounds row growth).
-            await db.execute("PRAGMA auto_vacuum=INCREMENTAL")
+            await run_pragma(db, "PRAGMA auto_vacuum=INCREMENTAL")
             # "Existing history schema?" is keyed off raw_samples (our v0 ROOT table), NOT "any
             # table" — the SQLite file is shared with the audit/settings/cache stores, so their
             # tables must not make a brand-new history schema look already-migrated. An EXISTING
@@ -857,7 +862,7 @@ class HistoryStore:
             # stamp straight to the latest version — the numbered migrations would only re-create
             # what exists and find no raw history to backfill.
             if not existing:
-                await db.execute(f"PRAGMA user_version = {int(LATEST_SCHEMA_VERSION)}")
+                await run_pragma(db, f"PRAGMA user_version = {int(LATEST_SCHEMA_VERSION)}")
                 await db.commit()
 
     @staticmethod
@@ -907,8 +912,8 @@ class HistoryStore:
         and reclaim space freed by purges (incremental_vacuum is a no-op unless auto_vacuum is on).
         Best-effort and non-fatal — a busy DB just retries next cycle."""
         async with self._write_conn() as db:
-            await db.execute("PRAGMA incremental_vacuum")
-            await db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            await run_pragma(db, "PRAGMA incremental_vacuum")
+            await run_pragma(db, "PRAGMA wal_checkpoint(TRUNCATE)")
             await db.commit()
 
     async def backup_to(self, dest_path: str) -> int:

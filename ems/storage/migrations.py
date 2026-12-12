@@ -41,6 +41,8 @@ from dataclasses import dataclass
 
 import aiosqlite
 
+from ems.storage.sqlite_guard import run_pragma
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 
 
@@ -100,7 +102,7 @@ async def run_migrations(
         fresh = not await has_user_tables(db)
     if current == 0 and fresh:
         # Nothing to migrate: the caller's baseline schema already built everything. Stamp only.
-        await db.execute(f"PRAGMA user_version = {int(latest)}")
+        await run_pragma(db, f"PRAGMA user_version = {int(latest)}")
         await db.commit()
         return latest
     for m in sorted(migrations, key=lambda x: x.version):
@@ -112,7 +114,7 @@ async def run_migrations(
         await db.execute("BEGIN")
         try:
             await m.apply(db)
-            await db.execute(f"PRAGMA user_version = {int(m.version)}")
+            await run_pragma(db, f"PRAGMA user_version = {int(m.version)}")
             await db.commit()
         except Exception:
             await db.rollback()
