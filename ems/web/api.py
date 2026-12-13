@@ -113,6 +113,7 @@ from ems.diagnostics import build_diagnostics, overall_status
 from ems.domain import BatteryIntent, IntelligenceState, PhysicalMode
 from ems.economics import EconomicSnapshot
 from ems.energy_flow import build_daily_flows, charge_kind
+from ems.enough_until import enough_until
 from ems.ev_advisor import advise_charge_window
 from ems.finance import (
     VS_AUTO_MODEL_NOTE,
@@ -5671,6 +5672,11 @@ def create_app(
             "reason": structured,
             # B-63 / #88: calibrated-band probability that tonight's evening peak is covered.
             "evening_peak_coverage": peak_coverage,
+            # Dashboard redesign phase 2: the ring's "genoeg tot" marker (additive, display only).
+            "enough_until": (
+                enough_until(slots, fp["current_soc"], reserve, end)
+                if status in ("on_track", "needs_topup", "behind_target") else None
+            ),
         }
 
     async def _past_story(reserve_pct: float) -> dict:

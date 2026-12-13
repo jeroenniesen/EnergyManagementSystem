@@ -173,4 +173,6 @@ export type BatteryPlanData = {
     peak_kwh_expected: number | null;
     available_kwh: number | null;
   };
+  /** Dashboard redesign phase 2 — the ring's "genoeg tot" marker; absent on older servers. */
+  enough_until?: { at: string; kind: "refill" | "reserve" | "horizon" } | null;
 };

@@ -1,0 +1,282 @@
+// The battery control sheet (dashboard redesign phase 2, owner decision 2026-12-13): opened from
+// the "Batterij: Automatisch · Bedienen" pill in the status band. Three choices, the same as the
+// app: Automatisch, Vol houden (1–8 h) and Nu bijladen (to a level by a time). Each choice shows
+// what it does before it is sent, then an honest confirmation: "Doorgegeven" when the system steers
+// the battery, "Bewaard" when it only watches. The detailed Handmatig card stays under "Meer".
+import { useEffect, useRef, useState } from "react";
+
+import { apiFetch } from "./auth";
+import { Icon } from "./icons";
+import { localized } from "./i18n";
+
+const MAX_HOLD_HOURS = 8;
+
+const T = localized({
+  nl: {
+    title: "Batterij bedienen",
+    close: "Sluiten",
+    auto: "Automatisch",
+    autoHint: "Het systeem kiest zelf wanneer de batterij laadt en ontlaadt.",
+    backToAuto: "Terug naar automatisch",
+    hold: "Vol houden",
+    holdHint: "De batterij laadt en ontlaadt niet en houdt vast wat erin zit. Daarna gaat ze vanzelf terug naar automatisch.",
+    hours: (h: number) => (h === 1 ? "1 uur" : `${h} uur`),
+    holdGo: (h: number) => `Houd ${h === 1 ? "1 uur" : `${h} uur`} vol`,
+    charge: "Nu bijladen",
+    chargeHint: "Laadt van het net tot het gekozen niveau, ook als het nu niet het goedkoopst is.",
+    target: "Tot",
+    readyAt: "Klaar om",
+    chargeGo: (pct: number, t: string) => `Laad tot ${pct}% vóór ${t}`,
+    sending: "Doorgeven…",
+    sent: "Doorgegeven. De batterij neemt het binnen een paar minuten over.",
+    saved: "Bewaard. Het systeem kijkt nu alleen mee, dus de batterij wordt niet aangestuurd.",
+    failed: "Dat lukte niet. Er is niets veranderd.",
+    forbidden: "Je mag de batterij niet bedienen met dit account.",
+    readOnly: "Alleen lezen: bedienen kan met een account dat mag bedienen.",
+  },
+  en: {
+    title: "Battery control",
+    close: "Close",
+    auto: "Automatic",
+    autoHint: "The system decides when the battery charges and discharges.",
+    backToAuto: "Back to automatic",
+    hold: "Hold full",
+    holdHint: "The battery neither charges nor discharges and keeps what it has. Then it returns to automatic by itself.",
+    hours: (h: number) => (h === 1 ? "1 hour" : `${h} hours`),
+    holdGo: (h: number) => `Hold full for ${h === 1 ? "1 hour" : `${h} hours`}`,
+    charge: "Charge now",
+    chargeHint: "Charges from the grid to the chosen level, even if now isn't the cheapest moment.",
+    target: "To",
+    readyAt: "Ready by",
+    chargeGo: (pct: number, t: string) => `Charge to ${pct}% by ${t}`,
+    sending: "Sending…",
+    sent: "Sent. The battery takes over within a few minutes.",
+    saved: "Saved. The system is only watching, so the battery isn't steered.",
+    failed: "That didn't work. Nothing changed.",
+    forbidden: "This account can't control the battery.",
+    readOnly: "Read only: control needs an account that may operate.",
+  },
+});
+
+export type ControlState = {
+  holdActive: boolean;
+  holdSecondsLeft: number;
+  chargeActive: boolean;
+  chargeTarget: number | null;
+};
+
+type Phase = "idle" | "sending" | "sent" | "saved" | "failed" | "forbidden";
+
+async function send(path: string, method: string, body?: unknown): Promise<number> {
+  const r = await apiFetch(path, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return r.status;
+}
+
+export function BatteryControlSheet({
+  open,
+  onClose,
+  state,
+  watchOnly,
+  canOperate,
+  onChanged,
+}: {
+  open: boolean;
+  onClose: () => void;
+  state: ControlState;
+  watchOnly: boolean;
+  canOperate: boolean;
+  onChanged: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [hours, setHours] = useState(4);
+  const [target, setTarget] = useState(80);
+  const [readyAt, setReadyAt] = useState("07:00");
+  const [phase, setPhase] = useState<Phase>("idle");
+
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) {
+      setPhase("idle");
+      d.showModal?.();
+      if (!d.showModal) d.setAttribute("open", "");
+    } else if (!open && d.open) {
+      d.close?.();
+    }
+  }, [open]);
+
+  async function run(steps: Array<[string, string, unknown?]>) {
+    setPhase("sending");
+    try {
+      for (const [path, method, body] of steps) {
+        const status = await send(path, method, body);
+        if (status === 403) {
+          setPhase("forbidden");
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          setPhase("failed");
+          return;
+        }
+      }
+      setPhase(watchOnly ? "saved" : "sent");
+      onChanged();
+    } catch {
+      setPhase("failed");
+    }
+  }
+
+  // "HH:MM" → the next moment at that clock time, as an ISO instant (today, or tomorrow if passed).
+  function nextOccurrence(hhmm: string): string {
+    const [h, m] = hhmm.split(":").map(Number);
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+    return d.toISOString();
+  }
+
+  const manual = state.holdActive || state.chargeActive;
+  const busy = phase === "sending";
+  const disabled = busy || !canOperate;
+
+  return (
+    <dialog
+      ref={ref}
+      className="control-sheet"
+      data-testid="control-sheet"
+      aria-labelledby="control-sheet-title"
+      onClose={onClose}
+      onCancel={onClose}
+    >
+      <div className="control-sheet-head">
+        <h2 id="control-sheet-title">{T.title}</h2>
+        <button type="button" className="control-sheet-close" onClick={onClose} aria-label={T.close}
+          data-testid="control-sheet-close">
+          ×
+        </button>
+      </div>
+
+      <section className={`control-option${!manual ? " control-option-current" : ""}`}
+        data-testid="control-auto">
+        <h3><Icon name="check" /> {T.auto}</h3>
+        <p>{T.autoHint}</p>
+        {manual && (
+          <button type="button" className="btn-primary" disabled={disabled}
+            data-testid="control-back-auto"
+            onClick={() => run([["/api/override", "POST", { intent: null }],
+              ["/api/override/must-charge", "DELETE"]])}>
+            {T.backToAuto}
+          </button>
+        )}
+      </section>
+
+      <section className={`control-option${state.holdActive ? " control-option-current" : ""}`}
+        data-testid="control-hold">
+        <h3>{T.hold}</h3>
+        <p>{T.holdHint}</p>
+        <div className="control-row">
+          <label className="control-field">
+            <span className="sr-only">{T.hold}</span>
+            <select value={hours} onChange={(e) => setHours(Number(e.target.value))}
+              data-testid="control-hold-hours" disabled={disabled}>
+              {Array.from({ length: MAX_HOLD_HOURS }, (_, i) => i + 1).map((h) => (
+                <option key={h} value={h}>{T.hours(h)}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="btn-secondary" disabled={disabled}
+            data-testid="control-hold-go"
+            onClick={() => run([["/api/override", "POST", { intent: "hold_reserve", minutes: hours * 60 }]])}>
+            {T.holdGo(hours)}
+          </button>
+        </div>
+      </section>
+
+      <section className={`control-option${state.chargeActive ? " control-option-current" : ""}`}
+        data-testid="control-charge">
+        <h3>{T.charge}</h3>
+        <p>{T.chargeHint}</p>
+        <div className="control-row">
+          <label className="control-field">
+            {T.target}
+            <select value={target} onChange={(e) => setTarget(Number(e.target.value))}
+              data-testid="control-charge-target" disabled={disabled}>
+              {[50, 60, 70, 80, 90, 100].map((p) => <option key={p} value={p}>{p}%</option>)}
+            </select>
+          </label>
+          <label className="control-field">
+            {T.readyAt}
+            {/* A select, not <input type="time">: that follows the browser locale ("07:00 AM"). */}
+            <select value={readyAt} onChange={(e) => setReadyAt(e.target.value)}
+              data-testid="control-charge-ready" disabled={disabled}>
+              {Array.from({ length: 48 }, (_, i) =>
+                `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`).map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="btn-secondary" disabled={disabled || !readyAt}
+            data-testid="control-charge-go"
+            onClick={() => run([["/api/override/must-charge", "POST",
+              { target_soc: target, deadline: nextOccurrence(readyAt) }]])}>
+            {T.chargeGo(target, readyAt)}
+          </button>
+        </div>
+      </section>
+
+      <p className={`control-result control-result-${phase}`} role="status" aria-live="polite"
+        data-testid="control-result">
+        {!canOperate ? T.readOnly
+          : phase === "sending" ? T.sending
+          : phase === "sent" ? T.sent
+          : phase === "saved" ? T.saved
+          : phase === "failed" ? T.failed
+          : phase === "forbidden" ? T.forbidden
+          : ""}
+      </p>
+    </dialog>
+  );
+}
+
+/** Polls the two manual-control endpoints while the dashboard shows, for the pill and the sheet. */
+export function useControlState(enabled: boolean, refreshKey: number): ControlState {
+  const [state, setState] = useState<ControlState>({
+    holdActive: false, holdSecondsLeft: 0, chargeActive: false, chargeTarget: null,
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    async function load() {
+      const next: Partial<ControlState> = {};
+      try {
+        const r = await apiFetch("/api/override");
+        if (r.ok) {
+          const b = await r.json();
+          next.holdActive = !!b.active && b.intent === "hold_reserve";
+          next.holdSecondsLeft = Number(b.seconds_remaining) || 0;
+        }
+      } catch { /* keep the last known state */ }
+      try {
+        const r = await apiFetch("/api/override/must-charge");
+        if (r.ok) {
+          const b = await r.json();
+          // A charge-now that waits for its moment has a record but is not yet "active".
+          next.chargeTarget = typeof b.target_soc === "number" ? b.target_soc : null;
+          next.chargeActive = next.chargeTarget != null;
+        }
+      } catch { /* keep the last known state */ }
+      if (alive) setState((s) => ({ ...s, ...next }));
+    }
+    load();
+    const id = setInterval(load, 10000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [enabled, refreshKey]);
+  return state;
+}

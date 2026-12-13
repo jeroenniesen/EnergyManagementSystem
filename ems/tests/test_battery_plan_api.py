@@ -80,6 +80,11 @@ def test_battery_plan_contract_answers_the_homeowner_questions(tmp_path):
     assert body["target_soc_pct"] is not None
     assert body["planned_grid_topup_kwh"] >= 0.0
     assert body["deviation"]["status"] in {"ok", "behind_forecast", "missing"}
+    # Dashboard redesign phase 2: the ring marker, additive and display only.
+    eu = body.get("enough_until")
+    if eu is not None:
+        assert eu["kind"] in {"refill", "reserve", "horizon"}
+        assert body["window_start"] <= eu["at"] <= body["window_end"]
 
     graph = body["graph"]
     assert graph["forecast_soc"]
@@ -156,6 +161,7 @@ def test_battery_plan_reports_data_stale_when_inputs_are_unsafe(tmp_path):
     assert "stale" in body["summary"].lower() or "missing" in body["summary"].lower()
     assert body["warnings"]
     assert body["deviation"]["status"] == "missing"
+    assert body["enough_until"] is None  # never promise on stale data
     # B-68: unsafe data quality must cap the plan-confidence score at low, reason leading.
     assert body["confidence"]["level"] == "low"
     assert body["confidence"]["reasons"]

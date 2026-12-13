@@ -83,6 +83,9 @@ import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
 import { SkyBackdrop } from "./SkyBackdrop";
+import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
+import { BatteryRing } from "./BatteryRing";
+import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
 import { isLang, localized, useI18n } from "./i18n";
@@ -102,6 +105,7 @@ type Status = {
   battery_power_w: number;
   house_load_w: number;
   non_ev_load_w: number;
+  battery_reachable?: boolean | null;
 };
 
 type FreshnessMap = Record<string, string>;
@@ -589,6 +593,8 @@ export function App() {
   >(null);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [settingsRevision, setSettingsRevision] = useState(0);
+  const [controlOpen, setControlOpen] = useState(false);
+  const [controlRevision, setControlRevision] = useState(0);
   const [battery, setBattery] = useState<Battery | null>(null);
   // Which per-tower breakdown is open (if any): "soc" from the Battery level tile, "power" from the
   // Battery (power) tile. Both open the same modal, emphasising the metric you clicked.
@@ -1054,6 +1060,22 @@ export function App() {
     expectedTodayEur: money?.expectedToday ?? null,
   });
   const heroTone = priceFallbackActive ? "watching" : (home?.tone ?? "watching");
+  // Hemelband (dashboard redesign phase 2): ring, control pill and one of six designed states.
+  const control = useControlState(view === "dashboard", controlRevision);
+  const controlMode: ControlMode = control.chargeActive
+    ? { kind: "charge", targetSoc: control.chargeTarget ?? 0 }
+    : control.holdActive
+      ? { kind: "hold", secondsLeft: control.holdSecondsLeft }
+      : { kind: "auto" };
+  const band = bandState({
+    batteryReachable: status?.battery_reachable,
+    dataQuality: alertsData?.data_quality,
+    manual: controlMode.kind !== "auto" || !!decision?.override_active,
+    hasHistory: (batteryPlan?.graph?.actual_soc?.length ?? 1) > 0,
+  });
+  const ringCaption = band === "ok" || band === "manual"
+    ? enoughUntilLabel(batteryPlan?.enough_until, new Date())
+    : null;
   // B-98 fix: confidence reason under the chip is Dutch-mapped; hide unmapped EN API copy.
   const confidenceReasonNl = confidence?.reasons?.[0]
     ? homeConfidenceReasonNl(confidence.reasons[0])
@@ -1280,36 +1302,24 @@ export function App() {
 
       {view === "dashboard" && !error && <VacationBanner away={away} />}
 
-      {view === "dashboard" && !error && exportChange?.show_on_home && (
-        <SalderingCard change={exportChange}>
-          <ExportModelConfirmBanner
-            values={exportModelBanner}
-            ended={salderingEndedFrom(exportChange)}
-            onSaved={(patch) =>
-              setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
-            }
-          />
-        </SalderingCard>
-      )}
-      {view === "dashboard" && !error && !exportChange?.show_on_home && (
-        <ExportModelConfirmBanner
-          values={exportModelBanner}
-          onSaved={(patch) =>
-            setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
-          }
-        />
-      )}
-
       {/* The hero: one verdict, one synthesis line, one explicit answer to "do I need to act?".
           Absorbs the old status banner + the scattered on-track/score copy into a single read.
           Hidden while unreachable so a stale "Nothing needed" can't sit under the outage banner. */}
       {view === "dashboard" && !error && home && (
         <section
-          className={`hero home-${heroTone}`}
+          className={`hero home-${heroTone} band-${band}`}
           data-testid="home-state"
           data-density-kind="hero"
           data-tone={heroTone}
+          data-band={band}
         >
+          <div className="hero-band">
+          <BatteryRing
+            socPct={status?.soc_pct}
+            reservePct={batteryPlan?.reserve_soc_pct}
+            caption={ringCaption}
+          />
+          <div className="hero-band-body">
           <div className="hero-verdict-row">
             <p className="hero-verdict" data-testid="hero-verdict">
               {homeHeadlineNl(home.headline)}
@@ -1352,6 +1362,25 @@ export function App() {
             {!actLine.calm && <Icon name="alert" className="hero-act-icon" />}
             {actLine.text}
           </p>
+          {BAND_COPY.state[band] && (
+            <p className="hero-band-state" data-testid="hero-band-state">{BAND_COPY.state[band]}</p>
+          )}
+          </div>
+          </div>
+          <div className="hero-control-row">
+            <button
+              type="button"
+              className={`control-pill${controlMode.kind !== "auto" ? " control-pill-manual" : ""}`}
+              data-testid="control-pill"
+              aria-haspopup="dialog"
+              aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
+              onClick={() => setControlOpen(true)}
+            >
+              <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
+              <span className="control-pill-sep" aria-hidden="true">·</span>
+              <span className="control-pill-action">{BAND_COPY.control}</span>
+            </button>
+          </div>
           {demoActive && (
             <div className="hero-demo-cta" data-testid="demo-cta">
               <span>
@@ -1378,6 +1407,37 @@ export function App() {
           )}
         </section>
       )}
+      {view === "dashboard" && (
+        <BatteryControlSheet
+          open={controlOpen}
+          onClose={() => setControlOpen(false)}
+          state={control}
+          watchOnly={status?.dry_run ?? true}
+          canOperate={canOperate}
+          onChanged={() => setControlRevision((n) => n + 1)}
+        />
+      )}
+      {/* Actie nodig: what asks for a choice comes right under the band ("Nu" first). */}
+      {view === "dashboard" && !error && exportChange?.show_on_home && (
+        <SalderingCard change={exportChange}>
+          <ExportModelConfirmBanner
+            values={exportModelBanner}
+            ended={salderingEndedFrom(exportChange)}
+            onSaved={(patch) =>
+              setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
+            }
+          />
+        </SalderingCard>
+      )}
+      {view === "dashboard" && !error && !exportChange?.show_on_home && (
+        <ExportModelConfirmBanner
+          values={exportModelBanner}
+          onSaved={(patch) =>
+            setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
+          }
+        />
+      )}
+
 
       {/* Dashboard alignment: today's usage (battery / solar / grid), then price now + next
           cheap/expensive hours, in the same order as the app. */}

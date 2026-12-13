@@ -543,6 +543,13 @@ class EveningPeakCoverage(APIResponseModel):
     available_kwh: float | None = None
 
 
+class EnoughUntil(APIResponseModel):
+    """Ring marker: when the plan next refills the battery, or when it reaches the reserve."""
+
+    at: str
+    kind: Literal["refill", "reserve", "horizon"]
+
+
 class BatteryPlanResponse(APIResponseModel):
     """`GET /api/battery-plan` — homeowner confidence contract + graph proof."""
 
@@ -566,3 +573,4 @@ class BatteryPlanResponse(APIResponseModel):
     # duplicating every field here; still present on the OpenAPI surface via this key.
     reason: dict[str, object] | None = None
     evening_peak_coverage: EveningPeakCoverage | None = None
+    enough_until: EnoughUntil | None = None

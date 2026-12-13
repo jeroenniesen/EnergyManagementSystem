@@ -1,0 +1,155 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+// Dashboard redesign phase 2 (2026-12-13): the status band carries the battery ring with its
+// "genoeg tot" promise and one control pill that opens the control sheet.
+
+const OPTIONS = ["allow_self_consumption", "grid_charge_to_target", "hold_reserve", "discharge_for_load"];
+
+async function mockOverride(page: import("@playwright/test").Page) {
+  const state = { hold: false, charge: null as number | null, posts: [] as unknown[] };
+  await page.route("**/api/override", async (route) => {
+    if (route.request().method() === "POST") {
+      const body = JSON.parse(route.request().postData() || "{}");
+      state.posts.push(body);
+      state.hold = body.intent === "hold_reserve";
+    }
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        intent: state.hold ? "hold_reserve" : null, expires_at: null, active: state.hold,
+        seconds_remaining: state.hold ? 4 * 3600 : 0, options: OPTIONS,
+      }),
+    });
+  });
+  await page.route("**/api/override/must-charge", async (route) => {
+    const m = route.request().method();
+    if (m === "POST") {
+      const body = JSON.parse(route.request().postData() || "{}");
+      state.posts.push(body);
+      state.charge = body.target_soc;
+    } else if (m === "DELETE") {
+      state.charge = null;
+    }
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ active: false, target_soc: state.charge, watch_only: true }),
+    });
+  });
+  return state;
+}
+
+test.describe("Hemelband", () => {
+  test("the ring shows the charge and what the plan promises", async ({ page }) => {
+    await page.route("**/api/battery-plan", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const at = new Date(Date.now() + 3 * 3600 * 1000);
+      at.setMinutes(0, 0, 0);
+      body.enough_until = { at: at.toISOString(), kind: "refill" };
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.goto("/");
+    const ring = page.getByTestId("battery-ring");
+    await expect(ring).toBeVisible();
+    await expect(page.getByTestId("battery-ring-pct")).toHaveText(/\d+%/);
+    await expect(page.getByTestId("battery-ring-caption")).toContainText("genoeg tot");
+    await expect(ring).toHaveAttribute("aria-label", /Batterij \d+%, genoeg tot/);
+  });
+
+  test("an older server without the field shows the ring without a promise", async ({ page }) => {
+    await page.route("**/api/battery-plan", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      delete body.enough_until;
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.goto("/");
+    await expect(page.getByTestId("battery-ring")).toBeVisible();
+    await expect(page.getByTestId("battery-ring-caption")).toHaveCount(0);
+  });
+
+  test("the pill opens the sheet; hold full is sent and confirmed honestly", async ({ page }) => {
+    const state = await mockOverride(page);
+    await page.goto("/");
+    const pill = page.getByTestId("control-pill");
+    await expect(pill).toContainText("Automatisch");
+    await expect(pill).toContainText("Bedienen");
+    await pill.click();
+    const sheet = page.getByTestId("control-sheet");
+    await expect(sheet).toBeVisible();
+    // Automatic is the current choice: no "back to automatic" button yet.
+    await expect(page.getByTestId("control-back-auto")).toHaveCount(0);
+    await page.getByTestId("control-hold-hours").selectOption("2");
+    await page.getByTestId("control-hold-go").click();
+    // The hermetic server runs in watch-only, so the sheet says it was saved, not steered.
+    await expect(page.getByTestId("control-result")).toContainText("Bewaard");
+    expect(state.posts).toContainEqual({ intent: "hold_reserve", minutes: 120 });
+    await expect(pill).toContainText("Vol houden");
+    await expect(pill).toHaveClass(/control-pill-manual/);
+    await expect(page.getByTestId("home-state")).toHaveAttribute("data-band", "manual");
+
+    // Back to automatic clears both the hold and any charge-now.
+    await page.getByTestId("control-back-auto").click();
+    await expect(pill).toContainText("Automatisch");
+    expect(state.posts).toContainEqual({ intent: null });
+
+    await page.getByTestId("control-sheet-close").click();
+    await expect(sheet).toBeHidden();
+  });
+
+  test("charge now sends a target and a moment", async ({ page }) => {
+    const state = await mockOverride(page);
+    await page.goto("/");
+    await page.getByTestId("control-pill").click();
+    await page.getByTestId("control-charge-target").selectOption("90");
+    await page.getByTestId("control-charge-ready").selectOption("06:30");
+    await page.getByTestId("control-charge-go").click();
+    await expect(page.getByTestId("control-result")).toContainText("Bewaard");
+    const post = state.posts.find((p) => (p as { target_soc?: number }).target_soc === 90) as
+      { target_soc: number; deadline: string } | undefined;
+    expect(post).toBeTruthy();
+    expect(new Date(post!.deadline).getTime()).toBeGreaterThan(Date.now());
+    await expect(page.getByTestId("control-pill")).toContainText("Bijladen 90%");
+  });
+
+  test("a failed send says nothing changed", async ({ page }) => {
+    await page.route("**/api/override", async (route) => {
+      if (route.request().method() === "POST") {
+        await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      } else {
+        await route.fulfill({ contentType: "application/json",
+          body: JSON.stringify({ intent: null, active: false, seconds_remaining: 0, options: OPTIONS }) });
+      }
+    });
+    await page.goto("/");
+    await page.getByTestId("control-pill").click();
+    await page.getByTestId("control-hold-go").click();
+    await expect(page.getByTestId("control-result")).toContainText("Er is niets veranderd");
+  });
+
+  test("a battery that does not answer gets its own calm state", async ({ page }) => {
+    await page.route("**/api/dashboard", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.status.battery_reachable = false;
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.goto("/");
+    await expect(page.getByTestId("home-state")).toHaveAttribute("data-band", "fault");
+    await expect(page.getByTestId("hero-band-state")).toContainText("De batterij reageert niet");
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`the open sheet passes axe in ${theme}`, async ({ page }) => {
+      await mockOverride(page);
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto("/");
+      await page.getByTestId("control-pill").click();
+      await expect(page.getByTestId("control-sheet")).toBeVisible();
+      const results = await new AxeBuilder({ page }).include("[data-testid=control-sheet]")
+        .withTags(["wcag2a", "wcag2aa"]).analyze();
+      expect(results.violations).toEqual([]);
+    });
+  }
+});
