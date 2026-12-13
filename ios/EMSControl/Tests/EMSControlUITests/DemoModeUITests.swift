@@ -94,7 +94,7 @@ final class DemoModeUITests: XCTestCase {
 
         app.buttons["dashboard.savings"].tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any)["insights.plan.estimate"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["insights.bill.paid"].firstMatch.waitForExistence(timeout: 3))
 
         app.tabBars.buttons["Dashboard"].tap()
         app.buttons["dashboard.car"].tap()

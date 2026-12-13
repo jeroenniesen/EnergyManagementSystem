@@ -255,6 +255,44 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(report.series.count, 1)
         XCTAssertEqual(report.series[0].houseKwh, 0.5)
         XCTAssertEqual(report.series[0].samples, 4)
+        XCTAssertNil(report.costs)  // older servers send no costs block
+        XCTAssertNil(report.gas)
+    }
+
+    func testReportSnapshotDecodesCostsAndGas() throws {
+        let json = """
+        {
+          "period": "week",
+          "flows": {"has_data": true, "solar_kwh": 1, "grid_import_kwh": 1, "grid_export_kwh": 0,
+                    "battery_charge_kwh": 0, "battery_discharge_kwh": 0, "home_kwh": 2, "car_kwh": 8,
+                    "car_guard_leak_kwh": 0},
+          "scores": [],
+          "series": [],
+          "gas": {"m3": 38.0, "kwh_eq": 371, "eur": 49.4, "co2_kg": 67.6},
+          "costs": {
+            "has_prices": true, "price_coverage": 1.0, "used_kwh": 92, "used_eur": 17.85,
+            "eur_per_kwh": 0.194, "base_load_w": 125,
+            "by_consumer": [{"key": "car", "kwh": 34, "eur": 6.9}, {"key": "base", "kwh": 21, "eur": 4.05}],
+            "expensive_moments": [{"source": "car", "start": "2026-12-08T16:45:00+00:00",
+              "end": "2026-12-08T18:30:00+00:00", "kwh": 8.2, "eur": 3.12, "eur_per_kwh": 0.38,
+              "alt_start": "2026-12-08T22:00:00+00:00", "alt_eur": 1.64, "alt_eur_per_kwh": 0.2,
+              "delta_eur": 1.48}],
+            "tips": [{"id": "base_load", "base_load_w": 125, "year_eur": 270, "per_10w_year_eur": 21.9}]
+          }
+        }
+        """.data(using: .utf8)!
+
+        let report = try JSONDecoder.ems.decode(ReportSnapshot.self, from: json)
+
+        XCTAssertEqual(report.gas?.eur, 49.4)
+        XCTAssertEqual(report.gas?.co2Kg, 67.6)
+        let costs = try XCTUnwrap(report.costs)
+        XCTAssertTrue(costs.hasPrices)
+        XCTAssertEqual(costs.baseLoadW, 125)
+        XCTAssertEqual(costs.byConsumer.map(\.key), ["car", "base"])
+        XCTAssertEqual(costs.expensiveMoments.first?.deltaEur, 1.48)
+        XCTAssertEqual(costs.expensiveMoments.first?.altStart, "2026-12-08T22:00:00+00:00")
+        XCTAssertEqual(costs.tips.first?.per10wYearEur, 21.9)
     }
 
     func testFinanceSnapshotDecodesDaysAndTotals() throws {

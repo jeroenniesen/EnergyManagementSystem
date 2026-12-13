@@ -2957,7 +2957,16 @@
         }
       }
     },
-    "saved this week": {},
+    "saved this week": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bespaard deze week"
+          }
+        }
+      }
+    },
     "· %@": {},
     "Connect to your home network to pair with your Mini": {
       "extractionState": "manual",
@@ -4032,6 +4041,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komende 24 uur"
+          }
+        }
+      }
+    },
+    "Insights": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inzichten"
+          }
+        }
+      }
+    },
+    "Opportunities": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kansen"
           }
         }
       }

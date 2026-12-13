@@ -9,6 +9,10 @@ public final class InsightsStore {
     public private(set) var anchor: String
     public private(set) var report: ReportSnapshot?
     public private(set) var finance: FinanceSnapshot?
+    /// The same period one step back — for "€ x less than last week" and the score trends.
+    /// Best effort: nil when it can't be loaded, and the comparison is simply not shown.
+    public private(set) var previousReport: ReportSnapshot?
+    public private(set) var previousFinance: FinanceSnapshot?
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
     /// When the last successful load completed. Drives the "last updated" / stale label.
@@ -65,7 +69,16 @@ public final class InsightsStore {
             errorMessage = emsFailureMessage(error)
             // Old data stays visible; flag it stale so the UI can warn instead of lying.
             isStale = report != nil || finance != nil
+            return
         }
+
+        let previousAnchor = period.shiftedAnchor(self.anchor, direction: -1)
+        async let previousReport = try? client.fetchReport(period: period, anchor: previousAnchor)
+        async let previousFinance = try? client.fetchFinance(period: period, anchor: previousAnchor)
+        let (prevReport, prevFinance) = await (previousReport, previousFinance)
+        guard id == requestID, !Task.isCancelled else { return }
+        self.previousReport = prevReport
+        self.previousFinance = prevFinance
     }
 
     public func setClient(_ client: APIClient?) {
@@ -126,6 +139,8 @@ public final class InsightsStore {
         requestID += 1
         report = nil
         finance = nil
+        previousReport = nil
+        previousFinance = nil
         errorMessage = nil
         lastUpdatedAt = nil
         isStale = false

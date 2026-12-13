@@ -1513,6 +1513,11 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     public let flows: ReportFlows
     public let scores: [ReportScore]
     public let series: [ReportSeriesBucket]
+    /// Gas meter summary for the window; nil without a gas meter (or on an older server).
+    public let gas: ReportGas?
+    /// Insights redesign (2026-12-13): cost per consumer + expensive moments. nil for the year
+    /// view and on servers that predate it — the app then hides those blocks.
+    public let costs: ReportCosts?
 
     public static let empty = ReportSnapshot(period: nil, label: nil, partial: nil, flows: .empty, scores: [], series: [])
 
@@ -1523,7 +1528,9 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         flows: ReportFlows,
         scores: [ReportScore],
         series: [ReportSeriesBucket],
-        provisional: Bool? = nil
+        provisional: Bool? = nil,
+        gas: ReportGas? = nil,
+        costs: ReportCosts? = nil
     ) {
         self.period = period
         self.label = label
@@ -1532,6 +1539,8 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         self.flows = flows
         self.scores = scores
         self.series = series
+        self.gas = gas
+        self.costs = costs
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1542,6 +1551,8 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         case flows
         case scores
         case series
+        case gas
+        case costs
     }
 
     public init(from decoder: Decoder) throws {
@@ -1553,6 +1564,121 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         flows = try container.decodeIfPresent(ReportFlows.self, forKey: .flows) ?? .empty
         scores = try container.decodeIfPresent([ReportScore].self, forKey: .scores) ?? []
         series = try container.decodeIfPresent([ReportSeriesBucket].self, forKey: .series) ?? []
+        // Additive fields: a malformed block never breaks the whole report.
+        gas = try? container.decodeIfPresent(ReportGas.self, forKey: .gas)
+        costs = try? container.decodeIfPresent(ReportCosts.self, forKey: .costs)
+    }
+}
+
+public struct ReportGas: Codable, Equatable, Sendable {
+    public let m3: Double?
+    public let kwhEq: Double?
+    public let eur: Double?
+    public let co2Kg: Double?
+
+    public init(m3: Double?, kwhEq: Double? = nil, eur: Double?, co2Kg: Double? = nil) {
+        self.m3 = m3
+        self.kwhEq = kwhEq
+        self.eur = eur
+        self.co2Kg = co2Kg
+    }
+}
+
+/// `/api/report` `costs` (Insights redesign): what the household's use cost.
+public struct ReportCosts: Codable, Equatable, Sendable {
+    public let hasPrices: Bool
+    public let usedKwh: Double?
+    public let usedEur: Double?
+    public let eurPerKwh: Double?
+    public let baseLoadW: Double?
+    public let byConsumer: [ConsumerCost]
+    public let expensiveMoments: [ExpensiveMoment]
+    public let tips: [CostTip]
+
+    public init(hasPrices: Bool, usedKwh: Double? = nil, usedEur: Double? = nil, eurPerKwh: Double? = nil,
+                baseLoadW: Double? = nil, byConsumer: [ConsumerCost] = [],
+                expensiveMoments: [ExpensiveMoment] = [], tips: [CostTip] = []) {
+        self.hasPrices = hasPrices
+        self.usedKwh = usedKwh
+        self.usedEur = usedEur
+        self.eurPerKwh = eurPerKwh
+        self.baseLoadW = baseLoadW
+        self.byConsumer = byConsumer
+        self.expensiveMoments = expensiveMoments
+        self.tips = tips
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hasPrices, usedKwh, usedEur, eurPerKwh, baseLoadW, byConsumer, expensiveMoments, tips
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hasPrices = try c.decodeIfPresent(Bool.self, forKey: .hasPrices) ?? false
+        usedKwh = try c.decodeIfPresent(Double.self, forKey: .usedKwh)
+        usedEur = try c.decodeIfPresent(Double.self, forKey: .usedEur)
+        eurPerKwh = try c.decodeIfPresent(Double.self, forKey: .eurPerKwh)
+        baseLoadW = try c.decodeIfPresent(Double.self, forKey: .baseLoadW)
+        byConsumer = try c.decodeIfPresent([ConsumerCost].self, forKey: .byConsumer) ?? []
+        expensiveMoments = try c.decodeIfPresent([ExpensiveMoment].self, forKey: .expensiveMoments) ?? []
+        tips = try c.decodeIfPresent([CostTip].self, forKey: .tips) ?? []
+    }
+}
+
+public struct ConsumerCost: Codable, Equatable, Identifiable, Sendable {
+    public let key: String
+    public let kwh: Double
+    public let eur: Double?
+    public var id: String { key }
+
+    public init(key: String, kwh: Double, eur: Double?) {
+        self.key = key
+        self.kwh = kwh
+        self.eur = eur
+    }
+}
+
+public struct ExpensiveMoment: Codable, Equatable, Identifiable, Sendable {
+    public let source: String
+    public let start: String
+    public let end: String
+    public let kwh: Double
+    public let eur: Double
+    public let eurPerKwh: Double
+    public let altStart: String?
+    public let altEur: Double
+    public let altEurPerKwh: Double
+    public let deltaEur: Double
+    public var id: String { "\(source)-\(start)" }
+
+    public init(source: String, start: String, end: String, kwh: Double, eur: Double, eurPerKwh: Double,
+                altStart: String?, altEur: Double, altEurPerKwh: Double, deltaEur: Double) {
+        self.source = source
+        self.start = start
+        self.end = end
+        self.kwh = kwh
+        self.eur = eur
+        self.eurPerKwh = eurPerKwh
+        self.altStart = altStart
+        self.altEur = altEur
+        self.altEurPerKwh = altEurPerKwh
+        self.deltaEur = deltaEur
+    }
+}
+
+public struct CostTip: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let yearEur: Double?
+    public let baseLoadW: Double?
+    /// JSON `per_10w_year_eur`; spelled out because `.convertFromSnakeCase` reads it as
+    /// `per10wYearEur`.
+    public let per10wYearEur: Double?
+
+    public init(id: String, yearEur: Double?, baseLoadW: Double? = nil, per10wYearEur: Double? = nil) {
+        self.id = id
+        self.yearEur = yearEur
+        self.baseLoadW = baseLoadW
+        self.per10wYearEur = per10wYearEur
     }
 }
 
