@@ -11,6 +11,14 @@ Quick, concrete cheat-sheet for every integration. Details and rationale are in 
 - **Tariff economics:** `/api/plan` and `/api/report` include `tariff_policy`, showing the import and
   export fee assumptions applied to economics. This affects planning and reporting only; it never
   becomes a direct battery power command.
+- **Insights costs (2026-12-13):** `/api/report` (day/week/month; `null` for year and future
+  windows) carries an optional `costs` block: `used_kwh`, `used_eur`, `eur_per_kwh`,
+  `base_load_w` (always-on load from night quarters), `by_consumer[]` (`car` / `base` / `house`
+  with `kwh` + `eur`), `expensive_moments[]` (≤ 3 runs in the day's dearest quarter where the car
+  charged or the house drew ≥ 1.6 kW above always-on: `source`, `start`, `end`, `kwh`, `eur`,
+  `alt_start`, `alt_eur`, `delta_eur`) and `tips[]` (`car_later`, `base_load`). Solar is free;
+  battery energy costs what it cost to store. Display only. Push key `ev_charging_expensive`
+  (settings `notify.ev_expensive`, default on; `notify.ev_expensive_min_eur`, default €1).
 - **Resident must-charge override (#322 / F-41):** `GET/POST /api/override/must-charge` and `DELETE /api/override/must-charge`. POST body `{target_soc, deadline}`. `deadline` is either an ISO-8601 timestamp with a timezone offset, or `HH:MM` (the next occurrence strictly after now in the site timezone), at most 24 h ahead. `target_soc` is between the effective floor + 5 and 100. Missing or invalid prices, or an unknown battery capability, return **422** `{"detail": "geen sturing"}` and store nothing. A stored override is `{target_soc, deadline, created, expires}` in the override KV. The response includes `unreachable_reason` when the price cap, daily ceiling, cycle budget or battery power cannot reach the target, and `execution: "alleen kijken — niet uitgevoerd"` when watch-only or dry-run is on. POST and DELETE require operate; GET is view. Audit categories: `must_charge_override_start`, `must_charge_override_end`, `must_charge_override_cancel`.
 - **Buy-pool explainability (#315):** `/api/plan` and `/api/decision` (and `decision_reason` on
   `/api/battery-plan`) may include optional `buy_pool` — `state`, `max_buy_eur_per_kwh`,

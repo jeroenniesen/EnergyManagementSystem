@@ -267,6 +267,66 @@ def appliance_tip_today(
     }
 
 
+def ev_charging_expensive(
+    car_charging_now: bool,
+    price_slots: list[Any],
+    *,
+    now: datetime,
+    import_fee_eur_per_kwh: float = 0.0,
+    kwh: float = 20.0,
+    charger_kw: float = 11.0,
+    min_saving_eur: float = 1.0,
+) -> dict[str, Any] | None:
+    """Push when the car starts charging in an expensive quarter (the dearest quarter of the local
+    day, `ems.price_tiers`) while charging later within 24 hours would save at least
+    `min_saving_eur` for the typical session (`kwh` at `charger_kw`). Owner decision 2026-12-13:
+    on by default, from €1. One per local day. Advice only: EMS never stops the charger.
+
+    `price_slots` = today's and the next day's raw price slots (``start``, ``eur_per_kwh``);
+    `import_fee_eur_per_kwh` is added to each (0 when the provider price includes all fees).
+    Never on the fixed backup tariff, never without a priced current quarter."""
+    from ems.price_tiers import EXPENSIVE, tier_by_start
+
+    if not car_charging_now or kwh <= 0 or charger_kw <= 0:
+        return None
+    live = [p for p in price_slots if getattr(p, "origin", "live") != "fixed_backup"]
+    if not live:
+        return None
+    cur = _floor(now)
+    price_by = {p.start: float(p.eur_per_kwh) + import_fee_eur_per_kwh for p in live}
+    by_floor = {_floor(k): v for k, v in price_by.items()}
+    now_price = by_floor.get(cur)
+    tiers = {_floor(k): v for k, v in tier_by_start(live, now.tzinfo).items()}
+    if now_price is None or tiers.get(cur) != EXPENSIVE:
+        return None
+    n = max(1, min(96, int(-(-kwh // (charger_kw * _SLOT_HOURS)))))  # ceil(kWh / kWh per slot)
+    best: tuple[float, datetime] | None = None
+    for i in range(1, 96 - n + 1):
+        start = cur + SLOT * i
+        block = [by_floor.get(start + SLOT * j) for j in range(n)]
+        if any(p is None for p in block):
+            continue
+        mean = sum(block) / n  # type: ignore[arg-type]
+        if best is None or mean < best[0]:
+            best = (mean, start)
+    if best is None:
+        return None
+    saving = kwh * (now_price - best[0])
+    if saving < min_saving_eur:
+        return None
+    later = best[1].astimezone(now.tzinfo)
+    return {
+        "key": "ev_charging_expensive",
+        "title": "Je auto laadt in een duur uur",
+        "body": (
+            f"Stroom kost nu {_eur(now_price)} per kWh. Vanaf {later:%H:%M} is het "
+            f"{_eur(best[0])}. Later laden scheelt ongeveer {_eur(saving)}."
+        ),
+        "confidence": "high",
+        "dedupe_key": f"ev_charging_expensive:{now.date().isoformat()}",
+    }
+
+
 def appliance_advice(
     price_slots_today: list[Any],
     *,

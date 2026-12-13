@@ -91,6 +91,7 @@ from ems.control.service import (
     _tower_family,  # noqa: F401 — re-exported for the closure-testing tests
     cluster_laggards,
 )
+from ems.cost_insights import cost_insights
 from ems.detectors import (
     DeviceUnreachableState,
     NotFollowingState,
@@ -98,6 +99,7 @@ from ems.detectors import (
     battery_not_following,
     charge_blocked_by_cap_notice,
     device_unreachable,
+    ev_charging_expensive,
     ev_plug_in_reminder,
     evening_peak_risk,
     low_solar_tomorrow,
@@ -394,6 +396,7 @@ async def _run_detectors(
     laggards: list[tuple[str | None, str]] | None = None,
     not_following_state: NotFollowingState | None = None,
     appliance_tip: dict[str, Any] | None = None,
+    ev_expensive: dict[str, Any] | None = None,
 ) -> None:
     """Forecast-driven notifications (BACKLOG B-75) + device-unreachable (issue #128): run the
     pure detectors in `ems.detectors` against already-gathered PLAIN data and hand any that
@@ -439,6 +442,16 @@ async def _run_detectors(
                 await notifier.send(**result)
         except Exception:
             _log.warning("appliance_tip detector failed (non-fatal)", exc_info=True)
+
+    # Insights redesign: the car charging in a dear hour. `ev_expensive` = the detector's inputs,
+    # None when the alert is turned off.
+    if ev_expensive is not None:
+        try:
+            result = ev_charging_expensive(car_charging_now, now=now, **ev_expensive)
+            if result is not None:
+                await notifier.send(**result)
+        except Exception:
+            _log.warning("ev_charging_expensive detector failed (non-fatal)", exc_info=True)
 
     # #316: one push per local day while the cap blocks a planned charge. None when clear.
     try:
@@ -2959,6 +2972,23 @@ def create_app(
                 ctx, now, price_slots_today, _consumer_start_advice_inputs)
             appliance_tip["send_hour"] = tip_hour
 
+        ev_expensive: dict[str, Any] | None = None
+        if (bool(settings_cache.get("notify.ev_expensive", True)) and car_charging_now
+                and price_source is not None and dev_mode not in ("mock", "replay")
+                and not isinstance(price_source, MockPriceSource)):
+            policy = policy_from_settings(settings_cache)
+            horizon = now + timedelta(hours=25)
+            ev_expensive = {
+                "price_slots": [p for p in price_source.slots()
+                                if now - timedelta(hours=24) <= p.start < horizon],
+                "import_fee_eur_per_kwh": (
+                    0.0 if policy.price_includes_all_fees else policy.import_fee_eur_per_kwh),
+                "kwh": float(settings_cache.get("ev.charge_kwh", 20.0) or 20.0),
+                "charger_kw": float(settings_cache.get("ev.charger_kw", 11.0) or 11.0),
+                "min_saving_eur": float(
+                    settings_cache.get("notify.ev_expensive_min_eur", 1.0) or 0.0),
+            }
+
         # Issue #128: last fresh measurement per device from the freshness tracker (#79).
         battery_last = freshness.last_update("battery") if freshness is not None else None
         p1_last = freshness.last_update("grid") if freshness is not None else None
@@ -3018,6 +3048,7 @@ def create_app(
             commanded_mode=commanded_mode, laggards=laggards,
             not_following_state=_not_following_state,
             appliance_tip=appliance_tip,
+            ev_expensive=ev_expensive,
         )
 
     async def _run_recovery_cycle(now: datetime) -> None:
@@ -5724,6 +5755,7 @@ def create_app(
                 max_hold_seconds=2 * _sample_cadence_seconds(),
             )
             resp["gas"] = None
+            resp["costs"] = None
             resp["tariff_policy"] = policy_to_dict(tariff_policy)
             resp["economic_snapshot"] = economic_snapshot_metadata
             resp["tariff_warnings"] = [w.to_dict() for w in validate_tariff_policy(
@@ -5750,6 +5782,14 @@ def create_app(
         if period == "year":
             daily_rows = await store.daily_energy_between(
                 start.date().isoformat(), end.date().isoformat())
+        # Insights redesign: what each consumer cost + expensive moments. Prices run 24 h past
+        # the window so a late moment finds its cheaper alternative overnight. Not for the year
+        # view: raw history there is retention-bounded, so costs would cover only part of it.
+        cost_prices: list | None = None
+        if period != "year":
+            cost_prices = await _window_price_slots(
+                start.astimezone(UTC).isoformat(),
+                (end + timedelta(days=1)).astimezone(UTC).isoformat())
 
         def _assemble() -> dict:
             # CPU assembly (up to ~200k rows for a year) off the event loop (item 3), mirroring
@@ -5779,6 +5819,13 @@ def create_app(
             # Makes gas VISIBLE (beyond folding into the CO₂ score): m³/kWh-eq/€/CO₂ for the
             # Insights gas panel. None-safe — the panel hides itself with <2 gas readings.
             resp["gas"] = gas_summary(gas_rows, price_eur_per_m3=gas_price, co2_factor=gas_factor)
+            resp["costs"] = (
+                cost_insights(
+                    raw, cost_prices, start=start, end=q_end, tz=site_tz, policy=tariff_policy,
+                    sample_interval_seconds=_sample_cadence_seconds(),
+                    max_hold_seconds=2 * _sample_cadence_seconds(),
+                ) if cost_prices is not None else None
+            )
             resp["tariff_policy"] = policy_to_dict(tariff_policy)
             resp["economic_snapshot"] = economic_snapshot_metadata
             resp["tariff_warnings"] = [w.to_dict() for w in validate_tariff_policy(
