@@ -37,6 +37,7 @@ PUSH_KEYS: frozenset[str] = frozenset({
     "charge_blocked_by_cap",                           # #316: a planned charge is blocked
     "appliance_tip",                                   # morning: cheapest window for a wash
     "ev_charging_expensive",                           # car charging in a dear hour (Inzichten)
+    "saldering_ending", "saldering_switched",          # 1 Jan 2027: once each (review gap 1)
 })
 
 

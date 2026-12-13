@@ -25,6 +25,7 @@ import {
   exportModelFromSettingsValues,
   type ExportModelBannerValues,
 } from "./ExportModelConfirmBanner";
+import { SalderingCard, salderingEndedFrom, type ExportChange } from "./SalderingCard";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
   CAR_BADGE,
@@ -579,6 +580,7 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [freshness, setFreshness] = useState<FreshnessMap | null>(null);
   const [deviceHealth, setDeviceHealth] = useState<DeviceHealth | null>(null);
+  const [exportChange, setExportChange] = useState<ExportChange | null>(null);
   const [story, setStory] = useState<EnergyStoryData | null>(null);
   const [batteryPlan, setBatteryPlan] = useState<
     BatteryPlanData | null
@@ -766,8 +768,10 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -789,6 +793,7 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          export_change?: ExportChange | null;
         }) => {
           if (alive) applyCore(value);
         })
@@ -892,8 +897,10 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -915,6 +922,7 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          export_change?: ExportChange | null;
         }) => {
           if (!alive) return;
           applyCore(value);
@@ -1228,7 +1236,18 @@ export function App() {
         </section>
       )}
 
-      {view === "dashboard" && !error && (
+      {view === "dashboard" && !error && exportChange?.show_on_home && (
+        <SalderingCard change={exportChange}>
+          <ExportModelConfirmBanner
+            values={exportModelBanner}
+            ended={salderingEndedFrom(exportChange)}
+            onSaved={(patch) =>
+              setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
+            }
+          />
+        </SalderingCard>
+      )}
+      {view === "dashboard" && !error && !exportChange?.show_on_home && (
         <ExportModelConfirmBanner
           values={exportModelBanner}
           onSaved={(patch) =>

@@ -462,6 +462,8 @@ class DashboardResponse(APIResponseModel):
     prices: dict[str, object] | None = None
     alerts: dict[str, object] | None = None
     device_health: dict[str, object] | None = None
+    # Additive (homeowner review, gap 1): end of saldering on 1 Jan 2027 — see ems/saldering.py.
+    export_change: dict[str, object] | None = None
 
 
 class BatteryPlanDeviation(APIResponseModel):
