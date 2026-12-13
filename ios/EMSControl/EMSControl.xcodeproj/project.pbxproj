@@ -72,6 +72,7 @@
 		CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */; };
 		D26583CB40FD4B9525AF4F6A /* CarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE8E5DCF24A00DA770185CB /* CarStore.swift */; };
 		E005E8BEA27D7DC28E23E898 /* HomeAwayRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */; };
+		E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */; };
 		E4324AC3E37934CFA4C5AE74 /* CarTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666215802737C6356279F9E7 /* CarTab.swift */; };
 		EDDA8DBD9BE38004CAF9859F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */; };
 		EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720F711D71B00AC0F6976700 /* APIClient.swift */; };
@@ -185,6 +186,7 @@
 		587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		60153F7EB03F79FE37AFDBB6 /* DeviceSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSigner.swift; sourceTree = "<group>"; };
 		62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = EMSControlCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoViewport.swift; sourceTree = "<group>"; };
 		6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesGeometry.swift; sourceTree = "<group>"; };
 		666215802737C6356279F9E7 /* CarTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarTab.swift; sourceTree = "<group>"; };
 		66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushSettingsSection.swift; sourceTree = "<group>"; };
@@ -372,6 +374,7 @@
 				922974D3E5EFAB723E1B86D9 /* ChatView.swift */,
 				378862CC33548C4C96596B8A /* ConnectionView.swift */,
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
+				6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */,
 				93334206BA35A14EC4153324 /* EMSControl.entitlements */,
 				DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */,
 				001C06DC7E770182FD4B1DBB /* Info.plist */,
@@ -694,6 +697,7 @@
 				58F3D814DBFE8DE2988FC32A /* ChatView.swift in Sources */,
 				54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */,
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
+				E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */,
 				729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */,
 				03BCFFC4E5ACF67ED5DA059F /* InsightsView.swift in Sources */,
 				FF2E27B3E205F138D4DE7C8B /* NotificationRouter.swift in Sources */,
