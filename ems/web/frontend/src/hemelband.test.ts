@@ -51,6 +51,7 @@ describe("controlModeLabel", () => {
     expect(controlModeLabel({ kind: "hold", secondsLeft: 2 * 3600 + 600 })).toBe("Vol houden · nog 2 u 10 m");
     expect(controlModeLabel({ kind: "hold", secondsLeft: 300 })).toBe("Vol houden · nog 5 m");
     expect(controlModeLabel({ kind: "charge", targetSoc: 80 })).toBe("Bijladen 80%");
+    expect(controlModeLabel({ kind: "manual" })).toBe("Handmatig");
   });
 });
 

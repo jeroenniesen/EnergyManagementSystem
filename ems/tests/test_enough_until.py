@@ -10,6 +10,13 @@ def test_refill_comes_first():
     assert enough_until(slots, 62, 15, "end") == {"at": "t2", "kind": "refill"}
 
 
+def test_a_refill_under_way_is_not_the_promise():
+    slots = [_slot("t0", 60, "grid_charge"), _slot("t1", 70, "grid_charge"), _slot("t2", 65),
+             _slot("t3", 50), _slot("t4", 52, "solar_charge")]
+    assert enough_until(slots, 58, 15, "end") == {"at": "t4", "kind": "refill"}
+    assert enough_until(slots[:4], 58, 15, "end") == {"at": "end", "kind": "horizon"}
+
+
 def test_reserve_reached_before_refill():
     slots = [_slot("t0", 30), _slot("t1", 15.3), _slot("t2", 40, "solar_charge")]
     assert enough_until(slots, 32, 15, "end") == {"at": "t1", "kind": "reserve"}

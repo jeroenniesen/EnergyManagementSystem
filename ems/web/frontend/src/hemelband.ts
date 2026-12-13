@@ -31,6 +31,7 @@ const COPY = localized({
     auto: "Automatisch",
     hold: "Vol houden",
     charge: "Bijladen",
+    manual: "Handmatig",
     control: "Bedienen",
     pillAria: (mode: string) => `Batterij: ${mode}. Bedienen`,
     remaining: (h: number, m: number) => (h > 0 ? `nog ${h} u ${m} m` : `nog ${m} m`),
@@ -51,6 +52,7 @@ const COPY = localized({
     auto: "Automatic",
     hold: "Holding full",
     charge: "Charging",
+    manual: "Manual",
     control: "Control",
     pillAria: (mode: string) => `Battery: ${mode}. Control`,
     remaining: (h: number, m: number) => (h > 0 ? `${h} h ${m} m left` : `${m} m left`),
@@ -86,10 +88,15 @@ export function enoughUntilLabel(eu: EnoughUntil | null | undefined, now: Date):
 }
 
 /** What the pill names as the battery's mode right now. */
-export type ControlMode = { kind: "auto" } | { kind: "hold"; secondsLeft: number } | { kind: "charge"; targetSoc: number };
+export type ControlMode =
+  | { kind: "auto" }
+  | { kind: "hold"; secondsLeft: number }
+  | { kind: "charge"; targetSoc: number }
+  | { kind: "manual" }; // another manual override (set under Meer → Handmatig)
 
 export function controlModeLabel(mode: ControlMode): string {
   if (mode.kind === "auto") return COPY.auto;
+  if (mode.kind === "manual") return COPY.manual;
   if (mode.kind === "charge") return `${COPY.charge} ${Math.round(mode.targetSoc)}%`;
   const mins = Math.max(0, Math.ceil(mode.secondsLeft / 60));
   return `${COPY.hold} · ${COPY.remaining(Math.floor(mins / 60), mins % 60)}`;

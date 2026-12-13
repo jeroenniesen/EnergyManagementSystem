@@ -29,7 +29,11 @@ def enough_until(
         return None
     if current_soc_pct <= reserve_soc_pct + RESERVE_MARGIN_PCT:
         return None
-    for slot in slots:
+    # Charging right now is not "enough until now": look past the refill under way.
+    start = 0
+    while start < len(slots) and slots[start].get("action") in REFILL_ACTIONS:
+        start += 1
+    for slot in slots[start:]:
         if slot.get("action") in REFILL_ACTIONS:
             return {"at": slot["start"], "kind": "refill"}
         soc = slot.get("soc_pct")

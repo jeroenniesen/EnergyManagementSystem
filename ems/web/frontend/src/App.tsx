@@ -1066,11 +1066,13 @@ export function App() {
     ? { kind: "charge", targetSoc: control.chargeTarget ?? 0 }
     : control.holdActive
       ? { kind: "hold", secondsLeft: control.holdSecondsLeft }
-      : { kind: "auto" };
+      : control.overrideActive || decision?.override_active
+        ? { kind: "manual" }
+        : { kind: "auto" };
   const band = bandState({
     batteryReachable: status?.battery_reachable,
     dataQuality: alertsData?.data_quality,
-    manual: controlMode.kind !== "auto" || !!decision?.override_active,
+    manual: controlMode.kind !== "auto",
     hasHistory: (batteryPlan?.graph?.actual_soc?.length ?? 1) > 0,
   });
   const ringCaption = band === "ok" || band === "manual"
@@ -1412,8 +1414,11 @@ export function App() {
           open={controlOpen}
           onClose={() => setControlOpen(false)}
           state={control}
-          watchOnly={status?.dry_run ?? true}
+          // Live writes need more than dry_run off (operational, go-live): use the one flag that
+          // says the battery is really steered; older servers without it fall back to dry_run.
+          watchOnly={status?.live_writing != null ? !status.live_writing : (status?.dry_run ?? true)}
           canOperate={canOperate}
+          reservePct={batteryPlan?.reserve_soc_pct}
           onChanged={() => setControlRevision((n) => n + 1)}
         />
       )}

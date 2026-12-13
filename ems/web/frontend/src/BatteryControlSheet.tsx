@@ -59,6 +59,8 @@ const T = localized({
 });
 
 export type ControlState = {
+  /** Any /api/override is running (hold or another intent set under Handmatig). */
+  overrideActive: boolean;
   holdActive: boolean;
   holdSecondsLeft: number;
   chargeActive: boolean;
@@ -67,13 +69,12 @@ export type ControlState = {
 
 type Phase = "idle" | "sending" | "sent" | "saved" | "failed" | "forbidden";
 
-async function send(path: string, method: string, body?: unknown): Promise<number> {
-  const r = await apiFetch(path, {
+function send(path: string, method: string, body?: unknown): Promise<Response> {
+  return apiFetch(path, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return r.status;
 }
 
 export function BatteryControlSheet({
@@ -82,6 +83,7 @@ export function BatteryControlSheet({
   state,
   watchOnly,
   canOperate,
+  reservePct,
   onChanged,
 }: {
   open: boolean;
@@ -89,6 +91,7 @@ export function BatteryControlSheet({
   state: ControlState;
   watchOnly: boolean;
   canOperate: boolean;
+  reservePct?: number | null;
   onChanged: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -96,6 +99,7 @@ export function BatteryControlSheet({
   const [target, setTarget] = useState(80);
   const [readyAt, setReadyAt] = useState("07:00");
   const [phase, setPhase] = useState<Phase>("idle");
+  const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
     const d = ref.current;
@@ -111,14 +115,21 @@ export function BatteryControlSheet({
 
   async function run(steps: Array<[string, string, unknown?]>) {
     setPhase("sending");
+    setDetail(null);
     try {
       for (const [path, method, body] of steps) {
-        const status = await send(path, method, body);
-        if (status === 403) {
+        const r = await send(path, method, body);
+        if (r.status === 403) {
           setPhase("forbidden");
           return;
         }
-        if (status < 200 || status >= 300) {
+        if (!r.ok) {
+          // A refusal (422) names why; show that rather than a bare "failed".
+          if (r.status === 422) {
+            const b = await r.json().catch(() => null);
+            const msg = b?.errors ? Object.values(b.errors).join(" ") : b?.detail;
+            if (typeof msg === "string" && msg) setDetail(msg);
+          }
           setPhase("failed");
           return;
         }
@@ -130,16 +141,11 @@ export function BatteryControlSheet({
     }
   }
 
-  // "HH:MM" → the next moment at that clock time, as an ISO instant (today, or tomorrow if passed).
-  function nextOccurrence(hhmm: string): string {
-    const [h, m] = hhmm.split(":").map(Number);
-    const d = new Date();
-    d.setHours(h, m, 0, 0);
-    if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
-    return d.toISOString();
-  }
-
-  const manual = state.holdActive || state.chargeActive;
+  const manual = state.overrideActive || state.chargeActive;
+  // The server refuses a charge target below the floor + 5 %, so do not offer one.
+  const minTarget = Math.min(100, Math.ceil(((reservePct ?? 0) + 5) / 10) * 10);
+  const targets = [50, 60, 70, 80, 90, 100].filter((p) => p >= minTarget);
+  const effectiveTarget = targets.includes(target) ? target : (targets[0] ?? 100);
   const busy = phase === "sending";
   const disabled = busy || !canOperate;
 
@@ -203,9 +209,9 @@ export function BatteryControlSheet({
         <div className="control-row">
           <label className="control-field">
             {T.target}
-            <select value={target} onChange={(e) => setTarget(Number(e.target.value))}
+            <select value={effectiveTarget} onChange={(e) => setTarget(Number(e.target.value))}
               data-testid="control-charge-target" disabled={disabled}>
-              {[50, 60, 70, 80, 90, 100].map((p) => <option key={p} value={p}>{p}%</option>)}
+              {targets.map((p) => <option key={p} value={p}>{p}%</option>)}
             </select>
           </label>
           <label className="control-field">
@@ -221,9 +227,10 @@ export function BatteryControlSheet({
           </label>
           <button type="button" className="btn-secondary" disabled={disabled || !readyAt}
             data-testid="control-charge-go"
+            // A bare HH:MM: the server reads it in the home's time zone, whatever the browser's.
             onClick={() => run([["/api/override/must-charge", "POST",
-              { target_soc: target, deadline: nextOccurrence(readyAt) }]])}>
-            {T.chargeGo(target, readyAt)}
+              { target_soc: effectiveTarget, deadline: readyAt }]])}>
+            {T.chargeGo(effectiveTarget, readyAt)}
           </button>
         </div>
       </section>
@@ -234,7 +241,7 @@ export function BatteryControlSheet({
           : phase === "sending" ? T.sending
           : phase === "sent" ? T.sent
           : phase === "saved" ? T.saved
-          : phase === "failed" ? T.failed
+          : phase === "failed" ? (detail ? `${T.failed} ${detail}` : T.failed)
           : phase === "forbidden" ? T.forbidden
           : ""}
       </p>
@@ -245,7 +252,7 @@ export function BatteryControlSheet({
 /** Polls the two manual-control endpoints while the dashboard shows, for the pill and the sheet. */
 export function useControlState(enabled: boolean, refreshKey: number): ControlState {
   const [state, setState] = useState<ControlState>({
-    holdActive: false, holdSecondsLeft: 0, chargeActive: false, chargeTarget: null,
+    overrideActive: false, holdActive: false, holdSecondsLeft: 0, chargeActive: false, chargeTarget: null,
   });
   useEffect(() => {
     if (!enabled) return;
@@ -256,6 +263,7 @@ export function useControlState(enabled: boolean, refreshKey: number): ControlSt
         const r = await apiFetch("/api/override");
         if (r.ok) {
           const b = await r.json();
+          next.overrideActive = !!b.active;
           next.holdActive = !!b.active && b.intent === "hold_reserve";
           next.holdSecondsLeft = Number(b.seconds_remaining) || 0;
         }

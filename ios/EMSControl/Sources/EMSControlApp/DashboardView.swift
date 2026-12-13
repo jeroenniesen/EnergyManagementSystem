@@ -18,6 +18,7 @@ struct DashboardView: View {
     @State private var selectedPlanDate: Date?
     @State private var showsBatteryControl = false
     @State private var skyTimes: SkyTimes?
+    @State private var chargeNowSet = false
 
     private enum Route: Hashable {
         case plan, notifications, system, washTip
@@ -68,6 +69,18 @@ struct DashboardView: View {
             // The band's sky follows the sun at home; away (or on an older server) the clock.
             .task(id: dashboardStore.client == nil) {
                 skyTimes = try? await dashboardStore.client?.fetchSky()
+            }
+            // A charge-now lives apart from /api/override, so the pill reads it after each refresh.
+            .task(id: dashboardStore.snapshot?.generatedAt) {
+                guard let client = dashboardStore.client else { return }
+                if let state = try? await client.fetchMustCharge() {
+                    chargeNowSet = state.targetSoc != nil
+                }
+                // Sun times are for one day: fetch again once they are from an earlier day.
+                if let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
+                   !Calendar.current.isDateInToday(sunrise) {
+                    skyTimes = try? await client.fetchSky()
+                }
             }
             .background(themeColor(theme.background).ignoresSafeArea())
             .emsDemoBanner()
@@ -405,7 +418,7 @@ struct DashboardView: View {
                 BatteryRingView(soc: soc, reserve: snapshot.batteryPlan.reserveSocPct,
                                 caption: enoughCaption(snapshot.batteryPlan.enoughUntil), theme: theme)
                 if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-                    controlPill(manual: snapshot.decision.overrideActive)
+                    controlPill(manual: snapshot.decision.overrideActive || chargeNowSet)
                 }
                 Spacer(minLength: 0)
             }
@@ -423,9 +436,11 @@ struct DashboardView: View {
     /// nothing to switch off for Reduce Motion.
     private func statusBand(_ snapshot: MobileDashboardSnapshot, soc: Double?, simulated: Bool) -> some View {
         TimelineView(.everyMinute) { context in
-            let phase = SkyPhase.at(context.date,
-                                    sunrise: skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
-                                    sunset: skyTimes?.sunset.flatMap(ISOTimestamp.parse))
+            // Yesterday's sun times say nothing about today: then the clock decides.
+            let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse)
+                .flatMap { Calendar.current.isDate($0, inSameDayAs: context.date) ? $0 : nil }
+            let phase = SkyPhase.at(context.date, sunrise: sunrise,
+                                    sunset: sunrise == nil ? nil : skyTimes?.sunset.flatMap(ISOTimestamp.parse))
             VStack(alignment: .leading, spacing: 8) {
                 if !dashboardStore.demoSessionActive {
                     if simulated {

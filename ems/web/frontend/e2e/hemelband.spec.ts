@@ -109,7 +109,8 @@ test.describe("Hemelband", () => {
     const post = state.posts.find((p) => (p as { target_soc?: number }).target_soc === 90) as
       { target_soc: number; deadline: string } | undefined;
     expect(post).toBeTruthy();
-    expect(new Date(post!.deadline).getTime()).toBeGreaterThan(Date.now());
+    // A bare HH:MM: the server reads it in the home's time zone.
+    expect(post!.deadline).toBe("06:30");
     await expect(page.getByTestId("control-pill")).toContainText("Bijladen 90%");
   });
 
