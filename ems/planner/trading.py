@@ -23,6 +23,7 @@ from ems.planner.budgets import cycle_budget_reason, equivalent_full_cycles, res
 from ems.planner.charge_need import stored_kwh_per_slot
 from ems.planner.horizon import slice_price_horizon
 from ems.planner.schedule import SLOT, Plan, PlanSlot
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.sources.prices import PriceSlot
 from ems.tariffs import setting_price_includes_all_fees
 
@@ -48,8 +49,11 @@ class TradingConfig:
     discharged_today_kwh: float | None = 0.0
     daily_min_savings_eur: float = 0.20
     export_price_model: str = "spot_minus_tax"
-    energy_tax_eur_per_kwh: float = 0.13
+    energy_tax_eur_per_kwh: float = ETAX_2027
     fixed_feed_in_eur_per_kwh: float = 0.01
+    # 2027: supplier refunds energy tax on grid kWh that were only stored and fed back
+    # (Rijksoverheid 7 Dec 2026). Off = assume the double tax (conservative).
+    battery_tax_refund: bool = False
     round_trip_efficiency: float = 0.90
     degradation_eur_per_kwh: float = 0.05
     risk_margin_eur_per_kwh: float = 0.02
@@ -91,8 +95,9 @@ def trading_config_from_settings(
         max_cycles_per_day=float(s.get("planner.max_cycles_per_day", 1.5)),
         daily_min_savings_eur=float(s.get("planner.daily_min_savings_eur", 0.20)),
         export_price_model=export_model,
-        energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", 0.13)),
+        energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
         fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
+        battery_tax_refund=bool(s.get("prices.battery_tax_refund", False)),
         round_trip_efficiency=float(s.get("planner.round_trip_efficiency", 0.90)),
         degradation_eur_per_kwh=float(s.get("planner.degradation_eur_per_kwh", 0.05)),
         risk_margin_eur_per_kwh=float(s.get("planner.risk_margin_eur_per_kwh", 0.02)),
@@ -260,6 +265,11 @@ def score_t_plan(
     bought_ac = min(export_ac_kwh, charge_dc_kwh * eta)
     from_store_ac = max(0.0, export_ac_kwh - bought_ac)
     cost = be * bought_ac + cfg.degradation_eur_per_kwh * from_store_ac
+    # Without saldering, a bought kWh that is exported paid energy tax on the way in and earns
+    # spot-minus-tax on the way out (double tax). A supplier using the 2027 refund method gives
+    # that tax back for the bought share only; solar/stored energy is unaffected.
+    if cfg.battery_tax_refund and cfg.export_price_model != "net_metering":
+        revenue += cfg.energy_tax_eur_per_kwh * bought_ac
     return revenue - cost
 
 
@@ -309,13 +319,21 @@ def _build_path_t(
         risk_margin_eur_per_kwh=cfg.risk_margin_eur_per_kwh,
     )
 
+    # Supplier refund (2027): a bought kWh that is exported gets its energy tax back, so a slot
+    # can pay off for buy-to-sell even when the double-taxed credit sits under break-even.
+    # score_t_plan still credits the refund on the bought share only.
+    refund = (
+        cfg.energy_tax_eur_per_kwh
+        if cfg.battery_tax_refund and cfg.export_price_model != "net_metering" else 0.0
+    )
+
     def export_net(p: PriceSlot) -> float:
-        return _export_credit(p.eur_per_kwh, cfg) - be
+        return _export_credit(p.eur_per_kwh, cfg) + refund - be
 
     by_export = sorted(horizon, key=lambda p: (-export_net(p), p.start))
     profitable = [
         p for p in by_export
-        if export_net(p) > 1e-9 and _export_credit(p.eur_per_kwh, cfg) > 0
+        if export_net(p) > 1e-9 and _export_credit(p.eur_per_kwh, cfg) + refund > 0
     ]
     if not profitable:
         return None, 0.0, 0.0, (

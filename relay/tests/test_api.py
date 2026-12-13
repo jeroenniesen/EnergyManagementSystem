@@ -46,3 +46,16 @@ def test_enroll_chunked_body_is_capped(service):
 
     r = TestClient(public_app(service)).post("/v1/enroll", content=gen())
     assert r.status_code == 400
+
+
+def test_supplier_presets_are_public_and_match_ems(service):
+    import json
+    from pathlib import Path
+
+    r = TestClient(public_app(service)).get("/v1/supplier-presets")
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=3600"
+    doc = r.json()
+    assert doc["last_checked"] and doc["suppliers"]
+    ems_copy = Path(__file__).resolve().parents[2] / "ems" / "presets" / "supplier_presets.json"
+    if ems_copy.exists():  # monorepo checkout: the EMS fallback list must equal the relay list
+        assert json.loads(ems_copy.read_text("utf-8")) == doc

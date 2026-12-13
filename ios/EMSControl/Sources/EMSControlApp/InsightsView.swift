@@ -50,6 +50,10 @@ struct InsightsView: View {
                                               period: store.period, theme: theme)
                                     .id("savings")
 
+                                if let since = store.sinceInstall, since.daysCounted > 0 {
+                                    SinceInstallPanel(data: since, theme: theme)
+                                }
+
                                 MoneyWherePanel(report: report, period: store.period, theme: theme)
 
                                 if let costs = report.costs, costs.hasPrices {
@@ -60,6 +64,10 @@ struct InsightsView: View {
 
                                 ScoreExplanationGrid(report: report, previous: store.previousReport,
                                                      period: store.period, theme: theme)
+
+                                if let cycles = store.batteryCycles, cycles.daysCounted > 0 {
+                                    BatteryCyclesPanel(data: cycles, theme: theme)
+                                }
 
                                 detailBlock(report: report)
                             }
@@ -272,6 +280,84 @@ private extension View {
 }
 
 // MARK: - Block 1: your bill
+
+/// Homeowner review gap 5: saved since install, and a payback range when the price is known.
+private struct SinceInstallPanel: View {
+    let data: SinceInstallSnapshot
+    let theme: EMSTheme
+
+    private var title: String {
+        if data.sinceInstall == true, let day = data.installDate.flatMap(Self.day) {
+            return L("Bespaard sinds \(day)", "Saved since \(day)")
+        }
+        let day = data.since.flatMap(Self.day) ?? ""
+        return L("Bespaard sinds EMS meekijkt (\(day))", "Saved since EMS started counting (\(day))")
+    }
+
+    private var hasPrice: Bool { data.purchaseKnown ?? (data.purchaseEur != nil) }
+
+    private var paybackLine: String? {
+        guard hasPrice, let p = data.payback else { return nil }
+        switch p.status {
+        case "too_early":
+            let n = p.daysNeeded ?? 0
+            return n == 1
+                ? L("Over 1 dag kan EMS schatten wanneer je batterij is terugverdiend.",
+                    "In 1 day EMS can estimate when the battery pays for itself.")
+                : L("Over \(n) dagen kan EMS schatten wanneer je batterij is terugverdiend.",
+                    "In \(n) days EMS can estimate when the battery pays for itself.")
+        case "beyond_lifetime":
+            return L("Met de besparing van nu verdient de batterij zich binnen 25 jaar niet terug.",
+                     "At today's savings the battery does not pay for itself within 25 years.")
+        case "paid_back":
+            return L("Je batterij is terugverdiend.", "Your battery has paid for itself.")
+        case "not_saving":
+            return L("Er is nog geen besparing om een terugverdientijd mee te schatten.",
+                     "There are no savings yet to estimate a payback from.")
+        default:
+            guard let a = p.earliestYear, let b = p.latestYear else { return nil }
+            return a == b ? L("Terugverdiend rond \(a)", "Paid back around \(a)")
+                : L("Terugverdiend tussen \(a) en \(b)", "Paid back between \(a) and \(b)")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(themeColor(theme.muted))
+            Text(euro(data.savedEur))
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(themeColor(theme.text))
+                .accessibilityIdentifier("insights.sinceInstall.saved")
+            if let line = paybackLine {
+                Text(line)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(themeColor(theme.text))
+            }
+            if !hasPrice {
+                Text(L("Vul de aankoopprijs in bij Instellingen → Batterij in EMS om te zien wanneer je batterij is terugverdiend.",
+                       "Enter the purchase price under Settings → Battery in EMS to see when the battery pays for itself."))
+                    .font(.caption)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(themeColor(theme.panel))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private static func day(_ iso: String) -> String? {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: iso) else { return nil }
+        return d.formatted(date: .long, time: .omitted)
+    }
+}
 
 private struct BillHeroPanel: View {
     let finance: FinanceSnapshot?
@@ -643,6 +729,54 @@ private func headline(for report: ReportSnapshot) -> String? {
     }
     return L("Je draaide \(ss)% op eigen zon + batterij\(soFar ? " tot nu toe" : "").",
              "You ran \(ss)% on your own solar + battery\(soFar ? " so far" : "").")
+}
+
+/// Homeowner review gap 6: equivalent full cycles from history against a typical rating.
+private struct BatteryCyclesPanel: View {
+    let data: BatteryCyclesSnapshot
+    let theme: EMSTheme
+
+    private func num(_ v: Double, _ digits: Int = 1) -> String {
+        v.formatted(.number.precision(.fractionLength(0...digits)))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("Batterijcycli", "Battery cycles"))
+                .font(.headline)
+                .foregroundStyle(themeColor(theme.text))
+            Text(L("\(num(data.totalEfc)) volle cycli", "\(num(data.totalEfc)) full cycles"))
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(themeColor(theme.text))
+                .accessibilityIdentifier("insights.cycles.total")
+            if let avg = data.avgPerDay {
+                Text(L("Gemiddeld \(num(avg, 2)) per dag · laatste 30 dagen: \(num(data.last30DaysEfc))",
+                       "On average \(num(avg, 2)) a day · last 30 days: \(num(data.last30DaysEfc))"))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            if let used = data.warrantyUsed {
+                let rated = num(data.warrantyCycles, 0)
+                Text(L("\(num(used * 100))% van \(rated) cycli, wat een thuisbatterij doorgaans meegaat",
+                       "\(num(used * 100))% of the \(rated) cycles a home battery typically lasts"))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.text))
+            }
+            if let years = data.yearsToWarranty {
+                Text(L("In dit tempo duurt het nog ongeveer \(num(years, 0)) jaar voordat die grens bereikt is.",
+                       "At this pace it takes about \(num(years, 0)) more years to reach that."))
+                    .font(.caption)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            Text(L("Eén volle cyclus = de hele batterij één keer laden en ontladen.",
+                   "One full cycle = charging and discharging the whole battery once."))
+                .font(.caption)
+                .foregroundStyle(themeColor(theme.muted))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .insightsCard(theme)
+    }
 }
 
 private struct ScoreExplanationGrid: View {

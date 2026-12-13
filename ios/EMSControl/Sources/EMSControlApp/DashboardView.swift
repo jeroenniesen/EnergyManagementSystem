@@ -14,6 +14,7 @@ struct DashboardView: View {
     let openSavings: (InsightsPeriod) -> Void
     let openCar: (CarDashboardDestination) -> Void
     @State private var showsSettings = false
+    @State private var showsBatteryControl = false
 
     private enum Route: Hashable {
         case plan, notifications, system, washTip
@@ -49,6 +50,20 @@ struct DashboardView: View {
                                 alertPreview(alert)
                             }
                             currentState(snapshot)
+                            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+                                Button {
+                                    showsBatteryControl = true
+                                } label: {
+                                    Label("battery.control.open", systemImage: "slider.horizontal.3")
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("dashboard.batteryControl")
+                            }
+                            // End of saldering on 1 Jan 2027 (additive server field; old servers omit it).
+                            if let change = snapshot.exportChange, change.isVisibleOnHome {
+                                SalderingCard(change: change, theme: theme)
+                                    .dashboardCard(theme)
+                            }
                             // Dashboard alignment: "Stroom nu" — same block as the web dashboard.
                             TimelineView(.everyMinute) { context in
                                 if !dashboardStore.demoSessionActive,
@@ -139,6 +154,13 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showsSettings) {
                 SettingsView(showsSignOut: true)
+            }
+            .sheet(isPresented: $showsBatteryControl) {
+                if let client = dashboardStore.client {
+                    BatteryControlSheet(client: client) {
+                        Task { await dashboardStore.refresh() }
+                    }
+                }
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -496,6 +518,9 @@ struct DashboardView: View {
     }
 
     private func carSummary(_ plan: CarPlanSnapshot) -> (subtitle: String, destination: CarDashboardDestination) {
+        if plan.pausedForAway == true {
+            return (String(localized: "away.carPaused"), .plan)
+        }
         if plan.needsAnchor == true {
             return (String(localized: "Update car battery level"), .battery)
         }
@@ -740,6 +765,80 @@ private struct UsageTodayView: View {
         case .solar: return themeColor(theme.amber)
         case .grid: return themeColor(theme.muted)
         }
+    }
+}
+
+/// End of Dutch net metering on 1 January 2027: what changes, and that EMS switches by itself.
+/// Mirrors the web SalderingCard; copy in Localizable.xcstrings (NL + EN).
+private struct SalderingCard: View {
+    let change: ExportChangeSnapshot
+    let theme: EMSTheme
+    @State private var showsDetails = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(themeColor(theme.muted))
+                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(isExpanded: $showsDetails) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let tax = change.energyTaxEurPerKwh {
+                        Text("Energy tax taken off the export value: \(perKwh(tax, digits: 4)) per kWh.")
+                    }
+                    if let fee = change.exportFeeEurPerKwh, fee > 0 {
+                        Text("Your supplier's export fee: \(perKwh(fee, digits: 3)) per kWh.")
+                    } else {
+                        Text("No export fee is set. Does your supplier charge one? Add it in the web Settings.")
+                    }
+                    if change.batteryTaxRefund == true {
+                        Text("Your supplier refunds the energy tax on power that only passed through the battery.")
+                    } else {
+                        Text("Does EMS buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(themeColor(theme.muted))
+                .padding(.top, 4)
+            } label: {
+                Text("What does this mean for me?")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(themeColor(theme.accent))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("dashboard.saldering")
+    }
+
+    private var title: String {
+        switch change.phase {
+        case .switched: return String(localized: "EMS now values export without net metering")
+        case .ended: return String(localized: "Net metering has ended")
+        default:
+            let days = change.daysLeft ?? 0
+            if days <= 0 { return String(localized: "Net metering ends today") }
+            return days == 1 ? String(localized: "Net metering ends tomorrow")
+                : String(localized: "Net metering ends in \(days) days")
+        }
+    }
+
+    private var message: String {
+        switch change.phase {
+        case .switched:
+            return String(localized: "Since 1 January exported power is worth less, so EMS values it at the market price and keeps more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.")
+        case .ended:
+            return String(localized: "EMS already used the new export value. Nothing changes.")
+        default:
+            return change.willSwitch == true
+                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. EMS switches by itself on 1 January and keeps more of your solar power. You don't need to do anything.")
+                : String(localized: "EMS already values export the way it works after 1 January. Nothing to do.")
+        }
+    }
+
+    private func perKwh(_ value: Double, digits: Int) -> String {
+        value.formatted(.currency(code: "EUR").precision(.fractionLength(digits)))
     }
 }
 
@@ -1502,7 +1601,9 @@ struct CarPanel: View {
                 meterHint
             }
 
-            if carPlan.needsAnchor == true {
+            if carPlan.pausedForAway == true {
+                Text("away.carPaused").font(.footnote)
+            } else if carPlan.needsAnchor == true {
                 if carPlan.canOperate == false {
                     Text("No car charge estimate is available.").font(.footnote)
                 } else {
@@ -1901,4 +2002,116 @@ private func euro(_ value: Double?) -> String {
 private func price(_ value: Double?) -> String {
     guard let value else { return "--" }
     return "\(value.formatted(.currency(code: "EUR")))/kWh"
+}
+
+
+/// Homeowner review gap 2: hold full, charge now, back to automatic. At home with a LAN login;
+/// away only when the admin allowed this phone (the server checks, the app explains a refusal).
+private struct BatteryControlSheet: View {
+    let client: APIClient
+    let onChange: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var override: BatteryOverrideState?
+    @State private var mustCharge: MustChargeState?
+    @State private var holdHours = 4
+    @State private var targetSoc = 80
+    @State private var readyAt = Date().addingTimeInterval(2 * 3600)
+    @State private var busy = false
+    @State private var message: LocalizedStringKey?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if override?.isHoldingFull == true, let until = override?.expiresAt.flatMap(Self.date) {
+                        Label("battery.control.holdingUntil \(until.formatted(date: .omitted, time: .shortened))",
+                              systemImage: "lock.fill")
+                    } else if mustCharge?.active == true {
+                        Label("battery.control.charging \(Int(mustCharge?.targetSoc ?? 0))",
+                              systemImage: "bolt.fill")
+                    } else {
+                        Label("battery.control.automatic", systemImage: "sparkles")
+                    }
+                } header: {
+                    Text("battery.control.now")
+                }
+                Section {
+                    Stepper("battery.control.hours \(holdHours)", value: $holdHours,
+                            in: 1...BatteryControl.maxHoldHours)
+                    Button("battery.control.hold") { run { _ = try await client.holdBatteryFull(hours: holdHours) } }
+                        .accessibilityIdentifier("batteryControl.hold")
+                } header: {
+                    Text("battery.control.holdTitle")
+                } footer: {
+                    Text("battery.control.holdHint")
+                }
+                Section {
+                    Stepper("battery.control.target \(targetSoc)", value: $targetSoc, in: 50...100, step: 10)
+                    DatePicker("battery.control.readyAt", selection: $readyAt, displayedComponents: .hourAndMinute)
+                    Button("battery.control.charge") {
+                        let deadline = APIClient.nextOccurrence(of: readyAt)
+                        run { _ = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline) }
+                    }
+                    .accessibilityIdentifier("batteryControl.charge")
+                } header: {
+                    Text("battery.control.chargeTitle")
+                } footer: {
+                    Text("battery.control.chargeHint")
+                }
+                Section {
+                    Button("battery.control.auto", role: .destructive) { run { try await client.returnToAutomatic() } }
+                        .accessibilityIdentifier("batteryControl.auto")
+                } footer: {
+                    if let message { Text(message) }
+                }
+            }
+            .disabled(busy)
+            .navigationTitle("battery.control.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        override = try? await client.fetchOverride()
+        mustCharge = try? await client.fetchMustCharge()
+    }
+
+    private func run(_ action: @escaping () async throws -> Void) {
+        busy = true
+        message = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await action()
+                message = "battery.control.done"
+                onChange()
+            } catch BatteryControlFailure.notAllowedAway {
+                message = "battery.control.notAllowed"
+            } catch BatteryControlFailure.forbidden {
+                message = "battery.control.forbidden"
+            } catch BatteryControlFailure.refused {
+                message = "battery.control.refused"
+            } catch RemoteAccessFailure.notAvailableAway {
+                message = "battery.control.notAllowed"
+            } catch RemoteAccessFailure.homeLoginRequired {
+                message = "battery.control.loginAtHome"
+            } catch {
+                message = "battery.control.failed"
+            }
+            await load()
+        }
+    }
+
+    private static func date(_ iso: String) -> Date? {
+        // Python isoformat may carry microseconds, which ISO8601DateFormatter does not take.
+        let trimmed = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        return ISO8601DateFormatter().date(from: trimmed)
+    }
+
 }

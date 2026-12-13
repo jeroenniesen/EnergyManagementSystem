@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from ems.consumers.selection import default_device_ids_json
 from ems.ev_schedule import default_schedule
 from ems.ha_url import normalize_ha_url
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         applies="restart",
     ),
     SettingsField(
-        "connection.use_live_prices", "Use live Tibber prices", "bool", False, "connection",
+        "connection.use_live_prices", "Use live prices", "bool", False, "connection",
         help="Fetch real day-ahead prices from Tibber. Off = a simulated day/night price curve.",
         applies="restart",
     ),
@@ -123,6 +124,20 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "prices.tibber_token", "Tibber access token", "secret", "", "prices",
         help="Personal token from developer.tibber.com. Stored locally; leave blank to keep the "
         "current value.", applies="restart",
+    ),
+    # Homeowner review gap 7: the supplier card (Settings → Prices) renders these two (the
+    # generic field list skips them, see SUPPLIER_CARD_KEYS in Settings.tsx).
+    SettingsField(
+        "prices.supplier", "Energy supplier", "text", "", "prices",
+        help="Preset id of your dynamic-contract supplier ('' = Tibber, as before). A supplier "
+        "other than Tibber uses the public day-ahead price plus the markup below.",
+        applies="restart",
+    ),
+    SettingsField(
+        "prices.supplier_markup_eur_per_kwh", "Supplier markup", "number", 0.0, "prices",
+        help="The supplier's markup per kWh incl. VAT (inkoopvergoeding), added to the "
+        "day-ahead price. Not used with Tibber.",
+        min=0.0, max=0.5, step=0.0005, unit="€/kWh", applies="restart",
     ),
     SettingsField(
         "prices.backup_fixed_eur_per_kwh", "Backup fixed import price", "number", 0.0, "prices",
@@ -147,10 +162,19 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         show_in_settings=False,
     ),
     SettingsField(
-        "prices.energy_tax_eur_per_kwh", "Export energy tax", "number", 0.13, "prices",
-        help="Energy tax subtracted from the spot price when export is valued at spot-minus-tax "
-        "(post-2027 dynamic contracts).",
+        "prices.energy_tax_eur_per_kwh", "Export energy tax", "number",
+        ENERGY_TAX_2027_EUR_PER_KWH, "prices",
+        help="Energy tax subtracted from the all-in price when export is valued at "
+        "spot-minus-tax (post-2027 dynamic contracts). 2027: €0.1065/kWh incl. VAT.",
         min=0.0, max=0.5, step=0.005, unit="€/kWh", advanced=True,
+    ),
+    SettingsField(
+        "prices.battery_tax_refund", "Supplier refunds battery energy tax", "bool", False,
+        "prices",
+        help="From 2027 a supplier may refund the energy tax on grid power that was only stored "
+        "in the battery and fed back (no double tax). Turn on only when your supplier confirms "
+        "it does this; trading then values bought-and-exported kWh without the tax.",
+        advanced=True,
     ),
     SettingsField(
         "prices.fixed_feed_in_eur_per_kwh", "Fixed feed-in tariff", "number", 0.01, "prices",
@@ -197,6 +221,18 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         help="Usable energy. A single SolidFlex 2000 defaults to ≈5.4 kWh; multiple towers are "
         "summed.",
         min=1.0, max=50.0, step=0.1, unit="kWh",
+    ),
+    # Homeowner review gap 5: optional, only for "saved since install" and the payback range.
+    SettingsField(
+        "battery.purchase_eur", "Purchase price (optional)", "number", 0.0, "battery",
+        help="What the battery itself cost you, without installation. Only used to show a payback "
+        "range and to check the wear cost per kWh. 0 = not entered.",
+        min=0.0, max=100000.0, step=50.0, unit="€",
+    ),
+    SettingsField(
+        "battery.install_date", "Installed on (optional)", "text", "", "battery",
+        help="The day the battery was installed (YYYY-MM-DD). Savings count from this day, or "
+        "from the first day EMS ran if that is later.",
     ),
     SettingsField(
         "battery.min_reserve_soc", "Minimum reserve", "number", 10.0, "battery",
@@ -826,6 +862,25 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the cheapest window to plug in the car before it needs to leave. Advisory only — the "
         "EMS never controls the car.",
     ),
+    # Homeowner review gap 3: vacation mode. Local dates, inclusive; both empty = off.
+    SettingsField(
+        "away.start", "Away from", "text", "", "away",
+        help="First day nobody is home (YYYY-MM-DD). EMS then plans for the house's always-on "
+        "load only, so it buys less power from the grid. Leave empty when you are home.",
+        show_in_settings=False,  # own Vakantie section (web) and screen (app)
+    ),
+    SettingsField(
+        "away.end", "Away until", "text", "", "away",
+        help="Last day nobody is home (YYYY-MM-DD), at most 60 days after the first.",
+        show_in_settings=False,
+    ),
+    SettingsField(
+        "away.pause_car_advice", "No charging advice for the car while away", "bool", True,
+        "away",
+        help="On: no plug-in or charging advice while you are away. EMS never controls the car "
+        "either way.",
+        show_in_settings=False,
+    ),
     SettingsField(
         "ev.car_id", "Car", "text", "", "ev",
         help="Pick your car so capacity and AC limit are right.",
@@ -1024,6 +1079,9 @@ SETUP_SETTINGS_BATTERY_SAFE_KEYS: frozenset[str] = frozenset({
     "battery.indevolt_ips_extra",
     "battery.indevolt_port",
     "battery.min_reserve_soc",
+    # Homeowner review gap 5: bookkeeping only, never reaches the battery.
+    "battery.purchase_eur",
+    "battery.install_date",
 })
 SETUP_SETTINGS_DENIED_KEYS: frozenset[str] = SETUP_SETTINGS_BATTERY_POWER_LIMIT_KEYS
 
@@ -1411,6 +1469,41 @@ def validate_settings(
             except ValueError as exc:
                 errors[key] = str(exc)
             continue
+        if key == "prices.supplier":
+            from ems.suppliers import ID_RE
+
+            text = str(result or "").strip()
+            if text and not ID_RE.match(text):
+                errors[key] = "unknown supplier id"
+                continue
+            clean[key] = text
+            continue
+        if key == "battery.install_date":
+            from datetime import date as _date
+
+            from ems.payback import parse_install
+
+            text = str(result or "").strip()
+            parsed = parse_install(text) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else None
+            if text and parsed is None:
+                errors[key] = "enter a date as YYYY-MM-DD"
+                continue
+            if parsed is not None and parsed > _date.today():
+                errors[key] = "the install date cannot be in the future"
+                continue
+            clean[key] = parsed.isoformat() if parsed else ""
+        if key in ("away.start", "away.end"):
+            from datetime import date as _date
+
+            text = str(result or "").strip()
+            if text:
+                try:
+                    _date.fromisoformat(text)
+                except ValueError:
+                    errors[key] = "enter a date as YYYY-MM-DD"
+                    continue
+            clean[key] = text
+            continue
         if key == "consumers.quiet_hours":
             from ems.consumers.start_advice import quiet_hours_error
 
@@ -1446,6 +1539,13 @@ def validate_settings(
             clean["control.grid_limit_w"] = GRID_FUSE_PRESET_W[fuse]
         elif fuse == "unset":
             clean["control.grid_limit_w"] = float(SETTINGS_BY_KEY["control.grid_limit_w"].default)
+    if "away.start" in clean and "away.end" in clean:
+        from ems.vacation import window_error
+
+        err = window_error(clean["away.start"], clean["away.end"])
+        if err:
+            errors["away.end"] = err
+            del clean["away.start"], clean["away.end"]
     # #341: do not invent prices.export_model_confirmed here. effective_settings() re-validates
     # the whole store on read; confirmation is applied only by POST /api/settings.
     return clean, errors

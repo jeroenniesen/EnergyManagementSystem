@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "last_checked": "2026-11-23",
+  "source": "Supplier websites, via duurzaamthuislab.nl/dynamisch-energiecontract-vergelijken (checked 23 Nov 2026)",
+  "note": "Markups and export deductions are per kWh incl. 21% VAT. export_fee_eur_per_kwh is what the supplier deducts per exported kWh beyond the market price; EMS adds the markup on top because the all-in price it plans with includes the markup. battery_tax_refund: null = not known yet; the setting is then left as it is.",
+  "suppliers": [
+    {
+      "id": "tibber",
+      "name": "Tibber",
+      "price_source": "tibber",
+      "markup_eur_per_kwh": 0.018,
+      "export_fee_eur_per_kwh": 0.0,
+      "battery_tax_refund": null,
+      "note_nl": "Prijzen komen van Tibber zelf (token nodig). Geen terugleverkosten vanaf 1 januari 2027.",
+      "note_en": "Prices come from Tibber itself (token needed). No export cost from 1 Jan 2027."
+    },
+    {
+      "id": "frank_energie",
+      "name": "Frank Energie",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.0182,
+      "export_fee_eur_per_kwh": 0.0182,
+      "battery_tax_refund": null,
+      "note_nl": "De opslag gaat ook van je teruglevering af.",
+      "note_en": "The markup is also deducted on export."
+    },
+    {
+      "id": "zonneplan",
+      "name": "Zonneplan",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.02,
+      "export_fee_eur_per_kwh": 0.0,
+      "battery_tax_refund": null,
+      "note_nl": "Terugleverbonus niet meegerekend.",
+      "note_en": "Export bonus not included."
+    },
+    {
+      "id": "anwb",
+      "name": "ANWB Energie",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.018,
+      "export_fee_eur_per_kwh": 0.0,
+      "battery_tax_refund": null,
+      "note_nl": "",
+      "note_en": ""
+    },
+    {
+      "id": "easyenergy",
+      "name": "easyEnergy",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.0218,
+      "export_fee_eur_per_kwh": 0.0,
+      "battery_tax_refund": null,
+      "note_nl": "",
+      "note_en": ""
+    },
+    {
+      "id": "energiek",
+      "name": "Energiek",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.018,
+      "export_fee_eur_per_kwh": 0.018,
+      "battery_tax_refund": null,
+      "note_nl": "De opslag gaat ook van je teruglevering af.",
+      "note_en": "The markup is also deducted on export."
+    },
+    {
+      "id": "powerpeers",
+      "name": "Powerpeers",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.01,
+      "export_fee_eur_per_kwh": 0.0,
+      "battery_tax_refund": null,
+      "note_nl": "",
+      "note_en": ""
+    },
+    {
+      "id": "other",
+      "name": "Andere leverancier",
+      "price_source": "dayahead",
+      "markup_eur_per_kwh": 0.02,
+      "export_fee_eur_per_kwh": 0.0,
+      "battery_tax_refund": null,
+      "note_nl": "Vul de opslag uit je contract in.",
+      "note_en": "Fill in the markup from your contract.",
+      "name_en": "Other supplier"
+    }
+  ]
+}

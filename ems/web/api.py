@@ -26,6 +26,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from ems import export_package as expkg
+from ems import saldering
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
     _matched_slots,
@@ -158,6 +159,8 @@ from ems.readiness import Readiness, compute_readiness, home_state
 from ems.remote.devices import (
     DEVICE_BODY_PATHS,
     MAX_SIGNED_BODY,
+    REMOTE_CONTROL_ROUTES,
+    REMOTE_INTENTS,
     SIGNATURE_HEADER,
     DeviceAuthError,
     DeviceStore,
@@ -179,6 +182,7 @@ from ems.rollups import (
     missing_rollup_days,
     seconds_until_next_rollup,
 )
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.savings import estimate_daily_savings_eur
 from ems.sense import Recorder
 from ems.settings import (
@@ -227,6 +231,7 @@ from ems.web.authz import (
     is_exempt,
     required_tier,
     requires_session,
+    role_rank,
 )
 from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
@@ -239,6 +244,7 @@ from ems.web.routes.car import build_router as build_car_router
 from ems.web.routes.car import gather_car_plan
 from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
+from ems.web.routes.cycles import build_router as build_cycles_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -250,11 +256,13 @@ from ems.web.routes.digest import (
 )
 from ems.web.routes.export import build_router as build_export_router
 from ems.web.routes.notify import build_router as build_notify_router
+from ems.web.routes.payback import build_router as build_payback_router
 from ems.web.routes.plan import build_router as build_plan_router
 from ems.web.routes.push import build_router as build_push_router
 from ems.web.routes.remote import build_router as build_remote_router
 from ems.web.routes.report import build_router as build_report_router
 from ems.web.routes.reserve_advice import build_router as build_reserve_advice_router
+from ems.web.routes.suppliers import build_router as build_suppliers_router
 from ems.web.routes.users import build_router as build_users_router
 from ems.web.routes.verification import build_router as build_verification_router
 from ems.web.routes.whatif import (
@@ -1325,13 +1333,13 @@ def create_app(
     # #503: paired phones (ems/remote/devices.py), in the auth database next to the users.
     device_store = DeviceStore(auth_store.db_path) if auth_store is not None else None
 
-    async def _remote_resolve(token: str, scope) -> Any:
+    async def _remote_resolve(token: str, scope, body: bytes | None = None) -> Any:
         """The remote listener's credential check: only a signed device token (ADR "Remote session
         policy"); raises DeviceAuthError with the reason for a refused device request."""
         headers = Headers(scope=scope)
         if device_store is None or SIGNATURE_HEADER not in headers:
             return None
-        return await device_store.authenticate(token, scope, headers)
+        return await device_store.authenticate(token, scope, headers, body)
 
     async def _resolve_principal(request: Request):
         """Resolve the Authorization: Bearer <token> to a Principal, or None when there is no auth
@@ -1510,6 +1518,9 @@ def create_app(
         return await cache[key]
 
     site_tz = tz or ZoneInfo("UTC")
+    if notifier is not None:
+        notifier.tz = site_tz  # per-phone quiet hours are local times
+        notifier._now = _now_utc
     # Last good battery CapabilityReport (probed off the hot path — at startup + opportunistically),
     # so the §8.11 validator can check requested power vs the battery's rating without a networked
     # probe on every decision. None until first probed (the validator simply skips that warn-check).
@@ -1879,6 +1890,7 @@ def create_app(
             # between the two statements → KeyError/500 for a concurrent reader.
             stored_settings = await settings_store.all()
             migration_writes = settings_migration_writes(stored_settings)
+            migration_writes.update(saldering.tax_migration_writes(stored_settings))
             if migration_writes:
                 await settings_store.set_many(migration_writes)
                 stored_settings = await settings_store.all()
@@ -1908,6 +1920,8 @@ def create_app(
                 stored.get(_OV_INTENT), stored.get(_OV_EXP)
             )
             must_charge_box["rec"] = must_charge_from_stored(stored)
+            _saldering_box["switched_at"] = stored.get(saldering.SWITCHED_AT_KEY)
+            _saldering_box["switched_from"] = stored.get(saldering.SWITCHED_FROM_KEY)
             # In-app go-live: start (or clear) the live-watch clock for this boot.
             try:
                 capable = (
@@ -2011,8 +2025,23 @@ def create_app(
         # see _run_detector_cycle's docstring for why it doesn't piggyback on the control loop.
         notify_task = None
         if store is not None and notifier is not None:
+            if notifier._db_path:
+                # Push tables + the per-phone category / quiet-hours columns, once at boot so
+                # readers never migrate (homeowner review gap 4).
+                from ems.storage import push_devices as _push_devices
+
+                try:
+                    await asyncio.to_thread(_push_devices.init, notifier._db_path)
+                except sqlite3.Error as exc:
+                    _log.warning("push tables: init failed (%s); old choices apply",
+                                 type(exc).__name__)
             notify_task = asyncio.create_task(_notify_loop(stop))
             notify_task.add_done_callback(_task_died("Forecast notifications"))
+        # End of saldering: the switch must happen even without a notifier/history store, so it
+        # has its own small loop (notifications inside are optional).
+        saldering_task = (
+            asyncio.create_task(_saldering_loop(stop)) if settings_store is not None else None
+        )
         # RSS sampler (B-80): samples process memory every 60 s so a slow leak is visible in
         # /api/diagnostics.perf, not just at OOM. Cheap (one getrusage call per tick) and
         # starts even when no store is configured — a 24/7 install with a dead DB still
@@ -2056,7 +2085,7 @@ def create_app(
             # charge/hold/discharge. Bounded + best-effort: never block shutdown on the device.
             await _shutdown_restore()
             for t in (task, control_task, audit_task, validate_task, maintenance_task,
-                      rollup_task, notify_task):
+                      rollup_task, notify_task, saldering_task):
                 if t is not None:
                     await t
             # RSS sampler (B-80): the only free-standing background task not driven by the shared
@@ -2102,6 +2131,7 @@ def create_app(
     app.state.relay_push = None
     if app.state.remote_manager is not None and device_store is not None:
         from ems.remote.push import RelayPush
+        from ems.storage.push_devices import explicit_choice as push_explicit_choice
         from ems.storage.push_devices import preference_allows
 
         _manager_ref = app.state.remote_manager
@@ -2109,6 +2139,8 @@ def create_app(
         app.state.relay_push = RelayPush(
             _manager_ref.state, device_store, _manager_ref.client,
             allows=(lambda token, key: preference_allows(_prefs_db, token, key))
+            if _prefs_db else None,
+            explicit=(lambda token, key: push_explicit_choice(_prefs_db, token, key))
             if _prefs_db else None,
         )
         if notifier is not None:
@@ -2329,16 +2361,25 @@ def create_app(
                             await _auth_error()(scope, receive, send)
                             return
                         method = scope.get("method", "GET").upper()
-                        if effective_rank(
-                            principal.role, principal.kind, principal.token_tier
-                        ) < int(required_tier(path, method)):
+                        rank = effective_rank(principal.role, principal.kind,
+                                              principal.token_tier)
+                        # Homeowner review gap 2: a phone the admin allowed control may run the
+                        # battery control routes through the remote gate, up to OPERATE and never
+                        # above its user's role. The gate sets ems_remote_control; no client can.
+                        remote_control = bool(
+                            scope.get("ems_remote") and scope.get("ems_remote_control")
+                            and getattr(principal, "remote_control", False)
+                            and (method, path) in REMOTE_CONTROL_ROUTES)
+                        if remote_control:
+                            rank = min(role_rank(principal.role), int(Tier.OPERATE))
+                        if rank < int(required_tier(path, method)):
                             await _forbidden_error()(scope, receive, send)
                             return
                         # #501 second layer: the remote listener is VIEW for everyone, whatever
                         # its allowlist says (ems/remote/gate.py marks those requests).
-                        if scope.get("ems_remote") and int(required_tier(path, method)) > int(
-                            Tier.VIEW
-                        ):
+                        if scope.get("ems_remote") and not remote_control and int(
+                            required_tier(path, method)
+                        ) > int(Tier.VIEW):
                             await _forbidden_error()(scope, receive, send)
                             return
                         if requires_session(path) and principal.kind != "session":
@@ -2396,6 +2437,14 @@ def create_app(
 
     # In-app go-live (ems/control/go_live.py). ``since`` = start of live-data watching.
     _live_watch_box: dict[str, datetime | None] = {"since": None}
+    # End of saldering (ems/saldering.py): when EMS switched a stored net_metering model.
+    _saldering_box: dict[str, str | None] = {"switched_at": None, "switched_from": None}
+
+    def _day_export_model(day_label: str, current: str) -> str:
+        """Export model for one local day: days before 1 Jan 2027 keep saldering when EMS switched
+        this household away from it, so December is never revalued at the 2027 export value."""
+        return saldering.model_for_day(
+            current, day_label, switched_from=_saldering_box["switched_from"])
 
     def _boot_live_devices() -> bool:
         """This process runs live meters AND a real (non-mock) battery driver."""
@@ -3161,6 +3210,10 @@ def create_app(
             except Exception:
                 _log.exception("canonical forecast cycle failed; retry next cycle (fail-safe)")
             try:
+                await notifier.flush_deferred()  # quiet hours ended: send what was held
+            except Exception:
+                _log.exception("deferred push flush failed; retry next cycle (fail-safe)")
+            try:
                 await _run_weekly_digest(
                     store, cache_store, notifier, datetime.now(UTC), site_tz,
                     lambda m: gather_digest(ctx, m))
@@ -3178,6 +3231,42 @@ def create_app(
                 await import_outages(store, Path(store.db_path).parent / "watchdog", tz=site_tz)
             except Exception:
                 _log.exception("watchdog outage import failed; retry next cycle (fail-safe)")
+
+    async def _saldering_loop(stop: asyncio.Event) -> None:
+        """Run the end-of-saldering check at boot and then every control cycle. Fail-safe."""
+        while True:
+            try:
+                await _run_saldering_transition(_now_utc())
+            except Exception:
+                _log.exception("saldering transition failed; retry next cycle (fail-safe)")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=control_cycle_seconds)
+                return
+            except TimeoutError:
+                pass
+
+    async def _run_saldering_transition(now: datetime) -> None:
+        """Notice before 1 Jan 2027, automatic switch of a stored net_metering model after it."""
+        if settings_store is None:
+            return
+
+        async def _reload() -> None:
+            settings_cache.update(effective_settings(await settings_store.all()))
+            control.invalidate_cycle_caches()
+
+        outcome = await saldering.run_transition(
+            today=now.astimezone(site_tz).date(),
+            settings_cache=settings_cache,
+            settings_store=settings_store,
+            state_store=override_store,
+            notifier=notifier,
+            audit_store=audit_store,
+            now=now,
+            on_settings_changed=_reload,
+        )
+        if outcome == "switched":
+            _saldering_box["switched_at"] = now.isoformat()
+            _saldering_box["switched_from"] = "net_metering"
 
     @app.get("/health/live")
     def live() -> dict:
@@ -3387,11 +3476,23 @@ def create_app(
             _log.warning("dashboard snapshot section failed: device_health", exc_info=True)
             sections["device_health"] = None
             degraded_sections.append("device_health")
+        from ems import vacation
+
+        away = vacation.status(settings_cache, now, site_tz)
+
+        # Additive: end of saldering. Omitted (not null) outside its window — old apps ignore it.
+        change = saldering.export_change(
+            settings_cache, _now_utc().astimezone(site_tz).date(),
+            switched_at=_saldering_box["switched_at"],
+        )
+        if change is not None:
+            sections["export_change"] = change
         return {
             "api_version": 1,
             "generated_at": generated_at,
             "degraded_sections": degraded_sections,
             **sections,
+            **({"away": away} if away is not None else {}),  # vacation mode (additive)
         }
 
     @app.get("/api/prices")
@@ -3824,6 +3925,14 @@ def create_app(
         control.spawn_override_cycle(
             lambda coro: _spawn_tracked(coro, "Override control cycle", _override_tasks))
 
+    def _remote_via(request: Request) -> dict:
+        """Audit detail for a command sent from a paired phone away from home."""
+        if not request.scope.get("ems_remote"):
+            return {}
+        who = request.scope.get("ems_device_principal")
+        return {"via": "remote", "device": getattr(who, "device_name", None),
+                "user": getattr(who, "username", None)}
+
     @app.get("/api/override")
     def get_override() -> dict:
         now = datetime.now(UTC)
@@ -3837,6 +3946,7 @@ def create_app(
         body = body or {}
         raw_intent = body.get("intent")
         now = datetime.now(UTC)
+        via = _remote_via(request)
         # A null/"none"/missing intent clears the override (return to following the plan).
         if raw_intent in (None, "", "none"):
             await override_store.delete(_OV_INTENT, _OV_EXP)
@@ -3844,12 +3954,19 @@ def create_app(
             if audit_store is not None:
                 await audit_store.append(
                     now.isoformat(), "manual_override",
-                    "Manual override cleared — back to the automatic plan", {"action": "clear"},
+                    "Manual override cleared — back to the automatic plan",
+                    {"action": "clear", **via},
                 )
             if not dry_run:
                 # apply now, not next cycle — slot reserved AT SUBMISSION so the registry sees it
                 _spawn_override_cycle()
             return JSONResponse(get_override())
+        # Away from home a phone may only hold the battery full (or clear): never export or
+        # discharge on someone's behalf from outside the house.
+        if request.scope.get("ems_remote") and not (
+                isinstance(raw_intent, str) and raw_intent in REMOTE_INTENTS):
+            return JSONResponse({"detail": "intent_not_allowed_remotely",
+                                 "allowed": sorted(REMOTE_INTENTS)}, status_code=403)
         errors: dict[str, str] = {}
         try:
             intent = BatteryIntent(raw_intent)
@@ -3870,7 +3987,7 @@ def create_app(
                 now.isoformat(), "manual_override",
                 f"Manual override: {intent.value} for {int(minutes)} min",
                 {"action": "set", "intent": intent.value, "minutes": int(minutes),
-                 "expires_at": expires.isoformat()},
+                 "expires_at": expires.isoformat(), **via},
             )
         # Apply the override on the battery NOW (and audit the confirmed result) instead of waiting
         # up to a full control cycle — what the operator expects when they press "charge". The cycle
@@ -3939,13 +4056,14 @@ def create_app(
     control.settle_resident_override = _settle_must_charge
 
     @app.get("/api/override/must-charge")
-    async def get_must_charge() -> dict:
+    async def get_must_charge(request: Request) -> dict:
         now = _now_utc()
-        await _settle_must_charge(now)
+        if not request.scope.get("ems_remote"):  # remote reads change nothing; the loop settles
+            await _settle_must_charge(now)
         return _must_charge_body(now)
 
     @app.post("/api/override/must-charge")
-    async def set_must_charge(body: dict | None = None) -> JSONResponse:
+    async def set_must_charge(request: Request, body: dict | None = None) -> JSONResponse:
         if override_store is None:
             return JSONResponse({"detail": "override store not configured"}, status_code=503)
         now = _now_utc()
@@ -3984,13 +4102,14 @@ def create_app(
                     "deadline": rec.deadline.isoformat(),
                     "created": rec.created.isoformat(),
                     "expires": rec.expires.isoformat(),
+                    **_remote_via(request),
                 },
             )
         control.plan_with_recovery(now)
         return JSONResponse(_must_charge_body(now))
 
     @app.delete("/api/override/must-charge")
-    async def cancel_must_charge() -> JSONResponse:
+    async def cancel_must_charge(request: Request) -> JSONResponse:
         if override_store is None:
             return JSONResponse({"detail": "override store not configured"}, status_code=503)
         now = _now_utc()
@@ -4007,6 +4126,7 @@ def create_app(
                     "action": "cancel",
                     "target_soc": rec.target_soc,
                     "deadline": rec.deadline.isoformat(),
+                    **_remote_via(request),
                 },
             )
         return JSONResponse(_must_charge_body(now))
@@ -4563,7 +4683,8 @@ def create_app(
                 settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
             risk_margin_eur_per_kwh=float(
                 settings_cache.get("planner.risk_margin_eur_per_kwh", 0.02)),
-            energy_tax_eur_per_kwh=float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            energy_tax_eur_per_kwh=float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
         )
@@ -4792,7 +4913,8 @@ def create_app(
                     return None  # unknown/stale SoC (#134)
                 fc_slots = solar_forecast.slots()
                 solar_by = {f.start: f.p50_w for f in fc_slots}
-                load_by = {s.start: profile.expected_w(s.start) for s in plan.slots}
+                # The same load the plan used (vacation cap included), so on-track agrees.
+                load_by = control.load_by([s.start for s in plan.slots])
                 # #180: on-track / behind_target / target line must use the plan's committed
                 # target_soc (required kWh / honest partial from #162), not the separate advisory
                 # overnight config ceiling (~88% with defaults) — otherwise UI screams behind while
@@ -5720,7 +5842,8 @@ def create_app(
                 settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
             risk_margin_eur_per_kwh=float(
                 settings_cache.get("planner.risk_margin_eur_per_kwh", 0.02)),
-            energy_tax_eur_per_kwh=float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            energy_tax_eur_per_kwh=float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
         ).metadata()
@@ -5908,7 +6031,8 @@ def create_app(
             kwh_needed=float(settings_cache["ev.charge_kwh"]),
             charger_kw=float(settings_cache["ev.charger_kw"]),
             export_model=str(settings_cache.get("prices.export_price_model", "spot_minus_tax")),
-            energy_tax_eur_per_kwh=float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            energy_tax_eur_per_kwh=float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
             export_fee_eur_per_kwh=float(
@@ -5932,11 +6056,11 @@ def create_app(
             degradation_eur_per_kwh=float(
                 settings_cache.get("planner.degradation_eur_per_kwh", 0.05)
             ),
-            export_price_model=str(
+            export_price_model=_day_export_model(day_label, str(
                 settings_cache.get("prices.export_price_model", "spot_minus_tax")
-            ),
+            )),
             energy_tax_eur_per_kwh=float(
-                settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)
             ),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)
@@ -6000,7 +6124,7 @@ def create_app(
         completed = nxt <= now_local
         degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13))
+        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
         fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
         includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
         import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
@@ -6028,7 +6152,7 @@ def create_app(
                 return _with_provisional(dict(cached_data), has_rollup=True)
         f = day_finance(raw, price_rows, day=day_label,
                         degradation_eur_per_kwh=degradation,
-                        export_price_model=export_model,
+                        export_price_model=_day_export_model(day_label, export_model),
                         energy_tax_eur_per_kwh=energy_tax,
                         fixed_feed_in_eur_per_kwh=fixed_feed_in,
                         price_includes_all_fees=includes_all,
@@ -6070,7 +6194,7 @@ def create_app(
 
         degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13))
+        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
         fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
         includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
         import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
@@ -6106,7 +6230,8 @@ def create_app(
                     f = day_finance(
                         day_raw, day_prices,
                         day=day_label, degradation_eur_per_kwh=degradation,
-                        export_price_model=export_model, energy_tax_eur_per_kwh=energy_tax,
+                        export_price_model=_day_export_model(day_label, export_model),
+                        energy_tax_eur_per_kwh=energy_tax,
                         fixed_feed_in_eur_per_kwh=fixed_feed_in,
                         price_includes_all_fees=includes_all,
                         import_fee_eur_per_kwh=import_fee,
@@ -6123,7 +6248,7 @@ def create_app(
                     vs = day_vs_auto(
                         day_raw, day_prices, day=day_label,
                         degradation_eur_per_kwh=degradation,
-                        export_price_model=export_model,
+                        export_price_model=_day_export_model(day_label, export_model),
                         energy_tax_eur_per_kwh=energy_tax,
                         fixed_feed_in_eur_per_kwh=fixed_feed_in,
                         price_includes_all_fees=includes_all,
@@ -6170,7 +6295,7 @@ def create_app(
         price_by_day = price_rows_by_local_day(price_rows, start, end, site_tz)
         degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13))
+        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
         fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
         includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
         import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
@@ -6194,7 +6319,7 @@ def create_app(
                     vs = day_vs_auto(
                         day_raw, price_by_day.get(day_label, []), day=day_label,
                         degradation_eur_per_kwh=degradation,
-                        export_price_model=export_model,
+                        export_price_model=_day_export_model(day_label, export_model),
                         energy_tax_eur_per_kwh=energy_tax,
                         fixed_feed_in_eur_per_kwh=fixed_feed_in,
                         price_includes_all_fees=includes_all,
@@ -6256,10 +6381,22 @@ def create_app(
     def get_settings() -> dict:
         # The UI renders a form from `schema` and fills it from `values` (effective config).
         # Secrets are masked (a parallel "<key>.__set" flag tells the UI whether one is stored).
-        return {"schema": schema_json(dev_mode), "values": public_values(settings_cache)}
+        schema = saldering.net_metering_disabled(
+            schema_json(dev_mode), _now_utc().astimezone(site_tz).date())
+        return {"schema": schema, "values": public_values(settings_cache)}
 
     async def _commit_settings_update(clean: dict, request: Request) -> JSONResponse:
         """Persist validated settings, apply side-effects, audit — shared POST settings paths."""
+        # Vacation mode: one date may be saved alone; check it against the stored other one, so
+        # an invalid pair is refused instead of silently switching vacation mode off.
+        if "away.start" in clean or "away.end" in clean:
+            from ems.vacation import window_error
+
+            away_err = window_error(clean.get("away.start", settings_cache.get("away.start")),
+                                    clean.get("away.end", settings_cache.get("away.end")))
+            if away_err:
+                return JSONResponse({"detail": "invalid settings",
+                                     "errors": {"away.end": away_err}}, status_code=422)
         # In-app go-live: lifting a watch-only floor (Watch only OFF / control ON) is the step
         # config.yaml used to guard. Refuse it unless an admin session asks AND readiness passes.
         # The safer direction is never gated. Shared by both POST settings paths.
@@ -6300,6 +6437,20 @@ def create_app(
                     return JSONResponse(
                         {"detail": _ARM_STEP2_BLOCK_DETAIL}, status_code=409,
                     )
+        # End of saldering: from 1 Jan 2027 the law no longer offers net metering, so it can't
+        # be chosen again (the way back after EMS switched is a fixed feed-in tariff).
+        if clean.get("prices.export_price_model") == "net_metering" and not (
+            saldering.net_metering_allowed(_now_utc().astimezone(site_tz).date())
+        ):
+            return JSONResponse(
+                {"detail": "saldering_ended",
+                 "message": "Saldering stopped on 1 January 2027. Choose dynamic or fixed.",
+                 "errors": {"prices.export_price_model": "saldering ended on 2027-01-01"}},
+                status_code=422,
+            )
+        # An explicit tax save is the household's own value: never migrate it at a later boot.
+        if "prices.energy_tax_eur_per_kwh" in clean:
+            clean[saldering.TAX_MIGRATED_KEY] = True
         # #341 / F-11: an explicit export-model save is the household's confirmation. Kept on
         # the write path so re-reading a stored model (effective_settings) cannot hide the banner.
         if "prices.export_price_model" in clean:
@@ -6808,7 +6959,8 @@ def create_app(
     for build in (build_auth_router, build_users_router, build_car_router, build_digest_router,
                   build_notify_router, build_export_router, build_accuracy_router,
                   build_whatif_router, build_reserve_advice_router, build_push_router,
-                  build_remote_router):
+                  build_remote_router, build_payback_router, build_cycles_router,
+                  build_suppliers_router):
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(

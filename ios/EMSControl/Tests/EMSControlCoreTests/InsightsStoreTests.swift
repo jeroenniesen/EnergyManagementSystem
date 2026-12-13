@@ -17,12 +17,16 @@ final class InsightsStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
         // Report and finance are fetched concurrently (async let), so the transport may see them
         // in either order. Assert the SET of requests, not a fixed sequence, or CI flakes.
-        XCTAssertEqual(Set(transport.requestedQueries), [
+        // Battery cycles load in their own task (not tied to the period): timing varies, so leave
+        // that request out of the per-period set.
+        XCTAssertEqual(Set(transport.requestedQueries.filter { $0 != "/api/battery/cycles" }), [
             "/api/report?period=week&date=2026-07-01",
             "/api/finance?period=week&date=2026-07-01",
             // The previous period is fetched best-effort for the "vs last week" comparison.
             "/api/report?period=week&date=2026-06-24",
             "/api/finance?period=week&date=2026-06-24",
+            // Saved since install (homeowner review gap 5), best effort like the previous period.
+            "/api/savings/since-install",
         ])
         XCTAssertNotNil(store.previousReport)
         XCTAssertNotNil(store.previousFinance)

@@ -9,8 +9,9 @@ from ems.tariffs import TariffPolicy
     "model,price,expected",
     [
         ("net_metering", 0.20, 0.20),
-        ("spot_minus_tax", 0.20, 0.07),
-        ("spot_minus_tax", -0.02, -0.15),
+        # Default tax is the 2027 rate, 0.1065 €/kWh incl. VAT.
+        ("spot_minus_tax", 0.20, 0.0935),
+        ("spot_minus_tax", -0.02, -0.1265),
         ("fixed", -0.20, 0.01),
         ("unknown", 0.20, 0.20),
     ],
@@ -55,7 +56,7 @@ def test_policy_fees_and_metadata_are_serializable():
 
 
 @pytest.mark.parametrize(
-    "model,expected", [("net_metering", 0.18), ("spot_minus_tax", 0.05), ("fixed", -0.01)]
+    "model,expected", [("net_metering", 0.18), ("spot_minus_tax", 0.0735), ("fixed", -0.01)]
 )
 def test_export_fee_matches_finance_for_every_model(model, expected):
     snap = EconomicSnapshot.from_tariff_policy(

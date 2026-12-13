@@ -119,8 +119,9 @@ def _would_otherwise_arm(eff: dict) -> bool:
     use_live = bool(eff.get("connection.use_live_devices")) and bool(eff.get("meters.p1_ip"))
     if not use_live or not (eff.get("battery.indevolt_ip") or ""):
         return False
-    token = (eff.get("prices.tibber_token") or "").strip()
-    return bool(eff.get("connection.use_live_prices")) and bool(token)
+    from ems.sources.price_factory import live_prices_configured
+
+    return live_prices_configured(eff)
 
 
 def live_control_capable(eff: dict) -> bool:
@@ -224,8 +225,9 @@ def watching_only_primary_reason(
     use_live = bool(eff.get("connection.use_live_devices")) and bool(eff.get("meters.p1_ip"))
     if not use_live or not (eff.get("battery.indevolt_ip") or ""):
         return "no_live_devices", NO_LIVE_DEVICES_WATCH_REASON
-    token = (eff.get("prices.tibber_token") or "").strip()
-    if not (bool(eff.get("connection.use_live_prices")) and bool(token)):
+    from ems.sources.price_factory import live_prices_configured
+
+    if not live_prices_configured(eff):
         return "no_live_prices", NO_LIVE_PRICES_WATCH_REASON
     # dry_run True with all gates open should not happen; keep a honest fallback.
     return "dry_run", "Watch-only — battery writes are disabled"
@@ -480,8 +482,9 @@ def build_wiring(
     use_live_devices = bool(eff.get("connection.use_live_devices")) and bool(
         eff.get("meters.p1_ip")
     )
-    token = (eff.get("prices.tibber_token") or "").strip()
-    live_prices = bool(eff.get("connection.use_live_prices")) and bool(token)
+    from ems.sources.price_factory import live_prices_configured
+
+    live_prices = live_prices_configured(eff)
     # Operational requires a real battery AND live prices. force_dry_run (config control.dry_run /
     # mock|replay OR Settings watch-only) always wins over the UI operational toggle (#136/#171).
     # Mock prices keep dry_run (#126).

@@ -251,3 +251,13 @@ Body `{"language": "nl" | "en" | null}` → `{"ok": true, "language": …}`. VIE
 language); applies only to the calling user. `null` clears the choice (the UI then follows the browser). The saved
 value is reported back as `user.language` on `GET /api/auth` and `language` on `GET /api/auth/me`. `422` for an
 unsupported language or a body without `language`.
+
+## Supplier presets (homeowner review gap 7)
+
+`GET /api/suppliers` (read-only): the dynamic-contract supplier presets (`suppliers[]` with
+`id`, `name`/`name_en`, `price_source` `tibber`|`dayahead`, `markup_eur_per_kwh`,
+`export_fee_eur_per_kwh`, `battery_tax_refund` true|false|null, `note_nl`/`note_en`),
+`last_checked`, `origin` (`relay` | `bundled`) and `current` (the chosen supplier, markup, export
+fee, refund flag, `price_source`, `live_provider`). The choice itself is written with
+`POST /api/settings` (`prices.supplier`, `prices.supplier_markup_eur_per_kwh`, …; restart applies).
+Relay: `GET /v1/supplier-presets` (public, cacheable for an hour).

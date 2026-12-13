@@ -96,6 +96,8 @@ class Principal:
     token_tier: str | None = None  # slice 5: access-token scope ('view'|'operate'|'admin'); None
     #                                for sessions and legacy pre-slice access tokens
     device_id: str | None = None  # #503: kind 'device', a paired phone (ems/remote/devices.py)
+    remote_control: bool = False  # a paired phone the admin allowed to control the battery
+    device_name: str | None = None  # the paired phone's name (audit)
 
 
 class UsernameTaken(Exception):

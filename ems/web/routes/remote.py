@@ -13,6 +13,8 @@ GET    /api/remote/phones                the caller's own phones + whether pairi
 DELETE /api/remote/phones/{id}           remove one of the caller's own phones
 GET    /api/remote/devices               all paired phones (admin)
 DELETE /api/remote/devices/{id}          remove any phone (admin)
+POST   /api/remote/devices/{id}/control  {enabled} allow battery control from this phone away
+                                         from home (admin; homeowner review gap 2)
 POST   /api/remote/devices               a phone claims its device token with the code (no auth)
 POST   /api/remote/devices/self/renew    a phone extends its own token (signed device token)
 DELETE /api/remote/devices/self          a phone removes itself (signed device token)
@@ -68,7 +70,6 @@ async def _json(request: Request) -> dict[str, Any]:
 
 
 def build_router(ctx: AppContext) -> APIRouter:
-    del ctx
     router = APIRouter()
 
     @router.get("/api/remote", response_model=None)
@@ -244,6 +245,31 @@ def build_router(ctx: AppContext) -> APIRouter:
             return JSONResponse({"detail": "device token required"}, status_code=403)
         await _drop_push(request, device_id)
         return Response(status_code=204)
+
+    @router.post("/api/remote/devices/{device_id}/control", response_model=None)
+    async def remote_device_control(request: Request, device_id: str):
+        store = _devices(request)
+        if store is None:
+            return _off()
+        enabled = (await _json(request)).get("enabled")
+        if type(enabled) is not bool:
+            return JSONResponse({"detail": "enabled must be a boolean"}, status_code=422)
+        result = await store.set_control(device_id, enabled)
+        if result == "not_found":
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        if result == "reader":
+            return JSONResponse({"detail": "reader_cannot_control"}, status_code=409)
+        audit = getattr(ctx, "audit_store", None)
+        if audit is not None:
+            from datetime import UTC, datetime
+
+            who = _principal(request)
+            await audit.append(
+                datetime.now(UTC).isoformat(), "auth",
+                f"Remote battery control {'allowed' if enabled else 'stopped'} for a phone",
+                {"action": "remote_control", "device_id": device_id, "enabled": enabled,
+                 "by": getattr(who, "username", None)})
+        return {"device_id": device_id, "control": enabled}
 
     @router.delete("/api/remote/devices/{device_id}", response_model=None)
     async def remote_device_remove(request: Request, device_id: str):

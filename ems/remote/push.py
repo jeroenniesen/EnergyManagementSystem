@@ -9,6 +9,7 @@ raises.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -73,7 +74,8 @@ class RelayPush:
 
     def __init__(self, state: RemoteState, devices: DeviceStore,
                  client: Callable[[str], RelayClient], *, clock=time.time,
-                 allows: Callable[[str, str], bool] | None = None):
+                 allows: Callable[[str, str], bool] | None = None,
+                 explicit: Callable[[str, str], bool | None] | None = None):
         self.state = state
         self.devices = devices
         self.client = client  # relay hostname -> client
@@ -81,6 +83,8 @@ class RelayPush:
         # Preferences saved with a LAN login (by APNs token); used only when the phone sent none
         # with its relay registration.
         self.allows = allows or (lambda token, key: True)
+        # Newer apps save car / weekly choices at home; they win over the tips choice.
+        self.explicit = explicit or (lambda token, key: None)
 
     def _enrolment(self):
         e = self.state.load()
@@ -95,7 +99,11 @@ class RelayPush:
         return self._enrolment() is not None
 
     def wants(self, target: dict[str, Any], key: str) -> bool:
-        """The phone's own choice (sent with its registration), else the LAN-login one."""
+        """A car / weekly choice saved at home (newer apps, which set it there only), else the
+        phone's own alerts/tips choice sent with its registration, else the LAN-login one."""
+        own = self.explicit(target["token"], key)
+        if own is not None:
+            return own
         choice = target.get("tips") if key in TIP_KEYS else target.get("alerts")
         if choice is None:
             return self.allows(target["token"], key)
@@ -144,14 +152,29 @@ class RelayPush:
             _write_private(path, str(n).encode())
         return n
 
-    async def send(self, key: str, title: str, body: str) -> int:
-        """Push to every registered phone; the number delivered to the relay. Never raises."""
+    async def send(self, key: str, title: str, body: str, *,
+                   hold: Callable[[str], bool] | None = None,
+                   only_tokens: set[str] | None = None) -> int:
+        """Push to every registered phone; the number delivered to the relay. Never raises.
+        `hold(apns_token)` True keeps a phone out (quiet hours: the caller stored it for later);
+        `only_tokens` sends to those phones only (held pushes being released). The choice and
+        hold callbacks read SQLite, so they run off the event loop."""
         try:
             found = self._enrolment()
             if found is None:
                 return 0
             e, sign_key = found
-            targets = [t for t in await self.devices.push_targets() if self.wants(t, key)]
+            found_targets = await self.devices.push_targets()
+
+            def pick() -> list[dict[str, Any]]:
+                chosen = [t for t in found_targets if self.wants(t, key)]
+                if only_tokens is not None:
+                    return [t for t in chosen if t["token"] in only_tokens]
+                if hold is not None:
+                    return [t for t in chosen if not hold(t["token"])]
+                return chosen
+
+            targets = await asyncio.to_thread(pick)
             if not targets:
                 return 0
             client = self.client(e.relay_hostname)
