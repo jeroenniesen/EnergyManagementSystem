@@ -20,6 +20,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Keep in step with XCODE_VERSION in testflight.yml.
+  XCODE_VERSION: "27.2"
+
 jobs:
   ios:
     name: iOS (swift test)
@@ -215,12 +219,22 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Select Xcode 27.1 or newer
+      # Pinned, not "newest on the runner": App Store Connect has refused uploads from a freshly
+      # released Xcode for hours (Xcode 27.2, Oct 2026), and a new runner image must not change
+      # the toolchain of a release silently. Bump XCODE_VERSION on purpose, in one place.
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: |
           set -euo pipefail
-          xcode=$(ls -d /Applications/Xcode_2[7-9]*.app 2>/dev/null | sort -V | grep -v -i beta | tail -1 || true)
-          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
+          xcode=$(ls -d "/Applications/Xcode_${XCODE_VERSION}.app" "/Applications/Xcode_${XCODE_VERSION}".[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | head -1 || true)
+          if [ -z "$xcode" ]; then
+            echo "::error::Xcode ${XCODE_VERSION} is not installed on this runner. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
+          got=$(xcodebuild -version | awk 'NR==1{print $2}')
+          case "$got" in "$XCODE_VERSION"|"$XCODE_VERSION".*) ;; *) echo "::error::expected Xcode ${XCODE_VERSION}, got ${got}"; exit 1;; esac
           # The iPhone Duo layout (DuoViewport.swift) sits behind `#if compiler(>=6.4.1)`. An older
           # toolchain compiles it out silently and the Duo then shows the app letterboxed, as an
           # iPhone app in one narrow column (v0.3.0). Fail instead of shipping that.
