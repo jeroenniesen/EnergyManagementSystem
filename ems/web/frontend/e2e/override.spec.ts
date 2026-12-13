@@ -47,10 +47,10 @@ test.describe("EMS operator override", () => {
     await page.getByTestId("override-apply").click();
     // Charging is a risky action → a confirmation step with the consequence appears first.
     await expect(page.getByTestId("override-confirm-panel")).toBeVisible();
-    await expect(page.getByTestId("override-consequence")).toContainText("grid");
+    await expect(page.getByTestId("override-consequence")).toContainText("van het net kopen");
     await page.getByTestId("override-confirm").click();
     await expect(page.getByTestId("override-active")).toBeVisible();
-    await expect(page.getByTestId("override-active")).toContainText("Charge");
+    await expect(page.getByTestId("override-active")).toContainText("Batterij nu laden");
 
     await page.getByTestId("override-clear").click();
     await expect(page.getByTestId("override-inactive")).toBeVisible();

@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Dutch everywhere a homeowner looks: the iOS Auto, Activiteit and Hulp screens (33 missing
+  Dutch strings, incl. "Klaar", "Annuleren", the car and charging texts) and, on the web, the
+  manual-control card ("Zelf bijsturen") and the change log filter. "Manual override" is now
+  "Handmatig ingesteld" / "Set manually", and the manual-control wording on Home, Waarom? and the
+  card is one term: "Zelf bijsturen".
 - Other dynamic suppliers than Tibber: pick your supplier under Settings → Prices (Frank Energie,
   Zonneplan, ANWB Energie, easyEnergy, Energiek, Powerpeers, or "Andere leverancier" with your
   own markup). EMS then uses the public quarter-hour day-ahead price (EnergyZero, no account) +

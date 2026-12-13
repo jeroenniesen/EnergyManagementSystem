@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { localized } from "./i18n";
 import { AUDIT_VIEW } from "./labels";
 
 type Entry = {
@@ -13,13 +14,42 @@ type Entry = {
   detail: Record<string, unknown>;
 };
 
-const CAT_LABEL: Record<string, string> = {
-  battery_decision: "Decision",
-  config_change: "Setting",
-  manual_override: "Override",
-  ai_validation: "AI check",
-  auth: "Access",
-};
+const T = localized({
+  nl: {
+    cat: {
+      battery_decision: "Besluit",
+      config_change: "Instelling",
+      manual_override: "Handmatig ingesteld",
+      ai_validation: "AI-controle",
+      auth: "Toegang",
+    } as Record<string, string>,
+    title: "Wijzigingslog",
+    filterAria: "Filter het wijzigingslog op soort",
+    all: "Alle wijzigingen",
+    decisions: "Batterijbesluiten",
+    settings: "Gewijzigde instellingen",
+    overrides: "Handmatig ingesteld",
+    ai: "AI-controles",
+    access: "Toegang en accounts",
+  },
+  en: {
+    cat: {
+      battery_decision: "Decision",
+      config_change: "Setting",
+      manual_override: "Set manually",
+      ai_validation: "AI check",
+      auth: "Access",
+    } as Record<string, string>,
+    title: "Audit log",
+    filterAria: "Filter the audit log by type",
+    all: "All changes",
+    decisions: "Battery decisions",
+    settings: "Setting changes",
+    overrides: "Set manually",
+    ai: "AI checks",
+    access: "Access & accounts",
+  },
+});
 
 function when(ts: string): string {
   const d = new Date(ts);
@@ -59,20 +89,20 @@ export function AuditView() {
   return (
     <section data-testid="audit">
       <div className="override-head">
-        <span className="metric-label">Audit log</span>
+        <span className="metric-label">{T.title}</span>
         <select
           className="audit-filter"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          aria-label="Filter the audit log by type"
+          aria-label={T.filterAria}
           data-testid="audit-filter"
         >
-          <option value="">All changes</option>
-          <option value="battery_decision">Battery decisions</option>
-          <option value="config_change">Setting changes</option>
-          <option value="manual_override">Manual overrides</option>
-          <option value="ai_validation">AI checks</option>
-          <option value="auth">Access &amp; accounts</option>
+          <option value="">{T.all}</option>
+          <option value="battery_decision">{T.decisions}</option>
+          <option value="config_change">{T.settings}</option>
+          <option value="manual_override">{T.overrides}</option>
+          <option value="ai_validation">{T.ai}</option>
+          <option value="auth">{T.access}</option>
         </select>
       </div>
       {err && (
@@ -98,7 +128,7 @@ export function AuditView() {
           {entries.map((e) => (
             <li key={e.id} className="audit-row">
               <span className={`audit-cat audit-cat-${e.category}`}>
-                {CAT_LABEL[e.category] ?? e.category}
+                {T.cat[e.category] ?? e.category}
               </span>
               <span className="audit-summary">{e.summary}</span>
               <span className="audit-time">{when(e.ts)}</span>

@@ -663,7 +663,7 @@ export const INTELLIGENCE_COPY: Record<string, { label: string; detail: string; 
 export const HOME_ACT = localized({
   nl: {
     calm: "Niets te doen.",
-    override: "Handmatig sturen — stopt vanzelf, of wis hieronder.",
+    override: "Je stuurt zelf bij — dat stopt vanzelf, of druk hieronder op Stoppen.",
     unsafe:
       "EMS zet terug naar zelfgebruik tot meters weer kloppen — niets te doen.",
     /** F-13 (#313): same copy as DecisionReason.safety_constraint.message on price_fallback. */
@@ -725,7 +725,7 @@ export const HOME_HERO = localized({
 export const HOME_HEADLINE = localized({
   nl: {
     needsAttention: "Aandacht nodig — meter- of batterijdata ontbreekt",
-    manualControl: "Handmatige controle",
+    manualControl: "Zelf bijgestuurd",
     allGood: "Alles goed",
     watching: "Aan het kijken",
     toppingUp: "Batterij bijladen",

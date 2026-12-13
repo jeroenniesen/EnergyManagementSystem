@@ -363,7 +363,7 @@ describe("formatBatteryActionWhy (#85 slice 2)", () => {
       dryRun: false,
       overrideActive: true,
     });
-    expect(text).toMatch(/override/i);
+    expect(text).toMatch(/zelf bij/i);
     expect(text).toMatch(/jouw keuze/i);
   });
 

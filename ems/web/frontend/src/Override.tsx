@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { localized } from "./i18n";
 import { MUST_CHARGE_OVERRIDE, humanize } from "./labels";
 
 type OverrideState = {
@@ -11,24 +12,80 @@ type OverrideState = {
   options: string[];
 };
 
-const INTENT_LABEL: Record<string, string> = {
-  allow_self_consumption: "Return to the battery's own plan",
-  grid_charge_to_target: "Charge the battery now",
-  hold_reserve: "Hold the battery (don't charge or use it)",
-  discharge_for_load: "Power the house from the battery",
-  export_for_profit: "Sell to the grid (forced discharge)",
-};
-// What each action will actually do — so the choice is understood, not hidden behind friendly words.
-const CONSEQUENCE: Record<string, string> = {
-  allow_self_consumption: "Hands control straight back to the battery's own self-use mode.",
-  grid_charge_to_target: "This may buy power from the grid now, even if it isn't the cheapest time.",
-  hold_reserve: "The battery will neither charge nor discharge — it just holds what it has.",
-  discharge_for_load: "This runs the house from the battery now, which may empty it sooner.",
-  export_for_profit: "Forces the battery to discharge at full power into the grid — only when export is armed.",
-};
+const T = localized({
+  nl: {
+    intent: {
+      allow_self_consumption: "Terug naar het eigen plan van de batterij",
+      grid_charge_to_target: "Batterij nu laden",
+      hold_reserve: "Batterij vasthouden (niet laden of gebruiken)",
+      discharge_for_load: "Huis nu op de batterij laten draaien",
+      export_for_profit: "Terugleveren aan het net (geforceerd ontladen)",
+    } as Record<string, string>,
+    // What each action will actually do — so the choice is understood, not hidden behind friendly words.
+    consequence: {
+      allow_self_consumption: "Geeft de batterij meteen terug aan haar eigen zelfverbruik-stand.",
+      grid_charge_to_target: "Dit kan nu stroom van het net kopen, ook als het niet het goedkoopste moment is.",
+      hold_reserve: "De batterij laadt en ontlaadt niet: ze houdt vast wat erin zit.",
+      discharge_for_load: "Het huis draait nu op de batterij, waardoor die eerder leeg kan zijn.",
+      export_for_profit: "Ontlaadt de batterij op vol vermogen naar het net. Alleen als terugleveren is ingeschakeld.",
+    } as Record<string, string>,
+    title: "Zelf bijsturen",
+    forcing: (what: string, min: number) => `${what} · nog ${min} min`,
+    following: "volgt het plan",
+    hint: "Neem tijdelijk het stuur over van het automatische plan. Je keuze loopt een vaste tijd en stopt dan vanzelf; daarna volgt EMS weer het plan.",
+    readonly: "Zelf bijsturen kan alleen met een account van het type gebruiker of beheerder. Vraag een beheerder om toegang.",
+    confirmTitle: (what: string, dur: string) => `${what} voor ${dur}?`,
+    endsAround: (hhmm: string) => `Stopt vanzelf rond ${hhmm}; daarna volgt EMS weer het plan.`,
+    confirm: "Bevestigen",
+    cancel: "Annuleren",
+    actionAria: "Wat de batterij moet doen",
+    durationAria: "Hoe lang",
+    choose: "Kies wat de batterij doet…",
+    unavailable: " (niet beschikbaar: gegevens onbetrouwbaar)",
+    apply: "Toepassen",
+    clear: "Stoppen",
+    blocked: "Laden en ontladen staan stil zolang de batterij- of metergegevens onbetrouwbaar zijn. De batterij is veilig en regelt zichzelf. Je kunt wel terug naar het plan.",
+    invalid: "ongeldige keuze",
+    durations: ["30 min", "1 uur", "2 uur", "4 uur", "8 uur"],
+  },
+  en: {
+    intent: {
+      allow_self_consumption: "Return to the battery's own plan",
+      grid_charge_to_target: "Charge the battery now",
+      hold_reserve: "Hold the battery (don't charge or use it)",
+      discharge_for_load: "Power the house from the battery",
+      export_for_profit: "Sell to the grid (forced discharge)",
+    } as Record<string, string>,
+    consequence: {
+      allow_self_consumption: "Hands control straight back to the battery's own self-use mode.",
+      grid_charge_to_target: "This may buy power from the grid now, even if it isn't the cheapest time.",
+      hold_reserve: "The battery will neither charge nor discharge — it just holds what it has.",
+      discharge_for_load: "This runs the house from the battery now, which may empty it sooner.",
+      export_for_profit: "Forces the battery to discharge at full power into the grid — only when export is armed.",
+    } as Record<string, string>,
+    title: "Manual control",
+    forcing: (what: string, min: number) => `forcing ${what} · ${min}m left`,
+    following: "following plan",
+    hint: "Temporarily take over from the automatic plan. Your choice runs for a set time, then ends on its own and EMS goes back to following the plan.",
+    readonly: "Manual control needs a \"user\" or \"admin\" account — ask an admin for access.",
+    confirmTitle: (what: string, dur: string) => `${what} for ${dur}?`,
+    endsAround: (hhmm: string) => `Ends automatically around ${hhmm}, then EMS follows the plan again.`,
+    confirm: "Confirm",
+    cancel: "Cancel",
+    actionAria: "Override action",
+    durationAria: "Override duration",
+    choose: "Choose a mode…",
+    unavailable: " — unavailable (data unsafe)",
+    apply: "Apply",
+    clear: "Clear",
+    blocked: "Charging and discharging are paused while battery/meter data is unsafe — the battery is safe and managing itself. You can still return control to the plan.",
+    invalid: "invalid override",
+    durations: ["30 min", "1 hour", "2 hours", "4 hours", "8 hours"],
+  },
+});
 // Charge/discharge meaningfully change cost or comfort → confirm first. Hold / return-to-plan don't.
 const RISKY = new Set(["grid_charge_to_target", "discharge_for_load", "export_for_profit"]);
-const intentLabel = (intent: string): string => INTENT_LABEL[intent] ?? humanize(intent);
+const intentLabel = (intent: string): string => T.intent[intent] ?? humanize(intent);
 type MustChargeState = {
   active: boolean;
   target_soc: number | null;
@@ -139,13 +196,8 @@ export function MustChargePanel({
   );
 }
 
-const DURATIONS = [
-  { label: "30 min", minutes: 30 },
-  { label: "1 hour", minutes: 60 },
-  { label: "2 hours", minutes: 120 },
-  { label: "4 hours", minutes: 240 },
-  { label: "8 hours", minutes: 480 },
-];
+const DURATION_MINUTES = [30, 60, 120, 240, 480];
+const durations = () => DURATION_MINUTES.map((minutes, i) => ({ minutes, label: T.durations[i] }));
 
 function endsAt(minutes: number): string {
   const t = new Date(Date.now() + minutes * 60_000);
@@ -219,7 +271,7 @@ export function OverrideCard({
         // apiFetch already cleared the (now-invalid) token and triggered the central 401 handler,
         // which bounces to <Login/> — nothing to show here (dead paste-token-box copy removed).
       } else if (r.status === 422) {
-        setErr(Object.values(b.errors ?? {}).join("; ") || "invalid override");
+        setErr(Object.values(b.errors ?? {}).join("; ") || T.invalid);
       } else if (!r.ok) {
         throw new Error(b.detail ?? `HTTP ${r.status}`);
       } else {
@@ -252,7 +304,7 @@ export function OverrideCard({
       const b = await r.json();
       if (r.status === 422) {
         const errors = b.errors ? Object.values(b.errors).join("; ") : "";
-        setMcErr(errors || b.detail || "invalid override");
+        setMcErr(errors || b.detail || T.invalid);
       } else if (!r.ok) {
         throw new Error(b.detail ?? `HTTP ${r.status}`);
       } else {
@@ -287,39 +339,36 @@ export function OverrideCard({
   return (
     <section className="override" data-testid="override">
       <div className="override-head">
-        <span className="metric-label">Manual control</span>
+        <span className="metric-label">{T.title}</span>
         {state.active ? (
           <span className="badge badge-amber" data-testid="override-active">
-            forcing {intentLabel(state.intent ?? "")} ·{" "}
-            {Math.ceil(state.seconds_remaining / 60)}m left
+            {T.forcing(intentLabel(state.intent ?? ""), Math.ceil(state.seconds_remaining / 60))}
           </span>
         ) : (
           <span className="badge badge-muted" data-testid="override-inactive">
-            following plan
+            {T.following}
           </span>
         )}
       </div>
       <p className="override-hint">
-        Temporarily take over from the automatic plan. Your choice runs for a set time, then ends on
-        its own and EMS goes back to following the plan.
+        {T.hint}
       </p>
 
       {!canOperate ? (
         <p className="advisor-hint" data-testid="override-readonly-hint">
-          Manual override needs a &quot;user&quot; or &quot;admin&quot; account — ask an admin for
-          access.
+          {T.readonly}
         </p>
       ) : confirming ? (
         <div className="override-confirm" data-testid="override-confirm-panel">
           <p className="override-confirm-title">
-            {intentLabel(confirming.intent)} for {DURATIONS.find((d) => d.minutes ===
-              confirming.minutes)?.label ?? `${confirming.minutes} min`}?
+            {T.confirmTitle(intentLabel(confirming.intent), durations().find((d) => d.minutes ===
+              confirming.minutes)?.label ?? `${confirming.minutes} min`)}
           </p>
           <p className="override-consequence" data-testid="override-consequence">
-            {CONSEQUENCE[confirming.intent]}
+            {T.consequence[confirming.intent]}
           </p>
           <p className="override-reassure">
-            Ends automatically around {endsAt(confirming.minutes)}, then EMS follows the plan again.
+            {T.endsAround(endsAt(confirming.minutes))}
           </p>
           <div className="override-controls">
             <button
@@ -328,7 +377,7 @@ export function OverrideCard({
               onClick={() => apply({ intent: confirming.intent, minutes: confirming.minutes })}
               data-testid="override-confirm"
             >
-              Confirm
+              {T.confirm}
             </button>
             <button
               className="btn-ghost"
@@ -336,7 +385,7 @@ export function OverrideCard({
               onClick={() => setConfirming(null)}
               data-testid="override-cancel"
             >
-              Cancel
+              {T.cancel}
             </button>
           </div>
         </div>
@@ -344,26 +393,26 @@ export function OverrideCard({
         <>
           <div className="override-controls">
             <select
-              aria-label="Override action"
+              aria-label={T.actionAria}
               value={intent}
               onChange={(e) => setIntent(e.target.value)}
               data-testid="override-intent"
             >
-              <option value="">Choose a mode…</option>
+              <option value="">{T.choose}</option>
               {state.options.map((o) => (
                 <option key={o} value={o} disabled={unsafe && RISKY.has(o)}>
                   {intentLabel(o)}
-                  {unsafe && RISKY.has(o) ? " — unavailable (data unsafe)" : ""}
+                  {unsafe && RISKY.has(o) ? T.unavailable : ""}
                 </option>
               ))}
             </select>
             <select
-              aria-label="Override duration"
+              aria-label={T.durationAria}
               value={minutes}
               onChange={(e) => setMinutes(Number(e.target.value))}
               data-testid="override-minutes"
             >
-              {DURATIONS.map((d) => (
+              {durations().map((d) => (
                 <option key={d.minutes} value={d.minutes}>
                   {d.label}
                 </option>
@@ -375,7 +424,7 @@ export function OverrideCard({
               onClick={onApply}
               data-testid="override-apply"
             >
-              Apply
+              {T.apply}
             </button>
             {state.active && (
               <button
@@ -384,19 +433,18 @@ export function OverrideCard({
                 onClick={() => apply({ intent: null })}
                 data-testid="override-clear"
               >
-                Clear
+                {T.clear}
               </button>
             )}
           </div>
-          {intent && CONSEQUENCE[intent] && (
+          {intent && T.consequence[intent] && (
             <p className="override-consequence" data-testid="override-consequence">
-              {CONSEQUENCE[intent]}
+              {T.consequence[intent]}
             </p>
           )}
           {riskyBlocked && (
             <p className="field-err" data-testid="override-blocked">
-              Charging and discharging are paused while battery/meter data is unsafe — the battery is
-              safe and managing itself. You can still return control to the plan.
+              {T.blocked}
             </p>
           )}
         </>

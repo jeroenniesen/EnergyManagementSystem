@@ -1569,7 +1569,7 @@ test.describe("EMS dashboard", () => {
     await page.goto("/");
     const hero = page.getByTestId("home-state");
     await expect(hero).toHaveAttribute("data-tone", "controlling");
-    await expect(page.getByTestId("hero-act")).toHaveText("Handmatig sturen — stopt vanzelf, of wis hieronder.");
+    await expect(page.getByTestId("hero-act")).toHaveText("Je stuurt zelf bij — dat stopt vanzelf, of druk hieronder op Stoppen.");
     await expect(page.getByTestId("hero-synthesis")).not.toHaveText(pfMsg);
   });
 
@@ -1947,7 +1947,7 @@ test.describe("EMS dashboard", () => {
       );
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
-      await expect(page.getByTestId("battery-action-why-text")).toContainText(/override/i);
+      await expect(page.getByTestId("battery-action-why-text")).toContainText(/zelf bij/i);
       await expect(page.getByTestId("battery-action-why-text")).toContainText(/jouw keuze/i);
     });
 
@@ -3987,7 +3987,7 @@ test.describe("EMS dashboard", () => {
     await page.getByTestId("nav-manage").click();
     await page.getByTestId("manage-tab-audit").click();
     await expect(page.getByTestId("audit")).toBeVisible();
-    await expect(page.getByTestId("audit")).toContainText("Audit log");
+    await expect(page.getByTestId("audit")).toContainText("Wijzigingslog");
     await expect(page.getByTestId("audit-filter")).toBeVisible();
   });
 
@@ -4020,7 +4020,7 @@ test.describe("EMS dashboard", () => {
     await page.getByTestId("nav-manage").click();
     await page.getByTestId("manage-tab-audit").click();
     const filter = page.getByTestId("audit-filter");
-    await expect(filter.locator('option[value="ai_validation"]')).toHaveText("AI checks");
+    await expect(filter.locator('option[value="ai_validation"]')).toHaveText("AI-controles");
     const [req] = await Promise.all([
       page.waitForRequest("**/api/audit?limit=200&category=ai_validation"),
       filter.selectOption("ai_validation"),
