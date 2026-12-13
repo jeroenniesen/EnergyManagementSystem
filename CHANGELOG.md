@@ -5,6 +5,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Battery control from the app: hold full (up to 8 hours), charge now and back to automatic.
+  Away from home only for a phone the admin allowed (Settings → Remote access → Phones), and
+  never exporting or discharging. Every command is audited with the phone's name.
 - Notifications per phone: car charging advice and the weekly overview have their own switch
   (they follow the tips switch until set), and quiet hours hold tips until they end. Outages
   always come through. Older apps keep working with alerts and tips only.

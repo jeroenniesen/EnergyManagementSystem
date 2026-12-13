@@ -4326,6 +4326,358 @@
           }
         }
       }
+    },
+    "battery.control.open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij bedienen"
+          }
+        }
+      }
+    },
+    "battery.control.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij bedienen"
+          }
+        }
+      }
+    },
+    "battery.control.now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu"
+          }
+        }
+      }
+    },
+    "battery.control.holdingUntil %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held full until %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vol gehouden tot %@"
+          }
+        }
+      }
+    },
+    "battery.control.charging %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charging to %lld%%"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadt bij tot %lld%%"
+          }
+        }
+      }
+    },
+    "battery.control.automatic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic: EMS follows the plan"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch: EMS volgt het plan"
+          }
+        }
+      }
+    },
+    "battery.control.holdTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold full"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vol houden"
+          }
+        }
+      }
+    },
+    "battery.control.hours %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For %lld hours"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld uur"
+          }
+        }
+      }
+    },
+    "battery.control.hold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold full"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vol houden"
+          }
+        }
+      }
+    },
+    "battery.control.holdHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The battery keeps its charge, for example before a power cut or when you leave. At most 8 hours."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij houdt zijn lading vast, bijvoorbeeld voor een stroomstoring of als je weggaat. Hooguit 8 uur."
+          }
+        }
+      }
+    },
+    "battery.control.chargeTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charge now"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laad nu bij"
+          }
+        }
+      }
+    },
+    "battery.control.target %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To %lld%%"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot %lld%%"
+          }
+        }
+      }
+    },
+    "battery.control.readyAt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready at"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar om"
+          }
+        }
+      }
+    },
+    "battery.control.charge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charge now"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laad nu bij"
+          }
+        }
+      }
+    },
+    "battery.control.chargeHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS charges from the grid at the cheapest moments before this time."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS laadt van het net op de goedkoopste momenten voor deze tijd."
+          }
+        }
+      }
+    },
+    "battery.control.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to automatic"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terug naar automatisch"
+          }
+        }
+      }
+    },
+    "battery.control.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done. EMS applies it in a moment."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelukt. EMS voert het zo uit."
+          }
+        }
+      }
+    },
+    "battery.control.notAllowed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Away from home this phone may not control the battery. The admin can allow it in EMS under Settings, Remote access."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onderweg mag deze telefoon de batterij niet bedienen. De beheerder kan dat aanzetten in EMS bij Instellingen, Toegang op afstand."
+          }
+        }
+      }
+    },
+    "battery.control.refused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS cannot do this now, for example because prices or battery data are missing."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kan dit nu niet, bijvoorbeeld omdat prijzen of batterijgegevens ontbreken."
+          }
+        }
+      }
+    },
+    "battery.control.loginAtHome": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in at home to control the battery."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log thuis in om de batterij te bedienen."
+          }
+        }
+      }
+    },
+    "battery.control.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That didn't work. Try again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dat lukte niet. Probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "battery.control.forbidden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your account may only view, not control the battery."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je account mag alleen kijken, niet de batterij bedienen."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

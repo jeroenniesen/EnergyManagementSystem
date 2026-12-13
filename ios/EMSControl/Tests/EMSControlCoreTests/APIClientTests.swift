@@ -18,6 +18,32 @@ final class APIClientTests: XCTestCase {
         ])
     }
 
+    func testHoldBatteryFullIsCappedAtEightHoursAndClearSendsNullIntent() async throws {
+        let transport = RecordingTransport(data: Data(#"{"intent":"hold_reserve","active":true,"expires_at":"2026-12-13T20:00:00.123456+00:00","seconds_remaining":60}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        let state = try await client.holdBatteryFull(hours: 24)
+        XCTAssertTrue(state.isHoldingFull)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastRequest?.httpBody)) as? [String: Any])
+        XCTAssertEqual(json["intent"] as? String, "hold_reserve")
+        XCTAssertEqual(json["minutes"] as? Int, 480)
+
+        _ = try await client.chargeNow(targetSoc: 80, deadline: Date(timeIntervalSince1970: 1_800_000_000))
+        json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastRequest?.httpBody)) as? [String: Any])
+        XCTAssertEqual(json["target_soc"] as? Int, 80)
+        XCTAssertEqual(json["deadline"] as? String, "2027-01-15T08:00:00Z")
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+    }
+
+    func testNextOccurrenceRollsAPassedTimeToTomorrow() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 20))!
+        let picked = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 7))!
+        let next = APIClient.nextOccurrence(of: picked, after: now, calendar: calendar)
+        XCTAssertEqual(calendar.dateComponents([.day, .hour], from: next), DateComponents(day: 14, hour: 7))
+    }
+
     func testRegisterPushDeviceSendsCategoriesAndClearsQuietHoursWithNull() async throws {
         let transport = RecordingTransport(data: Data(#"{"registered":true,"apns_configured":true}"#.utf8))
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
