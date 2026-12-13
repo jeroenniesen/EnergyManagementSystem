@@ -262,6 +262,7 @@ from ems.web.routes.push import build_router as build_push_router
 from ems.web.routes.remote import build_router as build_remote_router
 from ems.web.routes.report import build_router as build_report_router
 from ems.web.routes.reserve_advice import build_router as build_reserve_advice_router
+from ems.web.routes.suppliers import build_router as build_suppliers_router
 from ems.web.routes.users import build_router as build_users_router
 from ems.web.routes.verification import build_router as build_verification_router
 from ems.web.routes.whatif import (
@@ -6958,7 +6959,8 @@ def create_app(
     for build in (build_auth_router, build_users_router, build_car_router, build_digest_router,
                   build_notify_router, build_export_router, build_accuracy_router,
                   build_whatif_router, build_reserve_advice_router, build_push_router,
-                  build_remote_router, build_payback_router, build_cycles_router):
+                  build_remote_router, build_payback_router, build_cycles_router,
+                  build_suppliers_router):
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(

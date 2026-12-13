@@ -65,6 +65,30 @@ _TIBBER_OK = {
 }
 
 
+# Homeowner review gap 7: EnergyZero day-ahead, 96 quarters of the local day of FIXED_NOW.
+_DAYAHEAD_OK = {"base": [
+    {"start": (datetime(2026, 7, 28, 22, 0, tzinfo=UTC) + timedelta(minutes=15 * i))
+        .strftime("%Y-%m-%dT%H:%M:%SZ"),
+     "end": (datetime(2026, 7, 28, 22, 15, tzinfo=UTC) + timedelta(minutes=15 * i))
+        .strftime("%Y-%m-%dT%H:%M:%SZ"),
+     "price": {"value": 0.08 + 0.001 * i}} for i in range(96)]}
+
+
+def _price_transport(name: str, http_post):
+    """Adapter-specific transport kwargs. Day-ahead uses a GET; map the shared Tibber fakes onto
+    it so one fake drives every network adapter (OK payload → day-ahead OK, raise → raise)."""
+    if name != "dayahead":
+        return {"http_post": http_post}
+
+    def get(_url, _params):
+        if http_post is None:
+            return _DAYAHEAD_OK
+        out = http_post()
+        return _DAYAHEAD_OK if out is _TIBBER_OK else out
+
+    return {"http_get": get}
+
+
 def _build_price(name: str, *, http_post=None, horizon_slots: int | None = 16):
     builder = get_builder(PRICE_DOMAIN, name)
     assert builder is not None, f"price adapter {name!r} missing from registry"
@@ -76,8 +100,8 @@ def _build_price(name: str, *, http_post=None, horizon_slots: int | None = 16):
         eff,
         AMS,
         clock=_clock,
-        http_post=http_post,
         horizon_slots=horizon_slots,
+        **_price_transport(name, http_post),
     )
 
 
@@ -240,7 +264,7 @@ def test_price_adapter_failure_is_empty_or_last_good(name: str):
         _site_eff(),
         AMS,
         clock=advancing_clock,
-        http_post=flaky,
+        **_price_transport(name, flaky),
         cache_ttl=timedelta(seconds=1),
         retry_ttl=timedelta(seconds=1),
     )

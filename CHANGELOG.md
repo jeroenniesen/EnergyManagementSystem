@@ -5,6 +5,14 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Other dynamic suppliers than Tibber: pick your supplier under Settings → Prices (Frank Energie,
+  Zonneplan, ANWB Energie, easyEnergy, Energiek, Powerpeers, or "Andere leverancier" with your
+  own markup). EMS then uses the public quarter-hour day-ahead price (EnergyZero, no account) +
+  VAT + the supplier's markup + energy tax, with the same cache and fail-safe as Tibber. The
+  preset list (markups, export cost, "laatst gecontroleerd" date) comes from the relay
+  (`GET /v1/supplier-presets`), with the list shipped in EMS as fallback. New read-only
+  endpoint `GET /api/suppliers`. Nothing changes for Tibber households.
+
 - Inzichten shows how hard the battery works: full cycles since EMS started counting, the average
   per day, the last 30 days and the share of the 6000 cycles a home battery typically lasts. New
   read-only endpoint `GET /api/battery/cycles` (also reachable remotely). The battery reports no
