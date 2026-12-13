@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Inzichten shows how hard the battery works: full cycles since EMS started counting, the average
+  per day, the last 30 days and the share of the 6000 cycles a home battery typically lasts. New
+  read-only endpoint `GET /api/battery/cycles` (also reachable remotely). The battery reports no
+  state of health, so EMS does not show one.
+
 ## [0.2.0] - 2026-12-13
 
 Home and Insights now show the same information in the app and on the web, in Dutch.

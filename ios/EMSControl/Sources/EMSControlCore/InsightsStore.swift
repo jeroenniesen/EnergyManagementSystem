@@ -13,6 +13,8 @@ public final class InsightsStore {
     /// Best effort: nil when it can't be loaded, and the comparison is simply not shown.
     public private(set) var previousReport: ReportSnapshot?
     public private(set) var previousFinance: FinanceSnapshot?
+    /// Battery cycles from history; nil on older servers (best effort).
+    public private(set) var batteryCycles: BatteryCyclesSnapshot?
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
     /// When the last successful load completed. Drives the "last updated" / stale label.
@@ -54,6 +56,14 @@ public final class InsightsStore {
         isLoading = true
         defer { if id == requestID { isLoading = false } }
 
+        // Not tied to the period: load independently of the report, keep across period changes.
+        let key = serverKey
+        Task { [weak self] in
+            let cycles = try? await client.fetchBatteryCycles()
+            guard let self, self.serverKey == key else { return }
+            if let cycles { self.batteryCycles = cycles }
+        }
+
         do {
             async let report = client.fetchReport(period: period, anchor: anchor)
             async let finance = client.fetchFinance(period: period, anchor: anchor)
@@ -92,11 +102,13 @@ public final class InsightsStore {
         // Wipe cached data whenever the server identity changes (incl. → nil / demo → live).
         if changed {
             clearReport()
+            batteryCycles = nil
         }
     }
 
     public func setDemo(report: ReportSnapshot, finance: FinanceSnapshot) {
         clearReport()
+        batteryCycles = nil
         client = nil
         serverKey = "demo"
         self.report = report

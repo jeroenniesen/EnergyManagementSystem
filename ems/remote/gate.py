@@ -39,6 +39,7 @@ REMOTE_READ_PATHS: frozenset[str] = frozenset({
     "/api/status",
     "/api/battery",
     "/api/battery-plan",
+    "/api/battery/cycles",
     "/api/decision",
     "/api/strategy",
     "/api/savings",
