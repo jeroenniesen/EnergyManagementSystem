@@ -1,4 +1,4 @@
-// "Stroom nu" card (dashboard alignment) — see priceNow.ts. Read-only: one fetch just after each
+// "Stroom nu" card (dashboard alignment) — see priceNowModel.ts. Read-only: one fetch just after each
 // quarter-hour boundary (prices change per quarter-hour; served from memory, no device reads).
 import { useEffect, useState } from "react";
 
@@ -11,7 +11,7 @@ import {
   type PriceNowModel,
   type PricesResponse,
   type PriceTier,
-} from "./priceNow";
+} from "./priceNowModel";
 
 const QUARTER_MS = 15 * 60 * 1000;
 

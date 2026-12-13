@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { setLangForTests } from "./i18n";
 import { msToNextQuarter, PriceNowView } from "./PriceNow";
-import { dayOffset, priceNowModel, type PricesResponse } from "./priceNow";
+import { dayOffset, priceNowModel, type PricesResponse } from "./priceNowModel";
 
 const band = (start: string, end: string, tier: "cheap" | "normal" | "expensive", min = 0.08) => ({
   start, end, tier, min_eur_per_kwh: min, max_eur_per_kwh: min,
