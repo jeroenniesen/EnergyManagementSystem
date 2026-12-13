@@ -27,4 +27,48 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(EMSTheme.light.error.hex, "#c0392b")
         XCTAssertEqual(EMSTheme.light.winter.hex, "#2f7fc4")
     }
+
+    // Dashboard redesign phase 2: the status band's sky.
+    func testSkyPhaseFollowsTheSun() {
+        let sunrise = Date(timeIntervalSince1970: 1_800_000_000)
+        let sunset = sunrise.addingTimeInterval(8 * 3600)
+        XCTAssertEqual(SkyPhase.at(sunrise.addingTimeInterval(-2 * 3600), sunrise: sunrise, sunset: sunset), .night)
+        XCTAssertEqual(SkyPhase.at(sunrise.addingTimeInterval(10 * 60), sunrise: sunrise, sunset: sunset), .dawn)
+        XCTAssertEqual(SkyPhase.at(sunrise.addingTimeInterval(4 * 3600), sunrise: sunrise, sunset: sunset), .day)
+        XCTAssertEqual(SkyPhase.at(sunset.addingTimeInterval(-10 * 60), sunrise: sunrise, sunset: sunset), .dusk)
+        XCTAssertEqual(SkyPhase.at(sunset.addingTimeInterval(2 * 3600), sunrise: sunrise, sunset: sunset), .night)
+    }
+
+    func testSkyPhaseFallsBackToTheClock() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+        func at(_ hour: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: hour))!
+        }
+        XCTAssertEqual(SkyPhase.at(at(3), sunrise: nil, sunset: nil, calendar: calendar), .night)
+        XCTAssertEqual(SkyPhase.at(at(7), sunrise: nil, sunset: nil, calendar: calendar), .dawn)
+        XCTAssertEqual(SkyPhase.at(at(12), sunrise: nil, sunset: nil, calendar: calendar), .day)
+        XCTAssertEqual(SkyPhase.at(at(19), sunrise: nil, sunset: nil, calendar: calendar), .dusk)
+        XCTAssertEqual(SkyPhase.at(at(22), sunrise: nil, sunset: nil, calendar: calendar), .night)
+    }
+
+    func testSkyKeepsWhiteTextReadableAndAvoidsDataColours() {
+        func luminance(_ color: HexColor) -> Double {
+            let hex = color.hex.dropFirst()
+            let channels = stride(from: 0, to: 6, by: 2).map { offset -> Double in
+                let start = hex.index(hex.startIndex, offsetBy: offset)
+                let value = Double(Int(hex[start..<hex.index(start, offsetBy: 2)], radix: 16)!) / 255
+                return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+        }
+        let dataColours = [EMSTheme.light.winter, EMSTheme.light.accent, EMSTheme.dark.accent,
+                           EMSTheme.light.amber, EMSTheme.dark.amber]
+        for phase in SkyPhase.allCases {
+            for colour in [phase.colors.top, phase.colors.bottom] {
+                XCTAssertGreaterThanOrEqual(1.05 / (luminance(colour) + 0.05), 4.5, "\(phase) \(colour.hex)")
+                XCTAssertFalse(dataColours.contains(colour), "\(phase) reuses a data colour")
+            }
+        }
+    }
 }

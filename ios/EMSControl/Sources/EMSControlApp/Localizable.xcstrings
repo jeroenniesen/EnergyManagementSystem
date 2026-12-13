@@ -4877,13 +4877,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Done. EMS applies it in a moment."
+            "value": "Sent. The battery takes over within a few minutes."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gelukt. EMS voert het zo uit."
+            "value": "Doorgegeven. De batterij neemt het binnen een paar minuten over."
           }
         }
       }
@@ -5700,6 +5700,214 @@
           "stringUnit": {
             "state": "translated",
             "value": "EMS mag de batterij nog niet aansturen. Zet batterijbesturing aan in Instellingen en herstart EMS."
+          }
+        }
+      }
+    },
+    "band.waitingForBattery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected. Battery data has not arrived yet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden. De batterijgegevens komen zo binnen."
+          }
+        }
+      }
+    },
+    "control.pill.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        }
+      }
+    },
+    "control.pill.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatig"
+          }
+        }
+      }
+    },
+    "control.pill.action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bedienen"
+          }
+        }
+      }
+    },
+    "control.pill.a11y.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery: automatic. Control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij: automatisch. Bedienen"
+          }
+        }
+      }
+    },
+    "control.pill.a11y.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery: manual. Control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij: handmatig. Bedienen"
+          }
+        }
+      }
+    },
+    "ring.enough.horizon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enough for today"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genoeg voor vandaag"
+          }
+        }
+      }
+    },
+    "ring.enough.until %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enough until %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genoeg tot %@"
+          }
+        }
+      }
+    },
+    "ring.enough.untilTomorrow %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enough until tomorrow %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genoeg tot morgen %@"
+          }
+        }
+      }
+    },
+    "ring.reserve.at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "down to reserve at %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tot de reserve om %@"
+          }
+        }
+      }
+    },
+    "ring.reserve.atTomorrow %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "down to reserve tomorrow %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tot de reserve morgen %@"
+          }
+        }
+      }
+    },
+    "battery.control.sending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doorgeven…"
+          }
+        }
+      }
+    },
+    "battery.control.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved. The system is only watching, so the battery isn't steered."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewaard. Het systeem kijkt nu alleen mee, dus de batterij wordt niet aangestuurd."
           }
         }
       }

@@ -1154,6 +1154,17 @@ public struct StoryRecentReview: Codable, Equatable, Sendable {
     public let message: String?
 }
 
+/// `enough_until` on `/api/battery-plan`: `kind` is refill, reserve or horizon.
+public struct EnoughUntil: Codable, Equatable, Sendable {
+    public let at: String
+    public let kind: String
+
+    public init(at: String, kind: String) {
+        self.at = at
+        self.kind = kind
+    }
+}
+
 public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
     public let status: String
     public let summary: String
@@ -1171,6 +1182,9 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
     public let graph: BatteryPlanGraph
     /// B-74 / #84: structured decision reason from `/api/battery-plan` (same object as web).
     public let reason: DecisionReasonSnapshot?
+    /// Dashboard redesign phase 2: when the plan next refills the battery or reaches the reserve
+    /// (the ring's "enough until"). Absent on older servers.
+    public let enoughUntil: EnoughUntil?
 
     public init(
         status: String,
@@ -1187,7 +1201,8 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
         deviation: BatteryPlanDeviation,
         warnings: [String],
         graph: BatteryPlanGraph,
-        reason: DecisionReasonSnapshot? = nil
+        reason: DecisionReasonSnapshot? = nil,
+        enoughUntil: EnoughUntil? = nil
     ) {
         self.status = status
         self.summary = summary
@@ -1204,6 +1219,7 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
         self.warnings = warnings
         self.graph = graph
         self.reason = reason
+        self.enoughUntil = enoughUntil
     }
 
     public init(from decoder: Decoder) throws {
@@ -1224,6 +1240,8 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
         graph = try c.decodeIfPresent(BatteryPlanGraph.self, forKey: .graph) ?? .empty
         // Missing `reason` (older server) → nil; never fail the whole plan decode.
         reason = try c.decodeIfPresent(DecisionReasonSnapshot.self, forKey: .reason)
+        // Additive field: an unknown kind or a malformed value never fails the plan decode.
+        enoughUntil = try? c.decodeIfPresent(EnoughUntil.self, forKey: .enoughUntil)
     }
 
     public static let empty = BatteryPlanSnapshot(
