@@ -1,4 +1,5 @@
 import { currentLang, localized } from "./i18n";
+import { eur } from "./format";
 
 // Plain-language labels for the backend's internal enums and signal keys, so a homeowner never
 // sees a raw token like "unsafe", "dry_run" or "solcast: stale". Each map has a humanize() fallback
@@ -1006,7 +1007,7 @@ export const HOME_PLAN_STORY = localized({
     nightTarget: (pct: number, by: string) =>
       `Nachtdoel ${pct}%${by ? ` om ${by}` : ""}.`,
     minReserve: (pct: number) => `Minimumreserve ${pct}%.`,
-    priceRange: (min: string, max: string) => `Prijs €${min}–€${max}`,
+    priceRange: (min: string, max: string) => `Prijs ${min}–${max}`,
     solarRange: (maxW: string) => `Zon 0–${maxW} W`,
     reserveLabel: (pct: number) => `reserve ${pct}%`,
     targetLabel: (pct: number) => `doel ${pct}%`,
@@ -1043,7 +1044,7 @@ export const HOME_PLAN_STORY = localized({
     nightTarget: (pct: number, by: string) =>
       `Night target ${pct}%${by ? ` by ${by}` : ""}.`,
     minReserve: (pct: number) => `Minimum reserve ${pct}%.`,
-    priceRange: (min: string, max: string) => `Price €${min}–€${max}`,
+    priceRange: (min: string, max: string) => `Price ${min}–${max}`,
     solarRange: (maxW: string) => `Solar 0–${maxW} W`,
     reserveLabel: (pct: number) => `reserve ${pct}%`,
     targetLabel: (pct: number) => `target ${pct}%`,
@@ -1424,11 +1425,7 @@ export const WEEK_DIGEST_NEGATIVE_DAY = localized({
 });
 
 export function digestEurNl(v: number): string {
-  const abs = Math.abs(v).toLocaleString(currentLang() === "en" ? "en-GB" : "nl-NL", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${v < 0 ? "−" : ""}€${abs}`;
+  return eur(v);
 }
 
 /** Daily grid-charge ceiling in Settings → Strategy (#317, audit F-03 / F-32). */

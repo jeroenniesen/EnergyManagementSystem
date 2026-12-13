@@ -98,15 +98,15 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
   it("explains grid charge with expected euro benefit from the reason object", () => {
     const text = formatBatteryActionWhy(reason(), "grid_charge", { dryRun: false });
     expect(text).toMatch(/van het net/i);
-    expect(text).toContain("€1.25");
+    expect(text).toContain("€\u00a01,25");
     expect(text).toMatch(/voordeel/i);
     const other = formatBatteryActionWhy(
       reason({ expected_benefit: { eur: 0.42, summary: "other" } }),
       "grid_charge",
       { dryRun: false },
     );
-    expect(other).toContain("€0.42");
-    expect(other).not.toContain("€1.25");
+    expect(other).toContain("€\u00a00,42");
+    expect(other).not.toContain("€\u00a01,25");
   });
 
   it("explains hold and discharge(=zelfconsumptie) without calling it ontladen", () => {
@@ -143,7 +143,7 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
     );
     expect(discharge).toMatch(/zelfconsumptie/i);
     expect(discharge!.toLowerCase()).not.toMatch(/ontlaadt|ontladen/);
-    expect(discharge).toContain("€1.25");
+    expect(discharge).toContain("€\u00a01,25");
   });
 
   it("explains full-speed discharge as op volle snelheid ontladen", () => {
@@ -202,7 +202,7 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
 
   it("uses chosen_window price from the reason object when charging", () => {
     const text = formatBatteryActionWhy(reason(), "grid_charge", { dryRun: true });
-    expect(text).toContain("€0.08");
+    expect(text).toContain("€\u00a00,08");
   });
 });
 
@@ -237,10 +237,10 @@ describe("formatBatteryActionWhy hold reasons (#397)", () => {
     for (const summary of ["", "Grid top-up is planned to reach the battery target."]) {
       const unknown = reason({ summary, chosen_window: holdWindow });
       expect(formatBatteryActionWhy(unknown, "hold", { dryRun: false })).toBe(
-        "EMS beschermt de reserve: de batterij blijft boven je minimumreserve. Verwacht voordeel ≈ €1.25.",
+        "EMS beschermt de reserve: de batterij blijft boven je minimumreserve. Verwacht voordeel ≈ €\u00a01,25.",
       );
       expect(formatBatteryActionWhy(unknown, "hold", { dryRun: true })).toBe(
-        "EMS zou de reserve beschermen en de batterij niet verder ontladen. Verwacht voordeel ≈ €1.25.",
+        "EMS zou de reserve beschermen en de batterij niet verder ontladen. Verwacht voordeel ≈ €\u00a01,25.",
       );
     }
   });
@@ -371,6 +371,6 @@ describe("formatBatteryActionWhy (#85 slice 2)", () => {
     const text = formatBatteryActionWhy(reason(), "self_consume", { dryRun: true });
     expect(text).toMatch(/zelfconsumptie/i);
     expect(text).toMatch(/\bzou\b/);
-    expect(text).toContain("€1.25");
+    expect(text).toContain("€\u00a01,25");
   });
 });

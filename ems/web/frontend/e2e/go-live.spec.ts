@@ -70,7 +70,7 @@ test.describe("Live gaan", () => {
     await page.getByTestId("go-live-nudge-open").click();
     await expect(page).toHaveURL(/#manage\/golive$/);
     await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "watching");
-    await expect(page.getByTestId("go-live-evidence-text")).toContainText("€2.40 meer");
+    await expect(page.getByTestId("go-live-evidence-text")).toContainText("€\u00a02,40 meer");
     await expect(page.getByTestId("go-live-evidence")).toContainText("7 van 7 dagen nagespeeld");
     await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "yes");
     await expect(page.getByTestId("go-live-cond-watch_only")).toHaveAttribute("data-ok", "false");
@@ -93,7 +93,7 @@ test.describe("Live gaan", () => {
       route.fulfill({ contentType: "application/json", body: JSON.stringify(CF(14, -1.1)) }),
     );
     await page.goto("/#manage/golive");
-    await expect(page.getByTestId("go-live-evidence-text")).toContainText("€1.10 minder");
+    await expect(page.getByTestId("go-live-evidence-text")).toContainText("€\u00a01,10 minder");
     await expect(page.getByTestId("go-live-verdict")).toHaveAttribute("data-ready", "no");
   });
 
@@ -114,7 +114,7 @@ test.describe("Live gaan", () => {
     await expect(page.getByTestId("go-live-nudge")).toHaveCount(0);
     await page.goto("/#manage/golive");
     await expect(page.getByTestId("go-live-stage")).toHaveAttribute("data-stage", "live");
-    await expect(page.getByTestId("go-live-retro-text")).toContainText("€3.45 meer");
+    await expect(page.getByTestId("go-live-retro-text")).toContainText("€\u00a03,45 meer");
     // Honest window: the rolling 90-day comparison, not "since you went live".
     await expect(page.getByTestId("go-live-retro")).toContainText("laatste 90 dagen");
     await expect(page.getByTestId("go-live-checklist")).toHaveCount(0);

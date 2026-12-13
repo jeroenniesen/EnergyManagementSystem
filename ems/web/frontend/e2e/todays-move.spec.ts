@@ -44,7 +44,7 @@ test.describe("Jouw zet vandaag", () => {
     const card = page.getByTestId("todays-move");
     await expect(card).toBeVisible();
     await expect(page.getByTestId("todays-move-window")).toContainText("tussen 14:00 en 16:00");
-    await expect(page.getByTestId("todays-move-saving")).toContainText("≈ €0.44 goedkoper");
+    await expect(page.getByTestId("todays-move-saving")).toContainText("≈ €\u00a00,44 goedkoper");
     await expect(page.getByTestId("todays-move-saving")).toContainText("eigen zonnestroom");
     await expect(card).toContainText("Aanname: een was- én een vaatwasbeurt samen");
     await expect(card).toContainText("stille uren zijn meegerekend");

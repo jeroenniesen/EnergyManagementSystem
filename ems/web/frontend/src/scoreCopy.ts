@@ -63,6 +63,17 @@ const RING_LABEL = localized<Record<string, string>>({
   en: { self_consumption: "Self-use" },
 });
 
+// The score's name on cards and in the app (owner decision 2026-12-13): it says what it measures,
+// the same in the web and the iOS app. Unknown keys keep the backend label.
+const SCORE_NAME = localized<Record<string, string>>({
+  nl: { self_consumption: "Eigen energie", best_price: "Slim ingekocht", co2: "CO₂ vermeden" },
+  en: { self_consumption: "Own energy", best_price: "Smart buying", co2: "CO₂ avoided" },
+});
+
+export function scoreName(key: string, label: string): string {
+  return SCORE_NAME[key] ?? label;
+}
+
 export function ringLabel(key: string, label: string): string {
   return RING_LABEL[key] ?? label;
 }

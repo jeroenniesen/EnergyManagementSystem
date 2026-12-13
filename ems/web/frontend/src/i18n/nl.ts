@@ -11,7 +11,7 @@ export const nl = {
     car: "Auto",
     manage: "Beheer",
     chatFab: "Vraag EMS",
-    tradingBack: "Terug naar Kansen",
+    tradingBack: "Terug naar Inzichten",
   },
   manage: {
     aria: "Beheeronderdelen",

@@ -65,9 +65,9 @@ describe("PriceNowView", () => {
     const now = new Date("2026-12-11T21:57:00Z");
     const html = renderToStaticMarkup(createElement(PriceNowView, { model: priceNowModel(evening), now }));
     expect(html).toContain("Stroom nu");
-    expect(html).toContain("€0.12");
+    expect(html).toContain("€\u00a00,12");
     expect(html).toContain("normaal");
-    expect(html).toMatch(/Goedkoop (morgen )?\d\d:\d\d–\d\d:\d\d, vanaf €0\.08\/kWh/);
+    expect(html).toMatch(/Goedkoop (morgen )?\d\d:\d\d–\d\d:\d\d, vanaf € 0,08\/kWh/);
     expect(html).toContain('data-testid="price-now-expensive"');
   });
 

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openInsightsDetail, openKansen } from "./insights-nav";
 
 const REPORT = {
   period: "day",
@@ -144,7 +145,7 @@ test.describe("Insights", () => {
       }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     const card = page.getByTestId("consumers-card");
     await expect(card).toBeVisible();
     const row = page.getByTestId("consumer-mock-washer-1");
@@ -223,6 +224,7 @@ test.describe("Insights", () => {
     // Screen-reader label states the score in words (not just the visual "60/100").
     await expect(page.getByTestId("score-co2")).toHaveAttribute("aria-label", /60 van 100/);
     // The flow amounts the user asked for (from solar/grid/battery → house/car).
+    await openInsightsDetail(page);
     const flow = page.getByTestId("flow-report");
     await expect(flow).toContainText("Zon");
     await expect(flow).toContainText("Auto");
@@ -393,6 +395,7 @@ test.describe("Insights", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
+    await openInsightsDetail(page);
     await expect(page.getByTestId("leak-warn")).toContainText("naar de auto");
   });
 
@@ -405,6 +408,7 @@ test.describe("Insights", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
+    await openInsightsDetail(page);
     await expect(page.getByTestId("flow-report")).toBeVisible();
     await expect(page.getByTestId("gas-panel")).toHaveCount(0);
   });
@@ -423,11 +427,12 @@ test.describe("Insights", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
+    await openInsightsDetail(page);
     const gas = page.getByTestId("gas-panel");
     await expect(gas).toBeVisible();
     await expect(page.getByTestId("gas-m3")).toContainText("10.0 m³");
     await expect(page.getByTestId("gas-kwh")).toContainText("98 kWh");
-    await expect(page.getByTestId("gas-eur")).toContainText("€14.00");
+    await expect(page.getByTestId("gas-eur")).toContainText("€\u00a014,00");
     await expect(page.getByTestId("gas-co2")).toContainText("17.8 kg");
     await expect(gas).toContainText("Verwarming is meestal de grootste energiekost");
   });
@@ -696,6 +701,7 @@ test.describe("Insights: behavior chart + money", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
+    await openInsightsDetail(page);
     const chart = page.getByTestId("energy-behavior");
     await expect(chart).toBeVisible();
     await expect(chart).toContainText("Hoe je energie zich gedroeg");
@@ -732,27 +738,29 @@ test.describe("Insights: behavior chart + money", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await page.getByTestId("period-month").click();
+    await openInsightsDetail(page);
     const fin = page.getByTestId("finance-section");
     await expect(fin).toBeVisible();
-    await expect(page.getByTestId("fin-saved")).toContainText("€0.78");
+    await expect(page.getByTestId("fin-saved")).toContainText("€\u00a00,78");
     await expect(fin).toContainText("gemeten, na slijtage");
     await expect(page.getByTestId("fin-baseline")).toContainText("zonder batterij");
     // Bill waterfall: without battery → savings parts → what you paid (power + wear).
     await expect(page.getByTestId("fin-waterfall")).toBeVisible();
-    await expect(page.getByTestId("fin-wf-baseline")).toContainText("€2.31");
-    await expect(page.getByTestId("fin-solar-self-use")).toContainText("−€0.20");
-    await expect(page.getByTestId("fin-avoided-expensive")).toContainText("−€0.50");
-    await expect(page.getByTestId("fin-battery-contribution")).toContainText("−€0.08");
+    await expect(page.getByTestId("fin-wf-baseline")).toContainText("€\u00a02,31");
+    await expect(page.getByTestId("fin-solar-self-use")).toContainText("−€\u00a00,20");
+    await expect(page.getByTestId("fin-avoided-expensive")).toContainText("−€\u00a00,50");
+    await expect(page.getByTestId("fin-battery-contribution")).toContainText("−€\u00a00,08");
     await expect(page.getByTestId("fin-avoided-expensive")).toContainText("Niet ingekocht in dure uren");
-    await expect(page.getByTestId("fin-wf-paid")).toContainText("€1.53");
-    await expect(page.getByTestId("fin-grid")).toContainText("€1.42");
-    await expect(page.getByTestId("fin-wear")).toContainText("€0.11");
+    await expect(page.getByTestId("fin-wf-paid")).toContainText("€\u00a01,53");
+    await expect(page.getByTestId("fin-grid")).toContainText("€\u00a01,42");
+    await expect(page.getByTestId("fin-wear")).toContainText("€\u00a00,11");
     await expect(fin).not.toContainText("vermeden piekprijs");
     await expect(fin).not.toContainText("peak-price");
-    // Money leads Insights: the finance section comes before the score grid.
-    const finBox = await fin.boundingBox();
+    // Money leads Insights: the bill comes before the score grid; the full breakdown sits in
+    // "Energie in detail" below it (redesign 2026-12-13).
+    const billBox = await page.getByTestId("bill-hero").boundingBox();
     const scoresBox = await page.getByTestId("score-grid").boundingBox();
-    expect(finBox!.y).toBeLessThan(scoresBox!.y);
+    expect(billBox!.y).toBeLessThan(scoresBox!.y);
     // The vs-AUTO comparison is one tap deeper, not competing with the headline.
     await expect(page.getByTestId("fin-vs-auto")).toBeHidden();
   });
@@ -777,10 +785,11 @@ test.describe("Insights: behavior chart + money", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await page.getByTestId("period-month").click();
+    await openInsightsDetail(page);
     await page.getByTestId("fin-more").locator("summary").click();
     const tile = page.getByTestId("fin-vs-auto");
     await expect(tile).toBeVisible();
-    await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("−€1.25");
+    await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("−€\u00a01,25");
     await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("gesimuleerd");
     await expect(page.getByTestId("fin-vs-auto-saved")).toContainText("laatste 90 dagen");
     const note = page.getByTestId("fin-vs-auto-note");
@@ -825,6 +834,7 @@ test.describe("Insights: behavior chart + money", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await page.getByTestId("period-month").click();
+    await openInsightsDetail(page);
     await expect(page.getByTestId("fin-caveat")).toContainText("Dekking onvolledig");
     await expect(page.getByTestId("fin-caveat")).toContainText("gaten");
     await expect(page.getByTestId("fin-bar-gap-2026-06-02")).toHaveCount(1);
@@ -847,6 +857,7 @@ test.describe("Insights: behavior chart + money", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
+    await openInsightsDetail(page);
     await expect(page.getByTestId("fin-caveat")).toContainText("Nog geen prijshistorie vastgelegd");
     await expect(page.getByTestId("fin-saved")).toHaveCount(0); // never invent a € figure
   });
@@ -861,6 +872,7 @@ test.describe("Insights: behavior chart + money", () => {
     );
     await page.goto("/#insights");
     await expect(page.getByTestId("score-grid")).toBeVisible();
+    await openInsightsDetail(page);
     await expect(page.getByTestId("energy-behavior")).toBeVisible();
     await expect(page.getByTestId("fin-error")).toContainText("Geldhistorie kon niet worden geladen");
   });
@@ -895,7 +907,7 @@ test.describe("Insights: your week digest (B-58)", () => {
     const panel = page.getByTestId("week-digest");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("week-digest-headline")).toContainText("You saved €12.34");
-    await expect(page.getByTestId("week-digest-saved")).toContainText("€12.34");
+    await expect(page.getByTestId("week-digest-saved")).toContainText("€\u00a012,34");
     await expect(page.getByTestId("week-digest-fact-self-sufficiency")).toContainText("78%");
     await expect(page.getByTestId("week-digest-fact-solar")).toContainText("24.5 kWh");
     await expect(page.getByTestId("week-digest-fact-actions")).toContainText("4"); // 3 switches + 1 override
@@ -1029,13 +1041,13 @@ test.describe("Insights: your week digest (B-58)", () => {
     await expect(page.getByTestId("week-digest-loss-days")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Dagen met verlies" })).toHaveCount(0);
     const toggle = page.getByTestId("week-digest-loss-2026-06-24");
-    await expect(toggle).toContainText("−€1,20");
+    await expect(toggle).toContainText("−€\u00a01,20");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const body = page.getByTestId("week-digest-loss-body-2026-06-24");
-    await expect(body).toContainText("€0,70");
-    await expect(body).toContainText("−€0,70");
+    await expect(body).toContainText("€\u00a00,70");
+    await expect(body).toContainText("−€\u00a00,70");
     await expect(body).toContainText("Netladen");
   });
 });
@@ -1123,12 +1135,12 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTERFACTUAL) }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     const panel = page.getByTestId("whatif-panel");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("whatif-badge")).toContainText("simulatie — er verandert niets");
-    await expect(page.getByTestId("whatif-counterfactual")).toContainText("€17.90 beter dan zonder batterij");
-    await expect(page.getByTestId("whatif-counterfactual")).toContainText("€7.30 beter dan de standaardstand");
+    await expect(page.getByTestId("whatif-counterfactual")).toContainText("€\u00a017,90 beter dan zonder batterij");
+    await expect(page.getByTestId("whatif-counterfactual")).toContainText("€\u00a07,30 beter dan de standaardstand");
   });
 
   test("stays useful when the counterfactual header can't load (best-effort)", async ({ page }) => {
@@ -1136,7 +1148,7 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       route.fulfill({ status: 503, contentType: "application/json", body: "{\"detail\":\"down\"}" }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await expect(page.getByTestId("whatif-panel")).toBeVisible();
     await expect(page.getByTestId("whatif-counterfactual")).toHaveCount(0);
     await expect(page.getByTestId("whatif-badge")).toBeVisible();
@@ -1165,7 +1177,7 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await expect(page.getByTestId("whatif-panel")).toBeVisible();
     await expect(page.getByTestId("whatif-counterfactual")).toHaveCount(0);
     await expect(page.getByTestId("whatif-forecast-missing")).toContainText("solarverwachting");
@@ -1182,16 +1194,16 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(WHATIF_RESULT) });
     });
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     const chip = page.getByTestId("whatif-preset-negative-prices");
     await chip.click();
     await expect(chip).toHaveClass(/whatif-chip-active/);
     const verdict = page.getByTestId("whatif-verdict");
     await expect(verdict).toContainText("Laden bij negatieve prijzen");
-    await expect(verdict).toContainText("≈ €0.84 bespaard");
+    await expect(verdict).toContainText("≈ €\u00a00,84 bespaard");
     await expect(verdict).toContainText("14 gemeten dagen");
-    await expect(page.getByTestId("whatif-baseline")).toContainText("€24.20");
-    await expect(page.getByTestId("whatif-variant")).toContainText("€23.36");
+    await expect(page.getByTestId("whatif-baseline")).toContainText("€\u00a024,20");
+    await expect(page.getByTestId("whatif-variant")).toContainText("€\u00a023,36");
     expect(requestBody).toEqual({ overrides: { "planner.negative_price_soak": true }, days: 14 });
   });
 
@@ -1203,7 +1215,7 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(WHATIF_RESULT) }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await page.getByTestId("whatif-preset-bigger-reserve").click();
     const table = page.getByTestId("whatif-per-day");
     await expect(table).toBeVisible();
@@ -1222,7 +1234,7 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(WHATIF_RESULT) });
     });
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await page.getByTestId("whatif-preset-cautious-forecast").click();
     await expect(page.getByTestId("whatif-loading")).toBeVisible();
     await expect(page.getByTestId("whatif-verdict")).toBeVisible();
@@ -1239,7 +1251,7 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       route.fulfill({ status: 500, contentType: "application/json", body: "{\"detail\":\"boom\"}" }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await page.getByTestId("whatif-preset-post-2027-export").click();
     await expect(page.getByTestId("whatif-error")).toContainText("probeer het zo nog eens");
     await expect(page.getByTestId("opportunities")).toBeVisible();
@@ -1259,7 +1271,7 @@ test.describe("Kansen: what-if scenario simulator (B-73) + counterfactual (B-69)
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await page.getByTestId("whatif-preset-negative-prices").click();
     await expect(page.getByTestId("whatif-verdict")).toBeVisible();
     await page.getByTestId("whatif-days-30").click();
@@ -1347,7 +1359,7 @@ test.describe("Insights: score card anatomy (ring | headline | trend | one detai
     await expect(ring).not.toContainText("Self-consumption");
     // Every other surface on the SAME card still uses the full label.
     const card = page.getByTestId("score-self_consumption");
-    await expect(card).toHaveAttribute("aria-label", /Self-consumption: /);
+    await expect(card).toHaveAttribute("aria-label", /Eigen energie: /);
   });
 });
 
@@ -1367,10 +1379,12 @@ test.describe("Insights: sticky in-page section nav", () => {
 
     await page.mouse.wheel(0, 900);
     await expect(nav).toBeVisible();
-    // Money leads (PR 4); What-if and appliances moved to Kansen (PR 5).
-    for (const id of ["week", "money", "scores", "energy"]) {
+    // Redesign 2026-12-13: bill · (money · moments when the server sends costs) · act · scores ·
+    // detail. REPORT has no costs block (old server) -> no Money/Moments links.
+    for (const id of ["bill", "act", "scores", "detail"]) {
       await expect(page.getByTestId(`insights-nav-${id}`)).toBeVisible();
     }
+    await expect(page.getByTestId("insights-nav-money")).toHaveCount(0);
     await expect(page.getByTestId("insights-nav-whatif")).toHaveCount(0);
     await expect(page.getByTestId("insights-nav-appliances")).toHaveCount(0);
     // REPORT (the base fixture) has no gas data -> no Gas link even though the nav is showing.
@@ -1378,11 +1392,11 @@ test.describe("Insights: sticky in-page section nav", () => {
 
     // Clicking a link scrolls to its section without touching the app's own hash-based router
     // (a real `#id` anchor would kick the whole app back to the dashboard — see viewFromHash).
-    await page.getByTestId("insights-nav-energy").click();
+    await page.getByTestId("insights-nav-detail").click();
     await expect(page).toHaveURL(/#insights$/);
     await expect(page.getByTestId("nav-insights")).toHaveAttribute("aria-current", "page");
     await expect
-      .poll(async () => page.getByTestId("insights-nav-energy").getAttribute("aria-current"))
+      .poll(async () => page.getByTestId("insights-nav-detail").getAttribute("aria-current"))
       .toBe("true");
   });
 
@@ -1399,5 +1413,81 @@ test.describe("Insights: sticky in-page section nav", () => {
     await page.mouse.wheel(0, 900);
     await expect(page.getByTestId("insights-section-nav")).toBeVisible();
     await expect(page.getByTestId("insights-nav-gas")).toHaveCount(0);
+  });
+});
+
+// Redesign 2026-12-13: the bill leads, then where the money went, expensive moments and tips.
+test.describe("Insights: money journey (redesign 2026-12-13)", () => {
+  const COSTS = {
+    has_prices: true, price_coverage: 1, used_kwh: 20, used_eur: 5.1, eur_per_kwh: 0.255,
+    base_load_w: 180,
+    by_consumer: [
+      { key: "car", kwh: 8, eur: 2.4 },
+      { key: "base", kwh: 4.3, eur: 1.1 },
+      { key: "house", kwh: 7.7, eur: 1.6 },
+    ],
+    expensive_moments: [
+      { source: "car", start: "2026-06-28T16:00:00+00:00", end: "2026-06-28T17:00:00+00:00", kwh: 7,
+        eur: 2.8, eur_per_kwh: 0.4, alt_start: "2026-06-29T01:00:00+00:00", alt_eur: 1.4,
+        alt_eur_per_kwh: 0.2, delta_eur: 1.4 },
+    ],
+    tips: [{ id: "base_load", base_load_w: 180, year_eur: 410, per_10w_year_eur: 22.8 }],
+  };
+  const fin = (grid: number, partial = false) => ({
+    partial,
+    totals: { grid_cost_eur: grid, battery_cost_eur: 0.2, saved_eur: 1.3, days_with_data: 1 },
+    days: [],
+  });
+
+  test("shows what you paid vs the previous period, the cost per consumer, a dear moment and a tip", async ({
+    page,
+  }) => {
+    await page.route("**/api/report**", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...REPORT, costs: COSTS }) }),
+    );
+    const today = todayStr();
+    await page.route("**/api/finance**", (route) => {
+      const date = new URL(route.request().url()).searchParams.get("date");
+      const body = date === today || date === null ? fin(4.2) : fin(5.0);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.goto("/");
+    await page.getByTestId("nav-insights").click();
+    await expect(page.getByTestId("bill-paid")).toHaveText("€ 4,20");
+    await expect(page.getByTestId("bill-compare")).toHaveText("€ 0,80 minder dan gisteren");
+    await expect(page.getByTestId("bill-saved")).toHaveText("€ 1,30");
+    await expect(page.getByTestId("cost-car")).toContainText("€ 2,40");
+    await expect(page.getByTestId("cost-base")).toContainText("Altijd aan");
+    await expect(page.getByTestId("moment")).toHaveCount(1);
+    await expect(page.getByTestId("moment")).toContainText("auto laadde 7 kWh");
+    await expect(page.getByTestId("moment")).toContainText("€ 1,40 geweest");
+    await expect(page.getByTestId("tip-base_load")).toContainText("Altijd aan (180 W)");
+    await expect(page.getByTestId("tip-base_load")).toContainText("€ 410 per jaar");
+    // Order: bill → money → moments → act → scores.
+    const ys = await Promise.all(
+      ["bill-hero", "money-where", "expensive-moments", "cost-tips", "score-grid"].map(
+        async (id) => (await page.getByTestId(id).boundingBox())!.y,
+      ),
+    );
+    expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+  });
+
+  test("an old server without the costs block still shows the bill and the scores", async ({ page }) => {
+    await page.route("**/api/report**", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(REPORT) }),
+    );
+    await page.goto("/");
+    await page.getByTestId("nav-insights").click();
+    await expect(page.getByTestId("score-grid")).toBeVisible();
+    await expect(page.getByTestId("money-where")).toHaveCount(0);
+    await expect(page.getByTestId("expensive-moments")).toHaveCount(0);
+    await expect(page.getByTestId("insights-all-opps")).toBeVisible();
+  });
+
+  test("#opportunities opens the full Kansen list inside Inzichten", async ({ page }) => {
+    await page.goto("/#opportunities");
+    await expect(page.getByTestId("insights")).toBeVisible();
+    await expect(page.getByTestId("opportunities")).toBeVisible();
+    await expect(page.getByTestId("nav-insights")).toHaveAttribute("aria-current", "page");
   });
 });

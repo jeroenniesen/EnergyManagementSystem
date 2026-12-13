@@ -26,7 +26,7 @@ describe("frameSavedToday", () => {
     const frame = frameSavedToday({ status: "measured", eur: -1.39 });
     expect(frame.value).toBe(HOME_TILE.savings.noBenefit);
     expect(frame.value).toBe("Nog geen voordeel");
-    expect(frame.title).toContain("−€1.39");
+    expect(frame.title).toContain("−€\u00a01,39");
     expect(frame.tone).toBe("none");
     expect(frame.icon).toBe("euro");
     expect(frame.openFinance).toBe(true);
@@ -35,14 +35,14 @@ describe("frameSavedToday", () => {
   test("zero measured savings also calm-frame (never dominate with €0.00)", () => {
     const frame = frameSavedToday({ status: "measured", eur: 0 });
     expect(frame.value).toBe("Nog geen voordeel");
-    expect(frame.title).toContain("€0.00");
+    expect(frame.title).toContain("€\u00a00,00");
     expect(frame.tone).toBe("none");
     expect(frame.icon).toBe("euro");
   });
 
   test("positive measured savings stay a plain € amount with a quiet euro icon", () => {
     const frame = frameSavedToday({ status: "measured", eur: 2.84 });
-    expect(frame.value).toBe("€2.84");
+    expect(frame.value).toBe("€\u00a02,84");
     expect(frame.title).toBe(HOME_TILE.savings.title);
     expect(frame.tone).toBe("positive");
     expect(frame.icon).toBe("euro");

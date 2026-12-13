@@ -48,6 +48,8 @@ export async function mockInsightsDensity(page: Page) {
 
 export async function waitForInsightsDensity(page: Page) {
   await expect(page.getByTestId("score-grid")).toBeVisible();
-  await expect(page.getByTestId("fin-saved")).toContainText("€1.20");
+  // Redesign 2026-12-13: the bill leads; the full finance breakdown is collapsed in "Energie in
+  // detail" and so not part of the first-glance density.
+  await expect(page.getByTestId("bill-saved")).toBeVisible();
   await expect(page.getByTestId("week-digest-headline")).toHaveText("A steady energy week.");
 }
