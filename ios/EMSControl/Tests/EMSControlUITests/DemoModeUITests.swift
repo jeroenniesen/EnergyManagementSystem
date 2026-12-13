@@ -134,6 +134,7 @@ final class DemoModeUITests: XCTestCase {
         readByTime.tap()
         let nextTime = app.buttons["Next time"]
         XCTAssertTrue(nextTime.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Previous time"].isEnabled, "Open on the latest measurement, not the first sample.")
         if !nextTime.isHittable { app.swipeUp() }
         nextTime.tap()
         let time = app.staticTexts["dashboard.plan.selectedTime"]
@@ -142,6 +143,10 @@ final class DemoModeUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.frame.width > app.frame.height
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
         XCTAssertTrue(time.waitForExistence(timeout: 5))
         XCTAssertEqual(time.label, selected)
         XCTAssertFalse(app.descendants(matching: .any)["dashboard.plan.columns"].firstMatch.exists)

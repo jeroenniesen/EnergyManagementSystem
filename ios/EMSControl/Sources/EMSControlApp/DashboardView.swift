@@ -45,7 +45,8 @@ struct DashboardView: View {
                                     if snapshot.batteryPlan != .empty {
                                         PlanTimeline(plan: snapshot.batteryPlan, story: snapshot.energyStory,
                                                      fixedTariff: snapshot.status.pricesKind == "fixed_backup",
-                                                     theme: theme, section: .preview, selectedDate: $selectedPlanDate)
+                                                     theme: theme, section: .preview, referenceDate: snapshot.generatedAt,
+                                                     selectedDate: $selectedPlanDate)
                                             .dashboardCard(theme)
                                     }
                                     nextSection(snapshot)
@@ -276,14 +277,15 @@ struct DashboardView: View {
                        Calendar.current.isDate(start, inSameDayAs: end) {
                         let time = "\(start.formatted(date: .omitted, time: .shortened))–\(end.formatted(date: .omitted, time: .shortened))"
                         DashboardRow(symbol: "washer", title: LocalizedStringKey(time),
-                                     subtitle: String(localized: "Wash or run the dishwasher"),
+                                     subtitle: washTipHeadline(advice, at: context.date),
                                      eyebrow: "Wash tip")
                     } else if isDuoCover, dashboardStore.demoSessionActive, advice == nil {
                         DashboardRow(symbol: "washer", title: LocalizedStringKey(washTipSummary(nil)),
                                      subtitle: String(localized: "Wash or run the dishwasher"),
                                      eyebrow: "Wash tip")
                     } else {
-                        DashboardRow(symbol: "washer", title: washTipHeadline(advice, at: context.date),
+                        DashboardRow(symbol: "washer",
+                                     title: LocalizedStringKey(washTipHeadline(advice, at: context.date)),
                                      subtitle: washTipSummary(advice), eyebrow: "Wash tip")
                     }
                 }
@@ -317,18 +319,18 @@ struct DashboardView: View {
         .dashboardGroup(theme)
     }
 
-    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> LocalizedStringKey {
+    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> String {
         switch advice {
         case .startNow:
-            return "Wash or run the dishwasher now"
+            return String(localized: "Wash or run the dishwasher now")
         case .wait(let start, _, _):
             return Calendar.current.isDate(start, inSameDayAs: now)
-                ? "Wash or run the dishwasher later today"
-                : "Wash or run the dishwasher tomorrow"
+                ? String(localized: "Wash or run the dishwasher later today")
+                : String(localized: "Wash or run the dishwasher tomorrow")
         case .flat:
-            return "Wash whenever suits you"
+            return String(localized: "Wash whenever suits you")
         case nil:
-            return "Wash or run the dishwasher later today"
+            return String(localized: "Wash or run the dishwasher later today")
         }
     }
 
@@ -1301,7 +1303,8 @@ private struct BatteryPlanDetailView: View {
     private func timeline(_ section: PlanTimeline.Section, chartHeight: CGFloat = 126) -> some View {
         PlanTimeline(plan: plan, story: story,
                      fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme,
-                     section: section, chartHeight: chartHeight, selectedDate: $selectedDate)
+                     section: section, referenceDate: snapshot.generatedAt,
+                     chartHeight: chartHeight, selectedDate: $selectedDate)
             .dashboardCard(theme)
     }
 }
@@ -1386,6 +1389,7 @@ private struct PlanTimeline: View {
     let fixedTariff: Bool
     let theme: EMSTheme
     let section: Section
+    let referenceDate: Date
     var chartHeight: CGFloat = 126
     @Binding var selectedDate: Date?
     @State private var chartSelection: Date?
@@ -1537,7 +1541,7 @@ private struct PlanTimeline: View {
             if let target = plan.targetSocPct {
                 RuleMark(y: .value("Target", target)).foregroundStyle(.secondary)
             }
-            if selectedDate != nil, let focusedTime {
+            if section != .full || selectedDate != nil, let focusedTime {
                 RuleMark(x: .value("Selected time", focusedTime)).foregroundStyle(.secondary)
             }
         }
@@ -1703,8 +1707,25 @@ private struct PlanTimeline: View {
     }
 
     private var focusedTime: Date? {
-        guard let selectedDate else { return times.first }
-        return times.min { abs($0.timeIntervalSince(selectedDate)) < abs($1.timeIntervalSince(selectedDate)) }
+        guard let window else { return nil }
+        if let selectedDate, window.contains(selectedDate) {
+            return times.min { abs($0.timeIntervalSince(selectedDate)) < abs($1.timeIntervalSince(selectedDate)) }
+        }
+
+        if let latestMeasurement = chargeTimes(actual, in: window).max() {
+            return latestMeasurement
+        }
+        let forecastTimes = chargeTimes(forecast, in: window)
+        return forecastTimes.filter { $0 >= referenceDate }.min() ?? forecastTimes.max() ?? times.first
+    }
+
+    private func chargeTimes(_ points: [BatteryPlanPoint], in window: ClosedRange<Date>) -> [Date] {
+        points.compactMap { point in
+            guard point.socPct != nil, let date = ISOTimestamp.parse(point.ts), window.contains(date) else {
+                return nil
+            }
+            return date
+        }
     }
 
     private struct Sample: Identifiable {
