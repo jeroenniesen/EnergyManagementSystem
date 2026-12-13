@@ -12,6 +12,7 @@
 		022C3F5AE75E9FFB6CCA9005 /* DemoModeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06EC1C3C24D57B8D8236CC2F /* DemoModeUITests.swift */; };
 		03BCFFC4E5ACF67ED5DA059F /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257B061EB9A96671DDB32DC5 /* InsightsView.swift */; };
 		042F4F18CFE0650AA449CAAC /* InsightsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */; };
+		07A415C31B1713A75D4D7FA1 /* SinceInstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = C237699746107D3807A415C3 /* SinceInstall.swift */; };
 		04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */; };
 		05D133F57321EB8D44BDAED3 /* PushModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CA1BE6EC241811C4F93B46 /* PushModels.swift */; };
 		09F6ED871C4835B8457D1C3A /* PushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */; };
@@ -204,6 +205,7 @@
 		A516714D923D0B43BA82A7CA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsStore.swift; sourceTree = "<group>"; };
+		C237699746107D3807A415C3 /* SinceInstall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SinceInstall.swift; sourceTree = "<group>"; };
 		B096AF2DC054E9AAAF3DDAE2 /* RemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTransport.swift; sourceTree = "<group>"; };
 		B96560A3831F68E7CEF17C52 /* RemoteFailures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFailures.swift; sourceTree = "<group>"; };
 		BC6937650BBFD71CE57B8BF5 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
@@ -321,6 +323,7 @@
 				2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */,
 				F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */,
 				AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */,
+				C237699746107D3807A415C3 /* SinceInstall.swift */,
 				2DC5EEC3A04E938FD71E41C8 /* ISOTimestamp.swift */,
 				F931E1AEC5676B6174B3A76F /* KeychainCredentialStore.swift */,
 				13253B7C77956C58739FA336 /* Models.swift */,
@@ -651,6 +654,7 @@
 				E005E8BEA27D7DC28E23E898 /* HomeAwayRouter.swift in Sources */,
 				1A13A3975BE7484B3E9D2185 /* ISOTimestamp.swift in Sources */,
 				042F4F18CFE0650AA449CAAC /* InsightsStore.swift in Sources */,
+				07A415C31B1713A75D4D7FA1 /* SinceInstall.swift in Sources */,
 				C32DD176D4AC4B7979994319 /* KeychainCredentialStore.swift in Sources */,
 				869F6EB25417A0F2A4D2613A /* Models.swift in Sources */,
 				A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */,
