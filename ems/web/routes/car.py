@@ -95,6 +95,19 @@ async def gather_car_plan(ctx: AppContext, now: datetime, trip: NextTrip | None 
 
     car_meter_configured = bool(str(s.get("meters.car_ip") or "").strip())
 
+    # Vacation mode (homeowner review gap 3): no plug-in or charging advice while away.
+    from ems import vacation
+
+    # An explicit departure (preview/save of the return day) is still planned.
+    if trip is None and vacation.car_advice_paused(s, now, ctx.site_tz):
+        return {
+            "enabled": True, "plan": None, "soc": None,
+            "paused_for_away": True, "away": vacation.status(s, now, ctx.site_tz),
+            "car_meter_configured": car_meter_configured,
+            "skip_today": _skip_today_payload(ctx, now),
+            "next_trip_supported": ctx.store is not None,
+        }
+
     # --- car SoC estimate from the manual anchor (no anchor ⇒ prompt to set one) ---
     soc = None
     if ctx.store is not None:

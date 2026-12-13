@@ -3473,6 +3473,10 @@ def create_app(
             _log.warning("dashboard snapshot section failed: device_health", exc_info=True)
             sections["device_health"] = None
             degraded_sections.append("device_health")
+        from ems import vacation
+
+        away = vacation.status(settings_cache, now, site_tz)
+
         # Additive: end of saldering. Omitted (not null) outside its window — old apps ignore it.
         change = saldering.export_change(
             settings_cache, _now_utc().astimezone(site_tz).date(),
@@ -3485,6 +3489,7 @@ def create_app(
             "generated_at": generated_at,
             "degraded_sections": degraded_sections,
             **sections,
+            **({"away": away} if away is not None else {}),  # vacation mode (additive)
         }
 
     @app.get("/api/prices")
@@ -4905,7 +4910,8 @@ def create_app(
                     return None  # unknown/stale SoC (#134)
                 fc_slots = solar_forecast.slots()
                 solar_by = {f.start: f.p50_w for f in fc_slots}
-                load_by = {s.start: profile.expected_w(s.start) for s in plan.slots}
+                # The same load the plan used (vacation cap included), so on-track agrees.
+                load_by = control.load_by([s.start for s in plan.slots])
                 # #180: on-track / behind_target / target line must use the plan's committed
                 # target_soc (required kWh / honest partial from #162), not the separate advisory
                 # overnight config ceiling (~88% with defaults) — otherwise UI screams behind while
@@ -6378,6 +6384,16 @@ def create_app(
 
     async def _commit_settings_update(clean: dict, request: Request) -> JSONResponse:
         """Persist validated settings, apply side-effects, audit — shared POST settings paths."""
+        # Vacation mode: one date may be saved alone; check it against the stored other one, so
+        # an invalid pair is refused instead of silently switching vacation mode off.
+        if "away.start" in clean or "away.end" in clean:
+            from ems.vacation import window_error
+
+            away_err = window_error(clean.get("away.start", settings_cache.get("away.start")),
+                                    clean.get("away.end", settings_cache.get("away.end")))
+            if away_err:
+                return JSONResponse({"detail": "invalid settings",
+                                     "errors": {"away.end": away_err}}, status_code=422)
         # In-app go-live: lifting a watch-only floor (Watch only OFF / control ON) is the step
         # config.yaml used to guard. Refuse it unless an admin session asks AND readiness passes.
         # The safer direction is never gated. Shared by both POST settings paths.

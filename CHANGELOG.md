@@ -5,6 +5,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Vacation mode (Instellingen → Vakantie, and in the app's Settings): enter the days you are
+  away. EMS then plans for the always-on load only, so it buys less from the grid, and by
+  default gives no charging advice for the car. Home shows a banner from two weeks before.
 - Battery control from the app: hold full (up to 8 hours), charge now and back to automatic.
   Away from home only for a phone the admin allowed (Settings → Remote access → Phones), and
   never exporting or discharging. Every command is audited with the phone's name.
