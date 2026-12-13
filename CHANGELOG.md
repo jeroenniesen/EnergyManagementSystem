@@ -5,6 +5,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Notifications per phone: car charging advice and the weekly overview have their own switch
+  (they follow the tips switch until set), and quiet hours hold tips until they end. Outages
+  always come through. Older apps keep working with alerts and tips only.
 - End of saldering on 1 January 2027: Home (web and app) explains what changes, counting down from
   three weeks before. Households still set to saldering get a notice two weeks before, and on
   1 January EMS switches them to the dynamic export value by itself (audited, with a notification).

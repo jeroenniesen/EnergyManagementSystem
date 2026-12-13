@@ -1512,6 +1512,9 @@ def create_app(
         return await cache[key]
 
     site_tz = tz or ZoneInfo("UTC")
+    if notifier is not None:
+        notifier.tz = site_tz  # per-phone quiet hours are local times
+        notifier._now = _now_utc
     # Last good battery CapabilityReport (probed off the hot path — at startup + opportunistically),
     # so the §8.11 validator can check requested power vs the battery's rating without a networked
     # probe on every decision. None until first probed (the validator simply skips that warn-check).
@@ -2016,6 +2019,16 @@ def create_app(
         # see _run_detector_cycle's docstring for why it doesn't piggyback on the control loop.
         notify_task = None
         if store is not None and notifier is not None:
+            if notifier._db_path:
+                # Push tables + the per-phone category / quiet-hours columns, once at boot so
+                # readers never migrate (homeowner review gap 4).
+                from ems.storage import push_devices as _push_devices
+
+                try:
+                    await asyncio.to_thread(_push_devices.init, notifier._db_path)
+                except sqlite3.Error as exc:
+                    _log.warning("push tables: init failed (%s); old choices apply",
+                                 type(exc).__name__)
             notify_task = asyncio.create_task(_notify_loop(stop))
             notify_task.add_done_callback(_task_died("Forecast notifications"))
         # End of saldering: the switch must happen even without a notifier/history store, so it
@@ -2112,6 +2125,7 @@ def create_app(
     app.state.relay_push = None
     if app.state.remote_manager is not None and device_store is not None:
         from ems.remote.push import RelayPush
+        from ems.storage.push_devices import explicit_choice as push_explicit_choice
         from ems.storage.push_devices import preference_allows
 
         _manager_ref = app.state.remote_manager
@@ -2119,6 +2133,8 @@ def create_app(
         app.state.relay_push = RelayPush(
             _manager_ref.state, device_store, _manager_ref.client,
             allows=(lambda token, key: preference_allows(_prefs_db, token, key))
+            if _prefs_db else None,
+            explicit=(lambda token, key: push_explicit_choice(_prefs_db, token, key))
             if _prefs_db else None,
         )
         if notifier is not None:
@@ -3178,6 +3194,10 @@ def create_app(
                 await _run_canonical_forecast_cycle(datetime.now(UTC))
             except Exception:
                 _log.exception("canonical forecast cycle failed; retry next cycle (fail-safe)")
+            try:
+                await notifier.flush_deferred()  # quiet hours ended: send what was held
+            except Exception:
+                _log.exception("deferred push flush failed; retry next cycle (fail-safe)")
             try:
                 await _run_weekly_digest(
                     store, cache_store, notifier, datetime.now(UTC), site_tz,
