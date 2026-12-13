@@ -154,7 +154,9 @@ def test_decision_reason_reuses_plan_with_recovery_path(tmp_path, monkeypatch):
 
     monkeypatch.setattr(control_svc.ControlService, "plan_with_recovery", _counting)
 
-    app = _app(tmp_path)
+    # Pinned clock: on the wall clock the request could straddle a coalesce-bucket boundary
+    # and legitimately rebuild, which made this test flaky in CI (Dependabot PR #552).
+    app = _app(tmp_path, clock=FrozenClock(datetime(2026, 12, 8, 10, 15, tzinfo=AMS)))
     before = app.state.control_service.plan_builds
     with TestClient(app) as client:
         body = client.get("/api/battery-plan").json()
