@@ -25,6 +25,7 @@ import {
   exportModelFromSettingsValues,
   type ExportModelBannerValues,
 } from "./ExportModelConfirmBanner";
+import { type AwayStatus, VacationBanner } from "./VacationCard";
 import { SalderingCard, salderingEndedFrom, type ExportChange } from "./SalderingCard";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
@@ -653,6 +654,7 @@ export function App() {
   // the fetch below reconciles with the server's canonical value.
   const [theme, setTheme] = useState<Theme>(readStoredTheme);
   const [exportModelBanner, setExportModelBanner] = useState<ExportModelBannerValues | null>(null);
+  const [away, setAway] = useState<AwayStatus | null>(null);
   // While a strategy write is in flight, suppress the background poll's strategy update so the
   // optimistic selection doesn't flicker back to the old value mid-request.
   const strategyPending = useRef(false);
@@ -768,9 +770,11 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
         export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
         setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
@@ -793,6 +797,7 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
           export_change?: ExportChange | null;
         }) => {
           if (alive) applyCore(value);
@@ -897,9 +902,11 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
         export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
         setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
@@ -922,6 +929,7 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
           export_change?: ExportChange | null;
         }) => {
           if (!alive) return;
@@ -1235,6 +1243,8 @@ export function App() {
           </div>
         </section>
       )}
+
+      {view === "dashboard" && !error && <VacationBanner away={away} />}
 
       {view === "dashboard" && !error && exportChange?.show_on_home && (
         <SalderingCard change={exportChange}>

@@ -1041,7 +1041,7 @@ class ControlService:
         path = getattr(store, "db_path", None) if store is not None else None
         return read_cycle_throughput_today(path, now, self._site_tz)
 
-    def load_by(self, starts: list[datetime]) -> dict[datetime, float]:
+    def load_by(self, starts: list[datetime], *, apply_away: bool = True) -> dict[datetime, float]:
         prof = self._ctx.load_profile_box["profile"]
         if prof is None:  # cold start: a flat overnight-derived baseline
             fallback = self._settings["battery.overnight_load_kwh"] * 1000.0 / 12.0
@@ -1052,7 +1052,13 @@ class ControlService:
             else:
                 base = {s: prof.expected_w(s) for s in starts}
         bump = accepted_load_bump_w(self._cache_store, starts, self._clock)
-        return {s: base[s] + max(0.0, bump.get(s, 0.0)) for s in starts}
+        load = {s: base[s] + max(0.0, bump.get(s, 0.0)) for s in starts}
+        if not apply_away:
+            return load
+        # Vacation mode (homeowner review gap 3): nobody home, so only the always-on load.
+        from ems import vacation
+
+        return vacation.apply(self._settings, self._site_tz, load, prof)
 
     def expected_ev_exogenous(self, now: datetime):
         """Winter EV-day estimate (#181 / SPEC §4.5). Fail-soft to 0 kWh when history/settings
@@ -1079,7 +1085,8 @@ class ControlService:
             typical_charge_kwh=typical,
             schedule_raw=s.get("ev.schedule"),
             daily_ev_rows=rows if isinstance(rows, list) else None,
-            skip_today=ev_skip_date_active(s.get("ev.skip_date"), now, self._site_tz),
+            skip_today=(ev_skip_date_active(s.get("ev.skip_date"), now, self._site_tz)
+                        or _car_away(s, now, self._site_tz)),
         )
 
     def strategy_inputs(self, now: datetime):
@@ -1089,7 +1096,11 @@ class ControlService:
         try:
             if self._solar_forecast is not None:
                 fc = self._solar_forecast.slots()[:96]
-                load = self._load_by([f.start for f in fc])
+                starts = [f.start for f in fc]
+                # The season choice must not flip because of a vacation (hysteresis would keep
+                # it after the return): use the normal load, without the away cap.
+                load = (self.load_by(starts, apply_away=False)
+                        if self._load_by == self.load_by else self._load_by(starts))
                 surplus = sum(max(0.0, f.p50_w - load.get(f.start, 0.0)) * 0.25 / 1000.0
                               for f in fc)
         except Exception:
@@ -3076,3 +3087,10 @@ def _dominant_phase() -> str | None:
         return None
     samples.sort(key=lambda x: x[1], reverse=True)
     return samples[0][0]
+
+
+def _car_away(settings, now: datetime, tz) -> bool:
+    """Vacation mode with car advice paused: no EV-day energy to plan for (the car is away)."""
+    from ems import vacation
+
+    return vacation.car_advice_paused(settings, now, tz)

@@ -28,6 +28,11 @@ const REPORT = {
 // Density is a property of a rendered scenario, not the recorder's current sample count.
 // Pin every independently loaded Insights panel before measuring the settled page.
 export async function mockInsightsDensity(page: Page) {
+  // Homeowner review gap 6: no cycle history in the pinned scenario (card renders nothing).
+  await page.route("**/api/battery/cycles**", route => route.fulfill({ json: {
+    total_efc: 0, days_counted: 0, full_days: 0, since: null, avg_per_day: null,
+    last_30_days_efc: 0, warranty_cycles: 6000, warranty_used: 0, years_to_warranty: null,
+  } }));
   await page.route("**/api/report**", route => route.fulfill({ json: REPORT }));
   await page.route("**/api/finance**", route => route.fulfill({ json: {
     period: "day", label: "2026-06-28", partial: false, days: [],

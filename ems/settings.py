@@ -222,6 +222,18 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "summed.",
         min=1.0, max=50.0, step=0.1, unit="kWh",
     ),
+    # Homeowner review gap 5: optional, only for "saved since install" and the payback range.
+    SettingsField(
+        "battery.purchase_eur", "Purchase price (optional)", "number", 0.0, "battery",
+        help="What the battery itself cost you, without installation. Only used to show a payback "
+        "range and to check the wear cost per kWh. 0 = not entered.",
+        min=0.0, max=100000.0, step=50.0, unit="€",
+    ),
+    SettingsField(
+        "battery.install_date", "Installed on (optional)", "text", "", "battery",
+        help="The day the battery was installed (YYYY-MM-DD). Savings count from this day, or "
+        "from the first day EMS ran if that is later.",
+    ),
     SettingsField(
         "battery.min_reserve_soc", "Minimum reserve", "number", 10.0, "battery",
         help="The system always keeps at least this much charge in the battery and never goes "
@@ -850,6 +862,25 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the cheapest window to plug in the car before it needs to leave. Advisory only — the "
         "EMS never controls the car.",
     ),
+    # Homeowner review gap 3: vacation mode. Local dates, inclusive; both empty = off.
+    SettingsField(
+        "away.start", "Away from", "text", "", "away",
+        help="First day nobody is home (YYYY-MM-DD). EMS then plans for the house's always-on "
+        "load only, so it buys less power from the grid. Leave empty when you are home.",
+        show_in_settings=False,  # own Vakantie section (web) and screen (app)
+    ),
+    SettingsField(
+        "away.end", "Away until", "text", "", "away",
+        help="Last day nobody is home (YYYY-MM-DD), at most 60 days after the first.",
+        show_in_settings=False,
+    ),
+    SettingsField(
+        "away.pause_car_advice", "No charging advice for the car while away", "bool", True,
+        "away",
+        help="On: no plug-in or charging advice while you are away. EMS never controls the car "
+        "either way.",
+        show_in_settings=False,
+    ),
     SettingsField(
         "ev.car_id", "Car", "text", "", "ev",
         help="Pick your car so capacity and AC limit are right.",
@@ -1048,6 +1079,9 @@ SETUP_SETTINGS_BATTERY_SAFE_KEYS: frozenset[str] = frozenset({
     "battery.indevolt_ips_extra",
     "battery.indevolt_port",
     "battery.min_reserve_soc",
+    # Homeowner review gap 5: bookkeeping only, never reaches the battery.
+    "battery.purchase_eur",
+    "battery.install_date",
 })
 SETUP_SETTINGS_DENIED_KEYS: frozenset[str] = SETUP_SETTINGS_BATTERY_POWER_LIMIT_KEYS
 
@@ -1444,6 +1478,32 @@ def validate_settings(
                 continue
             clean[key] = text
             continue
+        if key == "battery.install_date":
+            from datetime import date as _date
+
+            from ems.payback import parse_install
+
+            text = str(result or "").strip()
+            parsed = parse_install(text) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else None
+            if text and parsed is None:
+                errors[key] = "enter a date as YYYY-MM-DD"
+                continue
+            if parsed is not None and parsed > _date.today():
+                errors[key] = "the install date cannot be in the future"
+                continue
+            clean[key] = parsed.isoformat() if parsed else ""
+        if key in ("away.start", "away.end"):
+            from datetime import date as _date
+
+            text = str(result or "").strip()
+            if text:
+                try:
+                    _date.fromisoformat(text)
+                except ValueError:
+                    errors[key] = "enter a date as YYYY-MM-DD"
+                    continue
+            clean[key] = text
+            continue
         if key == "consumers.quiet_hours":
             from ems.consumers.start_advice import quiet_hours_error
 
@@ -1479,6 +1539,13 @@ def validate_settings(
             clean["control.grid_limit_w"] = GRID_FUSE_PRESET_W[fuse]
         elif fuse == "unset":
             clean["control.grid_limit_w"] = float(SETTINGS_BY_KEY["control.grid_limit_w"].default)
+    if "away.start" in clean and "away.end" in clean:
+        from ems.vacation import window_error
+
+        err = window_error(clean["away.start"], clean["away.end"])
+        if err:
+            errors["away.end"] = err
+            del clean["away.start"], clean["away.end"]
     # #341: do not invent prices.export_model_confirmed here. effective_settings() re-validates
     # the whole store on read; confirmation is applied only by POST /api/settings.
     return clean, errors
