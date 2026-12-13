@@ -26,6 +26,11 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(EMSTheme.light.amber.hex, "#b07410")
         XCTAssertEqual(EMSTheme.light.error.hex, "#c0392b")
         XCTAssertEqual(EMSTheme.light.winter.hex, "#2f7fc4")
+        XCTAssertEqual(EMSTheme.light.priceCheap.hex, "#2f7fc4")
+        XCTAssertEqual(EMSTheme.light.priceExpensive.hex, "#d9603f")
+        XCTAssertEqual(EMSTheme.dark.priceCheap.hex, "#5aa2e0")
+        XCTAssertEqual(EMSTheme.dark.priceExpensive.hex, "#f08a72")
+        XCTAssertNotEqual(EMSTheme.light.priceCheap, EMSTheme.light.accent)
     }
 
     // Dashboard redesign phase 2: the status band's sky.

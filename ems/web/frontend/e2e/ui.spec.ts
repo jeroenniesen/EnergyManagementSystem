@@ -515,8 +515,9 @@ test.describe("EMS dashboard", () => {
     await expect(solar).toHaveCSS("stroke", palette["--summer"]);
     await expect(solar).toHaveCSS("stroke-width", "2px");
     await expect(solar).toHaveCSS("opacity", "0.22");
-    await expect(page.locator(".plan-story-target")).toHaveCSS("stroke", palette["--accent"]);
-    await expect(page.locator(".plan-story-target")).toHaveCSS("opacity", "0.72");
+    // Dagbaan: the target is a quiet solid rule; teal belongs to the battery line alone.
+    await expect(page.locator(".plan-story-target")).toHaveCSS("stroke", palette["--muted"]);
+    await expect(page.locator(".plan-story-target")).toHaveCSS("opacity", "0.6");
     await expect(page.locator(".plan-story-now line")).toHaveCSS("stroke", palette["--text"]);
     await expect(page.locator(".plan-story-now line")).toHaveCSS("opacity", "0.55");
   });
@@ -563,7 +564,7 @@ test.describe("EMS dashboard", () => {
     })));
     const palette = await resolvedSvgPalette(
       page,
-      ["--panel", "--accent", "--winter", "--amber", "--house", "--muted"],
+      ["--panel", "--accent", "--grid-charge", "--amber", "--house", "--muted"],
     );
     const panel = palette["--panel"];
     for (const cue of cues) {
@@ -590,7 +591,7 @@ test.describe("EMS dashboard", () => {
     const expectedColorToken: Record<string, string> = {
       hold: "--muted",
       solar_charge: "--accent",
-      grid_charge: "--winter",
+      grid_charge: "--grid-charge", // violet: blue means cheap (dashboard redesign phase 3)
       discharge: "--amber",
       self_consume: "--house",
       idle: "--muted",

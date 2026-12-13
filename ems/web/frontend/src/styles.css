@@ -35,15 +35,17 @@
   /* TOK-03: destructive actions (.btn-danger) — fill + label colour (contrast-checked). */
   --danger-fill: #b42318;
   --danger-fill-text: #ffffff;
-  /* Price tiers (dashboard alignment): cheap = green, expensive = red; text AA on its tint. */
-  --price-cheap: #46c8a8;
-  --price-expensive: #f07a7a;
-  --price-cheap-soft: rgba(70, 200, 168, 0.16);
-  --price-cheap-text: #6fdcc0;
+  /* Price tiers: cheap = blue, dear = coral (owner decision 2026-12-13: teal means battery only);
+     text AA on its tint. Grid charging gets its own violet so it never reads as "cheap". */
+  --price-cheap: #5aa2e0;
+  --price-expensive: #f08a72;
+  --price-cheap-soft: rgba(90, 162, 224, 0.16);
+  --price-cheap-text: #8cc0ee;
+  --grid-charge: #9a8fe6;
   --price-normal-soft: rgba(139, 149, 165, 0.18);
   --price-normal-text: #c3cad6;
-  --price-expensive-soft: rgba(240, 122, 122, 0.16);
-  --price-expensive-text: #f7a3a3;
+  --price-expensive-soft: rgba(240, 138, 114, 0.16);
+  --price-expensive-text: #f7ab98;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -81,14 +83,15 @@
   --warn-text: var(--amber-text);
   --danger-fill: #c0392b;
   --danger-fill-text: #ffffff;
-  --price-cheap: #1f9e84;
-  --price-expensive: #d64545;
-  --price-cheap-soft: #dff3ee;
-  --price-cheap-text: #0a6f5a;
+  --price-cheap: #2f7fc4;
+  --price-expensive: #d9603f;
+  --price-cheap-soft: #e1edf8;
+  --price-cheap-text: #1f5f99;
+  --grid-charge: #6a5fc0;
   --price-normal-soft: #eceff4;
   --price-normal-text: #4a5462;
-  --price-expensive-soft: #fbe4e4;
-  --price-expensive-text: #a52a2a;
+  --price-expensive-soft: #fbe6df;
+  --price-expensive-text: #9e3a1f;
 }
 
 * { box-sizing: border-box; }
@@ -744,33 +747,36 @@ body {
    .plan-story-soc-line's `fill: none` and SVG floods the region between the curve and the chord
    joining its endpoints. That rendered the whole plot as a solid block. Fill belongs on the dot. */
 .plan-story-soc-recorded { stroke: var(--accent); }
+/* Dagbaan (phase 3): one battery colour; the plan ahead is the same line, lighter. The reserve is
+   the only dashed line on the chart. */
 .plan-story-soc-forecast {
-  stroke: var(--text);
-  stroke-dasharray: 8 5;
+  stroke: var(--accent);
+  stroke-opacity: 0.45;
 }
 .plan-story-soc-dot.plan-story-soc-recorded { fill: var(--accent); }
-.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--text); }
+.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--accent); fill-opacity: 0.45; }
 .plan-story-references line {
   stroke: var(--muted);
   stroke-width: 1.4;
   stroke-dasharray: 3 5;
 }
 .plan-story-references .plan-story-target {
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  opacity: 0.72;
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: none;
+  opacity: 0.6;
 }
 .plan-story-now line { stroke: var(--text); stroke-width: 1; opacity: 0.55; }
 .plan-story-action-ribbon { opacity: 0.88; stroke: var(--panel); stroke-width: 1; }
 .plan-story-ribbon-base.action-solar_charge { fill: var(--accent); }
-.plan-story-ribbon-base.action-grid_charge { fill: var(--winter); }
+.plan-story-ribbon-base.action-grid_charge { fill: var(--grid-charge); }
 .plan-story-ribbon-base.action-discharge { fill: var(--amber); }
 .plan-story-ribbon-base.action-self_consume { fill: var(--house); }
 .plan-story-ribbon-base.action-hold,
 .plan-story-ribbon-base.action-idle { fill: var(--muted); }
 .plan-story-ribbon-line { stroke: var(--panel); stroke-width: 2; opacity: 0.75; }
 .plan-story-actual-key { border-top-color: var(--accent); }
-.plan-story-forecast-key { border-top-color: var(--text); border-top-style: dashed; }
+.plan-story-forecast-key { border-top-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .legend-dot.plan-story-legend-action {
   width: 18px;
   height: 8px;
@@ -789,7 +795,7 @@ body {
   );
 }
 .plan-story-legend-action.action-grid_charge {
-  background-color: var(--winter);
+  background-color: var(--grid-charge);
   background-image: repeating-linear-gradient(
     60deg, transparent 0 4px, var(--panel) 4px 6px
   );
@@ -844,7 +850,7 @@ body {
   );
 }
 .seg-grid_charge {
-  background: var(--winter); /* blue = topped up from the grid (bought) */
+  background: var(--grid-charge); /* violet = topped up from the grid (bought); blue means cheap */
   background-image: repeating-linear-gradient(
     60deg, transparent 0 2px, var(--text) 2px 3.5px, transparent 3.5px 5px
   );
@@ -3488,7 +3494,7 @@ body {
   font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.money-card-value.is-good { color: var(--green-text); }
+.money-card-value.is-good { color: var(--text); } /* money in ink: teal means battery (phase 3) */
 .money-card-value.is-calm { color: var(--text); font-size: 1.15rem; }
 .money-card-none { color: var(--muted); font-size: 0.95rem; }
 .money-card-days { color: var(--muted); font-size: 0.75rem; }

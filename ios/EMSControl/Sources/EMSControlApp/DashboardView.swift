@@ -785,9 +785,10 @@ private struct DayGlanceChart: View {
                     .foregroundStyle(color(band.tier).opacity(0.18))
                 }
                 ForEach(glance.soc) { point in
+                    // One chart language (phase 3): the battery is solid teal; only the reserve is dashed.
                     LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc))
-                        .foregroundStyle(themeColor(theme.text))
-                        .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                        .foregroundStyle(themeColor(theme.accent).opacity(0.6))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
                         .interpolationMethod(.monotone)
                 }
                 RuleMark(x: .value("Now", glance.now))
@@ -816,7 +817,7 @@ private struct DayGlanceChart: View {
                             path.move(to: CGPoint(x: 0, y: 4))
                             path.addLine(to: CGPoint(x: 16, y: 4))
                         }
-                        .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 2, dash: [4, 2]))
+                        .stroke(themeColor(theme.accent).opacity(0.6), style: StrokeStyle(lineWidth: 2.5))
                         .frame(width: 16, height: 8)
                         Text("Battery plan")
                     }
@@ -850,7 +851,7 @@ private struct DayGlanceChart: View {
     }
 
     private func color(_ tier: PriceNowStatus.Tier) -> Color {
-        tier == .cheap ? themeColor(theme.accent) : themeColor(theme.error)
+        tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
     }
 }
 
@@ -1043,9 +1044,9 @@ private struct PriceNowCard: View {
 
     private func tierColor(_ tier: PriceNowStatus.Tier) -> Color {
         switch tier {
-        case .cheap: return themeColor(theme.accent)
+        case .cheap: return themeColor(theme.priceCheap)
         case .normal: return themeColor(theme.muted)
-        case .expensive: return themeColor(theme.error)
+        case .expensive: return themeColor(theme.priceExpensive)
         }
     }
 
@@ -1624,8 +1625,8 @@ private struct PlanTimeline: View {
                     } else {
                         LineMark(x: .value("Time", point.date), y: .value("Charge", point.value),
                                  series: .value("Series", "forecast-\(run)"))
-                            .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                            .foregroundStyle(themeColor(theme.accent))
+                            .lineStyle(StrokeStyle(lineWidth: 2))
+                            .foregroundStyle(themeColor(theme.accent).opacity(0.5))
                     }
                 }
             }
