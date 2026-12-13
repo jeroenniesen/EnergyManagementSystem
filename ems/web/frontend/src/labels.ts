@@ -1605,3 +1605,27 @@ export const GO_LIVE_SAVE_REFUSED = localized({
     notReady: "Not ready to control the battery yet. See Manage → Go live for what's still missing.",
   },
 });
+
+/** Homeowner review gap 5 — optional purchase price + install date (Settings → Battery). */
+export const PAYBACK_FIELDS = localized({
+  nl: {
+    "battery.purchase_eur": {
+      label: "Aankoopprijs (optioneel)",
+      help: "Wat de batterij zelf kostte, zonder installatie. Alleen gebruikt voor de terugverdientijd en om de slijtagekosten per kWh te controleren. 0 = niet ingevuld.",
+    },
+    "battery.install_date": {
+      label: "Geïnstalleerd op (optioneel)",
+      help: "De dag dat de batterij is geïnstalleerd (JJJJ-MM-DD). Besparingen tellen vanaf deze dag, of vanaf de eerste dag dat EMS draaide als dat later is.",
+    },
+  },
+  en: {
+    "battery.purchase_eur": {
+      label: "Purchase price (optional)",
+      help: "What the battery itself cost you, without installation. Only used to show a payback range and to check the wear cost per kWh. 0 = not entered.",
+    },
+    "battery.install_date": {
+      label: "Installed on (optional)",
+      help: "The day the battery was installed (YYYY-MM-DD). Savings count from this day, or from the first day EMS ran if that is later.",
+    },
+  },
+});

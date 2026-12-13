@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Inzichten shows what EMS has saved since the battery was installed (or since EMS started
+  counting). Enter the optional purchase price and install date under Settings → Battery to also
+  see a payback range ("terugverdiend tussen 2031 en 2033"). Without a price only the saved total
+  is shown. New read-only endpoint `GET /api/savings/since-install` (also reachable remotely).
 - Vacation mode (Instellingen → Vakantie, and in the app's Settings): enter the days you are
   away. EMS then plans for the always-on load only, so it buys less from the grid, and by
   default gives no charging advice for the car. Home shows a banner from two weeks before.

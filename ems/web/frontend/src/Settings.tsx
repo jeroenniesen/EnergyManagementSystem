@@ -32,6 +32,7 @@ import {
   CONTROL_ARM_CONSEQUENCE,
   CONTROL_SECTION_HINT,
   DAILY_GRID_CHARGE_CAP,
+  PAYBACK_FIELDS,
   GO_LIVE_SAVE_REFUSED,
   MAX_BUY_PRICE_CAP,
   HOME_NIGHT_RESERVE,
@@ -485,13 +486,17 @@ function Field({
       ? DAILY_GRID_CHARGE_CAP.label
       : field.key === "planner.max_buy_eur_per_kwh"
         ? MAX_BUY_PRICE_CAP.label
-        : field.label;
+        : field.key in PAYBACK_FIELDS
+          ? PAYBACK_FIELDS[field.key as keyof typeof PAYBACK_FIELDS].label
+          : field.label;
   const helpText =
     field.key === "planner.max_daily_grid_charge_kwh"
       ? DAILY_GRID_CHARGE_CAP.help
       : field.key === "planner.max_buy_eur_per_kwh"
         ? MAX_BUY_PRICE_CAP.help
-        : field.help;
+        : field.key in PAYBACK_FIELDS
+          ? PAYBACK_FIELDS[field.key as keyof typeof PAYBACK_FIELDS].help
+          : field.help;
   const label = (
     <label htmlFor={id} className="field-label">
       {labelText}
