@@ -17,6 +17,8 @@ Security and toolchain updates. No setting, config or database changes.
 - The dashboard is built with Vite 8. Installing from git (`install.sh` / `upgrade.sh`) now needs
   Node 20.19+ or 22.12+; an older Node is replaced by a local Node 22.24 just for the build.
   Release packages have the dashboard prebuilt and need no Node.
+- Fix: upgrading from git on a Mac failed to build the dashboard, because two frontend files
+  differed only in letter case (`priceNow.ts` / `PriceNow.tsx`). The model file is renamed.
 - Relay 0.2.1: the relay image runs on Debian 13 (trixie), which gets regular security updates.
 
 ## [0.3.0] - 2026-12-13
