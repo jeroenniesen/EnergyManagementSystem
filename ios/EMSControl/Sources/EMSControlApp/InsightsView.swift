@@ -24,53 +24,58 @@ struct InsightsView: View {
             ZStack {
                 background
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            header
-
-                            if store.isStale {
-                                StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
-                            }
-
-                            if let error = store.errorMessage, store.report == nil {
-                                MessagePanel(text: L("Dit overzicht kon niet worden geladen. ", "Could not load this report. ") + error,
-                                             systemImage: "wifi.exclamationmark", theme: theme)
-                            } else if store.isLoading && store.report == nil {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
-                                    .padding(28)
-                                    .background(themeColor(theme.panel))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            } else if let report = store.report, !report.flows.hasData {
-                                MessagePanel(text: emptyText, systemImage: "chart.bar.xaxis", theme: theme)
-                                actBlock(report: report)
-                            } else if let report = store.report {
-                                BillHeroPanel(finance: store.finance, previous: store.previousFinance,
-                                              period: store.period, theme: theme)
-                                    .id("savings")
-
-                                MoneyWherePanel(report: report, period: store.period, theme: theme)
-
-                                if let costs = report.costs, costs.hasPrices {
-                                    MomentsPanel(costs: costs, period: store.period, theme: theme)
+                DuoViewport { layout in
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            if let columns = layout.columns {
+                                columns.arrange {
+                                    VStack(alignment: .leading, spacing: 16) {
+                                        reportHeader
+                                        if let report = store.report, report.flows.hasData {
+                                            bill
+                                            actBlock(report: report)
+                                            ScoreExplanationGrid(report: report, previous: store.previousReport,
+                                                                 period: store.period, theme: theme)
+                                            detailBlock(report: report)
+                                        } else {
+                                            emptyReport
+                                        }
+                                    }
+                                    .padding()
+                                } trailing: {
+                                    if let report = store.report, report.flows.hasData {
+                                        VStack(alignment: .leading, spacing: 16) {
+                                            MoneyWherePanel(report: report, period: store.period, theme: theme)
+                                            expensiveMoments(report)
+                                        }
+                                        .padding()
+                                    }
                                 }
-
-                                actBlock(report: report)
-
-                                ScoreExplanationGrid(report: report, previous: store.previousReport,
-                                                     period: store.period, theme: theme)
-
-                                detailBlock(report: report)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("insights.duo.columns")
+                            } else {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    reportHeader
+                                    if let report = store.report, report.flows.hasData {
+                                        bill
+                                        MoneyWherePanel(report: report, period: store.period, theme: theme)
+                                        expensiveMoments(report)
+                                        actBlock(report: report)
+                                        ScoreExplanationGrid(report: report, previous: store.previousReport,
+                                                             period: store.period, theme: theme)
+                                        detailBlock(report: report)
+                                    } else {
+                                        emptyReport
+                                    }
+                                }
+                                .padding()
                             }
                         }
-                        .padding()
-                    }
-                    .onChange(of: savingsRequest, initial: true) { _, request in
-                        guard request > 0, request != lastSavingsRequest else { return }
-                        lastSavingsRequest = request
-                        // The bill starts immediately below the period controls.
-                        proxy.scrollTo("savings", anchor: .top)
+                        .onChange(of: savingsRequest, initial: true) { _, request in
+                            guard request > 0, request != lastSavingsRequest else { return }
+                            lastSavingsRequest = request
+                            proxy.scrollTo("savings", anchor: .top)
+                        }
                     }
                 }
             }
@@ -87,6 +92,41 @@ struct InsightsView: View {
                     await store.refresh()
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var reportHeader: some View {
+        header
+        if store.isStale {
+            StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
+        }
+    }
+
+    private var bill: some View {
+        BillHeroPanel(finance: store.finance, previous: store.previousFinance,
+                      period: store.period, theme: theme)
+            .id("savings")
+    }
+
+    @ViewBuilder private var emptyReport: some View {
+        if let error = store.errorMessage, store.report == nil {
+            MessagePanel(text: L("Dit overzicht kon niet worden geladen. ", "Could not load this report. ") + error,
+                         systemImage: "wifi.exclamationmark", theme: theme)
+        } else if store.isLoading && store.report == nil {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(28)
+                .background(themeColor(theme.panel))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else if let report = store.report {
+            MessagePanel(text: emptyText, systemImage: "chart.bar.xaxis", theme: theme)
+            actBlock(report: report)
+        }
+    }
+
+    @ViewBuilder private func expensiveMoments(_ report: ReportSnapshot) -> some View {
+        if let costs = report.costs, costs.hasPrices {
+            MomentsPanel(costs: costs, period: store.period, theme: theme)
         }
     }
 

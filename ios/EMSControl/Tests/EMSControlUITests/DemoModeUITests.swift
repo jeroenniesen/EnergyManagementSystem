@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class DemoModeUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -111,6 +112,40 @@ final class DemoModeUITests: XCTestCase {
         systemDetails.tap()
         XCTAssertTrue(app.navigationBars["System details"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Live readings"].exists)
+    }
+
+    @MainActor
+    func testBatteryPlanKeepsSingleColumnAndTimeSelectionOnRegularIPhone() throws {
+        let simulatorModel = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"]
+        guard UIDevice.current.userInterfaceIdiom == .phone, simulatorModel != "iPhone19,4" else {
+            throw XCTSkip("This test covers the standard iPhone route.")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+
+        let plan = app.buttons["dashboard.plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        plan.tap()
+        let readByTime = app.buttons["Read timeline by time"]
+        XCTAssertTrue(readByTime.waitForExistence(timeout: 5))
+        if !readByTime.isHittable { app.swipeUp() }
+        readByTime.tap()
+        let nextTime = app.buttons["Next time"]
+        XCTAssertTrue(nextTime.waitForExistence(timeout: 3))
+        if !nextTime.isHittable { app.swipeUp() }
+        nextTime.tap()
+        let time = app.staticTexts["dashboard.plan.selectedTime"]
+        XCTAssertTrue(time.exists)
+        let selected = time.label
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(time.waitForExistence(timeout: 5))
+        XCTAssertEqual(time.label, selected)
+        XCTAssertFalse(app.descendants(matching: .any)["dashboard.plan.columns"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["dashboard.plan.tabletop"].firstMatch.exists)
     }
 
     @MainActor

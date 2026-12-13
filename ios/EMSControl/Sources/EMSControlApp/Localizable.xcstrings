@@ -41,6 +41,16 @@
         }
       }
     },
+    "Wash or run the dishwasher": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wassen of afwassen"
+          }
+        }
+      }
+    },
     "Wash or run the dishwasher later today": {
       "localizations": {
         "nl": {
@@ -712,6 +722,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Demomodus · Voorbeeldgegevens"
+          }
+        }
+      }
+    },
+    "Charging plan unavailable. Try again later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadplan nog niet beschikbaar. Probeer het later opnieuw."
+          }
+        }
+      }
+    },
+    "Time": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tijd"
+          }
+        }
+      }
+    },
+    "Date": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datum"
           }
         }
       }
