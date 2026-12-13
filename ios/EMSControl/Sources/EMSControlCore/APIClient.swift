@@ -112,7 +112,8 @@ public struct APIClient: Sendable {
             report: reportResult.optional ?? .empty,
             finance: financeResult.optional ?? .empty,
             strategy: strategyResult.optional,
-            carPlan: carPlanResult.optional ?? .empty
+            carPlan: carPlanResult.optional ?? .empty,
+            exportChange: atomic?.exportChange
         )
     }
 
@@ -518,6 +519,18 @@ private struct DashboardEnvelope: Decodable, Sendable {
     let status: StatusSnapshot
     let freshness: FreshnessSnapshot?
     let alerts: AlertsSnapshot?
+    let exportChange: ExportChangeSnapshot?
+
+    enum CodingKeys: String, CodingKey { case status, freshness, alerts, exportChange }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decode(StatusSnapshot.self, forKey: .status)
+        freshness = try c.decodeIfPresent(FreshnessSnapshot.self, forKey: .freshness)
+        alerts = try c.decodeIfPresent(AlertsSnapshot.self, forKey: .alerts)
+        // Additive and never allowed to break the atomic read.
+        exportChange = try? c.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange)
+    }
 }
 
 private extension Result {
