@@ -132,12 +132,29 @@ function momentWhen(m: ExpensiveMoment, period: Period): string {
   return `${day}${hhmm(m.start)} – ${hhmm(m.end)}`;
 }
 
-function shiftAnchor(anchor: string, period: Period): string {
+/** The cheaper block's start; with its weekday when it falls on another day than the moment. */
+function altWhen(m: ExpensiveMoment): string {
+  const alt = new Date(m.alt_start as string);
+  const sameDay = alt.toDateString() === new Date(m.start).toDateString();
+  return sameDay
+    ? hhmm(m.alt_start as string)
+    : `${alt.toLocaleDateString(locale(), { weekday: "short" })} ${hhmm(m.alt_start as string)}`;
+}
+
+export function shiftAnchor(anchor: string, period: Period): string {
   const dt = new Date(`${anchor}T00:00:00`);
   if (period === "day") dt.setDate(dt.getDate() - 1);
   else if (period === "week") dt.setDate(dt.getDate() - 7);
-  else if (period === "month") dt.setMonth(dt.getMonth() - 1);
-  else dt.setFullYear(dt.getFullYear() - 1);
+  else {
+    // Clamp to the last day of the target month (Dec 31 → Nov 30, Mar 29 → Feb 28/29), never
+    // roll over into the current month.
+    const day = dt.getDate();
+    dt.setDate(1);
+    if (period === "month") dt.setMonth(dt.getMonth() - 1);
+    else dt.setFullYear(dt.getFullYear() - 1);
+    const last = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+    dt.setDate(Math.min(day, last));
+  }
   const p = (n: number) => String(n).padStart(2, "0");
   return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
 }
@@ -273,7 +290,7 @@ export function ExpensiveMoments({ costs, period }: { costs: CostInsights | null
           </b>
           <p className="bill-note">
             {MONEY_T.momentCost(eur(m.eur), eurPerKwh(m.eur_per_kwh))}
-            {m.alt_start ? MONEY_T.momentAlt(hhmm(m.alt_start), eur(m.alt_eur)) : ""}
+            {m.alt_start ? MONEY_T.momentAlt(altWhen(m), eur(m.alt_eur)) : ""}
           </p>
         </div>
       ))}

@@ -1670,8 +1670,9 @@ public struct CostTip: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let yearEur: Double?
     public let baseLoadW: Double?
-    /// JSON `per_10w_year_eur`; spelled out because `.convertFromSnakeCase` reads it as
-    /// `per10wYearEur`.
+    /// JSON `per_10w_year_eur`. `.convertFromSnakeCase` capitalises the digit-led "10w" part
+    /// differently per Foundation version ("10w" or "10W"), so it is decoded under both spellings
+    /// (and the raw snake_case key, for a plain decoder).
     public let per10wYearEur: Double?
 
     public init(id: String, yearEur: Double?, baseLoadW: Double? = nil, per10wYearEur: Double? = nil) {
@@ -1679,6 +1680,30 @@ public struct CostTip: Codable, Equatable, Identifiable, Sendable {
         self.yearEur = yearEur
         self.baseLoadW = baseLoadW
         self.per10wYearEur = per10wYearEur
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: DynamicCodingKey.self)
+        func double(_ names: [String]) -> Double? {
+            for name in names {
+                if let v = try? c.decodeIfPresent(Double.self, forKey: DynamicCodingKey(stringValue: name)) {
+                    return v
+                }
+            }
+            return nil
+        }
+        id = try c.decode(String.self, forKey: DynamicCodingKey(stringValue: "id"))
+        yearEur = double(["yearEur", "year_eur"])
+        baseLoadW = double(["baseLoadW", "base_load_w"])
+        per10wYearEur = double(["per10wYearEur", "per10WYearEur", "per_10w_year_eur"])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: DynamicCodingKey.self)
+        try c.encode(id, forKey: DynamicCodingKey(stringValue: "id"))
+        try c.encodeIfPresent(yearEur, forKey: DynamicCodingKey(stringValue: "yearEur"))
+        try c.encodeIfPresent(baseLoadW, forKey: DynamicCodingKey(stringValue: "baseLoadW"))
+        try c.encodeIfPresent(per10wYearEur, forKey: DynamicCodingKey(stringValue: "per10wYearEur"))
     }
 }
 

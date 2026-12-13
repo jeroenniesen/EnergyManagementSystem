@@ -182,8 +182,12 @@ def cost_insights(
         solar_chg = min(q.chg, max(0.0, q.solar - solar_to_load))
         grid_chg = q.chg - solar_chg
         if price is None:
-            # Unpriced quarter: the energy still moves through the battery stock, at no known cost.
+            # Unpriced quarter: the energy still moves through the battery stock. Discharge leaves
+            # at the stock's average unit cost; charge of unknown cost enters at that same unit
+            # cost (so the average is unchanged and never blows up from leftover euros).
+            unit_now = stock_eur / stock_kwh if stock_kwh > 1e-9 else 0.0
             stock_kwh = max(0.0, stock_kwh + q.chg - q.dis)
+            stock_eur = stock_kwh * unit_now
             continue
         unit = stock_eur / stock_kwh if stock_kwh > 1e-9 else (avg_import or price)
         cost = grid_to_load * price + batt_to_load * unit

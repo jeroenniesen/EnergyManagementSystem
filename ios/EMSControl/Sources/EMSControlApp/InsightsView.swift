@@ -502,7 +502,10 @@ private struct MomentsPanel: View {
     private func detail(_ m: ExpensiveMoment) -> String {
         var text = L("\(euro(m.eur)) tegen \(euro(m.eurPerKwh)) per kWh.", "\(euro(m.eur)) at \(euro(m.eurPerKwh)) per kWh.")
         if let alt = m.altStart.flatMap(parseISO) {
-            let time = alt.formatted(date: .omitted, time: .shortened)
+            var time = alt.formatted(date: .omitted, time: .shortened)
+            if let start = parseISO(m.start), !Calendar.current.isDate(alt, inSameDayAs: start) {
+                time = "\(alt.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+            }
             text += L(" Om \(time) was het \(euro(m.altEur)) geweest.", " At \(time) it would have been \(euro(m.altEur)).")
         }
         return text

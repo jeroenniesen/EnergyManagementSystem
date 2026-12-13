@@ -1484,6 +1484,13 @@ test.describe("Insights: money journey (redesign 2026-12-13)", () => {
     await expect(page.getByTestId("insights-all-opps")).toBeVisible();
   });
 
+  test("the Kansen list stays reachable when the report fails to load", async ({ page }) => {
+    await page.route("**/api/report**", (route) => route.fulfill({ status: 500, body: "boom" }));
+    await page.goto("/#opportunities");
+    await expect(page.getByTestId("insights")).toBeVisible();
+    await expect(page.getByTestId("opportunities")).toBeVisible();
+  });
+
   test("#opportunities opens the full Kansen list inside Inzichten", async ({ page }) => {
     await page.goto("/#opportunities");
     await expect(page.getByTestId("insights")).toBeVisible();

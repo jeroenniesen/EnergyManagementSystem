@@ -479,7 +479,7 @@ export function Insights({
   const hasData = !!f && f.has_data;
 
   // Scroll to the full Kansen list when the app opened Insights from #opportunities.
-  const reportReady = !!report;
+  const reportReady = !!report || !!error;
   useEffect(() => {
     if (!openOpportunities || !reportReady) return;
     setOppsOpen(true);
@@ -495,7 +495,7 @@ export function Insights({
       sections.push({ id: "insights-sec-money", label: T.nav.money });
     if (report.costs?.has_prices) sections.push({ id: "insights-sec-moments", label: T.nav.moments });
   }
-  if (report) sections.push({ id: "insights-sec-act", label: T.nav.act });
+  if (report || error) sections.push({ id: "insights-sec-act", label: T.nav.act });
   if (report && hasData && f) {
     sections.push({ id: "insights-sec-scores", label: T.nav.scores });
     sections.push({ id: "insights-sec-detail", label: T.nav.detail });
@@ -590,15 +590,16 @@ export function Insights({
         </>
       )}
 
-      {report && !error && (
+      {(report || error) && (
           /* 4. What you can do: yearly tips, heating advice, then the full Kansen list. Shown
-             even before there is meter data, so the Kansen list (#opportunities) stays reachable. */
+             even before there is meter data — and when the report failed — so the Kansen list
+             (#opportunities, which fetches on its own) stays reachable. */
           <div id="insights-sec-act" className="w-card insights-act">
             <h3 className="card-title flow-title">{MONEY_T.actTitle}</h3>
-            <CostTips costs={report.costs} />
+            {report && !error && <CostTips costs={report.costs} />}
             {/* The weekly digest keeps its own week stepper and its one-tap tweak (#337). */}
             <WeekDigest canOperate={canOperate} />
-            {hasData && report.gas && (
+            {report && !error && hasData && report.gas && (
               <HeatingAdvice
                 gas={report.gas}
                 partial={report.partial}

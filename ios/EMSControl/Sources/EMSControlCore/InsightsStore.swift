@@ -66,6 +66,9 @@ public final class InsightsStore {
             isStale = false
         } catch {
             guard id == requestID, !Task.isCancelled else { return }
+            // The comparison must never pair an old "previous" with whatever is still on screen.
+            self.previousReport = nil
+            self.previousFinance = nil
             errorMessage = emsFailureMessage(error)
             // Old data stays visible; flag it stale so the UI can warn instead of lying.
             isStale = report != nil || finance != nil

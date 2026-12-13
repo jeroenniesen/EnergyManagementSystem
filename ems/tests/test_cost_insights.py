@@ -121,3 +121,20 @@ def test_small_moments_are_dropped():
     over = {68: {"grid_power_w": 950.0, "ev_power_w": 800.0}}
     out = _run(_flat_day(over), _prices())
     assert out["expensive_moments"] == []
+
+
+def test_unpriced_quarters_do_not_inflate_the_battery_unit_cost():
+    # Charge 4 kWh at €0.10, drain it all during unpriced quarters, top up 0.1 kWh of free
+    # solar, then discharge that into the house in a priced quarter: it must not be costed at
+    # the leftover €0.40 / 0.1 kWh = €4 per kWh.
+    over = {i: {"grid_power_w": 4150.0, "battery_power_w": -4000.0} for i in range(4, 8)}
+    over.update({i: {"grid_power_w": -3850.0, "battery_power_w": 4000.0} for i in range(40, 44)})
+    over[50] = {"grid_power_w": 150.0, "solar_power_w": 400.0, "battery_power_w": -400.0}
+    over[60] = {"grid_power_w": -250.0, "battery_power_w": 400.0}
+    prices = [p for p in _prices() if not (36 <= (p.start - UTC0) // Q < 56)]
+    out = _run(_flat_day(over), prices)
+    grid_only = dict(over)
+    grid_only[60] = {}  # the same 150 W in quarter 60 drawn from the grid instead
+    ref = _run(_flat_day(grid_only), prices)
+    # Free solar via the battery is at most as dear as the grid quarter (no leftover €0.40).
+    assert out["used_eur"] <= ref["used_eur"] + 0.005
