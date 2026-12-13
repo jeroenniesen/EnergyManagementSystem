@@ -412,7 +412,7 @@ class CountingRelay:
     def available(self):
         return self.up
 
-    async def send(self, key, title, body):
+    async def send(self, key, title, body, **_kw):
         self.sent.append((key, title, body))
         return 1
 
@@ -455,7 +455,7 @@ def test_a_mini_with_its_own_apns_key_does_not_use_the_relay(tmp_path, monkeypat
 
 def test_a_broken_relay_never_breaks_a_notification(tmp_path):
     class Broken(CountingRelay):
-        async def send(self, key, title, body):
+        async def send(self, key, title, body, **_kw):
             raise RuntimeError("boom")
 
     n = _notifier(tmp_path)

@@ -63,6 +63,12 @@ async def _json_body(request: Request, cap: int = MAX_BODY) -> dict[str, Any] | 
     return data if isinstance(data, dict) else None
 
 
+def _supplier_presets() -> bytes:
+    from importlib import resources
+
+    return resources.files("ems_relay.data").joinpath("supplier_presets.json").read_bytes()
+
+
 def public_app(service: RelayService, portal: Portal | None = None) -> FastAPI:
     from .portal import web
     from .portal.accounts import Portal
@@ -79,6 +85,13 @@ def public_app(service: RelayService, portal: Portal | None = None) -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/v1/supplier-presets")
+    async def supplier_presets() -> Response:
+        """Dynamic-contract supplier presets for EMS (homeowner review gap 7). Public data, no
+        auth: the markups suppliers publish. Kept current here so EMS needs no release for it."""
+        return Response(_supplier_presets(), media_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"})
 
     @app.post("/v1/enroll")
     async def enroll(request: Request):

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { BatteryCyclesCard } from "./BatteryCycles";
 import { WeekDigest } from "./WeekDigest";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection } from "./FinanceSection";
@@ -25,6 +26,7 @@ import {
 import { Opportunities } from "./Opportunities";
 import { scoreBand, ScoreRing } from "./ScoreRing";
 import { ringLabel, scoreCaption, scoreName, splitExplanation } from "./scoreCopy";
+import { SinceInstallCard } from "./InsightsSinceInstall";
 
 type Score = {
   key: string;
@@ -569,6 +571,7 @@ export function Insights({
           {/* 1. Your bill */}
           <div id="insights-sec-bill">
             <BillHero period={period} anchor={anchor} />
+            <SinceInstallCard />
           </div>
 
           {/* 2. Where the money went */}
@@ -685,6 +688,7 @@ export function Insights({
                 );
               })}
             </div>
+            <BatteryCyclesCard />
           </div>
 
           {/* 6. Energy in detail — collapsed: charts, flows, the saving's calculation, gas. */}

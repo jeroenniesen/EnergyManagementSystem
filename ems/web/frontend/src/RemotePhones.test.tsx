@@ -128,3 +128,23 @@ describe("RemotePhonesView", () => {
     expect(html).toContain("Remove iPhone van Sam");
   });
 });
+
+describe("remote battery control switch", () => {
+  test("the admin list shows the switch per phone, the own list never does", () => {
+    const phones = [{ ...PHONE, control: true }];
+    const all = renderToStaticMarkup(
+      <RemotePhonesView {...model({ scope: "all", phones, onControl: () => {} })} />);
+    expect(all).toContain('data-testid="remote-phone-control-d_abc"');
+    expect(all).toContain("Mag de batterij op afstand bedienen");
+    expect(all).toContain("checked");
+    const mine = renderToStaticMarkup(
+      <RemotePhonesView {...model({ scope: "mine", phones, onControl: () => {} })} />);
+    expect(mine).not.toContain("remote-phone-control");
+  });
+
+  test("an older server without the field shows no switch", () => {
+    const html = renderToStaticMarkup(
+      <RemotePhonesView {...model({ scope: "all", phones: [PHONE], onControl: () => {} })} />);
+    expect(html).not.toContain("remote-phone-control");
+  });
+});

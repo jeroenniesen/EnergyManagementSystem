@@ -194,13 +194,15 @@ private struct ActivityRow: View {
     private var categoryLabel: String {
         switch entry.category {
         case "battery_decision":
-            "Battery decision"
+            String(localized: "Battery decision")
         case "manual_override":
-            "Manual override"
+            String(localized: "Set manually")
         case "config_change":
-            "Config change"
+            String(localized: "Config change")
         case "ai_validation":
-            "AI validation"
+            String(localized: "AI validation")
+        case "auth":
+            String(localized: "Access")
         default:
             entry.category.replacingOccurrences(of: "_", with: " ").capitalized
         }

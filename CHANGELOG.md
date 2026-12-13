@@ -5,6 +5,36 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Dutch everywhere a homeowner looks: the iOS Auto, Activiteit and Hulp screens (33 missing
+  Dutch strings, incl. "Klaar", "Annuleren", the car and charging texts) and, on the web, the
+  manual-control card ("Zelf bijsturen") and the change log filter. "Manual override" is now
+  "Handmatig ingesteld" / "Set manually", and the manual-control wording on Home, Waarom? and the
+  card is one term: "Zelf bijsturen".
+- Other dynamic suppliers than Tibber: pick your supplier under Settings → Prices (Frank Energie,
+  Zonneplan, ANWB Energie, easyEnergy, Energiek, Powerpeers, or "Andere leverancier" with your
+  own markup). EMS then uses the public quarter-hour day-ahead price (EnergyZero, no account) +
+  VAT + the supplier's markup + energy tax, with the same cache and fail-safe as Tibber. The
+  preset list (markups, export cost, "laatst gecontroleerd" date) comes from the relay
+  (`GET /v1/supplier-presets`), with the list shipped in EMS as fallback. New read-only
+  endpoint `GET /api/suppliers`. Nothing changes for Tibber households.
+
+- Inzichten shows how hard the battery works: full cycles since EMS started counting, the average
+  per day, the last 30 days and the share of the 6000 cycles a home battery typically lasts. New
+  read-only endpoint `GET /api/battery/cycles` (also reachable remotely). The battery reports no
+  state of health, so EMS does not show one.
+- Inzichten shows what EMS has saved since the battery was installed (or since EMS started
+  counting). Enter the optional purchase price and install date under Settings → Battery to also
+  see a payback range ("terugverdiend tussen 2031 en 2033"). Without a price only the saved total
+  is shown. New read-only endpoint `GET /api/savings/since-install` (also reachable remotely).
+- Vacation mode (Instellingen → Vakantie, and in the app's Settings): enter the days you are
+  away. EMS then plans for the always-on load only, so it buys less from the grid, and by
+  default gives no charging advice for the car. Home shows a banner from two weeks before.
+- Battery control from the app: hold full (up to 8 hours), charge now and back to automatic.
+  Away from home only for a phone the admin allowed (Settings → Remote access → Phones), and
+  never exporting or discharging. Every command is audited with the phone's name.
+- Notifications per phone: car charging advice and the weekly overview have their own switch
+  (they follow the tips switch until set), and quiet hours hold tips until they end. Outages
+  always come through. Older apps keep working with alerts and tips only.
 - End of saldering on 1 January 2027: Home (web and app) explains what changes, counting down from
   three weeks before. Households still set to saldering get a notice two weeks before, and on
   1 January EMS switches them to the dynamic export value by itself (audited, with a notification).

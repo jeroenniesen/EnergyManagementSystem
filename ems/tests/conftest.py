@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
+
+# Tests never reach the relay for supplier presets (homeowner review gap 7): bundled list only.
+os.environ.setdefault("EMS_SUPPLIER_PRESETS_OFFLINE", "1")
 
 # Boot-time maintenance purges samples/notifications older than `history_retention_days`
 # (default 90). Tests that seed fixed past dates must disable that purge so TestClient

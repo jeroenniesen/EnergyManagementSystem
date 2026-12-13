@@ -663,7 +663,7 @@ export const INTELLIGENCE_COPY: Record<string, { label: string; detail: string; 
 export const HOME_ACT = localized({
   nl: {
     calm: "Niets te doen.",
-    override: "Handmatig sturen — stopt vanzelf, of wis hieronder.",
+    override: "Je stuurt zelf bij — dat stopt vanzelf, of druk hieronder op Stoppen.",
     unsafe:
       "EMS zet terug naar zelfgebruik tot meters weer kloppen — niets te doen.",
     /** F-13 (#313): same copy as DecisionReason.safety_constraint.message on price_fallback. */
@@ -725,7 +725,7 @@ export const HOME_HERO = localized({
 export const HOME_HEADLINE = localized({
   nl: {
     needsAttention: "Aandacht nodig — meter- of batterijdata ontbreekt",
-    manualControl: "Handmatige controle",
+    manualControl: "Zelf bijgestuurd",
     allGood: "Alles goed",
     watching: "Aan het kijken",
     toppingUp: "Batterij bijladen",
@@ -1603,5 +1603,29 @@ export const GO_LIVE_SAVE_REFUSED = localized({
   en: {
     adminOnly: "Only an admin signed in with a password can turn on battery control.",
     notReady: "Not ready to control the battery yet. See Manage → Go live for what's still missing.",
+  },
+});
+
+/** Homeowner review gap 5 — optional purchase price + install date (Settings → Battery). */
+export const PAYBACK_FIELDS = localized({
+  nl: {
+    "battery.purchase_eur": {
+      label: "Aankoopprijs (optioneel)",
+      help: "Wat de batterij zelf kostte, zonder installatie. Alleen gebruikt voor de terugverdientijd en om de slijtagekosten per kWh te controleren. 0 = niet ingevuld.",
+    },
+    "battery.install_date": {
+      label: "Geïnstalleerd op (optioneel)",
+      help: "De dag dat de batterij is geïnstalleerd (JJJJ-MM-DD). Besparingen tellen vanaf deze dag, of vanaf de eerste dag dat EMS draaide als dat later is.",
+    },
+  },
+  en: {
+    "battery.purchase_eur": {
+      label: "Purchase price (optional)",
+      help: "What the battery itself cost you, without installation. Only used to show a payback range and to check the wear cost per kWh. 0 = not entered.",
+    },
+    "battery.install_date": {
+      label: "Installed on (optional)",
+      help: "The day the battery was installed (YYYY-MM-DD). Savings count from this day, or from the first day EMS ran if that is later.",
+    },
   },
 });
