@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from ems.planner.economics import export_value
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 
 _log = logging.getLogger(__name__)
 
@@ -768,7 +769,7 @@ def scoring_from_settings(
         export_model=str(
             settings.get("prices.export_price_model", "spot_minus_tax") or "spot_minus_tax"
         ),
-        energy_tax_eur_per_kwh=_setting_float(settings, "prices.energy_tax_eur_per_kwh", 0.13),
+        energy_tax_eur_per_kwh=_setting_float(settings, "prices.energy_tax_eur_per_kwh", ETAX_2027),
         fixed_feed_in_eur_per_kwh=_setting_float(
             settings,
             "prices.fixed_feed_in_eur_per_kwh",

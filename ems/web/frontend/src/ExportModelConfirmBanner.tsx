@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { apiFetch } from "./auth";
-import { EXPORT_MODEL_BANNER, exportModelMismatchWarning } from "./labels";
+import { EXPORT_MODEL_BANNER, exportModelMismatchWarning, salderingEnded } from "./labels";
 
 export type ExportModelBannerValues = {
   exportPriceModel: string;
@@ -11,20 +11,25 @@ export type ExportModelBannerValues = {
 type Props = {
   values: ExportModelBannerValues | null;
   onSaved: (patch: Partial<ExportModelBannerValues>) => void;
+  /** Injected in tests; defaults to now. From 1 Jan 2027 saldering is no longer offered. */
+  today?: Date;
 };
 
-export function ExportModelConfirmBanner({ values, onSaved }: Props) {
-  const [pending, setPending] = useState<"net_metering" | "spot_minus_tax" | null>(null);
+type Model = "net_metering" | "spot_minus_tax" | "fixed";
+
+export function ExportModelConfirmBanner({ values, onSaved, today }: Props) {
+  const [pending, setPending] = useState<Model | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!values || values.exportModelConfirmed) {
     return null;
   }
 
-  const mismatch = exportModelMismatchWarning(values.exportPriceModel);
+  const ended = salderingEnded(today ?? new Date());
+  const mismatch = ended ? null : exportModelMismatchWarning(values.exportPriceModel);
   const busy = pending !== null;
 
-  async function choose(model: "net_metering" | "spot_minus_tax") {
+  async function choose(model: Model) {
     setPending(model);
     setError(null);
     try {
@@ -60,34 +65,48 @@ export function ExportModelConfirmBanner({ values, onSaved }: Props) {
       aria-busy={busy}
     >
       <h2 className="settings-group-title" id="export-model-banner-title">
-        {EXPORT_MODEL_BANNER.title}
+        {ended ? EXPORT_MODEL_BANNER.titleAfter : EXPORT_MODEL_BANNER.title}
       </h2>
-      <p className="settings-group-hint">{EXPORT_MODEL_BANNER.body}</p>
+      <p className="settings-group-hint">
+        {ended ? EXPORT_MODEL_BANNER.bodyAfter : EXPORT_MODEL_BANNER.body}
+      </p>
       {mismatch && (
         <p className="export-model-mismatch" data-testid="export-model-mismatch">
           {mismatch}
         </p>
       )}
       <div className="export-model-actions">
+        {!ended && (
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="export-model-saldering"
+            disabled={busy}
+            aria-busy={pending === "net_metering"}
+            onClick={() => choose("net_metering")}
+          >
+            {pending === "net_metering" ? EXPORT_MODEL_BANNER.saving : EXPORT_MODEL_BANNER.saldering}
+          </button>
+        )}
         <button
           type="button"
-          className="btn-primary"
-          data-testid="export-model-saldering"
-          disabled={busy}
-          aria-busy={pending === "net_metering"}
-          onClick={() => choose("net_metering")}
-        >
-          {pending === "net_metering" ? EXPORT_MODEL_BANNER.saving : EXPORT_MODEL_BANNER.saldering}
-        </button>
-        <button
-          type="button"
-          className="btn-secondary"
+          className={ended ? "btn-primary" : "btn-secondary"}
           data-testid="export-model-from2027"
           disabled={busy}
           aria-busy={pending === "spot_minus_tax"}
           onClick={() => choose("spot_minus_tax")}
         >
           {pending === "spot_minus_tax" ? EXPORT_MODEL_BANNER.saving : EXPORT_MODEL_BANNER.from2027}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          data-testid="export-model-fixed"
+          disabled={busy}
+          aria-busy={pending === "fixed"}
+          onClick={() => choose("fixed")}
+        >
+          {pending === "fixed" ? EXPORT_MODEL_BANNER.saving : EXPORT_MODEL_BANNER.fixed}
         </button>
       </div>
       {error && (

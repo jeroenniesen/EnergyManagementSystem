@@ -2,6 +2,23 @@ import XCTest
 import EMSControlCore
 
 final class ModelsTests: XCTestCase {
+    func testExportChangeDecodesFromSnakeCase() throws {
+        let json = Data("""
+        {"date": "2027-01-01", "days_left": 12, "phase": "upcoming", "will_switch": true,
+         "show_on_home": true, "export_model": "net_metering", "energy_tax_eur_per_kwh": 0.1065,
+         "export_fee_eur_per_kwh": 0, "battery_tax_refund": false}
+        """.utf8)
+        let change = try JSONDecoder.ems.decode(ExportChangeSnapshot.self, from: json)
+        XCTAssertEqual(change.phase, .upcoming)
+        XCTAssertEqual(change.daysLeft, 12)
+        XCTAssertEqual(change.willSwitch, true)
+        XCTAssertEqual(change.energyTaxEurPerKwh, 0.1065)
+        XCTAssertTrue(change.isVisibleOnHome)
+        let hidden = ExportChangeSnapshot(daysLeft: 30, phase: .upcoming, willSwitch: false,
+                                          showOnHome: false)
+        XCTAssertFalse(hidden.isVisibleOnHome)
+    }
+
     func testPublicModelsCanBeConstructedByExternalConsumers() {
         let faqItem = FAQItem(key: "battery-health", question: "What affects battery health?", answer: "Heat and deep discharge.")
         let faqResponse = FAQResponse(aiOn: true, items: [faqItem])

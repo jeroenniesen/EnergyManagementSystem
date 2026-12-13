@@ -4064,6 +4064,146 @@
           }
         }
       }
+    },
+    "Energy tax taken off the export value: %@ per kWh.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energiebelasting die van de terugleverwaarde af gaat: %@ per kWh."
+          }
+        }
+      }
+    },
+    "Your supplier's export fee: %@ per kWh.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terugleverkosten van je leverancier: %@ per kWh."
+          }
+        }
+      }
+    },
+    "No export fee is set. Does your supplier charge one? Add it in the web Settings.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er staan geen terugleverkosten ingesteld. Rekent je leverancier die wel? Vul ze in bij Instellingen op het web."
+          }
+        }
+      }
+    },
+    "Your supplier refunds the energy tax on power that only passed through the battery.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je leverancier betaalt de energiebelasting terug op stroom die alleen in de batterij heeft gezeten."
+          }
+        }
+      }
+    },
+    "Does EMS buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadt EMS stroom van het net om die later terug te leveren? Dan betaal je daar vanaf 2027 twee keer energiebelasting over, tenzij je leverancier die terugbetaalt."
+          }
+        }
+      }
+    },
+    "What does this mean for me?": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat betekent dit voor mij?"
+          }
+        }
+      }
+    },
+    "EMS now values export without net metering": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS rekent nu zonder saldering"
+          }
+        }
+      }
+    },
+    "Net metering has ended": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering is gestopt"
+          }
+        }
+      }
+    },
+    "Net metering ends tomorrow": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering stopt morgen"
+          }
+        }
+      }
+    },
+    "Net metering ends in %lld days": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering stopt over %lld dagen"
+          }
+        }
+      }
+    },
+    "Since 1 January exported power is worth less, so EMS values it at the market price and keeps more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sinds 1 januari levert teruggeleverde stroom minder op. EMS rekent daarom met de beursprijs en houdt je zonnestroom vaker zelf. Krijg je een vaste vergoeding per kWh? Kies die bij Instellingen op het web."
+          }
+        }
+      }
+    },
+    "EMS already used the new export value. Nothing changes.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS rekende al met de nieuwe terugleverwaarde. Er verandert niets."
+          }
+        }
+      }
+    },
+    "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. EMS switches by itself on 1 January and keeps more of your solar power. You don't need to do anything.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot 1 januari levert teruggeleverde stroom net zoveel op als stroom van het net. Daarna krijg je ongeveer de beursprijs. EMS stapt op 1 januari vanzelf over en gebruikt je zonnestroom dan vaker zelf. Je hoeft niets te doen."
+          }
+        }
+      }
+    },
+    "EMS already values export the way it works after 1 January. Nothing to do.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS rekent al met de terugleverwaarde van na 1 januari. Je hoeft niets te doen."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

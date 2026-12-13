@@ -26,6 +26,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from ems import export_package as expkg
+from ems import saldering
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
     _matched_slots,
@@ -179,6 +180,7 @@ from ems.rollups import (
     missing_rollup_days,
     seconds_until_next_rollup,
 )
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.savings import estimate_daily_savings_eur
 from ems.sense import Recorder
 from ems.settings import (
@@ -1908,6 +1910,7 @@ def create_app(
                 stored.get(_OV_INTENT), stored.get(_OV_EXP)
             )
             must_charge_box["rec"] = must_charge_from_stored(stored)
+            _saldering_box["switched_at"] = stored.get(saldering.SWITCHED_AT_KEY)
             # In-app go-live: start (or clear) the live-watch clock for this boot.
             try:
                 capable = (
@@ -2396,6 +2399,8 @@ def create_app(
 
     # In-app go-live (ems/control/go_live.py). ``since`` = start of live-data watching.
     _live_watch_box: dict[str, datetime | None] = {"since": None}
+    # End of saldering (ems/saldering.py): when EMS switched a stored net_metering model.
+    _saldering_box: dict[str, str | None] = {"switched_at": None}
 
     def _boot_live_devices() -> bool:
         """This process runs live meters AND a real (non-mock) battery driver."""
@@ -3161,6 +3166,10 @@ def create_app(
             except Exception:
                 _log.exception("canonical forecast cycle failed; retry next cycle (fail-safe)")
             try:
+                await _run_saldering_transition(datetime.now(UTC))
+            except Exception:
+                _log.exception("saldering transition failed; retry next cycle (fail-safe)")
+            try:
                 await _run_weekly_digest(
                     store, cache_store, notifier, datetime.now(UTC), site_tz,
                     lambda m: gather_digest(ctx, m))
@@ -3178,6 +3187,28 @@ def create_app(
                 await import_outages(store, Path(store.db_path).parent / "watchdog", tz=site_tz)
             except Exception:
                 _log.exception("watchdog outage import failed; retry next cycle (fail-safe)")
+
+    async def _run_saldering_transition(now: datetime) -> None:
+        """Notice before 1 Jan 2027, automatic switch of a stored net_metering model after it."""
+        if settings_store is None:
+            return
+
+        async def _reload() -> None:
+            settings_cache.update(effective_settings(await settings_store.all()))
+            control.invalidate_cycle_caches()
+
+        outcome = await saldering.run_transition(
+            today=now.astimezone(site_tz).date(),
+            settings_cache=settings_cache,
+            settings_store=settings_store,
+            state_store=override_store,
+            notifier=notifier,
+            audit_store=audit_store,
+            now=now,
+            on_settings_changed=_reload,
+        )
+        if outcome == "switched":
+            _saldering_box["switched_at"] = now.isoformat()
 
     @app.get("/health/live")
     def live() -> dict:
@@ -3387,6 +3418,13 @@ def create_app(
             _log.warning("dashboard snapshot section failed: device_health", exc_info=True)
             sections["device_health"] = None
             degraded_sections.append("device_health")
+        # Additive: end of saldering. Omitted (not null) outside its window — old apps ignore it.
+        change = saldering.export_change(
+            settings_cache, _now_utc().astimezone(site_tz).date(),
+            switched_at=_saldering_box["switched_at"],
+        )
+        if change is not None:
+            sections["export_change"] = change
         return {
             "api_version": 1,
             "generated_at": generated_at,
@@ -4563,7 +4601,8 @@ def create_app(
                 settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
             risk_margin_eur_per_kwh=float(
                 settings_cache.get("planner.risk_margin_eur_per_kwh", 0.02)),
-            energy_tax_eur_per_kwh=float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            energy_tax_eur_per_kwh=float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
         )
@@ -5720,7 +5759,8 @@ def create_app(
                 settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
             risk_margin_eur_per_kwh=float(
                 settings_cache.get("planner.risk_margin_eur_per_kwh", 0.02)),
-            energy_tax_eur_per_kwh=float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            energy_tax_eur_per_kwh=float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
         ).metadata()
@@ -5908,7 +5948,8 @@ def create_app(
             kwh_needed=float(settings_cache["ev.charge_kwh"]),
             charger_kw=float(settings_cache["ev.charger_kw"]),
             export_model=str(settings_cache.get("prices.export_price_model", "spot_minus_tax")),
-            energy_tax_eur_per_kwh=float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)),
+            energy_tax_eur_per_kwh=float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
             export_fee_eur_per_kwh=float(
@@ -5936,7 +5977,7 @@ def create_app(
                 settings_cache.get("prices.export_price_model", "spot_minus_tax")
             ),
             energy_tax_eur_per_kwh=float(
-                settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13)
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)
             ),
             fixed_feed_in_eur_per_kwh=float(
                 settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)
@@ -6000,7 +6041,7 @@ def create_app(
         completed = nxt <= now_local
         degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13))
+        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
         fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
         includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
         import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
@@ -6070,7 +6111,7 @@ def create_app(
 
         degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13))
+        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
         fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
         includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
         import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
@@ -6170,7 +6211,7 @@ def create_app(
         price_by_day = price_rows_by_local_day(price_rows, start, end, site_tz)
         degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", 0.13))
+        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
         fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
         includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
         import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
@@ -6300,6 +6341,17 @@ def create_app(
                     return JSONResponse(
                         {"detail": _ARM_STEP2_BLOCK_DETAIL}, status_code=409,
                     )
+        # End of saldering: from 1 Jan 2027 the law no longer offers net metering, so it can't
+        # be chosen again (the way back after EMS switched is a fixed feed-in tariff).
+        if clean.get("prices.export_price_model") == "net_metering" and not (
+            saldering.net_metering_allowed(_now_utc().astimezone(site_tz).date())
+        ):
+            return JSONResponse(
+                {"detail": "saldering_ended",
+                 "message": "Saldering stopped on 1 January 2027. Choose dynamic or fixed.",
+                 "errors": {"prices.export_price_model": "saldering ended on 2027-01-01"}},
+                status_code=422,
+            )
         # #341 / F-11: an explicit export-model save is the household's confirmation. Kept on
         # the write path so re-reading a stored model (effective_settings) cannot hide the banner.
         if "prices.export_price_model" in clean:

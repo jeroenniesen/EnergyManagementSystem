@@ -343,7 +343,11 @@ def test_grid_fuse_custom_persists_watts(tmp_path):
 
 
 def test_export_price_model_save_sets_confirmed_and_audits(tmp_path):
-    """#341 / F-11: banner buttons / Settings export enum persist confirmed + audit keys."""
+    """#341 / F-11: banner buttons / Settings export enum persist confirmed + audit keys.
+    Pinned before 1 Jan 2027: saldering can't be chosen after that date."""
+    from datetime import UTC, datetime
+
+    from ems.clock import FrozenClock
     from ems.storage.audit import AuditStore
 
     db = str(tmp_path / "ems.sqlite")
@@ -351,6 +355,7 @@ def test_export_price_model_save_sets_confirmed_and_audits(tmp_path):
     app = create_app(
         MockSource(), dry_run=True, dev_mode="mock",
         settings_store=SettingsStore(db), audit_store=audit,
+        clock=FrozenClock(datetime(2026, 12, 13, 12, tzinfo=UTC)),
     )
     with TestClient(app) as c:
         vals = c.get("/api/settings").json()["values"]

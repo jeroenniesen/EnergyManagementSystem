@@ -49,6 +49,11 @@ struct DashboardView: View {
                                 alertPreview(alert)
                             }
                             currentState(snapshot)
+                            // End of saldering on 1 Jan 2027 (additive server field; old servers omit it).
+                            if let change = snapshot.exportChange, change.isVisibleOnHome {
+                                SalderingCard(change: change, theme: theme)
+                                    .dashboardCard(theme)
+                            }
                             // Dashboard alignment: "Stroom nu" — same block as the web dashboard.
                             TimelineView(.everyMinute) { context in
                                 if !dashboardStore.demoSessionActive,
@@ -740,6 +745,79 @@ private struct UsageTodayView: View {
         case .solar: return themeColor(theme.amber)
         case .grid: return themeColor(theme.muted)
         }
+    }
+}
+
+/// End of Dutch net metering on 1 January 2027: what changes, and that EMS switches by itself.
+/// Mirrors the web SalderingCard; copy in Localizable.xcstrings (NL + EN).
+private struct SalderingCard: View {
+    let change: ExportChangeSnapshot
+    let theme: EMSTheme
+    @State private var showsDetails = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(themeColor(theme.muted))
+                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(isExpanded: $showsDetails) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let tax = change.energyTaxEurPerKwh {
+                        Text("Energy tax taken off the export value: \(perKwh(tax, digits: 4)) per kWh.")
+                    }
+                    if let fee = change.exportFeeEurPerKwh, fee > 0 {
+                        Text("Your supplier's export fee: \(perKwh(fee, digits: 3)) per kWh.")
+                    } else {
+                        Text("No export fee is set. Does your supplier charge one? Add it in the web Settings.")
+                    }
+                    if change.batteryTaxRefund == true {
+                        Text("Your supplier refunds the energy tax on power that only passed through the battery.")
+                    } else {
+                        Text("Does EMS buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(themeColor(theme.muted))
+                .padding(.top, 4)
+            } label: {
+                Text("What does this mean for me?")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(themeColor(theme.accent))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("dashboard.saldering")
+    }
+
+    private var title: String {
+        switch change.phase {
+        case .switched: return String(localized: "EMS now values export without net metering")
+        case .ended: return String(localized: "Net metering has ended")
+        default:
+            let days = change.daysLeft ?? 0
+            return days == 1 ? String(localized: "Net metering ends tomorrow")
+                : String(localized: "Net metering ends in \(days) days")
+        }
+    }
+
+    private var message: String {
+        switch change.phase {
+        case .switched:
+            return String(localized: "Since 1 January exported power is worth less, so EMS values it at the market price and keeps more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.")
+        case .ended:
+            return String(localized: "EMS already used the new export value. Nothing changes.")
+        default:
+            return change.willSwitch == true
+                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. EMS switches by itself on 1 January and keeps more of your solar power. You don't need to do anything.")
+                : String(localized: "EMS already values export the way it works after 1 January. Nothing to do.")
+        }
+    }
+
+    private func perKwh(_ value: Double, digits: Int) -> String {
+        value.formatted(.currency(code: "EUR").precision(.fractionLength(digits)))
     }
 }
 
