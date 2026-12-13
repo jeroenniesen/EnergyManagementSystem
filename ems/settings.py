@@ -198,6 +198,18 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "summed.",
         min=1.0, max=50.0, step=0.1, unit="kWh",
     ),
+    # Homeowner review gap 5: optional, only for "saved since install" and the payback range.
+    SettingsField(
+        "battery.purchase_eur", "Purchase price (optional)", "number", 0.0, "battery",
+        help="What the battery itself cost you, without installation. Only used to show a payback "
+        "range and to check the wear cost per kWh. 0 = not entered.",
+        min=0.0, max=100000.0, step=50.0, unit="€",
+    ),
+    SettingsField(
+        "battery.install_date", "Installed on (optional)", "text", "", "battery",
+        help="The day the battery was installed (YYYY-MM-DD). Savings count from this day, or "
+        "from the first day EMS ran if that is later.",
+    ),
     SettingsField(
         "battery.min_reserve_soc", "Minimum reserve", "number", 10.0, "battery",
         help="The system always keeps at least this much charge in the battery and never goes "
@@ -1024,6 +1036,9 @@ SETUP_SETTINGS_BATTERY_SAFE_KEYS: frozenset[str] = frozenset({
     "battery.indevolt_ips_extra",
     "battery.indevolt_port",
     "battery.min_reserve_soc",
+    # Homeowner review gap 5: bookkeeping only, never reaches the battery.
+    "battery.purchase_eur",
+    "battery.install_date",
 })
 SETUP_SETTINGS_DENIED_KEYS: frozenset[str] = SETUP_SETTINGS_BATTERY_POWER_LIMIT_KEYS
 
@@ -1410,6 +1425,21 @@ def validate_settings(
                 clean[key] = normalize_ha_url(str(result))
             except ValueError as exc:
                 errors[key] = str(exc)
+            continue
+        if key == "battery.install_date":
+            from datetime import date as _date
+
+            from ems.payback import parse_install
+
+            text = str(result or "").strip()
+            parsed = parse_install(text) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else None
+            if text and parsed is None:
+                errors[key] = "enter a date as YYYY-MM-DD"
+                continue
+            if parsed is not None and parsed > _date.today():
+                errors[key] = "the install date cannot be in the future"
+                continue
+            clean[key] = parsed.isoformat() if parsed else ""
             continue
         if key == "consumers.quiet_hours":
             from ems.consumers.start_advice import quiet_hours_error

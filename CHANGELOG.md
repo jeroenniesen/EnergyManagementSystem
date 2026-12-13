@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Inzichten shows what EMS has saved since the battery was installed (or since EMS started
+  counting). Enter the optional purchase price and install date under Settings → Battery to also
+  see a payback range ("terugverdiend tussen 2031 en 2033"). Without a price only the saved total
+  is shown. New read-only endpoint `GET /api/savings/since-install` (also reachable remotely).
+
 ## [0.2.0] - 2026-12-13
 
 Home and Insights now show the same information in the app and on the web, in Dutch.
