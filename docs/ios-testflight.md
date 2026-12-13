@@ -5,8 +5,10 @@ Workflow: [`.github/workflows/testflight.yml`](../.github/workflows/testflight.y
 
 ## What the workflow does
 
-1. Runs on a `macos-26` runner and selects Xcode 26 or newer. Since 28 April 2026 App Store
-   Connect only accepts builds made with the iOS 26 SDK.
+1. Runs on the `xcode-27` runner image and selects Xcode 27.1 or newer, and fails if the Swift
+   compiler is older than 6.4.1. The iPhone Duo layout (`DuoViewport.swift`) is compiled only
+   with that toolchain; v0.3.0 was built with Xcode 26.6 and showed on the Duo as a letterboxed
+   iPhone app. App Store Connect needs at least the iOS 26 SDK (since 28 April 2026).
 2. `xcodebuild archive` of the committed `ios/EMSControl/EMSControl.xcodeproj` (scheme
    `EMSControl`, configuration `Release`). The build number is the UTC time as `yyDDDHHMM`
    (e.g. `263452130`) unless you type another one, so it only goes up whether the TestFlight or
