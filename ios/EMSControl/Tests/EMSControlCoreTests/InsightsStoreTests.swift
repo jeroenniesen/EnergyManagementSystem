@@ -20,7 +20,12 @@ final class InsightsStoreTests: XCTestCase {
         XCTAssertEqual(Set(transport.requestedQueries), [
             "/api/report?period=week&date=2026-07-01",
             "/api/finance?period=week&date=2026-07-01",
+            // The previous period is fetched best-effort for the "vs last week" comparison.
+            "/api/report?period=week&date=2026-06-24",
+            "/api/finance?period=week&date=2026-06-24",
         ])
+        XCTAssertNotNil(store.previousReport)
+        XCTAssertNotNil(store.previousFinance)
     }
 
     func testChangingPeriodResetsAnchorToTodayAndRefreshes() async {

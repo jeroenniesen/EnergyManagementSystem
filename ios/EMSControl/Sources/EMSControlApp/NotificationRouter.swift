@@ -25,6 +25,9 @@ final class NotificationRouter {
         case "appliance_tip":
             selectedTab = .dashboard
             dashboardDestination = .washTip
+        case "ev_charging_expensive":
+            // The car charging in a dear hour: Insights shows the expensive moments.
+            selectedTab = .insights
         case "price_opportunity", "push_test":
             selectedTab = .dashboard
         case let key where key == "store_unhealthy" || key == "backup_failed"

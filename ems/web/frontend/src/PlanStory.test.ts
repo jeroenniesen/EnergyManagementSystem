@@ -381,9 +381,8 @@ describe("PlanStory rendering", () => {
       expect(width).toBeCloseTo(237.6);
     }
     expect(bars.every((bar) => svgAttr(bar, "opacity") == null)).toBe(true);
-    expect(html).toContain("Prijs €-0.20–€-0.10");
-    expect(html).not.toContain("Prijs €-0.20–€0.00");
-    expect(html).not.toContain("Price €-0.20–€0.00");
+    expect(html).toContain("Prijs −€\u00a00,20–−€\u00a00,10");
+    expect(html).not.toContain("Prijs −€\u00a00,20–€\u00a00,00");
   });
 
   test("#330 shows the P10 sizing label only when solarBasis is p10", () => {
@@ -440,7 +439,7 @@ describe("PlanStory price tiers (dashboard alignment)", () => {
     expect(html).toContain('data-tier-cue="cheap"');
     expect(html).toContain('data-tier-cue="expensive"');
     // The price at the now line.
-    expect(html).toMatch(/(nu|now) · €0\.20/);
+    expect(html).toMatch(/(nu|now) · €\u00a00,20/);
   });
 
   test("older servers without price_tier render no bands", () => {

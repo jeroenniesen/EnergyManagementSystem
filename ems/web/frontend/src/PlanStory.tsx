@@ -317,10 +317,7 @@ export function PlanStory({
               ) : null;
             })}
             <text x={W - PAD.r} y={18} textAnchor="end">
-              {HOME_PLAN_STORY.priceRange(
-                model.minPrice.toFixed(2),
-                model.maxPrice.toFixed(2),
-              )}
+              {HOME_PLAN_STORY.priceRange(eur(model.minPrice), eur(model.maxPrice))}
             </text>
           </g>
 

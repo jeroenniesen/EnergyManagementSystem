@@ -71,7 +71,7 @@ test.describe("Trading view", () => {
     await page.goto("/#trading");
     await expect(page.getByTestId("trading-view")).toBeVisible();
     // Trading lives under Kansen in the five-item nav (UX review PR 8).
-    await expect(page.getByTestId("nav-opportunities")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("nav-insights")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("trading-live-label")).toContainText("Writes blocked");
     await expect(page.getByTestId("trading-eval-reason")).toContainText("trading staat uit");
     await expect(page.getByTestId("trading-eval-projection")).toContainText("not the act decision");

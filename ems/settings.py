@@ -766,6 +766,20 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         help="Local hour the morning tip is sent (once a day).",
         min=5, max=11, step=1, unit="h",
     ),
+    # --- Car charging in an expensive hour (Insights redesign, owner decision 2026-12-13) ---
+    SettingsField(
+        "notify.ev_expensive", "Car charging in an expensive hour", "bool", True, "notify",
+        help="A push when the car starts charging in one of the day's most expensive hours while "
+        "charging later would save at least the amount below. At most once a day. EMS never "
+        "stops the charger.",
+    ),
+    SettingsField(
+        "notify.ev_expensive_min_eur", "Car charging alert: minimum saving", "number", 1.0,
+        "notify",
+        help="Only send the alert when charging later would save at least this much for a "
+        "typical session.",
+        min=0.0, max=10.0, step=0.5, unit="€", advanced=True,
+    ),
     SettingsField(
         "notify.appliance_tip_min_saving_eur", "Morning tip: minimum saving", "number", 0.10,
         "notify",

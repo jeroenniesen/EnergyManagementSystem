@@ -11,7 +11,7 @@ export const en: Strings = {
     car: "Car",
     manage: "Manage",
     chatFab: "Ask EMS",
-    tradingBack: "Back to Opportunities",
+    tradingBack: "Back to Insights",
   },
   manage: {
     aria: "Manage sections",

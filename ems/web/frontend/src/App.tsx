@@ -65,7 +65,6 @@ import {
   type SetupChecklistLike,
 } from "./setupFlow";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
-import { Opportunities } from "./Opportunities";
 import { PriceNow, usePrices } from "./PriceNow";
 import { UsageToday, useUsageToday } from "./UsageToday";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
@@ -623,7 +622,8 @@ export function App() {
   // Which of the five nav items owns the current view (UX review PR 8): Trading belongs to Kansen,
   // Inrichten to Beheer; Chat (reached via the floating button) highlights nothing.
   const navSection: ViewName | null =
-    view === "trading" ? "opportunities" : view === "setup" ? "manage" : view === "chat" ? null : view;
+    view === "trading" || view === "opportunities" ? "insights"
+      : view === "setup" ? "manage" : view === "chat" ? null : view;
   // Which Settings section the hash asked to open (#manage/settings/<id>). Seeded from the URL so
   // a reload or a copied link opens that section. Reset whenever navigate() is called without one,
   // so a plain nav click never leaves a stale section behind. The hashchange listener keeps this
@@ -1143,14 +1143,6 @@ export function App() {
             {s.nav.insights}
           </button>
           <button
-            className={`nav-btn${navSection === "opportunities" ? " nav-active" : ""}`}
-            onClick={() => navigate("opportunities")}
-            data-testid="nav-opportunities"
-            aria-current={navSection === "opportunities" ? "page" : undefined}
-          >
-            {s.nav.opportunities}
-          </button>
-          <button
             className={`nav-btn nav-btn-car${navSection === "car" ? " nav-active" : ""}`}
             onClick={() => navigate("car")}
             data-testid="nav-car"
@@ -1378,19 +1370,21 @@ export function App() {
         />
       )}
 
-      {view === "insights" && (
-        <Insights key={insightsPeriod} canOperate={canOperate} initialPeriod={insightsPeriod} />
-      )}
-
-      {view === "chat" && <ChatPanel canOperate={canOperate} />}
-
-      {view === "opportunities" && (
-        <Opportunities
+      {(view === "insights" || view === "opportunities") && (
+        // Kansen joined Insights (owner decision 2026-12-13): #opportunities opens Insights with
+        // the full list expanded, so old links and bookmarks keep working.
+        <Insights
+          key={`${insightsPeriod}-${view}`}
           canOperate={canOperate}
+          initialPeriod={insightsPeriod}
+          openOpportunities={view === "opportunities"}
           onOpenSettings={(section) => navigate("manage", "settings", section)}
           onOpenTrading={() => navigate("trading")}
         />
       )}
+
+      {view === "chat" && <ChatPanel canOperate={canOperate} />}
+
       {view === "trading" && (
         <>
           <button type="button" className="btn-ghost trading-back" data-testid="trading-back"

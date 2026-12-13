@@ -24,7 +24,10 @@ _PREFS_DDL = (
     "CREATE TABLE IF NOT EXISTS push_preferences ("
     "token TEXT PRIMARY KEY, user TEXT, alerts INTEGER NOT NULL, tips INTEGER NOT NULL)"
 )
-_TIPS = {"appliance_tip", "weekly_digest", "low_solar_tomorrow", "price_opportunity"}
+_TIPS = {
+    "appliance_tip", "weekly_digest", "low_solar_tomorrow", "price_opportunity",
+    "ev_charging_expensive",  # advice only: EMS never stops the charger
+}
 TIP_KEYS = frozenset(_TIPS)  # the "tips" category; every other pushed key is an "alert"
 
 MAX_DEVICES = 20  # a household, not a fleet: refuse runaway registrations

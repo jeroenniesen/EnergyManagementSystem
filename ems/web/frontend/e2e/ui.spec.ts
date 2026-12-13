@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openInsightsDetail, openKansen } from "./insights-nav";
 
 import { mockInsightsDensity, waitForInsightsDensity } from "./density-fixtures";
 import { mockRoute } from "./route-mock";
@@ -689,7 +690,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("plan-story")).not.toContainText("Bespaard vandaag");
     await expect(page.getByTestId("plan-story")).not.toContainText("bekijk elke batterij");
     await expect(page.getByTestId("outcome-soc")).toContainText("55%");
-    await expect(page.getByTestId("outcome-savings")).toContainText("€2.84");
+    await expect(page.getByTestId("outcome-savings")).toContainText("€\u00a02,84");
   });
 
   test("cached outcome values become stale after a failed refresh", async ({ page }) => {
@@ -723,7 +724,7 @@ test.describe("EMS dashboard", () => {
     });
     await page.goto("/");
     await expect(page.getByTestId("outcome-soc")).toContainText("55%");
-    await expect(page.getByTestId("outcome-savings")).toContainText("€2.84");
+    await expect(page.getByTestId("outcome-savings")).toContainText("€\u00a02,84");
     await page.waitForTimeout(10_500);
     await expect(page.getByTestId("outcome-soc")).toContainText("Verouderd");
     await expect(page.getByTestId("outcome-savings")).toContainText("Verouderd");
@@ -797,7 +798,9 @@ test.describe("EMS dashboard", () => {
       await page.setViewportSize(viewport);
       const baselines = {
         // 19 → 17: the What-if counterfactual and appliances card moved to Kansen (UX review PR 5).
-        insights: { cards: 3, charts: 0, badges: 0, numbers: 17 },
+        // 17 → 10: Insights redesign (2026-12-13) — the bill leads; finance breakdown, charts and
+        // flows sit collapsed in "Energie in detail".
+        insights: { cards: 3, charts: 0, badges: 0, numbers: 10 },
         manage: { cards: 1, charts: 0, badges: 0, numbers: 0 },
         car: { cards: 4, charts: 0, badges: 0, numbers: 1 },
         chat: { cards: 1, charts: 0, badges: 1, numbers: 0 },
@@ -1096,7 +1099,7 @@ test.describe("EMS dashboard", () => {
       await expect(page.getByTestId("plan-story")).not.toContainText("Saved today");
       await expect(page.getByTestId("plan-story")).not.toContainText("Bespaard vandaag");
       await expect(page.getByTestId("outcome-soc")).toBeVisible();
-      await expect(page.getByTestId("outcome-savings")).toContainText("€2.84");
+      await expect(page.getByTestId("outcome-savings")).toContainText("€\u00a02,84");
 
       healthyLive.assertRequested();
     });
@@ -1219,7 +1222,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("outcome-savings")).toHaveAttribute("data-tone", "calm");
     await expect(page.getByTestId("outcome-savings")).not.toContainText("Bijgewerkt");
     await expect(page.getByTestId("outcome-savings")).not.toContainText("Updated");
-    await expect(page.getByTestId("outcome-savings")).not.toContainText("€0.00");
+    await expect(page.getByTestId("outcome-savings")).not.toContainText("€\u00a00,00");
     reportMock.assertRequested();
     dashboardMock.assertRequested();
     fallbackStatusMock.assertRequested();
@@ -1760,7 +1763,7 @@ test.describe("EMS dashboard", () => {
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(details).toHaveAttribute("open", "");
       await expect(page.getByTestId("battery-action-why-text")).toBeVisible();
-      await expect(page.getByTestId("battery-action-why-text")).toContainText("€1.25");
+      await expect(page.getByTestId("battery-action-why-text")).toContainText("€\u00a01,25");
     });
 
     test("dry-run wording uses zou, not doet", async ({ page }) => {
@@ -1783,7 +1786,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await expect(page.getByTestId("battery-action-label")).toContainText("Reservebescherming");
       await page.getByTestId("battery-action-why-toggle").click();
-      await expect(page.getByTestId("battery-action-why-text")).toContainText("€0.55");
+      await expect(page.getByTestId("battery-action-why-text")).toContainText("€\u00a00,55");
     });
 
     test("discharge(=zelfconsumptie) shows euro benefit from reason after one tap", async ({ page }) => {
@@ -1799,7 +1802,7 @@ test.describe("EMS dashboard", () => {
       await expect(page.getByTestId("battery-action-label")).toContainText("Zelfconsumptie");
       await expect(page.getByTestId("battery-action-label")).not.toContainText("Ontladen");
       await page.getByTestId("battery-action-why-toggle").click();
-      await expect(page.getByTestId("battery-action-why-text")).toContainText("€0.90");
+      await expect(page.getByTestId("battery-action-why-text")).toContainText("€\u00a00,90");
       await expect(page.getByTestId("battery-action-why-text")).toContainText("zou");
       await expect(page.getByTestId("battery-action-why-text")).toContainText(/zelfconsumptie/i);
     });
@@ -2386,7 +2389,7 @@ test.describe("EMS dashboard", () => {
     await page.goto("/");
     const tile = page.getByTestId("outcome-savings");
     await expect(tile).toBeVisible();
-    await expect(tile).toContainText("€2.34");
+    await expect(tile).toContainText("€\u00a02,34");
     await expect(tile).toHaveAttribute("data-tone", "positive");
     await expect(page.getByTestId("outcome-savings-icon")).toBeVisible();
     await expect(page.getByTestId("saved-today")).toHaveCount(0);
@@ -2411,7 +2414,7 @@ test.describe("EMS dashboard", () => {
     await expect(tile).toHaveAttribute("title", /nog meten/);
     await expect(tile).toHaveAttribute("data-tone", "calm");
     await expect(page.getByTestId("outcome-savings-icon")).toBeVisible();
-    await expect(tile).not.toContainText("€0.00");
+    await expect(tile).not.toContainText("€\u00a00,00");
     // Calm muted value — never warn-amber / alarm-red family.
     const valueColor = await tile.locator(".outcome-tile-value").evaluate((node) => getComputedStyle(node).color);
     const amber = await page.evaluate(() => {
@@ -2452,9 +2455,9 @@ test.describe("EMS dashboard", () => {
     const tile = page.getByTestId("outcome-savings");
     await expect(tile).toBeVisible();
     await expect(tile).toContainText("Nog geen voordeel");
-    await expect(tile).not.toContainText("−€1.39");
+    await expect(tile).not.toContainText("−€\u00a01,39");
     await expect(tile).not.toContainText("€-1.39");
-    await expect(tile).toHaveAttribute("title", /−€1\.39|€1\.39/);
+    await expect(tile).toHaveAttribute("title", /−€\u00a01,39/);
     await expect(tile).toHaveAttribute("data-tone", "calm");
     await expect(page.getByTestId("outcome-savings-icon")).toBeVisible();
   });
@@ -2473,7 +2476,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     const tile = page.getByTestId("outcome-savings");
-    await expect(tile).toContainText("€2.84");
+    await expect(tile).toContainText("€\u00a02,84");
     await expect(tile).not.toContainText("Nog meten");
     await expect(tile).not.toContainText("Nog geen voordeel");
     await expect(tile).toHaveAttribute("data-tone", "positive");
@@ -4278,7 +4281,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("outcome-tiles")).toBeVisible();
     await expect(page.getByTestId("outcome-solar-score")).toContainText("91");
     await expect(page.getByTestId("outcome-soc")).toContainText("60%");
-    await expect(page.getByTestId("outcome-savings")).toContainText("€2.84");
+    await expect(page.getByTestId("outcome-savings")).toContainText("€\u00a02,84");
     await expect(page.getByTestId("outcome-grid-import")).toContainText("3.2 kWh");
     dashboardMock.assertRequested();
     reportMock.assertRequested();
@@ -4325,15 +4328,15 @@ test.describe("EMS dashboard", () => {
 
     const card = page.getByTestId("money-card");
     await expect(card).toBeVisible();
-    await expect(page.getByTestId("money-card-mtd")).toHaveText("€9.30 bespaard");
+    await expect(page.getByTestId("money-card-mtd")).toHaveText("€\u00a09,30 bespaard");
     // €1.00 per completed day × 31 days in March.
-    await expect(page.getByTestId("money-card-pace")).toContainText("€31.00");
-    await expect(page.getByTestId("money-card-yesterday")).toContainText("€1.05");
-    await expect(page.getByTestId("money-card-expected")).toContainText("€0.42");
+    await expect(page.getByTestId("money-card-pace")).toContainText("€\u00a031,00");
+    await expect(page.getByTestId("money-card-yesterday")).toContainText("€\u00a01,05");
+    await expect(page.getByTestId("money-card-expected")).toContainText("€\u00a00,42");
     await expect(page.getByTestId("money-card-expected")).toContainText("schatting");
     // Tiles: net power cost in € before kWh, and the measured share of own solar used.
     await expect(page.getByTestId("outcome-grid-import")).toContainText("Stroomkosten");
-    await expect(page.getByTestId("outcome-grid-import")).toContainText("€0.87");
+    await expect(page.getByTestId("outcome-grid-import")).toContainText("€\u00a00,87");
     await expect(page.getByTestId("outcome-solar-score")).toContainText("75%");
     monthMock.assertRequested();
 
@@ -4361,7 +4364,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("money-card-mtd")).not.toContainText("−");
     await expect(page.getByTestId("money-card-yesterday")).toHaveText("Gisteren geen voordeel");
     await expect(page.getByTestId("money-card-pace")).toHaveCount(0);
-    await expect(page.getByTestId("outcome-grid-import")).toContainText("€0.85 terug");
+    await expect(page.getByTestId("outcome-grid-import")).toContainText("€\u00a00,85 terug");
   });
 
   test("money card says amounts are coming when nothing is recorded this month", async ({ page }) => {
@@ -4855,6 +4858,7 @@ test.describe("F-48 voorlopig badge", () => {
     }));
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
+    await openInsightsDetail(page);
     const badge = page.getByTestId("fin-provisional-badge");
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText("voorlopig");
@@ -5003,7 +5007,7 @@ test.describe("#337 one-click apply (F-36, F-38)", () => {
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await page.getByTestId("whatif-preset-cautious-forecast").click();
     await expect(page.getByTestId("whatif-verdict")).toBeVisible();
     await page.getByTestId("whatif-apply-live").click();
@@ -5073,7 +5077,7 @@ test.describe("#337 one-click apply (F-36, F-38)", () => {
     await expect(digestBtn).toBeDisabled();
     await expect(page.getByTestId("week-digest-apply-readonly")).toBeVisible();
     // What-if lives on Kansen since UX review PR 5.
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await page.getByTestId("whatif-preset-cautious-forecast").click();
     const liveBtn = page.getByTestId("whatif-apply-live");
     await expect(liveBtn).toBeDisabled();

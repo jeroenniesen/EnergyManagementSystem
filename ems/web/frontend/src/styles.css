@@ -3644,3 +3644,39 @@ body {
 .usage-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .usage-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .usage-car { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+
+/* --- Insights redesign (2026-12-13): bill hero, money per consumer, moments, collapsibles --- */
+.bill-hero {
+  background: var(--price-cheap-soft); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 18px; margin: 4px 0 14px;
+}
+.bill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; }
+.bill-label { font-size: 0.85rem; color: var(--muted); }
+.bill-big { font-size: 1.9rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+.bill-note { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
+.w-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 14px;
+}
+.cost-stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 2px 0 8px; background: var(--panel-2); }
+.cost-stack i { display: block; height: 100%; }
+.cost-sub { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.tip-hint { display: block; }
+.tip-eur { color: var(--accent-text, var(--accent)); white-space: nowrap; }
+.moment { border-left: 4px solid var(--price-expensive); padding: 4px 0 4px 10px; margin: 8px 0; }
+.moment-house { border-left-color: var(--amber, var(--summer)); }
+.moment b { font-weight: 650; }
+.insights-act > .cost-tips { margin-bottom: 10px; }
+.insights-more { margin-top: 10px; }
+.insights-more > summary {
+  cursor: pointer; padding: 10px 2px; list-style-position: inside; min-height: 44px;
+}
+.insights-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.insights-detail {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 4px 18px; margin: 14px 0;
+}
+.insights-detail[open] { padding-bottom: 16px; }
+.insights-detail-body { display: flex; flex-direction: column; gap: 14px; }
+.insights-block-title { margin: 8px 0 10px; }
+.score-name { margin: 0; font-size: 0.82rem; color: var(--muted); font-weight: 600; }

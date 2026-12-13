@@ -7,7 +7,7 @@ import { frameSavedToday } from "./savingsFraming";
 describe("money-first Home (PR 3)", () => {
   it("measuring tile shows the plan estimate, labelled, when one exists", () => {
     const f = frameSavedToday({ status: "measuring" } as never, 0.42);
-    expect(f.value).toBe("≈ €0.42 verwacht");
+    expect(f.value).toBe("≈ €\u00a00,42 verwacht");
     expect(f.title).toMatch(/verwachting van het plan/);
     expect(f.openFinance).toBe(false);
   });
@@ -18,7 +18,7 @@ describe("money-first Home (PR 3)", () => {
   });
 
   it("calm hero fallback gains the expected benefit; real story lines stay untouched", () => {
-    expect(buildHeroSynthesis({ expectedTodayEur: 0.42 })).toBe(HOME_HERO.fallbackWithBenefit("€0.42"));
+    expect(buildHeroSynthesis({ expectedTodayEur: 0.42 })).toBe(HOME_HERO.fallbackWithBenefit("€\u00a00,42"));
     expect(buildHeroSynthesis({ expectedTodayEur: 0 })).toBe(HOME_HERO.fallback);
     expect(buildHeroSynthesis({ expectedTodayEur: 0.42, priceFallback: true })).toMatch(/fail-safe/);
     expect(buildHeroSynthesis({ onTrackMessage: "On track for tonight", expectedTodayEur: 0.42 })).toBe(

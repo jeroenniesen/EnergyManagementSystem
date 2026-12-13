@@ -717,7 +717,17 @@
         "solar_kwh": 7.3,
         "samples": 4
       }
-    ]
+    ],
+    "costs": {
+      "has_prices": true, "price_coverage": 1.0, "used_kwh": 8.9, "used_eur": 0.43,
+      "eur_per_kwh": 0.0483, "base_load_w": 140.0,
+      "by_consumer": [
+        { "key": "base", "kwh": 3.36, "eur": 0.17 },
+        { "key": "house", "kwh": 5.54, "eur": 0.26 }
+      ],
+      "expensive_moments": [],
+      "tips": [{ "id": "base_load", "base_load_w": 140.0, "year_eur": 59.0, "per_10w_year_eur": 4.23 }]
+    }
   },
   "finance": {
     "period": "day",
