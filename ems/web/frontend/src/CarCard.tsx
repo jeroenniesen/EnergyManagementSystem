@@ -19,6 +19,13 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { Icon } from "./icons";
+import { localized } from "./i18n";
+import { type AwayStatus, vacationTitle } from "./VacationCard";
+
+const CAR_AWAY = localized({
+  nl: { text: "Geen laadadvies terwijl je weg bent. EMS bedient de auto nooit." },
+  en: { text: "No charging advice while you are away. EMS never controls the car." },
+});
 
 type Soc = {
   soc_pct: number;
@@ -79,6 +86,9 @@ type CarPlanResp = {
   plan: Plan | null;
   needs_anchor?: boolean;
   needs_schedule?: boolean;
+  /** Vacation mode: no charging advice while away (homeowner review gap 3). */
+  paused_for_away?: boolean;
+  away?: AwayStatus | null;
   car_meter_configured?: boolean;
   skip_today?: { active: boolean };
   battery_hold_recommendation?: { enabled: boolean; mode: string; message: string };
@@ -407,6 +417,17 @@ export function CarCard({
         ) : (
           <span className="override-hint">Manage → Settings → Car</span>
         )}
+      </section>
+    );
+  }
+
+  if (data.paused_for_away) {
+    return (
+      <section className="car-card" data-testid="car-card-away" data-density-kind="card">
+        <CardHead />
+        <p className="override-hint">
+          {data.away ? `${vacationTitle(data.away)}. ` : ""}{CAR_AWAY.text}
+        </p>
       </section>
     );
   }

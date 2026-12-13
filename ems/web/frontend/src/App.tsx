@@ -25,6 +25,7 @@ import {
   exportModelFromSettingsValues,
   type ExportModelBannerValues,
 } from "./ExportModelConfirmBanner";
+import { type AwayStatus, VacationBanner } from "./VacationCard";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
   CAR_BADGE,
@@ -651,6 +652,7 @@ export function App() {
   // the fetch below reconciles with the server's canonical value.
   const [theme, setTheme] = useState<Theme>(readStoredTheme);
   const [exportModelBanner, setExportModelBanner] = useState<ExportModelBannerValues | null>(null);
+  const [away, setAway] = useState<AwayStatus | null>(null);
   // While a strategy write is in flight, suppress the background poll's strategy update so the
   // optimistic selection doesn't flicker back to the old value mid-request.
   const strategyPending = useRef(false);
@@ -766,8 +768,10 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -789,6 +793,7 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
         }) => {
           if (alive) applyCore(value);
         })
@@ -892,8 +897,10 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -915,6 +922,7 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
         }) => {
           if (!alive) return;
           applyCore(value);
@@ -1227,6 +1235,8 @@ export function App() {
           </div>
         </section>
       )}
+
+      {view === "dashboard" && !error && <VacationBanner away={away} />}
 
       {view === "dashboard" && !error && (
         <ExportModelConfirmBanner

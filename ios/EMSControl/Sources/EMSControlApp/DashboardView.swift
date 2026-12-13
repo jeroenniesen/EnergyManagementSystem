@@ -496,6 +496,9 @@ struct DashboardView: View {
     }
 
     private func carSummary(_ plan: CarPlanSnapshot) -> (subtitle: String, destination: CarDashboardDestination) {
+        if plan.pausedForAway == true {
+            return (String(localized: "away.carPaused"), .plan)
+        }
         if plan.needsAnchor == true {
             return (String(localized: "Update car battery level"), .battery)
         }
@@ -1502,7 +1505,9 @@ struct CarPanel: View {
                 meterHint
             }
 
-            if carPlan.needsAnchor == true {
+            if carPlan.pausedForAway == true {
+                Text("away.carPaused").font(.footnote)
+            } else if carPlan.needsAnchor == true {
                 if carPlan.canOperate == false {
                     Text("No car charge estimate is available.").font(.footnote)
                 } else {

@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Vacation mode (Instellingen → Vakantie, and in the app's Settings): enter the days you are
+  away. EMS then plans for the always-on load only, so it buys less from the grid, and by
+  default gives no charging advice for the car. Home shows a banner from two weeks before.
+
 ## [0.2.0] - 2026-12-13
 
 Home and Insights now show the same information in the app and on the web, in Dutch.

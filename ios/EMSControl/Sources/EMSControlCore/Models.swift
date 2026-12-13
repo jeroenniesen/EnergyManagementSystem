@@ -2007,6 +2007,8 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
     public let provisionalPrices: Bool?
     public let nextTripSupported: Bool?
     public let canOperate: Bool?
+    /// Vacation mode: no charging advice while away (servers before it: absent).
+    public let pausedForAway: Bool?
 
     public static let empty = CarPlanSnapshot(
         enabled: false,
@@ -2031,7 +2033,8 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         nextTrip: CarNextTrip? = nil,
         provisionalPrices: Bool? = nil,
         nextTripSupported: Bool? = nil,
-        canOperate: Bool? = nil
+        canOperate: Bool? = nil,
+        pausedForAway: Bool? = nil
     ) {
         self.enabled = enabled
         self.needsAnchor = needsAnchor
@@ -2045,6 +2048,7 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         self.provisionalPrices = provisionalPrices
         self.nextTripSupported = nextTripSupported
         self.canOperate = canOperate
+        self.pausedForAway = pausedForAway
     }
 }
 

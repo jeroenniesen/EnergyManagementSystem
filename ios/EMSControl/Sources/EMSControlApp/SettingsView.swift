@@ -78,6 +78,10 @@ struct SettingsView: View {
                 PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
                                     isPaired: !isDemo && dashboardStore.isRemotelyPaired)
 
+                if !isDemo, let lanClient = dashboardStore.lanClient {
+                    VacationSection(client: lanClient)
+                }
+
                 Section("Appearance") {
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
                         Label("App language and iOS settings", systemImage: "globe")
@@ -153,6 +157,80 @@ struct SettingsView: View {
                         : "This device will forget the server address and tokens. Your EMS server is not deleted."
                 )
             }
+        }
+    }
+}
+
+
+/// Homeowner review gap 3: vacation mode. EMS plans for the always-on load only while you are away
+/// and, by default, gives no charging advice for the car (it never controls the car). Saved with
+/// the LAN login, like the Car tab's settings.
+private struct VacationSection: View {
+    let client: APIClient
+    @State private var enabled = false
+    @State private var start = Calendar.current.startOfDay(for: Date())
+    @State private var end = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+    @State private var pauseCar = true
+    @State private var loaded = false
+    @State private var saving = false
+    @State private var message: LocalizedStringKey?
+
+    var body: some View {
+        Section {
+            Toggle("away.toggle", isOn: $enabled)
+            if enabled {
+                DatePicker("away.from", selection: $start, displayedComponents: .date)
+                DatePicker("away.until", selection: $end, in: start..., displayedComponents: .date)
+                Toggle("away.pauseCar", isOn: $pauseCar)
+            }
+            Button("away.save") { Task { await save() } }
+                .disabled(!loaded || saving)
+        } header: {
+            Text("away.title")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("away.hint")
+                if let message { Text(message) }
+            }
+        }
+        .task { await load() }
+    }
+
+    private static let dayFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private func load() async {
+        guard let values = try? await client.fetchSettings() else { return }
+        if let s = values["away.start"]?.string.flatMap(Self.dayFormat.date(from:)),
+           let e = values["away.end"]?.string.flatMap(Self.dayFormat.date(from:)) {
+            start = s
+            end = e
+            enabled = e >= Calendar.current.startOfDay(for: Date())
+        }
+        if case let .bool(pause)? = values["away.pause_car_advice"] { pauseCar = pause }
+        loaded = true
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        let changes: [String: JSONValue] = enabled
+            ? ["away.start": .string(Self.dayFormat.string(from: start)),
+               "away.end": .string(Self.dayFormat.string(from: max(start, end))),
+               "away.pause_car_advice": .bool(pauseCar)]
+            : ["away.start": .string(""), "away.end": .string("")]
+        do {
+            try await client.postSettings(changes)
+            message = "away.saved"
+        } catch APIClientError.httpStatus(422) {
+            message = "away.invalid"
+        } catch {
+            message = "away.failed"
         }
     }
 }

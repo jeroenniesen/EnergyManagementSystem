@@ -44,6 +44,7 @@ import {
 import { attachNumberInputWheel, resolveNumberBlur } from "./numberInput";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
 import { SectionIcon } from "./settingsIcons";
+import { VacationSettings } from "./VacationCard";
 
 /** Display labels for setting enum tokens that humanize() alone would mangle. */
 const SETTING_OPTION_LABEL: Record<string, string> = {
@@ -158,7 +159,7 @@ function restartPollConfig(): { intervalMs: number; timeoutMs: number } {
 const NAV_GROUPS: { id: string; sections: string[] }[] = [
   { id: "top", sections: ["overview"] },
   { id: "setup", sections: ["connection", "meters", "battery", "prices", "consumers", "site"] },
-  { id: "runs", sections: ["strategy", "planner", "control", "ev"] },
+  { id: "runs", sections: ["strategy", "away", "planner", "control", "ev"] },
   { id: "app", sections: ["ai", "reporting", "notify", "remote", "access", "ui"] },
 ];
 const NAV_HEADER = localized<Record<string, string>>({
@@ -184,6 +185,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     reporting: "Inzichten & rapportage",
     notify: "Meldingen",
     ev: "Auto",
+    away: "Vakantie",
   },
   en: {
     overview: "Overview",
@@ -203,6 +205,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     reporting: "Insights & reporting",
     notify: "Notifications",
     ev: "Car",
+    away: "Away",
   },
 });
 const GROUP_HINT = localized<Record<string, string>>({
@@ -222,6 +225,7 @@ const GROUP_HINT = localized<Record<string, string>>({
     ai: "Optioneel, standaard uit. Zet aan voor uitleg in gewone taal en de chat. Er gaat een kleine, "
       + "geanonimiseerde samenvatting naar MiniMax; nooit je adres, historie of tokens.",
     remote: "Verbind de iPhone-app, thuis en onderweg.",
+    away: "Ben je weg? Dan plant EMS alleen voor wat altijd aan staat.",
     access: "Optioneel. Stel een token in om opslaan en bediening af te schermen. Leeg = open op je "
       + "netwerk. Als je bent ingelogd, log je hier uit en beheer je API-tokens.",
     ui: "Hoe het dashboard eruitziet.",
@@ -247,6 +251,7 @@ const GROUP_HINT = localized<Record<string, string>>({
     ai: "Optional. Off by default. Turn on to get natural-language explanations and the chat — a tiny, "
       + "redacted summary is sent to MiniMax; never your address, history or tokens.",
     remote: "Connect the iPhone app, at home and away.",
+    away: "Going away? EMS then plans for what is always on only.",
     access: "Optional. Set a token to require it for saving/control. Blank = open on your LAN. "
       + "When signed in, log out and manage API tokens from this page.",
     ui: "How the dashboard looks.",
@@ -1200,6 +1205,9 @@ export function Settings({
       return ACCESS_SIGNED_IN_SEARCH_TERMS.some((term) => term.includes(q));
     }
     if (group === "remote") return REMOTE_SEARCH_TERMS.some((term) => term.includes(q));
+    if (group === "away") {
+      return ["vakantie", "weg", "away", "vacation", "holiday"].some((t) => t.includes(q));
+    }
     return false;
   }
 
@@ -1344,6 +1352,7 @@ export function Settings({
   if (auth?.authenticated) present.add("access");
   present.add("overview");
   present.add("remote");
+  present.add("away");
   const known = new Set(NAV_GROUPS.flatMap((g) => g.sections));
   const unknown = [...present].filter((g) => !known.has(g));
   const navGroups = NAV_GROUPS.map((g, i) => ({
@@ -1701,6 +1710,18 @@ export function Settings({
                 />
               )}
               {active === "remote" && <RemoteSection isAdmin={isAdmin} identityAuth={identityAuth} />}
+              {active === "away" && (
+                <VacationSettings
+                  values={values}
+                  onSaved={async () => {
+                    const r = await apiFetch("/api/settings");
+                    if (r.ok) {
+                      const body = (await r.json()) as { values: Values };
+                      setValues(body.values);
+                    }
+                  }}
+                />
+              )}
 
               {/* Account + API tokens live inside Access & security (not above the Settings menu).
                   Every logged-in role manages its OWN tokens — role-agnostic, unlike AdminAccess. */}
