@@ -424,6 +424,14 @@ public struct APIClient: Sendable {
         return try await jsonRequest("api/push/test", method: "POST", body: body)
     }
 
+    /// Battery control (BatteryControl.swift): signed with the body when sent from a paired phone
+    /// away from home; the server decides whether this phone may.
+    func sendControl<T: Decodable>(_ path: String, method: String, body: Data?) async throws -> T {
+        try await jsonRequest(path, method: method, body: body)
+    }
+
+    static let remoteControlPaths: Set<String> = ["api/override", "api/override/must-charge"]
+
     private func jsonRequest<T: Decodable>(
         _ path: String, method: String, body: Data? = nil
     ) async throws -> T {
@@ -451,8 +459,11 @@ public struct APIClient: Sendable {
         if let deviceAuthentication {
             let isLANRelayRegistration = !isAway && request.httpMethod == "POST"
                 && request.url == url(Self.relayPushPath)
+            // Away from home the signature covers the body of the battery control routes.
+            let isRemoteControl = isAway && request.httpMethod == "POST"
+                && Self.remoteControlPaths.contains { request.url == url($0) }
             guard request.httpBodyStream == nil,
-                  request.httpBody?.isEmpty != false || isLANRelayRegistration else {
+                  request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired
             }
             do {

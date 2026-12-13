@@ -14,6 +14,7 @@ struct DashboardView: View {
     let openSavings: (InsightsPeriod) -> Void
     let openCar: (CarDashboardDestination) -> Void
     @State private var showsSettings = false
+    @State private var showsBatteryControl = false
 
     private enum Route: Hashable {
         case plan, notifications, system, washTip
@@ -49,6 +50,15 @@ struct DashboardView: View {
                                 alertPreview(alert)
                             }
                             currentState(snapshot)
+                            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+                                Button {
+                                    showsBatteryControl = true
+                                } label: {
+                                    Label("battery.control.open", systemImage: "slider.horizontal.3")
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("dashboard.batteryControl")
+                            }
                             // Dashboard alignment: "Stroom nu" — same block as the web dashboard.
                             TimelineView(.everyMinute) { context in
                                 if !dashboardStore.demoSessionActive,
@@ -139,6 +149,13 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showsSettings) {
                 SettingsView(showsSignOut: true)
+            }
+            .sheet(isPresented: $showsBatteryControl) {
+                if let client = dashboardStore.client {
+                    BatteryControlSheet(client: client) {
+                        Task { await dashboardStore.refresh() }
+                    }
+                }
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -1901,4 +1918,116 @@ private func euro(_ value: Double?) -> String {
 private func price(_ value: Double?) -> String {
     guard let value else { return "--" }
     return "\(value.formatted(.currency(code: "EUR")))/kWh"
+}
+
+
+/// Homeowner review gap 2: hold full, charge now, back to automatic. At home with a LAN login;
+/// away only when the admin allowed this phone (the server checks, the app explains a refusal).
+private struct BatteryControlSheet: View {
+    let client: APIClient
+    let onChange: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var override: BatteryOverrideState?
+    @State private var mustCharge: MustChargeState?
+    @State private var holdHours = 4
+    @State private var targetSoc = 80
+    @State private var readyAt = Date().addingTimeInterval(2 * 3600)
+    @State private var busy = false
+    @State private var message: LocalizedStringKey?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if override?.isHoldingFull == true, let until = override?.expiresAt.flatMap(Self.date) {
+                        Label("battery.control.holdingUntil \(until.formatted(date: .omitted, time: .shortened))",
+                              systemImage: "lock.fill")
+                    } else if mustCharge?.active == true {
+                        Label("battery.control.charging \(Int(mustCharge?.targetSoc ?? 0))",
+                              systemImage: "bolt.fill")
+                    } else {
+                        Label("battery.control.automatic", systemImage: "sparkles")
+                    }
+                } header: {
+                    Text("battery.control.now")
+                }
+                Section {
+                    Stepper("battery.control.hours \(holdHours)", value: $holdHours,
+                            in: 1...BatteryControl.maxHoldHours)
+                    Button("battery.control.hold") { run { _ = try await client.holdBatteryFull(hours: holdHours) } }
+                        .accessibilityIdentifier("batteryControl.hold")
+                } header: {
+                    Text("battery.control.holdTitle")
+                } footer: {
+                    Text("battery.control.holdHint")
+                }
+                Section {
+                    Stepper("battery.control.target \(targetSoc)", value: $targetSoc, in: 50...100, step: 10)
+                    DatePicker("battery.control.readyAt", selection: $readyAt, displayedComponents: .hourAndMinute)
+                    Button("battery.control.charge") {
+                        let deadline = APIClient.nextOccurrence(of: readyAt)
+                        run { _ = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline) }
+                    }
+                    .accessibilityIdentifier("batteryControl.charge")
+                } header: {
+                    Text("battery.control.chargeTitle")
+                } footer: {
+                    Text("battery.control.chargeHint")
+                }
+                Section {
+                    Button("battery.control.auto", role: .destructive) { run { try await client.returnToAutomatic() } }
+                        .accessibilityIdentifier("batteryControl.auto")
+                } footer: {
+                    if let message { Text(message) }
+                }
+            }
+            .disabled(busy)
+            .navigationTitle("battery.control.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        override = try? await client.fetchOverride()
+        mustCharge = try? await client.fetchMustCharge()
+    }
+
+    private func run(_ action: @escaping () async throws -> Void) {
+        busy = true
+        message = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await action()
+                message = "battery.control.done"
+                onChange()
+            } catch BatteryControlFailure.notAllowedAway {
+                message = "battery.control.notAllowed"
+            } catch BatteryControlFailure.forbidden {
+                message = "battery.control.forbidden"
+            } catch BatteryControlFailure.refused {
+                message = "battery.control.refused"
+            } catch RemoteAccessFailure.notAvailableAway {
+                message = "battery.control.notAllowed"
+            } catch RemoteAccessFailure.homeLoginRequired {
+                message = "battery.control.loginAtHome"
+            } catch {
+                message = "battery.control.failed"
+            }
+            await load()
+        }
+    }
+
+    private static func date(_ iso: String) -> Date? {
+        // Python isoformat may carry microseconds, which ISO8601DateFormatter does not take.
+        let trimmed = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        return ISO8601DateFormatter().date(from: trimmed)
+    }
+
 }

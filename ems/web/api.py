@@ -158,6 +158,8 @@ from ems.readiness import Readiness, compute_readiness, home_state
 from ems.remote.devices import (
     DEVICE_BODY_PATHS,
     MAX_SIGNED_BODY,
+    REMOTE_CONTROL_ROUTES,
+    REMOTE_INTENTS,
     SIGNATURE_HEADER,
     DeviceAuthError,
     DeviceStore,
@@ -227,6 +229,7 @@ from ems.web.authz import (
     is_exempt,
     required_tier,
     requires_session,
+    role_rank,
 )
 from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
@@ -1325,13 +1328,13 @@ def create_app(
     # #503: paired phones (ems/remote/devices.py), in the auth database next to the users.
     device_store = DeviceStore(auth_store.db_path) if auth_store is not None else None
 
-    async def _remote_resolve(token: str, scope) -> Any:
+    async def _remote_resolve(token: str, scope, body: bytes | None = None) -> Any:
         """The remote listener's credential check: only a signed device token (ADR "Remote session
         policy"); raises DeviceAuthError with the reason for a refused device request."""
         headers = Headers(scope=scope)
         if device_store is None or SIGNATURE_HEADER not in headers:
             return None
-        return await device_store.authenticate(token, scope, headers)
+        return await device_store.authenticate(token, scope, headers, body)
 
     async def _resolve_principal(request: Request):
         """Resolve the Authorization: Bearer <token> to a Principal, or None when there is no auth
@@ -2329,16 +2332,25 @@ def create_app(
                             await _auth_error()(scope, receive, send)
                             return
                         method = scope.get("method", "GET").upper()
-                        if effective_rank(
-                            principal.role, principal.kind, principal.token_tier
-                        ) < int(required_tier(path, method)):
+                        rank = effective_rank(principal.role, principal.kind,
+                                              principal.token_tier)
+                        # Homeowner review gap 2: a phone the admin allowed control may run the
+                        # battery control routes through the remote gate, up to OPERATE and never
+                        # above its user's role. The gate sets ems_remote_control; no client can.
+                        remote_control = bool(
+                            scope.get("ems_remote") and scope.get("ems_remote_control")
+                            and getattr(principal, "remote_control", False)
+                            and (method, path) in REMOTE_CONTROL_ROUTES)
+                        if remote_control:
+                            rank = min(role_rank(principal.role), int(Tier.OPERATE))
+                        if rank < int(required_tier(path, method)):
                             await _forbidden_error()(scope, receive, send)
                             return
                         # #501 second layer: the remote listener is VIEW for everyone, whatever
                         # its allowlist says (ems/remote/gate.py marks those requests).
-                        if scope.get("ems_remote") and int(required_tier(path, method)) > int(
-                            Tier.VIEW
-                        ):
+                        if scope.get("ems_remote") and not remote_control and int(
+                            required_tier(path, method)
+                        ) > int(Tier.VIEW):
                             await _forbidden_error()(scope, receive, send)
                             return
                         if requires_session(path) and principal.kind != "session":
@@ -3824,6 +3836,14 @@ def create_app(
         control.spawn_override_cycle(
             lambda coro: _spawn_tracked(coro, "Override control cycle", _override_tasks))
 
+    def _remote_via(request: Request) -> dict:
+        """Audit detail for a command sent from a paired phone away from home."""
+        if not request.scope.get("ems_remote"):
+            return {}
+        who = request.scope.get("ems_device_principal")
+        return {"via": "remote", "device": getattr(who, "device_name", None),
+                "user": getattr(who, "username", None)}
+
     @app.get("/api/override")
     def get_override() -> dict:
         now = datetime.now(UTC)
@@ -3837,6 +3857,7 @@ def create_app(
         body = body or {}
         raw_intent = body.get("intent")
         now = datetime.now(UTC)
+        via = _remote_via(request)
         # A null/"none"/missing intent clears the override (return to following the plan).
         if raw_intent in (None, "", "none"):
             await override_store.delete(_OV_INTENT, _OV_EXP)
@@ -3844,12 +3865,19 @@ def create_app(
             if audit_store is not None:
                 await audit_store.append(
                     now.isoformat(), "manual_override",
-                    "Manual override cleared — back to the automatic plan", {"action": "clear"},
+                    "Manual override cleared — back to the automatic plan",
+                    {"action": "clear", **via},
                 )
             if not dry_run:
                 # apply now, not next cycle — slot reserved AT SUBMISSION so the registry sees it
                 _spawn_override_cycle()
             return JSONResponse(get_override())
+        # Away from home a phone may only hold the battery full (or clear): never export or
+        # discharge on someone's behalf from outside the house.
+        if request.scope.get("ems_remote") and not (
+                isinstance(raw_intent, str) and raw_intent in REMOTE_INTENTS):
+            return JSONResponse({"detail": "intent_not_allowed_remotely",
+                                 "allowed": sorted(REMOTE_INTENTS)}, status_code=403)
         errors: dict[str, str] = {}
         try:
             intent = BatteryIntent(raw_intent)
@@ -3870,7 +3898,7 @@ def create_app(
                 now.isoformat(), "manual_override",
                 f"Manual override: {intent.value} for {int(minutes)} min",
                 {"action": "set", "intent": intent.value, "minutes": int(minutes),
-                 "expires_at": expires.isoformat()},
+                 "expires_at": expires.isoformat(), **via},
             )
         # Apply the override on the battery NOW (and audit the confirmed result) instead of waiting
         # up to a full control cycle — what the operator expects when they press "charge". The cycle
@@ -3939,13 +3967,14 @@ def create_app(
     control.settle_resident_override = _settle_must_charge
 
     @app.get("/api/override/must-charge")
-    async def get_must_charge() -> dict:
+    async def get_must_charge(request: Request) -> dict:
         now = _now_utc()
-        await _settle_must_charge(now)
+        if not request.scope.get("ems_remote"):  # remote reads change nothing; the loop settles
+            await _settle_must_charge(now)
         return _must_charge_body(now)
 
     @app.post("/api/override/must-charge")
-    async def set_must_charge(body: dict | None = None) -> JSONResponse:
+    async def set_must_charge(request: Request, body: dict | None = None) -> JSONResponse:
         if override_store is None:
             return JSONResponse({"detail": "override store not configured"}, status_code=503)
         now = _now_utc()
@@ -3984,13 +4013,14 @@ def create_app(
                     "deadline": rec.deadline.isoformat(),
                     "created": rec.created.isoformat(),
                     "expires": rec.expires.isoformat(),
+                    **_remote_via(request),
                 },
             )
         control.plan_with_recovery(now)
         return JSONResponse(_must_charge_body(now))
 
     @app.delete("/api/override/must-charge")
-    async def cancel_must_charge() -> JSONResponse:
+    async def cancel_must_charge(request: Request) -> JSONResponse:
         if override_store is None:
             return JSONResponse({"detail": "override store not configured"}, status_code=503)
         now = _now_utc()
@@ -4007,6 +4037,7 @@ def create_app(
                     "action": "cancel",
                     "target_soc": rec.target_soc,
                     "deadline": rec.deadline.isoformat(),
+                    **_remote_via(request),
                 },
             )
         return JSONResponse(_must_charge_body(now))
