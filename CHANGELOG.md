@@ -5,6 +5,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
+Security and toolchain updates. No setting, config or database changes.
+
+- Security: `certifi` 2026.11.20 (drops the emSign roots whose intermediate CA keys were
+  compromised) and `anyio` 4.14.2 (TLS host-name encoding fix). Both are used for every HTTPS
+  connection EMS makes, such as Tibber, Apple push and the relay.
+- iPhone Duo: the app now really ships its two-pane Duo layout. The TestFlight build is made with a
+  pinned Xcode 27.2, and the status texts from the server follow the iPhone's language.
+- The dashboard is built with Vite 8. Installing from git (`install.sh` / `upgrade.sh`) now needs
+  Node 20.19+ or 22.12+; an older Node is replaced by a local Node 22.24 just for the build.
+  Release packages have the dashboard prebuilt and need no Node.
+- Relay 0.2.1: the relay image runs on Debian 13 (trixie), which gets regular security updates.
+
 ## [0.3.0] - 2026-12-13
 
 Ready for the end of saldering, plus battery control, vacation mode and more suppliers.
