@@ -23,6 +23,7 @@ from ems.cars import to_dict as car_to_dict
 from ems.ev_planner import plan_car_charging
 from ems.ev_schedule import materialize_deadlines, parse_schedule
 from ems.ev_session import detect_sessions, estimate_soc
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.settings import effective_settings, ev_skip_date_active, validate_settings
 from ems.web.authz import Tier, effective_rank
 from ems.web.context import AppContext, history_row_cap
@@ -164,7 +165,7 @@ async def gather_car_plan(ctx: AppContext, now: datetime, trip: NextTrip | None 
         charge_efficiency=float(s["ev.charge_efficiency"]),
         power_kw=effective_kw,
         export_model=str(s.get("prices.export_price_model", "spot_minus_tax")),
-        energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", 0.13)),
+        energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
         fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
     )
     return {

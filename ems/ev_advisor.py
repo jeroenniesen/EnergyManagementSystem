@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from ems.economics import EconomicSnapshot
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.tariffs import TariffPolicy
 
 SLOT = timedelta(minutes=15)
@@ -59,7 +60,7 @@ def advise_charge_window(
     kwh_needed: float,
     charger_kw: float,
     export_model: str = "net_metering",
-    energy_tax_eur_per_kwh: float = 0.13,
+    energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     export_fee_eur_per_kwh: float = 0.0,
     surplus_threshold_w: float = 1000.0,

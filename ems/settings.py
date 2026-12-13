@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from ems.consumers.selection import default_device_ids_json
 from ems.ev_schedule import default_schedule
 from ems.ha_url import normalize_ha_url
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH
 
 
 @dataclass(frozen=True)
@@ -147,10 +148,19 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         show_in_settings=False,
     ),
     SettingsField(
-        "prices.energy_tax_eur_per_kwh", "Export energy tax", "number", 0.13, "prices",
-        help="Energy tax subtracted from the spot price when export is valued at spot-minus-tax "
-        "(post-2027 dynamic contracts).",
+        "prices.energy_tax_eur_per_kwh", "Export energy tax", "number",
+        ENERGY_TAX_2027_EUR_PER_KWH, "prices",
+        help="Energy tax subtracted from the all-in price when export is valued at "
+        "spot-minus-tax (post-2027 dynamic contracts). 2027: €0.1065/kWh incl. VAT.",
         min=0.0, max=0.5, step=0.005, unit="€/kWh", advanced=True,
+    ),
+    SettingsField(
+        "prices.battery_tax_refund", "Supplier refunds battery energy tax", "bool", False,
+        "prices",
+        help="From 2027 a supplier may refund the energy tax on grid power that was only stored "
+        "in the battery and fed back (no double tax). Turn on only when your supplier confirms "
+        "it does this; trading then values bought-and-exported kWh without the tax.",
+        advanced=True,
     ),
     SettingsField(
         "prices.fixed_feed_in_eur_per_kwh", "Fixed feed-in tariff", "number", 0.01, "prices",

@@ -48,6 +48,7 @@ from ems.planner import economics
 from ems.planner.budgets import ac_grid_kwh_per_slot, clamp_grid_charge
 from ems.planner.horizon import slice_price_horizon
 from ems.planner.schedule import SLOT, Plan, PlanSlot
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.sources.prices import PriceSlot
 
 _DH = 0.25  # hours per 15-min slot
@@ -70,7 +71,7 @@ class OptimizerConfig:
     import_fee_eur_per_kwh: float = 0.0
     price_includes_all_fees: bool = False
     export_price_model: str = "spot_minus_tax"
-    energy_tax_eur_per_kwh: float = 0.13
+    energy_tax_eur_per_kwh: float = ETAX_2027
     fixed_feed_in_eur_per_kwh: float = 0.01
     hold_allows_solar_charge: bool = False  # live HOLD_RESERVE → IDLE blocks solar today
     max_daily_grid_charge_kwh: float = 12.0
@@ -491,7 +492,7 @@ def optimizer_config_from(
     reserve_soc_pct: float,
     winter_cfg,
     export_price_model: str = "spot_minus_tax",
-    energy_tax_eur_per_kwh: float = 0.13,
+    energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     switch_penalty_eur: float = 0.02,
 ) -> OptimizerConfig:

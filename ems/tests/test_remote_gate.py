@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from ems.authn import hash_password
 from ems.remote import gate as gate_mod
 from ems.remote.devices import DeviceStore, signing_message
-from ems.remote.gate import LIVENESS_PATH, REMOTE_READ_PATHS, RemoteGate
+from ems.remote.gate import LIVENESS_PATH, REMOTE_CONTROL_ROUTES, REMOTE_READ_PATHS, RemoteGate
 from ems.remote.listener import RemoteListener
 from ems.sources.mock import MockSource
 from ems.storage.auth import AuthStore
@@ -51,7 +51,7 @@ class DeviceAuth(httpx.Auth):
     def auth_flow(self, request):
         ts, nonce = int(time.time()), _b64u(secrets.token_bytes(16))
         msg = signing_message(self.device_id, request.method, request.url.raw_path.decode(), ts,
-                              nonce)
+                              nonce, request.content or b"")
         sig = _b64u(self.key.sign(msg, ec.ECDSA(hashes.SHA256())))
         request.headers["Authorization"] = f"Bearer {self.token}"
         request.headers["X-EMS-Signature"] = f"v1 ts={ts}, nonce={nonce}, sig={sig}"
@@ -144,7 +144,6 @@ def test_allowlisted_read_needs_a_user_credential(env):
 
 
 @pytest.mark.parametrize(("method", "path"), [
-    ("POST", "/api/override"),
     ("POST", "/api/settings"),
     ("POST", "/api/chat"),
     ("POST", "/api/car/soc"),
@@ -198,6 +197,8 @@ def test_every_route_outside_the_allowlist_is_not_found(env):
             status = remote.request(method, concrete, auth=auth).status_code
             if method == "GET" and path in REMOTE_READ_PATHS:
                 assert status != 404, path
+            elif (method, path) in REMOTE_CONTROL_ROUTES:
+                assert status == 403, path  # this phone was not allowed control
             elif not (method == "GET" and path == LIVENESS_PATH):
                 assert status == 404, f"{method} {path} -> {status}"
 
@@ -285,7 +286,7 @@ def test_forwarded_headers_never_reach_the_app():
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b""})
 
-    async def resolve(token, scope):
+    async def resolve(token, scope, body=None):
         return VIEWER if token == "good" else None
 
     g = RemoteGate(inner, enabled=lambda: True, resolve=resolve)
@@ -303,7 +304,7 @@ def test_auth_store_error_fails_closed():
     async def inner(scope, receive, send):  # pragma: no cover - must not be reached
         raise AssertionError("reached the app")
 
-    async def resolve(token, scope):
+    async def resolve(token, scope, body=None):
         raise RuntimeError("db locked")
 
     g = RemoteGate(inner, enabled=lambda: True, resolve=resolve)
@@ -315,7 +316,7 @@ def test_websockets_are_refused():
     async def inner(scope, receive, send):  # pragma: no cover
         raise AssertionError("reached the app")
 
-    async def resolve(token, scope):
+    async def resolve(token, scope, body=None):
         return VIEWER
 
     g = RemoteGate(inner, enabled=lambda: True, resolve=resolve)
@@ -329,7 +330,7 @@ def test_listener_serves_the_gate_on_loopback_and_stops():
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"app"})
 
-    async def resolve(token, scope):
+    async def resolve(token, scope, body=None):
         return VIEWER if token == "good" else None
 
     async def go():
@@ -343,7 +344,7 @@ def test_listener_serves_the_gate_on_loopback_and_stops():
                     break
                 except httpx.ConnectError:
                     await asyncio.sleep(0.05)
-            denied = await c.post(base + "/api/override")
+            denied = await c.post(base + "/api/settings")
         await listener.stop()
         return r, denied
 

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -307,7 +308,7 @@ def test_the_device_list_shows_no_secrets(store):
     rows = run(store.s.list_devices())
     assert [r["name"] for r in rows] == ["Kitchen"]
     assert set(rows[0]) == {"id", "name", "username", "created_at", "last_used_at", "expires_at",
-                            "expired"}
+                            "expired", "control"}
 
 
 # routes, through the real app ----------------------------------------------------------------
@@ -519,3 +520,89 @@ def test_own_phones_say_when_pairing_is_not_available(web):
     assert r.status_code == 200 and r.json() == {"available": False, "devices": []}
     r = web.lan.post("/api/remote/pairing", headers=web.reader)
     assert r.status_code == 409 and r.json() == {"detail": "not_enrolled"}
+
+
+# battery control away from home (homeowner review gap 2) ---------------------------------------
+
+
+def test_remote_control_needs_the_admin_switch_and_stays_within_the_allowlist(web):
+    body, auth = claim(web, "Jeroen's iPhone")
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    gate = web.app.state.remote_app
+    gate.control_rate._limit = gate.control_day._limit = 100  # this test sends many commands
+    # Reading the state is fine; commanding is not until the admin allows it.
+    assert remote.get("/api/override", auth=auth).status_code == 200
+    r = remote.post("/api/override", json={"intent": "hold_reserve", "minutes": 120}, auth=auth)
+    assert r.status_code == 403 and r.json()["detail"] == "remote_control_off"
+    # Only an admin session switches it on, and never the phone itself.
+    path = f"/api/remote/devices/{body['device_id']}/control"
+    assert web.lan.post(path, json={"enabled": True}, headers=web.reader).status_code == 403
+    assert web.lan.post(path, json={"enabled": "yes"}, headers=web.session).status_code == 422
+    assert web.lan.post("/api/remote/devices/nope/control", json={"enabled": True},
+                        headers=web.session).status_code == 404
+    sam_phone, _ = claim(web, "Sam's phone", headers=web.reader)  # sam is a reader
+    r = web.lan.post(f"/api/remote/devices/{sam_phone['device_id']}/control",
+                     json={"enabled": True}, headers=web.session)
+    assert r.status_code == 409 and r.json()["detail"] == "reader_cannot_control"
+    assert web.lan.post(path, json={"enabled": True}, headers=web.session).json()["control"]
+    devices = web.lan.get("/api/remote/devices", headers=web.session).json()["devices"]
+    assert [d["control"] for d in devices if d["name"] == "Jeroen's iPhone"] == [True]
+    r = remote.post("/api/override", json={"intent": "hold_reserve", "minutes": 120}, auth=auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["intent"] == "hold_reserve"
+    # Never export, discharge or anything else from outside the house; the 8 h cap stays.
+    for intent in ("export_for_profit", "grid_charge_to_target", "discharge_for_load",
+                   "HOLD_RESERVE", [], {"a": 1}):
+        r = remote.post("/api/override", json={"intent": intent, "minutes": 60}, auth=auth)
+        assert r.status_code == 403 and r.json()["detail"] == "intent_not_allowed_remotely"
+    r = remote.post("/api/override", json={"intent": "hold_reserve", "minutes": 24 * 60},
+                    auth=auth)
+    assert r.status_code == 422
+    # Back to automatic is always allowed.
+    r = remote.post("/api/override", json={"intent": None}, auth=auth)
+    assert r.status_code == 200 and r.json()["intent"] is None
+    assert remote.delete("/api/override/must-charge", auth=auth).status_code == 200
+    # Settings and other writes stay unreachable.
+    assert remote.post("/api/settings", json={}, auth=auth).status_code == 404
+    # Switched off again: refused at once.
+    web.lan.post(path, json={"enabled": False}, headers=web.session)
+    r = remote.post("/api/override", json={"intent": "hold_reserve", "minutes": 60}, auth=auth)
+    assert r.status_code == 403
+
+
+def test_remote_control_body_is_covered_by_the_signature(web):
+    body, auth = claim(web)
+    web.app.state.remote_enabled = True
+    web.lan.post(f"/api/remote/devices/{body['device_id']}/control", json={"enabled": True},
+                 headers=web.session)
+    remote = TestClient(web.app.state.remote_app)
+
+    class Swap(httpx.Auth):
+        """Signs one body, sends another."""
+
+        def auth_flow(self, request):
+            signed_req = remote.build_request("POST", str(request.url),
+                                              json={"intent": None})
+            for r in auth.auth_flow(signed_req):
+                request.headers.update({k: v for k, v in r.headers.items()
+                                        if k.lower() in ("authorization", "x-ems-signature")})
+            yield request
+
+    r = remote.post("/api/override", json={"intent": "hold_reserve", "minutes": 60}, auth=Swap())
+    assert r.status_code == 401 and r.json()["detail"] == "bad_signature"
+
+
+def test_remote_control_has_a_tight_budget(web, monkeypatch):
+    from ems.remote import gate as gate_mod
+
+    body, auth = claim(web)
+    web.app.state.remote_enabled = True
+    web.lan.post(f"/api/remote/devices/{body['device_id']}/control", json={"enabled": True},
+                 headers=web.session)
+    remote = TestClient(web.app.state.remote_app)
+    web.app.state.remote_app.control_rate._limit = 2
+    codes = [remote.post("/api/override", json={"intent": None}, auth=auth).status_code
+             for _ in range(3)]
+    assert codes == [200, 200, 429]
+    assert gate_mod.CONTROL_LIMIT <= 10 and gate_mod.CONTROL_DAY_LIMIT <= 24
