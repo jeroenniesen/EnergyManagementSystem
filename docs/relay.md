@@ -199,7 +199,7 @@ docker run -d --name ems-relay --read-only \
 
 - **Runs as uid 10001** with a read-only root filesystem; writable are `/data` (Caddy's
   certificates and ACME account, and the SQLite store if used) and the two tmpfs mounts.
-- **Base image:** `python:3.12-slim-bookworm` with Debian's nginx. That is not shell-less as #499
+- **Base image:** `python:3.12-slim-trixie` (Debian 13) with Debian's nginx. That is not shell-less as #499
   first asked; nginx, Caddy and Python in one image make a distroless base impractical. The
   read-only rootfs, non-root user and the absence of any inbound shell access cover most of it.
 - **Pinned:** Caddy 2.11.9, verified against the upstream checksum at build time.

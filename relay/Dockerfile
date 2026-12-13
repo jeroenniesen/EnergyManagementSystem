@@ -5,10 +5,10 @@
 # Caddy is pinned and verified against the upstream checksum file kept in container/caddy.sha512
 # (update version and checksum together).
 
-ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+ARG PYTHON_IMAGE=python:3.12-slim-trixie
 
 # ---------------------------------------------------------------- pinned upstream binaries
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS fetch
+FROM --platform=$BUILDPLATFORM debian:trixie-slim AS fetch
 ARG TARGETARCH
 ARG CADDY_VERSION=2.11.9
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
