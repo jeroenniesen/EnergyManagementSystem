@@ -398,8 +398,14 @@ def test_stored_export_model_stays_unconfirmed_until_save(tmp_path):
         })
 
     asyncio.run(_seed())
+    from datetime import UTC, datetime
+
+    from ems.clock import FrozenClock
+
+    # Pinned before 1 Jan 2027: after it EMS switches a stored net_metering away at boot.
     app = create_app(
         MockSource(), dry_run=True, dev_mode="mock", settings_store=store,
+        clock=FrozenClock(datetime(2026, 12, 13, 12, tzinfo=UTC)),
     )
     with TestClient(app) as c:
         vals = c.get("/api/settings").json()["values"]

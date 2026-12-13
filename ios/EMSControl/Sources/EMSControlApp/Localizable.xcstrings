@@ -4204,6 +4204,16 @@
           }
         }
       }
+    },
+    "Net metering ends today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering stopt vandaag"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

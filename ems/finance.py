@@ -48,6 +48,7 @@ from zoneinfo import ZoneInfo
 
 from ems.economics import EconomicSnapshot
 from ems.retrospect import _floor, _mean, _parse
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.tariffs import TariffPolicy
 from ems.timeseries import observed_segments
 
@@ -128,7 +129,7 @@ def day_finance(
     day: str,
     degradation_eur_per_kwh: float = 0.05,
     export_price_model: str = "net_metering",
-    energy_tax_eur_per_kwh: float = 0.13,
+    energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     price_includes_all_fees: bool = False,
     import_fee_eur_per_kwh: float = 0.0,
@@ -448,7 +449,7 @@ def day_vs_auto(
     min_reserve_soc: float = 10.0,
     degradation_eur_per_kwh: float = 0.05,
     export_price_model: str = "net_metering",
-    energy_tax_eur_per_kwh: float = 0.13,
+    energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     price_includes_all_fees: bool = False,
     import_fee_eur_per_kwh: float = 0.0,

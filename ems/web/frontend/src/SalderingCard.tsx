@@ -22,7 +22,8 @@ export type ExportChange = {
 const COPY = localized({
   nl: {
     titleUpcoming: (days: number) =>
-      days === 1 ? "Saldering stopt morgen" : `Saldering stopt over ${days} dagen`,
+      days <= 0 ? "Saldering stopt vandaag"
+        : days === 1 ? "Saldering stopt morgen" : `Saldering stopt over ${days} dagen`,
     titleSwitched: "EMS rekent nu zonder saldering",
     titleEnded: "Saldering is gestopt",
     willSwitch:
@@ -47,7 +48,8 @@ const COPY = localized({
   },
   en: {
     titleUpcoming: (days: number) =>
-      days === 1 ? "Net metering ends tomorrow" : `Net metering ends in ${days} days`,
+      days <= 0 ? "Net metering ends today"
+        : days === 1 ? "Net metering ends tomorrow" : `Net metering ends in ${days} days`,
     titleSwitched: "EMS now values export without net metering",
     titleEnded: "Net metering has ended",
     willSwitch:
@@ -81,6 +83,12 @@ export function salderingTitle(c: ExportChange): string {
   if (c.phase === "switched") return COPY.titleSwitched;
   if (c.phase === "ended") return COPY.titleEnded;
   return COPY.titleUpcoming(c.days_left);
+}
+
+/** True once the server says saldering can no longer be chosen. */
+export function salderingEndedFrom(c: ExportChange | null | undefined): boolean | undefined {
+  if (!c) return undefined;
+  return c.phase !== "upcoming" || c.days_left <= 0;
 }
 
 /** Home card; `children` is the export-model choice when the household has not confirmed one. */

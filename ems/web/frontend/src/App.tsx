@@ -25,7 +25,7 @@ import {
   exportModelFromSettingsValues,
   type ExportModelBannerValues,
 } from "./ExportModelConfirmBanner";
-import { SalderingCard, type ExportChange } from "./SalderingCard";
+import { SalderingCard, salderingEndedFrom, type ExportChange } from "./SalderingCard";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
   CAR_BADGE,
@@ -1240,6 +1240,7 @@ export function App() {
         <SalderingCard change={exportChange}>
           <ExportModelConfirmBanner
             values={exportModelBanner}
+            ended={salderingEndedFrom(exportChange)}
             onSaved={(patch) =>
               setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
             }

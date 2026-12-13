@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from ems.consumers.selection import default_device_ids_json
 from ems.ev_schedule import default_schedule
 from ems.ha_url import normalize_ha_url
-from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH, LEGACY_DEFAULT_ENERGY_TAX
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH
 
 
 @dataclass(frozen=True)
@@ -1472,10 +1472,6 @@ def settings_migration_writes(stored: Any) -> dict[str, Any]:
     )
 
     out: dict[str, Any] = {}
-    # Homeowner review gap 1: the old €0.13 default was never a real tariff; a stored copy of it
-    # (forms that saved every field) becomes the 2027 figure. A hand-typed other value stays.
-    if stored.get("prices.energy_tax_eur_per_kwh") == LEGACY_DEFAULT_ENERGY_TAX:
-        out["prices.energy_tax_eur_per_kwh"] = ENERGY_TAX_2027_EUR_PER_KWH
     if (
         PRICE_INCLUDES_ALL_FEES_KEY not in stored
         and LEGACY_PRICE_INCLUDES_ALL_FEES_KEY in stored

@@ -91,19 +91,46 @@ def test_export_change_phases():
     assert up["phase"] == "upcoming" and up["will_switch"] is True and up["days_left"] == 12
     assert up["energy_tax_eur_per_kwh"] == 0.1065
     assert saldering.export_change({}, date(2026, 12, 20))["will_switch"] is False
-    sw = saldering.export_change(s, date(2027, 1, 3), switched_at="2027-01-01T00:05:00+00:00")
+    sw = saldering.export_change({"prices.export_price_model": "spot_minus_tax"}, date(2027, 1, 3),
+                                 switched_at="2027-01-01T00:05:00+00:00")
     assert sw["phase"] == "switched" and sw["show_on_home"] is True
     assert saldering.export_change({}, date(2027, 1, 2))["phase"] == "ended"
     assert saldering.export_change({}, date(2027, 2, 1)) is None
 
 
-def test_energy_tax_default_and_legacy_migration():
+def test_energy_tax_default_and_one_off_legacy_migration():
     assert effective_settings({})["prices.energy_tax_eur_per_kwh"] == 0.1065
+    first = saldering.tax_migration_writes({"prices.energy_tax_eur_per_kwh": 0.13})
+    assert first == {saldering.TAX_MIGRATED_KEY: True, "prices.energy_tax_eur_per_kwh": 0.1065}
+    # A hand-typed value stays, and after the marker a later deliberate 0.13 is kept too.
+    assert saldering.tax_migration_writes({"prices.energy_tax_eur_per_kwh": 0.12}) == {}
+    assert saldering.tax_migration_writes({}) == {}
+    assert saldering.tax_migration_writes(
+        {saldering.TAX_MIGRATED_KEY: True, "prices.energy_tax_eur_per_kwh": 0.13}) == {}
+    # The read path never rewrites (replay / what-if overrides keep their value).
     assert effective_settings({"prices.energy_tax_eur_per_kwh": 0.13})[
-        "prices.energy_tax_eur_per_kwh"] == 0.1065
-    # A hand-typed value is the household's own and stays.
-    assert effective_settings({"prices.energy_tax_eur_per_kwh": 0.12})[
-        "prices.energy_tax_eur_per_kwh"] == 0.12
+        "prices.energy_tax_eur_per_kwh"] == 0.13
+
+
+def test_days_before_the_switch_keep_saldering():
+    f = saldering.model_for_day
+    assert f("spot_minus_tax", "2026-12-31", switched_from="net_metering") == "net_metering"
+    assert f("spot_minus_tax", "2027-01-01", switched_from="net_metering") == "spot_minus_tax"
+    assert f("spot_minus_tax", "2026-12-31", switched_from=None) == "spot_minus_tax"
+    assert f("fixed", date(2026, 6, 1), switched_from="net_metering") == "net_metering"
+
+
+def test_after_the_date_a_pending_switch_never_says_nothing_changes():
+    c = saldering.export_change({"prices.export_price_model": "net_metering"}, date(2027, 1, 1))
+    assert c["phase"] == "upcoming" and c["will_switch"] is True and c["days_left"] == 0
+
+
+def test_schema_disables_net_metering_after_the_date():
+    schema = [{"key": "prices.export_price_model", "disabled_options": []}, {"key": "x"}]
+    assert saldering.net_metering_disabled(schema, date(2026, 12, 31)) is schema
+    after = saldering.net_metering_disabled(schema, date(2027, 1, 1))
+    assert after[0]["disabled_options"] == ["net_metering"]
+    assert schema[0]["disabled_options"] == []  # input not mutated
 
 
 def test_battery_tax_refund_adds_tax_back_on_bought_kwh_only():
@@ -124,6 +151,23 @@ def test_battery_tax_refund_adds_tax_back_on_bought_kwh_only():
                                   charge_dc_kwh=0.0))
     assert abs(only_stored) < 1e-9
     assert trading_config_from_settings({"prices.battery_tax_refund": True}).battery_tax_refund
+
+
+def test_refund_lets_trading_pick_a_slot_that_only_pays_without_double_tax():
+    from ems.planner.trading import _build_path_t
+    from ems.sources.prices import PriceSlot
+
+    day = datetime(2027, 1, 5, tzinfo=UTC)
+    prices = [PriceSlot(day.replace(hour=h, minute=m), 0.20 if h < 6 else (0.39 if h == 18 else
+              0.30)) for h in range(24) for m in (0, 15, 30, 45)]
+    kw = dict(enabled=True, export_price_model="spot_minus_tax", daily_min_savings_eur=0.0,
+              min_export_kwh=0.5, charge_slots=8, discharge_slots=4)
+    now = day.replace(hour=0, minute=1)
+    plan, _, _, why = _build_path_t(prices, now, TradingConfig(**kw), soc_pct=10.0)
+    assert plan is None and "break-even" in why
+    plan2, t_eur, _, _ = _build_path_t(
+        prices, now, TradingConfig(**kw, battery_tax_refund=True), soc_pct=10.0)
+    assert plan2 is not None and t_eur > 0
 
 
 def _app(tmp_path, when):

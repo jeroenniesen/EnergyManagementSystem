@@ -11,13 +11,15 @@ export type ExportModelBannerValues = {
 type Props = {
   values: ExportModelBannerValues | null;
   onSaved: (patch: Partial<ExportModelBannerValues>) => void;
-  /** Injected in tests; defaults to now. From 1 Jan 2027 saldering is no longer offered. */
+  /** Server's word that saldering has ended (dashboard export_change / settings schema). */
+  ended?: boolean;
+  /** Fallback when the server says nothing (older server); injected in tests. */
   today?: Date;
 };
 
 type Model = "net_metering" | "spot_minus_tax" | "fixed";
 
-export function ExportModelConfirmBanner({ values, onSaved, today }: Props) {
+export function ExportModelConfirmBanner({ values, onSaved, ended: serverEnded, today }: Props) {
   const [pending, setPending] = useState<Model | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +27,7 @@ export function ExportModelConfirmBanner({ values, onSaved, today }: Props) {
     return null;
   }
 
-  const ended = salderingEnded(today ?? new Date());
+  const ended = serverEnded ?? salderingEnded(today ?? new Date());
   const mismatch = ended ? null : exportModelMismatchWarning(values.exportPriceModel);
   const busy = pending !== null;
 
@@ -43,7 +45,8 @@ export function ExportModelConfirmBanner({ values, onSaved, today }: Props) {
       });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) {
-        setError(typeof b.detail === "string" ? b.detail : "Opslaan mislukt");
+        setError(b.detail === "saldering_ended" ? EXPORT_MODEL_BANNER.endedError
+          : typeof b.detail === "string" ? b.detail : "Opslaan mislukt");
         return;
       }
       onSaved({

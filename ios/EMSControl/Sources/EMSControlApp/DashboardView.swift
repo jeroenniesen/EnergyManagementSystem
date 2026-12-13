@@ -798,6 +798,7 @@ private struct SalderingCard: View {
         case .ended: return String(localized: "Net metering has ended")
         default:
             let days = change.daysLeft ?? 0
+            if days <= 0 { return String(localized: "Net metering ends today") }
             return days == 1 ? String(localized: "Net metering ends tomorrow")
                 : String(localized: "Net metering ends in \(days) days")
         }

@@ -61,7 +61,7 @@ class StartAdviceScoring:
     grid_limit_w: float | None = None
     appliance_power_w: float = DEFAULT_APPLIANCE_POWER_W
     export_model: str = "spot_minus_tax"
-    energy_tax_eur_per_kwh: float = 0.13
+    energy_tax_eur_per_kwh: float = ETAX_2027
     fixed_feed_in_eur_per_kwh: float = 0.01
     export_fee_eur_per_kwh: float = 0.0
     site_tz: ZoneInfo | None = None

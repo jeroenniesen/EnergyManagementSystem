@@ -49,7 +49,7 @@ class TradingConfig:
     discharged_today_kwh: float | None = 0.0
     daily_min_savings_eur: float = 0.20
     export_price_model: str = "spot_minus_tax"
-    energy_tax_eur_per_kwh: float = 0.13
+    energy_tax_eur_per_kwh: float = ETAX_2027
     fixed_feed_in_eur_per_kwh: float = 0.01
     # 2027: supplier refunds energy tax on grid kWh that were only stored and fed back
     # (Rijksoverheid 7 Dec 2026). Off = assume the double tax (conservative).
@@ -319,13 +319,21 @@ def _build_path_t(
         risk_margin_eur_per_kwh=cfg.risk_margin_eur_per_kwh,
     )
 
+    # Supplier refund (2027): a bought kWh that is exported gets its energy tax back, so a slot
+    # can pay off for buy-to-sell even when the double-taxed credit sits under break-even.
+    # score_t_plan still credits the refund on the bought share only.
+    refund = (
+        cfg.energy_tax_eur_per_kwh
+        if cfg.battery_tax_refund and cfg.export_price_model != "net_metering" else 0.0
+    )
+
     def export_net(p: PriceSlot) -> float:
-        return _export_credit(p.eur_per_kwh, cfg) - be
+        return _export_credit(p.eur_per_kwh, cfg) + refund - be
 
     by_export = sorted(horizon, key=lambda p: (-export_net(p), p.start))
     profitable = [
         p for p in by_export
-        if export_net(p) > 1e-9 and _export_credit(p.eur_per_kwh, cfg) > 0
+        if export_net(p) > 1e-9 and _export_credit(p.eur_per_kwh, cfg) + refund > 0
     ]
     if not profitable:
         return None, 0.0, 0.0, (

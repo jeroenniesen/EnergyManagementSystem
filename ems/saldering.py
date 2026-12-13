@@ -45,6 +45,29 @@ NOTICE_KEY = "saldering_ending"
 SWITCHED_KEY = "saldering_switched"
 
 
+TAX_MIGRATED_KEY = "prices.energy_tax_2027_migrated"
+
+
+def tax_migration_writes(stored: dict[str, Any]) -> dict[str, Any]:
+    """Boot-time, once: a stored copy of the old €0.13 default becomes the 2027 rate. The marker
+    (also written by every explicit save of the tax, see api) keeps a deliberate 0.13."""
+    if stored.get(TAX_MIGRATED_KEY):
+        return {}
+    if stored.get("prices.energy_tax_eur_per_kwh") == LEGACY_DEFAULT_ENERGY_TAX:
+        return {"prices.energy_tax_eur_per_kwh": ENERGY_TAX_2027_EUR_PER_KWH,
+                TAX_MIGRATED_KEY: True}
+    return {}
+
+
+def model_for_day(current: str, day: str | date, *, switched_from: str | None) -> str:
+    """Export model to value one local day with: days before the end date keep saldering when EMS
+    switched this household away from it (finance is per day; December stays December)."""
+    day_str = day.isoformat() if isinstance(day, date) else str(day)[:10]
+    if switched_from == "net_metering" and day_str < SALDERING_END.isoformat():
+        return "net_metering"
+    return current
+
+
 def saldering_ended(today: date) -> bool:
     return today >= SALDERING_END
 
@@ -88,12 +111,31 @@ def export_change(
         return {**base, "phase": "upcoming", "will_switch": model == "net_metering",
                 "show_on_home": days_left <= NOTICE_DAYS + 7}
     since = (today - SALDERING_END).days
+    if model == "net_metering":
+        # Date passed but the switch has not run yet (first minutes of the year, or a retry):
+        # say what is about to happen, never "nothing changes".
+        return {**base, "phase": "upcoming", "will_switch": True, "show_on_home": True}
     if switched_at:
         return {**base, "phase": "switched", "will_switch": False, "switched_at": switched_at,
                 "show_on_home": since < AFTER_CARD_DAYS}
     if since < AFTER_CARD_DAYS:
         return {**base, "phase": "ended", "will_switch": False, "show_on_home": since < 3}
     return None
+
+
+def net_metering_disabled(schema: list[dict], today: date) -> list[dict]:
+    """Settings schema for the UI: from the end date `net_metering` is shown but not selectable."""
+    if net_metering_allowed(today):
+        return schema
+    out = []
+    for row in schema:
+        if row.get("key") == EXPORT_MODEL_KEY:
+            disabled = list(row.get("disabled_options") or [])
+            if "net_metering" not in disabled:
+                disabled.append("net_metering")
+            row = {**row, "disabled_options": disabled}
+        out.append(row)
+    return out
 
 
 def notice_text(today: date) -> tuple[str, str]:
