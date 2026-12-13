@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "ios/**"
+      - ".github/workflows/ios.yml"
   push:
     branches: [main]
     paths:
