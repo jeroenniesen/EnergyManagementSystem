@@ -16,7 +16,7 @@
 #
 # What it does (idempotent, no sudo, no system-wide changes):
 #   1. installs `uv` (user-local) if missing — manages Python 3.12 for you
-#   2. uses your Node if present (>=18), else downloads a repo-local Node just for the build
+#   2. uses your Node if present (>=20.19 or >=22.12, what Vite 8 needs), else downloads a repo-local Node just for the build
 #      (skipped for a release package from GitHub Releases: its dashboard is prebuilt)
 #   3. builds the React dashboard (unless prebuilt) and syncs the Python environment
 #   4. installs LaunchAgent (macOS) or a systemd user service (Linux), plus the external watchdog
@@ -27,7 +27,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
-NODE_VERSION="v22.11.0"
+NODE_VERSION="v22.24.0"
 LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 # External watchdog (#478): a separate, short-lived check every minute — it notices when EMS itself
@@ -85,10 +85,19 @@ if [ -f ems/web/static/dist/.prebuilt ] && [ -f ems/web/static/dist/index.html ]
    && [ "$(cat ems/web/static/dist/.prebuilt)" = "$(bash scripts/frontend-hash.sh 2>/dev/null || true)" ]; then
   PREBUILT=1
 fi
-node_major() { node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'; }
+# Vite 8 (the dashboard build) needs Node ^20.19 or >=22.12; an older Node fails mid-build.
+node_ok() {
+  local v major minor
+  v="$(node -v 2>/dev/null | sed -E 's/^v//')" || return 1
+  major="${v%%.*}"; minor="$(echo "$v" | cut -d. -f2)"
+  [ "$major" -ge 23 ] 2>/dev/null && return 0
+  [ "$major" -eq 22 ] 2>/dev/null && [ "$minor" -ge 12 ] && return 0
+  [ "$major" -eq 20 ] 2>/dev/null && [ "$minor" -ge 19 ] && return 0
+  return 1
+}
 if [ "$PREBUILT" = 1 ]; then
   say "Dashboard is prebuilt (release package); Node is not needed"
-elif command -v node >/dev/null 2>&1 && [ "$(node_major)" -ge 18 ] 2>/dev/null; then
+elif command -v node >/dev/null 2>&1 && node_ok; then
   say "Using existing Node $(node -v)"
 else
   arch="$(uname -m)"; [ "$arch" = "arm64" ] && narch="arm64" || narch="x64"
