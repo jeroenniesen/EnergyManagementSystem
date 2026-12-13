@@ -101,7 +101,7 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         applies="restart",
     ),
     SettingsField(
-        "connection.use_live_prices", "Use live Tibber prices", "bool", False, "connection",
+        "connection.use_live_prices", "Use live prices", "bool", False, "connection",
         help="Fetch real day-ahead prices from Tibber. Off = a simulated day/night price curve.",
         applies="restart",
     ),
@@ -124,6 +124,20 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "prices.tibber_token", "Tibber access token", "secret", "", "prices",
         help="Personal token from developer.tibber.com. Stored locally; leave blank to keep the "
         "current value.", applies="restart",
+    ),
+    # Homeowner review gap 7: the supplier card (Settings → Prices) renders these two (the
+    # generic field list skips them, see SUPPLIER_CARD_KEYS in Settings.tsx).
+    SettingsField(
+        "prices.supplier", "Energy supplier", "text", "", "prices",
+        help="Preset id of your dynamic-contract supplier ('' = Tibber, as before). A supplier "
+        "other than Tibber uses the public day-ahead price plus the markup below.",
+        applies="restart",
+    ),
+    SettingsField(
+        "prices.supplier_markup_eur_per_kwh", "Supplier markup", "number", 0.0, "prices",
+        help="The supplier's markup per kWh incl. VAT (inkoopvergoeding), added to the "
+        "day-ahead price. Not used with Tibber.",
+        min=0.0, max=0.5, step=0.0005, unit="€/kWh", applies="restart",
     ),
     SettingsField(
         "prices.backup_fixed_eur_per_kwh", "Backup fixed import price", "number", 0.0, "prices",
@@ -1420,6 +1434,15 @@ def validate_settings(
                 clean[key] = normalize_ha_url(str(result))
             except ValueError as exc:
                 errors[key] = str(exc)
+            continue
+        if key == "prices.supplier":
+            from ems.suppliers import ID_RE
+
+            text = str(result or "").strip()
+            if text and not ID_RE.match(text):
+                errors[key] = "unknown supplier id"
+                continue
+            clean[key] = text
             continue
         if key == "consumers.quiet_hours":
             from ems.consumers.start_advice import quiet_hours_error

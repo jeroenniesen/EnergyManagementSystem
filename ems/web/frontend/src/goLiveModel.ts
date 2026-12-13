@@ -105,8 +105,8 @@ const CHECK_COPY = localized<Record<string, CheckCopy>>({
       fail: "EMS draait nog niet op je eigen meters en batterij. Rond de installatie af en herstart.",
     },
     live_prices: {
-      ok: "EMS gebruikt live Tibber-prijzen.",
-      fail: "EMS gebruikt nog geen live Tibber-prijzen. Vul je token in en herstart.",
+      ok: "EMS gebruikt live stroomprijzen.",
+      fail: "EMS gebruikt nog geen live stroomprijzen. Kies je leverancier (bij Tibber: vul je token in) en herstart.",
     },
     battery_reachable: {
       ok: "De batterij reageert.",
@@ -127,8 +127,8 @@ const CHECK_COPY = localized<Record<string, CheckCopy>>({
       fail: "EMS isn't running on your own meters and battery yet. Finish setup and restart.",
     },
     live_prices: {
-      ok: "EMS uses live Tibber prices.",
-      fail: "EMS isn't using live Tibber prices yet. Add your token and restart.",
+      ok: "EMS uses live power prices.",
+      fail: "EMS isn't using live power prices yet. Pick your supplier (Tibber: add your token) and restart.",
     },
     battery_reachable: {
       ok: "The battery answers.",

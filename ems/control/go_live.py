@@ -121,8 +121,9 @@ def evaluate(inp: GoLiveInputs) -> GoLiveReadiness:
         ),
         GoLiveCheck(
             "live_prices", inp.live_prices,
-            "running on live Tibber prices" if inp.live_prices
-            else "not running on live Tibber prices yet — add the token, then restart",
+            "running on live prices" if inp.live_prices
+            else "not running on live prices yet — pick your supplier "
+            "(Tibber: add the token), then restart",
         ),
         GoLiveCheck(
             "battery_reachable", inp.battery_reachable is True,

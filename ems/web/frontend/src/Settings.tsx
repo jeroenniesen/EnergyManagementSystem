@@ -11,6 +11,7 @@ import { AdminAccess } from "./Admin";
 import { RemoteSection } from "./RemoteSection";
 import { localized } from "./i18n";
 import { AutomationBoundsCard } from "./AutomationBounds";
+import { SUPPLIER_CARD_KEYS, SupplierCard } from "./SupplierCard";
 import { apiFetch, clearToken } from "./auth";
 import {
   SETTINGS_SECTION_IDS,
@@ -934,7 +935,7 @@ export function Settings({
     : new Set([...CAR_TAB_KEYS, ...COMMISSIONING_KEYS]);
 
   function isFieldVisible(f: SettingField): boolean {
-    if (hiddenFieldKeys.has(f.key)) return false;
+    if (hiddenFieldKeys.has(f.key) || SUPPLIER_CARD_KEYS.has(f.key)) return false;
     const rules = f.visible_when;
     if (!rules) return true;
     return Object.entries(rules).every(([k, need]) => edited[k] === need);
@@ -1767,6 +1768,14 @@ export function Settings({
                       void refreshRestartCapability();
                     })();
                   }}
+                />
+              )}
+
+              {active === "prices" && (
+                <SupplierCard
+                  values={edited}
+                  canOperate={canOperate}
+                  onPatch={(patch) => setEdited((prev) => ({ ...prev, ...patch }))}
                 />
               )}
 

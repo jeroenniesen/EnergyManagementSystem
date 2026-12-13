@@ -191,6 +191,8 @@ class TibberPriceSource:
     returns immediately so control stays in self-use (reporting-only on backup prices).
     """
 
+    provider_label = "Tibber"
+
     def __init__(
         self,
         token: str,
@@ -325,9 +327,9 @@ class TibberPriceSource:
         self._serving_fixed_backup = bool(slots)
         if slots:
             _log.warning(
-                "Tibber unavailable with no last-good cache; serving fixed-tariff backup "
+                "%s unavailable with no last-good cache; serving fixed-tariff backup "
                 "(%d slots) — control stays in self-use",
-                len(slots),
+                self.provider_label, len(slots),
             )
         return slots
 
@@ -341,9 +343,14 @@ class TibberPriceSource:
         except Exception:
             pass  # persistence is best-effort; never break a price read over it
 
+    def _fetch_parsed(self) -> list[PriceSlot]:
+        """One network fetch → normalised 15-min slots. Overridden by the day-ahead adapter."""
+        data = self._post(self.endpoint, self.token, {"query": PRICE_QUERY})
+        return parse_price_info(data, self.home_index)
+
     def slots(self) -> list[PriceSlot]:
         if not self.token:
-            _log.warning("Tibber token not set; no prices")
+            _log.warning("%s token not set; no prices", self.provider_label)
             self._serving_fixed_backup = False
             return []
         # Throttle: serve the cache until the next allowed fetch. One request per window regardless
@@ -362,8 +369,7 @@ class TibberPriceSource:
                     return self._cached
                 return self._slots_from_fallback()
             try:
-                data = self._post(self.endpoint, self.token, {"query": PRICE_QUERY})
-                parsed = parse_price_info(data, self.home_index)
+                parsed = self._fetch_parsed()
                 if parsed:
                     self._cached = parsed
                     self.fetched_at = now
@@ -386,12 +392,12 @@ class TibberPriceSource:
                 if self._cached:
                     self._serving_fixed_backup = False
                     _log.warning(
-                        "Tibber price fetch failed (%s: %s); serving cached prices",
-                        type(exc).__name__, exc,
+                        "%s price fetch failed (%s: %s); serving cached prices",
+                        self.provider_label, type(exc).__name__, exc,
                     )
                     return self._cached
                 _log.warning(
-                    "Tibber price fetch failed (%s: %s); trying fixed-tariff backup",
-                    type(exc).__name__, exc,
+                    "%s price fetch failed (%s: %s); trying fixed-tariff backup",
+                    self.provider_label, type(exc).__name__, exc,
                 )
                 return self._slots_from_fallback()
