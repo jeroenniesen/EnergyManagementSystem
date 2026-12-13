@@ -41,7 +41,7 @@
   --price-expensive: #f08a72;
   --price-cheap-soft: rgba(90, 162, 224, 0.16);
   --price-cheap-text: #8cc0ee;
-  --grid-charge: #9a8fe6;
+  --grid-charge: #e27bbf; /* magenta: apart from house violet, cheap blue and dear coral */
   --price-normal-soft: rgba(139, 149, 165, 0.18);
   --price-normal-text: #c3cad6;
   --price-expensive-soft: rgba(240, 138, 114, 0.16);
@@ -87,7 +87,7 @@
   --price-expensive: #d9603f;
   --price-cheap-soft: #e1edf8;
   --price-cheap-text: #1f5f99;
-  --grid-charge: #6a5fc0;
+  --grid-charge: #b23a86;
   --price-normal-soft: #eceff4;
   --price-normal-text: #4a5462;
   --price-expensive-soft: #fbe6df;
@@ -705,8 +705,9 @@ body {
   stroke-width: 2;
   opacity: 0.22;
 }
+/* A normal-price bar is neutral; only cheap (blue) and dear (coral) hours carry a colour. */
 .plan-story-prices rect {
-  fill: var(--winter);
+  fill: var(--muted);
   opacity: 0.38;
 }
 .plan-story-prices rect.plan-story-price-cheap { fill: var(--price-cheap); opacity: 0.7; }
@@ -751,10 +752,10 @@ body {
    the only dashed line on the chart. */
 .plan-story-soc-forecast {
   stroke: var(--accent);
-  stroke-opacity: 0.45;
+  stroke-width: 1.75;
 }
 .plan-story-soc-dot.plan-story-soc-recorded { fill: var(--accent); }
-.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--accent); fill-opacity: 0.45; }
+.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--accent); }
 .plan-story-references line {
   stroke: var(--muted);
   stroke-width: 1.4;
@@ -762,9 +763,9 @@ body {
 }
 .plan-story-references .plan-story-target {
   stroke: var(--muted);
-  stroke-width: 1;
+  stroke-width: 1.5;
   stroke-dasharray: none;
-  opacity: 0.6;
+  opacity: 1;
 }
 .plan-story-now line { stroke: var(--text); stroke-width: 1; opacity: 0.55; }
 .plan-story-action-ribbon { opacity: 0.88; stroke: var(--panel); stroke-width: 1; }
@@ -776,7 +777,7 @@ body {
 .plan-story-ribbon-base.action-idle { fill: var(--muted); }
 .plan-story-ribbon-line { stroke: var(--panel); stroke-width: 2; opacity: 0.75; }
 .plan-story-actual-key { border-top-color: var(--accent); }
-.plan-story-forecast-key { border-top-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.plan-story-forecast-key { border-top-color: var(--accent); border-top-width: 1px; }
 .legend-dot.plan-story-legend-action {
   width: 18px;
   height: 8px;
@@ -3494,7 +3495,6 @@ body {
   font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.money-card-value.is-good { color: var(--text); } /* money in ink: teal means battery (phase 3) */
 .money-card-value.is-calm { color: var(--text); font-size: 1.15rem; }
 .money-card-none { color: var(--muted); font-size: 0.95rem; }
 .money-card-days { color: var(--muted); font-size: 0.75rem; }

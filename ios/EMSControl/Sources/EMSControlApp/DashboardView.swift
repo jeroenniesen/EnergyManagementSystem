@@ -785,10 +785,10 @@ private struct DayGlanceChart: View {
                     .foregroundStyle(color(band.tier).opacity(0.18))
                 }
                 ForEach(glance.soc) { point in
-                    // One chart language (phase 3): the battery is solid teal; only the reserve is dashed.
+                    // One chart language (phase 3): the battery is a solid teal line, as on the plan.
                     LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc))
-                        .foregroundStyle(themeColor(theme.accent).opacity(0.6))
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .foregroundStyle(themeColor(theme.accent))
+                        .lineStyle(StrokeStyle(lineWidth: 2))
                         .interpolationMethod(.monotone)
                 }
                 RuleMark(x: .value("Now", glance.now))
@@ -817,7 +817,7 @@ private struct DayGlanceChart: View {
                             path.move(to: CGPoint(x: 0, y: 4))
                             path.addLine(to: CGPoint(x: 16, y: 4))
                         }
-                        .stroke(themeColor(theme.accent).opacity(0.6), style: StrokeStyle(lineWidth: 2.5))
+                        .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 2))
                         .frame(width: 16, height: 8)
                         Text("Battery plan")
                     }
@@ -1596,7 +1596,7 @@ private struct PlanTimeline: View {
             Label("Measured", systemImage: "line.horizontal.3")
         }
         if forecast.contains(where: { $0.socPct != nil }) {
-            Label("Forecast", systemImage: "ellipsis")
+            Label("Forecast", systemImage: "minus")
         } else {
             Text("Forecast unavailable")
         }
@@ -1625,8 +1625,9 @@ private struct PlanTimeline: View {
                     } else {
                         LineMark(x: .value("Time", point.date), y: .value("Charge", point.value),
                                  series: .value("Series", "forecast-\(run)"))
-                            .lineStyle(StrokeStyle(lineWidth: 2))
-                            .foregroundStyle(themeColor(theme.accent).opacity(0.5))
+                            // Same teal as measured, thinner: full contrast, and the width tells them apart.
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .foregroundStyle(themeColor(theme.accent))
                     }
                 }
             }
@@ -1668,8 +1669,9 @@ private struct PlanTimeline: View {
                 Chart {
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(.secondary)
                     ForEach(prices) { point in
+                        // Neutral bars: blue is kept for "cheap" (dashboard redesign phase 3).
                         BarMark(x: .value("Time", point.date), y: .value("Price", point.value), width: .fixed(3))
-                            .foregroundStyle(themeColor(theme.winter))
+                            .foregroundStyle(themeColor(theme.muted))
                     }
                 }
                 .planTrack(window)

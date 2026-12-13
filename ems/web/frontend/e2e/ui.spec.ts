@@ -489,7 +489,8 @@ test.describe("EMS dashboard", () => {
     await expect(negative).toHaveCSS("fill", palette["--amber"]);
     await expect(negative).toHaveCSS("stroke", palette["--text"]);
     await expect(negative).toHaveCSS("opacity", "0.38");
-    await expect(positive).toHaveCSS("fill", palette["--winter"]);
+    // A normal-price bar is neutral: blue is kept for cheap hours (dashboard redesign phase 3).
+    await expect(positive).toHaveCSS("fill", palette["--muted"]);
     await expect(positive).toHaveCSS("opacity", "0.38");
     const negativeDash = await negative.evaluate((node) =>
       getComputedStyle(node).strokeDasharray.match(/[\d.]+/g)?.map(Number),
@@ -517,7 +518,7 @@ test.describe("EMS dashboard", () => {
     await expect(solar).toHaveCSS("opacity", "0.22");
     // Dagbaan: the target is a quiet solid rule; teal belongs to the battery line alone.
     await expect(page.locator(".plan-story-target")).toHaveCSS("stroke", palette["--muted"]);
-    await expect(page.locator(".plan-story-target")).toHaveCSS("opacity", "0.6");
+    await expect(page.locator(".plan-story-target")).toHaveCSS("opacity", "1");
     await expect(page.locator(".plan-story-now line")).toHaveCSS("stroke", palette["--text"]);
     await expect(page.locator(".plan-story-now line")).toHaveCSS("opacity", "0.55");
   });

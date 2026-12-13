@@ -494,7 +494,7 @@ export function slotTipRows(slot: StorySlot): SlotTipRow[] {
     rows.push({
       label: HOME_PLAN_STORY.tipPrice,
       value: `€${slot.eur_per_kwh.toFixed(2)}/kWh`,
-      color: "var(--winter)",
+      color: "var(--muted)",
     });
   }
   if (finiteNumber(slot.solar_w)) {
