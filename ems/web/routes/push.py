@@ -81,8 +81,27 @@ def build_router(ctx: AppContext) -> APIRouter:
             if type(alerts) is not bool or type(tips) is not bool:
                 return JSONResponse({"detail": "alerts and tips must be booleans"}, status_code=422)
             preferences = (alerts, tips)
+        extra: dict[str, Any] = {}
+        for name in ("car", "weekly"):  # null = follow the tips choice again
+            if name in body:
+                if body[name] is not None and type(body[name]) is not bool:
+                    return JSONResponse({"detail": f"{name} must be a boolean"}, status_code=422)
+                extra[name] = body[name]
+        if "quiet_start" in body or "quiet_end" in body:
+            qs, qe = body.get("quiet_start"), body.get("quiet_end")
+            if qs is None and qe is None:
+                extra["quiet_start"] = extra["quiet_end"] = None
+            elif push_devices.valid_hhmm(qs) and push_devices.valid_hhmm(qe):
+                extra["quiet_start"], extra["quiet_end"] = qs, qe
+            else:
+                return JSONResponse({"detail": "quiet_start and quiet_end must both be HH:MM "
+                                               "or both null"}, status_code=422)
+        if extra and preferences is None:
+            return JSONResponse({"detail": "send alerts and tips with the other choices"},
+                                status_code=422)
         try:
-            ok = await asyncio.to_thread(push_devices.upsert, path, device, preferences=preferences)
+            ok = await asyncio.to_thread(push_devices.upsert, path, device,
+                                         preferences=preferences, extra=extra or None)
         except sqlite3.Error:
             return _busy()
         if not ok:
@@ -111,8 +130,10 @@ def build_router(ctx: AppContext) -> APIRouter:
         path = db_path()
         mine = (await asyncio.to_thread(push_devices.list_devices, path, user=_user(request))
                 if path else [])
-        return {"apns_configured": configured(), "devices": len(mine),
-                "preferences_supported": True}
+        out: dict[str, Any] = {"apns_configured": configured(), "devices": len(mine),
+                               "preferences_supported": True, "categories_supported": True,
+                               "quiet_hours_supported": True}
+        return out
 
     @router.post("/api/push/test", response_model=None)
     async def push_test(request: Request):

@@ -244,6 +244,7 @@ def test_push_routes_register_status_unregister_and_test(tmp_path, monkeypatch):
                                                      "apns_configured": False}
         assert c.get("/api/push/status").json() == {
             "apns_configured": False, "devices": 1, "preferences_supported": True,
+            "categories_supported": True, "quiet_hours_supported": True,
         }
         assert c.post("/api/push/test").status_code == 409            # APNs not configured
         assert c.request("DELETE", "/api/push/devices",

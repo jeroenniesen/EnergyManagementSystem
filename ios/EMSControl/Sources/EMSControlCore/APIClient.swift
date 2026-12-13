@@ -112,7 +112,8 @@ public struct APIClient: Sendable {
             report: reportResult.optional ?? .empty,
             finance: financeResult.optional ?? .empty,
             strategy: strategyResult.optional,
-            carPlan: carPlanResult.optional ?? .empty
+            carPlan: carPlanResult.optional ?? .empty,
+            exportChange: atomic?.exportChange
         )
     }
 
@@ -371,7 +372,8 @@ public struct APIClient: Sendable {
     }
 
     public func registerPushDevice(
-        token: String, env: String, topic: String, alerts: Bool? = nil, tips: Bool? = nil
+        token: String, env: String, topic: String, alerts: Bool? = nil, tips: Bool? = nil,
+        extra: PushExtraChoices? = nil
     ) async throws -> PushDeviceRegistration {
         struct Registration: Encodable {
             let token: String
@@ -379,8 +381,33 @@ public struct APIClient: Sendable {
             let topic: String
             let alerts: Bool?
             let tips: Bool?
+            let extra: PushExtraChoices?
+
+            enum CodingKeys: String, CodingKey {
+                case token, env, topic, alerts, tips, car, weekly
+                case quietStart = "quiet_start"
+                case quietEnd = "quiet_end"
+            }
+
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(token, forKey: .token)
+                try c.encode(env, forKey: .env)
+                try c.encode(topic, forKey: .topic)
+                try c.encodeIfPresent(alerts, forKey: .alerts)
+                try c.encodeIfPresent(tips, forKey: .tips)
+                // Homeowner review gap 4. Servers before it ignore these keys. Quiet hours are
+                // always sent (null clears them).
+                if let extra {
+                    try c.encode(extra.car, forKey: .car)
+                    try c.encode(extra.weekly, forKey: .weekly)
+                    try c.encode(extra.quietStart, forKey: .quietStart)
+                    try c.encode(extra.quietEnd, forKey: .quietEnd)
+                }
+            }
         }
-        let body = Registration(token: token, env: env, topic: topic, alerts: alerts, tips: tips)
+        let body = Registration(token: token, env: env, topic: topic, alerts: alerts, tips: tips,
+                                extra: extra)
         return try await jsonRequest("api/push/devices", method: "POST", body: JSONEncoder().encode(body))
     }
 
@@ -428,6 +455,14 @@ public struct APIClient: Sendable {
         return try await jsonRequest("api/push/test", method: "POST", body: body)
     }
 
+    /// Battery control (BatteryControl.swift): signed with the body when sent from a paired phone
+    /// away from home; the server decides whether this phone may.
+    func sendControl<T: Decodable>(_ path: String, method: String, body: Data?) async throws -> T {
+        try await jsonRequest(path, method: method, body: body)
+    }
+
+    static let remoteControlPaths: Set<String> = ["api/override", "api/override/must-charge"]
+
     private func jsonRequest<T: Decodable>(
         _ path: String, method: String, body: Data? = nil
     ) async throws -> T {
@@ -455,8 +490,11 @@ public struct APIClient: Sendable {
         if let deviceAuthentication {
             let isLANRelayRegistration = !isAway && request.httpMethod == "POST"
                 && request.url == url(Self.relayPushPath)
+            // Away from home the signature covers the body of the battery control routes.
+            let isRemoteControl = isAway && request.httpMethod == "POST"
+                && Self.remoteControlPaths.contains { request.url == url($0) }
             guard request.httpBodyStream == nil,
-                  request.httpBody?.isEmpty != false || isLANRelayRegistration else {
+                  request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired
             }
             do {
@@ -522,6 +560,18 @@ private struct DashboardEnvelope: Decodable, Sendable {
     let status: StatusSnapshot
     let freshness: FreshnessSnapshot?
     let alerts: AlertsSnapshot?
+    let exportChange: ExportChangeSnapshot?
+
+    enum CodingKeys: String, CodingKey { case status, freshness, alerts, exportChange }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decode(StatusSnapshot.self, forKey: .status)
+        freshness = try c.decodeIfPresent(FreshnessSnapshot.self, forKey: .freshness)
+        alerts = try c.decodeIfPresent(AlertsSnapshot.self, forKey: .alerts)
+        // Additive and never allowed to break the atomic read.
+        exportChange = try? c.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange)
+    }
 }
 
 private extension Result {

@@ -274,12 +274,13 @@ def test_low_price_coverage_day_skipped():
 def test_export_credited_under_spot_minus_tax():
     raw, prices = _solar_day()
     cfg = _cfg(
-        **{"prices.export_price_model": "spot_minus_tax", "prices.energy_tax_eur_per_kwh": 0.13}
+        **{"prices.export_price_model": "spot_minus_tax", "prices.energy_tax_eur_per_kwh": 0.12}
     )
     nb = replay_day(raw, prices, [], cfg=cfg).scenarios["no_battery"]
-    # Same 2.05 import cost. Export credit now (price − tax) = 0.20 − 0.13 = 0.07 per kWh:
-    #   6.0 kWh × 0.07 = 0.42  →  cost 2.05 − 0.42 = 1.63  (vs 0.85 under net_metering).
-    assert abs(nb.cost_eur - 1.63) < 1e-9
+    # Same 2.05 import cost. Export credit now (price − tax) = 0.20 − 0.12 = 0.08 per kWh:
+    #   6.0 kWh × 0.08 = 0.48  →  cost 2.05 − 0.48 = 1.57  (vs 0.85 under net_metering).
+    # (0.12, not the old 0.13 default: a stored 0.13 is migrated to the 2027 tax.)
+    assert abs(nb.cost_eur - 1.57) < 1e-9
     assert abs(nb.export_kwh - 6.0) < 1e-9
     # It differs deterministically from explicit net_metering credit.
     nb_net = replay_day(
@@ -291,12 +292,12 @@ def test_export_credited_under_spot_minus_tax():
 @pytest.mark.parametrize(
     ("model", "price", "tax", "fixed", "fee"),
     [
-        ("net_metering", 0.20, 0.13, 0.01, 0.00),
-        ("net_metering", -0.05, 0.13, 0.01, 0.03),
-        ("spot_minus_tax", 0.20, 0.13, 0.01, 0.02),
-        ("spot_minus_tax", -0.05, 0.13, 0.01, 0.00),
-        ("fixed", 0.20, 0.13, 0.01, 0.03),
-        ("fixed", -0.05, 0.13, 0.04, 0.00),
+        ("net_metering", 0.20, 0.12, 0.01, 0.00),
+        ("net_metering", -0.05, 0.12, 0.01, 0.03),
+        ("spot_minus_tax", 0.20, 0.12, 0.01, 0.02),
+        ("spot_minus_tax", -0.05, 0.1065, 0.01, 0.00),
+        ("fixed", 0.20, 0.12, 0.01, 0.03),
+        ("fixed", -0.05, 0.12, 0.04, 0.00),
     ],
 )
 def test_replay_export_valuation_matches_economic_snapshot(model, price, tax, fixed, fee):
@@ -329,14 +330,14 @@ def test_replay_cost_includes_export_fee_end_to_end():
     cfg = _cfg(
         **{
             "prices.export_price_model": "spot_minus_tax",
-            "prices.energy_tax_eur_per_kwh": 0.13,
+            "prices.energy_tax_eur_per_kwh": 0.12,
             "grid_fees.export_fee_eur_per_kwh": 0.02,
         }
     )
     result = replay_day(raw, prices, [], cfg=cfg).scenarios["no_battery"]
-    # Baseline spot-minus-tax cost is 1.63; six exported kWh incur an additional
-    # 0.02 €/kWh export fee, so the replay total must be 1.75.
-    assert result.cost_eur == pytest.approx(1.75)
+    # Baseline spot-minus-tax cost is 1.57; six exported kWh incur an additional
+    # 0.02 €/kWh export fee, so the replay total must be 1.69.
+    assert result.cost_eur == pytest.approx(1.69)
 
 
 # --- 7. A/B override changes the result deterministically -----------------------------------------

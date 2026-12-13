@@ -471,6 +471,8 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
     public let finance: FinanceSnapshot
     public let strategy: StrategySnapshot?
     public var carPlan: CarPlanSnapshot = .empty
+    /// End of saldering (1 Jan 2027). Additive `/api/dashboard.export_change`; nil on older servers.
+    public var exportChange: ExportChangeSnapshot? = nil
 
     public var isDemo: Bool { serverName.lowercased().contains("demo") }
 
@@ -501,8 +503,10 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         report: ReportSnapshot,
         finance: FinanceSnapshot,
         strategy: StrategySnapshot? = nil,
-        carPlan: CarPlanSnapshot = .empty
+        carPlan: CarPlanSnapshot = .empty,
+        exportChange: ExportChangeSnapshot? = nil
     ) {
+        self.exportChange = exportChange
         self.generatedAt = generatedAt
         self.serverName = serverName
         self.cacheTTLSeconds = cacheTTLSeconds
@@ -562,6 +566,7 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         case finance
         case strategy
         case carPlan
+        case exportChange
     }
 
     public init(from decoder: Decoder) throws {
@@ -582,7 +587,8 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
             report: try container.decodeIfPresent(ReportSnapshot.self, forKey: .report) ?? .empty,
             finance: try container.decodeIfPresent(FinanceSnapshot.self, forKey: .finance) ?? .empty,
             strategy: try container.decodeIfPresent(StrategySnapshot.self, forKey: .strategy),
-            carPlan: try container.decodeIfPresent(CarPlanSnapshot.self, forKey: .carPlan) ?? .empty
+            carPlan: try container.decodeIfPresent(CarPlanSnapshot.self, forKey: .carPlan) ?? .empty,
+            exportChange: try? container.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange)
         )
     }
 
@@ -604,7 +610,44 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         try container.encode(finance, forKey: .finance)
         try container.encodeIfPresent(strategy, forKey: .strategy)
         try container.encode(carPlan, forKey: .carPlan)
+        try container.encodeIfPresent(exportChange, forKey: .exportChange)
     }
+}
+
+/// `/api/dashboard.export_change` (ems/saldering.py): what the end of saldering on 1 Jan 2027
+/// means for this household. Every field is optional so a future server can drop one safely.
+public struct ExportChangeSnapshot: Codable, Equatable, Sendable {
+    public enum Phase: String, Codable, Sendable { case upcoming, switched, ended }
+
+    public let date: String?
+    public let daysLeft: Int?
+    public let phase: Phase?
+    public let willSwitch: Bool?
+    public let showOnHome: Bool?
+    public let exportModel: String?
+    public let energyTaxEurPerKwh: Double?
+    public let exportFeeEurPerKwh: Double?
+    public let batteryTaxRefund: Bool?
+    public let switchedAt: String?
+
+    public init(date: String? = "2027-01-01", daysLeft: Int?, phase: Phase?, willSwitch: Bool?,
+                showOnHome: Bool?, exportModel: String? = nil, energyTaxEurPerKwh: Double? = nil,
+                exportFeeEurPerKwh: Double? = nil, batteryTaxRefund: Bool? = nil,
+                switchedAt: String? = nil) {
+        self.date = date
+        self.daysLeft = daysLeft
+        self.phase = phase
+        self.willSwitch = willSwitch
+        self.showOnHome = showOnHome
+        self.exportModel = exportModel
+        self.energyTaxEurPerKwh = energyTaxEurPerKwh
+        self.exportFeeEurPerKwh = exportFeeEurPerKwh
+        self.batteryTaxRefund = batteryTaxRefund
+        self.switchedAt = switchedAt
+    }
+
+    /// Show the Home card only for a phase this app knows and when the server says so.
+    public var isVisibleOnHome: Bool { phase != nil && showOnHome == true }
 }
 
 public struct StatusSnapshot: Codable, Equatable, Sendable {
@@ -2007,6 +2050,8 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
     public let provisionalPrices: Bool?
     public let nextTripSupported: Bool?
     public let canOperate: Bool?
+    /// Vacation mode: no charging advice while away (servers before it: absent).
+    public let pausedForAway: Bool?
 
     public static let empty = CarPlanSnapshot(
         enabled: false,
@@ -2031,7 +2076,8 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         nextTrip: CarNextTrip? = nil,
         provisionalPrices: Bool? = nil,
         nextTripSupported: Bool? = nil,
-        canOperate: Bool? = nil
+        canOperate: Bool? = nil,
+        pausedForAway: Bool? = nil
     ) {
         self.enabled = enabled
         self.needsAnchor = needsAnchor
@@ -2045,6 +2091,7 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         self.provisionalPrices = provisionalPrices
         self.nextTripSupported = nextTripSupported
         self.canOperate = canOperate
+        self.pausedForAway = pausedForAway
     }
 }
 

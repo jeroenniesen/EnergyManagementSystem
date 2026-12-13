@@ -6,7 +6,9 @@ socket it came in on, never from a header. Everything here is deny by default:
 
 - remote access off (``remote.enabled``, default off) → every request is 404;
 - only ``GET`` on an explicit allowlist of read routes; anything else is 404 — writes, settings,
-  users, tokens, invites, export, admin, restart, login and the SPA alike;
+  users, tokens, invites, export, admin, restart, login and the SPA alike — except the battery
+  control routes (``REMOTE_CONTROL_ROUTES``), only for a phone the admin allowed control, with the
+  body covered by the signature and a tight per-phone budget (homeowner review gap 2);
 - the credential must be a paired phone's **device token with a valid signature** (#503,
   ``docs/remote-pairing.md``): VIEW-scoped and bound to a Secure Enclave key. Sessions and LAN
   access tokens are refused remotely: the ADR wants remote credentials separate from LAN ones.
@@ -28,6 +30,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from .devices import MAX_SIGNED_BODY, REMOTE_CONTROL_BODY_PATHS, REMOTE_CONTROL_ROUTES
 from .devices import DeviceAuthError as DeviceRefused
 
 # Read routes the iOS app uses, exact paths only. Adding a route here is a security decision:
@@ -62,6 +65,8 @@ REMOTE_READ_PATHS: frozenset[str] = frozenset({
     "/api/car/sessions",
     "/api/explainer",
     "/api/faq",
+    "/api/override",              # the state the battery screen shows (no side effects)
+    "/api/override/must-charge",
 })
 LIVENESS_PATH = "/health/live"
 # FastAPI GET routes do not answer HEAD (405), so HEAD is only served for liveness.
@@ -79,9 +84,14 @@ FAIL_LIMIT = 20
 LOCKOUT_S = 300.0
 PER_TOKEN_WINDOW_S = 60.0
 PER_TOKEN_LIMIT = 240
+# Battery commands per phone: a person, not a loop (each one may write the battery at once).
+CONTROL_WINDOW_S = 3600.0
+CONTROL_LIMIT = 6
+CONTROL_DAY_LIMIT = 12
 
-# (token, ASGI scope) -> principal or None; raises DeviceRefused for a refused device token.
-Resolver = Callable[[str, Any], Awaitable[Any]]
+# (token, ASGI scope, signed body or None) -> principal or None; raises DeviceRefused for a
+# refused device token.
+Resolver = Callable[[str, Any, bytes | None], Awaitable[Any]]
 
 
 class _FailureLimiter:
@@ -108,21 +118,26 @@ class _FailureLimiter:
 
 
 class _TokenRate:
-    """At most PER_TOKEN_LIMIT requests per PER_TOKEN_WINDOW_S per token (fixed window)."""
+    """At most `limit` requests per `window` seconds per token (fixed window)."""
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, clock: Callable[[], float] = time.monotonic, *,
+                 window: float | None = None, limit: int | None = None):
         self._clock = clock
+        self._window = window
+        self._limit = limit
         self._windows: dict[Any, tuple[float, int]] = {}
 
     def allow(self, key: Any) -> bool:
         now = self._clock()
         start, count = self._windows.get(key, (now, 0))
-        if now - start >= PER_TOKEN_WINDOW_S:
+        window = PER_TOKEN_WINDOW_S if self._window is None else self._window
+        limit = PER_TOKEN_LIMIT if self._limit is None else self._limit
+        if now - start >= window:
             start, count = now, 0
         if len(self._windows) > 10_000:
             self._windows.clear()
         self._windows[key] = (start, count + 1)
-        return count + 1 <= PER_TOKEN_LIMIT
+        return count + 1 <= limit
 
 
 def remote_credential_ok(principal: Any) -> bool:
@@ -136,6 +151,35 @@ async def _json(send, status: int, body: dict[str, Any], extra: list | None = No
                (b"cache-control", b"no-store"), *(extra or [])]
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": data})
+
+
+async def _read_body(receive, limit: int) -> bytes | None:
+    """The whole request body, or None once it passes ``limit`` bytes."""
+    chunks, size = [], 0
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            return b"".join(chunks)
+        chunk = message.get("body", b"")
+        size += len(chunk)
+        if size > limit:
+            return None
+        chunks.append(chunk)
+        if not message.get("more_body", False):
+            return b"".join(chunks)
+
+
+def _replay(body: bytes):
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    return receive
 
 
 def _bearer(scope) -> str:
@@ -156,6 +200,8 @@ class RemoteGate:
         self._resolve = resolve
         self.failures = _FailureLimiter(clock)
         self.rate = _TokenRate(clock)
+        self.control_rate = _TokenRate(clock, window=CONTROL_WINDOW_S, limit=CONTROL_LIMIT)
+        self.control_day = _TokenRate(clock, window=86400.0, limit=CONTROL_DAY_LIMIT)
 
     async def __call__(self, scope, receive, send):
         kind = scope["type"]
@@ -174,7 +220,8 @@ class RemoteGate:
         if path == LIVENESS_PATH and method in LIVENESS_METHODS:
             await _json(send, 200, {"status": "ok"})
             return
-        if method not in READ_METHODS or path not in REMOTE_READ_PATHS:
+        is_control = (method, path) in REMOTE_CONTROL_ROUTES
+        if not is_control and (method not in READ_METHODS or path not in REMOTE_READ_PATHS):
             await _json(send, 404, {"detail": "not found"})
             return
         if self._resolve is None:
@@ -184,8 +231,14 @@ class RemoteGate:
         if not token:
             await _json(send, 401, {"detail": "unauthorized"})
             return
+        body: bytes | None = None
+        if is_control and path in REMOTE_CONTROL_BODY_PATHS:
+            body = await _read_body(receive, MAX_SIGNED_BODY)
+            if body is None:
+                await _json(send, 413, {"detail": "request body too large"})
+                return
         try:
-            principal = await self._resolve(token, scope)
+            principal = await self._resolve(token, scope, body)
         except DeviceRefused as exc:
             # A known device token (256-bit, so not a guess), refused with a reason the app acts
             # on (re-pair, fix the clock): no failure count or lockout, which would hide it.
@@ -207,8 +260,19 @@ class RemoteGate:
             await _json(send, 429, {"detail": "slow down"},
                         [(b"retry-after", str(int(PER_TOKEN_WINDOW_S)).encode())])
             return
+        if is_control:
+            if not getattr(principal, "remote_control", False):
+                await _json(send, 403, {"detail": "remote_control_off"})
+                return
+            if not (self.control_rate.allow(rate_key) and self.control_day.allow(rate_key)):
+                await _json(send, 429, {"detail": "slow down"},
+                            [(b"retry-after", str(int(CONTROL_WINDOW_S)).encode())])
+                return
+            if body is not None:
+                receive = _replay(body)
         headers = [(k, v) for k, v in scope.get("headers", []) if k not in _DROP_HEADERS]
         # The device's signature (and its one-time nonce) is checked once, here; the app takes the
         # principal from the scope, which no client can set.
         await self.app({**scope, "headers": headers, "ems_remote": True,
+                        "ems_remote_control": is_control,
                         "ems_device_principal": principal}, receive, send)

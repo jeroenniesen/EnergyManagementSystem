@@ -4752,6 +4752,8 @@ test.describe("EMS dashboard", () => {
     ];
 
     async function mockUnconfirmedExport(page: Page, model = "spot_minus_tax") {
+      // Saldering is only offered before 1 Jan 2027: pin the browser date.
+      await page.clock.setFixedTime(new Date("2026-12-20T12:00:00"));
       let saved: Record<string, unknown> = {};
       await page.route("**/api/settings", async (route) => {
         if (route.request().method() === "POST") {
@@ -4787,8 +4789,8 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       const banner = page.getByTestId("export-model-banner");
       await expect(banner).toBeVisible();
-      await expect(banner).toContainText("Kies je exportmodel (saldering of vanaf 2027)");
-      await expect(page.locator(".topbar")).not.toContainText("Kies je exportmodel");
+      await expect(banner).toContainText("Saldering stopt op 1 januari 2027");
+      await expect(page.locator(".topbar")).not.toContainText("Saldering stopt");
     });
 
     test("hides after choosing saldering and posts export model + confirmed", async ({ page }) => {

@@ -25,6 +25,8 @@ import {
   exportModelFromSettingsValues,
   type ExportModelBannerValues,
 } from "./ExportModelConfirmBanner";
+import { type AwayStatus, VacationBanner } from "./VacationCard";
+import { SalderingCard, salderingEndedFrom, type ExportChange } from "./SalderingCard";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
   CAR_BADGE,
@@ -579,6 +581,7 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [freshness, setFreshness] = useState<FreshnessMap | null>(null);
   const [deviceHealth, setDeviceHealth] = useState<DeviceHealth | null>(null);
+  const [exportChange, setExportChange] = useState<ExportChange | null>(null);
   const [story, setStory] = useState<EnergyStoryData | null>(null);
   const [batteryPlan, setBatteryPlan] = useState<
     BatteryPlanData | null
@@ -651,6 +654,7 @@ export function App() {
   // the fetch below reconciles with the server's canonical value.
   const [theme, setTheme] = useState<Theme>(readStoredTheme);
   const [exportModelBanner, setExportModelBanner] = useState<ExportModelBannerValues | null>(null);
+  const [away, setAway] = useState<AwayStatus | null>(null);
   // While a strategy write is in flight, suppress the background poll's strategy update so the
   // optimistic selection doesn't flicker back to the old value mid-request.
   const strategyPending = useRef(false);
@@ -766,8 +770,12 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
+        export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
+        setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -789,6 +797,8 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
+          export_change?: ExportChange | null;
         }) => {
           if (alive) applyCore(value);
         })
@@ -892,8 +902,12 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
+        export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
+        setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -915,6 +929,8 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
+          export_change?: ExportChange | null;
         }) => {
           if (!alive) return;
           applyCore(value);
@@ -1228,7 +1244,20 @@ export function App() {
         </section>
       )}
 
-      {view === "dashboard" && !error && (
+      {view === "dashboard" && !error && <VacationBanner away={away} />}
+
+      {view === "dashboard" && !error && exportChange?.show_on_home && (
+        <SalderingCard change={exportChange}>
+          <ExportModelConfirmBanner
+            values={exportModelBanner}
+            ended={salderingEndedFrom(exportChange)}
+            onSaved={(patch) =>
+              setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
+            }
+          />
+        </SalderingCard>
+      )}
+      {view === "dashboard" && !error && !exportChange?.show_on_home && (
         <ExportModelConfirmBanner
           values={exportModelBanner}
           onSaved={(patch) =>

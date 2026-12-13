@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from ems.consumers.selection import default_device_ids_json
 from ems.ev_schedule import default_schedule
 from ems.ha_url import normalize_ha_url
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH
 
 
 @dataclass(frozen=True)
@@ -147,10 +148,19 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         show_in_settings=False,
     ),
     SettingsField(
-        "prices.energy_tax_eur_per_kwh", "Export energy tax", "number", 0.13, "prices",
-        help="Energy tax subtracted from the spot price when export is valued at spot-minus-tax "
-        "(post-2027 dynamic contracts).",
+        "prices.energy_tax_eur_per_kwh", "Export energy tax", "number",
+        ENERGY_TAX_2027_EUR_PER_KWH, "prices",
+        help="Energy tax subtracted from the all-in price when export is valued at "
+        "spot-minus-tax (post-2027 dynamic contracts). 2027: €0.1065/kWh incl. VAT.",
         min=0.0, max=0.5, step=0.005, unit="€/kWh", advanced=True,
+    ),
+    SettingsField(
+        "prices.battery_tax_refund", "Supplier refunds battery energy tax", "bool", False,
+        "prices",
+        help="From 2027 a supplier may refund the energy tax on grid power that was only stored "
+        "in the battery and fed back (no double tax). Turn on only when your supplier confirms "
+        "it does this; trading then values bought-and-exported kWh without the tax.",
+        advanced=True,
     ),
     SettingsField(
         "prices.fixed_feed_in_eur_per_kwh", "Fixed feed-in tariff", "number", 0.01, "prices",
@@ -838,6 +848,25 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the cheapest window to plug in the car before it needs to leave. Advisory only — the "
         "EMS never controls the car.",
     ),
+    # Homeowner review gap 3: vacation mode. Local dates, inclusive; both empty = off.
+    SettingsField(
+        "away.start", "Away from", "text", "", "away",
+        help="First day nobody is home (YYYY-MM-DD). EMS then plans for the house's always-on "
+        "load only, so it buys less power from the grid. Leave empty when you are home.",
+        show_in_settings=False,  # own Vakantie section (web) and screen (app)
+    ),
+    SettingsField(
+        "away.end", "Away until", "text", "", "away",
+        help="Last day nobody is home (YYYY-MM-DD), at most 60 days after the first.",
+        show_in_settings=False,
+    ),
+    SettingsField(
+        "away.pause_car_advice", "No charging advice for the car while away", "bool", True,
+        "away",
+        help="On: no plug-in or charging advice while you are away. EMS never controls the car "
+        "either way.",
+        show_in_settings=False,
+    ),
     SettingsField(
         "ev.car_id", "Car", "text", "", "ev",
         help="Pick your car so capacity and AC limit are right.",
@@ -1440,6 +1469,17 @@ def validate_settings(
                 errors[key] = "the install date cannot be in the future"
                 continue
             clean[key] = parsed.isoformat() if parsed else ""
+        if key in ("away.start", "away.end"):
+            from datetime import date as _date
+
+            text = str(result or "").strip()
+            if text:
+                try:
+                    _date.fromisoformat(text)
+                except ValueError:
+                    errors[key] = "enter a date as YYYY-MM-DD"
+                    continue
+            clean[key] = text
             continue
         if key == "consumers.quiet_hours":
             from ems.consumers.start_advice import quiet_hours_error
@@ -1476,6 +1516,13 @@ def validate_settings(
             clean["control.grid_limit_w"] = GRID_FUSE_PRESET_W[fuse]
         elif fuse == "unset":
             clean["control.grid_limit_w"] = float(SETTINGS_BY_KEY["control.grid_limit_w"].default)
+    if "away.start" in clean and "away.end" in clean:
+        from ems.vacation import window_error
+
+        err = window_error(clean["away.start"], clean["away.end"])
+        if err:
+            errors["away.end"] = err
+            del clean["away.start"], clean["away.end"]
     # #341: do not invent prices.export_model_confirmed here. effective_settings() re-validates
     # the whole store on read; confirmation is applied only by POST /api/settings.
     return clean, errors
