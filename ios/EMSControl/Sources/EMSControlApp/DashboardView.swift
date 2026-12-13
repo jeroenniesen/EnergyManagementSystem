@@ -14,6 +14,8 @@ struct DashboardView: View {
     let openSavings: (InsightsPeriod) -> Void
     let openCar: (CarDashboardDestination) -> Void
     @State private var showsSettings = false
+    @State private var isDuoCover = false
+    @State private var selectedPlanDate: Date?
     @State private var showsBatteryControl = false
 
     private enum Route: Hashable {
@@ -25,103 +27,44 @@ struct DashboardView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                if let snapshot = dashboardStore.snapshot {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if let route = dashboardStore.connectionRoute {
-                            Label(LocalizedStringKey(route.messageKey),
-                                  systemImage: route == .home ? "house" : "location")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(themeColor(theme.muted))
-                        }
-                        if dashboardStore.failureState.showUnreachableBanner {
-                            UnreachableFailureBanner(
-                                lastUpdatedAt: dashboardStore.lastUpdatedAt,
-                                theme: theme,
-                                remoteFailure: dashboardStore.failureState.remoteFailure,
-                                retry: { await dashboardStore.refresh() }
-                            )
-                            if let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {
-                                batteryReading(soc, lastKnown: true)
-                                    .dashboardCard(theme)
+            DuoViewport(supportsColumns: !dashboardStore.failureState.showUnreachableBanner) { layout in
+                ScrollView {
+                    if let snapshot = dashboardStore.snapshot {
+                        if let columns = layout.columns {
+                            columns.arrange {
+                                VStack(alignment: .leading, spacing: 20) {
+                                    connectionStatus
+                                    houseStatus(snapshot)
+                                    washTip
+                                    priceNow
+                                    savingsSection(snapshot)
+                                    systemLink
+                                }
+                                .padding(.horizontal, 16)
+                            } trailing: {
+                                VStack(alignment: .leading, spacing: 20) {
+                                    if snapshot.batteryPlan != .empty {
+                                        PlanTimeline(plan: snapshot.batteryPlan, story: snapshot.energyStory,
+                                                     fixedTariff: snapshot.status.pricesKind == "fixed_backup",
+                                                     theme: theme, section: .preview, referenceDate: snapshot.generatedAt,
+                                                     selectedDate: $selectedPlanDate)
+                                            .dashboardCard(theme)
+                                    }
+                                    nextSection(snapshot)
+                                    dayGlance(snapshot)
+                                }
+                                .padding(.horizontal, 16)
                             }
+                            .padding(.vertical, 12)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("dashboard.duo.columns")
                         } else {
-                            if let alert = primaryAlert(in: snapshot) {
-                                alertPreview(alert)
-                            }
-                            currentState(snapshot)
-                            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-                                Button {
-                                    showsBatteryControl = true
-                                } label: {
-                                    Label("battery.control.open", systemImage: "slider.horizontal.3")
-                                }
-                                .buttonStyle(.bordered)
-                                .accessibilityIdentifier("dashboard.batteryControl")
-                            }
-                            // End of saldering on 1 Jan 2027 (additive server field; old servers omit it).
-                            if let change = snapshot.exportChange, change.isVisibleOnHome {
-                                SalderingCard(change: change, theme: theme)
-                                    .dashboardCard(theme)
-                            }
-                            // Dashboard alignment: "Stroom nu" — same block as the web dashboard.
-                            TimelineView(.everyMinute) { context in
-                                if !dashboardStore.demoSessionActive,
-                                   let status = dashboardStore.priceOverview?.status(at: context.date) {
-                                    PriceNowCard(status: status, now: context.date, theme: theme)
-                                        .dashboardCard(theme)
-                                }
-                            }
-                            TimelineView(.everyMinute) { context in
-                                let advice = dashboardStore.washAdvice(at: context.date).advice
-                                if dashboardStore.demoSessionActive || advice != nil {
-                                    Button {
-                                        washNotificationText = nil
-                                        path.append(.washTip)
-                                    } label: {
-                                        DashboardRow(
-                                            symbol: "washer",
-                                            title: washTipHeadline(advice, at: context.date),
-                                            subtitle: washTipSummary(advice),
-                                            eyebrow: "Wash tip"
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .dashboardGroup(theme, tint: themeColor(theme.accent).opacity(0.10))
-                                    .accessibilityIdentifier("dashboard.washTip")
-                                }
-                            }
-                            // Dashboard alignment: the day at a glance (cheap/expensive hours + battery plan),
-                            // same story as the web chart; tap opens the full battery plan.
-                            TimelineView(.everyMinute) { context in
-                                if !dashboardStore.demoSessionActive,
-                                   let glance = DayGlance(snapshot: snapshot,
-                                                          prices: dashboardStore.priceOverview,
-                                                          now: context.date) {
-                                    NavigationLink(value: Route.plan) {
-                                        DayGlanceChart(glance: glance, theme: theme)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .dashboardCard(theme)
-                                    .accessibilityIdentifier("dashboard.dayGlance")
-                                }
-                            }
-                            nextSection(snapshot)
-                            savingsSection(snapshot)
-                            NavigationLink(value: Route.system) {
-                                DashboardRow(symbol: "waveform.path.ecg", title: "System details")
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("dashboard.system")
-                            .dashboardGroup(theme)
+                            singleColumn(snapshot)
                         }
                     }
-                    .frame(maxWidth: 620)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
                 }
             }
+            .onDuoCoverChange { isDuoCover = $0 }
             .background(themeColor(theme.background).ignoresSafeArea())
             .emsDemoBanner()
             .navigationTitle("Dashboard")
@@ -169,7 +112,7 @@ struct DashboardView: View {
                         BatteryPlanDetailView(
                             snapshot: snapshot, theme: theme,
                             isOffline: dashboardStore.failureState.showUnreachableBanner,
-                            lastContact: dashboardStore.lastUpdatedAt
+                            lastContact: dashboardStore.lastUpdatedAt, selectedDate: $selectedPlanDate
                         )
                     }
                 case .notifications:
@@ -264,18 +207,147 @@ struct DashboardView: View {
         .onChange(of: notificationRouter.navigationRevision) { _, _ in openPushDestination() }
     }
 
-    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> LocalizedStringKey {
+    private func singleColumn(_ snapshot: MobileDashboardSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            connectionStatus
+            if dashboardStore.failureState.showUnreachableBanner {
+                UnreachableFailureBanner(
+                    lastUpdatedAt: dashboardStore.lastUpdatedAt,
+                    theme: theme,
+                    remoteFailure: dashboardStore.failureState.remoteFailure,
+                    retry: { await dashboardStore.refresh() }
+                )
+                if let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {
+                    batteryReading(soc, lastKnown: true).dashboardCard(theme)
+                }
+            } else {
+                houseStatus(snapshot)
+                if isDuoCover {
+                    washTip
+                    nextSection(snapshot)
+                    savingsSection(snapshot)
+                    priceNow
+                    dayGlance(snapshot)
+                } else {
+                    priceNow
+                    washTip
+                    dayGlance(snapshot)
+                    nextSection(snapshot)
+                    savingsSection(snapshot)
+                }
+                systemLink
+            }
+        }
+        .frame(maxWidth: 620)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var connectionStatus: some View {
+        if let route = dashboardStore.connectionRoute {
+            Label(LocalizedStringKey(route.messageKey), systemImage: route == .home ? "house" : "location")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(themeColor(theme.muted))
+        }
+    }
+
+    @ViewBuilder private func houseStatus(_ snapshot: MobileDashboardSnapshot) -> some View {
+        if let alert = primaryAlert(in: snapshot) {
+            alertPreview(alert)
+        }
+        currentState(snapshot)
+        if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+            Button {
+                showsBatteryControl = true
+            } label: {
+                Label("battery.control.open", systemImage: "slider.horizontal.3")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("dashboard.batteryControl")
+        }
+        // Older servers omit this additive field.
+        if let change = snapshot.exportChange, change.isVisibleOnHome {
+            SalderingCard(change: change, theme: theme)
+                .dashboardCard(theme)
+        }
+    }
+
+    private var priceNow: some View {
+        TimelineView(.everyMinute) { context in
+            if !dashboardStore.demoSessionActive,
+               let status = dashboardStore.priceOverview?.status(at: context.date) {
+                PriceNowCard(status: status, now: context.date, theme: theme).dashboardCard(theme)
+            }
+        }
+    }
+
+    private var washTip: some View {
+        TimelineView(.everyMinute) { context in
+            let advice = dashboardStore.washAdvice(at: context.date).advice
+            if dashboardStore.demoSessionActive || advice != nil {
+                Button {
+                    washNotificationText = nil
+                    path.append(.washTip)
+                } label: {
+                    if isDuoCover, case let .wait(start, end, _) = advice,
+                       Calendar.current.isDate(start, inSameDayAs: end) {
+                        let time = "\(start.formatted(date: .omitted, time: .shortened))–\(end.formatted(date: .omitted, time: .shortened))"
+                        DashboardRow(symbol: "washer", title: LocalizedStringKey(time),
+                                     subtitle: washTipHeadline(advice, at: context.date),
+                                     eyebrow: "Wash tip")
+                    } else if isDuoCover, dashboardStore.demoSessionActive, advice == nil {
+                        DashboardRow(symbol: "washer", title: LocalizedStringKey(washTipSummary(nil)),
+                                     subtitle: String(localized: "Wash or run the dishwasher"),
+                                     eyebrow: "Wash tip")
+                    } else {
+                        DashboardRow(symbol: "washer",
+                                     title: LocalizedStringKey(washTipHeadline(advice, at: context.date)),
+                                     subtitle: washTipSummary(advice), eyebrow: "Wash tip")
+                    }
+                }
+                .buttonStyle(.plain)
+                .dashboardGroup(theme, tint: themeColor(theme.accent).opacity(0.10))
+                .accessibilityIdentifier("dashboard.washTip")
+            }
+        }
+    }
+
+    private func dayGlance(_ snapshot: MobileDashboardSnapshot) -> some View {
+        TimelineView(.everyMinute) { context in
+            if !dashboardStore.demoSessionActive,
+               let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
+                NavigationLink(value: Route.plan) {
+                    DayGlanceChart(glance: glance, theme: theme)
+                }
+                .buttonStyle(.plain)
+                .dashboardCard(theme)
+                .accessibilityIdentifier("dashboard.dayGlance")
+            }
+        }
+    }
+
+    private var systemLink: some View {
+        NavigationLink(value: Route.system) {
+            DashboardRow(symbol: "waveform.path.ecg", title: "System details")
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.system")
+        .dashboardGroup(theme)
+    }
+
+    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> String {
         switch advice {
         case .startNow:
-            return "Wash or run the dishwasher now"
+            return String(localized: "Wash or run the dishwasher now")
         case .wait(let start, _, _):
             return Calendar.current.isDate(start, inSameDayAs: now)
-                ? "Wash or run the dishwasher later today"
-                : "Wash or run the dishwasher tomorrow"
+                ? String(localized: "Wash or run the dishwasher later today")
+                : String(localized: "Wash or run the dishwasher tomorrow")
         case .flat:
-            return "Wash whenever suits you"
+            return String(localized: "Wash whenever suits you")
         case nil:
-            return "Wash or run the dishwasher later today"
+            return String(localized: "Wash or run the dishwasher later today")
         }
     }
 
@@ -1056,12 +1128,69 @@ private struct BatteryPlanDetailView: View {
     let theme: EMSTheme
     let isOffline: Bool
     let lastContact: Date?
+    @Binding var selectedDate: Date?
     @Environment(\.requestEMSHelp) private var requestHelp
 
     private var plan: BatteryPlanSnapshot { snapshot.batteryPlan }
     private var story: EnergyStorySnapshot { snapshot.energyStory }
 
     var body: some View {
+        let showsTimeline = !isOffline && plan != .empty
+        DuoViewport(supportsColumns: showsTimeline, supportsTabletop: showsTimeline) { layout in
+            if showsTimeline {
+                switch layout {
+                case let .tabletop(top, gap, bottom):
+                    VStack(spacing: gap) {
+                        ScrollView {
+                            timeline(.chart, chartHeight: min(220, max(100, top - 108))).padding(16)
+                        }
+                        .frame(height: top)
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                timeline(.controls)
+                                summary
+                                planDetails
+                                energyTotals
+                            }
+                            .padding(16)
+                        }
+                        .frame(height: bottom)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("dashboard.plan.tabletop")
+                case let .columns(columns):
+                    ScrollView {
+                        columns.arrange {
+                            VStack(alignment: .leading, spacing: 18) {
+                                summary
+                                timeline(.chart)
+                            }
+                            .padding(16)
+                        } trailing: {
+                            VStack(alignment: .leading, spacing: 18) {
+                                timeline(.controls)
+                                planDetails
+                                energyTotals
+                            }
+                            .padding(16)
+                        }
+                    }
+                    .accessibilityIdentifier("dashboard.plan.columns")
+                default:
+                    singleColumn
+                }
+            } else {
+                singleColumn
+            }
+        }
+        .background(themeColor(theme.background).ignoresSafeArea())
+        .emsDemoBanner()
+        .navigationTitle("Battery plan")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("dashboard.plan.detail")
+    }
+
+    private var singleColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if isOffline {
@@ -1075,117 +1204,128 @@ private struct BatteryPlanDetailView: View {
                                 .dashboardCard(theme)
                         }
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let summary = nonEmpty(plan.summary) {
-                                Text(summary).font(.title3.weight(.semibold))
-                            } else if let action = nonEmpty(plan.currentAction) {
-                                LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
-                            }
-                        }
-                        .dashboardCard(theme)
-
-                        PlanTimeline(plan: plan, story: story,
-                                     fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme)
-                            .dashboardCard(theme)
-
-                        if plan.deviation.message != nil || !plan.warnings.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if let deviation = nonEmpty(plan.deviation.message), deviation != plan.summary {
-                                    Text(deviation).font(.subheadline)
-                                }
-                                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
-                                    Label(warning, systemImage: "exclamationmark.triangle")
-                                        .font(.subheadline)
-                                }
-                            }
-                            .dashboardCard(theme)
-                        }
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            LabeledContent("Home battery now", value: percent(snapshot.status.socPct ?? plan.currentSocPct))
-                            LabeledContent("Reserve", value: percent(plan.reserveSocPct))
-                            if let target = plan.targetSocPct {
-                                LabeledContent("Battery target", value: percent(target))
-                                if let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
-                                    LabeledContent("Target deadline", value: deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                                }
-                            }
-                            if let topUp = plan.plannedGridTopupKwh {
-                                LabeledContent("Planned grid top-up",
-                                               value: topUp > 0.05 ? kwh(topUp) : String(localized: "None planned"))
-                            }
-                        }
-                        .font(.subheadline)
-                        .dashboardCard(theme)
-
-                        DisclosureGroup("Why this plan?") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                if let action = nonEmpty(plan.currentAction) {
-                                    LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action))
-                                }
-                                if let reason = nonEmpty(plan.currentReason) { Text(reason) }
-                                if plan.reason != nil {
-                                    DecisionReasonDetailsView(reason: plan.reason, theme: theme)
-                                }
-                                if let validation = snapshot.decision.planValidation {
-                                    Text(validation.ok ? "Plan validation passed" : "Plan validation needs attention")
-                                        .font(.headline)
-                                    ForEach(Array(validation.findings.enumerated()), id: \.offset) { _, finding in
-                                        Text(finding.message)
-                                    }
-                                }
-                            }
-                            .padding(.top, 12)
-                        }
-                        .dashboardCard(theme)
-                        .accessibilityIdentifier("dashboard.plan.why")
-                        Button("Ask for an explanation") {
-                            requestHelp(HelpTopic(title: String(localized: "Battery plan"),
-                                                  question: String(localized: "Why is the battery using this plan?"),
-                                                  status: plan.status, date: snapshot.generatedAt))
-                        }
+                        summary
+                        timeline(.full)
+                        planDetails
                     }
-
-                    if plan.status != "data_stale", let totals = story.totals {
-                        DisclosureGroup("Plan energy and costs") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                if let headline = nonEmpty(story.headline) ?? nonEmpty(snapshot.chargeNeed.reason) {
-                                    Text(headline).fontWeight(.semibold)
-                                }
-                                if let assessment = nonEmpty(story.onTrack?.message) {
-                                    Text(assessment)
-                                }
-                                LabeledContent("Grid cost", value: euro(totals.gridCostEur))
-                                LabeledContent("Grid import", value: kwh(totals.importKwh))
-                                LabeledContent("Grid export", value: kwh(totals.exportKwh))
-                                LabeledContent("Solar", value: kwh(totals.solarKwh))
-                                LabeledContent("Battery charged", value: kwh(totals.chargeKwh))
-                                LabeledContent("Battery discharged", value: kwh(totals.dischargeKwh))
-                                LabeledContent("Powered by you", value: percent(totals.selfSufficiencyPct))
-                                if let recent = story.recentReview?.message, !recent.isEmpty {
-                                    Text(recent).foregroundStyle(.secondary)
-                                }
-                                ForEach(story.trustMarkers ?? [], id: \.self) { marker in
-                                    Label(marker, systemImage: "info.circle")
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .font(.subheadline)
-                            .padding(.top, 12)
-                        }
-                        .dashboardCard(theme)
-                    }
+                    energyTotals
                 }
             }
             .frame(maxWidth: 620)
             .padding(16)
             .frame(maxWidth: .infinity)
         }
-        .background(themeColor(theme.background).ignoresSafeArea())
-        .emsDemoBanner()
-        .navigationTitle("Battery plan")
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("dashboard.plan.detail")
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let summary = nonEmpty(plan.summary) {
+                Text(summary).font(.title3.weight(.semibold))
+            } else if let action = nonEmpty(plan.currentAction) {
+                LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
+            }
+        }
+        .dashboardCard(theme)
+    }
+
+    @ViewBuilder private var planDetails: some View {
+        let deviation = nonEmpty(plan.deviation.message).flatMap { $0 == plan.summary ? nil : $0 }
+        if deviation != nil || !plan.warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if let deviation {
+                    Text(deviation).font(.subheadline)
+                }
+                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                }
+            }
+            .dashboardCard(theme)
+        }
+
+        VStack(alignment: .leading, spacing: 10) {
+            LabeledContent("Home battery now", value: percent(snapshot.status.socPct ?? plan.currentSocPct))
+            LabeledContent("Reserve", value: percent(plan.reserveSocPct))
+            if let target = plan.targetSocPct {
+                LabeledContent("Battery target", value: percent(target))
+                if let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
+                    LabeledContent("Target deadline", value: deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                }
+            }
+            if let topUp = plan.plannedGridTopupKwh {
+                LabeledContent("Planned grid top-up",
+                               value: topUp > 0.05 ? kwh(topUp) : String(localized: "None planned"))
+            }
+        }
+        .font(.subheadline)
+        .dashboardCard(theme)
+
+        DisclosureGroup("Why this plan?") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let action = nonEmpty(plan.currentAction) {
+                    LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action))
+                }
+                if let reason = nonEmpty(plan.currentReason) { Text(reason) }
+                if plan.reason != nil {
+                    DecisionReasonDetailsView(reason: plan.reason, theme: theme)
+                }
+                if let validation = snapshot.decision.planValidation {
+                    Text(validation.ok ? "Plan validation passed" : "Plan validation needs attention")
+                        .font(.headline)
+                    ForEach(Array(validation.findings.enumerated()), id: \.offset) { _, finding in
+                        Text(finding.message)
+                    }
+                }
+            }
+            .padding(.top, 12)
+        }
+        .dashboardCard(theme)
+        .accessibilityIdentifier("dashboard.plan.why")
+        Button("Ask for an explanation") {
+            requestHelp(HelpTopic(title: String(localized: "Battery plan"),
+                                  question: String(localized: "Why is the battery using this plan?"),
+                                  status: plan.status, date: snapshot.generatedAt))
+        }
+    }
+
+    @ViewBuilder private var energyTotals: some View {
+        if plan.status != "data_stale", let totals = story.totals {
+            DisclosureGroup("Plan energy and costs") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let headline = nonEmpty(story.headline) ?? nonEmpty(snapshot.chargeNeed.reason) {
+                        Text(headline).fontWeight(.semibold)
+                    }
+                    if let assessment = nonEmpty(story.onTrack?.message) {
+                        Text(assessment)
+                    }
+                    LabeledContent("Grid cost", value: euro(totals.gridCostEur))
+                    LabeledContent("Grid import", value: kwh(totals.importKwh))
+                    LabeledContent("Grid export", value: kwh(totals.exportKwh))
+                    LabeledContent("Solar", value: kwh(totals.solarKwh))
+                    LabeledContent("Battery charged", value: kwh(totals.chargeKwh))
+                    LabeledContent("Battery discharged", value: kwh(totals.dischargeKwh))
+                    LabeledContent("Powered by you", value: percent(totals.selfSufficiencyPct))
+                    if let recent = story.recentReview?.message, !recent.isEmpty {
+                        Text(recent).foregroundStyle(.secondary)
+                    }
+                    ForEach(story.trustMarkers ?? [], id: \.self) { marker in
+                        Label(marker, systemImage: "info.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.top, 12)
+            }
+            .dashboardCard(theme)
+        }
+    }
+
+    private func timeline(_ section: PlanTimeline.Section, chartHeight: CGFloat = 126) -> some View {
+        PlanTimeline(plan: plan, story: story,
+                     fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme,
+                     section: section, referenceDate: snapshot.generatedAt,
+                     chartHeight: chartHeight, selectedDate: $selectedDate)
+            .dashboardCard(theme)
     }
 }
 
@@ -1268,9 +1408,16 @@ private struct PlanTimeline: View {
     let story: EnergyStorySnapshot
     let fixedTariff: Bool
     let theme: EMSTheme
+    let section: Section
+    let referenceDate: Date
+    var chartHeight: CGFloat = 126
+    @Binding var selectedDate: Date?
     @State private var chartSelection: Date?
-    @State private var selectedDate: Date?
     @State private var showsReadout = false
+
+    enum Section {
+        case full, preview, chart, controls
+    }
 
     private var actual: [BatteryPlanPoint] {
         plan.graph.actualSoc.isEmpty
@@ -1310,30 +1457,27 @@ private struct PlanTimeline: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Battery charge").font(.headline).accessibilityAddTraits(.isHeader)
+            if section != .controls {
+                Text("Battery charge").font(.headline).accessibilityAddTraits(.isHeader)
+            }
             if let window, !times.isEmpty {
-                if (actual + forecast).contains(where: { point in
-                    point.socPct != nil && ISOTimestamp.parse(point.ts).map(window.contains) == true
-                }) {
-                    socChart(window)
-                    ViewThatFits(in: .horizontal) {
-                        HStack { legend }
-                        VStack(alignment: .leading) { legend }
-                    }
-                } else {
-                    Text("Battery measurements and forecast unavailable").foregroundStyle(.secondary)
+                if section != .controls {
+                    chargeChart(window)
                 }
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 12) {
-                        priceTrack(window)
-                        solarTrack(window)
-                        actionTrack(window)
-                    }
-                    .padding(.top, 8)
-                } label: {
-                    Text("Prices, solar and actions").frame(minHeight: 44, alignment: .leading)
+                if section == .preview, let date = focusedTime, let index = times.firstIndex(of: date) {
+                    timePicker(date, index: index)
+                    chargeReadings(at: date)
                 }
-                timeReadout
+                if section == .controls {
+                    Text("Read timeline by time").font(.headline).accessibilityAddTraits(.isHeader)
+                    timeDetails
+                }
+                if section == .full || section == .controls {
+                    tracks(window)
+                }
+                if section == .full {
+                    timeReadout
+                }
             } else {
                 Text("The timeline appears when planning data is available.").foregroundStyle(.secondary)
             }
@@ -1343,6 +1487,33 @@ private struct PlanTimeline: View {
             guard let selected else { return }
             selectedDate = selected
             showsReadout = true
+        }
+    }
+
+    @ViewBuilder private func chargeChart(_ window: ClosedRange<Date>) -> some View {
+        if (actual + forecast).contains(where: { point in
+            point.socPct != nil && ISOTimestamp.parse(point.ts).map(window.contains) == true
+        }) {
+            socChart(window)
+            ViewThatFits(in: .horizontal) {
+                HStack { legend }
+                VStack(alignment: .leading) { legend }
+            }
+        } else {
+            Text("Battery measurements and forecast unavailable").foregroundStyle(.secondary)
+        }
+    }
+
+    private func tracks(_ window: ClosedRange<Date>) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                priceTrack(window)
+                solarTrack(window)
+                actionTrack(window)
+            }
+            .padding(.top, 8)
+        } label: {
+            Text("Prices, solar and actions").frame(minHeight: 44, alignment: .leading)
         }
     }
 
@@ -1390,7 +1561,7 @@ private struct PlanTimeline: View {
             if let target = plan.targetSocPct {
                 RuleMark(y: .value("Target", target)).foregroundStyle(.secondary)
             }
-            if selectedDate != nil, let focusedTime {
+            if section != .full || selectedDate != nil, let focusedTime {
                 RuleMark(x: .value("Selected time", focusedTime)).foregroundStyle(.secondary)
             }
         }
@@ -1404,7 +1575,7 @@ private struct PlanTimeline: View {
             }
         }
         .chartXSelection(value: $chartSelection)
-        .frame(height: 126)
+        .frame(height: chartHeight)
         .accessibilityHidden(true)
     }
 
@@ -1485,65 +1656,96 @@ private struct PlanTimeline: View {
 
     private var timeReadout: some View {
         DisclosureGroup(isExpanded: $showsReadout) {
-            if let date = focusedTime, let index = times.firstIndex(of: date) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Button {
-                            selectedDate = times[index - 1]
-                        } label: {
-                            Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
-                        }
-                        .disabled(index == 0)
-                        .accessibilityLabel("Previous time")
-                        Spacer()
-                        Text(date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Button {
-                            selectedDate = times[index + 1]
-                        } label: {
-                            Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
-                        }
-                        .disabled(index == times.count - 1)
-                        .accessibilityLabel("Next time")
-                    }
-                    LabeledContent("Measured", value: percent(actual.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
-                    LabeledContent("Forecast", value: percent(forecast.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
-                    let slot = slots.first { ISOTimestamp.parse($0.start) == date }
-                    LabeledContent("Electricity price", value: price(slot?.eurPerKwh))
-                    let solarPoint = solar.first { ISOTimestamp.parse($0.ts) == date }
-                    LabeledContent("Solar forecast", value: watts(solarPoint?.forecastW))
-                    if let measuredSolar = solarPoint?.actualW {
-                        LabeledContent("Measured solar", value: watts(measuredSolar))
-                    }
-                    if let block = actions.first(where: { block in
-                        guard let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) else { return false }
-                        return date >= start && date < end
-                    }) {
-                        LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(block.action))
-                    } else if let slot {
-                        LabeledContent("Battery action", value: DecisionReasonFormatting.actionLabel(slot.action))
-                    }
-                    Button("Ask about this time") {
-                        let action = actions.first {
-                            guard let start = ISOTimestamp.parse($0.start), let end = ISOTimestamp.parse($0.end)
-                            else { return false }
-                            return start <= date && date < end
-                        }?.action ?? slot?.action
-                        requestHelp(HelpTopic(title: String(localized: "Battery plan"),
-                                              question: String(localized: "What is the battery doing at this time?"),
-                                              status: action, date: date))
-                    }
-                }
-            }
+            timeDetails
         } label: {
             Text("Read timeline by time").frame(minHeight: 44, alignment: .leading)
+        }
+        .onAppear { showsReadout = selectedDate != nil }
+    }
+
+    @ViewBuilder private var timeDetails: some View {
+        if let date = focusedTime, let index = times.firstIndex(of: date) {
+            VStack(alignment: .leading, spacing: 6) {
+                timePicker(date, index: index)
+                chargeReadings(at: date)
+                let slot = slots.first { ISOTimestamp.parse($0.start) == date }
+                let action = actions.first { block in
+                    guard let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) else {
+                        return false
+                    }
+                    return date >= start && date < end
+                }
+                if let action {
+                    LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action.action))
+                } else if let slot {
+                    LabeledContent("Battery action", value: DecisionReasonFormatting.actionLabel(slot.action))
+                }
+                LabeledContent("Electricity price", value: price(slot?.eurPerKwh))
+                let solarPoint = solar.first { ISOTimestamp.parse($0.ts) == date }
+                LabeledContent("Solar forecast", value: watts(solarPoint?.forecastW))
+                if let measuredSolar = solarPoint?.actualW {
+                    LabeledContent("Measured solar", value: watts(measuredSolar))
+                }
+                Button("Ask about this time") {
+                    requestHelp(HelpTopic(title: String(localized: "Battery plan"),
+                                          question: String(localized: "What is the battery doing at this time?"),
+                                          status: action?.action ?? slot?.action, date: date))
+                }
+            }
+        }
+    }
+
+    private func timePicker(_ date: Date, index: Int) -> some View {
+        HStack {
+            Button {
+                selectedDate = times[index - 1]
+            } label: {
+                Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
+            }
+            .disabled(index == 0)
+            .accessibilityLabel("Previous time")
+            Spacer(minLength: 0)
+            Text(date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("dashboard.plan.selectedTime")
+            Spacer(minLength: 0)
+            Button {
+                selectedDate = times[index + 1]
+            } label: {
+                Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
+            }
+            .disabled(index == times.count - 1)
+            .accessibilityLabel("Next time")
+        }
+    }
+
+    private func chargeReadings(at date: Date) -> some View {
+        Group {
+            LabeledContent("Measured", value: percent(actual.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
+            LabeledContent("Forecast", value: percent(forecast.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
         }
     }
 
     private var focusedTime: Date? {
-        guard let selectedDate else { return times.first }
-        return times.min { abs($0.timeIntervalSince(selectedDate)) < abs($1.timeIntervalSince(selectedDate)) }
+        guard let window else { return nil }
+        if let selectedDate, window.contains(selectedDate) {
+            return times.min { abs($0.timeIntervalSince(selectedDate)) < abs($1.timeIntervalSince(selectedDate)) }
+        }
+
+        if let latestMeasurement = chargeTimes(actual, in: window).max() {
+            return latestMeasurement
+        }
+        let forecastTimes = chargeTimes(forecast, in: window)
+        return forecastTimes.filter { $0 >= referenceDate }.min() ?? forecastTimes.max() ?? times.first
+    }
+
+    private func chargeTimes(_ points: [BatteryPlanPoint], in window: ClosedRange<Date>) -> [Date] {
+        points.compactMap { point in
+            guard point.socPct != nil, let date = ISOTimestamp.parse(point.ts), window.contains(date) else {
+                return nil
+            }
+            return date
+        }
     }
 
     private struct Sample: Identifiable {
