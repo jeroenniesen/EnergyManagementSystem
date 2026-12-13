@@ -244,6 +244,7 @@ from ems.web.routes.car import build_router as build_car_router
 from ems.web.routes.car import gather_car_plan
 from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
+from ems.web.routes.cycles import build_router as build_cycles_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -6957,7 +6958,7 @@ def create_app(
     for build in (build_auth_router, build_users_router, build_car_router, build_digest_router,
                   build_notify_router, build_export_router, build_accuracy_router,
                   build_whatif_router, build_reserve_advice_router, build_push_router,
-                  build_remote_router, build_payback_router):
+                  build_remote_router, build_payback_router, build_cycles_router):
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { BatteryCyclesCard } from "./BatteryCycles";
 import { WeekDigest } from "./WeekDigest";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection } from "./FinanceSection";
@@ -687,6 +688,7 @@ export function Insights({
                 );
               })}
             </div>
+            <BatteryCyclesCard />
           </div>
 
           {/* 6. Energy in detail — collapsed: charts, flows, the saving's calculation, gas. */}

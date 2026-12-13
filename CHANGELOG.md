@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Inzichten shows how hard the battery works: full cycles since EMS started counting, the average
+  per day, the last 30 days and the share of the 6000 cycles a home battery typically lasts. New
+  read-only endpoint `GET /api/battery/cycles` (also reachable remotely). The battery reports no
+  state of health, so EMS does not show one.
 - Inzichten shows what EMS has saved since the battery was installed (or since EMS started
   counting). Enter the optional purchase price and install date under Settings → Battery to also
   see a payback range ("terugverdiend tussen 2031 en 2033"). Without a price only the saved total

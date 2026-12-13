@@ -65,6 +65,10 @@ struct InsightsView: View {
                                 ScoreExplanationGrid(report: report, previous: store.previousReport,
                                                      period: store.period, theme: theme)
 
+                                if let cycles = store.batteryCycles, cycles.daysCounted > 0 {
+                                    BatteryCyclesPanel(data: cycles, theme: theme)
+                                }
+
                                 detailBlock(report: report)
                             }
                         }
@@ -725,6 +729,54 @@ private func headline(for report: ReportSnapshot) -> String? {
     }
     return L("Je draaide \(ss)% op eigen zon + batterij\(soFar ? " tot nu toe" : "").",
              "You ran \(ss)% on your own solar + battery\(soFar ? " so far" : "").")
+}
+
+/// Homeowner review gap 6: equivalent full cycles from history against a typical rating.
+private struct BatteryCyclesPanel: View {
+    let data: BatteryCyclesSnapshot
+    let theme: EMSTheme
+
+    private func num(_ v: Double, _ digits: Int = 1) -> String {
+        v.formatted(.number.precision(.fractionLength(0...digits)))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("Batterijcycli", "Battery cycles"))
+                .font(.headline)
+                .foregroundStyle(themeColor(theme.text))
+            Text(L("\(num(data.totalEfc)) volle cycli", "\(num(data.totalEfc)) full cycles"))
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(themeColor(theme.text))
+                .accessibilityIdentifier("insights.cycles.total")
+            if let avg = data.avgPerDay {
+                Text(L("Gemiddeld \(num(avg, 2)) per dag · laatste 30 dagen: \(num(data.last30DaysEfc))",
+                       "On average \(num(avg, 2)) a day · last 30 days: \(num(data.last30DaysEfc))"))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            if let used = data.warrantyUsed {
+                let rated = num(data.warrantyCycles, 0)
+                Text(L("\(num(used * 100))% van \(rated) cycli, wat een thuisbatterij doorgaans meegaat",
+                       "\(num(used * 100))% of the \(rated) cycles a home battery typically lasts"))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.text))
+            }
+            if let years = data.yearsToWarranty {
+                Text(L("In dit tempo duurt het nog ongeveer \(num(years, 0)) jaar voordat die grens bereikt is.",
+                       "At this pace it takes about \(num(years, 0)) more years to reach that."))
+                    .font(.caption)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            Text(L("Eén volle cyclus = de hele batterij één keer laden en ontladen.",
+                   "One full cycle = charging and discharging the whole battery once."))
+                .font(.caption)
+                .foregroundStyle(themeColor(theme.muted))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .insightsCard(theme)
+    }
 }
 
 private struct ScoreExplanationGrid: View {
