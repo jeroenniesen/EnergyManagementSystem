@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Notifications per phone: car charging advice and the weekly overview have their own switch
+  (they follow the tips switch until set), and quiet hours hold tips until they end. Outages
+  always come through. Older apps keep working with alerts and tips only.
+
 ## [0.2.0] - 2026-12-13
 
 Home and Insights now show the same information in the app and on the web, in Dutch.

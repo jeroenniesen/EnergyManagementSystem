@@ -367,7 +367,8 @@ public struct APIClient: Sendable {
     }
 
     public func registerPushDevice(
-        token: String, env: String, topic: String, alerts: Bool? = nil, tips: Bool? = nil
+        token: String, env: String, topic: String, alerts: Bool? = nil, tips: Bool? = nil,
+        extra: PushExtraChoices? = nil
     ) async throws -> PushDeviceRegistration {
         struct Registration: Encodable {
             let token: String
@@ -375,8 +376,33 @@ public struct APIClient: Sendable {
             let topic: String
             let alerts: Bool?
             let tips: Bool?
+            let extra: PushExtraChoices?
+
+            enum CodingKeys: String, CodingKey {
+                case token, env, topic, alerts, tips, car, weekly
+                case quietStart = "quiet_start"
+                case quietEnd = "quiet_end"
+            }
+
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(token, forKey: .token)
+                try c.encode(env, forKey: .env)
+                try c.encode(topic, forKey: .topic)
+                try c.encodeIfPresent(alerts, forKey: .alerts)
+                try c.encodeIfPresent(tips, forKey: .tips)
+                // Homeowner review gap 4. Servers before it ignore these keys. Quiet hours are
+                // always sent (null clears them).
+                if let extra {
+                    try c.encode(extra.car, forKey: .car)
+                    try c.encode(extra.weekly, forKey: .weekly)
+                    try c.encode(extra.quietStart, forKey: .quietStart)
+                    try c.encode(extra.quietEnd, forKey: .quietEnd)
+                }
+            }
         }
-        let body = Registration(token: token, env: env, topic: topic, alerts: alerts, tips: tips)
+        let body = Registration(token: token, env: env, topic: topic, alerts: alerts, tips: tips,
+                                extra: extra)
         return try await jsonRequest("api/push/devices", method: "POST", body: JSONEncoder().encode(body))
     }
 

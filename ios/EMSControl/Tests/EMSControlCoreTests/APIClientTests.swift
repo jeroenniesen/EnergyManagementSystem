@@ -18,6 +18,23 @@ final class APIClientTests: XCTestCase {
         ])
     }
 
+    func testRegisterPushDeviceSendsCategoriesAndClearsQuietHoursWithNull() async throws {
+        let transport = RecordingTransport(data: Data(#"{"registered":true,"apns_configured":true}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        _ = try await client.registerPushDevice(
+            token: "00ab", env: "sandbox", topic: "com.jeroenniesen.emscontrol.dev", alerts: true, tips: false,
+            extra: PushExtraChoices(car: true, weekly: false)
+        )
+
+        let body = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["car"] as? Bool, true)
+        XCTAssertEqual(json["weekly"] as? Bool, false)
+        XCTAssertTrue(json["quiet_start"] is NSNull)
+        XCTAssertTrue(json["quiet_end"] is NSNull)
+    }
+
     func testUnregisterPushDeviceSendsDeviceTokenAndBearer() async throws {
         let transport = RecordingTransport(data: Data(#"{"removed":true}"#.utf8))
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
