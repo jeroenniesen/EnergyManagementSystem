@@ -30,7 +30,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # #251: privacy manifests must be well-formed plists (TestFlight required-reason APIs).
       - name: Lint PrivacyInfo.xcprivacy
@@ -218,7 +218,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Pinned, not "newest on the runner": App Store Connect has refused uploads from a freshly
       # released Xcode for hours (Xcode 27.2, Oct 2026), and a new runner image must not change
       # the toolchain of a release silently. Bump XCODE_VERSION on purpose, in one place.
