@@ -1,6 +1,6 @@
 [project]
 name = "ems-relay"
-version = "0.1.0"
+version = "0.2.0"
 description = "EMS relay: SNI-passthrough remote access and push for EMS Minis (#505)"
 requires-python = ">=3.12"
 license = "MIT"
