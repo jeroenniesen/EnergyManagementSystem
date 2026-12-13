@@ -5,6 +5,24 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+Home and Insights now show the same information in the app and on the web, in Dutch.
+
+- Home (Vandaag / Thuis): the power price now, with cheap and expensive hours in the day chart; one
+  wash advice for the next 24 hours (web, app and the morning push); today's use split by battery,
+  solar and grid; a day-at-a-glance chart in the app.
+- Insights (Inzichten) is rebuilt around your bill: what you paid compared with the previous
+  period, where the money went (car charging, always-on, rest of the house, gas), expensive
+  moments with the cheaper alternative, and what you can do. Battery energy counts at the price it
+  was charged at; solar is free.
+- Kansen (opportunities) moved into Inzichten; old `#opportunities` links still open it.
+- The scores are now called Eigen energie, Slim ingekocht and CO₂ vermeden.
+- New push: "Je auto laadt in een duur uur" when charging later would save at least € 1. On by
+  default; switch it off in Beheer (`notify.ev_expensive`). Advice only: EMS never stops the
+  charger.
+- Dutch amounts use Dutch notation (€ 1,20).
+
 ## [0.1.0] - 2026-12-11
 
 First tagged release. Installs and upgrades now follow releases instead of `main`.
