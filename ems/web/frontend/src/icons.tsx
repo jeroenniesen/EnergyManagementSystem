@@ -17,7 +17,8 @@ export type IconName =
   | "car"
   | "check"
   | "alert"
-  | "bell";
+  | "bell"
+  | "chat";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   // Battery outline (how full it is) — body fills the canvas, terminal nub flush to its right.
@@ -135,6 +136,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="m8 20 4-4 4 4" />
     </>
   ),
+  // Speech bubble (Vraag EMS).
+  chat: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12Z" />,
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

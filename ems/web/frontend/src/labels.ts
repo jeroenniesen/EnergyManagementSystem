@@ -623,6 +623,30 @@ export const PLANNER_PROVENANCE_LABEL: Record<string, string> = {
   summer: "solar-first summer planner",
 };
 
+const PLANNER_PROVENANCE_LABEL_NL: Record<string, string> = {
+  rule_based: "winterplanner",
+  adaptive: "zomerplanner (lerend)",
+  summer: "zomerplanner (zon eerst)",
+};
+
+/** Planner name for the plan caption, in the UI language. */
+export function plannerProvenanceLabel(planner: string): string {
+  const map = currentLang() === "nl" ? PLANNER_PROVENANCE_LABEL_NL : PLANNER_PROVENANCE_LABEL;
+  return map[planner] ?? planner;
+}
+
+const INTELLIGENCE_SHORT_NL: Record<string, string> = {
+  not_active: "nog niet actief",
+  shadow_evaluation: "meekijkend (stuurt niet)",
+  advisory: "adviserend",
+  active: "actief",
+};
+
+/** Short scenario-intelligence state for the plan caption, in the UI language. */
+export function intelligenceShort(state: string): string | undefined {
+  return currentLang() === "nl" ? INTELLIGENCE_SHORT_NL[state] : INTELLIGENCE_COPY[state]?.short;
+}
+
 /** Scenario/ML planning-intelligence layer status (CLAUDE.md honesty ask, feat/ux-batch-3; B-79
  * made this runtime-derived): ems/intelligence/planning.py builds pessimistic/expected/optimistic
  * planning scenarios (E-08); whether it's actually evaluating/steering is now tracked at runtime,
@@ -662,18 +686,18 @@ export const INTELLIGENCE_COPY: Record<string, { label: string; detail: string; 
  */
 export const HOME_ACT = localized({
   nl: {
-    calm: "Niets te doen.",
-    override: "Je stuurt zelf bij — dat stopt vanzelf, of druk hieronder op Stoppen.",
+    calm: "Je hoeft niets te doen.",
+    override: "Je stuurt zelf bij. Dat stopt vanzelf, of zet het terug naar automatisch.",
     unsafe:
-      "EMS zet terug naar zelfgebruik tot meters weer kloppen — niets te doen.",
+      "De batterij regelt het zelf tot de meters weer kloppen. Je hoeft niets te doen.",
     /** F-13 (#313): same copy as DecisionReason.safety_constraint.message on price_fallback. */
     priceFallback: "Geen live Tibber — inkopen uit (fail-safe)",
   },
   en: {
-    calm: "Nothing to do.",
-    override: "Manual control — ends by itself, or clear it below.",
+    calm: "You don't need to do anything.",
+    override: "You're steering manually. It ends by itself, or switch back to automatic.",
     unsafe:
-      "EMS returns to self-consumption until the meters add up again — nothing to do.",
+      "The battery runs itself until the meters add up again. You don't need to do anything.",
     priceFallback: "No live Tibber — buying off (fail-safe)",
   },
 });
@@ -880,7 +904,7 @@ export const HOME_MORE_NEST = localized({
 
 /** Resident must-charge override (#322). Copy is fixed — tests and the API share these strings. */
 export const MUST_CHARGE_OVERRIDE = {
-  title: "Vul tot X% vóór HH:MM",
+  title: "Vul de batterij vóór een tijdstip",
   hint: "Tijdelijk laden voor gasten, vorst of piekangst. Stopt vanzelf op het tijdstip of zodra het doel bereikt is.",
   targetLabel: "Doelpercentage",
   hourLabel: "Klaar vóór",
@@ -974,6 +998,19 @@ export const HOME_EVENING_PEAK = localized({
     uncalibratedSuffix: " (default bands until there is more forecast history)",
   },
 });
+
+/** The plan's quiet confirmations arrive as fixed English API strings (ems/web/api.py
+ *  `_trust_markers`); show them in the UI language. Unknown markers pass through unchanged. */
+const TRUST_MARKER_NL: Record<string, string> = {
+  "Reserve respected": "Reserve blijft staan",
+  "On track for tonight's target": "Op schema voor vanavond",
+  "No grid top-up needed": "Geen bijladen van het net nodig",
+  "Battery covers the evening peak": "Batterij dekt de avondpiek",
+};
+
+export function trustMarkerLabel(marker: string): string {
+  return currentLang() === "nl" ? (TRUST_MARKER_NL[marker] ?? marker) : marker;
+}
 
 /** PlanStory legend / header / axis / tip chrome (B-98). Chart geometry unchanged. */
 export const HOME_PLAN_STORY = localized({

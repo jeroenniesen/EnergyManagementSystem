@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 
 import type { EnergyStoryData, PlanProvenance } from "./EnergyStory";
+import { tr } from "./i18n";
 import {
   HOME_ACT,
   HOME_NIGHT_RESERVE,
@@ -9,7 +10,8 @@ import {
   INTELLIGENCE_COPY,
   COMMIT_SOLAR_P10_LABEL,
   nightReserveOverridesLearned,
-  PLANNER_PROVENANCE_LABEL,
+  intelligenceShort,
+  plannerProvenanceLabel,
 } from "./labels";
 import {
   ACTION_META,
@@ -105,25 +107,31 @@ function ProvenanceCaption({
   ) {
     clauses.push({
       key: "forecast",
-      text: `${provenance.forecast_source} at ${provenance.solar_confidence_pct}% confidence`,
-      title: "The live solar forecast source feeding today's plan.",
+      text: tr(
+        `${provenance.forecast_source} (${provenance.solar_confidence_pct}% zeker)`,
+        `${provenance.forecast_source} at ${provenance.solar_confidence_pct}% confidence`,
+      ),
+      title: tr("De zonvoorspelling waarop het plan van vandaag rust.",
+        "The live solar forecast source feeding today's plan."),
     });
   }
   if (provenance?.planner) {
     clauses.push({
       key: "planner",
-      text: PLANNER_PROVENANCE_LABEL[provenance.planner] ?? provenance.planner,
-      title:
+      text: plannerProvenanceLabel(provenance.planner),
+      title: tr(
+        "Welke planner dit plan maakte: de vaste basisplanner, geen black box.",
         "Which planner actually produced this plan — the dependable rule-based/adaptive " +
-        "baseline, not a black box.",
+          "baseline, not a black box.",
+      ),
     });
   }
   if (provenance?.intelligence?.state) {
     clauses.push({
       key: "intelligence",
       text:
-        "scenario intelligence: " +
-        (INTELLIGENCE_COPY[provenance.intelligence.state]?.short ??
+        tr("scenario's: ", "scenario intelligence: ") +
+        (intelligenceShort(provenance.intelligence.state) ??
           provenance.intelligence.state),
       title:
         provenance.intelligence.reason ??

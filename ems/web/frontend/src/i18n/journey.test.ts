@@ -24,7 +24,7 @@ describe("journey screens follow the UI language", () => {
     expect(homeHeadlineNl("All good — topping up the battery")).toBe("Alles goed — Batterij bijladen");
     setLangForTests("en");
     expect(HOME_TILE.savings.label).toBe("Saved");
-    expect(HOME_ACT.calm).toBe("Nothing to do.");
+    expect(HOME_ACT.calm).toBe("You don't need to do anything.");
     expect(homeHeadlineNl("All good — topping up the battery")).toBe("All good — topping up the battery");
     expect(frameSavedToday({ status: "measuring" } as never).value).toBe("Still measuring");
     expect(formatLaatstBekend(null)).toBe("Last known —");

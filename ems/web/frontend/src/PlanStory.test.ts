@@ -307,19 +307,19 @@ describe("PlanStory rendering", () => {
     }));
 
     expect(full).toContain(
-      "Gepland met <span title=\"The live solar forecast source feeding today&#x27;s plan.\">" +
-      "Forecast.Solar at 100% confidence</span> · ",
+      "Gepland met <span title=\"De zonvoorspelling waarop het plan van vandaag rust.\">" +
+      "Forecast.Solar (100% zeker)</span> · ",
     );
-    expect(full).toContain("rule-based winter planner");
-    expect(full).toContain("scenario intelligence: not active yet");
+    expect(full).toContain("winterplanner");
+    expect(full).toContain("scenario&#x27;s: nog niet actief");
     expect(full.indexOf("battery-plan-provenance")).toBeGreaterThan(
       full.indexOf("plan-story-legend"),
     );
     expect(full).not.toContain("story-footer");
     expect(partial).toContain("Gepland met <span");
-    expect(partial).toContain("adaptive summer planner");
-    expect(partial).not.toContain("% confidence");
-    expect(partial).not.toContain("scenario intelligence:");
+    expect(partial).toContain("zomerplanner (lerend)");
+    expect(partial).not.toContain("% zeker");
+    expect(partial).not.toContain("scenario&#x27;s:");
   });
 
   test("keeps provenance visible while the energy story has no plottable slots", () => {
@@ -330,7 +330,7 @@ describe("PlanStory rendering", () => {
 
     expect(html).toContain("Batterijplan niet beschikbaar.");
     expect(html).toContain("Gepland met");
-    expect(html).toContain("rule-based winter planner");
+    expect(html).toContain("winterplanner");
   });
 
   test("#323: shows Voorzorgslading tile with cost estimate from buy_pool", () => {

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { OutcomeTiles } from "./OutcomeTiles";
-import type { Report } from "./HomeScores";
+import type { Report } from "./reportTypes";
 import { HOME_TILE } from "./labels";
 
 const report: Report = {

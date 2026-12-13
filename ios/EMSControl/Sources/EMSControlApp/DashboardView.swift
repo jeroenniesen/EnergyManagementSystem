@@ -51,7 +51,6 @@ struct DashboardView: View {
                                             .dashboardCard(theme)
                                     }
                                     nextSection(snapshot)
-                                    dayGlance(snapshot)
                                 }
                                 .padding(.horizontal, 16)
                             }
@@ -221,20 +220,16 @@ struct DashboardView: View {
                     batteryReading(soc, lastKnown: true).dashboardCard(theme)
                 }
             } else {
+                // One order on every layout (dashboard redesign 2026-12-13): status, then what
+                // needs you, then the coming hours, then money and what is scheduled. The Duo
+                // columns layout shows the full PlanTimeline in its right column instead of
+                // dayGlance, so a wide screen has one chart, not two.
                 houseStatus(snapshot)
-                if isDuoCover {
-                    washTip
-                    nextSection(snapshot)
-                    savingsSection(snapshot)
-                    priceNow
-                    dayGlance(snapshot)
-                } else {
-                    priceNow
-                    washTip
-                    dayGlance(snapshot)
-                    nextSection(snapshot)
-                    savingsSection(snapshot)
-                }
+                washTip
+                priceNow
+                dayGlance(snapshot)
+                savingsSection(snapshot)
+                nextSection(snapshot)
                 systemLink
             }
         }
@@ -257,15 +252,6 @@ struct DashboardView: View {
             alertPreview(alert)
         }
         currentState(snapshot)
-        if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-            Button {
-                showsBatteryControl = true
-            } label: {
-                Label("battery.control.open", systemImage: "slider.horizontal.3")
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("dashboard.batteryControl")
-        }
         // Older servers omit this additive field.
         if let change = snapshot.exportChange, change.isVisibleOnHome {
             SalderingCard(change: change, theme: theme)
@@ -448,6 +434,17 @@ struct DashboardView: View {
 
             Divider().padding(.vertical, 3)
             batteryReading(soc, lastKnown: false)
+            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+                // Control sits with the status it changes, not loose between cards.
+                Button {
+                    showsBatteryControl = true
+                } label: {
+                    Label("battery.control.open", systemImage: "slider.horizontal.3")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("dashboard.batteryControl")
+            }
             if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
                let parts = usage.parts {
                 Divider().padding(.vertical, 3)

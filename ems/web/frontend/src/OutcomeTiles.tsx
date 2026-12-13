@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SavedToday } from "./EnergyStory";
-import type { Report } from "./HomeScores";
+import type { Report } from "./reportTypes";
 import { Icon, type IconName } from "./icons";
 import { eur } from "./format";
 import { HOME_TILE } from "./labels";

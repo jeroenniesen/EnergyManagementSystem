@@ -232,53 +232,6 @@ test.describe("Insights", () => {
     await expect(page.getByTestId("error")).toHaveCount(0);
   });
 
-  test("the home screen shows today's score cards that open Insights", async ({ page }) => {
-    await page.route("**/api/report**", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(REPORT) }),
-    );
-    await page.goto("/");
-    await page.getByTestId("home-more-toggle").click();
-    await expect(page.getByTestId("home-scores")).toBeVisible();
-    await expect(page.getByTestId("score-card-self_consumption")).toHaveCount(0);
-    const co2Card = page.getByTestId("score-card-co2");
-    await expect(page.getByTestId("score-card-co2")).toBeVisible();
-    await expect(page.getByTestId("score-card-best_price")).toBeVisible();
-    await expect(page.getByTestId("ring-co2")).toContainText("60"); // the score value in the ring
-    // The reflective layer: a warm day summary + a band-aware headline + caption on each card.
-    const summary = page.getByTestId("home-scores-summary");
-    await expect(summary).toHaveAttribute("data-tone", "good"); // 80/60/75 → solid, not brilliant
-    await expect(summary).toContainText("prima energiedag");
-    await expect(co2Card).toContainText("Schoner dan het net");
-    // The whole card is a button whose accessible name carries the score + copy.
-    await expect(co2Card).toHaveAttribute(
-      "aria-label",
-      /60 van 100.*Schoner dan het net/,
-    );
-    // Tapping a card opens the Insights tab.
-    await co2Card.click();
-    await expect(page.getByTestId("insights")).toBeVisible();
-  });
-
-  test("a clean day is celebrated (all scores high → a brilliant-day summary)", async ({ page }) => {
-    await page.route("**/api/report**", (route) =>
-      route.fulfill({
-        status: 200, contentType: "application/json",
-        body: JSON.stringify({
-          ...REPORT,
-          scores: REPORT.scores.map((s) => ({ ...s, value: 90 })),
-        }),
-      }),
-    );
-    await page.goto("/");
-    await page.getByTestId("home-more-toggle").click();
-    const summary = page.getByTestId("home-scores-summary");
-    await expect(summary).toHaveAttribute("data-tone", "great");
-    await expect(summary).toContainText("topdag");
-    // Every card reads as a win.
-    await expect(page.getByTestId("score-card-co2")).toContainText("Nauwelijks fossiele stroom");
-    await expect(page.getByTestId("score-card-best_price")).toContainText("Op de goede momenten gekocht");
-  });
-
   // B-06: "you vs last {period}" — a small trend chip per score card, fetched via one extra,
   // best-effort call for the same period one step back.
   test("B-06: shows an up trend chip when this period beats the previous one", async ({ page }) => {
