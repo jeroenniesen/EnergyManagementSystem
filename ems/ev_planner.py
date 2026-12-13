@@ -38,6 +38,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ems.planner.economics import export_value
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 
 SLOT = timedelta(minutes=15)
 SLOT_HOURS = 0.25
@@ -166,7 +167,7 @@ def plan_car_charging(
     charge_efficiency: float = 0.90,
     power_kw: float,
     export_model: str = "net_metering",
-    energy_tax_eur_per_kwh: float = 0.13,
+    energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     surplus_threshold_w: float = 1000.0,
 ) -> dict:

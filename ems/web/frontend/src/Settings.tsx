@@ -1487,6 +1487,8 @@ export function Settings({
     >
       <ExportModelConfirmBanner
         values={exportModelFromSettingsValues(values)}
+        ended={schema ? schema.some((f) => f.key === "prices.export_price_model"
+          && (f.disabled_options ?? []).includes("net_metering")) : undefined}
         onSaved={(patch) => {
           const next: Values = {
             ...values,

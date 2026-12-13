@@ -37,6 +37,7 @@ PUSH_KEYS: frozenset[str] = frozenset({
     "charge_blocked_by_cap",                           # #316: a planned charge is blocked
     "appliance_tip",                                   # morning: cheapest window for a wash
     "ev_charging_expensive",                           # car charging in a dear hour (Inzichten)
+    "saldering_ending", "saldering_switched",          # 1 Jan 2027: once each (review gap 1)
 })
 
 
@@ -84,6 +85,9 @@ class Notifier:
         # #502: push through the relay (ems.remote.push.RelayPush), set by the app when the Mini
         # can enrol with a relay. Used only when no APNs key of its own is configured.
         self.relay_push: Any = None
+        # Site time zone for per-phone quiet hours (set by the app; UTC until then).
+        self.tz: Any = UTC
+        self._now: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     def _cfg(self) -> dict[str, Any]:
         return self._settings() if callable(self._settings) else self._settings
@@ -171,6 +175,94 @@ class Notifier:
         self._apns_day = (day, n + 1)
         return True
 
+    def _held(self, token: str, key: str, title: str, body: str) -> bool:
+        """Quiet hours (homeowner review gap 4): a non-urgent push to a phone in its quiet hours
+        is held and sent when they end; one that is only true right now (SKIP_IN_QUIET_KEYS) is
+        skipped. Urgent keys always go. Blocking SQLite: call it off the event loop. Never
+        raises (False = send)."""
+        from ems.storage import push_devices
+
+        if key in push_devices.URGENT_KEYS or not self._db_path:
+            return False
+        try:
+            window = push_devices.quiet_window(self._db_path, token)
+            if window is None:
+                return False
+            local = self._now().astimezone(self.tz).strftime("%H:%M")
+            if not push_devices.in_quiet_hours(window[0], window[1], local):
+                return False
+            if key not in push_devices.SKIP_IN_QUIET_KEYS:
+                push_devices.defer(self._db_path, token, key, title, body, now=self._now())
+            return True
+        except Exception as exc:
+            _log.warning("quiet-hours check failed (sending): %s", type(exc).__name__)
+            return False
+
+    async def flush_deferred(self, *, max_age_hours: float = 24.0) -> int:
+        """Send held pushes to phones whose quiet hours have ended, one delivery per key. Stale
+        ones (older than `max_age_hours`) are dropped: the in-app copy stays. A key refused by the
+        daily cap stays held for the next round. Returns pushes sent. Never raises."""
+        if not self._db_path:
+            return 0
+        sent = 0
+        try:
+            import asyncio
+
+            from ems import apns
+            from ems.storage import push_devices
+
+            db = self._db_path
+            cfg = self._cfg()
+            now = self._now()
+            local = now.astimezone(self.tz).strftime("%H:%M")
+
+            def ready() -> dict[tuple[str, str, str], list[str]]:
+                out: dict[tuple[str, str, str], list[str]] = {}
+                for row in push_devices.deferred(db):
+                    token, key = row["token"], row["key"]
+                    try:
+                        age = (now - datetime.fromisoformat(row["created_at"])).total_seconds()
+                    except ValueError:
+                        age = float("inf")
+                    if age > max_age_hours * 3600:
+                        push_devices.drop_deferred(db, token, key)
+                        continue
+                    window = push_devices.quiet_window(db, token)
+                    if window and push_devices.in_quiet_hours(window[0], window[1], local):
+                        continue
+                    out.setdefault((key, row["title"], row["body"]), []).append(token)
+                return out
+
+            def drop(key: str, tokens: list[str]) -> None:
+                for token in tokens:
+                    push_devices.drop_deferred(db, token, key)
+
+            apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=db)
+            for (key, title, body), tokens in (await asyncio.to_thread(ready)).items():
+                if apns_cfg is not None:
+                    devices = [d for d in await asyncio.to_thread(
+                        push_devices.list_devices, db, notification_key=key)
+                        if d.token in tokens]
+                    if not devices:  # unregistered or switched off since: nothing to send
+                        await asyncio.to_thread(drop, key, tokens)
+                        continue
+                    if not self._apns_budget_ok(cfg):
+                        break  # stays held; the cap resets tomorrow (stale rows drop then)
+                    result = await asyncio.to_thread(apns.deliver, apns_cfg, devices, title,
+                                                     body, key, post=self._apns_post)
+                    sent += result.sent
+                    if result.gone:
+                        await asyncio.to_thread(push_devices.delete_many, db, result.gone)
+                elif self.relay_push is not None and self.relay_push.available():
+                    if not self._apns_budget_ok(cfg):
+                        break
+                    sent += await self.relay_push.send(key, title, body,
+                                                       only_tokens=set(tokens))
+                await asyncio.to_thread(drop, key, tokens)
+        except Exception as exc:
+            _log.warning("deferred push flush failed (non-fatal): %s", type(exc).__name__)
+        return sent
+
     async def _push_relay(self, cfg: dict[str, Any], key: str, title: str, body: str) -> bool:
         """#502: end-to-end encrypted push through the relay, for a Mini without its own APNs key
         (docs/relay-push.md §7). Same push keys and daily cap as direct APNs. Never raises."""
@@ -184,7 +276,8 @@ class Notifier:
                 return False  # the direct channel owns push on this Mini
             if not relay.available() or not self._apns_budget_ok(cfg):
                 return False
-            return await relay.send(key, title, body) > 0
+            return await relay.send(
+                key, title, body, hold=lambda token: self._held(token, key, title, body)) > 0
         except Exception as exc:
             _log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
             return False
@@ -204,6 +297,8 @@ class Notifier:
                 return False
             devices = await asyncio.to_thread(
                 push_devices.list_devices, self._db_path, notification_key=key)
+            devices = await asyncio.to_thread(
+                lambda: [d for d in devices if not self._held(d.token, key, title, body)])
             if not devices or not self._apns_budget_ok(cfg):
                 return False
             result = await asyncio.to_thread(

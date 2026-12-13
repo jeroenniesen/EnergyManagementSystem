@@ -8,6 +8,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 - Battery control from the app: hold full (up to 8 hours), charge now and back to automatic.
   Away from home only for a phone the admin allowed (Settings → Remote access → Phones), and
   never exporting or discharging. Every command is audited with the phone's name.
+- Notifications per phone: car charging advice and the weekly overview have their own switch
+  (they follow the tips switch until set), and quiet hours hold tips until they end. Outages
+  always come through. Older apps keep working with alerts and tips only.
+- End of saldering on 1 January 2027: Home (web and app) explains what changes, counting down from
+  three weeks before. Households still set to saldering get a notice two weeks before, and on
+  1 January EMS switches them to the dynamic export value by itself (audited, with a notification).
+  Saldering can no longer be chosen after that date; the way back is a fixed feed-in tariff.
+- The energy tax that comes off the export value is now the 2027 rate, € 0,1065 per kWh incl. VAT
+  (was € 0,13). A stored € 0,13 (the old default) is updated once at start-up; a value you type
+  yourself stays. Days before 1 January keep their saldering figures in Insights.
+- New setting `prices.battery_tax_refund` (off by default): turn it on when your supplier refunds
+  the energy tax on grid power that only passed through the battery. Trading then values bought
+  and exported kWh without the double tax.
 
 ## [0.2.0] - 2026-12-13
 
