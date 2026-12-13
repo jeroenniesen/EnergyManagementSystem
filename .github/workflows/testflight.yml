@@ -34,6 +34,8 @@ permissions:
   contents: read
 
 env:
+  # The one Xcode that builds releases (and the app-build check in ios.yml uses the same).
+  XCODE_VERSION: "27.2"
   PROJECT: ios/EMSControl/EMSControl.xcodeproj
   SCHEME: EMSControl
   TEAM_ID: C32G3GV975
@@ -66,13 +68,23 @@ jobs:
             exit 1
           fi
 
-      # Since 2026-04-28 App Store Connect only accepts builds made with the iOS 26 SDK or later.
-      - name: Select Xcode 27.1 or newer
+      # App Store Connect needs the iOS 26 SDK now and the iOS 27 SDK from April 2027.
+      # Pinned, not "newest on the runner": App Store Connect has refused uploads from a freshly
+      # released Xcode for hours (Xcode 27.2, Oct 2026), and a new runner image must not change
+      # the toolchain of a release silently. Bump XCODE_VERSION on purpose, in one place.
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: |
           set -euo pipefail
-          xcode=$(ls -d /Applications/Xcode_2[7-9]*.app 2>/dev/null | sort -V | grep -v -i beta | tail -1 || true)
-          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
+          xcode=$(ls -d "/Applications/Xcode_${XCODE_VERSION}.app" "/Applications/Xcode_${XCODE_VERSION}".[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | head -1 || true)
+          if [ -z "$xcode" ]; then
+            echo "::error::Xcode ${XCODE_VERSION} is not installed on this runner. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
+          got=$(xcodebuild -version | awk 'NR==1{print $2}')
+          case "$got" in "$XCODE_VERSION"|"$XCODE_VERSION".*) ;; *) echo "::error::expected Xcode ${XCODE_VERSION}, got ${got}"; exit 1;; esac
           # The iPhone Duo layout (DuoViewport.swift) sits behind `#if compiler(>=6.4.1)`. An older
           # toolchain compiles it out silently and the Duo then shows the app letterboxed, as an
           # iPhone app in one narrow column (v0.3.0). Fail instead of shipping that.
