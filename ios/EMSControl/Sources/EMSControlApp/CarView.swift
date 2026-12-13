@@ -132,8 +132,7 @@ private struct CarChargingOffCard: View {
             Label("Car charging", systemImage: "bolt.car.fill")
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
-            Text("Car charging is off. Turn it on in the web app's Settings → Car to get a "
-                + "cheapest-time-to-charge plan here.")
+            Text("Car charging is off. Turn it on in the web app's Settings → Car to get a cheapest-time-to-charge plan here.")
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
@@ -222,8 +221,7 @@ private struct CarModeCard: View {
                 }
             }
             if let houseLoadW, Double(store.mode.dischargeW) > houseLoadW {
-                Text("Above your home's usual draw — the extra feeds the car from the battery, "
-                    + "which is your choice.")
+                Text("Above your home's usual draw — the extra feeds the car from the battery, which is your choice.")
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.amber))
                     .fixedSize(horizontal: false, vertical: true)

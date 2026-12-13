@@ -265,8 +265,8 @@ function pausedWhy(reason: DecisionReason, dryRun: boolean): string {
 
 function overrideWhy(dryRun: boolean): string {
   return dryRun
-    ? tr("Handmatige override is actief. EMS zou jouw keuze volgen in plaats van het automatische plan.", "Manual override is active. EMS would follow your choice instead of the automatic plan.")
-    : tr("Handmatige override is actief. EMS volgt jouw keuze in plaats van het automatische plan.", "Manual override is active. EMS follows your choice instead of the automatic plan.");
+    ? tr("Je stuurt zelf bij. EMS zou jouw keuze volgen in plaats van het automatische plan.", "Manual override is active. EMS would follow your choice instead of the automatic plan.")
+    : tr("Je stuurt zelf bij. EMS volgt jouw keuze in plaats van het automatische plan.", "Manual override is active. EMS follows your choice instead of the automatic plan.");
 }
 
 /**
