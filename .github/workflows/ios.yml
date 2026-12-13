@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "ios/**"
+      - ".github/workflows/ios.yml"
   push:
     branches: [main]
     paths:
@@ -206,20 +207,25 @@ jobs:
         run: swift test
 
   # The app target is not part of `swift test` above, so a SwiftUI change could only break at
-  # TestFlight time. Compile it for the simulator, unsigned, with the same Xcode 26 the
+  # TestFlight time. Compile it for the simulator, unsigned, with the same Xcode 27 the
   # TestFlight workflow uses.
   app-build:
     name: iOS app compiles (simulator, unsigned)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Select Xcode 26
+      - name: Select Xcode 27.1 or newer
         run: |
           set -euo pipefail
-          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | grep -v -i beta | tail -1 || true)
+          xcode=$(ls -d /Applications/Xcode_2[7-9]*.app 2>/dev/null | sort -V | grep -v -i beta | tail -1 || true)
           if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
           xcodebuild -version
+          # The iPhone Duo layout (DuoViewport.swift) sits behind `#if compiler(>=6.4.1)`. An older
+          # toolchain compiles it out silently and the Duo then shows the app letterboxed, as an
+          # iPhone app in one narrow column (v0.3.0). Fail instead of shipping that.
+          printf '#if !compiler(>=6.4.1)\n#error("Swift 6.4.1 (Xcode 27.1) or newer is needed for the iPhone Duo layout")\n#endif\n' > "$RUNNER_TEMP/duo-toolchain.swift"
+          xcrun swiftc -typecheck "$RUNNER_TEMP/duo-toolchain.swift"
       - name: xcodebuild build
         run: |
           set -euo pipefail

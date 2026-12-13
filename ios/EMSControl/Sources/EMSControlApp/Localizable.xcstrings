@@ -5383,6 +5383,326 @@
           }
         }
       }
+    },
+    "server.headline.allGood": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All good: the battery is running the house"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles goed: de batterij voedt het huis"
+          }
+        }
+      }
+    },
+    "server.headline.attention": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs attention: battery or meter data is unavailable"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let op: gegevens van batterij of meter ontbreken"
+          }
+        }
+      }
+    },
+    "server.headline.holding": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Holding the battery for later"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij wordt bewaard voor later"
+          }
+        }
+      }
+    },
+    "server.headline.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're in manual control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je bedient de batterij zelf"
+          }
+        }
+      }
+    },
+    "server.headline.runningOnBattery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running the house on your battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het huis draait op je batterij"
+          }
+        }
+      }
+    },
+    "server.headline.safe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The battery is safe"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij is veilig"
+          }
+        }
+      }
+    },
+    "server.headline.toppingUp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topping up the battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij wordt bijgeladen"
+          }
+        }
+      }
+    },
+    "server.headline.watching.holding": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: holding the battery for later"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij wordt bewaard voor later"
+          }
+        }
+      }
+    },
+    "server.headline.watching.runningOnBattery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: running the house on your battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: het huis draait op je batterij"
+          }
+        }
+      }
+    },
+    "server.headline.watching.safe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: the battery is safe"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij is veilig"
+          }
+        }
+      }
+    },
+    "server.headline.watching.selfUse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: the battery is running the house"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij voedt het huis"
+          }
+        }
+      }
+    },
+    "server.headline.watching.toppingUp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: topping up the battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij wordt bijgeladen"
+          }
+        }
+      }
+    },
+    "server.watch.config": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.yaml locks this computer in watch-only. Remove those lines and restart EMS."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.yaml vergrendelt deze computer op alleen kijken. Haal die regels weg en herstart EMS."
+          }
+        }
+      }
+    },
+    "server.watch.mock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo mode: EMS uses simulated meters and won't steer the battery until your own devices are set up."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demostand: EMS gebruikt gesimuleerde meters en stuurt de batterij pas als je eigen apparaten zijn ingesteld."
+          }
+        }
+      }
+    },
+    "server.watch.noLiveDevices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS isn't running on your own meters and battery yet. Finish setup and restart."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS draait nog niet op je eigen meters en batterij. Rond de installatie af en herstart."
+          }
+        }
+      }
+    },
+    "server.watch.noLivePrices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS isn't using live power prices yet. Pick your supplier (Tibber: add your token) and restart."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS gebruikt nog geen live stroomprijzen. Kies je leverancier (bij Tibber: vul je token in) en herstart."
+          }
+        }
+      }
+    },
+    "server.watch.observing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting up (1–2 min). EMS is checking the sensors and the plan and isn't steering the battery yet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opstarten (1–2 min). EMS controleert de sensoren en het plan en stuurt de batterij nog niet."
+          }
+        }
+      }
+    },
+    "server.watch.restartPending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch only is already off, but EMS needs a restart before it takes effect."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen kijken staat al uit, maar EMS moet nog herstarten voordat dat werkt."
+          }
+        }
+      }
+    },
+    "server.watch.settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch only is on. When the go-live checklist is complete, an admin can turn it off."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen kijken staat aan. Als de checklist om live te gaan rond is, kan een beheerder het uitzetten."
+          }
+        }
+      }
+    },
+    "server.watch.unarmed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS isn't allowed to steer the battery yet. Turn on battery control in Settings and restart EMS."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS mag de batterij nog niet aansturen. Zet batterijbesturing aan in Instellingen en herstart EMS."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

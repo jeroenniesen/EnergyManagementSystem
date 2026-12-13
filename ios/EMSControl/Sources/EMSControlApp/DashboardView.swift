@@ -433,7 +433,7 @@ struct DashboardView: View {
 
             if !simulated, snapshot.status.writingState != .live,
                let reason = snapshot.status.dryRunReason, !reason.isEmpty {
-                Text(reason)
+                Text(ServerCopy.watchReason(cause: snapshot.status.dryRunCause, serverText: reason))
                     .font(.subheadline)
                     .foregroundStyle(themeColor(theme.muted))
             } else if dashboardStore.demoSessionActive {
@@ -466,7 +466,7 @@ struct DashboardView: View {
             return Text("EMS is checking your home")
         }
         if let headline = snapshot.decision.homeState?.headline, !headline.isEmpty {
-            return Text(headline)
+            return Text(ServerCopy.headline(headline))
         }
         return Text("EMS is monitoring your home")
     }
@@ -2316,4 +2316,50 @@ private struct BatteryControlSheet: View {
         return ISO8601DateFormatter().date(from: trimmed)
     }
 
+}
+
+/// The EMS server phrases a few status texts in one fixed language (mostly English, the
+/// start-up reason in Dutch). The app follows the iPhone language, so these are translated
+/// here from the stable cause key or the known server sentence. Unknown text, for example
+/// from a newer EMS, is shown as the server sent it.
+enum ServerCopy {
+    static func watchReason(cause: String?, serverText: String) -> String {
+        switch cause {
+        case "observing": return String(localized: "server.watch.observing")
+        case "mock": return String(localized: "server.watch.mock")
+        case "config_dry_run": return String(localized: "server.watch.config")
+        case "settings_dry_run":
+            if serverText.hasPrefix("Apply & restart pending") {
+                return String(localized: "server.watch.restartPending")
+            }
+            return String(localized: "server.watch.settings")
+        case "unarmed": return String(localized: "server.watch.unarmed")
+        case "no_live_prices": return String(localized: "server.watch.noLivePrices")
+        case "no_live_devices": return String(localized: "server.watch.noLiveDevices")
+        default: return serverText
+        }
+    }
+
+    /// Headlines from `home_state` in ems/readiness.py.
+    static func headline(_ text: String) -> String {
+        switch text {
+        case "Needs attention — battery or meter data is unavailable":
+            return String(localized: "server.headline.attention")
+        case "You're in manual control": return String(localized: "server.headline.manual")
+        case "All good — the battery is running the house":
+            return String(localized: "server.headline.allGood")
+        case "Topping up the battery": return String(localized: "server.headline.toppingUp")
+        case "Running the house on your battery": return String(localized: "server.headline.runningOnBattery")
+        case "Holding the battery for later": return String(localized: "server.headline.holding")
+        case "The battery is safe": return String(localized: "server.headline.safe")
+        case "Watching — topping up the battery": return String(localized: "server.headline.watching.toppingUp")
+        case "Watching — running the house on your battery":
+            return String(localized: "server.headline.watching.runningOnBattery")
+        case "Watching — holding the battery for later": return String(localized: "server.headline.watching.holding")
+        case "Watching — the battery is running the house":
+            return String(localized: "server.headline.watching.selfUse")
+        case "Watching — the battery is safe": return String(localized: "server.headline.watching.safe")
+        default: return text
+        }
+    }
 }
