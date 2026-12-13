@@ -17,6 +17,7 @@ from ems.economics import EconomicSnapshot
 from ems.planner.budgets import _drop_grid_charge, _peak_starts_after
 from ems.planner.reason import is_must_charge_slot
 from ems.planner.schedule import Plan, PlanSlot
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.savings import estimate_daily_savings_eur
 from ems.sources.prices import PriceSlot
 from ems.tariffs import TariffPolicy
@@ -95,7 +96,7 @@ def export_value(
     price_eur_per_kwh: float,
     *,
     model: str = "net_metering",
-    energy_tax_eur_per_kwh: float = 0.13,
+    energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
 ) -> float:
     """What one exported kWh is worth under the configured feed-in model (see module docstring).

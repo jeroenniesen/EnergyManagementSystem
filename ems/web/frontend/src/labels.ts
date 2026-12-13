@@ -1289,24 +1289,45 @@ export const CHARGE_BLOCKED_BY_CAP = localized({
 /** #341 / audit F-11 — export model confirmation banner (Home + Settings, not topbar). */
 export const EXPORT_MODEL_BANNER = localized({
   nl: {
-    title: "Kies je exportmodel (saldering of vanaf 2027)",
+    title: "Saldering stopt op 1 januari 2027",
+    titleAfter: "Hoe krijg je betaald voor teruglevering?",
     body:
-      "Het standaardmodel rekent export als spot minus energiebelasting (klaar voor na 2027). " +
-      "Kies saldering alleen als je contract dat nog zo waardeert.",
-    saldering: "Ik saldeer nog (net-metering)",
-    from2027: "Vanaf 2027 (spot minus belasting)",
+      "Tot 1 januari telt teruggeleverde stroom weg tegen je verbruik. Daarna betaalt je " +
+      "leverancier een lagere terugleververgoeding. EMS stapt op 1 januari vanzelf over. " +
+      "Kies hoe EMS nu al moet rekenen.",
+    bodyAfter:
+      "Saldering is gestopt. Kies hoe je leverancier teruglevering betaalt. Het bedrag van een " +
+      "vaste vergoeding stel je in bij Instellingen, onder Prijzen.",
+    saldering: "Ik saldeer nog tot 1 januari",
+    from2027: "Dynamisch: beursprijs min belasting",
+    fixed: "Vaste vergoeding per kWh",
+    endedError: "Saldering is op 1 januari 2027 gestopt. Kies dynamisch of een vaste vergoeding.",
     saving: "Opslaan…",
   },
   en: {
-    title: "Choose your export model (net metering or from 2027)",
+    title: "Net metering ends on 1 January 2027",
+    titleAfter: "How are you paid for export?",
     body:
-      "The default model values export as spot minus energy tax (ready for after 2027). " +
-      "Only choose net metering if your contract still values export that way.",
-    saldering: "I still use net metering (saldering)",
-    from2027: "From 2027 (spot minus tax)",
+      "Until 1 January, exported power nets against what you use. After that your supplier " +
+      "pays a lower feed-in price. EMS switches by itself on 1 January. Choose how EMS should " +
+      "value export now.",
+    bodyAfter:
+      "Net metering has ended. Choose how your supplier pays for export. Set the amount of a " +
+      "fixed tariff in Settings, under Prices.",
+    saldering: "I net-meter until 1 January",
+    from2027: "Dynamic: spot price minus tax",
+    fixed: "Fixed price per kWh",
+    endedError: "Net metering ended on 1 January 2027. Choose dynamic or a fixed price.",
     saving: "Saving…",
   },
 });
+
+/** Net metering ends on this local date (ems/saldering.py SALDERING_END). */
+export const SALDERING_END = new Date(2027, 0, 1);
+
+export function salderingEnded(today: Date = new Date()): boolean {
+  return today.getTime() >= SALDERING_END.getTime();
+}
 
 /** Mismatch hint using digest/finance assumptions only — no invented euro amounts. */
 export function exportModelMismatchWarning(exportPriceModel: string): string | null {
@@ -1319,8 +1340,8 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
     }
     if (exportPriceModel === "net_metering") {
       return (
-        "The current model follows net metering — the weekly digest reminds you to review the " +
-        "export model before net metering is phased out around 2027."
+        "The current model follows net metering. EMS switches to the new export value by itself " +
+        "on 1 January 2027."
       );
     }
     return null;
@@ -1333,8 +1354,8 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
   }
   if (exportPriceModel === "net_metering") {
     return (
-      "Het huidige model volgt saldering — de weekdigest herinnert je om het exportmodel te " +
-      "herzien vóór saldering uitfaseert rond 2027."
+      "Het huidige model volgt saldering. EMS stapt op 1 januari 2027 vanzelf over op de " +
+      "nieuwe terugleverwaarde."
     );
   }
   return null;
@@ -1582,5 +1603,29 @@ export const GO_LIVE_SAVE_REFUSED = localized({
   en: {
     adminOnly: "Only an admin signed in with a password can turn on battery control.",
     notReady: "Not ready to control the battery yet. See Manage → Go live for what's still missing.",
+  },
+});
+
+/** Homeowner review gap 5 — optional purchase price + install date (Settings → Battery). */
+export const PAYBACK_FIELDS = localized({
+  nl: {
+    "battery.purchase_eur": {
+      label: "Aankoopprijs (optioneel)",
+      help: "Wat de batterij zelf kostte, zonder installatie. Alleen gebruikt voor de terugverdientijd en om de slijtagekosten per kWh te controleren. 0 = niet ingevuld.",
+    },
+    "battery.install_date": {
+      label: "Geïnstalleerd op (optioneel)",
+      help: "De dag dat de batterij is geïnstalleerd (JJJJ-MM-DD). Besparingen tellen vanaf deze dag, of vanaf de eerste dag dat EMS draaide als dat later is.",
+    },
+  },
+  en: {
+    "battery.purchase_eur": {
+      label: "Purchase price (optional)",
+      help: "What the battery itself cost you, without installation. Only used to show a payback range and to check the wear cost per kWh. 0 = not entered.",
+    },
+    "battery.install_date": {
+      label: "Installed on (optional)",
+      help: "The day the battery was installed (YYYY-MM-DD). Savings count from this day, or from the first day EMS ran if that is later.",
+    },
   },
 });

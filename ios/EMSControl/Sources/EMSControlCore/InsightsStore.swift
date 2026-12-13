@@ -15,6 +15,8 @@ public final class InsightsStore {
     public private(set) var previousFinance: FinanceSnapshot?
     /// Battery cycles from history; nil on older servers (best effort).
     public private(set) var batteryCycles: BatteryCyclesSnapshot?
+    /// Saved since install + payback range; nil on older servers (best effort).
+    public private(set) var sinceInstall: SinceInstallSnapshot?
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
     /// When the last successful load completed. Drives the "last updated" / stale label.
@@ -88,10 +90,12 @@ public final class InsightsStore {
         let previousAnchor = period.shiftedAnchor(self.anchor, direction: -1)
         async let previousReport = try? client.fetchReport(period: period, anchor: previousAnchor)
         async let previousFinance = try? client.fetchFinance(period: period, anchor: previousAnchor)
-        let (prevReport, prevFinance) = await (previousReport, previousFinance)
+        async let sinceInstall = try? client.fetchSinceInstall()
+        let (prevReport, prevFinance, since) = await (previousReport, previousFinance, sinceInstall)
         guard id == requestID, !Task.isCancelled else { return }
         self.previousReport = prevReport
         self.previousFinance = prevFinance
+        self.sinceInstall = since
     }
 
     public func setClient(_ client: APIClient?) {
@@ -156,6 +160,7 @@ public final class InsightsStore {
         finance = nil
         previousReport = nil
         previousFinance = nil
+        sinceInstall = nil
         errorMessage = nil
         lastUpdatedAt = nil
         isStale = false

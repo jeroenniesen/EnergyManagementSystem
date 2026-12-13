@@ -26,6 +26,7 @@ import {
 import { Opportunities } from "./Opportunities";
 import { scoreBand, ScoreRing } from "./ScoreRing";
 import { ringLabel, scoreCaption, scoreName, splitExplanation } from "./scoreCopy";
+import { SinceInstallCard } from "./InsightsSinceInstall";
 
 type Score = {
   key: string;
@@ -570,6 +571,7 @@ export function Insights({
           {/* 1. Your bill */}
           <div id="insights-sec-bill">
             <BillHero period={period} anchor={anchor} />
+            <SinceInstallCard />
           </div>
 
           {/* 2. Where the money went */}

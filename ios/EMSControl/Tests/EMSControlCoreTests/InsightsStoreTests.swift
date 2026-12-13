@@ -25,6 +25,8 @@ final class InsightsStoreTests: XCTestCase {
             // The previous period is fetched best-effort for the "vs last week" comparison.
             "/api/report?period=week&date=2026-06-24",
             "/api/finance?period=week&date=2026-06-24",
+            // Saved since install (homeowner review gap 5), best effort like the previous period.
+            "/api/savings/since-install",
         ])
         XCTAssertNotNil(store.previousReport)
         XCTAssertNotNil(store.previousFinance)

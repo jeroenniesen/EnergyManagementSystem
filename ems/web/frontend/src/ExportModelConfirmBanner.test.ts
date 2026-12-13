@@ -38,20 +38,34 @@ describe("export model confirmation banner (#341)", () => {
     expect(exportModelMismatchWarning("fixed")).toBeNull();
   });
 
-  test("banner exposes both choices and stays out of a confirmed render", () => {
+  test("banner exposes the choices and stays out of a confirmed render", () => {
     const open = renderToStaticMarkup(createElement(ExportModelConfirmBanner, {
       values: { exportPriceModel: "spot_minus_tax", exportModelConfirmed: false },
       onSaved: () => {},
+      today: new Date(2026, 11, 20),
     }));
     expect(open).toContain("export-model-banner");
     expect(open).toContain("export-model-saldering");
     expect(open).toContain("export-model-from2027");
-    expect(open).toContain("Kies je exportmodel (saldering of vanaf 2027)");
+    expect(open).toContain("export-model-fixed");
+    expect(open).toContain("Saldering stopt op 1 januari 2027");
     expect(open).not.toContain("€");
     const closed = renderToStaticMarkup(createElement(ExportModelConfirmBanner, {
       values: { exportPriceModel: "net_metering", exportModelConfirmed: true },
       onSaved: () => {},
     }));
     expect(closed).toBe("");
+  });
+
+  test("from 1 January 2027 saldering is no longer offered", () => {
+    const after = renderToStaticMarkup(createElement(ExportModelConfirmBanner, {
+      values: { exportPriceModel: "spot_minus_tax", exportModelConfirmed: false },
+      onSaved: () => {},
+      today: new Date(2027, 0, 1, 0, 1),
+    }));
+    expect(after).not.toContain("export-model-saldering");
+    expect(after).toContain("export-model-from2027");
+    expect(after).toContain("export-model-fixed");
+    expect(after).toContain("Hoe krijg je betaald voor teruglevering?");
   });
 });
