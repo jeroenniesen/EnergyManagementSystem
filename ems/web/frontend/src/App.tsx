@@ -978,7 +978,11 @@ export function App() {
       for (const [url, apply] of [
         ["/api/strategy", (v: unknown) => { if (!strategyPending.current) setStrategy(v as Strategy); }],
         ["/api/battery", (v: unknown) => setBattery(v as Battery)],
-        ["/api/status", (v: unknown) => setStatus(v as Status)],
+        // The same snapshot the dashboard reads, so Beheer and Vandaag never disagree on SoC.
+        ["/api/dashboard", (v: unknown) => {
+          const st = (v as { status?: Status }).status;
+          if (st) setStatus(st);
+        }],
       ] as const) {
         apiFetch(url)
           .then((r) => (r.ok ? r.json() : null))
