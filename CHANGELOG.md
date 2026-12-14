@@ -5,6 +5,23 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
+- In Insights, select a day to see savings after battery wear. Energy flows show where power
+  came from and went. Month and year estimates use the average of at least three or thirty
+  qualifying days respectively. Missing measurements stay visible as gaps.
+- The car plan shows the expected charge at departure, planned costs and the share of charging
+  intervals that overlap forecast surplus solar. The plan is advisory and never starts the charger.
+- On the web, preview and confirm a different departure time for tomorrow when that day is
+  enabled in the weekly schedule and no other date has a one-time trip. The iPhone retains its
+  seven-day editor and adjustable target. Both editors share the same trip and detect conflicting
+  changes on updated clients. The weekly schedule stays intact.
+- Activity separates upcoming plans from recorded actions and adds search, filters and details
+  about decisions.
+
+Upgrade the EMS server first to enable the new fields and shared trip checks. The database adds
+a revision counter automatically. No manual configuration changes are required.
+
 ## [0.5.0] - 2026-12-14
 
 The rest of the dashboard redesign. No setting, config or database changes.
