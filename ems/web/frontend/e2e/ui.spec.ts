@@ -489,7 +489,8 @@ test.describe("EMS dashboard", () => {
     await expect(negative).toHaveCSS("fill", palette["--amber"]);
     await expect(negative).toHaveCSS("stroke", palette["--text"]);
     await expect(negative).toHaveCSS("opacity", "0.38");
-    await expect(positive).toHaveCSS("fill", palette["--winter"]);
+    // A normal-price bar is neutral: blue is kept for cheap hours (dashboard redesign phase 3).
+    await expect(positive).toHaveCSS("fill", palette["--muted"]);
     await expect(positive).toHaveCSS("opacity", "0.38");
     const negativeDash = await negative.evaluate((node) =>
       getComputedStyle(node).strokeDasharray.match(/[\d.]+/g)?.map(Number),
@@ -515,8 +516,9 @@ test.describe("EMS dashboard", () => {
     await expect(solar).toHaveCSS("stroke", palette["--summer"]);
     await expect(solar).toHaveCSS("stroke-width", "2px");
     await expect(solar).toHaveCSS("opacity", "0.22");
-    await expect(page.locator(".plan-story-target")).toHaveCSS("stroke", palette["--accent"]);
-    await expect(page.locator(".plan-story-target")).toHaveCSS("opacity", "0.72");
+    // Dagbaan: the target is a quiet solid rule; teal belongs to the battery line alone.
+    await expect(page.locator(".plan-story-target")).toHaveCSS("stroke", palette["--muted"]);
+    await expect(page.locator(".plan-story-target")).toHaveCSS("opacity", "1");
     await expect(page.locator(".plan-story-now line")).toHaveCSS("stroke", palette["--text"]);
     await expect(page.locator(".plan-story-now line")).toHaveCSS("opacity", "0.55");
   });
@@ -563,7 +565,7 @@ test.describe("EMS dashboard", () => {
     })));
     const palette = await resolvedSvgPalette(
       page,
-      ["--panel", "--accent", "--winter", "--amber", "--house", "--muted"],
+      ["--panel", "--accent", "--grid-charge", "--amber", "--house", "--muted"],
     );
     const panel = palette["--panel"];
     for (const cue of cues) {
@@ -590,7 +592,7 @@ test.describe("EMS dashboard", () => {
     const expectedColorToken: Record<string, string> = {
       hold: "--muted",
       solar_charge: "--accent",
-      grid_charge: "--winter",
+      grid_charge: "--grid-charge", // violet: blue means cheap (dashboard redesign phase 3)
       discharge: "--amber",
       self_consume: "--house",
       idle: "--muted",

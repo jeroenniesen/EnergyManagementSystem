@@ -207,6 +207,11 @@ public struct APIClient: Sendable {
         try await get("api/energy-story?window=\(window)", as: EnergyStorySnapshot.self)
     }
 
+    /// Sunrise and sunset for the status band's sky. Home network only: away, the app uses the clock.
+    public func fetchSky() async throws -> SkyTimes {
+        try await get("api/sky", as: SkyTimes.self)
+    }
+
     public func fetchBatteryPlan() async throws -> BatteryPlanSnapshot {
         try await get("api/battery-plan", as: BatteryPlanSnapshot.self)
     }

@@ -35,15 +35,17 @@
   /* TOK-03: destructive actions (.btn-danger) — fill + label colour (contrast-checked). */
   --danger-fill: #b42318;
   --danger-fill-text: #ffffff;
-  /* Price tiers (dashboard alignment): cheap = green, expensive = red; text AA on its tint. */
-  --price-cheap: #46c8a8;
-  --price-expensive: #f07a7a;
-  --price-cheap-soft: rgba(70, 200, 168, 0.16);
-  --price-cheap-text: #6fdcc0;
+  /* Price tiers: cheap = blue, dear = coral (owner decision 2026-12-13: teal means battery only);
+     text AA on its tint. Grid charging gets its own violet so it never reads as "cheap". */
+  --price-cheap: #5aa2e0;
+  --price-expensive: #f08a72;
+  --price-cheap-soft: rgba(90, 162, 224, 0.16);
+  --price-cheap-text: #8cc0ee;
+  --grid-charge: #e27bbf; /* magenta: apart from house violet, cheap blue and dear coral */
   --price-normal-soft: rgba(139, 149, 165, 0.18);
   --price-normal-text: #c3cad6;
-  --price-expensive-soft: rgba(240, 122, 122, 0.16);
-  --price-expensive-text: #f7a3a3;
+  --price-expensive-soft: rgba(240, 138, 114, 0.16);
+  --price-expensive-text: #f7ab98;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -81,14 +83,15 @@
   --warn-text: var(--amber-text);
   --danger-fill: #c0392b;
   --danger-fill-text: #ffffff;
-  --price-cheap: #1f9e84;
-  --price-expensive: #d64545;
-  --price-cheap-soft: #dff3ee;
-  --price-cheap-text: #0a6f5a;
+  --price-cheap: #2f7fc4;
+  --price-expensive: #d9603f;
+  --price-cheap-soft: #e1edf8;
+  --price-cheap-text: #1f5f99;
+  --grid-charge: #b23a86;
   --price-normal-soft: #eceff4;
   --price-normal-text: #4a5462;
-  --price-expensive-soft: #fbe4e4;
-  --price-expensive-text: #a52a2a;
+  --price-expensive-soft: #fbe6df;
+  --price-expensive-text: #9e3a1f;
 }
 
 * { box-sizing: border-box; }
@@ -702,8 +705,9 @@ body {
   stroke-width: 2;
   opacity: 0.22;
 }
+/* A normal-price bar is neutral; only cheap (blue) and dear (coral) hours carry a colour. */
 .plan-story-prices rect {
-  fill: var(--winter);
+  fill: var(--muted);
   opacity: 0.38;
 }
 .plan-story-prices rect.plan-story-price-cheap { fill: var(--price-cheap); opacity: 0.7; }
@@ -744,33 +748,36 @@ body {
    .plan-story-soc-line's `fill: none` and SVG floods the region between the curve and the chord
    joining its endpoints. That rendered the whole plot as a solid block. Fill belongs on the dot. */
 .plan-story-soc-recorded { stroke: var(--accent); }
+/* Dagbaan (phase 3): one battery colour; the plan ahead is the same line, lighter. The reserve is
+   the only dashed line on the chart. */
 .plan-story-soc-forecast {
-  stroke: var(--text);
-  stroke-dasharray: 8 5;
+  stroke: var(--accent);
+  stroke-width: 1.75;
 }
 .plan-story-soc-dot.plan-story-soc-recorded { fill: var(--accent); }
-.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--text); }
+.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--accent); }
 .plan-story-references line {
   stroke: var(--muted);
   stroke-width: 1.4;
   stroke-dasharray: 3 5;
 }
 .plan-story-references .plan-story-target {
-  stroke: var(--accent);
+  stroke: var(--muted);
   stroke-width: 1.5;
-  opacity: 0.72;
+  stroke-dasharray: none;
+  opacity: 1;
 }
 .plan-story-now line { stroke: var(--text); stroke-width: 1; opacity: 0.55; }
 .plan-story-action-ribbon { opacity: 0.88; stroke: var(--panel); stroke-width: 1; }
 .plan-story-ribbon-base.action-solar_charge { fill: var(--accent); }
-.plan-story-ribbon-base.action-grid_charge { fill: var(--winter); }
+.plan-story-ribbon-base.action-grid_charge { fill: var(--grid-charge); }
 .plan-story-ribbon-base.action-discharge { fill: var(--amber); }
 .plan-story-ribbon-base.action-self_consume { fill: var(--house); }
 .plan-story-ribbon-base.action-hold,
 .plan-story-ribbon-base.action-idle { fill: var(--muted); }
 .plan-story-ribbon-line { stroke: var(--panel); stroke-width: 2; opacity: 0.75; }
 .plan-story-actual-key { border-top-color: var(--accent); }
-.plan-story-forecast-key { border-top-color: var(--text); border-top-style: dashed; }
+.plan-story-forecast-key { border-top-color: var(--accent); border-top-width: 1px; }
 .legend-dot.plan-story-legend-action {
   width: 18px;
   height: 8px;
@@ -789,7 +796,7 @@ body {
   );
 }
 .plan-story-legend-action.action-grid_charge {
-  background-color: var(--winter);
+  background-color: var(--grid-charge);
   background-image: repeating-linear-gradient(
     60deg, transparent 0 4px, var(--panel) 4px 6px
   );
@@ -844,7 +851,7 @@ body {
   );
 }
 .seg-grid_charge {
-  background: var(--winter); /* blue = topped up from the grid (bought) */
+  background: var(--grid-charge); /* violet = topped up from the grid (bought); blue means cheap */
   background-image: repeating-linear-gradient(
     60deg, transparent 0 2px, var(--text) 2px 3.5px, transparent 3.5px 5px
   );
@@ -3488,7 +3495,6 @@ body {
   font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.money-card-value.is-good { color: var(--green-text); }
 .money-card-value.is-calm { color: var(--text); font-size: 1.15rem; }
 .money-card-none { color: var(--muted); font-size: 0.95rem; }
 .money-card-days { color: var(--muted); font-size: 0.75rem; }
@@ -3704,3 +3710,73 @@ body {
   box-shadow: none; padding: 12px 0 0; margin: 12px 0 0;
 }
 .chat-fab svg { vertical-align: -3px; }
+
+/* Dashboard redesign, phase 2 (2026-12-13): the Hemelband ------------------------------------ */
+/* The hero sits over the sun-driven sky backdrop (SkyBackdrop, /api/sky): that IS the band's sky.
+   The frosted panel keeps text at AA on every sky; the ring and pill add what the band promised. */
+.hero-band { display: flex; align-items: center; gap: 16px; }
+.hero-band-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.hero-band-state { margin: 0; font-size: 0.88rem; line-height: 1.4; color: var(--text); }
+.battery-ring {
+  position: relative; flex: none; width: 92px; display: flex; flex-direction: column;
+  align-items: center; gap: 4px;
+}
+.battery-ring svg { width: 92px; height: 92px; display: block; }
+.battery-ring-track { fill: none; stroke: color-mix(in srgb, var(--muted) 25%, transparent); stroke-width: 9; }
+.battery-ring-fill { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray 0.6s ease; }
+.battery-ring-reserve { stroke: var(--text); stroke-width: 3; stroke-dasharray: 3 2; }
+.battery-ring-text {
+  position: absolute; top: 0; left: 0; width: 92px; height: 92px;
+  display: flex; align-items: center; justify-content: center;
+}
+.battery-ring-pct { font-weight: 700; font-size: 1.25rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.battery-ring-caption { font-size: 0.75rem; line-height: 1.25; color: var(--text); text-align: center; max-width: 110px; }
+@media (prefers-reduced-motion: reduce) { .battery-ring-fill { transition: none; } }
+@media (max-width: 480px) {
+  .hero-band { align-items: flex-start; gap: 12px; }
+  .battery-ring, .battery-ring svg, .battery-ring-text { width: 76px; }
+  .battery-ring svg, .battery-ring-text { height: 76px; }
+}
+.hero-control-row { display: flex; margin-top: 6px; }
+.control-pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(15, 25, 55, 0.08);
+}
+.control-pill:hover { border-color: var(--muted); }
+.control-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.control-pill-sep { color: var(--muted); }
+.control-pill-action { color: var(--accent-text); }
+/* Manual is a choice, not a warning: white pill with a heavier outline, never amber. */
+.control-pill-manual { border: 2px solid var(--text); }
+/* Designed bad-day states: mist for stale data, amber frame for a battery that does not answer. */
+.band-stale .battery-ring { filter: grayscale(1); opacity: 0.7; }
+.band-fault { border-color: var(--amber); }
+.band-fault .battery-ring { opacity: 0.6; }
+
+.control-sheet {
+  border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(520px, calc(100vw - 24px));
+  background: var(--panel); color: var(--text); box-shadow: 0 24px 60px rgba(15, 25, 55, 0.3);
+}
+.control-sheet::backdrop { background: rgba(10, 15, 30, 0.45); }
+.control-sheet-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 8px;
+}
+.control-sheet-head h2 { margin: 0; font-size: 1.15rem; }
+.control-sheet-close {
+  border: 0; background: transparent; color: var(--muted); font-size: 1.6rem; line-height: 1;
+  min-width: 44px; min-height: 44px; cursor: pointer;
+}
+.control-option { margin: 0 12px 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.control-option h3 { margin: 0 0 4px; font-size: 1rem; display: flex; align-items: center; gap: 6px; }
+.control-option h3 svg { width: 16px; height: 16px; }
+.control-option p { margin: 0 0 10px; color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+.control-option-current { border: 2px solid var(--accent); }
+.control-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.control-field { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; }
+.control-field select, .control-field input {
+  font: inherit; min-height: 40px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+.control-result { margin: 4px 18px 16px; min-height: 1.4em; font-size: 0.9rem; font-weight: 600; }
+.control-result-failed, .control-result-forbidden { color: var(--error); }

@@ -17,6 +17,8 @@ struct DashboardView: View {
     @State private var isDuoCover = false
     @State private var selectedPlanDate: Date?
     @State private var showsBatteryControl = false
+    @State private var skyTimes: SkyTimes?
+    @State private var chargeNowSet = false
 
     private enum Route: Hashable {
         case plan, notifications, system, washTip
@@ -64,6 +66,22 @@ struct DashboardView: View {
                 }
             }
             .onDuoCoverChange { isDuoCover = $0 }
+            // The band's sky follows the sun at home; away (or on an older server) the clock.
+            .task(id: dashboardStore.client == nil) {
+                skyTimes = try? await dashboardStore.client?.fetchSky()
+            }
+            // A charge-now lives apart from /api/override, so the pill reads it after each refresh.
+            .task(id: dashboardStore.snapshot?.generatedAt) {
+                guard let client = dashboardStore.client else { return }
+                if let state = try? await client.fetchMustCharge() {
+                    chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
+                }
+                // Sun times are for one day: fetch again once they are from an earlier day.
+                if let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
+                   !Calendar.current.isDateInToday(sunrise) {
+                    skyTimes = try? await client.fetchSky()
+                }
+            }
             .background(themeColor(theme.background).ignoresSafeArea())
             .emsDemoBanner()
             .navigationTitle("Dashboard")
@@ -99,7 +117,10 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showsBatteryControl) {
                 if let client = dashboardStore.client {
-                    BatteryControlSheet(client: client) {
+                    BatteryControlSheet(
+                        client: client,
+                        watchOnly: dashboardStore.snapshot?.status.writingState != .live
+                    ) {
                         Task { await dashboardStore.refresh() }
                     }
                 }
@@ -388,62 +409,21 @@ struct DashboardView: View {
     private func currentState(_ snapshot: MobileDashboardSnapshot) -> some View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
         let simulated = dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
-        return VStack(alignment: .leading, spacing: 9) {
-            if !dashboardStore.demoSessionActive {
-                if simulated {
-                    Label("Simulated server", systemImage: "play.rectangle")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(themeColor(theme.muted))
-                } else {
-                    switch snapshot.status.writingState {
-                    case .live:
-                        Label("Live control", systemImage: "checkmark.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.text))
-                    case .starting:
-                        Label("Starting", systemImage: "clock")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.muted))
-                    case .watching:
-                        Label("Watch-only", systemImage: "eye")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.muted))
-                    }
+        return VStack(alignment: .leading, spacing: 12) {
+            statusBand(snapshot, soc: soc, simulated: simulated)
+
+            // Dashboard redesign phase 2: the ring says how full and what that is enough for; the
+            // control sits beside it as one pill (owner decision 2026-12-13), never loose below.
+            HStack(alignment: .center, spacing: 16) {
+                // The plan's promise only holds while the plan runs, not during a manual choice.
+                let manual = snapshot.decision.overrideActive || chargeNowSet
+                BatteryRingView(soc: soc, reserve: snapshot.batteryPlan.reserveSocPct,
+                                caption: manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil),
+                                theme: theme)
+                if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+                    controlPill(manual: manual)
                 }
-            }
-
-            currentHeadline(snapshot, soc: soc)
-                .font(.title2.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !simulated, snapshot.status.writingState != .live,
-               let reason = snapshot.status.dryRunReason, !reason.isEmpty {
-                Text(ServerCopy.watchReason(cause: snapshot.status.dryRunCause, serverText: reason))
-                    .font(.subheadline)
-                    .foregroundStyle(themeColor(theme.muted))
-            } else if dashboardStore.demoSessionActive {
-                Text("The battery is charging for this evening.")
-                    .font(.subheadline)
-                    .foregroundStyle(themeColor(theme.muted))
-            } else if soc == nil {
-                Text("EMS is connected. Battery data has not arrived yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(themeColor(theme.muted))
-            }
-
-            Divider().padding(.vertical, 3)
-            batteryReading(soc, lastKnown: false)
-            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-                // Control sits with the status it changes, not loose between cards.
-                Button {
-                    showsBatteryControl = true
-                } label: {
-                    Label("battery.control.open", systemImage: "slider.horizontal.3")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("dashboard.batteryControl")
+                Spacer(minLength: 0)
             }
             if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
                let parts = usage.parts {
@@ -452,6 +432,105 @@ struct DashboardView: View {
             }
         }
         .dashboardCard(theme)
+    }
+
+    /// The Hemelband: status and headline on a sky that follows the sun. Its colours are its own,
+    /// dark enough for white text in every phase (ThemeTests checks 4.5:1), and static, so there is
+    /// nothing to switch off for Reduce Motion.
+    private func statusBand(_ snapshot: MobileDashboardSnapshot, soc: Double?, simulated: Bool) -> some View {
+        TimelineView(.everyMinute) { context in
+            // Yesterday's sun times say nothing about today: then the clock decides.
+            let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse)
+                .flatMap { Calendar.current.isDate($0, inSameDayAs: context.date) ? $0 : nil }
+            let phase = SkyPhase.at(context.date, sunrise: sunrise,
+                                    sunset: sunrise == nil ? nil : skyTimes?.sunset.flatMap(ISOTimestamp.parse))
+            VStack(alignment: .leading, spacing: 8) {
+                if !dashboardStore.demoSessionActive {
+                    if simulated {
+                        Label("Simulated server", systemImage: "play.rectangle")
+                            .font(.subheadline.weight(.semibold))
+                    } else {
+                        switch snapshot.status.writingState {
+                        case .live:
+                            Label("Live control", systemImage: "checkmark.circle")
+                                .font(.subheadline.weight(.semibold))
+                        case .starting:
+                            Label("Starting", systemImage: "clock")
+                                .font(.subheadline.weight(.semibold))
+                        case .watching:
+                            Label("Watch-only", systemImage: "eye")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                }
+
+                currentHeadline(snapshot, soc: soc)
+                    .font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !simulated, snapshot.status.writingState != .live,
+                   let reason = snapshot.status.dryRunReason, !reason.isEmpty {
+                    Text(ServerCopy.watchReason(cause: snapshot.status.dryRunCause, serverText: reason))
+                        .font(.subheadline)
+                } else if dashboardStore.demoSessionActive {
+                    Text("The battery is charging for this evening.")
+                        .font(.subheadline)
+                } else if soc == nil {
+                    Text("band.waitingForBattery")
+                        .font(.subheadline)
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(
+                LinearGradient(colors: [themeColor(phase.colors.top), themeColor(phase.colors.bottom)],
+                               startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("dashboard.statusBand")
+        }
+    }
+
+    private func controlPill(manual: Bool) -> some View {
+        Button {
+            showsBatteryControl = true
+        } label: {
+            HStack(spacing: 6) {
+                Text(manual ? "control.pill.manual" : "control.pill.auto")
+                    .foregroundStyle(themeColor(theme.text))
+                Text(verbatim: "·").foregroundStyle(themeColor(theme.muted)).accessibilityHidden(true)
+                Text("control.pill.action")
+                    .foregroundStyle(themeColor(theme.accent))
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(themeColor(theme.panel), in: Capsule())
+            .overlay(Capsule().strokeBorder(themeColor(manual ? theme.text : theme.line),
+                                            lineWidth: manual ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(manual ? Text("control.pill.a11y.manual") : Text("control.pill.a11y.auto"))
+        .accessibilityIdentifier("dashboard.batteryControl")
+    }
+
+    /// "genoeg tot 07:00" / "genoeg tot morgen 07:00" / "genoeg voor vandaag".
+    private func enoughCaption(_ enough: EnoughUntil?) -> String? {
+        guard let enough else { return nil }
+        if enough.kind == "horizon" { return String(localized: "ring.enough.horizon") }
+        guard let at = ISOTimestamp.parse(enough.at) else { return nil }
+        let time = at.formatted(date: .omitted, time: .shortened)
+        let tomorrow = !Calendar.current.isDateInToday(at)
+        switch (enough.kind, tomorrow) {
+        case ("refill", false): return String(localized: "ring.enough.until \(time)")
+        case ("refill", true): return String(localized: "ring.enough.untilTomorrow \(time)")
+        case ("reserve", false): return String(localized: "ring.reserve.at \(time)")
+        case ("reserve", true): return String(localized: "ring.reserve.atTomorrow \(time)")
+        default: return nil
+        }
     }
 
     private func currentHeadline(_ snapshot: MobileDashboardSnapshot, soc: Double?) -> Text {
@@ -709,9 +788,10 @@ private struct DayGlanceChart: View {
                     .foregroundStyle(color(band.tier).opacity(0.18))
                 }
                 ForEach(glance.soc) { point in
+                    // One chart language (phase 3): the battery is a solid teal line, as on the plan.
                     LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc))
-                        .foregroundStyle(themeColor(theme.text))
-                        .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                        .foregroundStyle(themeColor(theme.accent))
+                        .lineStyle(StrokeStyle(lineWidth: 2))
                         .interpolationMethod(.monotone)
                 }
                 RuleMark(x: .value("Now", glance.now))
@@ -740,7 +820,7 @@ private struct DayGlanceChart: View {
                             path.move(to: CGPoint(x: 0, y: 4))
                             path.addLine(to: CGPoint(x: 16, y: 4))
                         }
-                        .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 2, dash: [4, 2]))
+                        .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 2))
                         .frame(width: 16, height: 8)
                         Text("Battery plan")
                     }
@@ -774,7 +854,7 @@ private struct DayGlanceChart: View {
     }
 
     private func color(_ tier: PriceNowStatus.Tier) -> Color {
-        tier == .cheap ? themeColor(theme.accent) : themeColor(theme.error)
+        tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
     }
 }
 
@@ -967,9 +1047,9 @@ private struct PriceNowCard: View {
 
     private func tierColor(_ tier: PriceNowStatus.Tier) -> Color {
         switch tier {
-        case .cheap: return themeColor(theme.accent)
+        case .cheap: return themeColor(theme.priceCheap)
         case .normal: return themeColor(theme.muted)
-        case .expensive: return themeColor(theme.error)
+        case .expensive: return themeColor(theme.priceExpensive)
         }
     }
 
@@ -1519,7 +1599,7 @@ private struct PlanTimeline: View {
             Label("Measured", systemImage: "line.horizontal.3")
         }
         if forecast.contains(where: { $0.socPct != nil }) {
-            Label("Forecast", systemImage: "ellipsis")
+            Label("Forecast", systemImage: "minus")
         } else {
             Text("Forecast unavailable")
         }
@@ -1548,7 +1628,8 @@ private struct PlanTimeline: View {
                     } else {
                         LineMark(x: .value("Time", point.date), y: .value("Charge", point.value),
                                  series: .value("Series", "forecast-\(run)"))
-                            .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                            // Same teal as measured, thinner: full contrast, and the width tells them apart.
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
                             .foregroundStyle(themeColor(theme.accent))
                     }
                 }
@@ -1591,8 +1672,9 @@ private struct PlanTimeline: View {
                 Chart {
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(.secondary)
                     ForEach(prices) { point in
+                        // Neutral bars: blue is kept for "cheap" (dashboard redesign phase 3).
                         BarMark(x: .value("Time", point.date), y: .value("Price", point.value), width: .fixed(3))
-                            .foregroundStyle(themeColor(theme.winter))
+                            .foregroundStyle(themeColor(theme.muted))
                     }
                 }
                 .planTrack(window)
@@ -2208,6 +2290,7 @@ private func price(_ value: Double?) -> String {
 /// away only when the admin allowed this phone (the server checks, the app explains a refusal).
 private struct BatteryControlSheet: View {
     let client: APIClient
+    let watchOnly: Bool
     let onChange: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var override: BatteryOverrideState?
@@ -2217,6 +2300,8 @@ private struct BatteryControlSheet: View {
     @State private var readyAt = Date().addingTimeInterval(2 * 3600)
     @State private var busy = false
     @State private var message: LocalizedStringKey?
+    @State private var succeeded = 0
+    @State private var failed = 0
 
     var body: some View {
         NavigationStack {
@@ -2265,6 +2350,9 @@ private struct BatteryControlSheet: View {
                 }
             }
             .disabled(busy)
+            // A choice that went through feels like it; one that failed feels different.
+            .sensoryFeedback(.success, trigger: succeeded)
+            .sensoryFeedback(.warning, trigger: failed)
             .navigationTitle("battery.control.title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2283,12 +2371,16 @@ private struct BatteryControlSheet: View {
 
     private func run(_ action: @escaping () async throws -> Void) {
         busy = true
-        message = nil
+        message = "battery.control.sending"
         Task {
             defer { busy = false }
+            var ok = false
             do {
                 try await action()
-                message = "battery.control.done"
+                ok = true
+                // Honest: in watch-only the choice is stored but the battery is not steered.
+                message = watchOnly ? "battery.control.saved" : "battery.control.done"
+                succeeded += 1
                 onChange()
             } catch BatteryControlFailure.notAllowedAway {
                 message = "battery.control.notAllowed"
@@ -2303,6 +2395,7 @@ private struct BatteryControlSheet: View {
             } catch {
                 message = "battery.control.failed"
             }
+            if !ok { failed += 1 }
             await load()
         }
     }
@@ -2313,6 +2406,55 @@ private struct BatteryControlSheet: View {
         return ISO8601DateFormatter().date(from: trimmed)
     }
 
+}
+
+/// The battery ring on the status card (dashboard redesign phase 2): charge in the battery's teal,
+/// a dashed tick at the reserve, and what the plan promises underneath.
+private struct BatteryRingView: View {
+    let soc: Double?
+    let reserve: Double
+    let caption: String?
+    let theme: EMSTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fraction = min(max((soc ?? 0) / 100, 0), 1)
+        VStack(spacing: 4) {
+            ZStack {
+                Circle().stroke(themeColor(theme.muted).opacity(0.25), lineWidth: 9)
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: fraction)
+                Rectangle()
+                    .fill(themeColor(theme.text))
+                    .frame(width: 3, height: 15)
+                    .offset(y: -38)
+                    .rotationEffect(.degrees(min(max(reserve, 0), 100) * 3.6))
+                    .opacity(0.8)
+                Text(soc.map { "\(Int($0.rounded()))%" } ?? "–")
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(themeColor(theme.text))
+            }
+            .frame(width: 84, height: 84)
+            if let caption {
+                Text(caption)
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(themeColor(theme.text))
+                    .frame(maxWidth: 110)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Home battery")
+        .accessibilityValue(soc.map { value in
+            caption.map { "\(Int(value.rounded()))%, \($0)" } ?? "\(Int(value.rounded()))%"
+        } ?? String(localized: "Unavailable"))
+        .accessibilityIdentifier("dashboard.metric.battery")
+    }
 }
 
 /// The EMS server phrases a few status texts in one fixed language (mostly English, the

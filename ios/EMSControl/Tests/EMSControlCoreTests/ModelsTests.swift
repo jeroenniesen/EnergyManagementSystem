@@ -235,6 +235,25 @@ final class ModelsTests: XCTestCase {
         XCTAssertTrue(graph.solar.isEmpty)
     }
 
+    func testBatteryPlanDecodesEnoughUntilAndToleratesItsAbsence() throws {
+        func plan(_ extra: String) -> Data {
+            """
+            {"status": "on_track", "summary": "s", "current_action": "discharge", "current_reason": "r",
+             "window_start": "a", "window_end": "b", "current_soc_pct": 55.0, "reserve_soc_pct": 10.0,
+             "deviation": {"status": "ok", "message": "m"}, "warnings": [] \(extra)}
+            """.data(using: .utf8)!
+        }
+        let with = try JSONDecoder.ems.decode(
+            BatteryPlanSnapshot.self,
+            from: plan(#", "enough_until": {"at": "2026-12-14T07:00:00+01:00", "kind": "refill"}"#))
+        XCTAssertEqual(with.enoughUntil, EnoughUntil(at: "2026-12-14T07:00:00+01:00", kind: "refill"))
+        XCTAssertNil(try JSONDecoder.ems.decode(BatteryPlanSnapshot.self, from: plan("")).enoughUntil)
+        XCTAssertNil(try JSONDecoder.ems.decode(BatteryPlanSnapshot.self,
+                                                from: plan(#", "enough_until": null"#)).enoughUntil)
+        XCTAssertNil(try JSONDecoder.ems.decode(BatteryPlanSnapshot.self,
+                                                from: plan(#", "enough_until": {"at": 3}"#)).enoughUntil)
+    }
+
     func testReportSnapshotDecodesInsightsFlowsAndSeries() throws {
         let json = """
         {
