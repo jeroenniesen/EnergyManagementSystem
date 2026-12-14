@@ -92,3 +92,41 @@ public final class ActivityStore {
         return "\(client.baseURL.absoluteString)|\(client.token ?? "")"
     }
 }
+
+/// Keep the audit feed untouched and merge recoveries in the installation's calendar.
+public struct ActivityDay: Identifiable {
+    public enum Event: Identifiable {
+        case change(AuditEntry)
+        case recovery(NotificationItem)
+
+        public var id: String {
+            switch self {
+            case let .change(entry): "change-\(entry.id)"
+            case let .recovery(item): "recovery-\(item.id)"
+            }
+        }
+
+        fileprivate var timestamp: String {
+            switch self {
+            case let .change(entry): entry.ts
+            case let .recovery(item): item.ts
+            }
+        }
+    }
+
+    public let date: Date?
+    public let events: [Event]
+    public var id: Date? { date }
+
+    public static func timeline(entries: [AuditEntry], recoveries: [NotificationItem], zone: TimeZone) -> [Self] {
+        var calendar = Calendar.current
+        calendar.timeZone = zone
+        let events = entries.map(Event.change) + recoveries.map(Event.recovery)
+        let dated = events.map { (event: $0, date: ISOTimestamp.parse($0.timestamp)) }
+            .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+        let groups = Dictionary(grouping: dated) { $0.date.map { calendar.startOfDay(for: $0) } }
+        return groups.keys.sorted { ($0 ?? .distantPast) > ($1 ?? .distantPast) }.map {
+            Self(date: $0, events: (groups[$0] ?? []).map(\.event))
+        }
+    }
+}

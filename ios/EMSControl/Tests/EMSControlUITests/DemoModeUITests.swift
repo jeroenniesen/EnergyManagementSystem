@@ -11,6 +11,14 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    private func capturePage(_ app: XCUIApplication, name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor
     func testResidentScreensInDutch() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
@@ -23,11 +31,23 @@ final class DemoModeUITests: XCTestCase {
             button.tap()
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: element)
                 .firstMatch.waitForExistence(timeout: 5))
-            let image = XCTAttachment(screenshot: app.screenshot())
-            image.name = tab
-            image.lifetime = .keepAlways
-            add(image)
+            if tab == "Auto" {
+                let next = app.descendants(matching: .any)["car.nextWindow"].firstMatch
+                XCTAssertTrue(next.waitForExistence(timeout: 3))
+                XCTAssertTrue(next.label.contains("02:00") && next.label.contains("04:15"))
+            } else if tab == "Inzichten" {
+                XCTAssertTrue(app.staticTexts["insights.saved"].exists)
+                XCTAssertTrue(app.descendants(matching: .any)["insights.actions"].firstMatch.exists)
+            }
+            capturePage(app, name: tab)
         }
+        let first = app.descendants(matching: .any)["activity.entry.first"].firstMatch
+        first.tap()
+        let technical = app.buttons["activity.technical"]
+        XCTAssertTrue(technical.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["Soort gebeurtenis, manual_override"].exists)
+        technical.tap()
+        XCTAssertTrue(app.staticTexts["Soort gebeurtenis, manual_override"].waitForExistence(timeout: 3))
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("woning")
@@ -198,6 +218,7 @@ final class DemoModeUITests: XCTestCase {
         plan.tap()
         XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Battery charge"].exists)
+        capturePage(app, name: "BatteryPlan")
         goBack(app, from: app.navigationBars["Battery plan"])
 
         app.buttons["dashboard.savings"].tap()
@@ -208,10 +229,19 @@ final class DemoModeUITests: XCTestCase {
         app.buttons["dashboard.car"].tap()
         XCTAssertTrue(app.navigationBars["Car"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.descendants(matching: .any)["car.tab.content"].firstMatch.exists)
+        let nextWindow = app.descendants(matching: .any)["car.nextWindow"].firstMatch
+        XCTAssertTrue(nextWindow.waitForExistence(timeout: 3))
+        XCTAssertTrue(nextWindow.isHittable, "Opening the plan must leave the next charge window visible.")
 
         tabButton(app, "Dashboard").tap()
         app.buttons["dashboard.notifications"].tap()
         XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Weekly reports"].waitForExistence(timeout: 3))
+        capturePage(app, name: "Notifications")
+        XCTAssertTrue(app.buttons["Mark all read"].isEnabled)
+        app.buttons["Mark all read"].tap()
+        XCTAssertFalse(app.buttons["Mark all read"].isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Backup failed'")).firstMatch.exists)
         goBack(app, from: app.navigationBars["Notifications"])
 
         let systemDetails = app.buttons["dashboard.system"]
@@ -235,6 +265,7 @@ final class DemoModeUITests: XCTestCase {
         let plan = app.buttons["dashboard.plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         plan.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.plan.goal"].firstMatch.waitForExistence(timeout: 4))
         let readByTime = app.buttons["Read timeline by time"]
         XCTAssertTrue(readByTime.waitForExistence(timeout: 5))
         if !readByTime.isHittable { app.swipeUp() }
@@ -330,7 +361,8 @@ final class DemoModeUITests: XCTestCase {
         let first = app.descendants(matching: .any)["activity.entry.first"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 4))
         first.tap()
-        let event = app.staticTexts["Event type, manual_override"].firstMatch
+        XCTAssertFalse(app.staticTexts["Event type, manual_override"].exists)
+        let event = app.descendants(matching: .any)["activity.eventType"].firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: 4))
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertEqual(search.value as? String, "car")

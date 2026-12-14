@@ -1763,14 +1763,42 @@ private struct BatteryPlanDetailView: View {
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let usable = plan.status != "data_stale" && plan.status != "paused_safely"
+        return VStack(alignment: .leading, spacing: 12) {
             if let summary = nonEmpty(plan.summary) {
-                Text(summary).font(.title3.weight(.semibold))
+                Label(NSLocalizedString(summary, comment: "Battery plan"), systemImage: usable ? "battery.75percent" : "pause.circle")
+                    .font(.headline)
             } else if let action = nonEmpty(plan.currentAction) {
                 LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
             }
+            if usable, let target = plan.targetSocPct {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Battery target").font(.subheadline).foregroundStyle(themeColor(theme.muted))
+                    if let date = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
+                        let time = date.formatted(.dateTime.weekday(.wide).hour().minute())
+                        Text("\(percent(target)) · \(time)")
+                            .font(.title2.bold()).monospacedDigit()
+                    } else {
+                        Text(percent(target)).font(.title2.bold())
+                    }
+                }
+                .foregroundStyle(themeColor(theme.accent))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("dashboard.plan.goal")
+            }
+            let soc = snapshot.status.socPct ?? plan.currentSocPct
+            LabeledContent(plan.status == "data_stale" ? String(localized: "Last known charge") : String(localized: "Home battery now"),
+                           value: percent(soc))
+            LabeledContent("Reserve", value: percent(plan.reserveSocPct))
+            if usable, let topUp = plan.plannedGridTopupKwh {
+                LabeledContent("Planned grid top-up",
+                               value: topUp > 0.05 ? kwh(topUp) : String(localized: "None planned"))
+            }
         }
-        .dashboardCard(theme)
+        .font(.subheadline)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .residentPanel(theme, prominent: true)
     }
 
     @ViewBuilder private var planDetails: some View {
@@ -1778,7 +1806,7 @@ private struct BatteryPlanDetailView: View {
         if deviation != nil || !plan.warnings.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 if let deviation {
-                    Text(deviation).font(.subheadline)
+                    Text(NSLocalizedString(deviation, comment: "Battery projection")).font(.subheadline)
                 }
                 ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
@@ -1788,29 +1816,12 @@ private struct BatteryPlanDetailView: View {
             .dashboardCard(theme)
         }
 
-        VStack(alignment: .leading, spacing: 10) {
-            LabeledContent("Home battery now", value: percent(snapshot.status.socPct ?? plan.currentSocPct))
-            LabeledContent("Reserve", value: percent(plan.reserveSocPct))
-            if let target = plan.targetSocPct {
-                LabeledContent("Battery target", value: percent(target))
-                if let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
-                    LabeledContent("Target deadline", value: deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                }
-            }
-            if let topUp = plan.plannedGridTopupKwh {
-                LabeledContent("Planned grid top-up",
-                               value: topUp > 0.05 ? kwh(topUp) : String(localized: "None planned"))
-            }
-        }
-        .font(.subheadline)
-        .dashboardCard(theme)
-
         DisclosureGroup("Why this plan?") {
             VStack(alignment: .leading, spacing: 10) {
                 if let action = nonEmpty(plan.currentAction) {
                     LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action))
                 }
-                if let reason = nonEmpty(plan.currentReason) { Text(reason) }
+                if let reason = nonEmpty(plan.currentReason) { Text(NSLocalizedString(reason, comment: "Battery plan reason")) }
                 if plan.reason != nil {
                     DecisionReasonDetailsView(reason: plan.reason, theme: theme)
                 }
@@ -2113,7 +2124,14 @@ private struct PlanTimeline: View {
         }
         .chartXScale(domain: window)
         .chartYScale(domain: 0...100)
-        .chartYAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0, 50, 100]) { value in
+                AxisGridLine()
+                if let level = value.as(Int.self) {
+                    AxisValueLabel { Text("\(level)%") }
+                }
+            }
+        }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 3)) {
                 AxisGridLine()
@@ -2370,12 +2388,7 @@ struct CarPanel: View {
             }
         }
         .padding(16)
-        .background(themeColor(theme.panel))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(themeColor(theme.line), lineWidth: 1)
-        }
+        .residentPanel(theme)
         .onAppear {
             sliderValue = initialSlider
         }
@@ -2427,30 +2440,30 @@ struct CarPanel: View {
 
     private func fullPlan(_ plan: CarPlanBody) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let deadline = plan.deadlines.first {
-                deadlineLine(deadline)
+            if plan.deadlines.isEmpty || carPlan.soc?.stale == true || carPlan.soc?.socPct == nil {
+                socRow
             }
-            socRow
-            if carPlan.provisionalPrices == true {
+            if carPlan.canOperate != false { reanchorControl }
+            if plan.deadlines.isEmpty, carPlan.provisionalPrices == true {
                 Label("Provisional charging advice", systemImage: "clock")
                     .font(.footnote)
             }
 
-            if let advice = plan.advice, !advice.isEmpty {
+            if let advice = plan.advice, !advice.isEmpty, carPlan.soc?.stale != true {
                 Text(dashboardStore.demoSessionActive ? String(localized: "Demo charging advice") : advice)
                     .font(.footnote)
                     .foregroundStyle(themeColor(theme.text))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let hint = plan.negativePriceHint, !hint.isEmpty {
+            if let hint = plan.negativePriceHint, !hint.isEmpty, carPlan.soc?.stale != true {
                 Label(hint, systemImage: "bolt.fill")
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.amber))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if !plan.windows.isEmpty {
+            if !plan.windows.isEmpty, carPlan.soc?.stale != true {
                 DisclosureGroup(isExpanded: $windowsExpanded) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(plan.windows) { window in
@@ -2470,8 +2483,6 @@ struct CarPanel: View {
                 }
                 .tint(themeColor(theme.muted))
             }
-
-            if carPlan.canOperate != false { reanchorControl }
         }
     }
 
@@ -2484,7 +2495,7 @@ struct CarPanel: View {
                 .font(.caption)
                 .foregroundStyle(themeColor(theme.muted))
             if let age = carPlan.soc?.ageHours {
-                Text("· \(agoText(age))")
+                Text("· \(carChargeAge(age))")
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.muted))
             }
@@ -2493,31 +2504,6 @@ struct CarPanel: View {
                 StatusBadge(text: "Stale", color: theme.amber, theme: theme)
             }
         }
-    }
-
-    private func deadlineLine(_ deadline: CarDeadline) -> some View {
-        let style = deadlineStyle(deadline)
-        return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: style.icon)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(themeColor(style.color))
-                .frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(deadlineTitle(deadline))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(themeColor(theme.text))
-                Text(style.label)
-                    .font(.caption)
-                    .foregroundStyle(themeColor(style.color))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(themeColor(theme.secondaryPanel))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 
     private func windowRow(_ window: CarWindow) -> some View {
@@ -2554,7 +2540,10 @@ struct CarPanel: View {
                 withAnimation { showReanchor = true }
             } label: {
                 Label("Update charge level", systemImage: "pencil")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .emsControlSurface(theme, interactive: true)
                     .foregroundStyle(themeColor(theme.accent))
             }
             .buttonStyle(.plain)
@@ -2658,33 +2647,6 @@ struct CarPanel: View {
     private var carClock: Date.FormatStyle {
         let zone = carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
         return Date.FormatStyle(timeZone: zone).hour().minute()
-    }
-
-    private func agoText(_ hours: Double) -> String {
-        if hours < 1 { return String(localized: "anchored just now") }
-        if hours < 48 { return String(localized: "anchored \(Int(hours.rounded()))h ago") }
-        return String(localized: "anchored \(Int((hours / 24).rounded()))d ago")
-    }
-
-    private func deadlineTitle(_ deadline: CarDeadline) -> String {
-        let pct = deadline.minPct.map { "\($0.formatted(.number.precision(.fractionLength(0))))%" } ?? "target"
-        if let by = deadline.readyBy.flatMap(ISOTimestamp.parse) {
-            return String(localized: "\(pct) by \(by.formatted(carClock.weekday(.abbreviated)))")
-        }
-        return pct
-    }
-
-    private func deadlineStyle(_ deadline: CarDeadline) -> (color: HexColor, icon: String, label: String) {
-        if deadline.alreadyMet == true {
-            return (theme.accent, "checkmark.circle.fill", String(localized: "Already charged enough for this."))
-        }
-        if deadline.feasible == false {
-            return (theme.error, "exclamationmark.triangle.fill", String(localized: "Not enough time to reach this — plug in sooner."))
-        }
-        if let pending = deadline.pendingKwh, pending > 0.05 {
-            return (theme.amber, "hourglass", String(localized: "Waiting for more price data for \(kwh(pending))."))
-        }
-        return (theme.winter, "clock.fill", String(localized: "Charging planned to reach this in time."))
     }
 
     private func windowRange(_ window: CarWindow) -> String {

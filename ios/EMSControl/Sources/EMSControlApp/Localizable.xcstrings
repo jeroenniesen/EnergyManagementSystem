@@ -7645,6 +7645,457 @@
           }
         }
       }
+    },
+    "Charging settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadinstellingen"
+          }
+        }
+      }
+    },
+    "Schedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekplan"
+          }
+        }
+      }
+    },
+    "Current charge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huidige lading"
+          }
+        }
+      }
+    },
+    "Target and projection": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel en verwachting"
+          }
+        }
+      }
+    },
+    "Charge %@–%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden %@–%@"
+          }
+        }
+      }
+    },
+    "Not fully scheduled · %@ kWh pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog niet volledig gepland · %@ kWh te plannen"
+          }
+        }
+      }
+    },
+    "Time unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tijd onbekend"
+          }
+        }
+      }
+    },
+    "Unread": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongelezen"
+          }
+        }
+      }
+    },
+    "Weekly reports": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekoverzichten"
+          }
+        }
+      }
+    },
+    "The battery follows the selected mode while the car charges.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De thuisbatterij volgt deze instelling zolang de auto laadt."
+          }
+        }
+      }
+    },
+    "Off. The battery follows the regular plan while the car charges.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uit. De thuisbatterij volgt het gewone plan terwijl de auto laadt."
+          }
+        }
+      }
+    },
+    "The battery covers about %lld W of home use. Solar and grid power the car.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij levert ongeveer %lld W aan het huis. De auto laadt met stroom van de zon en het net."
+          }
+        }
+      }
+    },
+    "The battery quietly covers the home's predicted use so the car charges purely on grid and solar.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij levert het verwachte huisverbruik. De auto laadt met stroom van de zon en het net."
+          }
+        }
+      }
+    },
+    "The battery pauses; solar and grid cover the house and car. Safest, and the default.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij pauzeert. De zon en het net leveren stroom aan het huis en de auto. Dit is de standaardinstelling."
+          }
+        }
+      }
+    },
+    "Holds the battery except during planned grid buy windows. No discharge while the car charges.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij mag alleen tijdens geplande inkoopuren laden. Ze ontlaadt niet terwijl de auto laadt."
+          }
+        }
+      }
+    },
+    "Discharges at the fixed wattage below while the car charges.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij levert het ingestelde vermogen terwijl de auto laadt."
+          }
+        }
+      }
+    },
+    "Hold the battery": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij pauzeren"
+          }
+        }
+      }
+    },
+    "Only charge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen laden"
+          }
+        }
+      }
+    },
+    "Help with a fixed power": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vast vermogen leveren"
+          }
+        }
+      }
+    },
+    "Cover the house automatically": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch huisverbruik dekken"
+          }
+        }
+      }
+    },
+    "Enable a day and set the minimum charge at departure.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een dag en stel de minimale lading voor vertrek in."
+          }
+        }
+      }
+    },
+    "Minimum charge at departure · active days: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimale lading bij vertrek · %lld dagen actief"
+          }
+        }
+      }
+    },
+    "Monday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maandag"
+          }
+        }
+      }
+    },
+    "Tuesday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dinsdag"
+          }
+        }
+      }
+    },
+    "Wednesday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Woensdag"
+          }
+        }
+      }
+    },
+    "Thursday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donderdag"
+          }
+        }
+      }
+    },
+    "Friday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrijdag"
+          }
+        }
+      }
+    },
+    "Saturday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaterdag"
+          }
+        }
+      }
+    },
+    "Sunday": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zondag"
+          }
+        }
+      }
+    },
+    "Your week: saved €4.20": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze week € 4,20 bespaard"
+          }
+        }
+      }
+    },
+    "You saved €4.20 this week, ran 78% self-sufficient and the panels made 52.4 kWh. Steady week — settings look right.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je dekte 78% van je verbruik zelf. De panelen leverden 52,4 kWh. Je instellingen lijken goed te werken."
+          }
+        }
+      }
+    },
+    "Backup failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back-up mislukt"
+          }
+        }
+      }
+    },
+    "Last night's scheduled database backup did not complete.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De geplande back-up van de database is vannacht niet voltooid."
+          }
+        }
+      }
+    },
+    "Battery is on plan for the evening peak.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij ligt op schema voor de avondpiek."
+          }
+        }
+      }
+    },
+    "On track — projected to reach the 88% night target.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volgens de verwachting haalt de batterij het nachtdoel van 88%."
+          }
+        }
+      }
+    },
+    "Solar covers the house now; EMS saves the battery for the pricey evening hours.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De zon levert nu genoeg voor het huis. EMS bewaart de batterijlading voor de dure avonduren."
+          }
+        }
+      }
+    },
+    "88% of your solar was used at home instead of exported.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je gebruikte 88% van de opgewekte zonnestroom zelf."
+          }
+        }
+      }
+    },
+    "You avoided about 1.8 kg of CO₂ by running on solar and battery instead of grid power.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Met zonnestroom en de batterij vermeed je ongeveer 1,8 kg CO₂."
+          }
+        }
+      }
+    },
+    "Your average import price today was close to the cheapest hours available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je gemiddelde inkoopprijs lag vandaag dicht bij het tarief van de goedkoopste uren."
+          }
+        }
+      }
+    },
+    "Last known charge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatst gemeten lading"
+          }
+        }
+      }
+    },
+    "Result": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resultaat"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

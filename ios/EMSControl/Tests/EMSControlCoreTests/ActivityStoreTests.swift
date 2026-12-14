@@ -4,6 +4,20 @@ import XCTest
 
 @MainActor
 final class ActivityStoreTests: XCTestCase {
+    func testTimelineInterleavesRecoveryByInstantAndGroupsByHomeDay() async throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Europe/Amsterdam"))
+        let entries = ["2026-06-29T22:15:00Z", "2026-06-29T23:30:00+02:00",
+                       "2026-06-30T01:00:00+02:00", "unknown"].enumerated().map {
+            AuditEntry(id: $0.offset, ts: $0.element, category: "manual_override", summary: "")
+        }
+        let item = NotificationItem(id: 0, ts: "2026-06-29T22:30:00Z", key: "battery_up", title: "", body: "")
+        let days = ActivityDay.timeline(entries: entries, recoveries: [item], zone: zone)
+        XCTAssertEqual(days.map { $0.events.map(\.id) }, [
+            ["change-2", "recovery-0", "change-0"], ["change-1"], ["change-3"]
+        ])
+        XCTAssertNil(days.last?.date)
+    }
+
     func testRefreshLoadsEntriesAndSetsLastUpdated() async {
         let transport = AuditTransport()
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)

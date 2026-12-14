@@ -198,45 +198,34 @@ struct NotificationsListView: View {
         ZStack {
             themeColor(theme.background).ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !systemAlerts.isEmpty {
-                        Text("System alerts")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(systemAlerts.sorted(by: { severityRank($0) < severityRank($1) })) { alert in
-                            systemAlert(alert)
-                        }
-                        Text("Recent notifications")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
+            let items = incidentRows
+            let updates = items.filter { $0.key == "weekly_digest" }
+            let messages = items.filter { $0.key != "weekly_digest" }
+            let canSplit = !updates.isEmpty && (!systemAlerts.isEmpty || !messages.isEmpty)
+            DuoViewport(supportsColumns: canSplit, supportsTabletop: canSplit) { layout in
+                if let columns = layout.columns {
+                    columns.arrange {
+                        ScrollView { notices(messages).padding() }
+                    } trailing: {
+                        ScrollView { overviews(updates).padding() }
                     }
-
-                    if let markReadFailure {
-                        Text(LocalizedStringKey(markReadFailure.messageKey))
-                            .font(.footnote)
+                } else if let table = layout.table {
+                    table.arrange {
+                        ScrollView { notices(messages).padding() }
+                    } lower: {
+                        ScrollView { overviews(updates).padding() }
                     }
-                    if let error = store.errorMessage, store.items.isEmpty {
-                        emptyNote("Could not load notifications. \(error)",
-                                  systemImage: "wifi.exclamationmark")
-                    } else if store.items.isEmpty {
-                        emptyNote("No notifications yet.", systemImage: "bell")
-                    } else {
-                        ForEach(incidentRows) { item in
-                            if let key = IncidentIdentity.family(item.key) {
-                                NavigationLink {
-                                    IncidentDetailView(key: key, episode: IncidentIdentity.episode(item), store: store)
-                                } label: {
-                                    NotificationRow(item: item, theme: theme)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                NotificationRow(item: item, theme: theme)
-                            }
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            notices(messages)
+                            if !updates.isEmpty { overviews(updates) }
                         }
+                        .frame(maxWidth: 620, alignment: .leading)
+                        .padding()
+                        .frame(maxWidth: .infinity)
                     }
                 }
-                .padding()
             }
         }
         .emsDemoBanner()
@@ -256,6 +245,53 @@ struct NotificationsListView: View {
             // Fresh feed on arrival (the web bell polls; a fetch-on-open is the modest mirror).
             if store.client != nil {
                 await store.refresh()
+            }
+        }
+    }
+
+    private func notices(_ messages: [NotificationItem]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !systemAlerts.isEmpty {
+                Label("System alerts", systemImage: "exclamationmark.triangle")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(systemAlerts.sorted(by: { severityRank($0) < severityRank($1) })) { alert in
+                    systemAlert(alert)
+                }
+            }
+            if let markReadFailure {
+                Text(LocalizedStringKey(markReadFailure.messageKey)).font(.footnote)
+            }
+            if let error = store.errorMessage, store.items.isEmpty {
+                emptyNote("Could not load notifications. \(error)", systemImage: "wifi.exclamationmark")
+            } else if store.items.isEmpty {
+                emptyNote("No notifications yet.", systemImage: "bell")
+            } else if !messages.isEmpty {
+                Label("Recent notifications", systemImage: "bell")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(messages) { item in
+                    if let key = IncidentIdentity.family(item.key) {
+                        NavigationLink {
+                            IncidentDetailView(key: key, episode: IncidentIdentity.episode(item), store: store)
+                        } label: {
+                            NotificationRow(item: item, theme: theme, demo: store.isDemo)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        NotificationRow(item: item, theme: theme, demo: store.isDemo)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func overviews(_ updates: [NotificationItem]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Weekly reports", systemImage: "calendar")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("notifications.reports")
+            ForEach(updates) { item in
+                NotificationRow(item: item, theme: theme, demo: store.isDemo)
             }
         }
     }
@@ -312,53 +348,49 @@ private struct NotificationRow: View {
     let item: NotificationItem
     let theme: EMSTheme
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle()
-                .fill(themeColor(item.read ? theme.line : theme.accent))
-                .frame(width: 8, height: 8)
-                .padding(.top, 5)
+    let demo: Bool
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.subheadline.weight(item.read ? .regular : .semibold))
-                    .foregroundStyle(themeColor(theme.text))
-                    .fixedSize(horizontal: false, vertical: true)
+    private var incident: Bool { IncidentIdentity.family(item.key) != nil }
+    private var recovered: Bool { IncidentIdentity.recovered(item.key) }
+    private var warning: Bool { item.key == "backup_failed" || (incident && !recovered) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: warning ? "exclamationmark.triangle" :
+                    recovered ? "checkmark.circle" : item.key == "weekly_digest" ? "chart.bar" : "bell")
+                .foregroundStyle(themeColor(warning ? theme.amber : theme.accent))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                if !item.read {
+                    Label("Unread", systemImage: "circle.fill")
+                        .foregroundStyle(themeColor(theme.accent))
+                        .font(.caption.bold())
+                }
+                (demo ? Text(LocalizedStringKey(item.title)) : Text(verbatim: item.title))
+                    .font(.headline)
                 if !item.body.isEmpty {
-                    Text(item.body)
-                        .font(.footnote)
+                    (demo ? Text(LocalizedStringKey(item.body)) : Text(verbatim: item.body))
+                        .font(.subheadline)
                         .foregroundStyle(themeColor(theme.muted))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(relativeTime(item.ts))
-                    .font(.caption2)
-                    .foregroundStyle(themeColor(theme.muted))
+                if let date = ISOTimestamp.parse(item.ts) {
+                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if incident {
+                Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(themeColor(theme.secondaryPanel))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(16)
+        .residentPanel(theme, prominent: item.key == "weekly_digest")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.read ? "" : "Unread. ")\(item.title). \(item.body)")
     }
 }
 
 // MARK: - Helpers
-
-// Mirrors the web bell's relativeTime (Notifications.tsx) exactly.
-private func relativeTime(_ iso: String, now: Date = Date()) -> String {
-    guard let date = ISOTimestamp.parse(iso) else { return "" }
-    let diffSec = max(0, Int(now.timeIntervalSince(date).rounded()))
-    if diffSec < 60 { return "just now" }
-    let diffMin = Int((Double(diffSec) / 60).rounded())
-    if diffMin < 60 { return "\(diffMin)m ago" }
-    let diffHr = Int((Double(diffMin) / 60).rounded())
-    if diffHr < 24 { return "\(diffHr)h ago" }
-    return "\(Int((Double(diffHr) / 24).rounded()))d ago"
-}
 
 private func euro(_ value: Double?) -> String {
     guard let value else { return "--" }

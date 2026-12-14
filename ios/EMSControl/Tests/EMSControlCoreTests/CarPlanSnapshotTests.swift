@@ -9,6 +9,25 @@ final class CarPlanSnapshotTests: XCTestCase {
         try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
     }
 
+    func testNextWindowExcludesPastInvalidAndLaterTrip() throws {
+        let plan = try XCTUnwrap(decode("""
+        {"enabled":true,"plan":{"windows":[
+          {"start":"2026-07-01T22:00:00Z","end":"2026-07-01T23:00:00Z"},
+          {"start":"2026-07-01T00:00:00Z","end":"2026-07-01T01:00:00Z"},
+          {"start":"2026-07-01T02:00:00Z","end":"2026-07-01T01:45:00Z"},
+          {"start":"2026-07-01T03:00:00Z","end":"2026-07-01T03:30:00Z"},
+          {"start":"invalid"},
+          {"start":"2026-07-01T03:15:00+02:00","end":"2026-07-01T04:30:00+02:00"}
+        ]}}
+        """).plan)
+        let departure = try XCTUnwrap(ISOTimestamp.parse("2026-07-01T06:00:00Z"))
+        let now = try XCTUnwrap(ISOTimestamp.parse("2026-07-01T02:10:00Z"))
+        XCTAssertEqual(plan.nextWindow(at: now, before: departure)?.start,
+                       ISOTimestamp.parse("2026-07-01T01:15:00Z"))
+        XCTAssertNil(plan.nextWindow(at: departure.addingTimeInterval(-60), before: departure))
+        XCTAssertNil(plan.nextWindow(at: now, before: now))
+    }
+
     func testDisabledStateDecodesToEnabledFalse() throws {
         let plan = try decode(#"{"enabled": false, "plan": null, "soc": null}"#)
 

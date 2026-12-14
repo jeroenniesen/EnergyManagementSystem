@@ -404,3 +404,14 @@ extension View {
                                             lineWidth: emphasized ? 2 : 1))
     }
 }
+
+extension View {
+    /// Keep readings opaque. Only controls use the system glass material.
+    func residentPanel(_ theme: EMSTheme, prominent: Bool = false) -> some View {
+        background(
+            LinearGradient(colors: [themeColor(prominent ? theme.secondaryPanel : theme.panel),
+                                    themeColor(theme.panel)], startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: prominent ? 20 : 16, style: .continuous)
+        )
+    }
+}

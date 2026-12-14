@@ -2170,6 +2170,18 @@ public struct CarPlanBody: Codable, Equatable, Sendable {
     }
 }
 
+extension CarPlanBody {
+    /// Ignore expired or malformed intervals and later trips when advising on this departure.
+    public func nextWindow(at now: Date, before departure: Date) -> DateInterval? {
+        windows.compactMap { window -> DateInterval? in
+            guard let start = window.start.flatMap(ISOTimestamp.parse),
+                  let end = window.end.flatMap(ISOTimestamp.parse),
+                  end > start, end > now, start < departure, departure > now else { return nil }
+            return DateInterval(start: start, end: end)
+        }.min { $0.start < $1.start }
+    }
+}
+
 public struct CarDeadline: Codable, Equatable, Identifiable, Sendable {
     public var expectedPct: Double?
     public var costEur: Double?
