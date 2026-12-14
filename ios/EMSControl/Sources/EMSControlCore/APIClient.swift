@@ -212,6 +212,11 @@ public struct APIClient: Sendable {
         try await get("api/sky", as: SkyTimes.self)
     }
 
+    /// Today's dashboard moment, or nil (also on an older server without the route).
+    public func fetchMoment() async throws -> DailyMoment? {
+        try await get("api/moment", as: DailyMomentResponse.self).moment
+    }
+
     public func fetchBatteryPlan() async throws -> BatteryPlanSnapshot {
         try await get("api/battery-plan", as: BatteryPlanSnapshot.self)
     }

@@ -108,3 +108,21 @@ public struct SkyTimes: Codable, Equatable, Sendable {
         self.sunset = sunset
     }
 }
+
+/// `GET /api/moment` (dashboard redesign 2026-12-14): at most one small, true thing a day worth
+/// telling someone about. The app writes its own copy per `kind`; the numbers feed that copy.
+public struct DailyMoment: Codable, Equatable, Sendable {
+    public let kind: String
+    public let priceEurPerKwh: Double?
+    public let batteryKwh: Double?
+
+    public init(kind: String, priceEurPerKwh: Double? = nil, batteryKwh: Double? = nil) {
+        self.kind = kind
+        self.priceEurPerKwh = priceEurPerKwh
+        self.batteryKwh = batteryKwh
+    }
+}
+
+public struct DailyMomentResponse: Codable, Equatable, Sendable {
+    public let moment: DailyMoment?
+}

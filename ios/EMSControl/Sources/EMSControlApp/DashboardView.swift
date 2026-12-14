@@ -19,6 +19,8 @@ struct DashboardView: View {
     @State private var selectedPlanDate: Date?
     @State private var showsBatteryControl = false
     @State private var skyTimes: SkyTimes?
+    @State private var moment: DailyMoment?
+    @State private var momentFetchedAt: Date?
     @State private var chargeNowSet = false
 
     private enum Route: Hashable {
@@ -38,6 +40,7 @@ struct DashboardView: View {
                                 VStack(alignment: .leading, spacing: 20) {
                                     connectionStatus
                                     houseStatus(snapshot)
+                                    momentCard
                                     washTip
                                     priceNow
                                     savingsSection(snapshot)
@@ -71,6 +74,11 @@ struct DashboardView: View {
                 guard let client = dashboardStore.client else { return }
                 if let state = try? await client.fetchMustCharge() {
                     chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
+                }
+                // The daily moment changes slowly: ask at most every 15 minutes, not on every poll.
+                if momentFetchedAt.map({ Date().timeIntervalSince($0) > 15 * 60 }) ?? true {
+                    moment = try? await client.fetchMoment()
+                    momentFetchedAt = Date()
                 }
                 // Sun times are for one day: fetch again once they are from an earlier day.
                 if let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
@@ -241,6 +249,7 @@ struct DashboardView: View {
                 // needs you, then the coming hours, then money and what is scheduled. Every
                 // layout shows the same single Dagbaan chart (2026-12-14).
                 houseStatus(snapshot)
+                momentCard
                 washTip
                 priceNow
                 dayGlance(snapshot)
@@ -312,6 +321,13 @@ struct DashboardView: View {
                 .dashboardGroup(theme, tint: themeColor(theme.accent).opacity(0.10))
                 .accessibilityIdentifier("dashboard.washTip")
             }
+        }
+    }
+
+    @ViewBuilder private var momentCard: some View {
+        if let moment, !dashboardStore.demoSessionActive {
+            MomentCardView(moment: moment, phase: SkyPhase.at(Date(), sunrise: skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
+                                                              sunset: skyTimes?.sunset.flatMap(ISOTimestamp.parse)))
         }
     }
 
@@ -730,6 +746,66 @@ struct DashboardView: View {
         }
         .dashboardCard(theme, tint: themeColor(alert.severity == "critical" ? theme.error : theme.amber).opacity(0.13))
         .accessibilityIdentifier("dashboard.primaryAlert")
+    }
+}
+
+/// The daily moment (2026-12-14): one small, true thing a day, in the band's sky style. Hide it
+/// for the day, or share it.
+private struct MomentCardView: View {
+    let moment: DailyMoment
+    let phase: SkyPhase
+    @State private var hidden = false
+
+    private var key: String {
+        let day = Date().formatted(.iso8601.year().month().day())
+        return "moment.dismissed.\(day).\(moment.kind)"
+    }
+
+    private var title: String {
+        moment.kind == "negative_price"
+            ? String(localized: "You get paid to use power right now")
+            : String(localized: "You slept on yesterday's sun")
+    }
+
+    private var bodyText: String {
+        if moment.kind == "negative_price" {
+            let price = (moment.priceEurPerKwh ?? 0).formatted(.currency(code: "EUR"))
+            return String(localized: "Power costs \(price) per kWh right now. Wash, charge or heat now if you can.")
+        }
+        let kwh = (moment.batteryKwh ?? 0).formatted(.number.precision(.fractionLength(1)))
+        return String(localized: "Last night \(kwh) kWh came from the battery, filled by the sun. The grid barely helped.")
+    }
+
+    var body: some View {
+        if !hidden && !UserDefaults.standard.bool(forKey: key)
+            && (moment.kind == "negative_price" || moment.kind == "slept_on_sun") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                Text(bodyText).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                HStack(spacing: 12) {
+                    ShareLink(item: "\(title). \(bodyText)") {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    Button("Hide") {
+                        UserDefaults.standard.set(true, forKey: key)
+                        hidden = true
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.bordered)
+                .tint(.white)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(
+                LinearGradient(colors: [themeColor(phase.colors.top), themeColor(phase.colors.bottom)],
+                               startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dashboard.moment")
+        }
     }
 }
 

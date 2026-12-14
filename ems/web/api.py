@@ -26,7 +26,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from ems import export_package as expkg
-from ems import saldering
+from ems import moments, saldering
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
     _matched_slots,
@@ -5784,6 +5784,47 @@ def create_app(
                                  sample_interval_seconds=_sample_cadence_seconds(),
                                  max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
         return await _with_provisional(body)
+
+    @app.get("/api/moment")
+    async def moment() -> dict:
+        """Today's dashboard moment (ems/moments.py): negative price now, or, in the morning, a
+        night run on yesterday's sun. At most one; ``{"moment": null}`` most days. Read-only;
+        reads two short windows of history only when the morning check can apply."""
+        now = _now_utc()
+        now_local = now.astimezone(site_tz)
+        price = None
+        backup = bool(getattr(price_source, "serving_fixed_backup", False))
+        if price_source is not None and not backup:
+            try:
+                price = current_price(price_source.slots(), now)
+            except Exception:  # noqa: BLE001 - a moment is never worth an error
+                _log.debug("moment: price lookup failed", exc_info=True)
+        night = yesterday = None
+        in_morning = moments.MORNING_FROM_HOUR <= now_local.hour < moments.MORNING_UNTIL_HOUR
+        if store is not None and in_morning and (price is None or price >= 0):
+            today = datetime(now_local.year, now_local.month, now_local.day, tzinfo=site_tz)
+            night_start = today - timedelta(hours=24 - moments.NIGHT_START_HOUR)
+            night_end = today + timedelta(hours=moments.NIGHT_END_HOUR)
+            day_start = today - timedelta(days=1)
+
+            async def _flows(start: datetime, end: datetime, label: str) -> dict:
+                s_iso, e_iso = start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()
+                raw = await store.raw_between(s_iso, e_iso)
+                der = await store.derived_between(s_iso, e_iso)
+                return build_daily_flows(
+                    raw, der, start, end, label=label, partial=False,
+                    sample_interval_seconds=_sample_cadence_seconds(),
+                    max_hold_seconds=2 * _sample_cadence_seconds(),
+                ).to_dict()
+
+            try:
+                night = await _flows(night_start, night_end, "night")
+                yesterday = await _flows(day_start, night_start, "yesterday")
+            except Exception:  # noqa: BLE001
+                _log.debug("moment: history lookup failed", exc_info=True)
+        return {"moment": moments.pick_moment(
+            now_local=now_local, current_price_eur_per_kwh=price, night=night, yesterday=yesterday,
+        )}
 
     @app.get("/api/sky")
     async def sky() -> dict:

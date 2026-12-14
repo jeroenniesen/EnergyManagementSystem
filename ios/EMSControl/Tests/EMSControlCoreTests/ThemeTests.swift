@@ -76,4 +76,22 @@ final class ThemeTests: XCTestCase {
             }
         }
     }
+
+    func testDailyMomentDecodesAndToleratesNoMoment() throws {
+        let price = try JSONDecoder.ems.decode(DailyMomentResponse.self, from: Data(
+            #"{"moment":{"kind":"negative_price","price_eur_per_kwh":-0.03}}"#.utf8))
+        XCTAssertEqual(price.moment, DailyMoment(kind: "negative_price", priceEurPerKwh: -0.03))
+        let sun = try JSONDecoder.ems.decode(DailyMomentResponse.self, from: Data(
+            #"{"moment":{"kind":"slept_on_sun","battery_kwh":3.4}}"#.utf8))
+        XCTAssertEqual(sun.moment?.batteryKwh, 3.4)
+        let none = try JSONDecoder.ems.decode(DailyMomentResponse.self, from: Data(#"{"moment":null}"#.utf8))
+        XCTAssertNil(none.moment)
+    }
+
+    func testPlanRibbonColoursMatchTheWeb() {
+        XCTAssertEqual(EMSTheme.dark.gridCharge, HexColor("#e27bbf"))
+        XCTAssertEqual(EMSTheme.light.gridCharge, HexColor("#b23a86"))
+        XCTAssertEqual(EMSTheme.dark.house, HexColor("#a583e0"))
+        XCTAssertEqual(EMSTheme.light.house, HexColor("#7c5cc4"))
+    }
 }

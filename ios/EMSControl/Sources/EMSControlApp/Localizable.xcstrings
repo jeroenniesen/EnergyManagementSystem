@@ -5991,6 +5991,66 @@
           }
         }
       }
+    },
+    "You get paid to use power right now": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je krijgt nu geld om stroom te gebruiken"
+          }
+        }
+      }
+    },
+    "You slept on yesterday's sun": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je sliep op zon van gisteren"
+          }
+        }
+      }
+    },
+    "Power costs %@ per kWh right now. Wash, charge or heat now if you can.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De stroomprijs is nu %@ per kWh. Was, laad of verwarm nu als het kan."
+          }
+        }
+      }
+    },
+    "Last night %@ kWh came from the battery, filled by the sun. The grid barely helped.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vannacht kwam %@ kWh uit de batterij, gevuld door de zon. Het net hielp bijna niet."
+          }
+        }
+      }
+    },
+    "Share": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delen"
+          }
+        }
+      }
+    },
+    "Hide": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbergen"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

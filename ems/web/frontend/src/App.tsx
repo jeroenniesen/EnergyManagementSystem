@@ -82,6 +82,7 @@ import type { Report } from "./reportTypes";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
+import { MomentCard } from "./MomentCard";
 import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
 import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
 import { BatteryRing } from "./BatteryRing";
@@ -1432,6 +1433,7 @@ export function App() {
           )}
         </HeroSkySection>
       )}
+      {view === "dashboard" && !error && home && <MomentCard />}
       {view === "dashboard" && (
         <BatteryControlSheet
           open={controlOpen}

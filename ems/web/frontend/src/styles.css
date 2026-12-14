@@ -3738,7 +3738,7 @@ body {
    home. Its own palette, deliberately darker than any data colour (day sky is not the "cheap" blue),
    so white text stays AA (>= 7:1) on every phase in both themes. Inside the band the dark-theme
    text tokens apply; the frosted panel look is gone. */
-.hero.hero-sky {
+.hero-sky {
   --text: #ffffff;
   --muted: rgba(255, 255, 255, 0.84);
   --line: rgba(255, 255, 255, 0.3);
@@ -3754,17 +3754,32 @@ body {
   backdrop-filter: none;
   transition: background 1.2s ease;
 }
-.hero.sky-band-night { --sky-top: #18223a; --sky-bottom: #26334f; }
-.hero.sky-band-dawn { --sky-top: #3f3552; --sky-bottom: #5a4058; }
-.hero.sky-band-day { --sky-top: #24475e; --sky-bottom: #2f5670; }
-.hero.sky-band-dusk { --sky-top: #4a3044; --sky-bottom: #5c3a40; }
+.hero-sky.sky-band-night { --sky-top: #18223a; --sky-bottom: #26334f; }
+.hero-sky.sky-band-dawn { --sky-top: #3f3552; --sky-bottom: #5a4058; }
+.hero-sky.sky-band-day { --sky-top: #24475e; --sky-bottom: #2f5670; }
+.hero-sky.sky-band-dusk { --sky-top: #4a3044; --sky-bottom: #5c3a40; }
 /* Mist over the sky when the data is old: the band still reads, but it is plainly not "live". */
 .hero.hero-sky.band-stale { --sky-top: #3e4652; --sky-bottom: #4e5662; }
 .hero.hero-sky.band-fault { border: 2px solid var(--amber); }
 .hero.hero-sky .control-pill { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.4); }
 .hero.hero-sky .control-pill-manual { border: 2px solid #fff; }
 .hero.hero-sky .control-pill:focus-visible { outline-color: #fff; }
-@media (prefers-reduced-motion: reduce) { .hero.hero-sky { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .hero-sky { transition: none; } }
+/* Daily moment: one small, true thing a day, in the band's sky style. */
+.moment-card {
+  border-radius: 16px; padding: 14px 18px; margin: 0 0 14px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.moment-title { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--text); }
+.moment-body { margin: 0; color: var(--muted); line-height: 1.45; }
+.moment-actions { display: flex; gap: 8px; margin-top: 4px; }
+.moment-btn {
+  min-height: 44px; padding: 0 16px; border-radius: 999px; font: inherit; font-weight: 600;
+  background: rgba(255, 255, 255, 0.16); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+}
+.moment-btn-quiet { background: transparent; }
+.moment-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 .control-sheet {
   border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(520px, calc(100vw - 24px));
