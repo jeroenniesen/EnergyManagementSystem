@@ -5,6 +5,24 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+A calmer, clearer dashboard on the web and the iPhone. No setting, config or database changes.
+
+- One status band on top: how the home is doing, a battery ring with "genoeg tot 07:00" (when the
+  plan next refills the battery, or reaches the reserve) and one "Automatisch · Bedienen" button.
+  On the iPhone the band's sky follows the sun at home.
+- Battery control in one place: the button opens a sheet with Vasthouden (1–8 hours), Nu bijladen
+  (to a level by a time) and Terug naar automatisch. It says honestly what happened: "Doorgegeven"
+  when the system steers the battery, "Bewaard" when it only watches. The iPhone gives a tap for
+  done or failed.
+- The season strategy (Automatisch / Zomer / Winter) moved to Beheer → Instellingen; the score
+  pills live on Inzichten only. Dashboard texts that were still English are Dutch.
+- One chart language: cheap hours blue, dear hours coral, the battery one teal line (the plan
+  ahead thinner), the reserve the only dashed line; grid charging in magenta. Money in plain ink.
+- New additive API fields: `enough_until` on `/api/battery-plan` and `scheduled` on
+  `/api/override/must-charge`. Older apps ignore them; the new app works with an older server.
+
 ## [0.3.1] - 2026-12-13
 
 Security and toolchain updates. No setting, config or database changes.
