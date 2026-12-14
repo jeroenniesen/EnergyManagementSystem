@@ -1870,7 +1870,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(page.getByTestId("battery-action-why-text")).toContainText(/meetgegevens/i);
-      await expect(page.getByTestId("battery-action-why-text")).toContainText(/zou pauzeren/i);
+      await expect(page.getByTestId("battery-action-why-text")).toContainText(/zouden pauzeren/i);
     });
 
     test("validator unsafe pause waarom after one tap", async ({ page }) => {
@@ -1885,7 +1885,7 @@ test.describe("EMS dashboard", () => {
       await page.getByTestId("battery-action-why-toggle").click();
       const text = page.getByTestId("battery-action-why-text");
       await expect(text).toContainText(/niet veilig/i);
-      await expect(text).not.toContainText(/\bzou\b/);
+      await expect(text).not.toContainText(/\bzou(den)?\b/);
     });
 
     test("incomplete prices pause waarom after one tap", async ({ page }) => {
