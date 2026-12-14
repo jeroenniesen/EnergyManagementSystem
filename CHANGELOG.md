@@ -5,6 +5,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
+- On the web and iPhone, the dashboard now shows how power moves between the solar panels,
+  grid, battery, home and car. Select a reading for details. Arrows still show the direction
+  when motion is off. The house illustration follows daylight, twilight and night.
+- Play through recent readings and forecasts or pick a time on the timeline. The timeline
+  combines home and car consumption. The status, battery ring and controls always stay live.
+  Choose Now to return the illustration to current readings.
+- The dashboard adapts to narrow screens and larger text. On iPhone with accessibility text
+  sizes, expand Energy flows to see the house.
+
+Update the EMS installation to load the new web dashboard. No settings or database changes
+are required.
+
 ## [0.6.0] - 2026-12-14
 
 - In Insights, select a day to see savings after battery wear. Energy flows show where power

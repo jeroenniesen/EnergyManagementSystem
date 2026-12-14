@@ -85,6 +85,7 @@ import { homeSummary } from "./scoreCopy";
 import { MomentCard } from "./MomentCard";
 import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
 import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
+import { EnergyHome } from "./EnergyHome";
 import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
@@ -518,7 +519,7 @@ function HeroSkySection(
   const phase = useSkyPhase();
   return (
     <section
-      className={`hero hero-sky sky-band-${phase} home-${tone} band-${band}`}
+      className={`hero energy-hero sky-band-${phase} home-${tone} band-${band}`}
       data-testid="home-state"
       data-density-kind="hero"
       data-tone={tone}
@@ -1189,7 +1190,7 @@ export function App() {
   return (
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
-      <div className="app">
+      <div className={view === "dashboard" ? "app energy-dashboard" : "app"}>
       <header className="topbar">
         <h1>{s.appTitle}</h1>
         <span
@@ -1333,17 +1334,13 @@ export function App() {
 
       {view === "dashboard" && !error && <VacationBanner away={away} />}
 
+      {view === "dashboard" && <div className={!error && home ? "energy-layout" : undefined}>
       {/* The hero: one verdict, one synthesis line, one explicit answer to "do I need to act?".
           Absorbs the old status banner + the scattered on-track/score copy into a single read.
           Hidden while unreachable so a stale "Nothing needed" can't sit under the outage banner. */}
       {view === "dashboard" && !error && home && (
         <HeroSkySection tone={heroTone} band={band}>
           <div className="hero-band">
-          <BatteryRing
-            socPct={status?.soc_pct}
-            reservePct={batteryPlan?.reserve_soc_pct}
-            caption={ringCaption}
-          />
           <div className="hero-band-body">
           <div className="hero-verdict-row">
             <p className="hero-verdict" data-testid="hero-verdict">
@@ -1392,7 +1389,14 @@ export function App() {
           )}
           </div>
           </div>
+          {status && <EnergyHome meter={status} freshness={freshness} story={story}
+            simulated={home.simulated || status.dev_mode !== "live"}/>}
           <div className="hero-control-row">
+          <BatteryRing
+            socPct={status?.soc_pct}
+            reservePct={batteryPlan?.reserve_soc_pct}
+            caption={ringCaption}
+          />
             <button
               type="button"
               className={`control-pill${controlMode.kind !== "auto" ? " control-pill-manual" : ""}`}
@@ -1433,6 +1437,7 @@ export function App() {
           )}
         </HeroSkySection>
       )}
+      <div className="energy-side">
       {view === "dashboard" && !error && home && <MomentCard />}
       {view === "dashboard" && (
         <BatteryControlSheet
@@ -1506,6 +1511,8 @@ export function App() {
         />
       )}
 
+      </div>
+      </div>}
       {(view === "manage" || view === "setup") && (
         <Manage
           tab={view === "setup" ? "setup" : manageTab}
@@ -1786,7 +1793,7 @@ export function App() {
       {view !== "manage" && view !== "setup" && view !== "car" && view !== "chat" && (
         <aside className="chat-fab-wrap" aria-label={s.nav.chatFab}>
           <button type="button" className="chat-fab" data-testid="nav-chat" onClick={() => navigate("chat")}>
-            <Icon name="chat" /> {s.nav.chatFab}
+            <Icon name="chat" /> <span>{s.nav.chatFab}</span>
           </button>
         </aside>
       )}

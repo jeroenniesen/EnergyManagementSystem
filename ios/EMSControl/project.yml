@@ -47,6 +47,10 @@ targets:
           - Assets.xcassets
       - path: Sources/EMSControlApp/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # Same illustrations as the web dashboard. Keep the 400 × 252 coordinate system.
+      - path: ../../ems/web/frontend/src/assets/home
+        type: folder
+        buildPhase: resources
       - path: Sources/EMSControlApp/Assets.xcassets
         buildPhase: resources
       - path: Resources

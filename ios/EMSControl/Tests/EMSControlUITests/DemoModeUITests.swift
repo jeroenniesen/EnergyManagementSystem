@@ -26,6 +26,46 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Geen resultaten"].waitForExistence(timeout: 4))
     }
 
+    @MainActor
+    func testEnergyHome() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let solar = app.buttons["energy.solar"]
+        XCTAssertTrue(solar.waitForExistence(timeout: 8))
+        for name in ["grid", "battery", "home", "car"] {
+            XCTAssertTrue(app.buttons["energy." + name].isHittable)
+        }
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Energie"
+        image.lifetime = .keepAlways
+        add(image)
+        solar.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["energy.detail"].waitForExistence(timeout: 3))
+        solar.tap()
+        app.buttons["energy.play"].tap()
+        XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 3))
+        app.buttons["energy.now"].tap()
+        XCTAssertFalse(app.buttons["energy.now"].exists)
+        let chart = app.descendants(matching: .any)["energy.time"].firstMatch
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        start.tap()
+        XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 3))
+        let tapped = chart.value as? String
+        let end = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertNotEqual(chart.value as? String, tapped)
+        app.buttons["energy.now"].tap()
+        let before = chart.frame.minY
+        // swipeUp() on a 50-point chart is short enough to register as a tap.
+        // Start on the chart and move a finger a full 200 points up the page.
+        let centre = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centre.press(forDuration: 0.1, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: -200)))
+        XCTAssertLessThan(chart.frame.minY, before)
+        XCTAssertFalse(app.buttons["energy.now"].exists)
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }

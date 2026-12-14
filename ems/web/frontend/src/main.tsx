@@ -4,6 +4,7 @@ import { App } from "./App";
 import { I18nProvider } from "./i18n";
 import "./styles.css";
 import "./resident.css";
+import "./energyHome.css";
 import { applyTheme, readStoredTheme } from "./theme";
 
 // Apply the cached theme synchronously, before React paints, to avoid a wrong-theme flash.
