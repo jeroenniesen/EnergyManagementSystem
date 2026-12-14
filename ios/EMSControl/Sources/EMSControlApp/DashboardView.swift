@@ -15,6 +15,7 @@ struct DashboardView: View {
     let openSavings: (InsightsPeriod) -> Void
     let openCar: (CarDashboardDestination) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsSettings = false
     @State private var isDuoCover = false
     @State private var selectedPlanDate: Date?
@@ -22,6 +23,7 @@ struct DashboardView: View {
     @State private var energyChannel: EnergyFlow.Channel?
     @State private var energyFrames: [EnergyFlow.Frame] = []
     @State private var energyExpanded = false
+    @State private var showsDayPath = false
     @State private var showsBatteryControl = false
     @State private var skyTimes: SkyTimes?
     @State private var moment: DailyMoment?
@@ -42,37 +44,8 @@ struct DashboardView: View {
         let time = energyTime
         NavigationStack(path: $path) {
             DuoViewport(supportsColumns: !dashboardStore.failureState.showUnreachableBanner) { layout in
-                ScrollView {
-                    if let snapshot = dashboardStore.snapshot {
-                        if let columns = layout.columns {
-                            columns.arrange {
-                                VStack(alignment: .leading, spacing: 20) {
-                                    connectionStatus
-                                    houseStatus(snapshot, separateDetail: true)
-                                    priceNow
-                                    savingsSection(snapshot)
-                                    systemLink
-                                }
-                                .padding(.horizontal, 16)
-                            } trailing: {
-                                VStack(alignment: .leading, spacing: 20) {
-                                    if let channel {
-                                        energySelection(channel, at: time, snapshot: snapshot)
-                                    }
-                                    momentCard
-                                    washTip
-                                    dayGlance(snapshot)
-                                    nextSection(snapshot)
-                                }
-                                .padding(.horizontal, 16)
-                            }
-                            .padding(.vertical, 12)
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("dashboard.duo.columns")
-                        } else {
-                            singleColumn(snapshot)
-                        }
-                    }
+                if let snapshot = dashboardStore.snapshot {
+                    dashboard(snapshot, layout: layout, channel: channel, time: time)
                 }
             }
             .onChange(of: dashboardStore.snapshot?.energyStory, initial: true) { _, story in
@@ -253,6 +226,135 @@ struct DashboardView: View {
         .onChange(of: notificationRouter.navigationRevision) { _, _ in openPushDestination() }
     }
 
+    @ViewBuilder private func dashboard(_ snapshot: MobileDashboardSnapshot, layout: DuoLayout,
+                                        channel: EnergyFlow.Channel?, time: Date?) -> some View {
+        switch layout {
+        case let .tabletop(table):
+            // On a shallow upper pane, give the illustration all the available
+            // height. Keep the status in the lower scroll view with its controls.
+            let shallow = table.top < 344 || typeSize > .large
+            let inset: CGFloat = shallow ? 6 : 12
+            let reserved: CGFloat = shallow ? 44 : 168
+            let width = min(460, max(260, (table.top - reserved) * 400 / 252))
+            table.arrange {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !shallow {
+                            if let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                            let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+                            statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: true)
+                        }
+                        energyView(snapshot, separate: true, part: .illustration, limit: width)
+                    }
+                    .dashboardCard(theme)
+                    .padding(inset)
+                }
+            } lower: {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if shallow, let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                        currentState(snapshot, separateDetail: true, part: .timeline, showStatus: shallow)
+                        selection(channel, time, snapshot)
+                        if let change = snapshot.exportChange, change.isVisibleOnHome {
+                            SalderingCard(change: change, theme: theme).dashboardCard(theme)
+                        }
+                        pairedCards(snapshot)
+                        systemLink
+                    }
+                    .padding(16)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dashboard.duo.tabletop")
+        case let .columns(columns):
+            ScrollView {
+                columns.arrange {
+                    VStack(alignment: .leading, spacing: 16) {
+                        houseStatus(snapshot, separateDetail: true)
+                        priceNow
+                        systemLink
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                } trailing: {
+                    VStack(alignment: .leading, spacing: 14) {
+                        selection(channel, time, snapshot)
+                        momentCard
+                        washTip
+                        savingsSection(snapshot, wide: true)
+                        schedule(snapshot)
+                        dayGlance(snapshot, collapsible: energyFrames.count > 1)
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 16)
+                }
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("dashboard.duo.columns")
+            }
+        case .portrait:
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    houseStatus(snapshot, separateDetail: true, limit: 460)
+                    selection(channel, time, snapshot)
+                    pairedCards(snapshot)
+                    systemLink
+                }
+                .frame(maxWidth: 760)
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("dashboard.duo.portrait")
+            }
+        default:
+            ScrollView { singleColumn(snapshot) }
+        }
+    }
+
+    private func selection(_ channel: EnergyFlow.Channel?, _ time: Date?, _ snapshot: MobileDashboardSnapshot) -> some View {
+        Group {
+            if let channel {
+                energySelection(channel, at: time, snapshot: snapshot)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: channel)
+    }
+
+    private func schedule(_ snapshot: MobileDashboardSnapshot) -> some View {
+        VStack(spacing: 0) {
+            if snapshot.carPlan.enabled {
+                carLink(snapshot.carPlan, wide: true)
+                Divider().padding(.leading, 49)
+            }
+            planLink(snapshot, wide: true)
+        }
+        .dashboardGroup(theme)
+    }
+
+    @ViewBuilder private func pairedCards(_ snapshot: MobileDashboardSnapshot) -> some View {
+        momentCard
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 14) {
+                    washTip
+                    priceNow
+                    savingsSection(snapshot, wide: true)
+                }
+                    .frame(minWidth: 272, maxWidth: .infinity)
+                schedule(snapshot)
+                    .frame(minWidth: 272, maxWidth: .infinity)
+            }
+            VStack(spacing: 14) {
+                washTip
+                priceNow
+                savingsSection(snapshot, wide: true)
+                schedule(snapshot)
+            }
+        }
+        dayGlance(snapshot, collapsible: energyFrames.count > 1)
+    }
+
     private func singleColumn(_ snapshot: MobileDashboardSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             connectionStatus
@@ -294,11 +396,11 @@ struct DashboardView: View {
         }
     }
 
-    @ViewBuilder private func houseStatus(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool = false) -> some View {
+    @ViewBuilder private func houseStatus(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool = false, limit: CGFloat? = nil) -> some View {
         if let alert = primaryAlert(in: snapshot) {
             alertPreview(alert)
         }
-        currentState(snapshot, separateDetail: separateDetail)
+        currentState(snapshot, separateDetail: separateDetail, limit: limit)
         // Older servers omit this additive field.
         if let change = snapshot.exportChange, change.isVisibleOnHome {
             SalderingCard(change: change, theme: theme)
@@ -354,16 +456,27 @@ struct DashboardView: View {
         }
     }
 
-    private func dayGlance(_ snapshot: MobileDashboardSnapshot) -> some View {
+    private func dayGlance(_ snapshot: MobileDashboardSnapshot, collapsible: Bool = false) -> some View {
         TimelineView(.everyMinute) { context in
             if !dashboardStore.demoSessionActive,
                let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
-                NavigationLink(value: Route.plan) {
+                let chart = NavigationLink(value: Route.plan) {
                     DayGlanceChart(glance: glance, theme: theme)
                 }
                 .buttonStyle(.plain)
-                .dashboardCard(theme)
                 .accessibilityIdentifier("dashboard.dayGlance")
+                if collapsible {
+                    DisclosureGroup(isExpanded: $showsDayPath) {
+                        chart.padding(.top, 8)
+                    } label: {
+                        Label("Day path", systemImage: "chart.xyaxis.line")
+                            .font(.headline)
+                            .frame(minHeight: 36)
+                    }
+                    .dashboardCard(theme)
+                } else {
+                    chart.dashboardCard(theme)
+                }
             }
         }
     }
@@ -462,14 +575,25 @@ struct DashboardView: View {
         .dashboardCard(theme)
     }
 
-    private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool) -> some View {
+    private func simulated(_ snapshot: MobileDashboardSnapshot) -> Bool {
+        dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
+    }
+
+    private func energyView(_ snapshot: MobileDashboardSnapshot, separate: Bool,
+                            part: EnergyHomeView.Part, limit: CGFloat?) -> some View {
+        EnergyHomeView(part: part, illustrationLimit: limit, snapshot: snapshot, sky: skyTimes,
+                       simulated: simulated(snapshot), theme: theme, separateDetail: separate,
+                       frames: energyFrames, selected: $energyTime, detail: $energyChannel)
+    }
+
+    private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool,
+                              part: EnergyHomeView.Part = .all, limit: CGFloat? = nil, showStatus: Bool = true) -> some View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
-        let simulated = dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
         return VStack(alignment: .leading, spacing: 12) {
-            statusBand(snapshot, soc: soc, simulated: simulated)
-            let energy = EnergyHomeView(snapshot: snapshot, sky: skyTimes, simulated: simulated, theme: theme,
-                                        separateDetail: separateDetail, frames: energyFrames,
-                                        selected: $energyTime, detail: $energyChannel)
+            if showStatus {
+                statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: separateDetail)
+            }
+            let energy = energyView(snapshot, separate: separateDetail, part: part, limit: limit)
             if typeSize.isAccessibilitySize {
                 DisclosureGroup("Energy flows", isExpanded: $energyExpanded) { energy }
                     .accessibilityIdentifier("dashboard.energyDisclosure")
@@ -512,23 +636,27 @@ struct DashboardView: View {
         }
     }
 
-    private func statusBand(_ snapshot: MobileDashboardSnapshot, soc: Double?, simulated: Bool) -> some View {
+    @ViewBuilder private func controlStatus(_ snapshot: MobileDashboardSnapshot, simulated: Bool) -> some View {
+        if simulated {
+            Label("Simulated server", systemImage: "play.rectangle")
+        } else {
+            switch snapshot.status.writingState {
+            case .live: Label("Live control", systemImage: "checkmark.circle")
+            case .starting: Label("Starting", systemImage: "clock")
+            case .watching: Label("Watch-only", systemImage: "eye")
+            }
+        }
+    }
+
+    private func statusBand(_ snapshot: MobileDashboardSnapshot, soc: Double?, simulated: Bool, showConnection: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !dashboardStore.demoSessionActive {
-                if simulated {
-                    Label("Simulated server", systemImage: "play.rectangle")
+                HStack(spacing: 12) {
+                    controlStatus(snapshot, simulated: simulated)
                         .font(.subheadline.weight(.semibold))
-                } else {
-                    switch snapshot.status.writingState {
-                    case .live:
-                        Label("Live control", systemImage: "checkmark.circle")
-                            .font(.subheadline.weight(.semibold))
-                    case .starting:
-                        Label("Starting", systemImage: "clock")
-                            .font(.subheadline.weight(.semibold))
-                    case .watching:
-                        Label("Watch-only", systemImage: "eye")
-                            .font(.subheadline.weight(.semibold))
+                    if showConnection, dashboardStore.connectionRoute != nil {
+                        Spacer(minLength: 0)
+                        connectionStatus
                     }
                 }
             }
@@ -572,9 +700,8 @@ struct DashboardView: View {
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
-            .background(themeColor(theme.panel), in: Capsule())
-            .overlay(Capsule().strokeBorder(themeColor(manual ? theme.text : theme.line),
-                                            lineWidth: manual ? 2 : 1))
+            .contentShape(Capsule())
+            .emsControlSurface(theme, interactive: true, emphasized: manual)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(manual ? Text("control.pill.a11y.manual") : Text("control.pill.a11y.auto"))
@@ -653,26 +780,49 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Scheduled").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                NavigationLink(value: Route.plan) {
-                    DashboardRow(symbol: "battery.100percent.bolt", title: "Battery plan", subtitle: planSubtitle(snapshot))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("dashboard.plan")
+                planLink(snapshot)
                 if snapshot.carPlan.enabled {
                     Divider().padding(.leading, 49)
-                    let summary = carSummary(snapshot.carPlan)
-                    Button { openCar(summary.destination) } label: {
-                        DashboardRow(symbol: "car", title: "Car charging", subtitle: summary.subtitle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("dashboard.car")
+                    carLink(snapshot.carPlan)
                 }
             }
             .dashboardGroup(theme)
         }
     }
 
-    private func savingsSection(_ snapshot: MobileDashboardSnapshot) -> some View {
+    private func planLink(_ snapshot: MobileDashboardSnapshot, wide: Bool = false) -> some View {
+        NavigationLink(value: Route.plan) {
+            DashboardRow(symbol: "battery.100percent.bolt", title: "Battery plan", subtitle: planSubtitle(snapshot))
+                .frame(minHeight: wide ? 76 : nil)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.plan")
+    }
+
+    private func carLink(_ car: CarPlanSnapshot, wide: Bool = false) -> some View {
+        let departure = wide && car.pausedForAway != true
+            ? car.plan?.deadlines.first?.readyBy.flatMap(ISOTimestamp.parse) : nil
+        let summary = carSummary(car, showsDeparture: departure != nil)
+        let zone = car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        return Button { openCar(summary.destination) } label: {
+            if let departure {
+                let time = departure.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute())
+                DashboardRow(symbol: "car", title: LocalizedStringKey(time), subtitle: summary.subtitle,
+                             eyebrow: "Next departure")
+                    .frame(minHeight: 80)
+                    .contentShape(Rectangle())
+            } else {
+                DashboardRow(symbol: "car", title: "Car charging", subtitle: summary.subtitle)
+                    .frame(minHeight: wide ? 76 : nil)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.car")
+    }
+
+    private func savingsSection(_ snapshot: MobileDashboardSnapshot, wide: Bool = false) -> some View {
         let monthlyFinance = dashboardStore.monthlyFinance
         let month = monthlyFinance?.totals.savedEur
         let value = month ?? snapshot.finance.totals.savedEur
@@ -687,8 +837,11 @@ struct DashboardView: View {
                 title: value == nil ? "Savings unavailable" : month == nil ? "Saved today" : "Saved this month",
                 subtitle: value == nil ? String(localized: "Waiting for meter data and prices.")
                     : provisional ? String(localized: "Includes provisional data") : nil,
-                value: value.map { euro($0) }
+                value: value.map { euro($0) },
+                prominentAmount: wide
             )
+            .frame(minHeight: wide ? 80 : nil)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("dashboard.savings")
@@ -729,7 +882,7 @@ struct DashboardView: View {
         return String(localized: "Battery target \(percent(target))")
     }
 
-    private func carSummary(_ plan: CarPlanSnapshot) -> (subtitle: String, destination: CarDashboardDestination) {
+    private func carSummary(_ plan: CarPlanSnapshot, showsDeparture: Bool) -> (subtitle: String, destination: CarDashboardDestination) {
         if plan.pausedForAway == true {
             return (String(localized: "away.carPaused"), .plan)
         }
@@ -747,7 +900,9 @@ struct DashboardView: View {
         }
 
         let targetDescription: String?
-        if let date = deadline.readyBy.flatMap(ISOTimestamp.parse), let target = deadline.minPct {
+        if showsDeparture, let target = deadline.minPct {
+            targetDescription = String(localized: "Target") + " " + percent(target)
+        } else if let date = deadline.readyBy.flatMap(ISOTimestamp.parse), let target = deadline.minPct {
             let time = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
             targetDescription = String(localized: "Target \(percent(target)) by \(time)")
         } else {
@@ -1384,6 +1539,7 @@ private struct DashboardRow: View {
     var subtitle: String? = nil
     var value: String? = nil
     var eyebrow: LocalizedStringKey? = nil
+    var prominentAmount = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1394,7 +1550,7 @@ private struct DashboardRow: View {
                 .foregroundStyle(themeColor(theme.accent))
                 .frame(minWidth: 24)
                 .accessibilityHidden(true)
-            if typeSize.isAccessibilitySize {
+            if typeSize.isAccessibilitySize || prominentAmount {
                 VStack(alignment: .leading, spacing: 5) { labels; amount }
             } else {
                 labels
@@ -1432,7 +1588,10 @@ private struct DashboardRow: View {
 
     @ViewBuilder private var amount: some View {
         if let value {
-            Text(value).font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(value)
+                .font((prominentAmount ? Font.title2 : .subheadline).weight(.semibold))
+                .foregroundStyle(themeColor(prominentAmount ? theme.accent : theme.text))
+                .monospacedDigit()
         }
     }
 }
@@ -1513,12 +1672,12 @@ private struct BatteryPlanDetailView: View {
         DuoViewport(supportsColumns: showsTimeline, supportsTabletop: showsTimeline) { layout in
             if showsTimeline {
                 switch layout {
-                case let .tabletop(top, gap, bottom):
-                    VStack(spacing: gap) {
+                case let .tabletop(table):
+                    table.arrange {
                         ScrollView {
-                            timeline(.chart, chartHeight: min(220, max(100, top - 108))).padding(16)
+                            timeline(.chart, chartHeight: min(220, max(100, table.top - 108))).padding(16)
                         }
-                        .frame(height: top)
+                    } lower: {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 18) {
                                 timeline(.controls)
@@ -1528,7 +1687,6 @@ private struct BatteryPlanDetailView: View {
                             }
                             .padding(16)
                         }
-                        .frame(height: bottom)
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("dashboard.plan.tabletop")
@@ -2093,6 +2251,8 @@ private struct PlanTimeline: View {
             .disabled(index == times.count - 1)
             .accessibilityLabel("Next time")
         }
+        .padding(.horizontal, 4)
+        .emsControlSurface(theme)
     }
 
     private func chargeReadings(at date: Date) -> some View {

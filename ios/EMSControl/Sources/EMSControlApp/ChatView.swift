@@ -45,17 +45,22 @@ struct ChatView: View {
                     .ignoresSafeArea()
 
                 DuoViewport { layout in
-                    if let columns = layout.columns {
-                        columns.arrange {
+                    let table = layout.table
+                    let columns = layout.columns
+                    let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
+                        ?? AnyLayout(VStackLayout(spacing: table?.gap ?? 0))
+                    let split = columns != nil || table != nil
+                    panes {
+                        if split {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 12) { guidance }
                                     .padding(16)
                             }
-                        } trailing: {
-                            conversationPane(includingGuidance: false)
+                            .frame(width: columns?.leading, height: table?.top)
+                            .accessibilityIdentifier("chat.guidance")
                         }
-                    } else {
-                        conversationPane(includingGuidance: true)
+                        conversationPane(includingGuidance: !split)
+                            .frame(width: columns?.trailing, height: table?.bottom)
                     }
                 }
             }

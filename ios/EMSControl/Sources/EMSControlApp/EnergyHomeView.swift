@@ -163,6 +163,9 @@ struct EnergyDetail: View {
 }
 
 struct EnergyHomeView: View {
+    enum Part { case all, illustration, timeline }
+    var part: Part = .all
+    var illustrationLimit: CGFloat? = nil
     let snapshot: MobileDashboardSnapshot
     let sky: SkyTimes?
     let simulated: Bool
@@ -196,30 +199,22 @@ struct EnergyHomeView: View {
     var body: some View {
         let power = frame?.flow ?? EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
         VStack(alignment: .leading, spacing: 6) {
-            controls
-            TimelineView(.everyMinute) { tick in
-                scene(power, at: selected ?? tick.date)
-            }
-            // Keep the scrubber still when time-specific labels appear or wrap.
-            if frames.count > 1 {
-                FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
-            }
-            if let detail {
-                if !separateDetail {
-                    EnergyDetail(channel: detail, power: power, theme: theme)
+            if part == .all && !separateDetail { controls }
+            if part != .timeline {
+                TimelineView(.everyMinute) { tick in
+                    scene(power, at: selected ?? tick.date)
                 }
-            } else if frame != nil {
-                Text("Home and car combined").font(.caption)
-            } else if Channel.allCases.contains(where: { power[$0] == nil }) {
-                Text("Some readings are outdated or unavailable.").font(.caption)
+                .frame(maxWidth: illustrationLimit)
+                .frame(maxWidth: .infinity)
             }
-            if let frame {
-                let soc = frame.soc.map { String(localized: "Battery") + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
-                let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
-                Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
+            if part != .illustration {
+                if separateDetail { controls }
+                timelineReadings(power)
             }
         }
         .foregroundStyle(themeColor(theme.text))
+        // In tabletop the illustration and playback controls are separate views.
+        .onChange(of: detail) { playing = false }
         .onChange(of: selected) { if selected == nil { playing = false } }
         .onChange(of: scenePhase) { if scenePhase != .active { playing = false } }
         .onDisappear { playing = false }
@@ -236,6 +231,27 @@ struct EnergyHomeView: View {
         }
     }
 
+    @ViewBuilder private func timelineReadings(_ power: EnergyFlow) -> some View {
+        // Keep the scrubber still when time-specific labels appear or wrap.
+        if frames.count > 1 {
+            FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
+        }
+        if let detail {
+            if !separateDetail {
+                EnergyDetail(channel: detail, power: power, theme: theme)
+            }
+        } else if frame != nil {
+            Text("Home and car combined").font(.caption)
+        } else if Channel.allCases.contains(where: { power[$0] == nil }) {
+            Text("Some readings are outdated or unavailable.").font(.caption)
+        }
+        if let frame {
+            let soc = frame.soc.map { String(localized: "Battery") + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
+            let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
+            Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
+        }
+    }
+
     private var controls: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
@@ -246,31 +262,48 @@ struct EnergyHomeView: View {
                 Text(simulated ? "Simulation" : "Now")
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            if !reduceMotion {
-                Button { motion.toggle() } label: {
-                    Image(systemName: motion ? "waveform.path.ecg" : "minus")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("Flow animation")
-                .accessibilityAddTraits(motion ? .isSelected : [])
-            }
-            if frames.count > 1 {
-                Button {
-                    if !playing, selected == nil || selected == frames.last?.time { selected = frames.first?.time }
-                    playing.toggle()
-                } label: {
-                    Label(playing ? "Pause" : "Play day", systemImage: playing ? "pause" : "play")
-                        .frame(minHeight: 44)
-                }.accessibilityIdentifier("energy.play")
-                if selected != nil {
-                    Button { playing = false; selected = nil } label: {
-                        Text("Now").frame(minWidth: 44, minHeight: 44)
-                    }.accessibilityIdentifier("energy.now")
-                }
+            if !reduceMotion || frames.count > 1 {
+                playbackTools
             }
         }
         .font(.caption.weight(.semibold))
         .tint(themeColor(theme.accent))
+    }
+
+    @ViewBuilder private var playbackTools: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) { playbackButtons }
+                .buttonStyle(.bordered)
+        } else {
+            HStack(spacing: 6) { playbackButtons }
+                .padding(.horizontal, 8)
+                .emsControlSurface(theme)
+        }
+    }
+
+    @ViewBuilder private var playbackButtons: some View {
+        if !reduceMotion {
+            Button { motion.toggle() } label: {
+                Image(systemName: motion ? "waveform.path.ecg" : "minus")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Flow animation")
+            .accessibilityAddTraits(motion ? .isSelected : [])
+        }
+        if frames.count > 1 {
+            Button {
+                if !playing, selected == nil || selected == frames.last?.time { selected = frames.first?.time }
+                playing.toggle()
+            } label: {
+                Label(playing ? "Pause" : "Play day", systemImage: playing ? "pause" : "play")
+                    .frame(minHeight: 44)
+            }.accessibilityIdentifier("energy.play")
+            if selected != nil {
+                Button { playing = false; selected = nil } label: {
+                    Text("Now").frame(minWidth: 44, minHeight: 44)
+                }.accessibilityIdentifier("energy.now")
+            }
+        }
     }
 
     @ViewBuilder private func scene(_ power: EnergyFlow, at date: Date) -> some View {
@@ -318,14 +351,22 @@ struct EnergyHomeView: View {
                 HStack(spacing: 3) {
                     Image(systemName: channel.symbol).foregroundStyle(channel.color)
                     Text(label).foregroundStyle(themeColor(theme.muted))
-                }.font(.caption2.weight(.medium))
+                }
+                .font(.caption2.weight(.medium))
+                .lineLimit(typeSize > .xLarge ? nil : 1)
+                .minimumScaleFactor(0.82)
                 Text(value).font(.footnote.weight(.bold)).monospacedDigit()
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .frame(minWidth: 66, minHeight: 44)
             .background(themeColor(theme.panel), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(detail == channel ? themeColor(theme.accent) : themeColor(theme.line)))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(detail == channel ? themeColor(theme.accent) : themeColor(theme.line),
+                                  lineWidth: detail == channel ? 2 : 1)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: detail == channel)
             .shadow(color: .black.opacity(0.07), radius: 3, y: 2)
         }
         .buttonStyle(.plain)

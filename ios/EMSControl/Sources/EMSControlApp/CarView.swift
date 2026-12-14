@@ -42,25 +42,37 @@ struct CarView: View {
         NavigationStack {
             ZStack {
                 background
-                DuoViewport { layout in
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            // Keep editor state and sheet identity intact as the hinge moves.
-                            let columns = layout.columns
-                            let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
-                                ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                            panes {
-                                chargingPlan.frame(width: columns?.leading)
-                                chargingSettings.frame(width: columns?.trailing)
+                DuoViewport(supportsTabletop: carPlan.enabled && carPlan.plan != nil) { layout in
+                    let table = layout.table
+                    VStack(spacing: table?.gap ?? 0) {
+                        if let table, let plan = carPlan.plan {
+                            ScrollView {
+                                TripOverview(car: carPlan, plan: plan, theme: theme).padding(16)
                             }
-                            .padding(.vertical, 16)
+                            .frame(height: table.top)
+                            .clipped()
                         }
-                        .onChange(of: dashboardDestination, initial: true) { _, destination in
-                            guard let destination else { return }
-                            if destination == .battery { editBatteryOnArrival = true }
-                            proxy.scrollTo(destination == .battery ? CarDashboardDestination.plan : destination, anchor: .top)
-                            dashboardDestination = nil
+                        // The editor always lives in this scroll view, including when a
+                        // separate trip overview appears above the horizontal division.
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                let columns = layout.columns
+                                let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
+                                    ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                                panes {
+                                    chargingPlan(showTrip: table == nil).frame(width: columns?.leading)
+                                    chargingSettings.frame(width: columns?.trailing)
+                                }
+                                .padding(.vertical, 16)
+                            }
+                            .onChange(of: dashboardDestination, initial: true) { _, destination in
+                                guard let destination else { return }
+                                if destination == .battery { editBatteryOnArrival = true }
+                                proxy.scrollTo(destination == .battery ? CarDashboardDestination.plan : destination, anchor: .top)
+                                dashboardDestination = nil
+                            }
                         }
+                        .frame(height: table?.bottom)
                     }
                 }
             }
@@ -81,10 +93,10 @@ struct CarView: View {
         }
     }
 
-    private var chargingPlan: some View {
+    private func chargingPlan(showTrip: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if carPlan.enabled {
-                if let plan = carPlan.plan {
+                if showTrip, let plan = carPlan.plan {
                     TripOverview(car: carPlan, plan: plan, theme: theme)
                 }
                 CarPanel(

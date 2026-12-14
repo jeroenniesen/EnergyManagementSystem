@@ -381,3 +381,26 @@ private extension Color {
         self.init(.sRGB, red: red, green: green, blue: blue, opacity: 1)
     }
 }
+
+// Keep navigation and toolbar material under system control. Apply native
+// glass only to custom controls, never to the readings, charts or data cards.
+extension View {
+    @ViewBuilder
+    func emsControlSurface(_ theme: EMSTheme, interactive: Bool = false, emphasized: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+        } else {
+            legacyControlSurface(theme, emphasized: emphasized)
+        }
+        #else
+        legacyControlSurface(theme, emphasized: emphasized)
+        #endif
+    }
+
+    private func legacyControlSurface(_ theme: EMSTheme, emphasized: Bool) -> some View {
+        background(themeColor(theme.panel), in: Capsule())
+            .overlay(Capsule().strokeBorder(themeColor(emphasized ? theme.text : theme.line),
+                                            lineWidth: emphasized ? 2 : 1))
+    }
+}

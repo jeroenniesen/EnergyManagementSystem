@@ -8,6 +8,7 @@ struct ActivityView: View {
     @State private var filter = "all"
     // Retain every expanded phone row. The last visible choice drives the detail pane.
     @State private var expandedIDs: [AuditEntry.ID] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     private var filtered: [AuditEntry] {
         store.entries.filter { entry in
@@ -33,22 +34,17 @@ struct ActivityView: View {
                 background
 
                 DuoViewport { layout in
-                    if let columns = layout.columns {
+                    if let table = layout.table {
+                        table.arrange {
+                            eventDetail(entries, selected: active)
+                        } lower: {
+                            history(entries, split: true, selected: active)
+                        }
+                    } else if let columns = layout.columns {
                         columns.arrange {
                             history(entries, split: true, selected: active)
                         } trailing: {
-                            ScrollView {
-                                if let entry = entries.first(where: { $0.id == active }) {
-                                    ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo,
-                                                expandedIDs: $expandedIDs, presentation: .detail)
-                                        .padding()
-                                        .accessibilityIdentifier("activity.detail")
-                                } else if !entries.isEmpty {
-                                    Label("Select an event to see its details.", systemImage: "list.bullet")
-                                        .foregroundStyle(themeColor(theme.text))
-                                        .padding()
-                                }
-                            }
+                            eventDetail(entries, selected: active)
                         }
                     } else {
                         history(entries, split: false, selected: nil)
@@ -67,6 +63,26 @@ struct ActivityView: View {
                         prompt: typeSize.isAccessibilitySize ? Text("Search") : Text("Search activity"))
             .refreshable { await store.refresh() }
         }
+    }
+
+    private func eventDetail(_ entries: [AuditEntry], selected: AuditEntry.ID?) -> some View {
+        ScrollView {
+            if let entry = entries.first(where: { $0.id == selected }) {
+                ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo,
+                            expandedIDs: $expandedIDs, presentation: .detail)
+                    .padding()
+                    .accessibilityIdentifier("activity.detail")
+            } else if !entries.isEmpty {
+                Label("Select an event to see its details.", systemImage: "list.bullet")
+                    .foregroundStyle(themeColor(theme.text))
+                    .padding()
+            } else {
+                Text("No results").padding()
+            }
+        }
+        .id(selected)
+        .transition(.opacity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: selected)
     }
 
     private func history(_ entries: [AuditEntry], split: Bool, selected: AuditEntry.ID?) -> some View {
