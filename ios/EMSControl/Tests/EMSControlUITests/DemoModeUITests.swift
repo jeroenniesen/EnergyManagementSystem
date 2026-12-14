@@ -87,6 +87,7 @@ final class DemoModeUITests: XCTestCase {
 
         let plan = app.buttons["dashboard.plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        if !plan.isHittable { app.swipeUp() }
         XCTAssertTrue(plan.isHittable)
         plan.tap()
         XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 3))

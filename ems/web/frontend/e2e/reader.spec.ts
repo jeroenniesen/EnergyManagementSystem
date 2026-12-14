@@ -57,14 +57,6 @@ test.describe("reader read-only mode", () => {
     await expect(page.getByTestId("override-apply")).toHaveCount(0);
     await expect(page.getByTestId("override-readonly-hint")).toBeVisible();
 
-    // Strategy: season switch + grid-topup toggle are disabled (not removed — the current choice
-    // stays visible, it just can't be changed), with a hint explaining why.
-    await page.getByTestId("home-more-strategy-toggle").click();
-    const summerBtn = page.getByTestId("strategy-summer");
-    await expect(summerBtn).toBeVisible();
-    await expect(summerBtn).toBeDisabled();
-    await expect(page.getByTestId("strategy-readonly-hint")).toBeVisible();
-
     // AI second opinion (dashboard, inside "All the details"): "Check now" is an OPERATE write
     // (POST /api/ai/validate) — visible (the review itself is still readable) but disabled, with a
     // hint explaining why.
@@ -77,6 +69,12 @@ test.describe("reader read-only mode", () => {
     // Settings: fields disabled, no save bar (a reader can never dirty a field to begin with), and
     // the admin-only Access & security panel is absent.
     await page.getByTestId("nav-manage").click();
+    // Strategy (top of Beheer since the dashboard redesign): season switch + grid-topup toggle
+    // are disabled (not removed — the current choice stays visible), with a hint explaining why.
+    const summerBtn = page.getByTestId("strategy-summer");
+    await expect(summerBtn).toBeVisible();
+    await expect(summerBtn).toBeDisabled();
+    await expect(page.getByTestId("strategy-readonly-hint")).toBeVisible();
     await page.getByTestId("group-ui").click();
     await expect(page.locator("#set-ui\\.theme")).toBeDisabled();
     await expect(page.getByTestId("settings-savebar")).toHaveCount(0);

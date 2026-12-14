@@ -41,6 +41,7 @@ import {
   HOME_CONFIDENCE_CHIP,
   HOME_HERO,
   HOME_MORE_NEST,
+  trustMarkerLabel,
   HOME_NIGHT_RESERVE,
   homeConfidenceReasonNl,
   homeHeadlineNl,
@@ -77,7 +78,7 @@ import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
 import { TradingView } from "./Trading";
 import { Insights, type Period as InsightsPeriod } from "./Insights";
-import { HomeScores, type Report } from "./HomeScores";
+import type { Report } from "./reportTypes";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
@@ -587,6 +588,7 @@ export function App() {
     BatteryPlanData | null
   >(null);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
+  const [settingsRevision, setSettingsRevision] = useState(0);
   const [battery, setBattery] = useState<Battery | null>(null);
   // Which per-tower breakdown is open (if any): "soc" from the Battery level tile, "power" from the
   // Battery (power) tile. Both open the same modal, emphasising the metric you clicked.
@@ -966,6 +968,36 @@ export function App() {
   // Save a strategy setting live: apply an optimistic patch (instant, self-consistent card), POST
   // it, then reconcile from the server — reverting if the write fails. The pending guard stops the
   // 5 s poll clobbering the change mid-flight.
+  // The season strategy sits at the top of Beheer → Instellingen (dashboard redesign 2026-12-13).
+  // The dashboard poll is off there, so load it (and the battery floor it shows) on arrival —
+  // also when Beheer is opened directly by URL.
+  useEffect(() => {
+    if (view !== "manage" || manageTab !== "settings") return;
+    let alive = true;
+    const load = () => {
+      for (const [url, apply] of [
+        ["/api/strategy", (v: unknown) => { if (!strategyPending.current) setStrategy(v as Strategy); }],
+        ["/api/battery", (v: unknown) => setBattery(v as Battery)],
+        // The same snapshot the dashboard reads, so Beheer and Vandaag never disagree on SoC.
+        ["/api/dashboard", (v: unknown) => {
+          const st = (v as { status?: Status }).status;
+          if (st) setStatus(st);
+        }],
+      ] as const) {
+        apiFetch(url)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((v) => { if (alive && v) apply(v); })
+          .catch(() => { /* the card simply stays hidden; Settings still shows the same fields */ });
+      }
+    };
+    load();
+    const id = setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [view, manageTab]);
+
   async function patchStrategy(body: Record<string, unknown>, optimistic: Partial<Strategy>) {
     const prev = strategy;
     strategyPending.current = true;
@@ -980,6 +1012,8 @@ export function App() {
       const r = await apiFetch("/api/strategy");
       if (r.ok) setStrategy(await r.json());
       else setStrategy(prev);
+      // Settings below the card holds its own copy of strategy.mode: remount it so it re-reads.
+      setSettingsRevision((n) => n + 1);
     } catch {
       setStrategy(prev); // revert on any failure
     } finally {
@@ -1306,7 +1340,7 @@ export function App() {
             <div className="trust-markers" data-testid="trust-markers">
               {trustMarkers.map((marker) => (
                 <span key={marker} className="trust-marker">
-                  <Icon name="check" /> {marker}
+                  <Icon name="check" /> {trustMarkerLabel(marker)}
                 </span>
               ))}
             </div>
@@ -1391,11 +1425,23 @@ export function App() {
             setExportModelBanner(exportModelFromSettingsValues(v));
           }}
           settingsSection={settingsSection}
+          settingsRevision={settingsRevision}
           canOperate={canOperate}
           isAdmin={isAdmin}
           identityAuth={role !== null}
           user={auth.user}
           onHome={() => navigate("dashboard")}
+          strategy={strategy ? (
+            <StrategyCard
+              strategy={strategy}
+              onChange={setStrategyMode}
+              onSetGridTopup={setGridTopup}
+              onTune={() => navigate("manage", "settings", "strategy")}
+              canOperate={canOperate}
+              battery={battery}
+              currentSocPct={status?.soc_pct ?? null}
+            />
+          ) : undefined}
         />
       )}
 
@@ -1498,25 +1544,8 @@ export function App() {
             {HOME_MORE_NEST.toggle}
           </summary>
           <div className="home-more-body" data-testid="home-more-body">
-            <HomeScores
-              report={report}
-              onOpenDetail={() => navigate("insights")}
-              scoreKeys={["co2", "best_price"]}
-            />
-            {/* B-102: nest Strategy / Manual / Car — scannable, not a flat dump. */}
-            {strategy && (
-              <HomeMoreNest kind="strategy" label={HOME_MORE_NEST.strategy}>
-                <StrategyCard
-                  strategy={strategy}
-                  onChange={setStrategyMode}
-                  onSetGridTopup={setGridTopup}
-                  onTune={() => navigate("manage", "settings")}
-                  canOperate={canOperate}
-                  battery={battery}
-                  currentSocPct={status?.soc_pct ?? null}
-                />
-              </HomeMoreNest>
-            )}
+            {/* B-102: nest Manual / Car — scannable, not a flat dump. Scores live on Inzichten and
+                the season strategy in Beheer (dashboard redesign 2026-12-13). */}
             {status && (
               <HomeMoreNest kind="manual" label={HOME_MORE_NEST.manual}>
                 <OverrideCard dataQuality={alertsData?.data_quality} canOperate={canOperate} />
@@ -1667,7 +1696,7 @@ export function App() {
       {view !== "manage" && view !== "setup" && view !== "car" && view !== "chat" && (
         <aside className="chat-fab-wrap" aria-label={s.nav.chatFab}>
           <button type="button" className="chat-fab" data-testid="nav-chat" onClick={() => navigate("chat")}>
-            <span aria-hidden="true">💬</span> {s.nav.chatFab}
+            <Icon name="chat" /> {s.nav.chatFab}
           </button>
         </aside>
       )}

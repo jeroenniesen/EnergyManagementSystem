@@ -598,7 +598,7 @@ export function CarCard({
         <>
           {plan.negative_price_hint && (
             <p className="advisor-hint" data-testid="car-negative-price-hint">
-              ⚡ {plan.negative_price_hint}
+              <Icon name="bolt" /> {plan.negative_price_hint}
             </p>
           )}
 
