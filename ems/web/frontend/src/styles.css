@@ -774,8 +774,10 @@ body {
 .plan-story-action-ribbon.action-grid_charge { fill: var(--grid-charge); }
 .plan-story-action-ribbon.action-discharge { fill: var(--amber); }
 .plan-story-action-ribbon.action-self_consume { fill: var(--house); }
-.plan-story-action-ribbon.action-hold,
-.plan-story-action-ribbon.action-idle { fill: var(--muted); opacity: 0.6; }
+/* Hold is a deliberate plan (solid grey); idle is "nothing planned" (an empty outline), so the two
+   differ in shape as well as tone. */
+.plan-story-action-ribbon.action-hold { fill: var(--muted); }
+.plan-story-action-ribbon.action-idle { fill: none; stroke: var(--muted); stroke-dasharray: 3 2; }
 .plan-story-action-label { fill: var(--text); font-size: 12px; font-weight: 600; }
 .plan-story-actual-key { border-top-color: var(--accent); }
 .plan-story-forecast-key { border-top-color: var(--accent); border-top-width: 1px; }
@@ -784,8 +786,8 @@ body {
 .plan-story-legend-action.action-grid_charge { background-color: var(--grid-charge); }
 .plan-story-legend-action.action-discharge { background-color: var(--amber); }
 .plan-story-legend-action.action-self_consume { background-color: var(--house); }
-.plan-story-legend-action.action-hold,
-.plan-story-legend-action.action-idle { background-color: var(--muted); opacity: 0.6; }
+.plan-story-legend-action.action-hold { background-color: var(--muted); }
+.plan-story-legend-action.action-idle { background-color: transparent; border: 1.5px dashed var(--muted); }
 /* Named in the chart already: off the legend on wide screens, back on a phone where the chart
    text is too large for in-place labels. */
 .legend-item.legend-item-inplace { display: none; }

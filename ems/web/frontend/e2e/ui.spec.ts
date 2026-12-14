@@ -569,11 +569,17 @@ test.describe("EMS dashboard", () => {
     };
     for (const cue of cues) {
       expect(cue.tagName).toBe("rect");
-      expect(cue.fill).toBe(palette[expectedColorToken[cue.action!]]);
       expect(cue.height).toBe(12);
       expect(cue.ariaHidden).toBe("true");
       expect(cue.ariaLabel).toBeNull();
-      expect(cue.stroke).toBe(palette["--panel"]);
+      if (cue.action === "idle") {
+        // Idle = nothing planned: an empty outline, so it differs from hold in shape too.
+        expect(cue.fill).toBe("none");
+        expect(cue.stroke).toBe(palette["--muted"]);
+      } else {
+        expect(cue.fill).toBe(palette[expectedColorToken[cue.action!]]);
+        expect(cue.stroke).toBe(palette["--panel"]);
+      }
     }
     await expect(page.locator('pattern[id^="plan-story-ribbon-"]')).toHaveCount(0);
 
@@ -582,7 +588,11 @@ test.describe("EMS dashboard", () => {
     for (const cue of await legendCues.all()) {
       const action = await cue.getAttribute("data-action-cue");
       const swatch = cue.locator(".plan-story-legend-action");
-      await expect(swatch).toHaveCSS("background-color", palette[expectedColorToken[action!]]);
+      if (action === "idle") {
+        await expect(swatch).toHaveCSS("border-top-style", "dashed");
+      } else {
+        await expect(swatch).toHaveCSS("background-color", palette[expectedColorToken[action!]]);
+      }
     }
   });
 

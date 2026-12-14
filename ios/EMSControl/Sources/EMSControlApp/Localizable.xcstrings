@@ -6051,6 +6051,16 @@
           }
         }
       }
+    },
+    "Powering the house": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voedt de woning"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

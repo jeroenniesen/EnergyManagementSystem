@@ -5811,11 +5811,15 @@ def create_app(
                 s_iso, e_iso = start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()
                 raw = await store.raw_between(s_iso, e_iso)
                 der = await store.derived_between(s_iso, e_iso)
-                return build_daily_flows(
+                body = build_daily_flows(
                     raw, der, start, end, label=label, partial=False,
                     sample_interval_seconds=_sample_cadence_seconds(),
                     max_hold_seconds=2 * _sample_cadence_seconds(),
                 ).to_dict()
+                # How much of the window has samples: a restart gap must not read as "no grid".
+                expected = (end - start).total_seconds() / max(_sample_cadence_seconds(), 1.0)
+                body["coverage"] = min(1.0, len(raw) / expected) if expected > 0 else 0.0
+                return body
 
             try:
                 night = await _flows(night_start, night_end, "night")

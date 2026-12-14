@@ -38,7 +38,17 @@ export function phaseAt(now: Date, sunrise: Date | null, sunset: Date | null): P
 // One /api/sky fetch per page load, shared by the backdrop and the Hemelband (the hero), so the
 // band and the scene behind it always agree on the phase.
 let skyRequest: Promise<Sky | null> | null = null;
+let skyDay = "";
+function localDay(d: Date): string {
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
 function loadSky(): Promise<Sky | null> {
+  // Sun times are for one day: a page left open past midnight asks again (wall tablets).
+  const today = localDay(new Date());
+  if (skyDay !== today) {
+    skyRequest = null;
+    skyDay = today;
+  }
   if (!skyRequest) {
     skyRequest = apiFetch("/api/sky")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("sky"))))
@@ -58,11 +68,15 @@ export function useSkyPhase(): Phase {
 
   useEffect(() => {
     let alive = true;
-    loadSky().then((v) => {
-      if (alive && v) setSky(v);
-    });
+    const refresh = () =>
+      loadSky().then((v) => {
+        if (alive && v) setSky(v);
+      });
+    void refresh();
     const id = window.setInterval(() => {
-      if (alive) setTick((n) => n + 1);
+      if (!alive) return;
+      setTick((n) => n + 1);
+      void refresh(); // cached the same day; fetches again once the day has turned
     }, 60_000);
     return () => {
       alive = false;

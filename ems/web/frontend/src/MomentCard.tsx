@@ -8,7 +8,7 @@ import { apiFetch } from "./auth";
 import { localized } from "./i18n";
 import { useSkyPhase } from "./SkyBackdrop";
 
-const REFRESH_MS = 15 * 60 * 1000;
+const SLOT_MS = 15 * 60 * 1000;
 
 export type Moment =
   | { kind: "negative_price"; price_eur_per_kwh: number }
@@ -52,20 +52,23 @@ function fmt(value: number, digits: number): string {
 
 export function momentText(m: Moment): { title: string; body: string } {
   if (m.kind === "negative_price") {
-    const p = `€ ${fmt(m.price_eur_per_kwh, 2)}`;
+    // Small negative prices need a third decimal, or they read as "€ -0,00".
+    const digits = Math.abs(m.price_eur_per_kwh) < 0.01 ? 3 : 2;
+    const p = `€ ${fmt(m.price_eur_per_kwh, digits)}`;
     return { title: COPY.negative_price.title, body: COPY.negative_price.body(p) };
   }
   return { title: COPY.slept_on_sun.title, body: COPY.slept_on_sun.body(fmt(m.battery_kwh, 1)) };
 }
 
 function dismissKey(m: Moment): string {
-  const day = new Date().toISOString().slice(0, 10);
+  const d = new Date(); // the LOCAL day: hiding at 00:30 must last until the next local midnight
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   return `ems.moment.dismissed.${day}.${m.kind}`;
 }
 
 export function MomentCard() {
   const [moment, setMoment] = useState<Moment | null>(null);
-  const [hidden, setHidden] = useState(false);
+  const [hiddenKey, setHiddenKey] = useState<string | null>(null);
   const phase = useSkyPhase();
 
   useEffect(() => {
@@ -79,15 +82,25 @@ export function MomentCard() {
         .catch(() => {
           /* no moment */
         });
-    load();
-    const id = window.setInterval(load, REFRESH_MS);
+    // Prices change every quarter hour: ask again just after each slot boundary, so a
+    // negative-price card never outlives its slot.
+    let timer = 0;
+    const schedule = () => {
+      const wait = SLOT_MS - (Date.now() % SLOT_MS) + 5_000;
+      timer = window.setTimeout(() => {
+        void load();
+        schedule();
+      }, wait);
+    };
+    void load();
+    schedule();
     return () => {
       alive = false;
-      window.clearInterval(id);
+      window.clearTimeout(timer);
     };
   }, []);
 
-  if (!moment || hidden) return null;
+  if (!moment || hiddenKey === dismissKey(moment)) return null;
   let dismissed = false;
   try {
     dismissed = window.localStorage.getItem(dismissKey(moment)) === "1";
@@ -129,7 +142,7 @@ export function MomentCard() {
             } catch {
               /* ignore */
             }
-            setHidden(true);
+            setHiddenKey(dismissKey(moment));
           }}
         >
           {COPY.dismiss}

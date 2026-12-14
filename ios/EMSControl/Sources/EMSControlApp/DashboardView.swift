@@ -75,8 +75,13 @@ struct DashboardView: View {
                 if let state = try? await client.fetchMustCharge() {
                     chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
                 }
-                // The daily moment changes slowly: ask at most every 15 minutes, not on every poll.
-                if momentFetchedAt.map({ Date().timeIntervalSince($0) > 15 * 60 }) ?? true {
+                // Ask at most once per price slot (15 minutes), and again as soon as a new slot has
+                // begun, so a negative-price card never outlives its slot.
+                let slot: TimeInterval = 15 * 60
+                let newSlot = momentFetchedAt.map {
+                    floor($0.timeIntervalSince1970 / slot) != floor(Date().timeIntervalSince1970 / slot)
+                } ?? true
+                if newSlot {
                     moment = try? await client.fetchMoment()
                     momentFetchedAt = Date()
                 }
@@ -328,6 +333,7 @@ struct DashboardView: View {
         if let moment, !dashboardStore.demoSessionActive {
             MomentCardView(moment: moment, phase: SkyPhase.at(Date(), sunrise: skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
                                                               sunset: skyTimes?.sunset.flatMap(ISOTimestamp.parse)))
+                .id(moment.kind) // a new kind later in the day starts un-hidden
         }
     }
 
@@ -756,9 +762,10 @@ private struct MomentCardView: View {
     let phase: SkyPhase
     @State private var hidden = false
 
+    /// The LOCAL day, so hiding at 00:30 lasts until the next local midnight.
     private var key: String {
-        let day = Date().formatted(.iso8601.year().month().day())
-        return "moment.dismissed.\(day).\(moment.kind)"
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return "moment.dismissed.\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0).\(moment.kind)"
     }
 
     private var title: String {
@@ -769,7 +776,10 @@ private struct MomentCardView: View {
 
     private var bodyText: String {
         if moment.kind == "negative_price" {
-            let price = (moment.priceEurPerKwh ?? 0).formatted(.currency(code: "EUR"))
+            let value = moment.priceEurPerKwh ?? 0
+            // Small negative prices need a third decimal, or they read as "€ -0,00".
+            let digits = abs(value) < 0.01 ? 3 : 2
+            let price = value.formatted(.currency(code: "EUR").precision(.fractionLength(digits)))
             return String(localized: "Power costs \(price) per kWh right now. Wash, charge or heat now if you can.")
         }
         let kwh = (moment.batteryKwh ?? 0).formatted(.number.precision(.fractionLength(1)))
@@ -902,14 +912,12 @@ struct DayGlance {
         self.now = now
     }
 
-    /// The web's six plan actions: unknown values are idle, never "hold" (planStoryModel.ts).
+    /// The web's plan actions (planStoryModel.ts canonicalAction): full-speed export joins the
+    /// amber discharge ribbon; unknown values are idle, never "hold".
     static func canonical(_ action: String) -> String {
         switch action {
-        case "solar_charge": return "solar_charge"
-        case "grid_charge", "grid_charge_to_target", "charge": return "grid_charge"
-        case "self_consume", "self_consumption", "discharge", "discharge_for_load", "full_speed_discharge":
-            return "self_consume"
-        case "hold", "hold_reserve": return "hold"
+        case "solar_charge", "grid_charge", "self_consume", "discharge", "hold": return action
+        case "full_speed_discharge": return "discharge"
         default: return "idle"
         }
     }
@@ -919,6 +927,7 @@ struct DayGlance {
         case "solar_charge": return String(localized: "Charging from solar")
         case "grid_charge": return String(localized: "Charging from the grid")
         case "self_consume": return String(localized: "Self-consumption")
+        case "discharge": return String(localized: "Powering the house")
         case "hold": return String(localized: "Holding")
         default: return String(localized: "Idle")
         }
@@ -1031,7 +1040,8 @@ private struct DayGlanceChart: View {
                         yStart: .value("Low", Self.ribbonLow),
                         yEnd: .value("High", Self.ribbonHigh)
                     )
-                    .foregroundStyle(actionColor(run.action).opacity(0.28))
+                    // Idle (nothing planned) is fainter than a deliberate hold, like the web outline.
+                    .foregroundStyle(actionColor(run.action).opacity(run.action == "idle" ? 0.12 : 0.28))
                     .annotation(position: .overlay, alignment: .leading) {
                         if run.end.timeIntervalSince(run.start) >= Self.labelMinimum {
                             Text(DayGlance.label(run.action))
@@ -1096,6 +1106,7 @@ private struct DayGlanceChart: View {
         case "solar_charge": return themeColor(theme.accent)
         case "grid_charge": return themeColor(theme.gridCharge)
         case "self_consume": return themeColor(theme.house)
+        case "discharge": return themeColor(theme.amber)
         default: return themeColor(theme.muted)
         }
     }
