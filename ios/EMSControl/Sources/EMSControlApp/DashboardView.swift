@@ -14,6 +14,7 @@ struct DashboardView: View {
     let notificationsStore: NotificationsStore
     let openSavings: (InsightsPeriod) -> Void
     let openCar: (CarDashboardDestination) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsSettings = false
     @State private var isDuoCover = false
     @State private var selectedPlanDate: Date?
@@ -428,19 +429,29 @@ struct DashboardView: View {
         let simulated = dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
         return VStack(alignment: .leading, spacing: 12) {
             statusBand(snapshot, soc: soc, simulated: simulated)
+            let energy = EnergyHomeView(snapshot: snapshot, sky: skyTimes, simulated: simulated, theme: theme)
+            if typeSize.isAccessibilitySize {
+                DisclosureGroup("Energy flows") { energy }
+                    .accessibilityIdentifier("dashboard.energyDisclosure")
+            } else {
+                energy
+            }
 
             // Dashboard redesign phase 2: the ring says how full and what that is enough for; the
             // control sits beside it as one pill (owner decision 2026-12-13), never loose below.
-            HStack(alignment: .center, spacing: 16) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
                 // The plan's promise only holds while the plan runs, not during a manual choice.
                 let manual = snapshot.decision.overrideActive || chargeNowSet
                 BatteryRingView(soc: soc, reserve: snapshot.batteryPlan.reserveSocPct,
                                 caption: manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil),
                                 theme: theme)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
                     controlPill(manual: manual)
                 }
-                Spacer(minLength: 0)
             }
             if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
                let parts = usage.parts {
@@ -448,67 +459,59 @@ struct DashboardView: View {
                 UsageTodayView(total: usage.totalKwh, parts: parts, theme: theme)
             }
         }
-        .dashboardCard(theme)
+        .padding(14)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(themeColor(theme.panel))
+                .overlay {
+                    LinearGradient(colors: [themeColor(theme.winter).opacity(0.13), .clear],
+                                   startPoint: .top, endPoint: .center)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+        }
     }
 
-    /// The Hemelband: status and headline on a sky that follows the sun. Its colours are its own,
-    /// dark enough for white text in every phase (ThemeTests checks 4.5:1), and static, so there is
-    /// nothing to switch off for Reduce Motion.
     private func statusBand(_ snapshot: MobileDashboardSnapshot, soc: Double?, simulated: Bool) -> some View {
-        TimelineView(.everyMinute) { context in
-            // Yesterday's sun times say nothing about today: then the clock decides.
-            let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse)
-                .flatMap { Calendar.current.isDate($0, inSameDayAs: context.date) ? $0 : nil }
-            let phase = SkyPhase.at(context.date, sunrise: sunrise,
-                                    sunset: sunrise == nil ? nil : skyTimes?.sunset.flatMap(ISOTimestamp.parse))
-            VStack(alignment: .leading, spacing: 8) {
-                if !dashboardStore.demoSessionActive {
-                    if simulated {
-                        Label("Simulated server", systemImage: "play.rectangle")
+        VStack(alignment: .leading, spacing: 8) {
+            if !dashboardStore.demoSessionActive {
+                if simulated {
+                    Label("Simulated server", systemImage: "play.rectangle")
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    switch snapshot.status.writingState {
+                    case .live:
+                        Label("Live control", systemImage: "checkmark.circle")
                             .font(.subheadline.weight(.semibold))
-                    } else {
-                        switch snapshot.status.writingState {
-                        case .live:
-                            Label("Live control", systemImage: "checkmark.circle")
-                                .font(.subheadline.weight(.semibold))
-                        case .starting:
-                            Label("Starting", systemImage: "clock")
-                                .font(.subheadline.weight(.semibold))
-                        case .watching:
-                            Label("Watch-only", systemImage: "eye")
-                                .font(.subheadline.weight(.semibold))
-                        }
+                    case .starting:
+                        Label("Starting", systemImage: "clock")
+                            .font(.subheadline.weight(.semibold))
+                    case .watching:
+                        Label("Watch-only", systemImage: "eye")
+                            .font(.subheadline.weight(.semibold))
                     }
                 }
-
-                currentHeadline(snapshot, soc: soc)
-                    .font(.title2.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if !simulated, snapshot.status.writingState != .live,
-                   let reason = snapshot.status.dryRunReason, !reason.isEmpty {
-                    Text(ServerCopy.watchReason(cause: snapshot.status.dryRunCause, serverText: reason))
-                        .font(.subheadline)
-                } else if dashboardStore.demoSessionActive {
-                    Text("The battery is charging for this evening.")
-                        .font(.subheadline)
-                } else if soc == nil {
-                    Text("band.waitingForBattery")
-                        .font(.subheadline)
-                }
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(
-                LinearGradient(colors: [themeColor(phase.colors.top), themeColor(phase.colors.bottom)],
-                               startPoint: .top, endPoint: .bottom),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("dashboard.statusBand")
+            currentHeadline(snapshot, soc: soc)
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            if !simulated, snapshot.status.writingState != .live,
+               let reason = snapshot.status.dryRunReason, !reason.isEmpty {
+                Text(ServerCopy.watchReason(cause: snapshot.status.dryRunCause, serverText: reason))
+                    .font(.subheadline)
+            } else if dashboardStore.demoSessionActive {
+                Text("The battery is charging for this evening.")
+                    .font(.subheadline)
+            } else if soc == nil {
+                Text("band.waitingForBattery")
+                    .font(.subheadline)
+            }
         }
+        .foregroundStyle(themeColor(theme.text))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.statusBand")
     }
 
     private func controlPill(manual: Bool) -> some View {
@@ -2678,33 +2681,36 @@ private struct BatteryRingView: View {
 
     var body: some View {
         let fraction = min(max((soc ?? 0) / 100, 0), 1)
-        VStack(spacing: 4) {
+        HStack(spacing: 10) {
             ZStack {
-                Circle().stroke(themeColor(theme.muted).opacity(0.25), lineWidth: 9)
+                Circle().stroke(themeColor(theme.muted).opacity(0.25), lineWidth: 5)
                 Circle()
                     .trim(from: 0, to: fraction)
-                    .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: fraction)
                 Rectangle()
                     .fill(themeColor(theme.text))
-                    .frame(width: 3, height: 15)
-                    .offset(y: -38)
+                    .frame(width: 2, height: 10)
+                    .offset(y: -25)
                     .rotationEffect(.degrees(min(max(reserve, 0), 100) * 3.6))
                     .opacity(0.8)
                 Text(soc.map { "\(Int($0.rounded()))%" } ?? "–")
-                    .font(.title3.weight(.bold))
+                    .font(.footnote.weight(.bold))
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
                     .monospacedDigit()
                     .foregroundStyle(themeColor(theme.text))
             }
-            .frame(width: 84, height: 84)
-            if let caption {
-                Text(caption)
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(themeColor(theme.text))
-                    .frame(maxWidth: 110)
-                    .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Battery").font(.caption.weight(.semibold))
+                if let caption {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(themeColor(theme.muted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .accessibilityElement(children: .ignore)

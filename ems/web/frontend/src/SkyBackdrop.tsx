@@ -62,7 +62,7 @@ function loadSky(): Promise<Sky | null> {
 
 /** The sky phase right now: sunrise/sunset at home from /api/sky, clock fallback. Re-evaluated
  *  every minute. */
-export function useSkyPhase(): Phase {
+export function useSkyPhase(selected?: Date): Phase {
   const [sky, setSky] = useState<Sky | null>(null);
   const [, setTick] = useState(0);
 
@@ -86,7 +86,9 @@ export function useSkyPhase(): Phase {
 
   const sunrise = sky?.sunrise ? new Date(sky.sunrise) : null;
   const sunset = sky?.sunset ? new Date(sky.sunset) : null;
-  return phaseAt(new Date(), sunrise, sunset);
+  const instant = selected ?? new Date();
+  const sameDay = !selected || (sunrise && localDay(sunrise) === localDay(instant));
+  return phaseAt(instant, sameDay ? sunrise : null, sameDay ? sunset : null);
 }
 
 export function SkyBackdrop({ compact = false }: { compact?: boolean }) {

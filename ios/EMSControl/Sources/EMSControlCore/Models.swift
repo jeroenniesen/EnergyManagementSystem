@@ -668,6 +668,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
     public let batteryPowerW: Double?
     public let houseLoadW: Double?
     public let nonEvLoadW: Double?
+    public let batteryReachable: Bool?
 
     public init(
         dryRun: Bool,
@@ -678,6 +679,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         batteryPowerW: Double?,
         houseLoadW: Double?,
         nonEvLoadW: Double?,
+        batteryReachable: Bool? = nil,
         dryRunCause: String? = nil,
         dryRunReason: String? = nil,
         liveWriting: Bool? = nil,
@@ -692,6 +694,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         self.batteryPowerW = batteryPowerW
         self.houseLoadW = houseLoadW
         self.nonEvLoadW = nonEvLoadW
+        self.batteryReachable = batteryReachable
         self.dryRunCause = dryRunCause
         self.dryRunReason = dryRunReason
         self.liveWriting = liveWriting
@@ -716,6 +719,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
             batteryPowerW: section.values["battery_power_w"]?.number,
             houseLoadW: section.values["house_load_w"]?.number,
             nonEvLoadW: section.values["non_ev_load_w"]?.number,
+            batteryReachable: section.values["battery_reachable"]?.bool,
             dryRunCause: section.values["dry_run_cause"]?.string,
             dryRunReason: section.values["dry_run_reason"]?.string,
             liveWriting: section.values["live_writing"]?.bool,

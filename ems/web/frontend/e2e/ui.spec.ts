@@ -1555,6 +1555,9 @@ test.describe("EMS dashboard", () => {
       }),
     );
     await page.goto("/");
+    // The decision arrives independently. Verify the override after the dashboard
+    // mock has actually supplied its fallback status and meter readings.
+    await expect(page.getByTestId("energy-home")).toBeVisible();
     const hero = page.getByTestId("home-state");
     await expect(hero).toHaveAttribute("data-tone", "controlling");
     await expect(page.getByTestId("hero-act")).toHaveText("Je stuurt zelf bij. Dat stopt vanzelf, of zet het terug naar automatisch.");

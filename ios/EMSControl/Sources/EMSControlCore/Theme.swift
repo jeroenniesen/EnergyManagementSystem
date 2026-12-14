@@ -24,13 +24,13 @@ public struct EMSTheme: Equatable, Sendable {
     public let house: HexColor
 
     public static let dark = EMSTheme(
-        background: HexColor("#0b0e13"),
-        panel: HexColor("#161b23"),
-        secondaryPanel: HexColor("#1e242e"),
-        line: HexColor("#2a313c"),
-        text: HexColor("#e6e9ef"),
-        muted: HexColor("#8b95a5"),
-        accent: HexColor("#46c8a8"),
+        background: HexColor("#111b1d"),
+        panel: HexColor("#19272c"),
+        secondaryPanel: HexColor("#223338"),
+        line: HexColor("#324548"),
+        text: HexColor("#f0f6f7"),
+        muted: HexColor("#a1b5b9"),
+        accent: HexColor("#61e2bd"),
         amber: HexColor("#e0a23a"),
         error: HexColor("#f4b0b0"),
         winter: HexColor("#5aa2e0"),
@@ -41,13 +41,13 @@ public struct EMSTheme: Equatable, Sendable {
     )
 
     public static let light = EMSTheme(
-        background: HexColor("#eef1f6"),
+        background: HexColor("#f4f7f8"),
         panel: HexColor("#ffffff"),
-        secondaryPanel: HexColor("#f1f4f9"),
-        line: HexColor("#e2e7ef"),
-        text: HexColor("#1b2330"),
-        muted: HexColor("#5c6675"),
-        accent: HexColor("#1f9e84"),
+        secondaryPanel: HexColor("#ecf2f3"),
+        line: HexColor("#dce5e7"),
+        text: HexColor("#142b33"),
+        muted: HexColor("#546873"),
+        accent: HexColor("#00725e"),
         amber: HexColor("#b07410"),
         error: HexColor("#c0392b"),
         winter: HexColor("#2f7fc4"),
