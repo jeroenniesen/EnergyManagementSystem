@@ -2223,7 +2223,7 @@ struct CarPanel: View {
             }
 
             if let advice = plan.advice, !advice.isEmpty {
-                Text(advice)
+                Text(dashboardStore.demoSessionActive ? String(localized: "Demo charging advice") : advice)
                     .font(.footnote)
                     .foregroundStyle(themeColor(theme.text))
                     .fixedSize(horizontal: false, vertical: true)
@@ -2441,38 +2441,43 @@ struct CarPanel: View {
         return (min(max(base, 0), 100) / 5).rounded() * 5
     }
 
+    private var carClock: Date.FormatStyle {
+        let zone = carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        return Date.FormatStyle(timeZone: zone).hour().minute()
+    }
+
     private func agoText(_ hours: Double) -> String {
-        if hours < 1 { return "anchored just now" }
-        if hours < 48 { return "anchored \(Int(hours.rounded()))h ago" }
-        return "anchored \(Int((hours / 24).rounded()))d ago"
+        if hours < 1 { return String(localized: "anchored just now") }
+        if hours < 48 { return String(localized: "anchored \(Int(hours.rounded()))h ago") }
+        return String(localized: "anchored \(Int((hours / 24).rounded()))d ago")
     }
 
     private func deadlineTitle(_ deadline: CarDeadline) -> String {
         let pct = deadline.minPct.map { "\($0.formatted(.number.precision(.fractionLength(0))))%" } ?? "target"
         if let by = deadline.readyBy.flatMap(ISOTimestamp.parse) {
-            return "\(pct) by \(by.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+            return String(localized: "\(pct) by \(by.formatted(carClock.weekday(.abbreviated)))")
         }
         return pct
     }
 
     private func deadlineStyle(_ deadline: CarDeadline) -> (color: HexColor, icon: String, label: String) {
         if deadline.alreadyMet == true {
-            return (theme.accent, "checkmark.circle.fill", "Already charged enough for this.")
+            return (theme.accent, "checkmark.circle.fill", String(localized: "Already charged enough for this."))
         }
         if deadline.feasible == false {
-            return (theme.error, "exclamationmark.triangle.fill", "Not enough time to reach this — plug in sooner.")
+            return (theme.error, "exclamationmark.triangle.fill", String(localized: "Not enough time to reach this — plug in sooner."))
         }
         if let pending = deadline.pendingKwh, pending > 0.05 {
-            return (theme.amber, "hourglass", "Waiting for more price data for \(kwh(pending)).")
+            return (theme.amber, "hourglass", String(localized: "Waiting for more price data for \(kwh(pending))."))
         }
-        return (theme.winter, "clock.fill", "Charging planned to reach this in time.")
+        return (theme.winter, "clock.fill", String(localized: "Charging planned to reach this in time."))
     }
 
     private func windowRange(_ window: CarWindow) -> String {
         guard let start = window.start.flatMap(ISOTimestamp.parse) else { return "Charge window" }
-        let startLabel = start.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        let startLabel = start.formatted(carClock.weekday(.abbreviated))
         if let end = window.end.flatMap(ISOTimestamp.parse) {
-            return "\(startLabel)–\(end.formatted(.dateTime.hour().minute()))"
+            return "\(startLabel)–\(end.formatted(carClock))"
         }
         return startLabel
     }

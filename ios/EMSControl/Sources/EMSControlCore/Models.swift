@@ -1925,7 +1925,14 @@ public enum InsightsPeriod: String, CaseIterable, Codable, Equatable, Sendable {
     }()
 }
 
+public struct SavingsOutlook: Codable, Equatable, Sendable {
+    public let daysUsed: Int
+    public let daysTotal: Int
+    public let projectionEur: Double?
+}
+
 public struct FinanceSnapshot: Codable, Equatable, Sendable {
+    public var outlook: SavingsOutlook? = nil
     public let period: String?
     public let label: String?
     public let partial: Bool?
@@ -2045,6 +2052,7 @@ public struct SavingsOpportunity: Decodable, Identifiable, Sendable {
 // `needs_schedule` (nothing enabled in the weekly schedule), else the full plan. Every field beyond
 // `enabled` is optional so all four shapes decode without throwing; `.empty` is the fan-out fallback.
 public struct CarNextTrip: Codable, Equatable, Sendable {
+    public var revision: Int?
     public let readyBy: String
     public let minPct: Int
 
@@ -2055,6 +2063,8 @@ public struct CarNextTrip: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var timeZone: String?
+    public var tripRevision: Int?
     public let enabled: Bool
     public let needsAnchor: Bool?
     public let needsSchedule: Bool?
@@ -2157,6 +2167,9 @@ public struct CarPlanBody: Codable, Equatable, Sendable {
 }
 
 public struct CarDeadline: Codable, Equatable, Identifiable, Sendable {
+    public var expectedPct: Double?
+    public var costEur: Double?
+    public var solarOverlapPct: Int?
     public let readyBy: String?
     public let minPct: Double?
     public let requiredKwh: Double?
@@ -2314,7 +2327,17 @@ public struct HealthStatus: Codable, Equatable, Sendable {
     }
 }
 
+public struct PlannedActivity: Codable, Equatable, Sendable, Identifiable {
+    public let start: String
+    public let end: String
+    public let action: String
+    public var id: String { start + action }
+}
+
 public struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
+    public var state: String?
+    public var explanation: String?
+    public var result: String?
     public let id: Int
     public let ts: String
     public let category: String
@@ -2353,6 +2376,8 @@ public struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct AuditResponse: Codable, Equatable, Sendable {
+    public var upcoming: [PlannedActivity]?
+    public var timeZone: String?
     public let entries: [AuditEntry]
 
     public init(entries: [AuditEntry]) {

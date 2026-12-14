@@ -2,6 +2,30 @@ import XCTest
 import UIKit
 
 final class DemoModeUITests: XCTestCase {
+    @MainActor
+    func testResidentScreensInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        for (tab, element) in [("Inzichten", "insights.report.headline"),
+                               ("Auto", "car.trip"), ("Activiteit", "activity.entry.first")] {
+            let button = app.tabBars.buttons[tab]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            button.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: element)
+                .firstMatch.waitForExistence(timeout: 5))
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = tab
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let search = app.textFields.firstMatch
+        search.tap()
+        search.typeText("onvindbaar123")
+        XCTAssertTrue(app.staticTexts["Geen resultaten"].waitForExistence(timeout: 4))
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }

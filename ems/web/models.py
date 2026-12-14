@@ -284,7 +284,14 @@ class FinanceTotals(APIResponseModel):
     days_with_data: int | None = None
 
 
+class SavingsOutlook(APIResponseModel):
+    days_used: int
+    days_total: int
+    projection_eur: float | None
+
+
 class FinanceResponse(APIResponseModel):
+    outlook: SavingsOutlook | None = None
     period: Period | None = None
     label: str | None = None
     window_start: str | None = None

@@ -16,7 +16,7 @@ struct InsightsView: View {
     @State private var lastSavingsRequest = 0
 
     private var theme: EMSTheme {
-        colorScheme == .dark ? .dark : .light
+        return colorScheme == .dark ? .dark : .light
     }
 
     var body: some View {
@@ -256,7 +256,7 @@ struct InsightsView: View {
                 .disabled(store.client == nil)
                 .accessibilityLabel(L("Vorige periode", "Previous period"))
 
-                Text(store.report?.label ?? store.anchor)
+                Text(store.report?.label == "Today" ? String(localized: "Today") : store.report?.label ?? store.anchor)
                     .font(.headline)
                     .foregroundStyle(themeColor(theme.text))
                     .frame(maxWidth: .infinity)
@@ -931,6 +931,7 @@ private struct InsightsScoreRing: View {
 }
 
 private struct EnergyBehaviorPanel: View {
+    @State private var selected = 0.0
     let report: ReportSnapshot
     let period: InsightsPeriod
     let theme: EMSTheme
@@ -943,7 +944,9 @@ private struct EnergyBehaviorPanel: View {
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
 
+            let index = min(Int(selected), report.series.count - 1)
             BehaviorChart(
+                selected: index,
                 title: L("Verbruikt door het huis", "Used by the home"),
                 buckets: report.series,
                 series: [
@@ -954,6 +957,7 @@ private struct EnergyBehaviorPanel: View {
             )
 
             BehaviorChart(
+                selected: index,
                 title: L("Zon & net", "Solar & grid"),
                 buckets: report.series,
                 series: [
@@ -963,14 +967,25 @@ private struct EnergyBehaviorPanel: View {
                 ],
                 theme: theme
             )
+            if report.series.count > 1 {
+                let sample = report.series[index]
+                Slider(value: $selected, in: 0...Double(report.series.count - 1), step: 1)
+                    .accessibilityLabel("Choose time")
+                if let date = ISOTimestamp.parse(sample.start) {
+                    Text(date, format: .dateTime.day().month().hour().minute()).bold()
+                } else { Text(sample.start).bold() }
+                if sample.samples > 0 {
+                    LabeledContent("House", value: kwh(sample.houseKwh))
+                    LabeledContent("Car", value: kwh(sample.carKwh))
+                    LabeledContent("Solar", value: kwh(sample.solarKwh))
+                    LabeledContent("Grid in", value: kwh(sample.gridImportKwh))
+                    LabeledContent("Grid out", value: kwh(sample.gridExportKwh))
+                } else { Text("No readings for this time") }
+            }
         }
         .padding(16)
         .background(themeColor(theme.panel))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(themeColor(theme.line), lineWidth: 1)
-        }
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -982,6 +997,7 @@ private struct ChartSeries: Identifiable {
 }
 
 private struct BehaviorChart: View {
+    let selected: Int
     let title: String
     let buckets: [ReportSeriesBucket]
     let series: [ChartSeries]
@@ -1000,6 +1016,10 @@ private struct BehaviorChart: View {
             GeometryReader { proxy in
                 ZStack {
                     grid(size: proxy.size)
+                    Rectangle().fill(themeColor(theme.muted))
+                        .frame(width: 1, height: proxy.size.height)
+                        .position(x: Double(selected) / Double(max(1, buckets.count - 1)) * proxy.size.width,
+                                  y: proxy.size.height / 2)
                     ForEach(series) { item in
                         BehaviorSeriesLayer(
                             values: item.values,
@@ -1138,6 +1158,26 @@ struct StaleBanner: View {
     }
 }
 
+private struct FlowProportions: View {
+    let title: LocalizedStringKey
+    let items: [(Double, HexColor)]
+    var body: some View {
+        Text(title).font(.subheadline.bold())
+        Canvas { context, size in
+            let sum = items.reduce(0.0) { $0 + max(0, $1.0) }
+            guard sum > 0 else { return }
+            var x = 0.0
+            for (value, color) in items where value > 0 {
+                let width = value / sum * size.width
+                context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)),
+                             with: .color(themeColor(color)))
+                x += width
+            }
+        }
+        .frame(height: 12).clipShape(Capsule()).accessibilityHidden(true)
+    }
+}
+
 /// Where every kWh came from and went to — the same seven rows as the web flow report.
 private struct FlowReportPanel: View {
     let report: ReportSnapshot
@@ -1151,17 +1191,17 @@ private struct FlowReportPanel: View {
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
 
-            Text(L("Kwam van", "Came from"))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(themeColor(theme.muted))
+            FlowProportions(title: "Energy sources", items: [
+                (report.flows.solarKwh, theme.amber), (report.flows.gridImportKwh, theme.winter),
+                (report.flows.batteryDischargeKwh, theme.accent)])
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 FlowMetric(title: L("Zon", "Solar"), value: kwh(report.flows.solarKwh), color: theme.amber, theme: theme)
                 FlowMetric(title: L("Net", "Grid"), value: kwh(report.flows.gridImportKwh), color: theme.winter, theme: theme)
                 FlowMetric(title: L("Batterij", "Battery"), value: kwh(report.flows.batteryDischargeKwh), color: theme.accent, theme: theme)
             }
-            Text(L("Ging naar", "Went to"))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(themeColor(theme.muted))
+            FlowProportions(title: "Energy destinations", items: [
+                (report.flows.homeKwh, theme.text), (report.flows.carKwh, theme.winter),
+                (report.flows.gridExportKwh, theme.muted), (report.flows.batteryChargeKwh, theme.accent)])
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 FlowMetric(title: L("Huis", "House"), value: kwh(report.flows.homeKwh), color: theme.text, theme: theme)
                 FlowMetric(title: L("Auto", "Car"), value: kwh(report.flows.carKwh), color: theme.winter, theme: theme)
@@ -1377,6 +1417,17 @@ private struct FinanceInsightsPanel: View {
 
                 if finance.days.count > 1 {
                     SavedBars(days: finance.days, theme: theme)
+                        .id(finance.label)
+                }
+                if let outlook = finance.outlook, let projection = outlook.projectionEur {
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent(finance.period == "year" ? "Year estimate" : "Month estimate",
+                                       value: "≈ " + euro(projection)).font(.headline)
+                        Text("At the average rate of \(outlook.daysUsed) complete days. Seasonal conditions may change this.")
+                            .font(.footnote)
+                    }
+                    .padding()
+                    .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 16))
                 }
             }
             .padding(16)
@@ -1478,32 +1529,44 @@ private struct SavedBars: View {
     let days: [FinanceDay]
     let theme: EMSTheme
 
-    var body: some View {
-        GeometryReader { proxy in
-            HStack(alignment: .center, spacing: 3) {
-                ForEach(days) { day in
-                    if day.hasData, let value = day.savedEur {
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(themeColor(value >= 0 ? theme.accent : theme.amber))
-                            .frame(height: max(4, proxy.size.height * normalized(abs(value))))
-                            .frame(maxHeight: .infinity, alignment: value >= 0 ? .bottom : .top)
-                    } else {
-                        // No price data for this day: reserve the column, draw no bar (not a €0 bar).
-                        Color.clear.frame(maxHeight: .infinity)
-                    }
-                }
-            }
-        }
-        .frame(height: 86)
-        .padding(.top, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Daily savings over the period")
-        .accessibilityValue(savedBarsAccessibilityValue)
-    }
+    @State private var selected: Double?
 
-    private func normalized(_ value: Double) -> Double {
-        let maxValue = max(days.compactMap(\.savedEur).map(abs).max() ?? 0, 0.01)
-        return min(max(value / maxValue, 0), 1)
+    var body: some View {
+        let scale = max(days.compactMap(\.savedEur).map(abs).max() ?? 0, 0.01)
+        let last = Double(days.count - 1)
+        let index = Int(min(selected ?? last, last))
+        let day = days[index]
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Daily savings").font(.headline)
+            Canvas { context, size in
+                let w = size.width / CGFloat(days.count)
+                let mid = size.height / 2
+                context.fill(Path(CGRect(x: 0, y: mid, width: size.width, height: 1)),
+                             with: .color(themeColor(theme.line)))
+                for (i, sample) in days.enumerated() {
+                    guard sample.hasData, let value = sample.savedEur else { continue }
+                    let height = max(1, mid * abs(value) / scale)
+                    let bar = CGRect(x: CGFloat(i) * w, y: value > 0 ? mid - height : mid,
+                                     width: max(0.6, w * 0.83), height: height)
+                    context.fill(Path(bar), with: .color(themeColor(value >= 0 ? theme.accent : theme.amber)))
+                }
+                context.fill(Path(CGRect(x: CGFloat(index) * w, y: 0, width: max(w, 2), height: size.height)),
+                             with: .color(themeColor(theme.text).opacity(0.16)))
+            }
+            .frame(height: 124)
+            .accessibilityLabel("Daily savings over the period")
+            .accessibilityValue(savedBarsAccessibilityValue)
+            Slider(value: Binding(get: { min(selected ?? last, last) }, set: { selected = $0 }),
+                   in: 0...last, step: 1)
+                .accessibilityLabel("Choose a day")
+                .accessibilityValue(day.day + " · " + euro(day.savedEur))
+            HStack {
+                Text(day.day)
+                if day.provisional == true { Text("Provisional").font(.caption) }
+                Spacer()
+                Text(euro(day.savedEur)).bold()
+            }.monospacedDigit()
+        }
     }
 
     private var savedBarsAccessibilityValue: String {

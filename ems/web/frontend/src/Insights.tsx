@@ -237,6 +237,22 @@ function trendLabel(trend: Trend, period: Period): string {
 // A warm one-line summary of the window, synthesised from the flows + scores (goal A: motivation).
 // Day-just-starting (period=day, window still in progress, <1 kWh measured): a night reading is
 // not a verdict — "You ran 0%… cut 0%…" at 00:30 read as failure in production. Calm line instead.
+function FlowBalance({flows, title, direction}: {
+  flows: Flows; title: string; direction: "in" | "out";
+}) {
+  const values = direction === "in"
+    ? [[flows.solar_kwh, "var(--summer)"], [flows.grid_import_kwh, "var(--winter)"],
+       [flows.battery_discharge_kwh, "var(--accent)"]] as const
+    : [[flows.home_kwh, "var(--house)"], [flows.car_kwh, "var(--car)"],
+       [flows.grid_export_kwh, "var(--winter)"], [flows.battery_charge_kwh, "var(--accent)"]] as const;
+  return <div>
+    <div className="flow-col-head">{title}</div>
+    <div className="resident-flow" aria-hidden="true">
+      {values.map(([kwh,color]) => kwh > 0 && <span key={color} style={{flex:kwh,background:color}}/>)}
+    </div>
+  </div>;
+}
+
 function isEarlyDay(period: string, report: Report, f: Flows): boolean {
   return period === "day" && report.partial && (f.home_kwh ?? 0) < 1.0;
 }
@@ -713,15 +729,15 @@ export function Insights({
                   <h3 className="card-title flow-title">{T.whereTitle(report.partial)}</h3>
                   <div className="flow-cols">
                     <div className="flow-col">
-                      <div className="flow-col-head">{T.cameFrom}</div>
+                      <FlowBalance flows={f} title={T.cameFrom} direction="in"/>
                       <FlowRow color="var(--summer)" label={T.flow.solar} val={f.solar_kwh} />
                       <FlowRow color="var(--winter)" label={T.flow.grid} val={f.grid_import_kwh} />
                       <FlowRow color="var(--accent)" label={T.flow.battery} val={f.battery_discharge_kwh} />
                     </div>
                     <div className="flow-col">
-                      <div className="flow-col-head">{T.wentTo}</div>
-                      <FlowRow color="var(--text)" label={T.flow.house} val={f.home_kwh} />
-                      <FlowRow color="var(--text)" label={T.flow.car} val={f.car_kwh} />
+                      <FlowBalance flows={f} title={T.wentTo} direction="out"/>
+                      <FlowRow color="var(--house)" label={T.flow.house} val={f.home_kwh} />
+                      <FlowRow color="var(--car)" label={T.flow.car} val={f.car_kwh} />
                       <FlowRow color="var(--winter)" label={T.flow.exported} val={f.grid_export_kwh} />
                       <FlowRow color="var(--accent)" label={T.flow.charged} val={f.battery_charge_kwh} />
                     </div>

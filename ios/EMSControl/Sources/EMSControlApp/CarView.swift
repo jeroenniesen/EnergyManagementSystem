@@ -47,6 +47,9 @@ struct CarView: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 if carPlan.enabled {
+                                    if let plan = carPlan.plan {
+                                        TripOverview(car: carPlan, plan: plan, theme: theme)
+                                    }
                                     CarPanel(
                                         carPlan: carPlan, theme: theme,
                                         showBatteryEditorOnArrival: $editBatteryOnArrival
@@ -102,7 +105,9 @@ struct CarView: View {
             .sheet(isPresented: $editsNextTrip) {
                 if let client = dashboardStore.client {
                     CarNextTripEditor(client: client, initialTrip: carPlan.nextTrip,
-                                      nextDeadline: carPlan.plan?.deadlines.first)
+                                      nextDeadline: carPlan.plan?.deadlines.first,
+                                      revision: carPlan.tripRevision)
+                        .environment(\.timeZone, carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
                 }
             }
             .refreshable {
@@ -524,6 +529,8 @@ private struct CarNextTripEditor: View {
     @Environment(\.dismiss) private var dismiss
     let client: APIClient
     let initialTrip: CarNextTrip?
+    let revision: Int?
+    @Environment(\.colorScheme) private var colorScheme
     let dateRange: ClosedRange<Date>
     @State private var readyBy: Date
     @State private var target: Int
@@ -533,7 +540,8 @@ private struct CarNextTripEditor: View {
     @State private var didSave = false
     @State private var confirmsRemoval = false
 
-    init(client: APIClient, initialTrip: CarNextTrip?, nextDeadline: CarDeadline?) {
+    init(client: APIClient, initialTrip: CarNextTrip?, nextDeadline: CarDeadline?, revision: Int?) {
+        self.revision = revision
         self.client = client
         self.initialTrip = initialTrip
         let now = Date()
@@ -579,6 +587,7 @@ private struct CarNextTripEditor: View {
 
                     if let deadline {
                         Section("Expected result") {
+                            DepartureEstimate(goal: deadline, theme: colorScheme == .dark ? .dark : .light, showRisk: false)
                             if deadline.feasible == false {
                                 Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
                             } else if deadline.alreadyMet == true {
@@ -629,7 +638,7 @@ private struct CarNextTripEditor: View {
     private func update(_ operation: Operation) async {
         isWorking = true
         defer { isWorking = false }
-        let requested = trip
+        var requested = trip
         message = nil
         do {
             switch operation {
@@ -638,12 +647,13 @@ private struct CarNextTripEditor: View {
                 guard requested == trip else { return }
                 preview = result
             case .save:
+                requested.revision = preview?.tripRevision ?? revision
                 preview = try await client.saveCarNextTrip(requested)
                 didSave = true
                 message = "Departure saved. Open Car to see the updated advice."
                 await dashboard.refresh()
             case .remove:
-                _ = try await client.clearCarNextTrip()
+                _ = try await client.clearCarNextTrip(revision: revision)
                 preview = nil
                 didSave = true
                 message = "Weekly schedule restored."
@@ -658,6 +668,89 @@ private struct CarNextTripEditor: View {
             } else {
                 message = "Could not update the departure. Try again."
             }
+        }
+    }
+}
+
+private struct TripOverview: View {
+    let car: CarPlanSnapshot
+    let plan: CarPlanBody
+    let theme: EMSTheme
+    @Environment(DashboardStore.self) private var dashboard
+    private var zone: TimeZone { car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let goal = plan.deadlines.first, let date = goal.readyBy.flatMap(ISOTimestamp.parse) {
+                Label("Next departure", systemImage: "car.fill").font(.headline)
+                Text(date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute()))
+                    .font(.title2.bold())
+                if car.soc?.stale == true {
+                    Text("Update the battery level first.")
+                } else {
+                    DepartureEstimate(goal: goal, theme: theme)
+                }
+            }
+            if let start = plan.windows.first?.start.flatMap(ISOTimestamp.parse) {
+                let origin = dashboard.demoSessionActive ? (dashboard.snapshot?.generatedAt ?? start) : Date()
+                let horizon = origin.addingTimeInterval(48 * 3600)
+                Text("Charging advice · 48 hours").font(.subheadline.bold())
+                Canvas { context, size in
+                    for i in 0...8 {
+                        let x = size.width * Double(i) / 8
+                        context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
+                                     with: .color(themeColor(theme.muted).opacity(0.45)))
+                    }
+                    for window in plan.windows {
+                        guard let left = window.start.flatMap(ISOTimestamp.parse),
+                              let right = window.end.flatMap(ISOTimestamp.parse),
+                              left < horizon, right > origin else { continue }
+                        let x = max(left, origin).timeIntervalSince(origin) / (48 * 3600)
+                        let end = min(right, horizon).timeIntervalSince(origin) / (48 * 3600)
+                        let rect = CGRect(x: x * size.width, y: 2, width: max(1, (end - x) * size.width),
+                                          height: size.height - 4)
+                        context.fill(Path(rect), with: .color(themeColor(theme.accent)))
+                    }
+                }
+                .frame(height: 32)
+                .accessibilityHidden(true)
+                HStack {
+                    Text(origin, style: .time)
+                    Spacer()
+                    Text("+24 h")
+                    Spacer()
+                    Text("+48 h")
+                }.font(.caption).environment(\.timeZone, zone)
+            }
+            Text("Local time at home. EMS advises and does not start the charger.").font(.footnote)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("car.trip")
+    }
+}
+
+private struct DepartureEstimate: View {
+    let goal: CarDeadline
+    let theme: EMSTheme
+    var showRisk = true
+    var body: some View {
+        if let pct = goal.expectedPct {
+            LabeledContent("Projected at departure", value: pct.formatted() + "%")
+            if let target = goal.minPct { LabeledContent("Target", value: target.formatted() + "%") }
+        }
+        if showRisk && goal.feasible == false {
+            Label("Target unreachable", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(themeColor(theme.amber))
+        } else if showRisk && (goal.pendingKwh ?? 0) > 0 {
+            Text("Not fully scheduled").foregroundStyle(themeColor(theme.amber))
+        }
+        if let cost = goal.costEur {
+            LabeledContent("Planned costs until departure", value: cost.formatted(.currency(code: "EUR")))
+        }
+        if let share = goal.solarOverlapPct {
+            Text("\(share)% of charging intervals overlap expected surplus solar.").font(.footnote)
         }
     }
 }

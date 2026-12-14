@@ -27,6 +27,7 @@ OPERATE_PATHS = frozenset({
     "/api/setup/settings",
     "/api/ai/validate",
     "/api/chat",
+    "/api/car/departure",
     "/api/car/soc",
     "/api/car/next-trip",
     "/api/ev/skip-today",

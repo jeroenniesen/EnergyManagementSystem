@@ -6,6 +6,27 @@ from typing import Literal
 from ems.application.context import ApplicationContext, require_collaborator
 
 
+def savings_outlook(days: list[dict], start: datetime, end: datetime,
+                    now: datetime, period: str) -> dict:
+    """Linear pace over complete local days. Do not extrapolate provisional coverage."""
+    eligible = [
+        d for d in days
+        if d.get("has_data") and d.get("saved_eur") is not None
+        and isinstance(d.get("day"), str)
+        and start.date().isoformat() <= d["day"] < min(now.date(), end.date()).isoformat()
+        and (d.get("sample_coverage") or 0) >= 0.95
+        and (d.get("price_coverage") or 0) >= 0.999
+        and not d.get("provisional")
+    ]
+    n = len(eligible)
+    span = (end.date() - start.date()).days
+    minimum = {"month": 3, "year": 30}.get(period)
+    estimate = None
+    if minimum and start <= now < end and n >= minimum:
+        estimate = round(sum(d["saved_eur"] for d in eligible) / n * span, 2)
+    return {"days_used": n, "days_total": span, "projection_eur": estimate}
+
+
 class ReportService:
     """Read-only report, finance, and savings orchestration."""
 
@@ -88,6 +109,7 @@ class ReportService:
                 "window_start": start.astimezone(UTC).isoformat(),
                 "window_end": end.astimezone(UTC).isoformat(),
                 "partial": partial, "days": days, "totals": totals,
+                "outlook": savings_outlook(days, start, end, now_local, period),
                 "vs_auto": vs_auto}
 
     def savings(self) -> dict[str, object]:

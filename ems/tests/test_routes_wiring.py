@@ -111,6 +111,7 @@ EXTRACTED_GET_ROUTES = [
     "/api/opportunities",              # whatif (UX review PR 5)
 ]
 EXTRACTED_WRITE_ROUTES = [
+    "/api/car/departure",
     "/api/car/soc",                    # car
     "/api/ev/skip-today",              # car (#320)
     "/api/notifications/read",         # notify

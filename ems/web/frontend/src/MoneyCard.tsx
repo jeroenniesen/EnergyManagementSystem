@@ -49,7 +49,7 @@ function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-type FinanceResp = { totals?: FinanceTotals; days?: FinanceDay[] };
+type FinanceResp = { outlook?: { projection_eur: number | null; days_used: number }; totals?: FinanceTotals; days?: FinanceDay[] };
 
 async function getFinance(url: string): Promise<FinanceResp> {
   const r = await apiFetch(url);
@@ -88,6 +88,11 @@ export function useMoneySummary(): MoneyState | null {
           expectedToday: ok(savings)?.today_eur,
           now,
         });
+        if (m?.outlook) {
+          const pace = m.outlook.projection_eur;
+          next.projection = pace != null && pace > 0 ? pace : null;
+          next.daysMeasured = m.outlook.days_used;
+        }
         if (m == null && prev) {
           return { ...next, monthToDate: prev.monthToDate, daysMeasured: prev.daysMeasured, projection: prev.projection, monthKnown: prev.monthKnown };
         }

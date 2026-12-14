@@ -27,6 +27,7 @@ from starlette.datastructures import Headers
 
 from ems import export_package as expkg
 from ems import moments, saldering
+from ems.activity import describe, upcoming
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
     _matched_slots,
@@ -6763,7 +6764,7 @@ def create_app(
 
     @app.get("/api/audit")
     async def audit_endpoint(
-        request: Request,
+        request: Request, timeline: bool = False,
         limit: int = Query(default=100, ge=1, le=500), category: str | None = None,
     ) -> dict:
         """The audit trail: every plan/battery-mode decision, config change and manual override —
@@ -6784,18 +6785,27 @@ def create_app(
             principal.role, principal.kind, principal.token_tier) >= int(Tier.ADMIN)
         if category == "auth" and not is_admin:
             return _forbidden_error()
-        if audit_store is None:
-            return {"entries": []}
         # The operational cycle applies the battery mode inside its worker thread, then
         # awaits the audit insert back on the event loop. ``control_lock`` is held across
         # that whole window (see ControlService.run_cycle). Taking it here lets a caller
         # that already observes the new mode read the log after that insert has committed
         # (#379).
         async with control._ctx.control_lock:
-            entries = await audit_store.recent(limit, category)
+            entries = await audit_store.recent(limit, category) if audit_store else []
         if not is_admin:
             entries = [e for e in entries if e.get("category") != "auth"]
-        return {"entries": entries}
+        if not timeline and not category:
+            return {"entries": entries}
+        # An unavailable plan must never hide history or imply an action was executed.
+        future = None
+        if not category:
+            try:
+                now = datetime.now(UTC)
+                future = upcoming(await battery_plan(), await gather_car_plan(ctx, now), now)
+            except Exception:
+                _log.warning("Activity forecast unavailable", exc_info=True)
+        return {"entries": [describe(e) for e in entries], "upcoming": future,
+                "time_zone": str(site_tz)}
 
     @app.get("/api/incidents")
     async def incidents_endpoint() -> dict:
