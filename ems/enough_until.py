@@ -8,11 +8,28 @@ planner never reads this.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 # Actions that put energy back into the battery (see api._INTENT_ACTION / _action_from_battery).
 REFILL_ACTIONS = frozenset({"grid_charge", "solar_charge"})
 RESERVE_MARGIN_PCT = 0.5
+# A trickle (60 W of winter sun) is no refill: the battery must take at least this much.
+MIN_REFILL_W = 300.0
+SLOT = timedelta(minutes=15)
+
+
+def _is_refill(slot: dict[str, Any]) -> bool:
+    if slot.get("action") not in REFILL_ACTIONS:
+        return False
+    battery_w = slot.get("battery_w")
+    # Charging is negative battery power (api._action_from_battery). Unknown power: trust the action.
+    return battery_w is None or float(battery_w) <= -MIN_REFILL_W
+
+
+def _slot_end(slot: dict[str, Any]) -> str:
+    # A slot's soc_pct is the SoC at the END of the slot (planner/projection.py).
+    return (datetime.fromisoformat(slot["start"]) + SLOT).isoformat()
 
 
 def enough_until(
@@ -31,14 +48,14 @@ def enough_until(
         return None
     # Charging right now is not "enough until now": look past the refill under way.
     start = 0
-    while start < len(slots) and slots[start].get("action") in REFILL_ACTIONS:
+    while start < len(slots) and _is_refill(slots[start]):
         start += 1
     for slot in slots[start:]:
-        if slot.get("action") in REFILL_ACTIONS:
+        if _is_refill(slot):
             return {"at": slot["start"], "kind": "refill"}
         soc = slot.get("soc_pct")
         if soc is not None and soc <= reserve_soc_pct + RESERVE_MARGIN_PCT:
-            return {"at": slot["start"], "kind": "reserve"}
+            return {"at": _slot_end(slot), "kind": "reserve"}
     if window_end is None:
         return None
     return {"at": window_end, "kind": "horizon"}

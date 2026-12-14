@@ -5805,13 +5805,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "enough for today"
+            "value": "enough for the hours ahead"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "genoeg voor vandaag"
+            "value": "genoeg voor de komende uren"
           }
         }
       }

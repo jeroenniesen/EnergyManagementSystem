@@ -157,6 +157,9 @@ def public_view(
         "watch_only": watch_only,
         "execution": execution,
         "deadline_format": DEADLINE_FORMAT,
+        # Additive (dashboard redesign): a request is stored and not yet expired, even while it
+        # does not engage (target reached, SoC unknown), so the app can show it and cancel it.
+        "scheduled": rec is not None and rec.seconds_remaining(now) > 0,
     }
     if rec is None or not active:
         return base

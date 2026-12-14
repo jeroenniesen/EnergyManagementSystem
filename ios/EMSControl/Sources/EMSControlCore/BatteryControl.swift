@@ -17,6 +17,8 @@ public struct MustChargeState: Decodable, Equatable, Sendable {
     public let targetSoc: Double?
     public let deadline: String?
     public let watchOnly: Bool?
+    /// Stored and not expired, also while it does not engage. Absent on older servers.
+    public let scheduled: Bool?
 }
 
 public enum BatteryControl {

@@ -18,10 +18,10 @@ const T = localized({
     auto: "Automatisch",
     autoHint: "Het systeem kiest zelf wanneer de batterij laadt en ontlaadt.",
     backToAuto: "Terug naar automatisch",
-    hold: "Vol houden",
+    hold: "Vasthouden",
     holdHint: "De batterij laadt en ontlaadt niet en houdt vast wat erin zit. Daarna gaat ze vanzelf terug naar automatisch.",
     hours: (h: number) => (h === 1 ? "1 uur" : `${h} uur`),
-    holdGo: (h: number) => `Houd ${h === 1 ? "1 uur" : `${h} uur`} vol`,
+    holdGo: (h: number) => `Houd ${h === 1 ? "1 uur" : `${h} uur`} vast`,
     charge: "Nu bijladen",
     chargeHint: "Laadt van het net tot het gekozen niveau, ook als het nu niet het goedkoopst is.",
     target: "Tot",
@@ -31,6 +31,7 @@ const T = localized({
     sent: "Doorgegeven. De batterij neemt het binnen een paar minuten over.",
     saved: "Bewaard. Het systeem kijkt nu alleen mee, dus de batterij wordt niet aangestuurd.",
     failed: "Dat lukte niet. Er is niets veranderd.",
+    partial: "Dat lukte maar half. Kijk hierboven wat de batterij nu doet.",
     forbidden: "Je mag de batterij niet bedienen met dit account.",
     readOnly: "Alleen lezen: bedienen kan met een account dat mag bedienen.",
   },
@@ -40,10 +41,10 @@ const T = localized({
     auto: "Automatic",
     autoHint: "The system decides when the battery charges and discharges.",
     backToAuto: "Back to automatic",
-    hold: "Hold full",
+    hold: "Hold charge",
     holdHint: "The battery neither charges nor discharges and keeps what it has. Then it returns to automatic by itself.",
     hours: (h: number) => (h === 1 ? "1 hour" : `${h} hours`),
-    holdGo: (h: number) => `Hold full for ${h === 1 ? "1 hour" : `${h} hours`}`,
+    holdGo: (h: number) => `Hold for ${h === 1 ? "1 hour" : `${h} hours`}`,
     charge: "Charge now",
     chargeHint: "Charges from the grid to the chosen level, even if now isn't the cheapest moment.",
     target: "To",
@@ -53,6 +54,7 @@ const T = localized({
     sent: "Sent. The battery takes over within a few minutes.",
     saved: "Saved. The system is only watching, so the battery isn't steered.",
     failed: "That didn't work. Nothing changed.",
+    partial: "That only partly worked. Check above what the battery is doing now.",
     forbidden: "This account can't control the battery.",
     readOnly: "Read only: control needs an account that may operate.",
   },
@@ -67,7 +69,7 @@ export type ControlState = {
   chargeTarget: number | null;
 };
 
-type Phase = "idle" | "sending" | "sent" | "saved" | "failed" | "forbidden";
+type Phase = "idle" | "sending" | "sent" | "saved" | "failed" | "partial" | "forbidden";
 
 function send(path: string, method: string, body?: unknown): Promise<Response> {
   return apiFetch(path, {
@@ -116,11 +118,13 @@ export function BatteryControlSheet({
   async function run(steps: Array<[string, string, unknown?]>) {
     setPhase("sending");
     setDetail(null);
+    let done = 0;
     try {
       for (const [path, method, body] of steps) {
         const r = await send(path, method, body);
         if (r.status === 403) {
           setPhase("forbidden");
+          if (done > 0) onChanged();
           return;
         }
         if (!r.ok) {
@@ -130,14 +134,18 @@ export function BatteryControlSheet({
             const msg = b?.errors ? Object.values(b.errors).join(" ") : b?.detail;
             if (typeof msg === "string" && msg) setDetail(msg);
           }
-          setPhase("failed");
+          // A later step failing after an earlier one went through: say so, and refresh.
+          setPhase(done > 0 ? "partial" : "failed");
+          if (done > 0) onChanged();
           return;
         }
+        done += 1;
       }
       setPhase(watchOnly ? "saved" : "sent");
       onChanged();
     } catch {
-      setPhase("failed");
+      setPhase(done > 0 ? "partial" : "failed");
+      if (done > 0) onChanged();
     }
   }
 
@@ -242,6 +250,7 @@ export function BatteryControlSheet({
           : phase === "sent" ? T.sent
           : phase === "saved" ? T.saved
           : phase === "failed" ? (detail ? `${T.failed} ${detail}` : T.failed)
+          : phase === "partial" ? T.partial
           : phase === "forbidden" ? T.forbidden
           : ""}
       </p>
@@ -272,9 +281,10 @@ export function useControlState(enabled: boolean, refreshKey: number): ControlSt
         const r = await apiFetch("/api/override/must-charge");
         if (r.ok) {
           const b = await r.json();
-          // A charge-now that waits for its moment has a record but is not yet "active".
+          // A charge-now that waits for its moment is stored ("scheduled") but not yet "active";
+          // older servers only send target_soc while it engages.
           next.chargeTarget = typeof b.target_soc === "number" ? b.target_soc : null;
-          next.chargeActive = next.chargeTarget != null;
+          next.chargeActive = !!b.active || !!b.scheduled || next.chargeTarget != null;
         }
       } catch { /* keep the last known state */ }
       if (alive) setState((s) => ({ ...s, ...next }));

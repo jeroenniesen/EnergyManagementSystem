@@ -74,7 +74,7 @@ struct DashboardView: View {
             .task(id: dashboardStore.snapshot?.generatedAt) {
                 guard let client = dashboardStore.client else { return }
                 if let state = try? await client.fetchMustCharge() {
-                    chargeNowSet = state.targetSoc != nil
+                    chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
                 }
                 // Sun times are for one day: fetch again once they are from an earlier day.
                 if let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
@@ -415,10 +415,13 @@ struct DashboardView: View {
             // Dashboard redesign phase 2: the ring says how full and what that is enough for; the
             // control sits beside it as one pill (owner decision 2026-12-13), never loose below.
             HStack(alignment: .center, spacing: 16) {
+                // The plan's promise only holds while the plan runs, not during a manual choice.
+                let manual = snapshot.decision.overrideActive || chargeNowSet
                 BatteryRingView(soc: soc, reserve: snapshot.batteryPlan.reserveSocPct,
-                                caption: enoughCaption(snapshot.batteryPlan.enoughUntil), theme: theme)
+                                caption: manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil),
+                                theme: theme)
                 if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-                    controlPill(manual: snapshot.decision.overrideActive || chargeNowSet)
+                    controlPill(manual: manual)
                 }
                 Spacer(minLength: 0)
             }

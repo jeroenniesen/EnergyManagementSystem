@@ -34,7 +34,7 @@ describe("enoughUntilLabel", () => {
       .toBe("tot de reserve om 23:00");
   });
   test("horizon and none", () => {
-    expect(enoughUntilLabel({ at: "x", kind: "horizon" }, now)).toBe("genoeg voor vandaag");
+    expect(enoughUntilLabel({ at: "x", kind: "horizon" }, now)).toBe("genoeg voor de komende uren");
     expect(enoughUntilLabel(null, now)).toBeNull();
     expect(enoughUntilLabel({ at: "not a date", kind: "refill" }, now)).toBeNull();
   });
@@ -48,8 +48,8 @@ describe("enoughUntilLabel", () => {
 describe("controlModeLabel", () => {
   test("modes", () => {
     expect(controlModeLabel({ kind: "auto" })).toBe("Automatisch");
-    expect(controlModeLabel({ kind: "hold", secondsLeft: 2 * 3600 + 600 })).toBe("Vol houden · nog 2 u 10 m");
-    expect(controlModeLabel({ kind: "hold", secondsLeft: 300 })).toBe("Vol houden · nog 5 m");
+    expect(controlModeLabel({ kind: "hold", secondsLeft: 2 * 3600 + 600 })).toBe("Vasthouden · nog 2 u 10 m");
+    expect(controlModeLabel({ kind: "hold", secondsLeft: 300 })).toBe("Vasthouden · nog 5 m");
     expect(controlModeLabel({ kind: "charge", targetSoc: 80 })).toBe("Bijladen 80%");
     expect(controlModeLabel({ kind: "manual" })).toBe("Handmatig");
   });

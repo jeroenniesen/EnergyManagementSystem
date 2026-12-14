@@ -124,7 +124,7 @@ export function MoneyCard({ summary, onOpen }: { summary: MoneyState | null; onO
             {T.noBenefit}
           </span>
         ) : (
-          <span className="money-card-value is-good" data-testid="money-card-mtd">
+          <span className="money-card-value" data-testid="money-card-mtd">
             {T.saved(eur(monthToDate))}
           </span>
         )}

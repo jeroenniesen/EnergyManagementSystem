@@ -1073,9 +1073,16 @@ export function App() {
     batteryReachable: status?.battery_reachable,
     dataQuality: alertsData?.data_quality,
     manual: controlMode.kind !== "auto",
-    hasHistory: (batteryPlan?.graph?.actual_soc?.length ?? 1) > 0,
+    // First day only on a real plan with no recorded SoC yet; a fallback plan (no projection,
+    // incomplete prices) also has an empty graph and must not read as day one.
+    hasHistory: !(
+      batteryPlan
+      && ["on_track", "needs_topup", "behind_target"].includes(batteryPlan.status)
+      && (batteryPlan.graph?.actual_soc?.length ?? 1) === 0
+    ),
   });
-  const ringCaption = band === "ok" || band === "manual"
+  // The plan's promise only holds while the plan runs: not during a manual hold or charge.
+  const ringCaption = band === "ok"
     ? enoughUntilLabel(batteryPlan?.enough_until, new Date())
     : null;
   // B-98 fix: confidence reason under the chip is Dutch-mapped; hide unmapped EN API copy.

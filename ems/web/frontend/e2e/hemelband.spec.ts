@@ -85,7 +85,7 @@ test.describe("Hemelband", () => {
     // The hermetic server runs in watch-only, so the sheet says it was saved, not steered.
     await expect(page.getByTestId("control-result")).toContainText("Bewaard");
     expect(state.posts).toContainEqual({ intent: "hold_reserve", minutes: 120 });
-    await expect(pill).toContainText("Vol houden");
+    await expect(pill).toContainText("Vasthouden");
     await expect(pill).toHaveClass(/control-pill-manual/);
     await expect(page.getByTestId("home-state")).toHaveAttribute("data-band", "manual");
 
