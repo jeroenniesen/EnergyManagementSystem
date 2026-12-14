@@ -5,6 +5,24 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+The rest of the dashboard redesign. No setting, config or database changes.
+
+- The status band on the web is now itself a strip of sky that follows the sun at home, like on
+  the iPhone, with mist when data is old and an amber frame when the battery does not answer.
+- One day chart ("Dagbaan") on the web and the iPhone: price bands, solar, the battery line and a
+  solid plan ribbon that names itself in place, so the legend only lists what the chart does not
+  already say. On the iPhone it replaces the two older charts and comes with a VoiceOver summary
+  and an Audio Graph.
+- One icon set (no more emoji or ✓ ✗ glyphs) and a battery-tower icon on the control button.
+- Texts for residents talk about the home and "we" instead of "EMS"; the chat button reads
+  "Stel een vraag".
+- Daily moments: a card when the power price is negative right now, or in the morning "Je sliep
+  op zon van gisteren" when last night ran on yesterday's sun. Hide it for the day or share it.
+  New additive route `GET /api/moment`; older apps ignore it.
+- TestFlight uploads no longer leave a new development certificate behind on every run.
+
 ## [0.4.0] - 2026-12-14
 
 A calmer, clearer dashboard on the web and the iPhone. No setting, config or database changes.
