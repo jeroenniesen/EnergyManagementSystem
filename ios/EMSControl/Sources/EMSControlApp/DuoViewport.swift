@@ -64,12 +64,22 @@ struct DuoViewport<Content: View>: View {
     #if compiler(>=6.4.1)
     @available(iOS 27.1, *)
     private func layout(in proxy: GeometryProxy) -> DuoLayout {
+        #if DEBUG && targetEnvironment(simulator)
+        // Exercise the same layout decisions when the simulator has no controllable hinge.
+        if ProcessInfo.processInfo.environment["EMS_UI_DEMO"] == "1",
+           ProcessInfo.processInfo.arguments.contains("-UITestDivision"),
+           proxy.size.width >= 680, proxy.size.width > proxy.size.height {
+            let fold = CGRect(x: proxy.size.width / 2 - 8, y: 0, width: 16, height: proxy.size.height)
+            return layout(size: proxy.size, fold: fold, active: true)
+        }
+        #endif
         guard let division = proxy.reservedRegions(kind: .division, options: .includeInactive).first else {
             return .standard
         }
+        return layout(size: proxy.size, fold: division.frame, active: division.isActive)
+    }
 
-        let size = proxy.size
-        let fold = division.frame
+    private func layout(size: CGSize, fold: CGRect, active: Bool) -> DuoLayout {
         let stacked = fold.width > fold.height
         let extent = stacked ? size.height : size.width
         let minEdge = stacked ? fold.minY : fold.minX
@@ -89,7 +99,7 @@ struct DuoViewport<Content: View>: View {
         }
 
         if stacked {
-            guard division.isActive else { return .standard }
+            guard active else { return .standard }
             if supportsTabletop, !textSize.isAccessibilitySize, start >= 208, rest >= 180 {
                 return .tabletop(top: start, gap: end - start, bottom: rest)
             }
@@ -100,7 +110,7 @@ struct DuoViewport<Content: View>: View {
         if supportsColumns, !textSize.isAccessibilitySize, min(start, rest) >= 332 {
             return .columns(DuoColumns(leading: start, gap: end - start, trailing: rest))
         }
-        guard division.isActive else { return .standard }
+        guard active else { return .standard }
         return .singlePane(singlePane)
     }
     #endif

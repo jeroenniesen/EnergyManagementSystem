@@ -6,6 +6,7 @@ import EMSControlCore
 /// expensive moments · what you can do (incl. all opportunities) · how well the system did ·
 /// energy in detail (collapsed).
 struct InsightsView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var store: InsightsStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.requestEMSHelp) private var requestHelp
@@ -85,6 +86,7 @@ struct InsightsView: View {
             }
             .emsDemoBanner()
             .navigationTitle(L("Inzichten", "Insights"))
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showsOpportunities) {
                 if let client = store.client {
                     OpportunitiesView(client: client)
@@ -245,6 +247,11 @@ struct InsightsView: View {
             .pickerStyle(.segmented)
             .disabled(store.client == nil)
 
+            let periodLabel = Text(store.report?.label == "Today" ? String(localized: "Today") : store.report?.label ?? store.anchor)
+                .font(.headline)
+                .foregroundStyle(themeColor(theme.text))
+                .frame(maxWidth: .infinity)
+            if typeSize.isAccessibilitySize { periodLabel }
             HStack(spacing: 12) {
                 Button {
                     Task { await store.movePeriod(direction: -1) }
@@ -256,10 +263,7 @@ struct InsightsView: View {
                 .disabled(store.client == nil)
                 .accessibilityLabel(L("Vorige periode", "Previous period"))
 
-                Text(store.report?.label == "Today" ? String(localized: "Today") : store.report?.label ?? store.anchor)
-                    .font(.headline)
-                    .foregroundStyle(themeColor(theme.text))
-                    .frame(maxWidth: .infinity)
+                if typeSize.isAccessibilitySize { Spacer() } else { periodLabel }
 
                 Button {
                     Task { await store.movePeriod(direction: 1) }
@@ -454,7 +458,7 @@ private struct BillHeroPanel: View {
                         if let wear = finance.totals.batteryCostEur {
                             Text(L("na \(euro(wear)) slijtage", "after \(euro(wear)) wear"))
                                 .font(.caption)
-                                .foregroundStyle(themeColor(theme.muted))
+                                .foregroundStyle(themeColor(theme.text))
                         }
                     }
                 }

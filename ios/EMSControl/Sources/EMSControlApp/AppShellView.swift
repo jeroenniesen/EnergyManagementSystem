@@ -49,10 +49,10 @@ struct AppShellView: View {
                             selectedTab = .car
                         }
                     )
-                        .tabItem { Label("Dashboard", systemImage: "bolt.horizontal.circle") }
+                        .tabItem { Label("Dashboard", systemImage: "house.fill") }
                         .tag(AppTab.dashboard)
                     InsightsView(store: insightsStore, notificationsStore: notificationsStore, savingsRequest: savingsRequest)
-                        .tabItem { Label("Insights", systemImage: "chart.xyaxis.line") }
+                        .tabItem { Label("Insights", systemImage: "chart.bar.fill") }
                         .tag(AppTab.insights)
                     CarView(store: carStore, dashboardDestination: $carDestination)
                         .tabItem { Label("Car", systemImage: "car.fill") }
@@ -60,10 +60,10 @@ struct AppShellView: View {
                     ActivityView(store: activityStore, recoveryItems: notificationsStore.items.filter {
                         IncidentIdentity.recovered($0.key)
                     })
-                        .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath") }
+                        .tabItem { Label("Activity", systemImage: "clock.fill") }
                         .tag(AppTab.activity)
                     ChatView(store: chatStore)
-                        .tabItem { Label("Chat", systemImage: "message") }
+                        .tabItem { Label("Chat", systemImage: "message.fill") }
                         .tag(AppTab.chat)
                 }
             }
@@ -122,8 +122,6 @@ struct AppShellView: View {
             ChatView(store: chatStore, topic: topic)
         }
         .tint(themeColor(theme.accent))
-        .toolbarBackground(themeColor(theme.panel), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
         .onChange(of: dashboardStore.snapshot == nil) { _, disconnected in
             if disconnected {
                 resumeTab = dashboardStore.authFailed ? selectedTab : nil
@@ -335,6 +333,7 @@ extension View {
 }
 
 private struct DemoModeBanner: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
 
@@ -351,7 +350,7 @@ private struct DemoModeBanner: ViewModifier {
     private func banner(_ theme: EMSTheme) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "play.rectangle.on.rectangle")
-            Text("Demo mode · Sample data")
+            Text(typeSize.isAccessibilitySize ? LocalizedStringKey("Demo") : "Demo mode · Sample data")
                 .font(.subheadline.weight(.medium))
         }
         .foregroundStyle(themeColor(theme.text))

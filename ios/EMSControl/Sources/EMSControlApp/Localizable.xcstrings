@@ -1,6 +1,402 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "AI active": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI actief"
+          }
+        }
+      }
+    },
+    "Advice for you": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advies voor jou"
+          }
+        }
+      }
+    },
+    "Ask why the EMS is charging, holding, or waiting.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag waarom EMS laadt, het niveau vasthoudt of wacht."
+          }
+        }
+      }
+    },
+    "Chat unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat niet beschikbaar"
+          }
+        }
+      }
+    },
+    "Close": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sluiten"
+          }
+        }
+      }
+    },
+    "Connect to a server or open Demo mode to ask free-form questions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind met een server of open de demomodus om vragen te stellen."
+          }
+        }
+      }
+    },
+    "Connected EMS": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden EMS"
+          }
+        }
+      }
+    },
+    "Conversation": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesprek"
+          }
+        }
+      }
+    },
+    "Conversation starts after you connect or open Demo mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind met je server of open de demomodus om te beginnen."
+          }
+        }
+      }
+    },
+    "Demo chat stays in memory for this session only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit gesprek blijft alleen tijdens deze demosessie bewaard."
+          }
+        }
+      }
+    },
+    "Demo data: the EMS is observing only and would leave the battery in self-consumption.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deze demo kijkt EMS alleen mee. De batterij zou op eigen verbruik blijven staan."
+          }
+        }
+      }
+    },
+    "Dutch": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nederlands"
+          }
+        }
+      }
+    },
+    "English": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engels"
+          }
+        }
+      }
+    },
+    "FAQ only": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen veelgestelde vragen"
+          }
+        }
+      }
+    },
+    "Forget Server / Sign Out": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server vergeten en uitloggen"
+          }
+        }
+      }
+    },
+    "Forget this server?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze server vergeten?"
+          }
+        }
+      }
+    },
+    "Free-form chat follows the server explainer state and is currently disabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server staat op dit moment geen eigen vragen toe."
+          }
+        }
+      }
+    },
+    "Is my battery safe?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is mijn batterij veilig?"
+          }
+        }
+      }
+    },
+    "Language: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taal: %@"
+          }
+        }
+      }
+    },
+    "Leave Demo": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demomodus verlaten"
+          }
+        }
+      }
+    },
+    "Leave demo?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demomodus verlaten?"
+          }
+        }
+      }
+    },
+    "Live FAQ is available. Free-form chat is disabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je kunt de veelgestelde vragen lezen. Zelf vragen stellen is uitgeschakeld."
+          }
+        }
+      }
+    },
+    "Live grounded chat is available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je kunt vragen stellen over je woning."
+          }
+        }
+      }
+    },
+    "Mode: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modus: %@"
+          }
+        }
+      }
+    },
+    "Open Demo mode or connect to a live server.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open de demomodus of verbind met je server."
+          }
+        }
+      }
+    },
+    "Question": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag"
+          }
+        }
+      }
+    },
+    "Quick answers": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veelgestelde vragen"
+          }
+        }
+      }
+    },
+    "Removes the saved server address, tokens, and shared widget data from this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijdert het opgeslagen serveradres, de tokens en gedeelde widgetgegevens van dit toestel."
+          }
+        }
+      }
+    },
+    "Returns to the connection screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je gaat terug naar het verbindingsscherm."
+          }
+        }
+      }
+    },
+    "Search": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoeken"
+          }
+        }
+      }
+    },
+    "Select an event to see its details.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een gebeurtenis om de details te bekijken."
+          }
+        }
+      }
+    },
+    "Send question": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag versturen"
+          }
+        }
+      }
+    },
+    "This device will forget the server address and tokens. Your EMS server is not deleted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit toestel vergeet het serveradres en de tokens. Je EMS-server blijft bestaan."
+          }
+        }
+      }
+    },
+    "Try a question about this sample home.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel een vraag over deze voorbeeldwoning."
+          }
+        }
+      }
+    },
+    "Use the delayed start on your appliance. EMS does not start the wash.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel de starttijd in op je apparaat. EMS start de was niet."
+          }
+        }
+      }
+    },
+    "You can reconnect or open the demo again from the connection screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Op het verbindingsscherm kun je opnieuw verbinding maken of de demo openen."
+          }
+        }
+      }
+    },
     " so far": {
       "extractionState": "manual",
       "localizations": {

@@ -6,11 +6,16 @@ struct ActivityView: View {
     let recoveryItems: [NotificationItem]
     @State private var search = ""
     @State private var filter = "all"
+    // Retain every expanded phone row. The last visible choice drives the detail pane.
+    @State private var expandedIDs: [AuditEntry.ID] = []
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var filtered: [AuditEntry] {
         store.entries.filter { entry in
-            (filter == "all" || entry.state == filter || entry.category == filter) &&
-            (search.isEmpty || [entry.summary, entry.category, entry.explanation ?? "", entry.result ?? ""]
-                .joined(separator: " ").localizedCaseInsensitiveContains(search))
+            guard filter == "all" || entry.state == filter || entry.category == filter else { return false }
+            guard !search.isEmpty else { return true }
+            let summary = store.isDemo ? NSLocalizedString(entry.summary, comment: "") : entry.summary
+            return [summary, entry.summary, entry.category, entry.explanation ?? "", entry.result ?? ""]
+                .joined(separator: " ").localizedCaseInsensitiveContains(search)
         }
     }
     @Environment(\.colorScheme) private var colorScheme
@@ -20,75 +25,112 @@ struct ActivityView: View {
     }
 
     var body: some View {
+        let entries = filtered
+        let visible = Set(entries.map(\.id))
+        let active = expandedIDs.last(where: visible.contains)
         NavigationStack {
             ZStack {
                 background
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Group {
-                            if !store.upcoming.isEmpty && search.isEmpty && filter == "all" {
-                                PlannedRows(rows: store.upcoming, zone: store.timeZone, theme: theme)
-                            }
-                            Picker("Filter activity", selection: $filter) {
-                                Text("All changes").tag("all")
-                                Text("Battery decisions").tag("battery_decision")
-                                Text("Manual changes").tag("manual")
-                                Text("Needs attention").tag("attention")
-                                Text("Departure time").tag("car_departure")
-                            }
-                            .pickerStyle(.menu)
-                            TextField("Search activity", text: $search)
-                                .textFieldStyle(.roundedBorder)
-                        }
-
-                        if store.isStale {
-                            StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
-                        }
-
-                        if let error = store.errorMessage, store.entries.isEmpty {
-                            MessagePanel(text: "Could not load activity. \(error)", systemImage: "wifi.exclamationmark", theme: theme)
-                        } else if store.isLoading && store.entries.isEmpty {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(28)
-                                .background(themeColor(theme.panel))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        } else if store.entries.isEmpty && recoveryItems.isEmpty {
-                            MessagePanel(text: "No activity recorded yet.", systemImage: "clock.arrow.circlepath", theme: theme)
-                        } else {
-                            if days.isEmpty { Text("No results") }
-                            ForEach(days) { day in
-                                VStack(alignment: .leading, spacing: 10) {
-                                    if let date = day.date {
-                                        Text(date.formatted(date: .abbreviated, time: .omitted))
-                                            .font(.headline).accessibilityAddTraits(.isHeader)
-                                    }
-                                    ForEach(day.entries) { entry in
-                                        ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo)
-                                            .accessibilityIdentifier(entry.id == filtered.first?.id
-                                                ? "activity.entry.first" : "activity.entry.\(entry.id)")
-                                    }
-                                    ForEach(day.recoveries) { item in
-                                        DisclosureGroup {
-                                            Text(item.body).padding(.top, 6)
-                                        } label: {
-                                            Label(item.title, systemImage: "checkmark.circle")
-                                        }
-                                        .padding(12)
-                                    }
+                DuoViewport { layout in
+                    if let columns = layout.columns {
+                        columns.arrange {
+                            history(entries, split: true, selected: active)
+                        } trailing: {
+                            ScrollView {
+                                if let entry = entries.first(where: { $0.id == active }) {
+                                    ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo,
+                                                expandedIDs: $expandedIDs, presentation: .detail)
+                                        .padding()
+                                        .accessibilityIdentifier("activity.detail")
+                                } else if !entries.isEmpty {
+                                    Label("Select an event to see its details.", systemImage: "list.bullet")
+                                        .foregroundStyle(themeColor(theme.text))
+                                        .padding()
                                 }
                             }
                         }
+                    } else {
+                        history(entries, split: false, selected: nil)
                     }
-                    .padding()
                 }
             }
             .environment(\.timeZone, store.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
+            .onChange(of: store.entries.map(\.id)) { _, ids in
+                let current = Set(ids)
+                expandedIDs.removeAll { !current.contains($0) }
+            }
             .emsDemoBanner()
             .navigationTitle("Activity")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: typeSize.isAccessibilitySize ? Text("Search") : Text("Search activity"))
             .refreshable { await store.refresh() }
         }
+    }
+
+    private func history(_ entries: [AuditEntry], split: Bool, selected: AuditEntry.ID?) -> some View {
+        let groups = days(for: entries)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Group {
+                    if !store.upcoming.isEmpty && search.isEmpty && filter == "all" {
+                        PlannedRows(rows: store.upcoming, zone: store.timeZone, theme: theme)
+                    }
+                    Picker("Filter activity", selection: $filter) {
+                        Text("All changes").tag("all")
+                        Text("Battery decisions").tag("battery_decision")
+                        Text("Manual changes").tag("manual")
+                        Text("Needs attention").tag("attention")
+                        Text("Departure time").tag("car_departure")
+                    }
+                    .pickerStyle(.menu)
+                }
+
+                if store.isStale {
+                    StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
+                }
+
+                if let error = store.errorMessage, store.entries.isEmpty {
+                    MessagePanel(text: "Could not load activity. \(error)", systemImage: "wifi.exclamationmark", theme: theme)
+                } else if store.isLoading && store.entries.isEmpty {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(28)
+                        .background(themeColor(theme.panel))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else if store.entries.isEmpty && recoveryItems.isEmpty {
+                    MessagePanel(text: "No activity recorded yet.", systemImage: "clock.arrow.circlepath", theme: theme)
+                } else {
+                    if groups.isEmpty { Text("No results") }
+                    ForEach(groups) { day in
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let date = day.date {
+                                Text(date.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.headline).accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(day.entries) { entry in
+                                ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo,
+                                            expandedIDs: $expandedIDs,
+                                            presentation: split ? .selection(selected == entry.id) : .inline)
+                                    .accessibilityIdentifier(entry.id == entries.first?.id
+                                        ? "activity.entry.first" : "activity.entry.\(entry.id)")
+                            }
+                            ForEach(day.recoveries) { item in
+                                DisclosureGroup {
+                                    Text(item.body).padding(.top, 6)
+                                } label: {
+                                    Label(item.title, systemImage: "checkmark.circle")
+                                }
+                                .padding(12)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private struct Day: Identifiable {
@@ -98,7 +140,7 @@ struct ActivityView: View {
         var id: Date? { date }
     }
 
-    private var days: [Day] {
+    private func days(for filtered: [AuditEntry]) -> [Day] {
         var calendar = Calendar.current
         calendar.timeZone = store.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
         func day(_ stamp: String) -> Date? {
@@ -132,31 +174,61 @@ private struct ActivityRow: View {
     let theme: EMSTheme
     let isDemo: Bool
 
+    enum Presentation { case inline, selection(Bool), detail }
+    @Binding var expandedIDs: [AuditEntry.ID]
+    let presentation: Presentation
+
+    private func expand(_ show: Bool) {
+        expandedIDs.removeAll { $0 == entry.id }
+        if show { expandedIDs.append(entry.id) }
+    }
+
     var body: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 8) {
-                LabeledContent("Timestamp", value: entry.ts)
-                LabeledContent("Event type", value: entry.category)
-                if let actor = entry.detail?["actor"]?.string ?? entry.detail?["user"]?.string {
-                    LabeledContent("Changed by", value: actor)
-                } else if entry.category == "battery_decision" {
-                    LabeledContent("Changed by", value: "EMS")
-                }
-                if let detail = entry.detail, !detail.isEmpty {
-                    let encoder = JSONEncoder()
-                    if let data = try? encodedDetail(detail, encoder: encoder),
-                       let raw = String(data: data, encoding: .utf8) {
-                        Text(raw).font(.caption.monospaced()).textSelection(.enabled)
+        VStack(alignment: .leading) {
+            switch presentation {
+            case .inline:
+                DisclosureGroup(isExpanded: Binding(
+                    get: { expandedIDs.contains(entry.id) },
+                    set: { expand($0) }
+                )) { details } label: { summary }
+            case let .selection(selected):
+                Button { expand(true) } label: {
+                    HStack {
+                        summary
+                        Image(systemName: selected ? "checkmark.circle.fill" : "chevron.right")
                     }
+                    .contentShape(Rectangle())
                 }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            case .detail:
+                summary
+                details
             }
-            .padding(.top, 8)
-        } label: {
-            summary
         }
+        .multilineTextAlignment(.leading)
         .padding(12)
         .background(themeColor(theme.secondaryPanel))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Timestamp", value: entry.ts)
+            LabeledContent("Event type", value: entry.category)
+            if let actor = entry.detail?["actor"]?.string ?? entry.detail?["user"]?.string {
+                LabeledContent("Changed by", value: actor)
+            } else if entry.category == "battery_decision" {
+                LabeledContent("Changed by", value: "EMS")
+            }
+            if let detail = entry.detail, !detail.isEmpty {
+                let encoder = JSONEncoder()
+                if let data = try? encodedDetail(detail, encoder: encoder),
+                   let raw = String(data: data, encoding: .utf8) {
+                    Text(raw).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
+        }
+        .padding(.top, 8)
     }
 
     private func encodedDetail(_ detail: [String: JSONValue], encoder: JSONEncoder) throws -> Data {
