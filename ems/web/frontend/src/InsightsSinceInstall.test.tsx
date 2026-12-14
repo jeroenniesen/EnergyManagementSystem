@@ -16,7 +16,7 @@ describe("since install", () => {
   test("without a price: the total and a hint to enter it", () => {
     setLangForTests("nl");
     const html = renderToStaticMarkup(<SinceInstallView data={BASE} />);
-    expect(html).toContain("Bespaard sinds EMS meekijkt");
+    expect(html).toContain("Bespaard sinds we meekijken");
     expect(html).toContain("aankoopprijs");
   });
 

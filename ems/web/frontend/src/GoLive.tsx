@@ -26,6 +26,7 @@ import {
 import { localized } from "./i18n";
 import { LIVE_WRITING_PANEL } from "./labels";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
+import { Icon } from "./icons";
 
 const dagen = (n: number) => `${n} ${n === 1 ? "dag" : "dagen"}`;
 const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
@@ -258,7 +259,7 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
             {goLiveCheckRows(gate).map((row) => (
               <li key={row.id} className={`live-writing-row ${row.ok ? "is-ok" : "is-missing"}`}
                 data-testid={`go-live-gate-${row.id}`} data-ok={row.ok ? "true" : "false"}>
-                <span aria-hidden="true">{row.ok ? "✓" : "✗"}</span>
+                <Icon name={row.ok ? "check" : "cross"} className="status-mark" />
                 <span className="sr-only">{row.ok ? LIVE_WRITING_PANEL.met : LIVE_WRITING_PANEL.unmet}</span>{" "}
                 {row.text}
               </li>
@@ -278,7 +279,7 @@ export function GoLive({ onOpenSettings }: { onOpenSettings: (section: string) =
               {rows.map((row) => (
                 <li key={row.id} className={`live-writing-row ${row.ok ? "is-ok" : "is-missing"}`}
                   data-testid={`go-live-cond-${row.id}`} data-ok={row.ok ? "true" : "false"}>
-                  <span aria-hidden="true">{row.ok ? "✓" : "✗"}</span>
+                  <Icon name={row.ok ? "check" : "cross"} className="status-mark" />
                   <span className="sr-only">{row.ok ? LIVE_WRITING_PANEL.met : LIVE_WRITING_PANEL.unmet}</span>{" "}
                   <strong>{row.label}</strong> — {row.detail}
                   {!row.ok && row.id !== "yaml" && (

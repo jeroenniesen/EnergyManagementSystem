@@ -184,7 +184,7 @@ struct ChatView: View {
             }
 
             HStack(spacing: 12) {
-                TextField("Ask the EMS why", text: $input, axis: .vertical)
+                TextField("Ask why", text: $input, axis: .vertical)
                     .accessibilityIdentifier("chat.question.field")
                     .textInputAutocapitalization(.sentences)
                     .autocorrectionDisabled(false)

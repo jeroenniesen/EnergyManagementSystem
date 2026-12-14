@@ -154,3 +154,55 @@ test.describe("Hemelband", () => {
     });
   }
 });
+
+test.describe("Hemelband sky and daily moment (2026-12-14)", () => {
+  test("the band is a strip of sky that follows the sun at home", async ({ page }) => {
+    const now = Date.now();
+    await page.route("**/api/sky", (route) => route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        now: new Date(now).toISOString(),
+        sunrise: new Date(now - 6 * 3600_000).toISOString(),
+        sunset: new Date(now + 6 * 3600_000).toISOString(),
+        cloud_cover: null,
+      }),
+    }));
+    await page.goto("/");
+    const band = page.getByTestId("home-state");
+    await expect(band).toHaveAttribute("data-sky", "day");
+    await expect(band).toHaveClass(/sky-band-day/);
+    // White text on the sky, never the frosted panel.
+    await expect(band.locator(".hero-band-body").first()).toBeVisible();
+    const results = await new AxeBuilder({ page }).include('[data-testid="home-state"]')
+      .withRules(["color-contrast"]).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("a moment shows once, in sky style, and hides for the day", async ({ page }) => {
+    await page.route("**/api/moment", (route) => route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ moment: { kind: "slept_on_sun", battery_kwh: 3.4 } }),
+    }));
+    await page.goto("/");
+    const card = page.getByTestId("moment-card");
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute("data-kind", "slept_on_sun");
+    await expect(card).toContainText("3,4 kWh");
+    const results = await new AxeBuilder({ page }).include('[data-testid="moment-card"]').analyze();
+    expect(results.violations).toEqual([]);
+    await page.getByTestId("moment-dismiss").click();
+    await expect(card).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("home-state")).toBeVisible();
+    await expect(page.getByTestId("moment-card")).toHaveCount(0);
+  });
+
+  test("no moment, no card", async ({ page }) => {
+    await page.route("**/api/moment", (route) => route.fulfill({
+      contentType: "application/json", body: JSON.stringify({ moment: null }),
+    }));
+    await page.goto("/");
+    await expect(page.getByTestId("home-state")).toBeVisible();
+    await expect(page.getByTestId("moment-card")).toHaveCount(0);
+  });
+});

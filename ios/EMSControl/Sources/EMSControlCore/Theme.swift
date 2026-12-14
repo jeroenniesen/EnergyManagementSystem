@@ -19,6 +19,9 @@ public struct EMSTheme: Equatable, Sendable {
     /// Price tiers (owner decision 2026-12-13): cheap = blue, dear = coral; teal means battery.
     public let priceCheap: HexColor
     public let priceExpensive: HexColor
+    /// Plan ribbon colours, the same as the web (--grid-charge, --house).
+    public let gridCharge: HexColor
+    public let house: HexColor
 
     public static let dark = EMSTheme(
         background: HexColor("#0b0e13"),
@@ -32,7 +35,9 @@ public struct EMSTheme: Equatable, Sendable {
         error: HexColor("#f4b0b0"),
         winter: HexColor("#5aa2e0"),
         priceCheap: HexColor("#5aa2e0"),
-        priceExpensive: HexColor("#f08a72")
+        priceExpensive: HexColor("#f08a72"),
+        gridCharge: HexColor("#e27bbf"),
+        house: HexColor("#a583e0")
     )
 
     public static let light = EMSTheme(
@@ -47,7 +52,9 @@ public struct EMSTheme: Equatable, Sendable {
         error: HexColor("#c0392b"),
         winter: HexColor("#2f7fc4"),
         priceCheap: HexColor("#2f7fc4"),
-        priceExpensive: HexColor("#d9603f")
+        priceExpensive: HexColor("#d9603f"),
+        gridCharge: HexColor("#b23a86"),
+        house: HexColor("#7c5cc4")
     )
 }
 
@@ -100,4 +107,22 @@ public struct SkyTimes: Codable, Equatable, Sendable {
         self.sunrise = sunrise
         self.sunset = sunset
     }
+}
+
+/// `GET /api/moment` (dashboard redesign 2026-12-14): at most one small, true thing a day worth
+/// telling someone about. The app writes its own copy per `kind`; the numbers feed that copy.
+public struct DailyMoment: Codable, Equatable, Sendable {
+    public let kind: String
+    public let priceEurPerKwh: Double?
+    public let batteryKwh: Double?
+
+    public init(kind: String, priceEurPerKwh: Double? = nil, batteryKwh: Double? = nil) {
+        self.kind = kind
+        self.priceEurPerKwh = priceEurPerKwh
+        self.batteryKwh = batteryKwh
+    }
+}
+
+public struct DailyMomentResponse: Codable, Equatable, Sendable {
+    public let moment: DailyMoment?
 }

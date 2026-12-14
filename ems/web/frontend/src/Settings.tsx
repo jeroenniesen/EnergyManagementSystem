@@ -45,7 +45,7 @@ import {
 } from "./labels";
 import { attachNumberInputWheel, resolveNumberBlur } from "./numberInput";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
-import { SectionIcon } from "./settingsIcons";
+import { Icon, SectionIcon } from "./icons";
 import { VacationSettings } from "./VacationCard";
 
 /** Display labels for setting enum tokens that humanize() alone would mangle. */
@@ -680,7 +680,7 @@ function SolarConfidenceHint({
           </span>
         ) : matches ? (
           <span className="advisor-hint-match" data-testid="advisor-solar-confidence-match">
-            ✓ matches your setting
+            <Icon name="check" className="status-mark" /> matches your setting
           </span>
         ) : (
           <button
@@ -727,7 +727,7 @@ function LiveWritingPanel({
             data-ok={row.ok ? "yes" : "no"}
           >
             <span className="admin-row-main">
-              <span aria-hidden="true">{row.ok ? "✓" : "✗"}</span>
+              <Icon name={row.ok ? "check" : "cross"} className="status-mark" />
               <span className="sr-only">{row.ok ? LIVE_WRITING_PANEL.met : LIVE_WRITING_PANEL.unmet}</span>
               <span className="admin-row-name">{row.label}</span>
               <span>{row.detail}</span>

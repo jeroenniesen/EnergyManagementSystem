@@ -526,7 +526,7 @@ export function CarCard({
           </span>
         )}
         {/* Re-anchoring is a full-view action — the compact dashboard card sends you to the Car
-            tab instead (the ✎ + inline form would crowd the one-glance summary). Reader read-only
+            tab instead (the pencil + inline form would crowd the one-glance summary). Reader read-only
             mode (auth slice 2 web) additionally hides this — POST /api/car/soc is OPERATE-tier. */}
         {!compact && canOperate && (
           <button
@@ -540,7 +540,7 @@ export function CarCard({
             }}
             data-testid="car-reanchor-btn"
           >
-            ✎
+            <Icon name="edit" />
           </button>
         )}
       </div>
@@ -655,7 +655,7 @@ export function CarCard({
                     data-testid="car-timeline-deadline"
                   >
                     <span className="car-timeline-flag" aria-hidden="true">
-                      ⚑
+                      <Icon name="flag" />
                     </span>
                   </div>
                 ))}

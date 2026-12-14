@@ -44,7 +44,7 @@ describe("journey screens follow the UI language", () => {
     expect(batteryActionLabel("grid_charge")).toBe("Charging from the grid");
     expect(scoreCaption("co2", 90)).toBe("Barely any fossil power");
     expect(formatBatteryActionWhy(reason, "grid_charge", { dryRun: false })).toBe(
-      "EMS is charging from the grid now. Expected benefit ≈ €0.42.",
+      "We're charging from the grid now. Expected benefit ≈ €0.42.",
     );
   });
 });

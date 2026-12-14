@@ -523,7 +523,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.locator(".plan-story-now line")).toHaveCSS("opacity", "0.55");
   });
 
-  test("PlanStory action cues use six discernible hatch angles without changing band accessibility", async ({
+  test("Dagbaan ribbon: one solid colour per action, legend swatches match", async ({
     page,
   }) => {
     const story = planStoryFixture();
@@ -545,73 +545,54 @@ test.describe("EMS dashboard", () => {
 
     const segments = page.getByTestId("plan-story-action-segment");
     await expect(segments).toHaveCount(6);
-    const expectedAngles: Record<string, string> = {
-      hold: "rotate(0)",
-      solar_charge: "rotate(30)",
-      grid_charge: "rotate(60)",
-      discharge: "rotate(90)",
-      self_consume: "rotate(120)",
-      idle: "rotate(150)",
-    };
     const cues = await segments.evaluateAll((nodes) => nodes.map((node) => ({
       action: node.getAttribute("data-action"),
       tagName: node.tagName,
-      fill: node.getAttribute("fill"),
+      fill: getComputedStyle(node).fill,
       height: Number(node.getAttribute("height")),
       ariaHidden: node.getAttribute("aria-hidden"),
       ariaLabel: node.getAttribute("aria-label"),
-      opacity: getComputedStyle(node).opacity,
       stroke: getComputedStyle(node).stroke,
     })));
     const palette = await resolvedSvgPalette(
       page,
       ["--panel", "--accent", "--grid-charge", "--amber", "--house", "--muted"],
     );
-    const panel = palette["--panel"];
-    for (const cue of cues) {
-      expect(cue.tagName).toBe("rect");
-      expect(cue.fill).toBe(`url(#plan-story-ribbon-${cue.action})`);
-      expect(cue.height).toBe(9);
-      expect(cue.ariaHidden).toBe("true");
-      expect(cue.ariaLabel).toBeNull();
-      expect(cue.opacity).toBe("0.88");
-      expect(cue.stroke).toBe(panel);
-    }
-    expect(new Set(cues.map((cue) => cue.fill)).size).toBe(6);
-
-    const patterns = page.locator('pattern[id^="plan-story-ribbon-"]');
-    await expect(patterns).toHaveCount(6);
-    const definitions = await patterns.evaluateAll((nodes) => nodes.map((node) => ({
-      action: node.id.replace("plan-story-ribbon-", ""),
-      units: node.getAttribute("patternUnits"),
-      transform: node.getAttribute("patternTransform"),
-      baseClass: node.querySelector("rect")?.getAttribute("class"),
-      baseFill: getComputedStyle(node.querySelector("rect")!).fill,
-      lineStroke: getComputedStyle(node.querySelector("line")!).stroke,
-    })));
+    // Dagbaan (2026-12-14): one solid colour per action, no hatch patterns.
     const expectedColorToken: Record<string, string> = {
       hold: "--muted",
       solar_charge: "--accent",
-      grid_charge: "--grid-charge", // violet: blue means cheap (dashboard redesign phase 3)
+      grid_charge: "--grid-charge", // magenta: blue means cheap (dashboard redesign phase 3)
       discharge: "--amber",
       self_consume: "--house",
       idle: "--muted",
     };
-    for (const definition of definitions) {
-      expect(definition.units).toBe("userSpaceOnUse");
-      expect(definition.transform).toBe(expectedAngles[definition.action]);
-      expect(definition.baseClass).toBe(`plan-story-ribbon-base action-${definition.action}`);
-      expect(definition.baseFill).toBe(palette[expectedColorToken[definition.action]]);
-      expect(definition.lineStroke).toBe(panel);
+    for (const cue of cues) {
+      expect(cue.tagName).toBe("rect");
+      expect(cue.height).toBe(12);
+      expect(cue.ariaHidden).toBe("true");
+      expect(cue.ariaLabel).toBeNull();
+      if (cue.action === "idle") {
+        // Idle = nothing planned: an empty outline, so it differs from hold in shape too.
+        expect(cue.fill).toBe("none");
+        expect(cue.stroke).toBe(palette["--muted"]);
+      } else {
+        expect(cue.fill).toBe(palette[expectedColorToken[cue.action!]]);
+        expect(cue.stroke).toBe(palette["--panel"]);
+      }
     }
+    await expect(page.locator('pattern[id^="plan-story-ribbon-"]')).toHaveCount(0);
 
     const legendCues = page.locator("[data-action-cue]");
     await expect(legendCues).toHaveCount(6);
     for (const cue of await legendCues.all()) {
       const action = await cue.getAttribute("data-action-cue");
       const swatch = cue.locator(".plan-story-legend-action");
-      await expect(swatch).toHaveCSS("background-color", palette[expectedColorToken[action!]]);
-      await expect(swatch).not.toHaveCSS("background-image", "none");
+      if (action === "idle") {
+        await expect(swatch).toHaveCSS("border-top-style", "dashed");
+      } else {
+        await expect(swatch).toHaveCSS("background-color", palette[expectedColorToken[action!]]);
+      }
     }
   });
 
@@ -1899,7 +1880,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(page.getByTestId("battery-action-why-text")).toContainText(/meetgegevens/i);
-      await expect(page.getByTestId("battery-action-why-text")).toContainText(/zou pauzeren/i);
+      await expect(page.getByTestId("battery-action-why-text")).toContainText(/zouden pauzeren/i);
     });
 
     test("validator unsafe pause waarom after one tap", async ({ page }) => {
@@ -1914,7 +1895,7 @@ test.describe("EMS dashboard", () => {
       await page.getByTestId("battery-action-why-toggle").click();
       const text = page.getByTestId("battery-action-why-text");
       await expect(text).toContainText(/niet veilig/i);
-      await expect(text).not.toContainText(/\bzou\b/);
+      await expect(text).not.toContainText(/\bzou(den)?\b/);
     });
 
     test("incomplete prices pause waarom after one tap", async ({ page }) => {
@@ -1984,7 +1965,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(page.getByTestId("battery-action-why-text")).toHaveText(
-        "Zou langzamer laden dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en zou daarom voorzichtig laden.",
+        "Zou langzamer laden dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus zouden we voorzichtig laden.",
       );
     });
 
@@ -1999,7 +1980,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(page.getByTestId("battery-action-why-text")).toHaveText(
-        "Laadt langzamer dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en laadt daarom voorzichtig.",
+        "Laadt langzamer dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus laden we voorzichtig.",
       );
     });
 

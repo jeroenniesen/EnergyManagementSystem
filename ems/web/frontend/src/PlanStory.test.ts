@@ -255,34 +255,28 @@ describe("PlanStory rendering", () => {
       528,
       352,
     ]);
-    expect(ribbons.map((ribbon) => svgAttr(ribbon, "fill"))).toEqual([
-      "url(#plan-story-ribbon-hold)",
-      "url(#plan-story-ribbon-idle)",
+    expect(ribbons.map((ribbon) => svgAttr(ribbon, "class"))).toEqual([
+      "plan-story-action-ribbon action-hold",
+      "plan-story-action-ribbon action-idle",
     ]);
     expect(html).not.toContain("<foreignObject");
   });
 
-  test("defines all six action textures as user-space SVG patterns with distinct angles", () => {
+  test("Dagbaan: solid ribbons named in place, no hatch patterns, legend keeps only the rest", () => {
     const html = renderToStaticMarkup(createElement(PlanStory, {
-      story: storyData([], [storySlot(0)], 0),
+      story: storyData([], [
+        ...Array.from({ length: 12 }, (_, i) => storySlot(i * 15, { action: "grid_charge" })),
+        storySlot(180, { action: "self_consume" }),
+      ], 0),
     }));
-    const expectedAngles = {
-      hold: 0,
-      solar_charge: 30,
-      grid_charge: 60,
-      discharge: 90,
-      self_consume: 120,
-      idle: 150,
-    };
-
-    for (const [action, angle] of Object.entries(expectedAngles)) {
-      expect(html).toContain(
-        `id="plan-story-ribbon-${action}" width="6" height="6" ` +
-        `patternUnits="userSpaceOnUse" patternTransform="rotate(${angle})"`,
-      );
-      expect(html).toContain(`class="plan-story-ribbon-base action-${action}"`);
-    }
-    expect(html.match(/class="plan-story-ribbon-line"/g)).toHaveLength(6);
+    expect(html).not.toContain("<pattern");
+    expect(html).not.toContain("url(#plan-story-ribbon-");
+    const labels = [...html.matchAll(/data-testid="plan-story-action-label"[^>]*>([^<]+)</g)]
+      .map((m) => m[1]);
+    expect(labels).toEqual(["Laden van het net"]);
+    // A window too narrow to name stays in the legend; the named one is hidden there on desktop.
+    expect(html).toMatch(/class="legend-item legend-item-inplace" data-action-cue="grid_charge"/);
+    expect(html).toMatch(/class="legend-item" data-action-cue="self_consume"/);
   });
 
   test("renders available plan provenance clauses after the legend without a KPI footer", () => {

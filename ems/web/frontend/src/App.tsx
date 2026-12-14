@@ -82,7 +82,8 @@ import type { Report } from "./reportTypes";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
-import { SkyBackdrop } from "./SkyBackdrop";
+import { MomentCard } from "./MomentCard";
+import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
 import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
 import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
@@ -507,6 +508,27 @@ function isAcceptInviteHash(hash: string): boolean {
 
 // Which signed-in user's profile language has been adopted (see App). Module-level on purpose.
 const adoptedProfileFor: { user: string | null } = { user: null };
+
+/** The Hemelband: the dashboard hero is itself a strip of sky that follows the sun at home
+ *  (night, dawn, day, dusk; /api/sky with a clock fallback). Its own component so the sky is only
+ *  fetched once the user is signed in. */
+function HeroSkySection(
+  { tone, band, children }: { tone: string; band: string; children: React.ReactNode },
+) {
+  const phase = useSkyPhase();
+  return (
+    <section
+      className={`hero hero-sky sky-band-${phase} home-${tone} band-${band}`}
+      data-testid="home-state"
+      data-density-kind="hero"
+      data-tone={tone}
+      data-band={band}
+      data-sky={phase}
+    >
+      {children}
+    </section>
+  );
+}
 
 export function App() {
   // Auth gate (Task 10). Kept as plain hooks at the top, unconditionally called on every render —
@@ -1315,13 +1337,7 @@ export function App() {
           Absorbs the old status banner + the scattered on-track/score copy into a single read.
           Hidden while unreachable so a stale "Nothing needed" can't sit under the outage banner. */}
       {view === "dashboard" && !error && home && (
-        <section
-          className={`hero home-${heroTone} band-${band}`}
-          data-testid="home-state"
-          data-density-kind="hero"
-          data-tone={heroTone}
-          data-band={band}
-        >
+        <HeroSkySection tone={heroTone} band={band}>
           <div className="hero-band">
           <BatteryRing
             socPct={status?.soc_pct}
@@ -1385,6 +1401,7 @@ export function App() {
               aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
               onClick={() => setControlOpen(true)}
             >
+              <Icon name="battery-tower" className="control-pill-icon" />
               <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
               <span className="control-pill-sep" aria-hidden="true">·</span>
               <span className="control-pill-action">{BAND_COPY.control}</span>
@@ -1414,8 +1431,9 @@ export function App() {
               </button>
             </div>
           )}
-        </section>
+        </HeroSkySection>
       )}
+      {view === "dashboard" && !error && home && <MomentCard />}
       {view === "dashboard" && (
         <BatteryControlSheet
           open={controlOpen}

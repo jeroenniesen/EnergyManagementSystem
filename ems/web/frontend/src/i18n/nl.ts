@@ -10,7 +10,7 @@ export const nl = {
     opportunities: "Kansen",
     car: "Auto",
     manage: "Beheer",
-    chatFab: "Vraag EMS",
+    chatFab: "Stel een vraag",
     tradingBack: "Terug naar Inzichten",
   },
   manage: {

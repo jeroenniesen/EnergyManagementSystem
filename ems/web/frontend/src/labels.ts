@@ -1237,7 +1237,7 @@ export const HOME_NIGHT_RESERVE = localized({
     winterCardBadge: "Winter",
     overrideBadge: "Instelling overschrijft geleerd",
     planReason: (configured: number, learned: number) =>
-      `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; EMS verwacht vannacht ongeveer `
+      `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; we verwachten vannacht ongeveer `
       + `${learned.toFixed(1)} kWh nodig te hebben.`,
   },
   en: {
@@ -1257,7 +1257,7 @@ export const HOME_NIGHT_RESERVE = localized({
     winterCardBadge: "Winter",
     overrideBadge: "Setting overrides learned",
     planReason: (configured: number, learned: number) =>
-      `Your night reserve is ${configured.toFixed(1)} kWh; EMS expects to need about `
+      `Your night reserve is ${configured.toFixed(1)} kWh; we expect to need about `
       + `${learned.toFixed(1)} kWh tonight.`,
   },
 });
@@ -1330,8 +1330,8 @@ export const EXPORT_MODEL_BANNER = localized({
     titleAfter: "Hoe krijg je betaald voor teruglevering?",
     body:
       "Tot 1 januari telt teruggeleverde stroom weg tegen je verbruik. Daarna betaalt je " +
-      "leverancier een lagere terugleververgoeding. EMS stapt op 1 januari vanzelf over. " +
-      "Kies hoe EMS nu al moet rekenen.",
+      "leverancier een lagere terugleververgoeding. We stappen op 1 januari vanzelf over. " +
+      "Kies hoe we nu al moeten rekenen.",
     bodyAfter:
       "Saldering is gestopt. Kies hoe je leverancier teruglevering betaalt. Het bedrag van een " +
       "vaste vergoeding stel je in bij Instellingen, onder Prijzen.",
@@ -1346,7 +1346,7 @@ export const EXPORT_MODEL_BANNER = localized({
     titleAfter: "How are you paid for export?",
     body:
       "Until 1 January, exported power nets against what you use. After that your supplier " +
-      "pays a lower feed-in price. EMS switches by itself on 1 January. Choose how EMS should " +
+      "pays a lower feed-in price. We switch by ourselves on 1 January. Choose how we should " +
       "value export now.",
     bodyAfter:
       "Net metering has ended. Choose how your supplier pays for export. Set the amount of a " +
@@ -1377,7 +1377,7 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
     }
     if (exportPriceModel === "net_metering") {
       return (
-        "The current model follows net metering. EMS switches to the new export value by itself " +
+        "The current model follows net metering. We switch to the new export value by ourselves " +
         "on 1 January 2027."
       );
     }
@@ -1391,7 +1391,7 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
   }
   if (exportPriceModel === "net_metering") {
     return (
-      "Het huidige model volgt saldering. EMS stapt op 1 januari 2027 vanzelf over op de " +
+      "Het huidige model volgt saldering. We stappen op 1 januari 2027 vanzelf over op de " +
       "nieuwe terugleverwaarde."
     );
   }
