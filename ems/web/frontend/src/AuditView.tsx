@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
-import { localized } from "./i18n";
+import { locale, localized } from "./i18n";
 import { AUDIT_VIEW } from "./labels";
 
+type Planned = {start:string;end:string;action:string};
 type Entry = {
+  state?: string;
+  explanation?: string;
+  result?: string;
   id: number;
   ts: string;
   category: string;
@@ -21,7 +25,7 @@ const T = localized({
       config_change: "Instelling",
       manual_override: "Handmatig ingesteld",
       ai_validation: "AI-controle",
-      auth: "Toegang",
+      auth: "Toegang", car_departure: "Vertrektijd", car_soc_anchor: "Laadniveau",
     } as Record<string, string>,
     title: "Wijzigingslog",
     filterAria: "Filter het wijzigingslog op soort",
@@ -38,7 +42,7 @@ const T = localized({
       config_change: "Setting",
       manual_override: "Set manually",
       ai_validation: "AI check",
-      auth: "Access",
+      auth: "Access", car_departure: "Departure", car_soc_anchor: "Charge level",
     } as Record<string, string>,
     title: "Audit log",
     filterAria: "Filter the audit log by type",
@@ -51,14 +55,23 @@ const T = localized({
   },
 });
 
-function when(ts: string): string {
+function when(ts: string, timeZone?: string): string {
   const d = new Date(ts);
   return Number.isNaN(d.getTime())
     ? ts
-    : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    : d.toLocaleString(locale(), { timeZone, dateStyle: "medium", timeStyle: "short" });
 }
 
 export function AuditView() {
+  const nl = locale().startsWith("nl");
+  const [upcoming,setUpcoming] = useState<Planned[]>([]);
+  const [zone,setZone] = useState<string>();
+  const [search,setSearch] = useState("");
+  const names: Record<string,string> = nl ? {
+    grid_charge:"Laden uit het net", solar_charge:"Laden met zon", discharge:"Batterij ontladen",
+    full_speed_discharge:"Versneld ontladen", car:"Auto laden", manual:"Handmatig",
+    not_applied:"Niet uitgevoerd", attention:"Controle nodig", applied:"Uitgevoerd", recorded:"Vastgelegd",
+  } : {car:"Car charging",applied:"Applied",attention:"Needs attention",not_applied:"Not applied"};
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -69,11 +82,17 @@ export function AuditView() {
   useEffect(() => {
     let alive = true;
     setErr(null);
-    const url = "/api/audit?limit=200" + (filter ? `&category=${filter}` : "");
+    setEntries(null);
+    setUpcoming([]);
+    const url = "/api/audit?limit=200" + (filter ? `&category=${filter}` : "&timeline=true");
     apiFetch(url)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("http"))))
       .then((b) => {
-        if (alive) setEntries(b.entries ?? []);
+        if (alive) {
+          setEntries(b.entries ?? []);
+          setUpcoming(b.upcoming ?? []);
+          if (b.time_zone) setZone(b.time_zone);
+        }
       })
       .catch(() => {
         if (alive) {
@@ -86,8 +105,17 @@ export function AuditView() {
     };
   }, [filter, fetchGen]);
 
+  const visible = entries?.filter(e => [e.summary,e.explanation,e.result,e.category,e.state && names[e.state]]
+    .join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   return (
-    <section data-testid="audit">
+    <section data-testid="audit" className="resident-activity">
+      {!search && upcoming.length > 0 && <div className="resident-panel" data-testid="upcoming">
+        <strong>{nl ? "Gepland · nog niet uitgevoerd" : "Planned · not yet executed"}</strong>
+        {upcoming.map(b => <div key={b.start+b.action} className="resident-row">
+          <span>{names[b.action] ?? b.action.replaceAll("_"," ")}</span>
+          <time dateTime={b.start}>{when(b.start,zone)} – {when(b.end,zone)}</time>
+        </div>)}
+      </div>}
       <div className="override-head">
         <span className="metric-label">{T.title}</span>
         <select
@@ -102,6 +130,7 @@ export function AuditView() {
           <option value="config_change">{T.settings}</option>
           <option value="manual_override">{T.overrides}</option>
           <option value="ai_validation">{T.ai}</option>
+          <option value="car_departure">{T.cat.car_departure}</option>
           <option value="auth">{T.access}</option>
         </select>
       </div>
@@ -113,25 +142,33 @@ export function AuditView() {
           </button>
         </div>
       )}
-      <p className="settings-group-hint">
-        Every plan / battery-mode decision, setting change and manual override the app makes —
-        newest first. Read-only.
-      </p>
+      <div className="resident-actions">
+        <input type="search" value={search} onChange={e=>setSearch(e.target.value)}
+          aria-label={nl ? "Zoek in activiteit" : "Search activity"}
+          placeholder={nl ? "Zoek in activiteit" : "Search activity"}/>
+        <button type="button" onClick={retry}>{nl ? "Vernieuwen" : "Refresh"}</button>
+      </div>
       {!err && entries === null ? (
         <div className="loading">Reading the change log…</div>
-      ) : !err && entries && entries.length === 0 ? (
+      ) : !err && visible && visible.length === 0 ? (
         <p className="plan-reason" data-testid="audit-empty">
-          No changes recorded yet — decisions appear here as the system runs.
+          {search ? (nl ? "Geen resultaten" : "No results") : (nl ? "Nog geen activiteit" : "No changes recorded yet — decisions appear here as the system runs.")}
         </p>
       ) : !err && entries ? (
         <ul className="audit-list" data-testid="audit-list">
-          {entries.map((e) => (
+          {visible?.map((e) => (
             <li key={e.id} className="audit-row">
               <span className={`audit-cat audit-cat-${e.category}`}>
                 {T.cat[e.category] ?? e.category}
               </span>
-              <span className="audit-summary">{e.summary}</span>
-              <span className="audit-time">{when(e.ts)}</span>
+              <div className="audit-summary">
+                {e.state && <strong className={e.state==="attention"?"resident-risk":""}>{names[e.state] ?? e.state} · </strong>}
+                {e.summary}
+                {e.explanation && e.explanation!==e.summary && <p>{e.explanation}</p>}
+                <details><summary>{nl ? "Technische details" : "Technical details"}</summary>
+                  <pre>{JSON.stringify(e.detail,null,2)}</pre></details>
+              </div>
+              <span className="audit-time">{when(e.ts,zone)}</span>
             </li>
           ))}
         </ul>

@@ -210,6 +210,23 @@ def plan_car_charging(
 
     # --- slots output (one merged row per allocated slot, chronological) ---
     allocated = sorted((s for s in states if s["alloc"] > _TOL), key=lambda s: s["start"])
+    # Include every allocation before departure, even one made for a later target.
+    # Sum unrounded energy and costs so long charging sessions do not accumulate
+    # per-slot rounding errors. Partial plans describe the priced portion only.
+    for goal, record in zip(deadline_outputs, records, strict=True):
+        before = [s for s in allocated if s["start"] + SLOT <= record["ready_by"]]
+        energy = sum(s["alloc"] for s in before)
+        goal["expected_pct"] = (
+            round(min(100, soc_pct + 100 * energy / battery_net_kwh), 1)
+            if battery_net_kwh > 0 else None
+        )
+        goal["cost_eur"] = (
+            round(sum(s["eff"] * s["alloc"] / charge_efficiency for s in before), 2)
+            if before else (0.0 if record["already_met"] else None)
+        )
+        goal["solar_overlap_pct"] = (
+            round(100 * sum(s["surplus"] for s in before) / len(before)) if before else None
+        )
     slots_out: list[dict] = []
     total_cost = 0.0
     total_battery = 0.0

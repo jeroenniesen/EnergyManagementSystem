@@ -5,6 +5,9 @@ import Observation
 @Observable
 public final class ActivityStore {
     public var client: APIClient?
+    public private(set) var upcoming: [PlannedActivity] = []
+    public private(set) var timeZone: String?
+    private var generation = 0
     public private(set) var entries: [AuditEntry] = []
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
@@ -28,15 +31,23 @@ public final class ActivityStore {
     public func refresh() async {
         guard let client else { return }
 
+        generation += 1
+        let request = generation
         isLoading = true
-        defer { isLoading = false }
+        defer { if request == generation { isLoading = false } }
 
         do {
-            entries = try await client.fetchAudit()
+            let data = try await client.fetchActivity()
+            guard request == generation, !Task.isCancelled else { return }
+            entries = data.entries
+            upcoming = data.upcoming ?? []
+            timeZone = data.timeZone
             errorMessage = nil
             lastUpdatedAt = now()
             isStale = false
         } catch {
+            guard request == generation, !Task.isCancelled else { return }
+            upcoming = []
             errorMessage = emsFailureMessage(error)
             // Old entries stay visible; flag them stale so the UI can warn.
             isStale = !entries.isEmpty
@@ -50,6 +61,10 @@ public final class ActivityStore {
         serverKey = nextKey
         isDemo = false
         if changed {
+            generation += 1
+            isLoading = false
+            upcoming = []
+            timeZone = nil
             entries = []
             errorMessage = nil
             lastUpdatedAt = nil
@@ -59,6 +74,10 @@ public final class ActivityStore {
 
     // Populate from coded demo fixtures — no server to read.
     public func setDemo() {
+        generation += 1
+        isLoading = false
+        upcoming = []
+        timeZone = nil
         client = nil
         serverKey = "demo"
         isDemo = true

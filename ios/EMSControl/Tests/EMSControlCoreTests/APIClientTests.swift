@@ -1115,3 +1115,36 @@ private func healthJSON(status: String) -> Data {
     }
     """.data(using: .utf8)!
 }
+
+final class ResidentViewTests: XCTestCase {
+    func testDepartureRevisionAndCost() async throws {
+        let reply = Data(#"""
+        {"enabled":true,"time_zone":"Europe/Amsterdam","trip_revision":3,
+         "plan":{"deadlines":[{"cost_eur":1.2,"expected_pct":78.5,"solar_overlap_pct":40}],"windows":[]}}
+        """#.utf8)
+        let transport = RecordingTransport(data: reply)
+        let client = APIClient(baseURL: URL(string:"https://ems.test")!, token:"test", transport:transport)
+        let result = try await client.fetchCarPlan()
+        XCTAssertEqual(result.plan?.deadlines.first?.expectedPct, 78.5)
+        XCTAssertEqual(result.plan?.deadlines.first?.solarOverlapPct, 40)
+        _ = try await client.clearCarNextTrip(revision: result.tripRevision)
+        let request = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.query, "revision=3")
+    }
+
+    func testActivityAndSavingsContract() throws {
+        let log = try JSONDecoder.ems.decode(AuditResponse.self, from: Data(#"""
+        {"time_zone":"Europe/Amsterdam","upcoming":[{"start":"10","end":"11","action":"car"}],
+         "entries":[{"id":1,"ts":"09","category":"battery_decision","summary":"Hold",
+                     "state":"not_applied","explanation":"Waiting","detail":{"outcome":"deferred"}}]}
+        """#.utf8))
+        XCTAssertEqual(log.upcoming?.first?.action, "car")
+        XCTAssertEqual(log.entries.first?.state, "not_applied")
+        XCTAssertEqual(log.entries.first?.detail?["outcome"]?.string, "deferred")
+        let finance = try JSONDecoder.ems.decode(FinanceSnapshot.self, from: Data(#"""
+        {"outlook":{"days_used":7,"days_total":31,"projection_eur":-1.5},"days":[],"totals":{}}
+        """#.utf8))
+        XCTAssertEqual(finance.outlook?.projectionEur, -1.5)
+    }
+}

@@ -828,6 +828,11 @@ class HistoryStore:
                 "min_pct INTEGER NOT NULL CHECK(min_pct BETWEEN 0 AND 100))"
             )
             await db.execute(
+                "CREATE TABLE IF NOT EXISTS car_trip_revision "
+                "(id INTEGER PRIMARY KEY CHECK(id = 1), revision INTEGER NOT NULL)"
+            )
+            await db.execute("INSERT OR IGNORE INTO car_trip_revision VALUES (1, 0)")
+            await db.execute(
                 "CREATE TABLE IF NOT EXISTS car_soc_anchor "
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
@@ -1363,26 +1368,46 @@ class HistoryStore:
                     (start_iso, end_iso))
                 return [dict(r) for r in await cur.fetchall()]
 
-    async def car_next_trip(self) -> tuple[str, int] | None:
+    async def car_trip_state(self) -> tuple[tuple[str, int] | None, int]:
         async with self._conn() as db:
-            cursor = await db.execute("SELECT ready_by, min_pct FROM car_next_trip WHERE id = 1")
-            row = await cursor.fetchone()
-        return (str(row[0]), int(row[1])) if row is not None else None
+            cursor = await db.execute(
+                "SELECT ready_by, min_pct, revision FROM car_trip_revision "
+                "LEFT JOIN car_next_trip USING (id) WHERE id = 1"
+            )
+            ready, target, revision = await cursor.fetchone()
+        return ((ready, target) if ready else None), revision
+
+    async def car_next_trip(self) -> tuple[str, int] | None:
+        return (await self.car_trip_state())[0]
+
+    async def update_car_trip(
+        self, trip: tuple[str, int] | None, revision: int | None,
+    ) -> bool:
+        """A reset increments the same revision as a write, including legacy clients."""
+        async with self._write_conn() as db:
+            cursor = await db.execute(
+                "UPDATE car_trip_revision SET revision = revision + 1 "
+                "WHERE id = 1 AND (? IS NULL OR revision = ?)", (revision, revision)
+            )
+            if cursor.rowcount != 1:
+                await db.rollback()
+                return False
+            if trip is None:
+                await db.execute("DELETE FROM car_next_trip WHERE id = 1")
+            else:
+                await db.execute(
+                    "INSERT INTO car_next_trip (id, ready_by, min_pct) VALUES (1, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET ready_by = excluded.ready_by, "
+                    "min_pct = excluded.min_pct", trip,
+                )
+            await db.commit()
+            return True
 
     async def save_car_next_trip(self, ready_by: str, min_pct: int) -> None:
-        async with self._write_conn() as db:
-            await db.execute(
-                "INSERT INTO car_next_trip (id, ready_by, min_pct) VALUES (1, ?, ?) "
-                "ON CONFLICT(id) DO UPDATE SET ready_by = excluded.ready_by, "
-                "min_pct = excluded.min_pct",
-                (ready_by, min_pct),
-            )
-            await db.commit()
+        await self.update_car_trip((ready_by, min_pct), None)
 
     async def clear_car_next_trip(self) -> None:
-        async with self._write_conn() as db:
-            await db.execute("DELETE FROM car_next_trip WHERE id = 1")
-            await db.commit()
+        await self.update_car_trip(None, None)
 
     async def set_car_soc_anchor(self, pct: float, ts: str) -> None:
         """Store/replace the manual car-SoC anchor: a percent at an ISO timestamp, from which EV

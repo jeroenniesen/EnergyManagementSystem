@@ -163,8 +163,9 @@ public struct APIClient: Sendable {
         try await jsonRequest("api/car/next-trip", method: "PUT", body: JSONEncoder.ems.encode(trip))
     }
 
-    public func clearCarNextTrip() async throws -> CarPlanSnapshot {
-        try await jsonRequest("api/car/next-trip", method: "DELETE")
+    public func clearCarNextTrip(revision: Int? = nil) async throws -> CarPlanSnapshot {
+        let query = revision.map { "?revision=\($0)" } ?? ""
+        return try await jsonRequest("api/car/next-trip" + query, method: "DELETE")
     }
 
     public func fetchStatus() async throws -> StatusSnapshot {
@@ -292,6 +293,10 @@ public struct APIClient: Sendable {
 
     public func fetchFAQ() async throws -> FAQResponse {
         try await get("api/faq", as: FAQResponse.self)
+    }
+
+    public func fetchActivity() async throws -> AuditResponse {
+        try await get("api/audit?limit=200&timeline=true", as: AuditResponse.self)
     }
 
     public func fetchAudit(limit: Int = 100) async throws -> [AuditEntry] {

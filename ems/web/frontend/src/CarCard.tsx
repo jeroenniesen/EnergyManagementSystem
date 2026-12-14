@@ -17,9 +17,10 @@
 // 401/422 handling pattern as OverrideCard's `apply()` (see Override.tsx).
 import { useEffect, useState } from "react";
 
+import { TripOverview, type Departure } from "./ResidentViews";
 import { apiFetch } from "./auth";
 import { Icon } from "./icons";
-import { localized } from "./i18n";
+import { locale, localized } from "./i18n";
 import { type AwayStatus, vacationTitle } from "./VacationCard";
 
 const CAR_AWAY = localized({
@@ -37,7 +38,10 @@ type Soc = {
   stale: boolean;
 };
 
-type Deadline = {
+export type Deadline = {
+  expected_pct?: number;
+  cost_eur?: number | null;
+  solar_overlap_pct?: number | null;
   ready_by: string;
   min_pct: number;
   required_kwh: number;
@@ -80,7 +84,10 @@ type Plan = {
   total_planned_kwh: number;
 };
 
-type CarPlanResp = {
+export type CarPlanResp = {
+  time_zone?: string;
+  departures?: Departure[];
+  can_edit_departure?: boolean;
   enabled: boolean;
   soc: Soc | null;
   plan: Plan | null;
@@ -102,19 +109,19 @@ const SLOT_MS = 15 * 60 * 1000;
 const HORIZON_MS = HORIZON_H * 3600 * 1000;
 const CELL_COUNT = HORIZON_MS / SLOT_MS; // 192
 
-function dayTime(iso: string): string {
+function dayTime(iso: string, timeZone?: string): string {
   const d = new Date(iso);
-  const day = d.toLocaleDateString([], { weekday: "short" });
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = d.toLocaleDateString([], { timeZone, weekday: "short" });
+  const time = d.toLocaleTimeString([], { timeZone, hour: "2-digit", minute: "2-digit", hour12: false });
   return `${day} ${time}`;
 }
 
-function hm(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+function hm(iso: string, timeZone?: string): string {
+  return new Date(iso).toLocaleTimeString([], { timeZone, hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+function fmtTime(ms: number, timeZone?: string): string {
+  return new Date(ms).toLocaleTimeString([], { timeZone, hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 type TimelineCell = { startMs: number; slot: Slot | null };
@@ -136,14 +143,15 @@ function buildCells(nowMs: number, slots: Slot[]): { cells: TimelineCell[]; star
 
 // Local midnights strictly inside (startMs, startMs + horizon) — day boundaries for the tick +
 // weekday label under the strip.
-function midnightsIn(startMs: number): { ms: number; label: string }[] {
-  const endMs = startMs + HORIZON_MS;
+function midnightsIn(startMs: number, timeZone?: string): { ms: number; label: string }[] {
+  const format = new Intl.DateTimeFormat("sv-SE", {timeZone});
   const out: { ms: number; label: string }[] = [];
-  const d = new Date(startMs);
-  d.setHours(24, 0, 0, 0); // next local midnight after startMs
-  while (d.getTime() < endMs) {
-    out.push({ ms: d.getTime(), label: d.toLocaleDateString([], { weekday: "short" }) });
-    d.setDate(d.getDate() + 1);
+  let previous = format.format(startMs);
+  // Scan the same 15-minute instants as the strip, including short and long DST days.
+  for (let ms = startMs + SLOT_MS; ms < startMs + HORIZON_MS; ms += SLOT_MS) {
+    const day = format.format(ms);
+    if (day !== previous) out.push({ms, label: new Date(ms).toLocaleDateString([], {timeZone, weekday:"short"})});
+    previous = day;
   }
   return out;
 }
@@ -260,6 +268,8 @@ export function CarCard({
   // (POST /api/car/soc) — disabled for a reader. Defaults true so every other caller is unaffected.
   canOperate?: boolean;
 }) {
+  const [planUnavailable, setPlanUnavailable] = useState(false);
+  const [revision, refresh] = useState(0);
   const [data, setData] = useState<CarPlanResp | null>(null);
   const [pctInput, setPctInput] = useState(50);
   const [editingAnchor, setEditingAnchor] = useState(false);
@@ -275,10 +285,12 @@ export function CarCard({
       apiFetch("/api/car/plan")
         .then((r) => (r.ok ? r.json() : null))
         .then((b) => {
-          if (alive && b) setData(b);
+          if (!alive) return;
+          setPlanUnavailable(!b);
+          if (b) setData(b);
         })
         .catch(() => {
-          /* best-effort — a failed poll just keeps the last known plan (or stays hidden) */
+          if (alive) { setPlanUnavailable(true); }
         });
     }
     load();
@@ -287,7 +299,7 @@ export function CarCard({
       alive = false;
       clearInterval(id);
     };
-  }, []);
+  }, [revision]);
 
   useEffect(() => {
     if (!skipBusy) setSkipTodayPending(null);
@@ -492,7 +504,7 @@ export function CarCard({
   const nextDeadline = plan.deadlines[0];
   const status = deadlineStatus(nextDeadline);
   const { cells, startMs } = buildCells(Date.now(), plan.slots);
-  const midnightTicks = midnightsIn(startMs);
+  const midnightTicks = midnightsIn(startMs, data.time_zone);
   const deadlineMarkers = plan.deadlines
     .map((d) => ({ d, pct: pctOf(Date.parse(d.ready_by), startMs) }))
     .filter((m): m is { d: Deadline; pct: number } => m.pct != null);
@@ -515,6 +527,11 @@ export function CarCard({
 
       {skipTodayRow}
 
+      {!compact && (planUnavailable ?
+        <button type="button" className="btn-ghost" onClick={()=>refresh(n=>n+1)}>
+          {locale().startsWith("nl") ? "Laadplan verouderd · opnieuw laden" : "Plan out of date · retry"}
+        </button> :
+        <TripOverview data={data} canOperate={canOperate} refresh={()=>refresh(n=>n+1)}/>)}
       <div className="car-soc-row" data-testid="car-soc-row">
         <span className="car-soc-value" data-testid="car-soc-value">
           {soc.soc_pct.toFixed(1)}%
@@ -572,7 +589,7 @@ export function CarCard({
           className={`car-tick ${status.cls}`}
         />
         <span className="car-deadline-text">
-          {dayTime(nextDeadline.ready_by)} · ≥{nextDeadline.min_pct}%
+          {dayTime(nextDeadline.ready_by, data.time_zone)} · ≥{nextDeadline.min_pct}%
         </span>
         <span className={`badge ${status.badge}`} data-testid="car-deadline-status">
           {status.label}
@@ -606,7 +623,7 @@ export function CarCard({
             <ul className="car-windows" data-testid="car-windows">
               {plan.windows.map((w) => (
                 <li key={w.start} className="car-window-row" data-testid="car-window-row">
-                  {dayTime(w.start)}–{hm(w.end)} · {w.battery_kwh.toFixed(1)} kWh · ≈€
+                  {dayTime(w.start, data.time_zone)}–{hm(w.end, data.time_zone)} · {w.battery_kwh.toFixed(1)} kWh · ≈€
                   {w.est_cost_eur.toFixed(2)} · {w.solar_share_pct}% sun
                 </li>
               ))}
@@ -630,7 +647,7 @@ export function CarCard({
                     }`}
                     title={
                       c.slot
-                        ? `${fmtTime(c.startMs)} · ${
+                        ? `${fmtTime(c.startMs, data.time_zone)} · ${
                             c.slot.solar_surplus ? "solar surplus" : "charging"
                           } · ${c.slot.battery_kwh.toFixed(1)} kWh`
                         : undefined
@@ -651,7 +668,7 @@ export function CarCard({
                     key={d.ready_by}
                     className="car-timeline-deadline"
                     style={{ left: `${pct}%` }}
-                    title={`${dayTime(d.ready_by)} · ≥${d.min_pct}%`}
+                    title={`${dayTime(d.ready_by, data.time_zone)} · ≥${d.min_pct}%`}
                     data-testid="car-timeline-deadline"
                   >
                     <span className="car-timeline-flag" aria-hidden="true">

@@ -759,6 +759,8 @@
     }
   },
   "car_plan": {
+    "time_zone": "Europe/Amsterdam",
+    "can_edit_departure": false,
     "enabled": true,
     "effective_kw": 11.0,
     "soc": {
@@ -778,7 +780,10 @@
           "min_pct": 80,
           "required_kwh": 18.75,
           "planned_kwh": 18.75,
-          "pending_kwh": 18.75,
+          "pending_kwh": 0,
+          "expected_pct": 80,
+          "cost_eur": 2.10,
+          "solar_overlap_pct": 0,
           "shortfall_kwh": 0.0,
           "already_met": false,
           "feasible": true
