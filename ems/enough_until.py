@@ -23,7 +23,7 @@ def _is_refill(slot: dict[str, Any]) -> bool:
     if slot.get("action") not in REFILL_ACTIONS:
         return False
     battery_w = slot.get("battery_w")
-    # Charging is negative battery power (api._action_from_battery). Unknown power: trust the action.
+    # Charging is negative battery power (api._action_from_battery); unknown power: trust action.
     return battery_w is None or float(battery_w) <= -MIN_REFILL_W
 
 
