@@ -768,56 +768,30 @@ body {
   opacity: 1;
 }
 .plan-story-now line { stroke: var(--text); stroke-width: 1; opacity: 0.55; }
-.plan-story-action-ribbon { opacity: 0.88; stroke: var(--panel); stroke-width: 1; }
-.plan-story-ribbon-base.action-solar_charge { fill: var(--accent); }
-.plan-story-ribbon-base.action-grid_charge { fill: var(--grid-charge); }
-.plan-story-ribbon-base.action-discharge { fill: var(--amber); }
-.plan-story-ribbon-base.action-self_consume { fill: var(--house); }
-.plan-story-ribbon-base.action-hold,
-.plan-story-ribbon-base.action-idle { fill: var(--muted); }
-.plan-story-ribbon-line { stroke: var(--panel); stroke-width: 2; opacity: 0.75; }
+/* Dagbaan: one solid ribbon per plan window, named in place (no hatches, no lookup). */
+.plan-story-action-ribbon { stroke: var(--panel); stroke-width: 1; }
+.plan-story-action-ribbon.action-solar_charge { fill: var(--accent); }
+.plan-story-action-ribbon.action-grid_charge { fill: var(--grid-charge); }
+.plan-story-action-ribbon.action-discharge { fill: var(--amber); }
+.plan-story-action-ribbon.action-self_consume { fill: var(--house); }
+.plan-story-action-ribbon.action-hold,
+.plan-story-action-ribbon.action-idle { fill: var(--muted); opacity: 0.6; }
+.plan-story-action-label { fill: var(--text); font-size: 12px; font-weight: 600; }
 .plan-story-actual-key { border-top-color: var(--accent); }
 .plan-story-forecast-key { border-top-color: var(--accent); border-top-width: 1px; }
-.legend-dot.plan-story-legend-action {
-  width: 18px;
-  height: 8px;
-  border-radius: 3px;
-}
-.plan-story-legend-action.action-hold {
-  background-color: var(--muted);
-  background-image: repeating-linear-gradient(
-    90deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-solar_charge {
-  background-color: var(--accent);
-  background-image: repeating-linear-gradient(
-    30deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-grid_charge {
-  background-color: var(--grid-charge);
-  background-image: repeating-linear-gradient(
-    60deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-discharge {
-  background-color: var(--amber);
-  background-image: repeating-linear-gradient(
-    90deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-self_consume {
-  background-color: var(--house);
-  background-image: repeating-linear-gradient(
-    120deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-idle {
-  background-color: var(--muted);
-  background-image: repeating-linear-gradient(
-    150deg, transparent 0 4px, var(--panel) 4px 6px
-  );
+.legend-dot.plan-story-legend-action { width: 18px; height: 8px; border-radius: 3px; }
+.plan-story-legend-action.action-solar_charge { background-color: var(--accent); }
+.plan-story-legend-action.action-grid_charge { background-color: var(--grid-charge); }
+.plan-story-legend-action.action-discharge { background-color: var(--amber); }
+.plan-story-legend-action.action-self_consume { background-color: var(--house); }
+.plan-story-legend-action.action-hold,
+.plan-story-legend-action.action-idle { background-color: var(--muted); opacity: 0.6; }
+/* Named in the chart already: off the legend on wide screens, back on a phone where the chart
+   text is too large for in-place labels. */
+.legend-item.legend-item-inplace { display: none; }
+@media (max-width: 520px) {
+  .legend-item.legend-item-inplace { display: inline-flex; }
+  .plan-story-action-label { display: none; }
 }
 @media (max-width: 520px) {
   .plan-story { padding: 12px; }
@@ -3753,6 +3727,38 @@ body {
 .band-stale .battery-ring { filter: grayscale(1); opacity: 0.7; }
 .band-fault { border-color: var(--amber); }
 .band-fault .battery-ring { opacity: 0.6; }
+
+/* The band IS a strip of sky (owner decision 2026-12-13, built 2026-12-14): it follows the sun at
+   home. Its own palette, deliberately darker than any data colour (day sky is not the "cheap" blue),
+   so white text stays AA (>= 7:1) on every phase in both themes. Inside the band the dark-theme
+   text tokens apply; the frosted panel look is gone. */
+.hero.hero-sky {
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, 0.84);
+  --line: rgba(255, 255, 255, 0.3);
+  --panel: rgba(255, 255, 255, 0.14);
+  --accent: #5fd6bb;
+  --accent-text: #7fe3cb;
+  --amber-text: #ffd27a;
+  --green-text: #7fe3cb;
+  --error: #ffc2c2;
+  color: var(--text);
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: background 1.2s ease;
+}
+.hero.sky-band-night { --sky-top: #18223a; --sky-bottom: #26334f; }
+.hero.sky-band-dawn { --sky-top: #3f3552; --sky-bottom: #5a4058; }
+.hero.sky-band-day { --sky-top: #24475e; --sky-bottom: #2f5670; }
+.hero.sky-band-dusk { --sky-top: #4a3044; --sky-bottom: #5c3a40; }
+/* Mist over the sky when the data is old: the band still reads, but it is plainly not "live". */
+.hero.hero-sky.band-stale { --sky-top: #3e4652; --sky-bottom: #4e5662; }
+.hero.hero-sky.band-fault { border: 2px solid var(--amber); }
+.hero.hero-sky .control-pill { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.4); }
+.hero.hero-sky .control-pill-manual { border: 2px solid #fff; }
+.hero.hero-sky .control-pill:focus-visible { outline-color: #fff; }
+@media (prefers-reduced-motion: reduce) { .hero.hero-sky { transition: none; } }
 
 .control-sheet {
   border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(520px, calc(100vw - 24px));
