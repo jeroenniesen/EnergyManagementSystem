@@ -19,6 +19,9 @@ public struct EMSTheme: Equatable, Sendable {
     /// Price tiers (owner decision 2026-12-13): cheap = blue, dear = coral; teal means battery.
     public let priceCheap: HexColor
     public let priceExpensive: HexColor
+    /// Plan ribbon colours, the same as the web (--grid-charge, --house).
+    public let gridCharge: HexColor
+    public let house: HexColor
 
     public static let dark = EMSTheme(
         background: HexColor("#0b0e13"),
@@ -32,7 +35,9 @@ public struct EMSTheme: Equatable, Sendable {
         error: HexColor("#f4b0b0"),
         winter: HexColor("#5aa2e0"),
         priceCheap: HexColor("#5aa2e0"),
-        priceExpensive: HexColor("#f08a72")
+        priceExpensive: HexColor("#f08a72"),
+        gridCharge: HexColor("#e27bbf"),
+        house: HexColor("#a583e0")
     )
 
     public static let light = EMSTheme(
@@ -47,7 +52,9 @@ public struct EMSTheme: Equatable, Sendable {
         error: HexColor("#c0392b"),
         winter: HexColor("#2f7fc4"),
         priceCheap: HexColor("#2f7fc4"),
-        priceExpensive: HexColor("#d9603f")
+        priceExpensive: HexColor("#d9603f"),
+        gridCharge: HexColor("#b23a86"),
+        house: HexColor("#7c5cc4")
     )
 }
 

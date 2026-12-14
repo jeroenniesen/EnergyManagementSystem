@@ -983,12 +983,12 @@
         }
       }
     },
-    "EMS is checking your home": {
+    "We're checking your home": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS controleert je installatie"
+            "value": "We controleren je installatie"
           }
         }
       }
@@ -1003,12 +1003,12 @@
         }
       }
     },
-    "EMS is monitoring your home": {
+    "We're keeping an eye on your home": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS houdt je installatie in de gaten"
+            "value": "We houden je installatie in de gaten"
           }
         }
       }
@@ -2805,12 +2805,12 @@
         }
       }
     },
-    "What the EMS has done recently.": {
+    "What happened recently.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wat EMS de laatste tijd heeft gedaan."
+            "value": "Wat er de laatste tijd is gebeurd."
           }
         }
       }
@@ -4394,12 +4394,12 @@
         }
       }
     },
-    "Does EMS buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.": {
+    "Does your battery buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Laadt EMS stroom van het net om die later terug te leveren? Dan betaal je daar vanaf 2027 twee keer energiebelasting over, tenzij je leverancier die terugbetaalt."
+            "value": "Laadt je batterij stroom van het net om die later terug te leveren? Dan betaal je daar vanaf 2027 twee keer energiebelasting over, tenzij je leverancier die terugbetaalt."
           }
         }
       }
@@ -4414,12 +4414,12 @@
         }
       }
     },
-    "EMS now values export without net metering": {
+    "We now value export without net metering": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS rekent nu zonder saldering"
+            "value": "We rekenen nu zonder saldering"
           }
         }
       }
@@ -4454,42 +4454,42 @@
         }
       }
     },
-    "Since 1 January exported power is worth less, so EMS values it at the market price and keeps more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.": {
+    "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sinds 1 januari levert teruggeleverde stroom minder op. EMS rekent daarom met de beursprijs en houdt je zonnestroom vaker zelf. Krijg je een vaste vergoeding per kWh? Kies die bij Instellingen op het web."
+            "value": "Sinds 1 januari levert teruggeleverde stroom minder op. We rekenen daarom met de beursprijs en houden je zonnestroom vaker zelf. Krijg je een vaste vergoeding per kWh? Kies die bij Instellingen op het web."
           }
         }
       }
     },
-    "EMS already used the new export value. Nothing changes.": {
+    "We already used the new export value. Nothing changes.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS rekende al met de nieuwe terugleverwaarde. Er verandert niets."
+            "value": "We rekenden al met de nieuwe terugleverwaarde. Er verandert niets."
           }
         }
       }
     },
-    "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. EMS switches by itself on 1 January and keeps more of your solar power. You don't need to do anything.": {
+    "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power. You don't need to do anything.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tot 1 januari levert teruggeleverde stroom net zoveel op als stroom van het net. Daarna krijg je ongeveer de beursprijs. EMS stapt op 1 januari vanzelf over en gebruikt je zonnestroom dan vaker zelf. Je hoeft niets te doen."
+            "value": "Tot 1 januari levert teruggeleverde stroom net zoveel op als stroom van het net. Daarna krijg je ongeveer de beursprijs. We stappen op 1 januari vanzelf over en gebruiken je zonnestroom dan vaker zelf. Je hoeft niets te doen."
           }
         }
       }
     },
-    "EMS already values export the way it works after 1 January. Nothing to do.": {
+    "We already value export the way it works after 1 January. Nothing to do.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS rekent al met de terugleverwaarde van na 1 januari. Je hoeft niets te doen."
+            "value": "We rekenen al met de terugleverwaarde van na 1 januari. Je hoeft niets te doen."
           }
         }
       }
@@ -5164,12 +5164,12 @@
         }
       }
     },
-    "Ask the EMS why": {
+    "Ask why": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vraag EMS waarom"
+            "value": "Vraag waarom"
           }
         }
       }
@@ -5908,6 +5908,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bewaard. Het systeem kijkt nu alleen mee, dus de batterij wordt niet aangestuurd."
+          }
+        }
+      }
+    },
+    "Day path": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dagbaan"
+          }
+        }
+      }
+    },
+    "Charging from solar": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden van zonnepanelen"
+          }
+        }
+      }
+    },
+    "Charging from the grid": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden van het net"
+          }
+        }
+      }
+    },
+    "Self-consumption": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zelfconsumptie"
+          }
+        }
+      }
+    },
+    "Holding": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vasthouden"
+          }
+        }
+      }
+    },
+    "Idle": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactief"
+          }
+        }
+      }
+    },
+    "Battery from %@ to %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij van %1$@ naar %2$@"
+          }
+        }
+      }
+    },
+    "from %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vanaf %@"
           }
         }
       }

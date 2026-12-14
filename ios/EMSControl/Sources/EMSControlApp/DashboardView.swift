@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import Accessibility
 import EMSControlCore
 
 struct DashboardView: View {
@@ -45,13 +46,8 @@ struct DashboardView: View {
                                 .padding(.horizontal, 16)
                             } trailing: {
                                 VStack(alignment: .leading, spacing: 20) {
-                                    if snapshot.batteryPlan != .empty {
-                                        PlanTimeline(plan: snapshot.batteryPlan, story: snapshot.energyStory,
-                                                     fixedTariff: snapshot.status.pricesKind == "fixed_backup",
-                                                     theme: theme, section: .preview, referenceDate: snapshot.generatedAt,
-                                                     selectedDate: $selectedPlanDate)
-                                            .dashboardCard(theme)
-                                    }
+                                    // One chart on every layout: the same Dagbaan as on a phone.
+                                    dayGlance(snapshot)
                                     nextSection(snapshot)
                                 }
                                 .padding(.horizontal, 16)
@@ -242,9 +238,8 @@ struct DashboardView: View {
                 }
             } else {
                 // One order on every layout (dashboard redesign 2026-12-13): status, then what
-                // needs you, then the coming hours, then money and what is scheduled. The Duo
-                // columns layout shows the full PlanTimeline in its right column instead of
-                // dayGlance, so a wide screen has one chart, not two.
+                // needs you, then the coming hours, then money and what is scheduled. Every
+                // layout shows the same single Dagbaan chart (2026-12-14).
                 houseStatus(snapshot)
                 washTip
                 priceNow
@@ -499,6 +494,10 @@ struct DashboardView: View {
             showsBatteryControl = true
         } label: {
             HStack(spacing: 6) {
+                BatteryTowerGlyph()
+                    .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                    .frame(width: 10, height: 16)
+                    .accessibilityHidden(true)
                 Text(manual ? "control.pill.manual" : "control.pill.auto")
                     .foregroundStyle(themeColor(theme.text))
                 Text(verbatim: "·").foregroundStyle(themeColor(theme.muted)).accessibilityHidden(true)
@@ -539,12 +538,12 @@ struct DashboardView: View {
         }
         guard soc != nil else { return Text("Waiting for a battery reading") }
         if snapshot.status.writingState == .starting {
-            return Text("EMS is checking your home")
+            return Text("We're checking your home")
         }
         if let headline = snapshot.decision.homeState?.headline, !headline.isEmpty {
             return Text(ServerCopy.headline(headline))
         }
-        return Text("EMS is monitoring your home")
+        return Text("We're keeping an eye on your home")
     }
 
     private func batteryReading(_ soc: Double?, lastKnown: Bool) -> some View {
@@ -734,33 +733,171 @@ struct DashboardView: View {
     }
 }
 
-/// Data for the compact day chart on Thuis: the next 24 hours of cheap/expensive bands and the
-/// planned battery level. `nil` when there is neither.
-private struct DayGlance {
+/// The home battery as it stands in the hall: a tall tower of stacked modules. The same glyph as
+/// the web's "battery-tower" icon, so both platforms use one sign for "your battery".
+struct BatteryTowerGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path(roundedRect: rect, cornerRadius: rect.width * 0.2)
+        let w = rect.width
+        let h = rect.height
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.35))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + h * 0.35))
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.675))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + h * 0.675))
+        path.move(to: CGPoint(x: rect.minX + w * 0.35, y: rect.minY + h * 0.175))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.65, y: rect.minY + h * 0.175))
+        return path
+    }
+}
+
+/// The Dagbaan (dashboard redesign, 2026-12-14): the one day chart on Thuis, on every layout.
+/// One chart language, the same as the web: cheap/dear hours as background bands, the battery as
+/// a solid teal line (recorded strong, planned lighter), solar as a soft area, the reserve as the
+/// only dashed line, and the plan as a solid ribbon that names itself in place. `nil` when there
+/// is nothing to draw.
+struct DayGlance {
     struct Point: Identifiable {
         let date: Date
         let soc: Double
+        let recorded: Bool
+        var id: String { "\(recorded)-\(date.timeIntervalSince1970)" }
+    }
+
+    struct Solar: Identifiable {
+        let date: Date
+        let share: Double // 0...1 of the day's peak
         var id: Date { date }
     }
+
+    struct Run: Identifiable {
+        let start: Date
+        let end: Date
+        let action: String
+        var id: String { "\(start.timeIntervalSince1970)-\(action)" }
+    }
+
+    static let lookBack: TimeInterval = 4 * 60 * 60
+    static let lookAhead: TimeInterval = 20 * 60 * 60
+    static let slot: TimeInterval = 15 * 60
 
     let range: ClosedRange<Date>
     let bands: [PriceBandWindow]
     let soc: [Point]
+    let solar: [Solar]
+    let runs: [Run]
+    let reserve: Double?
     let now: Date
 
     init?(snapshot: MobileDashboardSnapshot, prices: PriceOverview?, now: Date) {
-        let range = now...now.addingTimeInterval(24 * 60 * 60)
+        let range = now.addingTimeInterval(-Self.lookBack)...now.addingTimeInterval(Self.lookAhead)
+        let story = snapshot.energyStory
         let bands = prices?.bandWindows(in: range) ?? []
-        let soc = snapshot.energyStory.slots.compactMap { slot -> Point? in
-            guard let date = ISOTimestamp.parse(slot.start), range.contains(date),
-                  let value = slot.socPct, value.isFinite else { return nil }
-            return Point(date: date, soc: min(max(value, 0), 100))
+        func points(_ slots: [StorySlot], recorded: Bool) -> [Point] {
+            slots.compactMap { slot in
+                guard let date = ISOTimestamp.parse(slot.start), range.contains(date),
+                      let value = slot.socPct, value.isFinite else { return nil }
+                return Point(date: date, soc: min(max(value, 0), 100), recorded: recorded)
+            }
+        }
+        let soc = points(story.recent, recorded: true) + points(story.slots, recorded: false)
+        let peak = story.slots.map(\.solarW).max() ?? 0
+        let solar: [Solar] = peak > 50 ? story.slots.compactMap { slot in
+            guard let date = ISOTimestamp.parse(slot.start), range.contains(date) else { return nil }
+            return Solar(date: date, share: max(slot.solarW, 0) / peak)
+        } : []
+        var runs: [Run] = []
+        for slot in story.slots {
+            guard let start = ISOTimestamp.parse(slot.start), range.contains(start) else { continue }
+            let action = Self.canonical(slot.action)
+            let end = min(start.addingTimeInterval(Self.slot), range.upperBound)
+            if let last = runs.last, last.action == action, abs(last.end.timeIntervalSince(start)) < 1 {
+                runs[runs.count - 1] = Run(start: last.start, end: end, action: action)
+            } else {
+                runs.append(Run(start: start, end: end, action: action))
+            }
         }
         guard !bands.isEmpty || soc.count > 1 else { return nil }
         self.range = range
         self.bands = bands
         self.soc = soc
+        self.solar = solar
+        self.runs = runs
+        self.reserve = story.reserveSocPct
         self.now = now
+    }
+
+    /// The web's six plan actions: unknown values are idle, never "hold" (planStoryModel.ts).
+    static func canonical(_ action: String) -> String {
+        switch action {
+        case "solar_charge": return "solar_charge"
+        case "grid_charge", "grid_charge_to_target", "charge": return "grid_charge"
+        case "self_consume", "self_consumption", "discharge", "discharge_for_load", "full_speed_discharge":
+            return "self_consume"
+        case "hold", "hold_reserve": return "hold"
+        default: return "idle"
+        }
+    }
+
+    static func label(_ action: String) -> String {
+        switch action {
+        case "solar_charge": return String(localized: "Charging from solar")
+        case "grid_charge": return String(localized: "Charging from the grid")
+        case "self_consume": return String(localized: "Self-consumption")
+        case "hold": return String(localized: "Holding")
+        default: return String(localized: "Idle")
+        }
+    }
+
+    /// One spoken sentence for VoiceOver: where the battery goes and when the plan changes.
+    var summary: String {
+        var parts: [String] = []
+        if let first = soc.first(where: { !$0.recorded }), let last = soc.last {
+            let from = "\(Int(first.soc.rounded()))%"
+            let to = "\(Int(last.soc.rounded()))%"
+            parts.append(String(localized: "Battery from \(from) to \(to)"))
+        }
+        let ahead = runs.filter { $0.end > now }
+        for run in ahead.prefix(4) {
+            let from = max(run.start, now).formatted(date: .omitted, time: .shortened)
+            parts.append("\(Self.label(run.action)) \(String(localized: "from \(from)"))")
+        }
+        for band in bands where band.end > now {
+            let from = band.start.formatted(date: .omitted, time: .shortened)
+            let to = band.end.formatted(date: .omitted, time: .shortened)
+            parts.append(band.tier == .cheap
+                ? String(localized: "Cheap \(from)–\(to)")
+                : String(localized: "Expensive \(from)–\(to)"))
+        }
+        return parts.joined(separator: ". ")
+    }
+}
+
+/// Audio Graph for the Dagbaan: VoiceOver users can hear the battery line rise and fall.
+private struct DayGlanceAudioGraph: AXChartDescriptorRepresentable {
+    let glance: DayGlance
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let start = glance.range.lowerBound
+        let hours = glance.range.upperBound.timeIntervalSince(start) / 3600
+        let xAxis = AXNumericDataAxisDescriptor(
+            title: String(localized: "Time"),
+            range: 0...hours,
+            gridlinePositions: []
+        ) { value in
+            start.addingTimeInterval(value * 3600).formatted(date: .omitted, time: .shortened)
+        }
+        let yAxis = AXNumericDataAxisDescriptor(
+            title: String(localized: "Battery"),
+            range: 0...100,
+            gridlinePositions: []
+        ) { value in "\(Int(value.rounded()))%" }
+        let points = glance.soc.map { point in
+            AXDataPoint(x: point.date.timeIntervalSince(start) / 3600, y: point.soc)
+        }
+        let series = AXDataSeriesDescriptor(name: String(localized: "Battery"), isContinuous: true,
+                                            dataPoints: points)
+        return AXChartDescriptor(title: String(localized: "Day path"), summary: glance.summary,
+                                 xAxis: xAxis, yAxis: yAxis, additionalAxes: [], series: [series])
     }
 }
 
@@ -768,10 +905,15 @@ private struct DayGlanceChart: View {
     let glance: DayGlance
     let theme: EMSTheme
 
+    // The plan ribbon lives under the battery scale: y -30...-6 of a -34...100 domain.
+    private static let ribbonLow = -30.0
+    private static let ribbonHigh = -6.0
+    private static let labelMinimum: TimeInterval = 3 * 60 * 60
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Next 24 hours").font(.headline)
+                Text("Day path").font(.headline)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -785,44 +927,68 @@ private struct DayGlanceChart: View {
                         yStart: .value("Low", 0),
                         yEnd: .value("High", 100)
                     )
-                    .foregroundStyle(color(band.tier).opacity(0.18))
+                    .foregroundStyle(color(band.tier).opacity(0.16))
                 }
-                ForEach(glance.soc) { point in
-                    // One chart language (phase 3): the battery is a solid teal line, as on the plan.
-                    LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc))
-                        .foregroundStyle(themeColor(theme.accent))
-                        .lineStyle(StrokeStyle(lineWidth: 2))
+                ForEach(glance.solar) { point in
+                    AreaMark(x: .value("Time", point.date),
+                             yStart: .value("Base", 0),
+                             yEnd: .value("Solar", point.share * 38))
+                        .foregroundStyle(themeColor(theme.amber).opacity(0.22))
                         .interpolationMethod(.monotone)
                 }
+                if let reserve = glance.reserve {
+                    RuleMark(y: .value("Reserve", reserve))
+                        .foregroundStyle(themeColor(theme.muted))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                }
+                ForEach(glance.soc) { point in
+                    LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc),
+                             series: .value("Kind", point.recorded ? "recorded" : "planned"))
+                        .foregroundStyle(themeColor(theme.accent).opacity(point.recorded ? 1 : 0.55))
+                        .lineStyle(StrokeStyle(lineWidth: point.recorded ? 2.5 : 2))
+                        .interpolationMethod(.monotone)
+                }
+                ForEach(glance.runs) { run in
+                    RectangleMark(
+                        xStart: .value("Start", run.start),
+                        xEnd: .value("End", run.end),
+                        yStart: .value("Low", Self.ribbonLow),
+                        yEnd: .value("High", Self.ribbonHigh)
+                    )
+                    .foregroundStyle(actionColor(run.action).opacity(0.28))
+                    .annotation(position: .overlay, alignment: .leading) {
+                        if run.end.timeIntervalSince(run.start) >= Self.labelMinimum {
+                            Text(DayGlance.label(run.action))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(themeColor(theme.text))
+                                .lineLimit(1)
+                                .padding(.leading, 4)
+                        }
+                    }
+                }
                 RuleMark(x: .value("Now", glance.now))
-                    .foregroundStyle(themeColor(theme.muted))
+                    .foregroundStyle(themeColor(theme.text).opacity(0.5))
             }
             .chartXScale(domain: glance.range)
-            .chartYScale(domain: 0...100)
+            .chartYScale(domain: (Self.ribbonLow - 4)...100)
             .chartYAxis(.hidden)
             .chartXAxis {
                 AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
                     AxisValueLabel(format: .dateTime.hour())
                 }
             }
-            .frame(height: 120)
-            .accessibilityHidden(true)
+            .frame(height: 150)
             HStack(spacing: 12) {
                 if glance.bands.contains(where: { $0.tier == .cheap }) {
-                    legendItem(.cheap, String(localized: "Cheap hours"))
+                    legendItem(color(.cheap), String(localized: "Cheap hours"))
                 }
                 if glance.bands.contains(where: { $0.tier == .expensive }) {
-                    legendItem(.expensive, String(localized: "Expensive hours"))
+                    legendItem(color(.expensive), String(localized: "Expensive hours"))
                 }
                 if !glance.soc.isEmpty {
                     HStack(spacing: 4) {
-                        Path { path in
-                            path.move(to: CGPoint(x: 0, y: 4))
-                            path.addLine(to: CGPoint(x: 16, y: 4))
-                        }
-                        .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 2))
-                        .frame(width: 16, height: 8)
-                        Text("Battery plan")
+                        Capsule().fill(themeColor(theme.accent)).frame(width: 16, height: 3)
+                        Text("Battery")
                     }
                 }
             }
@@ -831,30 +997,31 @@ private struct DayGlanceChart: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Next 24 hours"))
-        .accessibilityValue(Text(summary))
+        .accessibilityLabel(Text("Day path"))
+        .accessibilityValue(Text(glance.summary))
         .accessibilityHint(Text("Opens the battery plan"))
+        .accessibilityChartDescriptor(DayGlanceAudioGraph(glance: glance))
     }
 
-    private var summary: String {
-        glance.bands.map { band in
-            let from = band.start.formatted(date: .omitted, time: .shortened)
-            let to = band.end.formatted(date: .omitted, time: .shortened)
-            return band.tier == .cheap
-                ? String(localized: "Cheap \(from)–\(to)")
-                : String(localized: "Expensive \(from)–\(to)")
-        }.joined(separator: ", ")
-    }
-
-    private func legendItem(_ tier: PriceNowStatus.Tier, _ text: String) -> some View {
+    private func legendItem(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color(tier).opacity(0.5)).frame(width: 10, height: 10)
+            RoundedRectangle(cornerRadius: 2).fill(color.opacity(0.5)).frame(width: 10, height: 10)
             Text(text)
         }
     }
 
     private func color(_ tier: PriceNowStatus.Tier) -> Color {
         tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
+    }
+
+    /// Same colours as the web ribbon: solar teal, grid magenta, house slate, hold/idle grey.
+    private func actionColor(_ action: String) -> Color {
+        switch action {
+        case "solar_charge": return themeColor(theme.accent)
+        case "grid_charge": return themeColor(theme.gridCharge)
+        case "self_consume": return themeColor(theme.house)
+        default: return themeColor(theme.muted)
+        }
     }
 }
 
@@ -945,7 +1112,7 @@ private struct SalderingCard: View {
                     if change.batteryTaxRefund == true {
                         Text("Your supplier refunds the energy tax on power that only passed through the battery.")
                     } else {
-                        Text("Does EMS buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.")
+                        Text("Does your battery buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.")
                     }
                 }
                 .font(.footnote)
@@ -963,7 +1130,7 @@ private struct SalderingCard: View {
 
     private var title: String {
         switch change.phase {
-        case .switched: return String(localized: "EMS now values export without net metering")
+        case .switched: return String(localized: "We now value export without net metering")
         case .ended: return String(localized: "Net metering has ended")
         default:
             let days = change.daysLeft ?? 0
@@ -976,13 +1143,13 @@ private struct SalderingCard: View {
     private var message: String {
         switch change.phase {
         case .switched:
-            return String(localized: "Since 1 January exported power is worth less, so EMS values it at the market price and keeps more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.")
+            return String(localized: "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.")
         case .ended:
-            return String(localized: "EMS already used the new export value. Nothing changes.")
+            return String(localized: "We already used the new export value. Nothing changes.")
         default:
             return change.willSwitch == true
-                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. EMS switches by itself on 1 January and keeps more of your solar power. You don't need to do anything.")
-                : String(localized: "EMS already values export the way it works after 1 January. Nothing to do.")
+                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power. You don't need to do anything.")
+                : String(localized: "We already value export the way it works after 1 January. Nothing to do.")
         }
     }
 

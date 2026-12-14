@@ -86,7 +86,7 @@ struct ActivityView: View {
     }
 
     private var header: some View {
-        Text("What the EMS has done recently.")
+        Text("What happened recently.")
             .font(.subheadline)
             .foregroundStyle(themeColor(theme.muted))
             .frame(maxWidth: .infinity, alignment: .leading)
