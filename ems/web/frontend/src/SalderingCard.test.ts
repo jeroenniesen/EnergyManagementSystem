@@ -24,7 +24,7 @@ describe("saldering card (homeowner review gap 1)", () => {
       change: { ...base, phase: "switched", days_left: 0, will_switch: false,
         export_model: "spot_minus_tax", switched_at: "2027-01-01T00:05:00+00:00" },
     }));
-    expect(html).toContain("EMS rekent nu zonder saldering");
+    expect(html).toContain("We rekenen nu zonder saldering");
     expect(html).toContain("vaste vergoeding");
     expect(renderToStaticMarkup(createElement(SalderingCard, {
       change: { ...base, show_on_home: false } }))).toBe("");

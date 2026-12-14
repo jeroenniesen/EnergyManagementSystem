@@ -14,6 +14,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { Icon } from "./icons";
 
 export type GasSummary = { m3: number; kwh_eq: number; eur: number; co2_kg: number };
 export type Period = "day" | "week" | "month" | "year";
@@ -37,7 +38,7 @@ const LOW_USE_M3_PER_DAY = 1.5;
 // yet" default order — done items sort below it (see sortedItems in HeatingAdvice).
 type AdviceKey = "balancing" | "flow_temp" | "dhw_eco";
 const ADVICE_KEYS: AdviceKey[] = ["balancing", "flow_temp", "dhw_eco"];
-// Short past-tense summary for the collapsed line ("✓ Balanced radiators — done 15 Jul · Undo").
+// Short past-tense summary for the collapsed line ("(check) Balanced radiators — done 15 Jul · Undo").
 const DONE_LABEL: Record<AdviceKey, string> = {
   balancing: "Balanced radiators",
   flow_temp: "Lowered the flow temperature",
@@ -121,9 +122,7 @@ function AdviceCard({
     return (
       <div className="advice-card advice-card-done" data-testid={testId} data-done="true">
         <p className="advice-done-line">
-          <span className="advice-done-check" aria-hidden="true">
-            ✓
-          </span>{" "}
+          <Icon name="check" className="advice-done-check" />{" "}
           {doneLabel} — done {formatDoneDate(doneDate)} ·{" "}
           <button
             type="button"
@@ -329,7 +328,7 @@ export function HeatingAdvice({
     <div className="heating-advice" data-testid="heating-advice">
       <h3 className="card-title flow-title heating-advice-title">
         <span className="gas-dot" aria-hidden="true" />
-        {allDone ? "Heating — all three done ✓" : "Heating — the biggest lever left"}
+        {allDone ? "Heating — all three done" : "Heating — the biggest lever left"}
       </h3>
       <div className="advice-cards">
         {sortedItems.map((item) => (

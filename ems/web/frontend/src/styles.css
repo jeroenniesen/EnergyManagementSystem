@@ -1239,8 +1239,13 @@ body {
   position: absolute; top: -14px; bottom: 0; width: 0; border-left: 1.5px solid var(--summer);
 }
 .car-timeline-flag {
-  position: absolute; top: -14px; left: -1px; font-size: 0.8rem; line-height: 1; color: var(--summer-text);
+  position: absolute; top: -14px; left: -1px; line-height: 1; color: var(--summer-text);
 }
+.car-timeline-flag svg { width: 12px; height: 12px; display: block; }
+/* One status mark everywhere (check / cross), replacing the ✓ ✗ glyphs. */
+.status-mark { flex: none; width: 14px; height: 14px; vertical-align: -2px; }
+.is-ok .status-mark, .ok .status-mark { color: var(--green-text); }
+.is-missing .status-mark, .fail .status-mark { color: var(--amber-text); }
 
 /* Compact dashboard variant of the car card (feat/ux-batch-3): the "Open Car →" link sits under
    the advice, dropping the windows/timeline detail (see CarCard.tsx). No extra styling needed
@@ -3119,7 +3124,7 @@ body {
   margin: 0; font-size: 0.88rem; color: var(--muted); display: flex; align-items: center;
   flex-wrap: wrap; gap: 4px;
 }
-.advice-done-check { color: var(--green-text); font-weight: 700; }
+.advice-done-check { color: var(--green-text); vertical-align: -3px; }
 .advice-undo {
   font: inherit; font-size: 0.78rem; color: var(--accent-text); background: transparent;
   border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
@@ -3720,6 +3725,7 @@ body {
 .control-pill:hover { border-color: var(--muted); }
 .control-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .control-pill-sep { color: var(--muted); }
+.control-pill-icon { flex: none; }
 .control-pill-action { color: var(--accent-text); }
 /* Manual is a choice, not a warning: white pill with a heavier outline, never amber. */
 .control-pill-manual { border: 2px solid var(--text); }

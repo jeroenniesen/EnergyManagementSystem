@@ -904,7 +904,7 @@ test.describe("EMS settings", () => {
   });
 
   // #314 F-29: read-only Live schrijven checklist. Links open a section; nothing is POSTed.
-  test("#314 live-writing panel shows ✓/✗ and does not POST", async ({ page }) => {
+  test("#314 live-writing panel shows met/missing and does not POST", async ({ page }) => {
     const posts: string[] = [];
     page.on("request", (req) => {
       if (req.method() === "POST") posts.push(new URL(req.url()).pathname);
@@ -970,9 +970,9 @@ test.describe("EMS settings", () => {
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("heading", { name: "Live schrijven" })).toBeVisible();
     await expect(page.getByTestId("live-writing-row-yaml")).toHaveAttribute("data-ok", "yes");
-    await expect(page.getByTestId("live-writing-row-yaml")).toContainText("✓");
+    await expect(page.getByTestId("live-writing-row-yaml")).toContainText("voldaan");
     await expect(page.getByTestId("live-writing-row-watch_only")).toHaveAttribute("data-ok", "no");
-    await expect(page.getByTestId("live-writing-row-watch_only")).toContainText("✗");
+    await expect(page.getByTestId("live-writing-row-watch_only")).toContainText("ontbreekt");
     await expect(page.getByTestId("live-writing-row-operational")).toHaveAttribute("data-ok", "no");
     await expect(page.getByTestId("live-writing-row-devices")).toHaveAttribute("data-ok", "yes");
     await expect(page.getByTestId("live-writing-row-prices")).toHaveAttribute("data-ok", "yes");

@@ -22,7 +22,7 @@ test.describe("Five-item navigation", () => {
 
   test("the floating chat button has its own landmark and stays off Auto (save bar)", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("complementary", { name: "Vraag EMS" }).getByTestId("nav-chat")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Stel een vraag" }).getByTestId("nav-chat")).toBeVisible();
     await page.goto("/#car");
     await expect(page.getByTestId("nav-chat")).toHaveCount(0);
   });

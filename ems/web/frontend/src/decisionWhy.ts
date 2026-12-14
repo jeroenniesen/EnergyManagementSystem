@@ -31,12 +31,12 @@ export function capabilityUnknownWhy(dryRun: boolean, action?: string): string {
     || action === "solar_charge";
   if (charging) {
     return dryRun
-      ? tr("Zou langzamer laden dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en zou daarom voorzichtig laden.", "Would charge slower than planned. EMS isn't sure right now how much your battery can handle, so it would charge carefully.")
-      : tr("Laadt langzamer dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en laadt daarom voorzichtig.", "Charging slower than planned. EMS isn't sure right now how much your battery can handle, so it charges carefully.");
+      ? tr("Zou langzamer laden dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus zouden we voorzichtig laden.", "Would charge slower than planned. We're not sure right now how much your battery can handle, so we would charge carefully.")
+      : tr("Laadt langzamer dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus laden we voorzichtig.", "Charging slower than planned. We're not sure right now how much your battery can handle, so we charge carefully.");
   }
   return dryRun
-    ? tr("Zou langzamer ontladen dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en zou daarom voorzichtig ontladen.", "Would discharge slower than planned. EMS isn't sure right now how much your battery can handle, so it would discharge carefully.")
-    : tr("Ontlaadt langzamer dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en ontlaadt daarom voorzichtig.", "Discharging slower than planned. EMS isn't sure right now how much your battery can handle, so it discharges carefully.");
+    ? tr("Zou langzamer ontladen dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus zouden we voorzichtig ontladen.", "Would discharge slower than planned. We're not sure right now how much your battery can handle, so we would discharge carefully.")
+    : tr("Ontlaadt langzamer dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus ontladen we voorzichtig.", "Discharging slower than planned. We're not sure right now how much your battery can handle, so we discharge carefully.");
 }
 
 /** Slice-1 battery actions that get a Dutch waarom sentence. */
@@ -160,33 +160,33 @@ function holdReasonSentence(summary: string, dryRun: boolean): string | null {
   const text = summary.trim();
   if (text.startsWith("Voorzichtig: meter verouderd") || text === "hold reserve while meter data is uncertain") {
     return dryRun
-      ? tr("EMS zou de batterij vasthouden omdat de metergegevens verouderd zijn.", "EMS would hold the battery because the meter data is out of date.")
-      : tr("EMS houdt de batterij vast omdat de metergegevens verouderd zijn.", "EMS is holding the battery because the meter data is out of date.");
+      ? tr("We zouden de batterij vasthouden omdat de metergegevens verouderd zijn.", "We would hold the battery because the meter data is out of date.")
+      : tr("We houden de batterij vast omdat de metergegevens verouderd zijn.", "We're holding the battery because the meter data is out of date.");
   }
   if (text === "Ochtend ingehouden voor avondpiek") {
     return dryRun
-      ? tr("EMS zou energie voor de avondpiek bewaren door de batterij nu vast te houden.", "EMS would save energy for the evening peak by holding the battery now.")
-      : tr("EMS bewaart energie voor de avondpiek door de batterij nu vast te houden.", "EMS is saving energy for the evening peak by holding the battery now.");
+      ? tr("We zouden energie voor de avondpiek bewaren door de batterij nu vast te houden.", "We would save energy for the evening peak by holding the battery now.")
+      : tr("We bewaren energie voor de avondpiek door de batterij nu vast te houden.", "We're saving energy for the evening peak by holding the battery now.");
   }
   if (/^Op de batterijvloer \(\d+(?:[.,]\d+)?%\) — huis op net$/.test(text)) {
     return dryRun
-      ? tr("EMS zou de batterij op haar minimum houden; de woning zou stroom van het net krijgen.", "EMS would keep the battery at its minimum; the house would run on the grid.")
-      : tr("EMS houdt de batterij op haar minimum; de woning krijgt stroom van het net.", "EMS keeps the battery at its minimum; the house runs on the grid.");
+      ? tr("We zouden de batterij op haar minimum houden; de woning zou stroom van het net krijgen.", "We would keep the battery at its minimum; the house would run on the grid.")
+      : tr("We houden de batterij op haar minimum; de woning krijgt stroom van het net.", "We keep the battery at its minimum; the house runs on the grid.");
   }
   if (/^hold cheap energy for the coming peak \(now €\d+(?:\.\d+)?\/kWh\)/.test(text)) {
     return dryRun
-      ? tr("EMS zou goedkope energie in de batterij bewaren voor de komende piek.", "EMS would keep cheap energy in the battery for the coming peak.")
-      : tr("EMS bewaart goedkope energie in de batterij voor de komende piek.", "EMS is keeping cheap energy in the battery for the coming peak.");
+      ? tr("We zouden goedkope energie in de batterij bewaren voor de komende piek.", "We would keep cheap energy in the battery for the coming peak.")
+      : tr("We bewaren goedkope energie in de batterij voor de komende piek.", "We're keeping cheap energy in the battery for the coming peak.");
   }
   if (text === "hold reserve: serving this slot would cross the reserve floor") {
     return dryRun
-      ? tr("EMS zou de batterij vasthouden om boven de minimumreserve te blijven.", "EMS would hold the battery to stay above the minimum reserve.")
-      : tr("EMS houdt de batterij vast om boven de minimumreserve te blijven.", "EMS is holding the battery to stay above the minimum reserve.");
+      ? tr("We zouden de batterij vasthouden om boven de minimumreserve te blijven.", "We would hold the battery to stay above the minimum reserve.")
+      : tr("We houden de batterij vast om boven de minimumreserve te blijven.", "We're holding the battery to stay above the minimum reserve.");
   }
   if (/^handelen: vasthouden voor exportpiek \(nu €\d+(?:\.\d+)?\/kWh\)$/.test(text)) {
     return dryRun
-      ? tr("EMS zou energie in de batterij bewaren voor de exportpiek.", "EMS would keep energy in the battery for the export peak.")
-      : tr("EMS bewaart energie in de batterij voor de exportpiek.", "EMS is keeping energy in the battery for the export peak.");
+      ? tr("We zouden energie in de batterij bewaren voor de exportpiek.", "We would keep energy in the battery for the export peak.")
+      : tr("We bewaren energie in de batterij voor de exportpiek.", "We're keeping energy in the battery for the export peak.");
   }
   return null;
 }
@@ -200,26 +200,26 @@ function actionSentence(action: Slice1BatteryAction, dryRun: boolean, reason: De
   if (dryRun) {
     switch (action) {
       case "grid_charge":
-        return tr(`EMS zou nu laden van het net${priceHint}.`, `EMS would charge from the grid now${priceHint}.`);
+        return tr(`We zouden nu laden van het net${priceHint}.`, `We would charge from the grid now${priceHint}.`);
       case "hold":
         return holdReasonSentence(reason.summary, true)
-          ?? tr("EMS zou de reserve beschermen en de batterij niet verder ontladen.", "EMS would protect the reserve and not discharge the battery further.");
+          ?? tr("We zouden de reserve beschermen en de batterij niet verder ontladen.", "We would protect the reserve and not discharge the battery further.");
       case "discharge":
-        return tr("EMS zou in zelfconsumptie de woning voeden om dure netstroom te vermijden.", "EMS would power the house in self-consumption to avoid expensive grid power.");
+        return tr("De batterij zou in zelfconsumptie de woning voeden om dure netstroom te vermijden.", "The battery would power the house in self-consumption to avoid expensive grid power.");
       case "full_speed_discharge":
-        return tr("EMS zou nu op volle snelheid ontladen.", "EMS would discharge at full speed now.");
+        return tr("De batterij zou nu op volle snelheid ontladen.", "The battery would discharge at full speed now.");
     }
   }
   switch (action) {
     case "grid_charge":
-      return tr(`EMS laadt nu van het net${priceHint}.`, `EMS is charging from the grid now${priceHint}.`);
+      return tr(`We laden nu van het net${priceHint}.`, `We're charging from the grid now${priceHint}.`);
     case "hold":
       return holdReasonSentence(reason.summary, false)
-        ?? tr("EMS beschermt de reserve: de batterij blijft boven je minimumreserve.", "EMS is protecting the reserve: the battery stays above your minimum reserve.");
+        ?? tr("We beschermen de reserve: de batterij blijft boven je minimumreserve.", "We're protecting the reserve: the battery stays above your minimum reserve.");
     case "discharge":
-      return tr("EMS laat de batterij in zelfconsumptie de woning voeden om dure netstroom te vermijden.", "EMS lets the battery power the house in self-consumption to avoid expensive grid power.");
+      return tr("De batterij voedt in zelfconsumptie de woning om dure netstroom te vermijden.", "The battery powers the house in self-consumption to avoid expensive grid power.");
     case "full_speed_discharge":
-      return tr("EMS ontlaadt nu op volle snelheid.", "EMS is discharging at full speed now.");
+      return tr("De batterij ontlaadt nu op volle snelheid.", "The battery is discharging at full speed now.");
   }
 }
 
@@ -252,21 +252,21 @@ function pausedWhy(reason: DecisionReason, dryRun: boolean): string {
   }
   if (code === "stale_inputs" || code === "data_stale") {
     const first = dryRun
-      ? tr("EMS zou pauzeren omdat meetgegevens ontbreken of te oud zijn.", "EMS would pause because measurements are missing or too old.")
-      : tr("EMS is gepauzeerd omdat meetgegevens ontbreken of te oud zijn.", "EMS is paused because measurements are missing or too old.");
+      ? tr("We zouden pauzeren omdat meetgegevens ontbreken of te oud zijn.", "We would pause because measurements are missing or too old.")
+      : tr("We pauzeren omdat meetgegevens ontbreken of te oud zijn.", "We're pausing because measurements are missing or too old.");
     return `${first} ${tr("De batterij houdt haar eigen stand aan.", "The battery keeps its own mode.")}`;
   }
   // Generic validator-unsafe / failsafe pause.
   const first = dryRun
-    ? tr("EMS zou pauzeren omdat het plan niet veilig genoeg is.", "EMS would pause because the plan isn't safe enough.")
-    : tr("EMS is gepauzeerd omdat het plan niet veilig genoeg is.", "EMS is paused because the plan isn't safe enough.");
+    ? tr("We zouden pauzeren omdat het plan niet veilig genoeg is.", "We would pause because the plan isn't safe enough.")
+    : tr("We pauzeren omdat het plan niet veilig genoeg is.", "We're pausing because the plan isn't safe enough.");
   return `${first} ${tr("De batterij houdt haar eigen stand aan.", "The battery keeps its own mode.")}`;
 }
 
 function overrideWhy(dryRun: boolean): string {
   return dryRun
-    ? tr("Je stuurt zelf bij. EMS zou jouw keuze volgen in plaats van het automatische plan.", "Manual override is active. EMS would follow your choice instead of the automatic plan.")
-    : tr("Je stuurt zelf bij. EMS volgt jouw keuze in plaats van het automatische plan.", "Manual override is active. EMS follows your choice instead of the automatic plan.");
+    ? tr("Je stuurt zelf bij. We zouden jouw keuze volgen in plaats van het automatische plan.", "Manual override is active. We would follow your choice instead of the automatic plan.")
+    : tr("Je stuurt zelf bij. We volgen jouw keuze in plaats van het automatische plan.", "Manual override is active. We follow your choice instead of the automatic plan.");
 }
 
 /**
@@ -307,9 +307,9 @@ export function formatBatteryActionWhy(
   // Incomplete prices: hold self-use; waarom even when action is not "paused".
   if (code === "incomplete_prices" || code === "prices_incomplete") {
     const first = opts.dryRun
-      ? tr("EMS zou pauzeren omdat de stroomprijzen onvolledig zijn.", "EMS would pause because the electricity prices are incomplete.")
-      : tr("EMS is gepauzeerd omdat de stroomprijzen onvolledig zijn.", "EMS is paused because the electricity prices are incomplete.");
-    return `${first} ${tr("Zonder actuele prijzen stuurt EMS niet live.", "Without current prices EMS doesn't control live.")}`;
+      ? tr("We zouden pauzeren omdat de stroomprijzen onvolledig zijn.", "We would pause because the electricity prices are incomplete.")
+      : tr("We pauzeren omdat de stroomprijzen onvolledig zijn.", "We're pausing because the electricity prices are incomplete.");
+    return `${first} ${tr("Zonder actuele prijzen sturen we de batterij niet.", "Without current prices we don't steer the battery.")}`;
   }
 
   if (action === "paused" || reason.safety_constraint.action === "paused") {

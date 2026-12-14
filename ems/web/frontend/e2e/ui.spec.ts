@@ -1955,7 +1955,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(page.getByTestId("battery-action-why-text")).toHaveText(
-        "Zou langzamer laden dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en zou daarom voorzichtig laden.",
+        "Zou langzamer laden dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus zouden we voorzichtig laden.",
       );
     });
 
@@ -1970,7 +1970,7 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       await page.getByTestId("battery-action-why-toggle").click();
       await expect(page.getByTestId("battery-action-why-text")).toHaveText(
-        "Laadt langzamer dan gepland. EMS weet nu niet zeker hoeveel je batterij aankan en laadt daarom voorzichtig.",
+        "Laadt langzamer dan gepland. We weten nu niet zeker hoeveel je batterij aankan, dus laden we voorzichtig.",
       );
     });
 

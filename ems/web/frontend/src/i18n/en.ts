@@ -10,7 +10,7 @@ export const en: Strings = {
     opportunities: "Opportunities",
     car: "Car",
     manage: "Manage",
-    chatFab: "Ask EMS",
+    chatFab: "Ask a question",
     tradingBack: "Back to Insights",
   },
   manage: {

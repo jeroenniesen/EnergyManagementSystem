@@ -1400,6 +1400,7 @@ export function App() {
               aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
               onClick={() => setControlOpen(true)}
             >
+              <Icon name="battery-tower" className="control-pill-icon" />
               <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
               <span className="control-pill-sep" aria-hidden="true">·</span>
               <span className="control-pill-action">{BAND_COPY.control}</span>

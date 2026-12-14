@@ -543,7 +543,7 @@ test.describe("Insights: heating advice — mark as done", () => {
 
     const today = todayStr();
     await expect(card).toHaveAttribute("data-done", "true");
-    await expect(card).toContainText(`✓ Balanced radiators — done ${doneLabel(today)}`);
+    await expect(card).toContainText(`Balanced radiators — done ${doneLabel(today)}`);
     await expect(card.getByTestId("advice-balancing-undo")).toBeVisible();
     // The full advice text is gone, not just hidden.
     await expect(card).not.toContainText("Advice only");
@@ -594,7 +594,7 @@ test.describe("Insights: heating advice — mark as done", () => {
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     const advice = page.getByTestId("heating-advice");
-    await expect(advice).toContainText("Heating — all three done ✓");
+    await expect(advice).toContainText("Heating — all three done");
     await expect(advice).not.toContainText("Heating — the biggest lever left");
     const alldone = page.getByTestId("heating-advice-alldone");
     await expect(alldone).toContainText("one-offs");

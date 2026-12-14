@@ -157,7 +157,7 @@ const T = localized({
     cameFrom: "Kwam van",
     wentTo: "Ging naar",
     flow: { solar: "Zon", grid: "Net", battery: "Batterij", house: "Huis", car: "Auto", exported: "Teruggeleverd", charged: "Batterij geladen" },
-    leak: (k: string) => `⚠ ${k} ging van de batterij naar de auto — de autobeveiliging hoort dit te voorkomen.`,
+    leak: (k: string) => `${k} ging van de batterij naar de auto — de autobeveiliging hoort dit te voorkomen.`,
     windowNote: (n: string) =>
       `Stromen getoond voor de ${n} (oudere details worden niet bewaard); de scores hierboven gaan over het hele jaar.`,
     sectionAria: "Inzichten en rapportage",
@@ -208,7 +208,7 @@ const T = localized({
     cameFrom: "Came from",
     wentTo: "Went to",
     flow: { solar: "Solar", grid: "Grid", battery: "Battery", house: "House", car: "Car", exported: "Exported", charged: "Battery charged" },
-    leak: (k: string) => `⚠ ${k} went from the battery into the car — the car-guard should prevent this.`,
+    leak: (k: string) => `${k} went from the battery into the car — the car-guard should prevent this.`,
     windowNote: (n: string) =>
       `Flows shown for the ${n} (older detail isn’t kept); the scores above cover the full year.`,
     sectionAria: "Insights and reporting",

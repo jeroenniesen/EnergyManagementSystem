@@ -47,7 +47,7 @@ describe("BatteryActionWhy", () => {
     expect(html).toContain('data-testid="battery-action-why"');
     expect(html).toContain('data-testid="decision-reason-details"');
     expect(html).toContain('data-testid="battery-action-why-text"');
-    expect(html).toMatch(/zou pauzeren/i);
+    expect(html).toMatch(/zouden pauzeren/i);
   });
 
   it("shows literal power-exceedance pause copy", () => {
@@ -109,7 +109,7 @@ describe("BatteryActionWhy", () => {
     expect(live).toContain('data-dry-run="false"');
     expect(live).toMatch(/zelfconsumptie/i);
     expect(live.toLowerCase()).not.toMatch(/ontlaadt|ontladen/);
-    expect(live).not.toMatch(/\bzou\b/);
+    expect(live).not.toMatch(/\bzou(den)?\b/);
   });
 
   it("shows Zelfconsumptie for self_consume Nu label (not raw snake_case)", () => {

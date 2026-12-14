@@ -13,6 +13,7 @@ import {
   tradingDryRunStepOk,
   tradingStepStatusText,
 } from "./tradingSteps";
+import { Icon } from "./icons";
 
 type TradingStatus = {
   trading_enabled: boolean;
@@ -409,7 +410,7 @@ export function TradingView({ canOperate = true }: { canOperate?: boolean }) {
                     data-testid={`trading-step-${step.id}`}
                   >
                     <span className="trading-step-mark" aria-hidden="true">
-                      {step.ok ? "✓" : "✗"}
+                      <Icon name={step.ok ? "check" : "cross"} className="status-mark" />
                     </span>
                     <span>
                       <span className="sr-only">{tradingStepStatusText(step)}</span>
