@@ -44,6 +44,7 @@ struct DuoViewport<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
     var supportsColumns = true
     var supportsTabletop = false
+    var balanceWhenFlat = false
     @ViewBuilder var content: (DuoLayout) -> Content
 
     var body: some View {
@@ -69,8 +70,12 @@ struct DuoViewport<Content: View>: View {
         if ProcessInfo.processInfo.environment["EMS_UI_DEMO"] == "1",
            ProcessInfo.processInfo.arguments.contains("-UITestDivision"),
            proxy.size.width >= 680, proxy.size.width > proxy.size.height {
-            let fold = CGRect(x: proxy.size.width / 2 - 8, y: 0, width: 16, height: proxy.size.height)
-            return layout(size: proxy.size, fold: fold, active: true)
+            let flat = ProcessInfo.processInfo.arguments.contains("-UITestFlat")
+            // Reproduce the off-centre division within a viewport with a trailing tab bar.
+            let fold = ProcessInfo.processInfo.arguments.contains("-UITestOffset")
+                ? CGRect(x: proxy.size.width / 2 + 24, y: 0, width: 40, height: proxy.size.height)
+                : CGRect(x: proxy.size.width / 2 - 8, y: 0, width: 16, height: proxy.size.height)
+            return layout(size: proxy.size, fold: fold, active: !flat)
         }
         #endif
         guard let division = proxy.reservedRegions(kind: .division, options: .includeInactive).first else {
@@ -106,6 +111,12 @@ struct DuoViewport<Content: View>: View {
             return .singlePane(singlePane)
         }
 
+        // A flat display can use the full safe content width. The physical centre
+        // is offset from the content centre by the system's vertical tab bar.
+        if balanceWhenFlat, supportsColumns, !active, !textSize.isAccessibilitySize, extent >= 664 {
+            let half = extent / 2
+            return .columns(DuoColumns(leading: half, gap: 0, trailing: half))
+        }
         // Each pane keeps about 300 points for content after its horizontal padding.
         if supportsColumns, !textSize.isAccessibilitySize, min(start, rest) >= 332 {
             return .columns(DuoColumns(leading: start, gap: end - start, trailing: rest))

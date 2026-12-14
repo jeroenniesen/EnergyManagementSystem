@@ -349,4 +349,49 @@ final class DemoModeUITests: XCTestCase {
         tabButton(app, "Dashboard").tap()
         XCTAssertTrue(app.navigationBars["Wash tip"].waitForExistence(timeout: 4))
     }
+
+    #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+    @MainActor
+    func testFlatAndFoldedDashboardGeometry() throws {
+        guard #available(iOS 27.1, *),
+              ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" else {
+            throw XCTSkip("Use a wide landscape simulator to inject the offset division.")
+        }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for flat in [true, false] {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                   "-UITestingScreenshots", "-UITestDivision", "-UITestOffset"] + (flat ? ["-UITestFlat"] : [])
+            app.launch()
+            XCTAssertTrue(app.buttons["energy.solar"].waitForExistence(timeout: 8))
+            guard app.frame.width >= 940 else { throw XCTSkip("Requires a wide landscape phone.") }
+            let columns = app.descendants(matching: .any)["dashboard.duo.columns"].firstMatch
+            XCTAssertTrue(columns.waitForExistence(timeout: 5))
+            let left = app.buttons["dashboard.system"].frame
+            let right = app.buttons["dashboard.savings"].frame
+            let advice = app.buttons["dashboard.washTip"].frame
+            let car = app.buttons["dashboard.car"]
+            let plan = app.buttons["dashboard.plan"]
+            XCTAssertTrue(car.exists && plan.exists)
+            XCTAssertLessThan(advice.midY, right.midY)
+            XCTAssertLessThan(right.midY, car.frame.midY)
+            XCTAssertLessThan(car.frame.midY, plan.frame.midY)
+            XCTAssertEqual(right.minX - left.maxX, flat ? 16 : 56, accuracy: 2)
+            if flat {
+                XCTAssertEqual(left.width, right.width, accuracy: 2)
+                XCTAssertTrue(car.label.contains("Next departure"))
+            } else {
+                XCTAssertGreaterThan(left.width, right.width)
+            }
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = flat ? "Flat" : "Folded"
+            capture.lifetime = .keepAlways
+            add(capture)
+            app.terminate()
+        }
+    }
+    #endif
 }

@@ -196,10 +196,11 @@ struct EnergyHomeView: View {
     var body: some View {
         let power = frame?.flow ?? EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
         VStack(alignment: .leading, spacing: 6) {
-            controls
+            if !separateDetail { controls }
             TimelineView(.everyMinute) { tick in
                 scene(power, at: selected ?? tick.date)
             }
+            if separateDetail { controls }
             // Keep the scrubber still when time-specific labels appear or wrap.
             if frames.count > 1 {
                 FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
