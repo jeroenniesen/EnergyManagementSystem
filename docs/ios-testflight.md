@@ -24,6 +24,12 @@ Signing is Xcode's automatic provisioning with an App Store Connect API key
 (`-allowProvisioningUpdates`). No certificates or provisioning profiles live in the repo or
 in secrets: Xcode creates and uses cloud-managed ones.
 
+Because the runner's keychain is empty, every archive makes Xcode create a fresh
+"Apple Development" certificate ("Created via API" in the portal). Apple allows only a few,
+so the workflow notes the existing development certificates before the archive
+(`scripts/asc_dev_certs.py snapshot`) and revokes only the ones that run created at the end
+(`revoke-new`). Your own certificates and the Distribution certificate are never touched.
+
 The committed `.xcodeproj` is what gets built. After changing `project.yml`, run
 `xcodegen` locally and commit the regenerated project, as before.
 

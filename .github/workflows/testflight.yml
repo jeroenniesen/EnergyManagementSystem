@@ -156,6 +156,15 @@ jobs:
           echo "VERSION_ARGS=$version_args" >> "$GITHUB_ENV"
           echo "build $build ${INPUT_VERSION:+version $INPUT_VERSION}"
 
+      # Each archive signs with a fresh "Apple Development" certificate (the runner's keychain is
+      # empty) and Apple caps how many an account may hold. Remember the ones that exist now, so
+      # the step at the end revokes only what this run created. Never touches distribution certs.
+      - name: Note existing development certificates
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: python3 -I scripts/asc_dev_certs.py snapshot "$RUNNER_TEMP/dev-certs.json"
+
       - name: Archive (Release)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -216,6 +225,17 @@ jobs:
             echo "Processing takes about 5 to 30 minutes. The build then appears under TestFlight"
             echo "for the internal testers group."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Revoke the development certificate this run created
+        if: always()
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          [ -f "$RUNNER_TEMP/dev-certs.json" ] || { echo "no snapshot, nothing to revoke"; exit 0; }
+          python3 -I scripts/asc_dev_certs.py revoke-new "$RUNNER_TEMP/dev-certs.json"
 
       - name: Remove API key
         if: always()
