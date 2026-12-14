@@ -38,6 +38,25 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    private func checkPlayback(_ app: XCUIApplication, label: String, capture name: String) {
+        let play = app.buttons["energy.play"]
+        let now = app.buttons["energy.now"]
+        let stamp = app.staticTexts["energy.timestamp"]
+        XCTAssertTrue(play.waitForExistence(timeout: 3))
+        XCTAssertTrue(now.exists && stamp.exists)
+        XCTAssertEqual(play.label, label)
+        XCTAssertGreaterThanOrEqual(play.frame.width, 43)
+        XCTAssertGreaterThanOrEqual(play.frame.height, 43)
+        XCTAssertLessThanOrEqual(play.frame.height, 45, "Playback must fit a single row")
+        XCTAssertLessThanOrEqual(play.frame.maxX, now.frame.minX)
+        XCTAssertFalse(stamp.frame.intersects(play.frame))
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = name
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+
+    @MainActor
     func testEnergyHome() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
@@ -63,6 +82,7 @@ final class DemoModeUITests: XCTestCase {
         let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
         start.tap()
         XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 3))
+        checkPlayback(app, label: "Speel dag", capture: "TijdlijnNL")
         let tapped = chart.value as? String
         let end = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: end)
@@ -282,8 +302,9 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(detail.waitForExistence(timeout: 4))
         let time = app.descendants(matching: .any)["energy.time"].firstMatch
         if !time.isHittable { app.swipeUp() }
-        time.tap()
+        time.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 4))
+        checkPlayback(app, label: "Play day", capture: "SelectedTime")
         let selected = try XCTUnwrap(time.value as? String)
         let selectionLabel = detail.label
         XCTAssertFalse(selectionLabel.isEmpty)
@@ -293,7 +314,9 @@ final class DemoModeUITests: XCTestCase {
         if app.launchArguments.contains("-UITestDivision"), app.frame.width >= 850 {
             XCTAssertTrue(app.descendants(matching: .any)["dashboard.duo.columns"].firstMatch.exists)
             XCTAssertGreaterThan(detail.frame.midX, app.frame.midX)
+            if !app.buttons["energy.play"].isHittable { app.swipeUp() }
         }
+        checkPlayback(app, label: "Play day", capture: "SelectedLandscape")
         XCTAssertEqual(time.value as? String, selected)
         XCTAssertTrue(app.buttons["energy.now"].exists)
         XCUIDevice.shared.orientation = .portrait

@@ -461,7 +461,7 @@ struct DashboardView: View {
             if !dashboardStore.demoSessionActive,
                let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
                 let chart = NavigationLink(value: Route.plan) {
-                    DayGlanceChart(glance: glance, theme: theme)
+                    DayGlanceChart(glance: glance, theme: theme, insideDisclosure: collapsible)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("dashboard.dayGlance")
@@ -1187,6 +1187,7 @@ private struct DayGlanceAudioGraph: AXChartDescriptorRepresentable {
 private struct DayGlanceChart: View {
     let glance: DayGlance
     let theme: EMSTheme
+    let insideDisclosure: Bool
 
     // The plan ribbon lives under the battery scale: y -30...-6 of a -34...100 domain.
     private static let ribbonLow = -30.0
@@ -1195,12 +1196,14 @@ private struct DayGlanceChart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Day path").font(.headline)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(themeColor(theme.muted))
+            if !insideDisclosure {
+                HStack {
+                    Text("Day path").font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(themeColor(theme.muted))
+                }
             }
             Chart {
                 ForEach(glance.bands) { band in
@@ -1278,10 +1281,20 @@ private struct DayGlanceChart: View {
             }
             .font(.caption)
             .foregroundStyle(themeColor(theme.muted))
+            if insideDisclosure {
+                HStack {
+                    Text("Battery plan")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(themeColor(theme.accent))
+                .frame(minHeight: 44)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Day path"))
+        .accessibilityLabel(insideDisclosure ? Text("Battery plan") : Text("Day path"))
         .accessibilityValue(Text(glance.summary))
         .accessibilityHint(Text("Opens the battery plan"))
         .accessibilityChartDescriptor(DayGlanceAudioGraph(glance: glance))

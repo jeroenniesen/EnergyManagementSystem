@@ -246,42 +246,69 @@ struct EnergyHomeView: View {
             Text("Some readings are outdated or unavailable.").font(.caption)
         }
         if let frame {
-            let soc = frame.soc.map { String(localized: "Battery") + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
+            let batteryLabel = frame.measured ? String(localized: "Recorded battery level") : String(localized: "Forecast battery level")
+            let soc = frame.soc.map { batteryLabel + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
             let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
             Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
         }
     }
 
     private var controls: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            if let frame {
-                let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
-                Text(kind + " · " + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    timeLabel
+                    playbackButtons(compact: false)
+                }
+                .buttonStyle(.bordered)
+            } else if !reduceMotion || frames.count > 1 {
+                // Measure the full, localized row before sharing space. A selected
+                // time adds both a longer timestamp and a return-to-now button.
+                ViewThatFits(in: .horizontal) {
+                    playbackRow(compact: false)
+                    playbackRow(compact: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        timeLabel
+                        playbackTools(compact: true)
+                    }
+                }
             } else {
-                Text(simulated ? "Simulation" : "Now")
-            }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            if !reduceMotion || frames.count > 1 {
-                playbackTools
+                timeLabel
             }
         }
         .font(.caption.weight(.semibold))
         .tint(themeColor(theme.accent))
     }
 
-    @ViewBuilder private var playbackTools: some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 8) { playbackButtons }
-                .buttonStyle(.bordered)
-        } else {
-            HStack(spacing: 6) { playbackButtons }
-                .padding(.horizontal, 8)
-                .emsControlSurface(theme)
+    private var timeLabel: some View {
+        Group {
+            if let frame {
+                let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
+                Text(kind + " · " + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+            } else {
+                Text(simulated ? "Simulation" : "Now")
+            }
+        }
+        .monospacedDigit()
+        .accessibilityIdentifier("energy.timestamp")
+    }
+
+    private func playbackRow(compact: Bool) -> some View {
+        HStack(spacing: 0) {
+            timeLabel.fixedSize()
+            Spacer(minLength: 8)
+            playbackTools(compact: compact)
         }
     }
 
-    @ViewBuilder private var playbackButtons: some View {
+    private func playbackTools(compact: Bool) -> some View {
+        HStack(spacing: 6) { playbackButtons(compact: compact) }
+            .padding(.horizontal, 8)
+            .fixedSize()
+            .emsControlSurface(theme)
+    }
+
+    @ViewBuilder private func playbackButtons(compact: Bool) -> some View {
         if !reduceMotion {
             Button { motion.toggle() } label: {
                 Image(systemName: motion ? "waveform.path.ecg" : "minus")
@@ -295,9 +322,14 @@ struct EnergyHomeView: View {
                 if !playing, selected == nil || selected == frames.last?.time { selected = frames.first?.time }
                 playing.toggle()
             } label: {
-                Label(playing ? "Pause" : "Play day", systemImage: playing ? "pause" : "play")
-                    .frame(minHeight: 44)
-            }.accessibilityIdentifier("energy.play")
+                let label = Label(playing ? "Pause" : "Play day", systemImage: playing ? "pause" : "play")
+                Group {
+                    if compact { label.labelStyle(.iconOnly) } else { label }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("energy.play")
             if selected != nil {
                 Button { playing = false; selected = nil } label: {
                     Text("Now").frame(minWidth: 44, minHeight: 44)

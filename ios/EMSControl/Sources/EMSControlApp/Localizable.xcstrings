@@ -7503,6 +7503,28 @@
         }
       }
     },
+    "Recorded battery level": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemeten batterijniveau"
+          }
+        }
+      }
+    },
+    "Forecast battery level": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwacht batterijniveau"
+          }
+        }
+      }
+    },
     "Home and car combined": {
       "extractionState": "manual",
       "localizations": {
