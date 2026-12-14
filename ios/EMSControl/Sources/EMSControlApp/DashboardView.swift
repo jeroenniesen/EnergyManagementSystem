@@ -18,6 +18,10 @@ struct DashboardView: View {
     @State private var showsSettings = false
     @State private var isDuoCover = false
     @State private var selectedPlanDate: Date?
+    @State private var energyTime: Date?
+    @State private var energyChannel: EnergyFlow.Channel?
+    @State private var energyFrames: [EnergyFlow.Frame] = []
+    @State private var energyExpanded = false
     @State private var showsBatteryControl = false
     @State private var skyTimes: SkyTimes?
     @State private var moment: DailyMoment?
@@ -32,6 +36,10 @@ struct DashboardView: View {
     private var theme: EMSTheme { colorScheme == .dark ? .dark : .light }
 
     var body: some View {
+        // Read both selections before the layout branch. The compact view only needs
+        // their bindings, but the first wide render must see their latest values.
+        let channel = energyChannel
+        let time = energyTime
         NavigationStack(path: $path) {
             DuoViewport(supportsColumns: !dashboardStore.failureState.showUnreachableBanner) { layout in
                 ScrollView {
@@ -40,9 +48,7 @@ struct DashboardView: View {
                             columns.arrange {
                                 VStack(alignment: .leading, spacing: 20) {
                                     connectionStatus
-                                    houseStatus(snapshot)
-                                    momentCard
-                                    washTip
+                                    houseStatus(snapshot, separateDetail: true)
                                     priceNow
                                     savingsSection(snapshot)
                                     systemLink
@@ -50,7 +56,11 @@ struct DashboardView: View {
                                 .padding(.horizontal, 16)
                             } trailing: {
                                 VStack(alignment: .leading, spacing: 20) {
-                                    // One chart on every layout: the same Dagbaan as on a phone.
+                                    if let channel {
+                                        energySelection(channel, at: time, snapshot: snapshot)
+                                    }
+                                    momentCard
+                                    washTip
                                     dayGlance(snapshot)
                                     nextSection(snapshot)
                                 }
@@ -64,6 +74,10 @@ struct DashboardView: View {
                         }
                     }
                 }
+            }
+            .onChange(of: dashboardStore.snapshot?.energyStory, initial: true) { _, story in
+                energyFrames = story.map(EnergyFlow.frames) ?? []
+                if !energyFrames.contains(where: { $0.time == energyTime }) { energyTime = nil }
             }
             .onDuoCoverChange { isDuoCover = $0 }
             // The band's sky follows the sun at home; away (or on an older server) the clock.
@@ -161,6 +175,7 @@ struct DashboardView: View {
                                 Section {
                                     Text("Wash between 12:30 and 14:30").font(.headline)
                                     Text("Example advice")
+                                    Label("Use the delayed start on your appliance. EMS does not start the wash.", systemImage: "washer")
                                 }
                             } else if !dashboardStore.failureState.showUnreachableBanner,
                                       let current = Optional(dashboardStore.washAdvice(at: context.date)),
@@ -201,6 +216,7 @@ struct DashboardView: View {
                         }
                     }
                     .navigationTitle("Wash tip")
+                    .navigationBarTitleDisplayMode(.inline)
                     .task { await dashboardStore.refreshWashAdvice() }
                 case let .incident(key):
                     IncidentDetailView(key: key, store: notificationsStore)
@@ -278,11 +294,11 @@ struct DashboardView: View {
         }
     }
 
-    @ViewBuilder private func houseStatus(_ snapshot: MobileDashboardSnapshot) -> some View {
+    @ViewBuilder private func houseStatus(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool = false) -> some View {
         if let alert = primaryAlert(in: snapshot) {
             alertPreview(alert)
         }
-        currentState(snapshot)
+        currentState(snapshot, separateDetail: separateDetail)
         // Older servers omit this additive field.
         if let change = snapshot.exportChange, change.isVisibleOnHome {
             SalderingCard(change: change, theme: theme)
@@ -307,20 +323,20 @@ struct DashboardView: View {
                     washNotificationText = nil
                     path.append(.washTip)
                 } label: {
-                    if isDuoCover, case let .wait(start, end, _) = advice,
+                    if isDuoCover, !typeSize.isAccessibilitySize, case let .wait(start, end, _) = advice,
                        Calendar.current.isDate(start, inSameDayAs: end) {
                         let time = "\(start.formatted(date: .omitted, time: .shortened))–\(end.formatted(date: .omitted, time: .shortened))"
                         DashboardRow(symbol: "washer", title: LocalizedStringKey(time),
                                      subtitle: washTipHeadline(advice, at: context.date),
-                                     eyebrow: "Wash tip")
-                    } else if isDuoCover, dashboardStore.demoSessionActive, advice == nil {
+                                     eyebrow: "Advice for you")
+                    } else if isDuoCover, !typeSize.isAccessibilitySize, dashboardStore.demoSessionActive, advice == nil {
                         DashboardRow(symbol: "washer", title: LocalizedStringKey(washTipSummary(nil)),
                                      subtitle: String(localized: "Wash or run the dishwasher"),
-                                     eyebrow: "Wash tip")
+                                     eyebrow: "Advice for you")
                     } else {
                         DashboardRow(symbol: "washer",
                                      title: LocalizedStringKey(washTipHeadline(advice, at: context.date)),
-                                     subtitle: washTipSummary(advice), eyebrow: "Wash tip")
+                                     subtitle: washTipSummary(advice), eyebrow: "Advice for you")
                     }
                 }
                 .buttonStyle(.plain)
@@ -424,14 +440,38 @@ struct DashboardView: View {
         }
     }
 
-    private func currentState(_ snapshot: MobileDashboardSnapshot) -> some View {
+    private func energySelection(_ channel: EnergyFlow.Channel, at time: Date?, snapshot: MobileDashboardSnapshot) -> some View {
+        let frame = energyFrames.first { $0.time == time }
+        let power = frame?.flow ?? EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
+        return VStack(alignment: .leading, spacing: 12) {
+            if let frame {
+                let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
+                Text(kind + " · " + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                    .font(.caption)
+            }
+            EnergyDetail(channel: channel, power: power, theme: theme)
+            switch channel {
+            case .battery:
+                NavigationLink("Battery plan", value: Route.plan)
+            case .car:
+                Button("Car") { openCar(.plan) }
+            default:
+                NavigationLink("System details", value: Route.system)
+            }
+        }
+        .dashboardCard(theme)
+    }
+
+    private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool) -> some View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
         let simulated = dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
         return VStack(alignment: .leading, spacing: 12) {
             statusBand(snapshot, soc: soc, simulated: simulated)
-            let energy = EnergyHomeView(snapshot: snapshot, sky: skyTimes, simulated: simulated, theme: theme)
+            let energy = EnergyHomeView(snapshot: snapshot, sky: skyTimes, simulated: simulated, theme: theme,
+                                        separateDetail: separateDetail, frames: energyFrames,
+                                        selected: $energyTime, detail: $energyChannel)
             if typeSize.isAccessibilitySize {
-                DisclosureGroup("Energy flows") { energy }
+                DisclosureGroup("Energy flows", isExpanded: $energyExpanded) { energy }
                     .accessibilityIdentifier("dashboard.energyDisclosure")
             } else {
                 energy
@@ -2176,17 +2216,15 @@ struct CarPanel: View {
     // MARK: sections
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Label("Car charging", systemImage: "bolt.car.fill")
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
-            Spacer(minLength: 8)
             if let name = carName {
                 Text(name)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(themeColor(theme.muted))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -2695,16 +2733,14 @@ private struct BatteryRingView: View {
                     .offset(y: -25)
                     .rotationEffect(.degrees(min(max(reserve, 0), 100) * 3.6))
                     .opacity(0.8)
-                Text(soc.map { "\(Int($0.rounded()))%" } ?? "–")
-                    .font(.footnote.weight(.bold))
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-                    .monospacedDigit()
-                    .foregroundStyle(themeColor(theme.text))
             }
             .frame(width: 54, height: 54)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Battery").font(.caption.weight(.semibold))
+                Text(soc.map { "\(Int($0.rounded()))%" } ?? "–")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(themeColor(theme.text))
                 if let caption {
                     Text(caption)
                         .font(.caption)

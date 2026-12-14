@@ -142,6 +142,26 @@ private struct EnergyWires: View {
     }
 }
 
+struct EnergyDetail: View {
+    let channel: EnergyFlow.Channel
+    let power: EnergyFlow
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(channel.label(power[channel]) + " · " + flowPower(power[channel]), systemImage: channel.symbol)
+                .bold()
+            Text(channel.detail(power))
+        }
+        .font(.subheadline)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("energy.detail")
+    }
+}
+
 struct EnergyHomeView: View {
     let snapshot: MobileDashboardSnapshot
     let sky: SkyTimes?
@@ -149,12 +169,14 @@ struct EnergyHomeView: View {
     let theme: EMSTheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selected: Date?
-    @State private var detail: Channel?
+    let separateDetail: Bool
+    let frames: [EnergyFlow.Frame]
+    @Binding var selected: Date?
+    @Binding var detail: EnergyFlow.Channel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("energy.motion") private var motion = true
     @State private var playing = false
-    @State private var frames = [Frame]()
+    @State private var narrowScene = false
 
     private static let illustrations = ["day", "dusk", "night"].reduce(into: [String: UIImage]()) { images, name in
         if let file = Bundle.main.path(forResource: name, ofType: "webp", inDirectory: "home") {
@@ -178,17 +200,14 @@ struct EnergyHomeView: View {
             TimelineView(.everyMinute) { tick in
                 scene(power, at: selected ?? tick.date)
             }
+            // Keep the scrubber still when time-specific labels appear or wrap.
+            if frames.count > 1 {
+                FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
+            }
             if let detail {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(detail.label(power[detail]) + " · " + flowPower(power[detail])).bold()
-                    Text(detail.detail(power))
+                if !separateDetail {
+                    EnergyDetail(channel: detail, power: power, theme: theme)
                 }
-                .font(.subheadline)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("energy.detail")
             } else if frame != nil {
                 Text("Home and car combined").font(.caption)
             } else if Channel.allCases.contains(where: { power[$0] == nil }) {
@@ -199,15 +218,9 @@ struct EnergyHomeView: View {
                 let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
                 Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
             }
-            if frames.count > 1 {
-                FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
-            }
         }
         .foregroundStyle(themeColor(theme.text))
-        .onChange(of: snapshot.energyStory, initial: true) {
-            frames = EnergyFlow.frames(snapshot.energyStory)
-            if frame == nil { selected = nil; playing = false }
-        }
+        .onChange(of: selected) { if selected == nil { playing = false } }
         .onChange(of: scenePhase) { if scenePhase != .active { playing = false } }
         .onDisappear { playing = false }
         .task(id: playing) {
@@ -261,26 +274,36 @@ struct EnergyHomeView: View {
     }
 
     @ViewBuilder private func scene(_ power: EnergyFlow, at date: Date) -> some View {
-        if let art = illustration(at: date) {
-            Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
-                .accessibilityHidden(true)
-                .overlay {
-                    EnergyWires(power: power, motion: motion, theme: theme)
-                    if typeSize <= .xLarge {
-                        GeometryReader { proxy in
-                            ForEach(Channel.allCases, id: \.self) { channel in
-                                pin(channel, power)
-                                    .position(x: proxy.size.width * channel.pin.x / 400,
-                                              y: proxy.size.height * channel.pin.y / 252)
-                            }
+        let art = illustration(at: date)
+        let showPins = !narrowScene && typeSize <= .xLarge
+        if let art {
+            illustrated(art, power: power, showPins: showPins)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 260 } action: { narrowScene = $0 }
+        }
+        if !showPins || art == nil { readings(power) }
+    }
+
+    private func illustrated(_ art: UIImage, power: EnergyFlow, showPins: Bool) -> some View {
+        Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+            .accessibilityHidden(true)
+            .overlay {
+                EnergyWires(power: power, motion: motion, theme: theme)
+                if showPins {
+                    GeometryReader { proxy in
+                        ForEach(Channel.allCases, id: \.self) { channel in
+                            pin(channel, power)
+                                .frame(width: proxy.size.width * 0.31)
+                                .position(x: proxy.size.width * channel.pin.x / 400,
+                                          y: proxy.size.height * channel.pin.y / 252)
                         }
                     }
                 }
-        }
-        if typeSize > .xLarge || illustration(at: date) == nil {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 135))]) {
-                ForEach(Channel.allCases, id: \.self) { channel in pin(channel, power) }
             }
+    }
+
+    private func readings(_ power: EnergyFlow) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 135))]) {
+            ForEach(Channel.allCases, id: \.self) { channel in pin(channel, power) }
         }
     }
 

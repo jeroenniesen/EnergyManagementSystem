@@ -107,7 +107,7 @@ struct SettingsView: View {
                             confirmForget = true
                         } label: {
                             Label(
-                                isDemo ? "Leave Demo" : "Forget Server / Sign Out",
+                                isDemo ? LocalizedStringKey("Leave Demo") : "Forget Server / Sign Out",
                                 systemImage: "rectangle.portrait.and.arrow.right"
                             )
                         }
@@ -118,7 +118,7 @@ struct SettingsView: View {
                     } footer: {
                         Text(
                             isDemo
-                                ? "Returns to the connection screen."
+                                ? LocalizedStringKey("Returns to the connection screen.")
                                 : "Removes the saved server address, tokens, and shared widget data from this device."
                         )
                     }
@@ -130,7 +130,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
                 }
             }
             .sheet(isPresented: $showsPairingScanner) {
@@ -140,11 +140,11 @@ struct SettingsView: View {
                 }
             }
             .confirmationDialog(
-                isDemo ? "Leave demo?" : "Forget this server?",
+                isDemo ? LocalizedStringKey("Leave demo?") : "Forget this server?",
                 isPresented: $confirmForget,
                 titleVisibility: .visible
             ) {
-                Button(isDemo ? "Leave Demo" : "Forget Server / Sign Out", role: .destructive) {
+                Button(isDemo ? LocalizedStringKey("Leave Demo") : "Forget Server / Sign Out", role: .destructive) {
                     if !isDemo { pushRegistration.disconnect() }
                     dashboardStore.forgetServer()
                     dismiss()
@@ -153,7 +153,7 @@ struct SettingsView: View {
             } message: {
                 Text(
                     isDemo
-                        ? "You can reconnect or open the demo again from the connection screen."
+                        ? LocalizedStringKey("You can reconnect or open the demo again from the connection screen.")
                         : "This device will forget the server address and tokens. Your EMS server is not deleted."
                 )
             }
