@@ -352,6 +352,76 @@ final class DemoModeUITests: XCTestCase {
 
     #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
     @MainActor
+    func testTabletopKeepsViewsAndControlsAcrossTheFold() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UITestDivision", "-UITestHorizontal"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any)[id].firstMatch
+        }
+        let solar = app.buttons["energy.solar"]
+        XCTAssertTrue(solar.waitForExistence(timeout: 8))
+        XCTAssertTrue(element("dashboard.duo.tabletop").exists)
+        let time = element("energy.time")
+        XCTAssertTrue(time.exists)
+        XCTAssertLessThan(solar.frame.maxY + 24, time.frame.minY)
+        XCTAssertEqual(app.buttons.matching(identifier: "energy.play").count, 1)
+        solar.tap()
+        let detail = element("energy.detail")
+        XCTAssertTrue(detail.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(detail.frame.minY, time.frame.maxY)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Tabletop"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        tabButton(app, "Insights").tap()
+        XCTAssertTrue(element("insights.duo.tabletop").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("insights.bill.paid").exists)
+        tabButton(app, "Car").tap()
+        XCTAssertTrue(element("car.trip").waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(element("car.tab.content").frame.minY, element("car.trip").frame.minY + 24)
+        tabButton(app, "Activity").tap()
+        let first = element("activity.entry.first")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        let event = element("activity.detail")
+        XCTAssertTrue(event.waitForExistence(timeout: 4))
+        XCTAssertLessThan(event.frame.minY, first.frame.minY)
+        tabButton(app, "Chat").tap()
+        XCTAssertTrue(element("chat.guidance").waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(element("chat.question.field").frame.minY, element("chat.guidance").frame.minY)
+    }
+
+    @MainActor
+    func testWideFlatHorizontalDivisionUsesPortraitDashboard() throws {
+        guard #available(iOS 27.1, *),
+              ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" else {
+            throw XCTSkip("Use the wide simulator to inject a flat horizontal division.")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UITestDivision", "-UITestHorizontal", "-UITestFlat"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        XCTAssertTrue(app.buttons["energy.solar"].waitForExistence(timeout: 8))
+        guard app.frame.width >= 800 else { throw XCTSkip("Requires a wide viewport.") }
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.duo.portrait"].firstMatch.exists)
+        let advice = app.buttons["dashboard.washTip"]
+        let car = app.buttons["dashboard.car"]
+        XCTAssertTrue(advice.exists && car.exists)
+        XCTAssertGreaterThan(advice.frame.minY, app.buttons["energy.home"].frame.maxY)
+        XCTAssertLessThan(advice.frame.maxX, car.frame.minX)
+        XCTAssertEqual(advice.frame.minY, car.frame.minY, accuracy: 3)
+    }
+
+    @MainActor
     func testFlatAndFoldedDashboardGeometry() throws {
         guard #available(iOS 27.1, *),
               ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" else {

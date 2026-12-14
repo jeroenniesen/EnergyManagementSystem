@@ -27,53 +27,46 @@ struct InsightsView: View {
 
                 DuoViewport { layout in
                     ScrollViewReader { proxy in
-                        ScrollView {
-                            if let columns = layout.columns {
-                                columns.arrange {
-                                    VStack(alignment: .leading, spacing: 16) {
-                                        reportHeader
-                                        if let report = store.report, report.flows.hasData {
-                                            bill
-                                            sinceInstall
-                                            actBlock(report: report)
-                                            ScoreExplanationGrid(report: report, previous: store.previousReport,
-                                                                 period: store.period, theme: theme)
-                                            batteryCycles
-                                            detailBlock(report: report)
-                                        } else {
-                                            emptyReport
-                                        }
-                                    }
-                                    .padding()
-                                } trailing: {
-                                    if let report = store.report, report.flows.hasData {
+                        Group {
+                            if let table = layout.table {
+                                table.arrange {
+                                    ScrollView { reportOverview(includeHeader: false) }
+                                } lower: {
+                                    ScrollView {
                                         VStack(alignment: .leading, spacing: 16) {
-                                            MoneyWherePanel(report: report, period: store.period, theme: theme)
-                                            expensiveMoments(report)
+                                            header
+                                            reportBreakdown
+                                            reportActions
                                         }
                                         .padding()
                                     }
                                 }
                                 .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("insights.duo.columns")
-                            } else {
-                                VStack(alignment: .leading, spacing: 16) {
-                                    reportHeader
-                                    if let report = store.report, report.flows.hasData {
-                                        bill
-                                        sinceInstall
-                                        MoneyWherePanel(report: report, period: store.period, theme: theme)
-                                        expensiveMoments(report)
-                                        actBlock(report: report)
-                                        ScoreExplanationGrid(report: report, previous: store.previousReport,
-                                                             period: store.period, theme: theme)
-                                        batteryCycles
-                                        detailBlock(report: report)
-                                    } else {
-                                        emptyReport
+                                .accessibilityIdentifier("insights.duo.tabletop")
+                            } else if let columns = layout.columns {
+                                ScrollView {
+                                    columns.arrange {
+                                        reportOverview(includeHeader: true)
+                                    } trailing: {
+                                        VStack(alignment: .leading, spacing: 16) {
+                                            reportBreakdown
+                                            reportActions
+                                        }
+                                        .padding()
                                     }
+                                    .accessibilityElement(children: .contain)
+                                    .accessibilityIdentifier("insights.duo.columns")
                                 }
-                                .padding()
+                            } else {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 16) {
+                                        reportHeader
+                                        amounts
+                                        reportBreakdown
+                                        reportActions
+                                    }
+                                    .padding()
+                                }
                             }
                         }
                         .onChange(of: savingsRequest, initial: true) { _, request in
@@ -101,8 +94,47 @@ struct InsightsView: View {
         }
     }
 
+    private func reportOverview(includeHeader: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if includeHeader { header }
+            staleNotice
+            amounts
+        }
+        .padding()
+    }
+
+    @ViewBuilder private var amounts: some View {
+        if store.report?.flows.hasData == true {
+            bill
+            sinceInstall
+        } else {
+            emptyReport
+        }
+    }
+
+    @ViewBuilder private var reportBreakdown: some View {
+        if let report = store.report, report.flows.hasData {
+            MoneyWherePanel(report: report, period: store.period, theme: theme)
+            expensiveMoments(report)
+        }
+    }
+
+    @ViewBuilder private var reportActions: some View {
+        if let report = store.report, report.flows.hasData {
+            actBlock(report: report)
+            ScoreExplanationGrid(report: report, previous: store.previousReport,
+                                 period: store.period, theme: theme)
+            batteryCycles
+            detailBlock(report: report)
+        }
+    }
+
     @ViewBuilder private var reportHeader: some View {
         header
+        staleNotice
+    }
+
+    @ViewBuilder private var staleNotice: some View {
         if store.isStale {
             StaleBanner(lastUpdatedAt: store.lastUpdatedAt, theme: theme)
         }
