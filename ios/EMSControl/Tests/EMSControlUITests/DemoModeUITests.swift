@@ -368,7 +368,11 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(element("dashboard.duo.tabletop").exists)
         let time = element("energy.time")
         XCTAssertTrue(time.exists)
-        XCTAssertLessThan(solar.frame.maxY + 24, time.frame.minY)
+        for name in ["solar", "grid", "battery", "home", "car"] {
+            let pin = app.buttons["energy." + name]
+            XCTAssertTrue(pin.isHittable, "The upper pane should show " + name + " without scrolling.")
+            XCTAssertLessThan(pin.frame.maxY + 24, app.buttons["energy.play"].frame.minY)
+        }
         XCTAssertEqual(app.buttons.matching(identifier: "energy.play").count, 1)
         solar.tap()
         let detail = element("energy.detail")

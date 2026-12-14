@@ -351,7 +351,10 @@ struct EnergyHomeView: View {
                 HStack(spacing: 3) {
                     Image(systemName: channel.symbol).foregroundStyle(channel.color)
                     Text(label).foregroundStyle(themeColor(theme.muted))
-                }.font(.caption2.weight(.medium))
+                }
+                .font(.caption2.weight(.medium))
+                .lineLimit(typeSize > .xLarge ? nil : 1)
+                .minimumScaleFactor(0.82)
                 Text(value).font(.footnote.weight(.bold)).monospacedDigit()
             }
             .padding(.horizontal, 6)

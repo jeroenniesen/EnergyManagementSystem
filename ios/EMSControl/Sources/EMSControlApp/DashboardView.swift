@@ -230,22 +230,30 @@ struct DashboardView: View {
                                         channel: EnergyFlow.Channel?, time: Date?) -> some View {
         switch layout {
         case let .tabletop(table):
+            // On a shallow upper pane, give the illustration all the available
+            // height. Keep the status in the lower scroll view with its controls.
+            let shallow = table.top < 344 || typeSize > .large
+            let inset: CGFloat = shallow ? 6 : 12
+            let reserved: CGFloat = shallow ? 44 : 168
+            let width = min(460, max(260, (table.top - reserved) * 400 / 252))
             table.arrange {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
-                        let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
-                        statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: true)
-                        energyView(snapshot, separate: true, part: .illustration,
-                                   limit: min(460, max(260, (table.top - 154) * 400 / 252)))
+                        if !shallow {
+                            if let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                            let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+                            statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: true)
+                        }
+                        energyView(snapshot, separate: true, part: .illustration, limit: width)
                     }
                     .dashboardCard(theme)
-                    .padding(12)
+                    .padding(inset)
                 }
             } lower: {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        currentState(snapshot, separateDetail: true, part: .timeline)
+                        if shallow, let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                        currentState(snapshot, separateDetail: true, part: .timeline, showStatus: shallow)
                         selection(channel, time, snapshot)
                         if let change = snapshot.exportChange, change.isVisibleOnHome {
                             SalderingCard(change: change, theme: theme).dashboardCard(theme)
@@ -579,10 +587,10 @@ struct DashboardView: View {
     }
 
     private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool,
-                              part: EnergyHomeView.Part = .all, limit: CGFloat? = nil) -> some View {
+                              part: EnergyHomeView.Part = .all, limit: CGFloat? = nil, showStatus: Bool = true) -> some View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
         return VStack(alignment: .leading, spacing: 12) {
-            if part != .timeline {
+            if showStatus {
                 statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: separateDetail)
             }
             let energy = energyView(snapshot, separate: separateDetail, part: part, limit: limit)
