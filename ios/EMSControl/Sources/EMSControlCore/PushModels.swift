@@ -72,6 +72,22 @@ public struct PushExtraChoices: Equatable, Sendable {
     }
 }
 
+/// The outcome of an end-to-end relay push test (#502).
+public enum RelayPushTestOutcome: Equatable, Sendable {
+    case sent, notAtHome, notRegistered, miniNotEnrolled, rateLimited, failed
+
+    public var messageKey: String {
+        switch self {
+        case .sent: "push.relayTestSent"
+        case .notAtHome: "push.relayTestNotAtHome"
+        case .notRegistered: "push.relayTestNotRegistered"
+        case .miniNotEnrolled: "push.relayTestMiniNotEnrolled"
+        case .rateLimited: "push.testRateLimited"
+        case .failed: "push.relayTestFailed"
+        }
+    }
+}
+
 public struct PushTestResult: Decodable, Sendable {
     public let sent: Int
     public let failed: Int
