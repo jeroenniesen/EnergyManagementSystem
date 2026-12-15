@@ -263,3 +263,13 @@ unsupported language or a body without `language`.
 fee, refund flag, `price_source`, `live_provider`). The choice itself is written with
 `POST /api/settings` (`prices.supplier`, `prices.supplier_markup_eur_per_kwh`, …; restart applies).
 Relay: `GET /v1/supplier-presets` (public, cacheable for an hour).
+
+## Tibber home details
+
+`GET /api/tibber/home` (read-only): what the household's Tibber account knows about the house,
+used as suggestions in Setup (location) and Settings (main fuse). Returns `available`, `error`
+(`no_token` | `no_home` | `unavailable` | null) and `home` with `time_zone`, `main_fuse_a`,
+`fuse_suggestions` (presets matching the amperage; phases are unknown), `latitude`/`longitude`,
+`grid_company`, `estimated_annual_kwh`, `subscription_status`, `subscription_valid_to` and
+`price_split_today` (today's mean `total`/`energy`/`tax` in €/kWh, observation only: the planner
+does not use it). Separate query from the price path, cached 6 h, never writes settings.

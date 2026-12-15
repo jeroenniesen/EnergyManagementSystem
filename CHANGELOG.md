@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- With Tibber, Setup now fills in your home's location from your Tibber address (check the pin
+  and save). Settings shows the main fuse size Tibber knows for your home, so you only pick one
+  or three phases. Nothing is changed until you save.
+
 ## [0.9.0] - 2026-12-15
 
 - On the home network, a paired iPhone can now show your battery towers, energy meters,

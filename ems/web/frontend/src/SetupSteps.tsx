@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { SetupMap } from "./SetupMap";
+import { loadTibberHome } from "./tibberHome";
 import { SETUP_DISCOVERY, SETUP_EV, SETUP_LOCATION } from "./setupCopy";
 import {
   parseLatLon,
@@ -212,7 +213,26 @@ export function LocationStep({
   const [hint, setHint] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [fromTibber, setFromTibber] = useState(false);
+  const touchedRef = useRef(false); // the user typed or picked: never overwrite with Tibber's
   const rs = useRestartHandle();
+
+  useEffect(() => {
+    // No location yet: offer the coordinates of the Tibber address (the user still saves).
+    if (locationSet) return;
+    let cancelled = false;
+    void loadTibberHome().then((home) => {
+      if (cancelled || touchedRef.current) return;
+      if (!home || home.latitude == null || home.longitude == null) return;
+      setLat(String(home.latitude));
+      setLon(String(home.longitude));
+      setFromTibber(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     readSettingsValues()
@@ -300,10 +320,17 @@ export function LocationStep({
       {(rs.phase === "form" || rs.pollTimedOut) && (
         <>
           <p className="setup-wizard-hint">{SETUP_LOCATION.hint}</p>
+          {fromTibber && (
+            <p className="setup-wizard-hint" role="status" data-testid="setup-location-from-tibber">
+              {SETUP_LOCATION.fromTibber}
+            </p>
+          )}
           <SetupMap
             lat={pinLat}
             lon={pinLon}
             onPick={(la, lo) => {
+              touchedRef.current = true;
+              setFromTibber(false);
               setLat(String(la));
               setLon(String(lo));
             }}
@@ -317,7 +344,11 @@ export function LocationStep({
                 data-testid="setup-lat"
                 inputMode="decimal"
                 value={lat}
-                onChange={(e) => setLat(e.target.value)}
+                onChange={(e) => {
+                  touchedRef.current = true;
+                  setFromTibber(false);
+                  setLat(e.target.value);
+                }}
               />
             </div>
             <div>
@@ -328,7 +359,11 @@ export function LocationStep({
                 data-testid="setup-lon"
                 inputMode="decimal"
                 value={lon}
-                onChange={(e) => setLon(e.target.value)}
+                onChange={(e) => {
+                  touchedRef.current = true;
+                  setFromTibber(false);
+                  setLon(e.target.value);
+                }}
               />
             </div>
             <div>
