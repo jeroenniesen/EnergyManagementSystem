@@ -17,6 +17,8 @@ public final class InsightsStore {
     public private(set) var batteryCycles: BatteryCyclesSnapshot?
     /// Saved since install + payback range; nil on older servers (best effort).
     public private(set) var sinceInstall: SinceInstallSnapshot?
+    /// Tibber's own billed totals for this period; nil when not on Tibber or on older servers.
+    public private(set) var tibberBill: TibberBillSnapshot?
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
     /// When the last successful load completed. Drives the "last updated" / stale label.
@@ -91,11 +93,13 @@ public final class InsightsStore {
         async let previousReport = try? client.fetchReport(period: period, anchor: previousAnchor)
         async let previousFinance = try? client.fetchFinance(period: period, anchor: previousAnchor)
         async let sinceInstall = try? client.fetchSinceInstall()
-        let (prevReport, prevFinance, since) = await (previousReport, previousFinance, sinceInstall)
+        async let tibber = try? client.fetchTibberBill(period: period, anchor: anchor)
+        let (prevReport, prevFinance, since, bill) = await (previousReport, previousFinance, sinceInstall, tibber)
         guard id == requestID, !Task.isCancelled else { return }
         self.previousReport = prevReport
         self.previousFinance = prevFinance
         self.sinceInstall = since
+        self.tibberBill = bill
     }
 
     public func setClient(_ client: APIClient?) {
@@ -161,6 +165,7 @@ public final class InsightsStore {
         previousReport = nil
         previousFinance = nil
         sinceInstall = nil
+        tibberBill = nil
         errorMessage = nil
         lastUpdatedAt = nil
         isStale = false

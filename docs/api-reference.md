@@ -273,3 +273,11 @@ used as suggestions in Setup (location) and Settings (main fuse). Returns `avail
 `grid_company`, `estimated_annual_kwh`, `subscription_status`, `subscription_valid_to` and
 `price_split_today` (today's mean `total`/`energy`/`tax` in €/kWh, observation only: the planner
 does not use it). Separate query from the price path, cached 6 h, never writes settings.
+
+`GET /api/tibber/bill?period=day|week|month|year&date=YYYY-MM-DD` (read-only, also on the remote
+allowlist): what Tibber billed for the report window. Returns `period`, `label`, `partial`,
+`available`, `error` (`no_token` | `unavailable` | null) and, when available, `days_in_window`,
+`days_with_data`, `through` (last billed day), `import_kwh`, `cost_eur` (incl. VAT, no fixed
+fees), `export_kwh`, `profit_eur`, `net_eur` (cost − profit) and `days[]`. Tibber's data runs
+about a day behind; today is never asked. Days are cached in the cache store (final days for a
+year, recent or missing ones for 6 h); a window is fetched in chunks of at most 31 days.

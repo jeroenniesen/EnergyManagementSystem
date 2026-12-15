@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- With Tibber, Insights shows what Tibber itself billed for the period (usage, feed-in and the
+  net amount, without fixed fees) under "Je rekening", in the app and on the web. Tibber's
+  figures run about a day behind.
+
 - With Tibber, Setup now fills in your home's location from your Tibber address (check the pin
   and save). Settings shows the main fuse size Tibber knows for your home, so you only pick one
   or three phases. Nothing is changed until you save.

@@ -48,6 +48,7 @@ REMOTE_READ_PATHS: frozenset[str] = frozenset({
     "/api/savings",
     "/api/finance",
     "/api/savings/since-install",
+    "/api/tibber/bill",           # Tibber's billed totals per period (cached, no settings)
     "/api/report",
     "/api/digest",
     "/api/energy-story",
