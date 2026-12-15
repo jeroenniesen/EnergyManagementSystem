@@ -10,9 +10,8 @@
 //                           are rendered by Insights itself, below these).
 // The iOS app renders the same blocks with the same words (InsightsView.swift).
 // Read-only: nothing here writes settings or touches the battery.
-import { useEffect, useState } from "react";
-
-import { apiFetch } from "./auth";
+import { useFinance, type FinResp } from "./FinanceSection";
+import { SavingsExplorer } from "./ResidentViews";
 import { eur, eurPerKwh, eurWhole } from "./format";
 import { locale, localized } from "./i18n";
 
@@ -43,14 +42,6 @@ export type CostInsights = {
 };
 export type GasLine = { m3: number; eur: number };
 type Period = "day" | "week" | "month" | "year";
-
-type FinTotals = {
-  grid_cost_eur: number | null;
-  battery_cost_eur: number | null;
-  saved_eur: number | null;
-  days_with_data: number;
-};
-type FinResp = { partial: boolean; totals: FinTotals };
 
 const NL_PREV: Record<Period, string> = { day: "gisteren", week: "vorige week", month: "vorige maand", year: "vorig jaar" };
 const EN_PREV: Record<Period, string> = { day: "yesterday", week: "last week", month: "last month", year: "last year" };
@@ -160,24 +151,8 @@ export function shiftAnchor(anchor: string, period: Period): string {
 }
 
 /** Block 1 — what you paid, how it compares, what solar + battery saved. */
-export function BillHero({ period, anchor }: { period: Period; anchor: string }) {
-  const [cur, setCur] = useState<FinResp | null>(null);
-  const [prev, setPrev] = useState<FinResp | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const get = (date: string) =>
-      apiFetch(`/api/finance?period=${period}&date=${date}`)
-        .then((r) => (r.ok ? (r.json() as Promise<FinResp>) : null))
-        .catch(() => null);
-    setCur(null);
-    setPrev(null);
-    void get(anchor).then((v) => alive && setCur(v));
-    void get(shiftAnchor(anchor, period)).then((v) => alive && setPrev(v));
-    return () => {
-      alive = false;
-    };
-  }, [period, anchor]);
+export function BillHero({ period, anchor, cur }: { period: Period; anchor: string; cur: FinResp | null }) {
+  const { fin: prev } = useFinance(period, shiftAnchor(anchor, period), true);
 
   if (!cur || cur.totals.days_with_data === 0) return null;
   const paid = cur.totals.grid_cost_eur;
@@ -198,7 +173,7 @@ export function BillHero({ period, anchor }: { period: Period; anchor: string })
   }
   return (
     <section className="bill-hero" data-testid="bill-hero" aria-label={MONEY_T.billTitle}>
-      <h3 className="sr-only">{MONEY_T.billTitle}</h3>
+      <h3 className="card-title">{MONEY_T.billTitle}</h3>
       {paid == null ? (
         <p className="bill-note" data-testid="bill-no-prices">{MONEY_T.noPrices}</p>
       ) : (
@@ -215,13 +190,16 @@ export function BillHero({ period, anchor }: { period: Period; anchor: string })
           {saved != null && (
             <div>
               <div className="bill-label">{MONEY_T.saved}</div>
-              <div className="bill-big" data-testid="bill-saved">{eur(saved)}</div>
+              <div className={saved > 0 ? "bill-big bill-positive" : "bill-big"} data-testid="bill-saved">{eur(saved)}</div>
               {cur.totals.battery_cost_eur != null && (
                 <span className="bill-note">{MONEY_T.wear(eur(cur.totals.battery_cost_eur))}</span>
               )}
             </div>
           )}
         </div>
+      )}
+      {saved != null && cur.outlook && cur.days && (
+        <SavingsExplorer key={period + anchor} days={cur.days} period={period} outlook={cur.outlook} />
       )}
     </section>
   );

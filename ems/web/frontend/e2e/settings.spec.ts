@@ -161,7 +161,15 @@ test.describe("EMS settings", () => {
     await expect(summary.locator("dd")).toHaveText(["192.0.2.10", "192.0.2.11", "Niet ingesteld"]);
     await page.getByTestId("group-battery").click();
     await expect(summary.locator("dd")).toHaveText(["192.0.2.20", "192.0.2.21", "192.0.2.22", "8091"]);
+    const layout = () => summary.locator("dl > div").evaluateAll(items =>
+      items.map(item => item.getBoundingClientRect().top)
+    );
+    expect(new Set(await layout()).size).toBe(2);
     await expect(page.getByTestId("field-battery.usable_kwh")).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(new Set(await layout()).size).toBe(4);
+    expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByTestId("group-site").click();
     await expect(summary.locator("dd")).toHaveText(["0°", "-4,125°"]);
     await expect(summary).not.toContainText("standaardwaarden");

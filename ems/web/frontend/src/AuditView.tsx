@@ -64,7 +64,7 @@ function when(ts: string, timeZone?: string): string {
 
 export function AuditView() {
   const nl = locale().startsWith("nl");
-  const [upcoming,setUpcoming] = useState<Planned[]>([]);
+  const [upcoming, setUpcoming] = useState<Planned[] | null>(null);
   const [zone,setZone] = useState<string>();
   const [search,setSearch] = useState("");
   const names: Record<string,string> = nl ? {
@@ -75,6 +75,7 @@ export function AuditView() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [scope, setScope] = useState<"all" | "battery" | "manual" | "planned">("all");
   const [fetchGen, setFetchGen] = useState(0);
 
   const retry = useCallback(() => setFetchGen((g) => g + 1), []);
@@ -83,14 +84,14 @@ export function AuditView() {
     let alive = true;
     setErr(null);
     setEntries(null);
-    setUpcoming([]);
+    setUpcoming(null);
     const url = "/api/audit?limit=200" + (filter ? `&category=${filter}` : "&timeline=true");
     apiFetch(url)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("http"))))
       .then((b) => {
         if (alive) {
           setEntries(b.entries ?? []);
-          setUpcoming(b.upcoming ?? []);
+          setUpcoming(b.upcoming ?? null);
           if (b.time_zone) setZone(b.time_zone);
         }
       })
@@ -105,23 +106,43 @@ export function AuditView() {
     };
   }, [filter, fetchGen]);
 
-  const visible = entries?.filter(e => [e.summary,e.explanation,e.result,e.category,e.state && names[e.state]]
-    .join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  const query = search.trim().toLowerCase();
+  const matches = (labels: Array<string | undefined>) => labels.join(" ").toLowerCase().includes(query);
+  const planned = (upcoming ?? []).filter(b => matches([b.action, names[b.action], when(b.start, zone)]));
+  const visible = entries?.filter(e => {
+    if (scope === "manual" && e.state !== "manual" && e.category !== "manual_override") return false;
+    if (scope === "battery" && e.category !== "battery_decision") return false;
+    return matches([e.summary, e.explanation, e.result, e.category, T.cat[e.category], e.state, e.state && names[e.state]]);
+  });
+  const groups = [
+    ["all", nl ? "Alles" : "All"],
+    ["battery", nl ? "Batterij" : "Battery"],
+    ["manual", nl ? "Handmatig" : "Manual"],
+    ["planned", nl ? "Gepland" : "Planned"],
+  ] as const;
   return (
     <section data-testid="audit" className="resident-activity">
-      {!search && upcoming.length > 0 && <div className="resident-panel" data-testid="upcoming">
+      <div className="activity-tabs glass-bar" role="group" aria-label={nl ? "Activiteit tonen" : "Show activity"}>
+        {groups.map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={scope === key} data-testid={"activity-" + key}
+            onClick={() => { setScope(key); setFilter(""); }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {(scope === "all" || scope === "planned") && planned.length > 0 && <div className="resident-panel" data-testid="upcoming">
         <strong>{nl ? "Gepland · nog niet uitgevoerd" : "Planned · not yet executed"}</strong>
-        {upcoming.map(b => <div key={b.start+b.action} className="resident-row">
+        {planned.map(b => <div key={b.start+b.action} className="resident-row">
           <span>{names[b.action] ?? b.action.replaceAll("_"," ")}</span>
           <time dateTime={b.start}>{when(b.start,zone)} – {when(b.end,zone)}</time>
         </div>)}
       </div>}
-      <div className="override-head">
+      {scope === "all" && <div className="override-head">
         <span className="metric-label">{T.title}</span>
         <select
           className="audit-filter"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => { setScope("all"); setFilter(e.target.value); }}
           aria-label={T.filterAria}
           data-testid="audit-filter"
         >
@@ -133,7 +154,7 @@ export function AuditView() {
           <option value="car_departure">{T.cat.car_departure}</option>
           <option value="auth">{T.access}</option>
         </select>
-      </div>
+      </div>}
       {err && (
         <div className="error" role="alert" data-testid="audit-error">
           <p>{err}</p>
@@ -149,8 +170,14 @@ export function AuditView() {
         <button type="button" onClick={retry}>{nl ? "Vernieuwen" : "Refresh"}</button>
       </div>
       {!err && entries === null ? (
-        <div className="loading">Reading the change log…</div>
-      ) : !err && visible && visible.length === 0 ? (
+        <div className="loading">{nl ? "Activiteit laden…" : "Reading the change log…"}</div>
+      ) : !err && scope === "planned" ? (
+        planned.length === 0 && <p className="plan-reason" data-testid="audit-empty">
+          {upcoming === null
+            ? (nl ? "De planning is nu niet beschikbaar." : "The schedule is currently unavailable.")
+            : (nl ? "Geen geplande activiteiten gevonden" : "No scheduled activities found")}
+        </p>
+      ) : !err && visible && visible.length === 0 && !(scope === "all" && planned.length > 0) ? (
         <p className="plan-reason" data-testid="audit-empty">
           {search ? (nl ? "Geen resultaten" : "No results") : (nl ? "Nog geen activiteit" : "No changes recorded yet — decisions appear here as the system runs.")}
         </p>

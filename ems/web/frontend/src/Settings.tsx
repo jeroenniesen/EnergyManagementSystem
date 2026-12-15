@@ -45,7 +45,7 @@ import {
 } from "./labels";
 import { attachNumberInputWheel, resolveNumberBlur } from "./numberInput";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
-import { Icon, SectionIcon } from "./icons";
+import { Icon, SectionIcon, type IconName } from "./icons";
 import { VacationSettings } from "./VacationCard";
 
 /** Display labels for setting enum tokens that humanize() alone would mangle. */
@@ -349,7 +349,9 @@ export const COMMISSIONING_KEYS = new Set([
   "site.lat", "site.lon",
 ]);
 
-function connectionRows(group: string, values: Values): [string, string | undefined][] {
+type ConnectionRow = [label: string, value: string | undefined, icon?: IconName];
+
+function connectionRows(group: string, values: Values): ConnectionRow[] {
   function address(key: string) {
     return values[key]?.toString().trim();
   }
@@ -362,16 +364,16 @@ function connectionRows(group: string, values: Values): [string, string | undefi
   switch (group) {
     case "meters":
       return [
-        [tr("Netmeter (P1)", "Grid meter (P1)"), address("meters.p1_ip")],
-        [tr("Zonnemeter", "Solar meter"), address("meters.solar_ip")],
-        [tr("Laadpaalmeter", "EV meter"), address("meters.car_ip")],
+        [tr("Netmeter (P1)", "Grid meter (P1)"), address("meters.p1_ip"), "grid"],
+        [tr("Zonnemeter", "Solar meter"), address("meters.solar_ip"), "solar"],
+        [tr("Laadpaalmeter", "EV meter"), address("meters.car_ip"), "car"],
       ];
     case "battery": {
       const extra = address("battery.indevolt_ips_extra")?.split(",").map(ip => ip.trim()).filter(Boolean) ?? [];
       return [
-        [tr("Hoofdbatterij", "Main tower"), address("battery.indevolt_ip")],
-        ...extra.map((ip, i): [string, string] => [tr("Batterij", "Tower") + " " + (i + 2), ip]),
-        [tr("API-poort", "API port"), address("battery.indevolt_port")],
+        [tr("Hoofdbatterij", "Main tower"), address("battery.indevolt_ip"), "battery-tower"],
+        ...extra.map((ip, i): ConnectionRow => [tr("Batterij", "Tower") + " " + (i + 2), ip, "battery-tower"]),
+        [tr("API-poort", "API port"), address("battery.indevolt_port"), "grid"],
       ];
     }
     case "site":
@@ -394,13 +396,26 @@ function SetupSummary({ group, values, schema, onOpenSetup }: {
   const matchesDefaults = group === "site" && ["site.lat", "site.lon"].every(key =>
     typeof values[key] === "number" && values[key] === schema.find(f => f.key === key)?.default
   );
+  const rows = connectionRows(group, values);
   return (
     <section className="settings-connections" data-testid="settings-setup-link">
-      <h3 className="settings-group-title">{SETTINGS_SETUP_LINK[group]}</h3>
-      <dl>
-        {connectionRows(group, values).map(([label, value]) => (
+      <div className="connection-heading">
+        <h3 className="settings-group-title">{SETTINGS_SETUP_LINK[group]}</h3>
+        {onOpenSetup && (
+          <button type="button" data-testid="settings-rerun-setup"
+            onClick={() => {
+              writeSessionFlag(SETUP_FOCUS_KEY, true);
+              onOpenSetup();
+            }}>
+            <Icon name="settings" />
+            {SETTINGS_SETUP_LINK.button}
+          </button>
+        )}
+      </div>
+      <dl className={rows.length % 3 ? "connection-pairs" : undefined}>
+        {rows.map(([label, value, icon]) => (
           <div key={label}>
-            <dt>{label}</dt>
+            <dt>{icon && <Icon name={icon} />}{label}</dt>
             <dd>{value || <span>{value === undefined
               ? tr("Niet beschikbaar", "Unavailable") : tr("Niet ingesteld", "Not configured")}</span>}</dd>
           </div>
@@ -408,15 +423,6 @@ function SetupSummary({ group, values, schema, onOpenSetup }: {
       </dl>
       {group === "site" && <p className="settings-group-hint">{SETTINGS_SETUP_LINK.locationHint}</p>}
       {matchesDefaults && <p className="settings-group-hint">{SETTINGS_SETUP_LINK.defaultHint}</p>}
-      {onOpenSetup && (
-        <button type="button" className="btn-ghost" data-testid="settings-rerun-setup"
-          onClick={() => {
-            writeSessionFlag(SETUP_FOCUS_KEY, true);
-            onOpenSetup();
-          }}>
-          {SETTINGS_SETUP_LINK.button}
-        </button>
-      )}
     </section>
   );
 }

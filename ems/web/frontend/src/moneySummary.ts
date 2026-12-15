@@ -40,6 +40,20 @@ function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// Only draw a cumulative line for a continuous series. A missing day is not zero.
+export function savingsTrend(days: FinanceDay[] | undefined, now: Date) {
+  const today = ymd(now);
+  const rows = days?.filter(row => row.day <= today);
+  if (!rows || rows.length < 2) return;
+  const points = [0];
+  for (const [index, row] of rows.entries()) {
+    if (row.saved_eur == null || !Number.isFinite(row.saved_eur)
+      || row.day !== ymd(new Date(now.getFullYear(), now.getMonth(), index + 1))) return;
+    points.push(points[points.length - 1] + row.saved_eur);
+  }
+  return points;
+}
+
 export function buildMoneySummary(input: {
   month: FinanceTotals | null;
   monthDays?: FinanceDay[] | null;

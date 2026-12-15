@@ -135,7 +135,7 @@ export const SETTINGS_SETUP_LINK = localized({
     site: "Locatie van je woning",
     locationHint: "EMS gebruikt deze coördinaten voor Forecast.Solar, ook als reserve voor Solcast, en voor zonsopkomst en zonsondergang.",
     defaultHint: "Deze coördinaten komen overeen met de standaardwaarden van EMS. Controleer je locatie bij Inrichten.",
-    button: "Setup opnieuw doorlopen",
+    button: "Inrichten",
   },
   en: {
     meters: "Meter addresses",
@@ -143,6 +143,6 @@ export const SETTINGS_SETUP_LINK = localized({
     site: "Home location",
     locationHint: "EMS uses these coordinates for sunrise, sunset and Forecast.Solar, including when Solcast is unavailable.",
     defaultHint: "These coordinates match the EMS defaults. Check your location in Setup.",
-    button: "Run setup again",
+    button: "Open setup",
   },
 });

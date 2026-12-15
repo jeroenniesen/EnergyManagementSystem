@@ -1,0 +1,243 @@
+/* Shared web surfaces. Keep content opaque and reserve glass for controls.
+   All tints use the same semantic tokens as the charts, including in auto mode. */
+:root {
+  --radius: 21px;
+  --glass-edge: rgb(255 255 255 / 22%);
+  --glass-fill: color-mix(in srgb, var(--panel-2) 85%, transparent);
+  --selected: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  --card-shadow: 0 4px 18px rgb(3 23 30 / 7%);
+}
+:root[data-theme="light"] {
+  --glass-edge: rgb(255 255 255 / 90%);
+  --glass-fill: rgb(255 255 255 / 77%);
+}
+.app { max-width: 1180px; }
+.sky::after {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 88%, transparent), var(--bg) 96%);
+}
+.app .topbar {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 20px 10px;
+}
+.topbar h1 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 1.35rem;
+}
+.topbar h1 svg, .hero-kicker svg { color: var(--accent-text); }
+.glass-bar, .energy-hero .control-pill, .insights .period-picker {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 32px;
+  background: var(--panel-2);
+  box-shadow: inset 0 1px 2px var(--glass-edge), 0 3px 14px rgb(0 20 30 / 10%);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-bar, .energy-hero .control-pill, .insights .period-picker {
+    background: linear-gradient(155deg, var(--glass-fill), color-mix(in srgb, var(--panel) 90%, transparent));
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    backdrop-filter: blur(22px) saturate(135%);
+  }
+}
+.topbar .nav-btn, .topbar .notif-bell, .manage-tab, .period-picker .period-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 28px;
+  font-size: .91rem;
+  font-weight: 580;
+  line-height: 1.25;
+}
+.topbar .nav-btn svg, .notif-bell svg, .plan-links svg, .hero-kicker svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.topbar .nav-btn.nav-active, .manage-tab.active, .period-picker .period-active {
+  background: var(--selected);
+  color: var(--accent-text);
+  border-color: var(--line);
+  font-weight: 680;
+}
+.nav-tools { justify-self: end; position: relative; z-index: 1; }
+.nav-tools .nav-btn, .nav-tools .notif-bell { width: 44px; padding: 0; color: var(--accent-text); }
+.nav-tools .notif-bell-wrap { position: static; }
+.nav-tools .notif-panel { right: 0; padding: 16px; max-width: calc(100vw - 24px); }
+.notif-preferences {
+  display: block; padding: 10px 0 0; color: var(--accent-text); font-size: .88rem;
+  text-underline-offset: 3px; align-self: flex-start;
+}
+.notif-panel .notif-list { gap: 8px; }
+.notif-panel .notif-item { padding: 12px; border-radius: 12px; overflow-wrap: anywhere; }
+.notif-panel .notif-item-title, .notif-panel .notif-item-body { font-size: .9rem; }
+.notif-panel .notif-item-time { font-size: .8rem; }
+.notif-panel .notif-mark-all { font-size: .82rem; min-height: 40px; }
+.page-context, .run-status, .plan-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.page-context { grid-column: 1 / -1; }
+.page-context h2, .plan-heading h2 {
+  margin: 0;
+  font-size: clamp(1.42rem, 3vw, 1.85rem);
+  line-height: 1.18;
+  letter-spacing: -.042em;
+}
+.run-status { justify-content: flex-start; }
+.topbar .run-status .badge { white-space: normal; font-size: .78rem; padding: 6px 10px; }
+.app-main :is(.btn-primary,.btn-ghost,.resident-actions button) { border-radius: 24px; }
+.app-main :is(.btn-primary,.btn-ghost,.resident-actions button,.chat-chip,.settings-nav-item):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 3px;
+}
+
+/* Today */
+.energy-layout { gap: 20px; }
+@media (min-width: 920px) {
+  .energy-layout { grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); }
+}
+.energy-layout .energy-hero { padding: clamp(14px, 2vw, 24px); border-radius: var(--radius); }
+.hero-kicker { display: flex; align-items: center; gap: 8px; font-size: .95rem; font-weight: 550; margin-bottom: 10px; }
+.energy-hero .hero-verdict { font-size: clamp(1.32rem, 2.3vw, 1.72rem); }
+.energy-hero .control-pill { min-height: 46px; padding: 10px 16px; flex-wrap: wrap; }
+.energy-hero .control-pill-manual { border-color: var(--amber); }
+.energy-hero .hero-control-row { padding-top: 14px; border-top: 1px solid var(--line); }
+.power-map { gap: 10px; }
+.flow-tools .flow-actions { flex-wrap: wrap; max-width: 100%; }
+.flow-actions button { min-width: 40px; min-height: 40px; white-space: nowrap; border-radius: 28px; background: transparent; }
+.flow-actions button:hover { background: var(--selected); }
+.flow-explore {
+  display: flex; gap: 4px; align-items: center; padding: 8px 0 0;
+  background: none; border: 0; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.energy-layout .energy-side > .todays-move { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.energy-layout .energy-side > .money-card { gap: 12px; }
+.money-card { container-type: inline-size; }
+.savings-trend { display: none; }
+@container (min-width: 365px) {
+  .money-card-main:has(.savings-trend) { grid-template-columns: minmax(0, 1fr) 26%; }
+  .money-card-main > span { grid-column: 1; }
+  .savings-trend { display: block; grid-column: 2; grid-row: 1 / 4; width: 100%; color: var(--accent-text); align-self: center; }
+}
+.money-card .money-card-label { font-size: .92rem; color: var(--text); }
+.money-card .money-card-value:not(.is-calm) { color: var(--accent-text); letter-spacing: -.04em; }
+.money-card .money-card-facts { font-size: .88rem; line-height: 1.5; }
+.plan-links { margin: 0 0 16px; padding: 4px 18px; border-radius: var(--radius); background: var(--panel); box-shadow: var(--card-shadow); }
+.plan-links button {
+  display: flex; gap: 14px; align-items: center; width: 100%;
+  border: 0; background: none; text-align: left; padding: 15px 0;
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.plan-links small { display: block; color: var(--muted); font-weight: 430; font-size: .88rem; margin-top: 3px; }
+.plan-links button + button { border-top: 1px solid var(--line); }
+.plan-links svg:first-child, .plan-links button:hover { color: var(--accent-text); }
+.plan-links svg:last-child { color: var(--muted); margin-left: auto; }
+.battery-plan-section, .energy-layout { scroll-margin-top: 16px; }
+.plan-heading { margin-top: 24px; }
+.plan-heading h2 { font-size: 1.38rem; }
+.battery-plan-section .plan-story { margin-top: 12px; }
+
+/* Finances and planning */
+.insights .period-picker { flex-wrap: wrap; max-width: 100%; }
+.insights .bill-hero, .car-planning .car-card {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--winter) 10%, var(--panel)), var(--panel) 70%);
+  padding: clamp(16px,2vw,24px);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+.bill-hero .bill-grid { margin-top: 14px; }
+.bill-hero .bill-big { letter-spacing: -.04em; font-size: clamp(1.5rem,3vw,2.25rem); }
+.bill-hero .bill-positive { color: var(--accent-text); }
+.bill-hero .resident-panel { background: transparent; border-top: 1px solid var(--line); padding: 18px 0 0; margin-bottom: 0; border-radius: 0; }
+.resident-bars svg { cursor: crosshair; }
+.car-planning > * { min-width: 0; margin-top: 0; }
+.car-planning > * + * { margin-top: 16px; }
+.timeline-heading { color: var(--muted); font-size: .85rem; margin-top: 16px; }
+.car-planning .car-mode-head, .manage-panel .strategy-card .prices-head { flex-wrap: wrap; }
+.car-mode-option .car-mode-option-head { border-radius: inherit; }
+.insights-head { align-items: center; }
+.insights-head .card-sub { margin: 0; }
+.car-planning .resident-panel { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.trip-departure { color: var(--muted); }
+.trip-departure strong { display: block; font-size: 1.75rem; letter-spacing: -.04em; color: var(--text); }
+.car-workspace .car-soc-value { font-size: 1.5rem; letter-spacing: -.03em; }
+@media (min-width: 1040px) {
+  .car-planning { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 18px; align-items: start; }
+  .car-planning > :only-child { grid-column: 1 / -1; }
+  .car-planning > .car-mode { margin-top: 0; }
+  .bill-hero:has(.resident-panel) { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px 22px; align-items: start; }
+  .bill-hero:has(.resident-panel) .bill-grid { grid-template-columns: 1fr; }
+  .bill-hero .resident-panel { grid-area: 1 / 2 / 3; margin: 0; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--line); }
+}
+
+/* Help, Activity and administration */
+.app-main .chat { max-width: 920px; margin: 0 auto; padding: clamp(14px,3vw,28px); }
+.chat .override-head .metric-label { font-size: 1.18rem; color: var(--text); }
+.chat .chat-form { background: var(--panel-2); padding: 6px; border-radius: 28px; align-items: center; }
+.chat .chat-input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 1rem; }
+.chat .chat-chip { min-height: 44px; padding: 10px 14px; border-radius: 16px; text-align: left; white-space: normal; }
+.chat .chat-text { border-radius: 18px 18px 18px 5px; overflow-wrap: anywhere; }
+.chat .chat-you .chat-text { border-radius: 18px 18px 5px 18px; }
+.chat .faq { border-radius: var(--radius); padding: 16px; background: var(--panel-2); margin: 15px 0; }
+.activity-tabs { flex-wrap: wrap; width: fit-content; margin-bottom: 16px; }
+.activity-tabs button {
+  padding: 10px 14px; min-height: 42px; border-radius: 24px; border: 0; font: inherit;
+  font-size: .9rem; color: var(--text); background: transparent; cursor: pointer;
+}
+.activity-tabs button[aria-pressed=true] { color: var(--accent-text); font-weight: 650; background: var(--selected); }
+.resident-activity .resident-panel { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.resident-activity .audit-row { background: var(--panel); border-radius: 15px; padding: 18px; }
+.resident-activity .audit-filter { min-height: 40px; border-radius: 20px; max-width: 100%; }
+.manage-panel { min-width: 0; }
+.manage-workspace .manage-subnav { margin-inline: auto; justify-content: center; flex-wrap: wrap; }
+.manage-panel :is(.profile,.setup-checklist,.go-live,.resident-activity,[data-testid="system"]) {
+  max-width: 940px; margin-inline: auto;
+}
+.manage-panel :is(.settings-nav,.settings-content-inner,.strategy-card,.profile,.go-live-block,.check-group,.setup-step) {
+  border-radius: var(--radius);
+}
+.manage-panel .settings-nav-item { border-radius: 12px; min-height: 42px; }
+.manage-panel .check-group { padding: 18px; background: var(--panel); margin-bottom: 16px; }
+.manage-panel .check-group-title { margin-top: 0; }
+.manage-panel .check { background: transparent; overflow-wrap: anywhere; }
+.manage-panel .settings-section-title { letter-spacing: -.03em; }
+@media (max-width: 900px) {
+  .app .topbar { grid-template-columns: 1fr auto; gap: 12px; }
+  .topbar .nav { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .nav-tools { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 680px) {
+  .topbar .nav { width: 100%; gap: 0; flex-wrap: nowrap; border-radius: 25px; }
+  .nav .nav-btn { flex: 1 1 0; flex-direction: column; min-width: 0; gap: 4px; font-size: clamp(.65rem,2.85vw,.8rem); padding: 6px 0; }
+  .topbar h1 { font-size: 1.2rem; }
+  .run-status { gap: 4px; }
+  .topbar .run-status .badge { padding: 5px 8px; font-size: .72rem; }
+  .manage-workspace .manage-subnav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; border-radius: 22px; }
+  .manage-tab { padding: 6px 2px; font-size: .79rem; }
+  .manage-tab svg { display: none; }
+  .activity-tabs { gap: 1px; }
+  .activity-tabs button { font-size: .8rem; padding: 8px; }
+  .manage-panel .strategy-seg { flex-wrap: wrap; }
+  .strategy-seg .seg-btn { flex: 1 1 auto; min-height: 44px; padding: 6px; font-size: .85rem; }
+  .strategy-seg .seg-icon { display: none; }
+  .resident-activity .override-head { flex-wrap: wrap; gap: 10px; }
+  .period-picker .period-btn { padding: 7px 10px; font-size: .84rem; }
+  .chat .chat-form { flex-wrap: wrap; }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass-bar, .energy-hero .control-pill, .insights .period-picker { background: var(--panel-2); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}

@@ -45,6 +45,13 @@ test("activity separates proposals, technical reasons and executed actions",asyn
   await page.goto("/#manage/audit");
   await expect(page.getByTestId("upcoming")).toContainText("Auto laden");
   await expect(page.getByTestId("audit-list")).toContainText("Uitgevoerd");
+  await page.getByTestId("activity-planned").click();
+  await expect(page.getByTestId("audit-list")).toHaveCount(0);
+  await expect(page.getByTestId("upcoming")).toContainText("Auto laden");
+  await page.getByTestId("activity-battery").click();
+  await expect(page.getByTestId("upcoming")).toHaveCount(0);
+  await expect(page.getByTestId("audit-list")).toContainText("Uitgevoerd");
+  await page.getByTestId("activity-all").click();
   await page.getByText("Technische details").click();
   await expect(page.getByTestId("audit-list").locator("pre")).toContainText("applied");
   await page.getByLabel("Zoek in activiteit").fill("geen match");
@@ -53,17 +60,40 @@ test("activity separates proposals, technical reasons and executed actions",asyn
   await expect(page.getByTestId("audit-list")).toContainText("Batterij laden");
 });
 
+test("an unavailable schedule does not imply there is nothing planned", async ({ page }) => {
+  let available = false;
+  await page.route("**/api/audit**", route => route.fulfill({
+    json: { entries: [], upcoming: available ? [] : null },
+  }));
+  await page.goto("/#manage/audit");
+  await page.getByTestId("activity-planned").click();
+  await expect(page.getByTestId("audit-empty")).toContainText("niet beschikbaar");
+  available = true;
+  await page.getByRole("button", { name: "Vernieuwen" }).click();
+  await expect(page.getByTestId("audit-empty")).toContainText("Geen geplande activiteiten");
+});
+
 test("daily savings explorer preserves gaps and negative results",async({page})=>{
-  await page.route("**/api/finance**",r=>r.fulfill({json:{
+  const monthlyRequests: string[] = [];
+  await page.route("**/api/finance**",r=>{
+    const params = new URL(r.request().url()).searchParams;
+    if (params.get("period") === "month") monthlyRequests.push(params.get("date")!);
+    return r.fulfill({json:{
     period:"month",partial:true,days:[-1,null,3,4].map((saved_eur,i)=>({
       day:"2026-12-0"+(i+1),saved_eur,has_data:saved_eur!=null,price_coverage:1,sample_coverage:1,
     })),totals:{saved_eur:6,days_with_data:3,days_with_prices:3},
     outlook:{days_used:3,days_total:31,projection_eur:62},
-  }}));
+    }});
+  });
   await page.goto("/#insights");
   await page.getByTestId("period-month").click();
-  await openInsightsDetail(page);
   const panel=page.getByTestId("savings-explorer");
+  await expect(panel).toBeVisible();
+  await openInsightsDetail(page);
+  await expect(panel).toHaveCount(1);
+  await expect(page.getByTestId("fin-saved")).toBeVisible();
+  expect(monthlyRequests).toHaveLength(2); // current and comparison month
+  expect(new Set(monthlyRequests).size).toBe(2);
   await expect(panel).toContainText("Maandindicatie");
   const slider=panel.getByRole("slider");
   await slider.press("Home");
