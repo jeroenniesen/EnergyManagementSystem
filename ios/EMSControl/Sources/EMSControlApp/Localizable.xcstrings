@@ -1,6 +1,787 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "EMS reachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS bereikbaar"
+          }
+        }
+      }
+    },
+    "Other supplier": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere leverancier"
+          }
+        }
+      }
+    },
+    "Summer": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zomer"
+          }
+        }
+      }
+    },
+    "Winter": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Winter"
+          }
+        }
+      }
+    },
+    "Installation status": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installatiestatus"
+          }
+        }
+      }
+    },
+    "Battery strategy": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijstrategie"
+          }
+        }
+      }
+    },
+    "Energy contract": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energiecontract"
+          }
+        }
+      }
+    },
+    "Car and charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto en laden"
+          }
+        }
+      }
+    },
+    "Diagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnose"
+          }
+        }
+      }
+    },
+    "Management": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beheer"
+          }
+        }
+      }
+    },
+    "Current readings: %lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld van %2$lld metingen actueel"
+          }
+        }
+      }
+    },
+    "Minimum reserve: %@%%": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimumreserve van %@%%"
+          }
+        }
+      }
+    },
+    "Charge level: %lld%%": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadniveau van %lld%%"
+          }
+        }
+      }
+    },
+    "Connection and system": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinding en systeem"
+          }
+        }
+      }
+    },
+    "On this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Op deze iPhone"
+          }
+        }
+      }
+    },
+    "Daily grid charge limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daglimiet netladen"
+          }
+        }
+      }
+    },
+    "Supplier markup": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opslag leverancier"
+          }
+        }
+      }
+    },
+    "Import fee": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afnamekosten"
+          }
+        }
+      }
+    },
+    "Export fee": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terugleverkosten"
+          }
+        }
+      }
+    },
+    "Fixed feed-in tariff": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vaste terugleververgoeding"
+          }
+        }
+      }
+    },
+    "Saved. Restart EMS in the web interface to apply this change.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeslagen. Herstart EMS via de webinterface om de wijziging toe te passen."
+          }
+        }
+      }
+    },
+    "Check the go-live checklist in EMS before enabling control.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer de checklist voor ingebruikname in EMS voordat je de bediening inschakelt."
+          }
+        }
+      }
+    },
+    "Change battery control?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijbediening wijzigen?"
+          }
+        }
+      }
+    },
+    "Confirm and save": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bevestigen en opslaan"
+          }
+        }
+      }
+    },
+    "After restart, EMS may control the battery if all safety checks pass.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na de herstart mag EMS de batterij aansturen als alle veiligheidscontroles slagen."
+          }
+        }
+      }
+    },
+    "After restart, EMS will only monitor the battery.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na de herstart kijkt EMS alleen mee."
+          }
+        }
+      }
+    },
+    "Available as reserve: %@ kWh": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kWh blijft als reserve beschikbaar."
+          }
+        }
+      }
+    },
+    "No devices configured": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen apparaten ingesteld"
+          }
+        }
+      }
+    },
+    "All readings are up to date": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle metingen zijn actueel"
+          }
+        }
+      }
+    },
+    "Check your readings": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer je metingen"
+          }
+        }
+      }
+    },
+    "Example data": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voorbeeldgegevens"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleren…"
+          }
+        }
+      }
+    },
+    "Could not check the latest readings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De laatste metingen konden niet worden gecontroleerd."
+          }
+        }
+      }
+    },
+    "Power readings unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vermogens niet beschikbaar"
+          }
+        }
+      }
+    },
+    "EMS version": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS-versie"
+          }
+        }
+      }
+    },
+    "Last check": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatste controle"
+          }
+        }
+      }
+    },
+    "Check again": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opnieuw controleren"
+          }
+        }
+      }
+    },
+    "EMS checks the latest meter readings. A new measurement may take a few minutes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS controleert de laatste meterstanden. Een nieuwe meting kan enkele minuten duren."
+          }
+        }
+      }
+    },
+    "Up to date": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actueel"
+          }
+        }
+      }
+    },
+    "Outdated": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderd"
+          }
+        }
+      }
+    },
+    "No signal": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen signaal"
+          }
+        }
+      }
+    },
+    "Last reading": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatste meting"
+          }
+        }
+      }
+    },
+    "Check the power, network and configured address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer de voeding, het netwerk en het ingestelde adres."
+          }
+        }
+      }
+    },
+    "View connection": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aansluiting bekijken"
+          }
+        }
+      }
+    },
+    "Watch only": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen meekijken"
+          }
+        }
+      }
+    },
+    "Allow battery control": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijbediening toestaan"
+          }
+        }
+      }
+    },
+    "Current operation": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huidige bediening"
+          }
+        }
+      }
+    },
+    "Monitoring": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meekijken"
+          }
+        }
+      }
+    },
+    "Battery control": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijbediening"
+          }
+        }
+      }
+    },
+    "Changing control requires an administrator and a restart. Watch only always takes precedence.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen een beheerder kan de bediening wijzigen. Herstart EMS om de wijziging toe te passen. Alleen meekijken heeft altijd voorrang."
+          }
+        }
+      }
+    },
+    "Current plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huidig plan"
+          }
+        }
+      }
+    },
+    "Next grid charge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volgende keer netladen"
+          }
+        }
+      }
+    },
+    "Net metering": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salderen"
+          }
+        }
+      }
+    },
+    "Spot price minus energy tax": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beursprijs min energiebelasting"
+          }
+        }
+      }
+    },
+    "Energy supplier": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energieleverancier"
+          }
+        }
+      }
+    },
+    "Export model": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruglevermodel"
+          }
+        }
+      }
+    },
+    "Electricity tariff": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroomtarief"
+          }
+        }
+      }
+    },
+    "Change supplier in EMS. A new supplier markup requires a restart.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies je leverancier in de webinterface. Herstart EMS na een wijziging van de opslag."
+          }
+        }
+      }
+    },
+    "Example per kWh": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rekenvoorbeeld per kWh"
+          }
+        }
+      }
+    },
+    "Based on €0.24 before additional fees. Check the rates on your contract.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Met een voorbeeldprijs van € 0,24 vóór extra kosten. Controleer de tarieven op je contract."
+          }
+        }
+      }
+    },
+    "Charging advice": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadadvies"
+          }
+        }
+      }
+    },
+    "Charge target": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gewenste lading"
+          }
+        }
+      }
+    },
+    "Enable charging advice and update the charge level in Car to plan a trip.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schakel laadadvies in en werk het laadniveau bij onder Auto om een rit te plannen."
+          }
+        }
+      }
+    },
+    "Next trip": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volgende rit"
+          }
+        }
+      }
+    },
+    "Energy needed before losses: %@ kWh": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog %@ kWh nodig, exclusief laadverlies."
+          }
+        }
+      }
+    },
+    "Preview notification": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testmelding bekijken"
+          }
+        }
+      }
+    },
+    "Tomorrow’s battery plan is ready.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je batterijplan voor morgen staat klaar."
+          }
+        }
+      }
+    },
+    "Import": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afname"
+          }
+        }
+      }
+    },
+    "Export": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruglevering"
+          }
+        }
+      }
+    },
+    "Capacity": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capaciteit"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onbekend"
+          }
+        }
+      }
+    },
     "Checking home connection…": {
       "extractionState": "manual",
       "localizations": {

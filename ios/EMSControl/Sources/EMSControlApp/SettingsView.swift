@@ -35,8 +35,8 @@ struct SettingsView: View {
                     settingsList(split: columns != nil)
                         .frame(width: columns?.leading)
                     if let columns {
-                        InstallationView(page: selected ?? .battery, session: session, split: true)
-                            .id(selected ?? .battery)
+                        InstallationView(page: selected ?? .overview, session: session, split: true, navigate: { self.selected = $0 })
+                            .id(selected ?? .overview)
                             .frame(width: columns.trailing)
                     }
                 }
@@ -44,11 +44,11 @@ struct SettingsView: View {
                     get: { selected != nil && columns == nil },
                     set: { if !$0 && columns == nil { selected = nil } }
                 )) {
-                    if let selected {
+                    if let destination = selected {
                         DuoViewport(supportsColumns: false) { _ in
-                            InstallationView(page: selected, session: session, split: false)
+                            InstallationView(page: destination, session: session, split: false, navigate: { self.selected = $0 })
                         }
-                        .navigationTitle(selected.title)
+                        .navigationTitle(destination.title)
                         .navigationBarTitleDisplayMode(.inline)
                     }
                 }
@@ -99,13 +99,21 @@ struct SettingsView: View {
     }
 
     private func installationRow(_ page: InstallationPage, split: Bool) -> some View {
-        let current = split && (selected ?? .battery) == page
+        let current = split && (selected ?? .overview) == page
         return Button {
             selected = page
         } label: {
             HStack {
-                Label(page.title, systemImage: page.symbol)
-                    .foregroundStyle(current ? themeColor(theme.accent) : .primary)
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(page.title).foregroundStyle(current ? themeColor(theme.accent) : .primary)
+                        if !split, let data = session.data {
+                            subtitle(page, data).font(.caption).foregroundStyle(themeColor(theme.muted))
+                        }
+                    }
+                } icon: {
+                    Image(systemName: page.symbol).foregroundStyle(themeColor(theme.accent))
+                }
                 Spacer()
                 if session.data?.dirty(page) == true {
                     Image(systemName: "pencil").accessibilityLabel("Unsaved changes")
@@ -120,6 +128,27 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings." + page.rawValue)
         .accessibilityAddTraits(current ? .isSelected : [])
         .listRowBackground(current ? themeColor(theme.accent).opacity(0.13) : themeColor(theme.panel))
+    }
+
+    @ViewBuilder private func subtitle(_ page: InstallationPage, _ data: InstallationSettings) -> some View {
+        switch page {
+        case .overview:
+            if let report = session.report {
+                let devices = report.devices(data, status: session.readings)
+                let current = devices.filter { $0.state == "fresh" }.count
+                Text("Current readings: \(current) of \(devices.count)")
+            }
+        case .battery:
+            if let reserve = data.value(.minimum) { Text("Minimum reserve: \(reserve.formatted())%") }
+        case .contract: Text(verbatim: data.supplierTitle)
+        case .car:
+            if let soc = dashboardStore.snapshot?.carPlan.soc, soc.stale == false, let level = soc.socPct {
+                Text("Charge level: \(Int(level.rounded()))%")
+            }
+        case .diagnostics: Text("Connection and system")
+        case .notifications: Text("On this iPhone")
+        default: EmptyView()
+        }
     }
 
     private func settingsList(split: Bool) -> some View {
@@ -151,12 +180,16 @@ struct SettingsView: View {
 
             if showsSignOut {
                 Section("My installation") {
-                    ForEach([InstallationPage.battery, .meters, .solar], id: \.self) { page in
+                    ForEach([InstallationPage.overview, .battery, .meters, .solar, .contract], id: \.self) { page in
                         installationRow(page, split: split)
                     }
                 }
                 Section("Personal") {
+                    installationRow(.car, split: split)
                     installationRow(.notifications, split: split)
+                }
+                Section("Management") {
+                    installationRow(.diagnostics, split: split)
                 }
             }
 

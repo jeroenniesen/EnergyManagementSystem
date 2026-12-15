@@ -160,8 +160,42 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testInstallationOverviewAndContract() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let settings = app.buttons["dashboard.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let overview = app.buttons["settings.overview"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        capturePage(app, name: "Instellingen")
+        overview.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["installation.health"].firstMatch.waitForExistence(timeout: 4))
+        capturePage(app, name: "Installatiestatus")
+        let diagnosis = app.buttons["installation.navigate.diagnostics"]
+        if !diagnosis.isHittable { app.swipeUp() }
+        diagnosis.tap()
+        XCTAssertTrue(app.buttons["installation.navigate.overview"].waitForExistence(timeout: 4))
+        if !app.buttons["settings.contract"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        let contract = app.buttons["settings.contract"]
+        if !contract.isHittable { app.swipeUp() }
+        contract.tap()
+        let fee = app.textFields["installation.grid_fees.export_fee_eur_per_kwh"]
+        XCTAssertTrue(fee.waitForExistence(timeout: 5))
+        capturePage(app, name: "Energiecontract")
+        if !app.buttons["settings.car"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        let car = app.buttons["settings.car"]
+        if !car.isHittable { app.swipeUp() }
+        car.tap()
+        XCTAssertTrue(app.switches["installation.ev.advice_enabled"].firstMatch.waitForExistence(timeout: 5))
+        capturePage(app, name: "Auto en laden")
+    }
+
+    @MainActor
     func testInstallationSettingsLandscape() {
-        XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-UITestDivision", "-AppleLanguages", "(en)"]
@@ -169,11 +203,13 @@ final class DemoModeUITests: XCTestCase {
         app.launch()
         let open = app.buttons["dashboard.settings"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
         open.tap()
         let battery = app.buttons["settings.battery"]
         XCTAssertTrue(battery.waitForExistence(timeout: 6))
         let capacity = app.textFields["installation.battery.usable_kwh"]
         if app.frame.width >= 800 && app.frame.width > app.frame.height {
+            battery.tap()
             XCTAssertTrue(app.staticTexts["192.0.2.21"].firstMatch.waitForExistence(timeout: 3))
             XCTAssertLessThan(battery.frame.maxX, app.staticTexts["192.0.2.21"].firstMatch.frame.minX)
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
