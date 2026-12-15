@@ -43,6 +43,10 @@ struct PushSettingsSection: View {
                 }
             }
 
+            DisclosureGroup("Preview notification") {
+                Label("Tomorrow’s battery plan is ready.", systemImage: "bell.badge")
+                    .font(.subheadline)
+            }
             if hasLANLogin {
                 Button("push.sendTest") {
                     Task { await registration.sendTest() }

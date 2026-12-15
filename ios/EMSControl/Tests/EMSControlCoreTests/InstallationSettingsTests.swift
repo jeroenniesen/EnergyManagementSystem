@@ -3,6 +3,59 @@ import XCTest
 @testable import EMSControlCore
 
 final class InstallationSettingsTests: XCTestCase {
+    func testTowerHealthAndMissingReadingsAreIndependent() throws {
+        let json = #"{"signals":{"grid":{"state":"fresh"},"ev":{"state":"stale"}},"towers":[{"ip":"192.0.2.21","online":false,"soc_pct":22},{"ip":"192.0.2.20","online":true,"soc_pct":60}]}"#
+        let diagnostics = try JSONDecoder.ems.decode(InstallationDiagnostics.self, from: Data(json.utf8))
+        let rows = diagnostics.devices(.demo, status: nil)
+        XCTAssertEqual(rows.map(\.state), ["fresh", "missing", "fresh", nil, "stale"])
+        XCTAssertEqual(rows.map(\.reading), [60, nil, nil, nil, nil])
+        let old = InstallationDiagnostics(states: ["battery": "fresh"])
+        XCTAssertNil(old.devices(.demo, status: nil)[0].state)
+    }
+
+    func testSettingsCapabilitiesAndPageScopedChanges() {
+        let values: [String: JSONValue] = [
+            "control.dry_run": .bool(true), "control.operational": .bool(false),
+            "ev.advice_enabled": .bool(false), "prices.export_price_model": .string("fixed"),
+            "planner.max_daily_grid_charge_kwh": .number(12)
+        ]
+        for role in [InstallationSettings.Access.readOnly, .operate, .admin] {
+            var data = InstallationSettings(values: values, defaults: [:], access: role,
+                                            disabledExports: ["net_metering"])
+            data.select(.watch, .bool(false))
+            data.select(.operate, .bool(true))
+            data.select(.export, .string("net_metering"))
+            data.select(.advice, .bool(true))
+            XCTAssertEqual(data.controlChanged, role == .admin)
+            XCTAssertFalse(data.dirty(.contract))
+            XCTAssertEqual(data.dirty(.car), role != .readOnly)
+            data.discard(.battery)
+            XCTAssertFalse(data.controlChanged)
+            data.edit(.gridCap, text: "0", winter: true)
+            if role != .readOnly {
+                XCTAssertNil(data.changes(for: .battery, winter: true))
+                XCTAssertEqual(data.changes(for: .car, winter: true), ["ev.advice_enabled": .bool(true)])
+            }
+        }
+    }
+
+    func testExampleTracksFeesAndExportModel() throws {
+        var data = InstallationSettings.demo
+        data.select(.export, .string("fixed"))
+        XCTAssertEqual(try XCTUnwrap(data.tariffExample).sell, 0.06, accuracy: 0.00001)
+        data.edit(.markup, text: "0,05", winter: false)
+        XCTAssertEqual(try XCTUnwrap(data.tariffExample).buy, 0.29, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(data.value(.exportFee)), 0.06, accuracy: 0.00001)
+        data.edit(.exportFee, text: "0.04", winter: false)
+        data.edit(.markup, text: "0.04", winter: false)
+        XCTAssertEqual(data.value(.exportFee), 0.04)
+        data.edit(.exportFee, text: "2", winter: false)
+        XCTAssertNil(data.tariffExample)
+        XCTAssertNil(data.changes(for: .contract, winter: false))
+        data.discard(.contract)
+        XCTAssertFalse(data.dirty(.contract))
+    }
+
     func testConnectionsOnlyExposeExpectedSettings() {
         let data = InstallationSettings(values: [
             "battery.indevolt_ip": .string(" 192.0.2.1 "),
@@ -47,6 +100,20 @@ final class InstallationSettingsTests: XCTestCase {
         sparse.edit(.minimum, text: "15", winter: false)
         XCTAssertFalse(sparse.dirty(.battery))
         XCTAssertFalse(sparse.matchesDefaultLocation)
+    }
+
+    func testControlCannotLeaveTheAppWithoutConfirmation() async throws {
+        let transport = InstallationTransport(role: "admin")
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, token: "test", transport: transport)
+        var draft = InstallationSettings.demo
+        draft.select(.operate, .bool(true))
+        do {
+            _ = try await client.saveInstallation(draft, page: .battery, winter: false)
+            XCTFail("Unconfirmed control change")
+        } catch APIClientError.invalidResponse {}
+        let sent = await transport.body
+        XCTAssertNil(sent)
+        XCTAssertTrue(draft.dirty(.battery))
     }
 
     func testReadOnlyRoleAndOnlyChangedKeysOverHTTP() async throws {

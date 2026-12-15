@@ -116,11 +116,12 @@ test.describe("EMS settings", () => {
     await page.getByTestId("nav-manage").click();
     const s = page.getByTestId("settings");
     await expect(s).toBeVisible();
-    // The sidebar lists the section titles (grouped under the three intent headers).
+    // The sidebar lists the section titles (grouped under the settings headers).
     await expect(s).toContainText("Verbinding");
     await expect(s).toContainText("Energiemeters (HomeWizard)");
     await expect(s).toContainText("Je installatie");
-    await expect(s).toContainText("Hoe het draait");
+    await expect(s).toContainText("Persoonlijk");
+    await expect(s).toContainText("Beheer");
     // Account / API tokens must not clutter the top of Settings — they live under Access.
     await expect(page.getByTestId("account-tokens")).toHaveCount(0);
     await expect(page.getByTestId("settings-access")).toHaveCount(0);
@@ -260,13 +261,13 @@ test.describe("EMS settings", () => {
     await page.getByTestId("group-control").click();
     const watch = page.getByTestId("field-control.dry_run");
     await expect(watch).toBeVisible();
-    await expect(watch).toContainText("Watch only");
+    await expect(watch).toContainText("Alleen meekijken");
     await expect(page.getByTestId("apply-control.dry_run")).toHaveText("needs restart");
     // Default ON (fail-safe watch-only) — #171.
     await expect(watch.locator("#set-control\\.dry_run")).toBeChecked();
     const op = page.getByTestId("field-control.operational");
     await expect(op).toBeVisible();
-    await expect(op).toContainText("control the battery");
+    await expect(op).toContainText("Batterijbediening toestaan");
     await expect(page.getByTestId("apply-control.operational")).toHaveText("needs restart");
     // Default OFF — the switch is unchecked, so the battery is never commanded.
     await expect(op.locator("#set-control\\.operational")).not.toBeChecked();
@@ -1267,4 +1268,66 @@ test.describe("#366 stable number inputs", () => {
     await expect(input).toHaveValue("1");
     await expect(page.getByTestId("settings-saved")).toHaveCount(0);
   });
+});
+
+test("installation status distinguishes towers, retries a missing meter and keeps the settings draft", async ({ page, request }) => {
+  const settings = await (await request.get("/api/settings")).json();
+  Object.assign(settings.values, { "battery.indevolt_ip": "192.0.2.20", "battery.indevolt_ips_extra": "192.0.2.21",
+    "meters.p1_ip": "192.0.2.10", "meters.car_ip": "", "meters.solar_ip": "" });
+  await page.route("**/api/settings", r => r.fulfill({ json: settings }));
+  let fresh = false;
+  await page.route("**/api/settings/diagnostics", r => r.fulfill({ json: {
+    version: "test", signals: { grid: { state: fresh ? "fresh" : "stale" } },
+    towers: [{ ip: "192.0.2.20", online: true, soc_pct: 64 }, { ip: "192.0.2.21", online: false }],
+  } }));
+  await page.goto("/#manage/settings/battery");
+  const capacity = page.getByTestId("field-battery.usable_kwh").locator("input").last();
+  await capacity.fill("12.5");
+  await capacity.blur();
+  await page.getByTestId("group-overview").click();
+  const status = page.getByTestId("installation-status");
+  await expect(status).toContainText("1/3");
+  await expect(page.getByTestId("strategy-auto")).toBeDisabled();
+  await expect(status).toContainText("64%");
+  await expect(status).toContainText("Geen signaal");
+  await status.getByRole("button", { name: "Diagnose" }).click();
+  await expect(status).toContainText("EMS bereikbaar · test");
+  fresh = true;
+  await status.getByRole("button", { name: "Opnieuw controleren" }).click();
+  await expect(status).toContainText("2/3");
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(status.locator("summary")).toHaveCount(3);
+  expect(await status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const mainTower = status.locator("details").filter({ hasText: "Hoofdtoren" });
+  await mainTower.locator("summary").click();
+  await mainTower.getByRole("button", { name: "Aansluiting bekijken" }).click();
+  await expect(capacity).toHaveValue("12.5");
+  await page.getByTestId("settings-discard").click();
+});
+
+test("one-time trip requires a fresh feasibility check and includes the plan revision", async ({ page }) => {
+  const writes: unknown[] = [];
+  await page.route("**/api/car/plan", r => r.fulfill({ json: {
+    enabled: true, soc: { soc_pct: 40, stale: false }, can_operate: true, next_trip_supported: true,
+    trip_revision: 3, plan: { deadlines: [], windows: [] },
+  } }));
+  await page.route("**/api/car/next-trip*", r => {
+    const req = r.request();
+    if (req.method() === "PUT") writes.push(req.postDataJSON());
+    const ready = new URL(req.url()).searchParams.get("ready_by");
+    return r.fulfill({ json: { plan: { deadlines: [{ ready_by: ready, feasible: true }] } } });
+  });
+  await page.goto("/#manage/settings/ev");
+  const trip = page.getByTestId("settings-trip");
+  const check = trip.getByRole("button", { name: "Haalbaarheid controleren" });
+  await check.click();
+  const save = trip.getByRole("button", { name: "Rit opslaan" });
+  await expect(save).toBeVisible();
+  await trip.getByRole("slider").press("ArrowRight");
+  await expect(save).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await check.click();
+  await save.click();
+  await expect(trip).toContainText("Rit opgeslagen");
+  expect(writes).toEqual([{ ready_by: expect.any(String), min_pct: 81, revision: 3 }]);
 });

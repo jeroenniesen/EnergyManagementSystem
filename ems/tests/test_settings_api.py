@@ -525,3 +525,27 @@ def test_reader_post_settings_is_403_for_digest_and_whatif_payloads(tmp_path):
         vals = c.get("/api/settings", headers=headers).json()["values"]
         assert vals["planner.solar_confidence"] == 80.0
         assert vals["planner.negative_price_soak"] is False
+
+
+def test_installation_diagnostics_only_reports_known_measurements(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from ems.freshness import FreshnessTracker
+
+    tracker = FreshnessTracker()
+    tracker.register("solar", "ev")
+    now = datetime.now(UTC)
+    tracker.mark("grid", now)
+    tracker.mark("ev", now - timedelta(hours=1))
+    tracker.mark("prices", now)
+    with TestClient(_app(tmp_path, freshness=tracker)) as client:
+        response = client.get("/api/settings/diagnostics")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["version"] and data["checked_at"]
+        signals = data["signals"]
+        assert signals["grid"]["state"] == "fresh"
+        assert signals["ev"]["state"] == "stale"
+        assert signals["ev"]["updated_at"]
+        assert signals["solar"]["updated_at"] is None
+        assert "prices" not in signals and "values" not in data

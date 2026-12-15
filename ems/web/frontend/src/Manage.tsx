@@ -59,8 +59,7 @@ export function Manage({
   user?: { username: string; role: string } | null;
   // Setup's end screen "Go to the overview" (#295).
   onHome?: () => void;
-  // The season strategy control (Automatisch / Zomer / Winter) lives at the top of Settings, not
-  // on Thuis: it is a setting, not today's battery control (dashboard redesign 2026-12-13).
+  // Settings embeds the seasonal controls alongside the installation readings.
   strategy?: ReactNode;
 }) {
   const { s } = useI18n();
@@ -118,10 +117,10 @@ export function Manage({
         aria-labelledby={`manage-tab-${tab}`}
         data-testid="manage-panel"
       >
-        {tab === "settings" && strategy}
         {tab === "settings" && (
           <Settings
             key={settingsRevision}
+            strategy={strategy}
             onSaved={onSettingsSaved}
             initialSection={settingsSection}
             canOperate={canOperate}

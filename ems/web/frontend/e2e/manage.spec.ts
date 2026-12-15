@@ -350,7 +350,7 @@ test.describe("Settings section hash (#368)", () => {
     await expect(page).toHaveURL(/#manage\/settings\/not-a-real-section$/);
     await expect(page.getByTestId("settings-error")).toHaveCount(0);
     await expect(page.getByTestId("group-overview")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Overzicht" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Installatiestatus" })).toBeVisible();
 
     await page.goto("/#manage");
     await expect(page).toHaveURL(/#manage$/);
