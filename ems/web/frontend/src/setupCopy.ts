@@ -130,14 +130,19 @@ export const SETUP_EV = localized({
 
 export const SETTINGS_SETUP_LINK = localized({
   nl: {
-    title: "Apparaten en locatie",
-    text:
-      "IP-adressen van je batterij en meters en de locatie van je huis stel je in via Inrichten.",
+    meters: "Meteradressen",
+    battery: "Batterijaansluiting",
+    site: "Locatie van je woning",
+    locationHint: "EMS gebruikt deze coördinaten voor Forecast.Solar, ook als reserve voor Solcast, en voor zonsopkomst en zonsondergang.",
+    defaultHint: "Deze coördinaten komen overeen met de standaardwaarden van EMS. Controleer je locatie bij Inrichten.",
     button: "Setup opnieuw doorlopen",
   },
   en: {
-    title: "Devices and location",
-    text: "Your battery and meter IP addresses and your home's location are set in Setup.",
+    meters: "Meter addresses",
+    battery: "Battery connection",
+    site: "Home location",
+    locationHint: "EMS uses these coordinates for sunrise, sunset and Forecast.Solar, including when Solcast is unavailable.",
+    defaultHint: "These coordinates match the EMS defaults. Check your location in Setup.",
     button: "Run setup again",
   },
 });

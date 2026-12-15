@@ -9,7 +9,7 @@ import {
 } from "./ExportModelConfirmBanner";
 import { AdminAccess } from "./Admin";
 import { RemoteSection } from "./RemoteSection";
-import { localized } from "./i18n";
+import { locale, localized, tr } from "./i18n";
 import { AutomationBoundsCard } from "./AutomationBounds";
 import { SUPPLIER_CARD_KEYS, SupplierCard } from "./SupplierCard";
 import { apiFetch, clearToken } from "./auth";
@@ -342,14 +342,84 @@ const CAR_TAB_KEYS = new Set([
 // Invites all live in that section's content pane — not above the Settings menu).
 const LEGACY_SHARED_TOKEN_KEYS = new Set(["web.auth_token", "web.require_auth"]);
 
-// #296: commissioning-only fields live in the guided setup (Manage → Setup), not in daily Settings.
-// Device addresses and the home's location are set once; "Run setup again" reopens the wizard.
+// #296: show effective connections and location here, but keep editing in guided setup.
 export const COMMISSIONING_KEYS = new Set([
   "battery.indevolt_ip", "battery.indevolt_ips_extra", "battery.indevolt_port",
   "meters.p1_ip", "meters.solar_ip", "meters.car_ip",
   "site.lat", "site.lon",
 ]);
-const COMMISSIONING_SECTIONS = new Set(["battery", "meters", "site"]);
+
+function connectionRows(group: string, values: Values): [string, string | undefined][] {
+  function address(key: string) {
+    return values[key]?.toString().trim();
+  }
+  function degrees(key: string) {
+    const n = values[key];
+    return typeof n === "number"
+      ? n.toLocaleString(locale(), { maximumFractionDigits: 8 }) + "°"
+      : undefined;
+  }
+  switch (group) {
+    case "meters":
+      return [
+        [tr("Netmeter (P1)", "Grid meter (P1)"), address("meters.p1_ip")],
+        [tr("Zonnemeter", "Solar meter"), address("meters.solar_ip")],
+        [tr("Laadpaalmeter", "EV meter"), address("meters.car_ip")],
+      ];
+    case "battery": {
+      const extra = address("battery.indevolt_ips_extra")?.split(",").map(ip => ip.trim()).filter(Boolean) ?? [];
+      return [
+        [tr("Hoofdbatterij", "Main tower"), address("battery.indevolt_ip")],
+        ...extra.map((ip, i): [string, string] => [tr("Batterij", "Tower") + " " + (i + 2), ip]),
+        [tr("API-poort", "API port"), address("battery.indevolt_port")],
+      ];
+    }
+    case "site":
+      return [
+        [tr("Breedtegraad", "Latitude"), degrees("site.lat")],
+        [tr("Lengtegraad", "Longitude"), degrees("site.lon")],
+      ];
+    default:
+      return [];
+  }
+}
+
+function SetupSummary({ group, values, schema, onOpenSetup }: {
+  group: "battery" | "meters" | "site";
+  values: Values;
+  schema: SettingField[];
+  onOpenSetup?: () => void;
+}) {
+  // Effective values include schema defaults. A matching pair need not be a saved pin.
+  const matchesDefaults = group === "site" && ["site.lat", "site.lon"].every(key =>
+    typeof values[key] === "number" && values[key] === schema.find(f => f.key === key)?.default
+  );
+  return (
+    <section className="settings-connections" data-testid="settings-setup-link">
+      <h3 className="settings-group-title">{SETTINGS_SETUP_LINK[group]}</h3>
+      <dl>
+        {connectionRows(group, values).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value || <span>{value === undefined
+              ? tr("Niet beschikbaar", "Unavailable") : tr("Niet ingesteld", "Not configured")}</span>}</dd>
+          </div>
+        ))}
+      </dl>
+      {group === "site" && <p className="settings-group-hint">{SETTINGS_SETUP_LINK.locationHint}</p>}
+      {matchesDefaults && <p className="settings-group-hint">{SETTINGS_SETUP_LINK.defaultHint}</p>}
+      {onOpenSetup && (
+        <button type="button" className="btn-ghost" data-testid="settings-rerun-setup"
+          onClick={() => {
+            writeSessionFlag(SETUP_FOCUS_KEY, true);
+            onOpenSetup();
+          }}>
+          {SETTINGS_SETUP_LINK.button}
+        </button>
+      )}
+    </section>
+  );
+}
 
 // First sentence of the help (always shown) + the remainder (behind a "More" disclosure). Splits
 // on the FIRST sentence-ending punctuation that is followed by whitespace, so mid-word dots
@@ -1207,6 +1277,7 @@ export function Settings({
       group === "access" && identityAuth ? ACCESS_IDENTITY.hint : (GROUP_HINT[group] ?? "")
     ).toLowerCase();
     if (hint.includes(q)) return true;
+    if (connectionRows(group, values).some(([label]) => label.toLowerCase().includes(q))) return true;
     if (group === "access" && auth?.authenticated) {
       return ACCESS_SIGNED_IN_SEARCH_TERMS.some((term) => term.includes(q));
     }
@@ -1753,24 +1824,9 @@ export function Settings({
               {active === "access" && auth?.authenticated && <AccountTokens />}
               {active === "access" && isAdmin && <AdminAccess />}
 
-              {COMMISSIONING_SECTIONS.has(active) && onOpenSetup && (
-                <div className="settings-access-bar" data-testid="settings-setup-link">
-                  <h2 className="settings-group-title">{SETTINGS_SETUP_LINK.title}</h2>
-                  <p className="settings-group-hint">{SETTINGS_SETUP_LINK.text}</p>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      data-testid="settings-rerun-setup"
-                      onClick={() => {
-                        writeSessionFlag(SETUP_FOCUS_KEY, true);
-                        onOpenSetup();
-                      }}
-                    >
-                      {SETTINGS_SETUP_LINK.button}
-                    </button>
-                  )}
-                </div>
+              {(active === "battery" || active === "meters" || active === "site") && (
+                <SetupSummary group={active} values={values} schema={schema}
+                  onOpenSetup={isAdmin ? onOpenSetup : undefined} />
               )}
 
               {/* #246 / B-35 slice 1: read-only "what EMS may do" before editable control fields. */}

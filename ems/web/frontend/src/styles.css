@@ -1859,6 +1859,17 @@ body {
 .settings-shell { margin-top: 20px; padding-bottom: 76px; }
 
 /* Access-token bar (only when the app is protected) — sits above the two panes. */
+.settings-connections { margin-bottom: 20px; }
+.settings-connections dl { margin: 8px 0 12px; }
+.settings-connections dl > div {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.settings-connections dt, .settings-connections dd span { color: var(--muted); }
+.settings-connections dd {
+  margin: 0 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; min-width: 0;
+}
 .settings-access-bar {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; margin-bottom: 16px; box-shadow: var(--shadow);
