@@ -1367,6 +1367,25 @@ test.describe("Insights: sticky in-page section nav", () => {
     await expect(page.getByTestId("insights-section-nav")).toBeVisible();
     await expect(page.getByTestId("insights-nav-gas")).toHaveCount(0);
   });
+
+  test("short reports also expose navigation at the bottom, then hide it back at the top", async ({ page }) => {
+    await page.route("**/api/report**", route => route.fulfill({ json: REPORT }));
+    await page.route("**/api/finance**", route => route.fulfill({ json: FINANCE }));
+    await page.route("**/api/digest**", route => route.fulfill({ json: DIGEST }));
+    await page.goto("/#insights");
+    await expect(page.getByTestId("score-grid")).toBeVisible();
+    // Both panels load separately and can change the total height after the report renders.
+    await expect(page.getByTestId("bill-hero")).toBeVisible();
+    await expect(page.getByTestId("week-digest-headline")).toBeVisible();
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: 1280, height: height - 200 });
+    await page.mouse.wheel(0, 900);
+    const nav = page.getByTestId("insights-section-nav");
+    await expect(nav).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBeLessThan(280);
+    await page.mouse.wheel(0, -900);
+    await expect(nav).toHaveCount(0);
+  });
 });
 
 // Redesign 2026-12-13: the bill leads, then where the money went, expensive moments and tips.

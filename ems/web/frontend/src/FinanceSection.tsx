@@ -9,11 +9,11 @@
 // comparisons (vs the battery's own default) sit under "More comparisons". Bilingual (nl/en).
 import { useEffect, useState } from "react";
 
-import { SavingsExplorer, type Outlook } from "./ResidentViews";
+import type { Outlook } from "./ResidentViews";
 import { apiFetch } from "./auth";
 import { buildWaterfall, waterfallBars, type Waterfall, type WaterfallStepKey } from "./financeWaterfall";
 import { eur } from "./format";
-import { locale, localized } from "./i18n";
+import { locale, localized, tr } from "./i18n";
 
 type DayFin = {
   day: string;
@@ -42,7 +42,7 @@ type VsAuto = {
   note?: string;
 };
 
-type FinResp = {
+export type FinResp = {
   outlook?: Outlook;
   period: string;
   label: string;
@@ -293,31 +293,37 @@ export function ProvisionalMark({ days }: { days: { day: string; provisional?: b
   );
 }
 
-export function FinanceSection({ period, anchor }: { period: string; anchor: string }) {
-  const [fin, setFin] = useState<FinResp | null>(null);
-  const [error, setError] = useState(false);
-
+// The summary, daily explorer and breakdown must describe the same response.
+// Ignore late results and never label a previous response with a new period.
+export function useFinance(period: string, anchor: string, enabled: boolean) {
+  const url = enabled ? `/api/finance?period=${period}&date=${anchor}` : null;
+  const [result, setResult] = useState<{ url: string; data: FinResp | null }>();
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
+    setResult(undefined);
+    if (!url) return;
     let alive = true;
-    setError(false);
-    setFin(null);
-    apiFetch(`/api/finance?period=${period}&date=${anchor}`)
+    apiFetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
-      .then((v: FinResp) => alive && setFin(v))
-      .catch(() => alive && setError(true));
-    return () => {
-      alive = false;
-    };
-  }, [period, anchor]);
+      .then((data: FinResp) => { if (alive) setResult({ url, data }); })
+      .catch(() => { if (alive) setResult({ url, data: null }); });
+    return () => { alive = false; };
+  }, [url, revision]);
 
+  const current = result?.url === url ? result?.data : undefined;
+  return { fin: current ?? null, error: current === null, retry: () => setRevision(n => n + 1) };
+}
+
+export function FinanceSection({ fin, error, retry }: ReturnType<typeof useFinance>) {
   if (error) {
     return (
       <div className="fin" data-testid="finance-section">
         <h3 className="card-title flow-title">{T.title(false)}</h3>
         <p className="fin-caveat" data-testid="fin-error">{T.loadError}</p>
+        <button type="button" className="btn-ghost" onClick={retry}>{tr("Opnieuw proberen", "Retry")}</button>
       </div>
     );
   }
@@ -360,9 +366,8 @@ export function FinanceSection({ period, anchor }: { period: string; anchor: str
           )}
 
           {caveat && <p className="fin-caveat" data-testid="fin-caveat">{caveat}</p>}
-          {multiDay && (fin.outlook
-            ? <SavingsExplorer key={period+anchor} days={fin.days} period={period} outlook={fin.outlook}/>
-            : <SavedBars days={fin.days} />)}
+          {/* BillHero already exposes interactive daily savings on servers with outlook. */}
+          {multiDay && !fin.outlook && <SavedBars days={fin.days} />}
 
           {vsAuto && (
             <details className="fin-more" data-testid="fin-more">

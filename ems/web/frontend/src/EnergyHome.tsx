@@ -195,7 +195,9 @@ export function EnergyHome({
   freshness,
   story,
   simulated,
+  onExplore,
 }: {
+  onExplore: (channel: Channel) => void;
   meter: Meter;
   freshness: Record<string, string> | null;
   story: EnergyStoryData | null;
@@ -230,52 +232,6 @@ export function EnergyHome({
   const disabled = Object.values(flows).some((v) => v == null);
   return (
     <div className="power-map" data-motion={motion} data-testid="energy-home">
-      <div className="flow-tools">
-        <strong>{title}</strong>
-        <button
-          className="flow-motion"
-          type="button"
-          aria-pressed={motion}
-          aria-label={tr("Stroomanimatie", "Flow animation")}
-          onClick={() => setMotion(!motion)}
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d={motion ? "M2 10H6L9 3L12 17L15 10H18" : "M2 10H18"} />
-          </svg>
-        </button>
-        {enough && (
-          <button
-            type="button"
-            onClick={() => {
-              if (!playing && (index < 0 || index === frames.length - 1)) setPicked(frames[0].time);
-              setPlaying(!playing);
-            }}
-          >
-            {playing ? tr("Pauze", "Pause") : tr("Speel dag", "Play day")}
-          </button>
-        )}
-        {frame && (
-          <button
-            type="button"
-            onClick={() => {
-              setPlaying(false);
-              setPicked(null);
-            }}
-          >
-            {tr("Terug naar nu", "Back to now")}
-          </button>
-        )}
-      </div>
       <div className="flow-scene">
         <img src={{ day, dusk, dawn: dusk, night }[phase]} alt="" />
         <svg viewBox="0 0 400 252" aria-hidden="true">
@@ -306,11 +262,64 @@ export function EnergyHome({
           </button>
         ))}
       </div>
+      <div className="flow-tools">
+        <strong>{title}</strong>
+        <div className="flow-actions glass-bar">
+          <button
+            className="flow-motion"
+            type="button"
+            aria-pressed={motion}
+            aria-label={tr("Stroomanimatie", "Flow animation")}
+            onClick={() => setMotion(!motion)}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d={motion ? "M2 10H6L9 3L12 17L15 10H18" : "M2 10H18"} />
+            </svg>
+          </button>
+          {enough && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!playing && (index < 0 || index === frames.length - 1)) setPicked(frames[0].time);
+                setPlaying(!playing);
+              }}
+            >
+              {playing ? tr("Pauze", "Pause") : tr("Speel dag", "Play day")}
+            </button>
+          )}
+          {frame && (
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                setPicked(null);
+              }}
+            >
+              {tr("Terug naar nu", "Back to now")}
+            </button>
+          )}
+        </div>
+      </div>
       {detail && (
         <div className="flow-detail" role="status">
           {label(detail, flows[detail])} · {power(flows[detail])}
           <br />
           {description(detail, flows[detail], flows.car == null)}
+          <button type="button" className="flow-explore" onClick={() => onExplore(detail)}>
+            {detail === "car" ? tr("Laadplan auto", "Car charging plan")
+              : detail === "battery" ? tr("Batterijplan", "Battery plan") : tr("Inzichten", "Insights")}
+            <Icon name="next" />
+          </button>
         </div>
       )}
       {!detail && disabled && (

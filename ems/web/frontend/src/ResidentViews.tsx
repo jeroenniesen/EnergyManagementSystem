@@ -17,24 +17,30 @@ export function SavingsExplorer({days, outlook, period}: {days: Day[]; outlook?:
   const index = Math.min(days.length-1, picked ?? days.length-1);
   const day = days[index];
   if (!day || days.length < 2) return null;
-  const max = Math.max(.01, ...days.map(d => Math.abs(d.saved_eur ?? 0)));
+  const values = days.map(d => d.saved_eur ?? 0);
+  const ceiling = Math.max(0, ...values);
+  const floor = Math.min(0, ...values);
+  const scale = 94 / Math.max(.01, ceiling - floor);
+  const zero = 3 + ceiling * scale;
+  function pickDay(event: React.PointerEvent<SVGSVGElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const pickedIndex = Math.floor((event.clientX - rect.left) / rect.width * days.length);
+    setPicked(Math.max(0, Math.min(days.length - 1, pickedIndex)));
+  }
   const selected = dateLabel(day.day) + " · " + money(day.saved_eur) +
     (day.provisional ? tr(" · voorlopig"," · provisional") : "");
   return <section className="resident-panel" data-testid="savings-explorer">
     <strong>{tr("Besparing per dag","Daily savings")}</strong>
     <div className="resident-bars">
-      <svg onPointerMove={event => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        setPicked(Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * days.length)));
-      }} viewBox={`0 0 ${days.length} 100`} preserveAspectRatio="none" aria-hidden="true">
-        <path d={`M0 50H${days.length}`} stroke="var(--muted)" strokeWidth=".7"/>
+      <svg onPointerDown={pickDay} onPointerMove={pickDay} viewBox={`0 0 ${days.length} 100`} preserveAspectRatio="none" aria-hidden="true">
+        <path d={`M0 ${zero}H${days.length}`} stroke="var(--muted)" strokeWidth=".7"/>
         {days.map((d,i) => {
           const value = d.saved_eur;
-          const h = Math.abs(value ?? 0) * 47 / max;
-          return value == null ? <line key={d.day} x1={i+.5} x2={i+.5} y1="45" y2="55"
-            stroke="var(--muted)" strokeDasharray="2 2" vectorEffect="non-scaling-stroke"/> : <rect key={d.day} x={i+.1} y={value>0 ? 50-h : 50}
+          const h = Math.abs(value ?? 0) * scale;
+          return value == null ? <line key={d.day} x1={i+.5} x2={i+.5} y1={zero - 4} y2={zero + 4}
+            stroke="var(--muted)" strokeDasharray="2 2" vectorEffect="non-scaling-stroke"/> : <rect key={d.day} x={i+.1} y={value>0 ? zero-h : zero}
             width=".8" height={Math.max(1,h)} fill={value<0 ? "var(--amber-text)" : "var(--accent-text)"}
-            opacity={d.provisional ? .55 : 1}/>;
+            opacity={i === index ? 1 : d.provisional ? .45 : .72}/>;
         })}
         <rect x={index} y={0} width="1" height={100} fill="currentColor" opacity=".14"/>
       </svg>
@@ -133,8 +139,8 @@ export function TripOverview({data,canOperate,refresh}: {data:CarPlanResp;canOpe
   const goal=data.plan?.deadlines[0];
   if (!goal || goal.expected_pct == null) return null;
   return <section className="resident-panel" data-testid="trip-overview">
-    <strong>{tr("Volgend vertrek","Next departure")} · {new Date(goal.ready_by).toLocaleString(locale(),{
-      timeZone:data.time_zone, weekday:"short",hour:"2-digit",minute:"2-digit"})}</strong>
+    <div className="trip-departure">{tr("Volgend vertrek","Next departure")}<strong>{new Date(goal.ready_by).toLocaleString(locale(),{
+      timeZone:data.time_zone, weekday:"short",hour:"2-digit",minute:"2-digit"})}</strong></div>
     {data.soc?.stale ? <p>{tr("Werk eerst het laadniveau bij.","Update the battery level first.")}</p> : <Goal goal={goal}/>}
     <small>{tr("Laadadvies in de tijdzone van je woning. EMS start de laadpaal niet.","Advice in the home’s time zone. EMS does not start the charger.")}</small>
     {data.departures?.map(o=>canOperate && data.can_edit_departure !== false ?
