@@ -104,6 +104,14 @@ def test_linux_scripts_use_the_helper():
         assert "systemd-user.sh" in (SCRIPTS / name).read_text(), name
 
 
+def test_install_restarts_linux_unit_not_only_enable_now():
+    """enable --now is a no-op when the unit is already active; upgrade must bounce it."""
+    text = (SCRIPTS / "install.sh").read_text()
+    assert 'systemctl --user restart "$SERVICE_NAME"' in text
+    # Still enable the unit so first install starts after reboot; do not rely on enable --now alone.
+    assert 'systemctl --user enable "$SERVICE_NAME"' in text
+
+
 # --- preflight: refuse root, catch files left behind by an earlier sudo run ---------------------
 PREFLIGHT = SCRIPTS / "preflight.sh"
 
