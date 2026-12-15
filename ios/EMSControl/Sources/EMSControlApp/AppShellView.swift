@@ -386,21 +386,111 @@ private extension Color {
 // glass only to custom controls, never to the readings, charts or data cards.
 extension View {
     @ViewBuilder
-    func emsControlSurface(_ theme: EMSTheme, interactive: Bool = false, emphasized: Bool = false) -> some View {
+    func emsControlSurface<S: InsettableShape>(_ theme: EMSTheme, interactive: Bool = false,
+                                               emphasized: Bool = false, in shape: S = Capsule()) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
-            glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
-            legacyControlSurface(theme, emphasized: emphasized)
+            legacyControlSurface(theme, emphasized: emphasized, shape: shape)
         }
         #else
-        legacyControlSurface(theme, emphasized: emphasized)
+        legacyControlSurface(theme, emphasized: emphasized, shape: shape)
         #endif
     }
 
-    private func legacyControlSurface(_ theme: EMSTheme, emphasized: Bool) -> some View {
-        background(themeColor(theme.panel), in: Capsule())
-            .overlay(Capsule().strokeBorder(themeColor(emphasized ? theme.text : theme.line),
+    private func legacyControlSurface(_ theme: EMSTheme, emphasized: Bool, shape: some InsettableShape) -> some View {
+        background(themeColor(theme.panel), in: shape)
+            .overlay(shape.strokeBorder(themeColor(emphasized ? theme.text : theme.line),
                                             lineWidth: emphasized ? 2 : 1))
+    }
+}
+
+extension View {
+    /// Keep readings opaque. Only controls use the system glass material.
+    func residentPanel(_ theme: EMSTheme, prominent: Bool = false) -> some View {
+        labeledContentStyle(ResidentReadingStyle(theme: theme))
+            .background(
+                LinearGradient(colors: [themeColor(prominent ? theme.secondaryPanel : theme.panel),
+                                        themeColor(theme.panel)], startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: prominent ? 20 : 16, style: .continuous)
+            )
+    }
+}
+
+/// Keep the unit with its value. A narrow pane or larger type can move the
+/// complete reading to a new line without shrinking either label.
+struct ResidentReadingStyle: LabeledContentStyle {
+    let theme: EMSTheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let value = configuration.content
+            .monospacedDigit()
+            .foregroundStyle(themeColor(theme.text))
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                configuration.label.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                value.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                configuration.label.foregroundStyle(themeColor(theme.muted))
+                value.fontWeight(.semibold)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Segments and native picker labels have limited room for accessibility sizes.
+/// The expanded menu label may wrap while retaining the same Picker binding.
+struct ResidentPicker<Value: Hashable>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: String
+    @Binding var selection: Value
+    let options: [Value]
+    let theme: EMSTheme
+    var useMenu = false
+    let name: (Value) -> String
+
+    private var picker: some View {
+        Picker(title, selection: $selection) {
+            ForEach(options, id: \.self) { option in
+                Text(name(option)).tag(option)
+            }
+        }
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Menu {
+                picker.pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 10) {
+                    Text(name(selection))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote).accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .emsControlSurface(theme, interactive: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(name(selection))
+        } else if useMenu {
+            picker.pickerStyle(.menu)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .emsControlSurface(theme, interactive: true)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
     }
 }

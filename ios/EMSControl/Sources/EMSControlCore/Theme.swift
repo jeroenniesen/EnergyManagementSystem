@@ -16,6 +16,9 @@ public struct EMSTheme: Equatable, Sendable {
     public let amber: HexColor
     public let error: HexColor
     public let winter: HexColor
+    /// Text on cards needs more contrast than a large graph mark.
+    public let warningText: HexColor
+    public let informationText: HexColor
     /// Price tiers (owner decision 2026-12-13): cheap = blue, dear = coral; teal means battery.
     public let priceCheap: HexColor
     public let priceExpensive: HexColor
@@ -34,6 +37,8 @@ public struct EMSTheme: Equatable, Sendable {
         amber: HexColor("#e0a23a"),
         error: HexColor("#f4b0b0"),
         winter: HexColor("#5aa2e0"),
+        warningText: HexColor("#e0a23a"),
+        informationText: HexColor("#70b5ee"),
         priceCheap: HexColor("#5aa2e0"),
         priceExpensive: HexColor("#f08a72"),
         gridCharge: HexColor("#e27bbf"),
@@ -51,6 +56,8 @@ public struct EMSTheme: Equatable, Sendable {
         amber: HexColor("#b07410"),
         error: HexColor("#c0392b"),
         winter: HexColor("#2f7fc4"),
+        warningText: HexColor("#855100"),
+        informationText: HexColor("#1a5d97"),
         priceCheap: HexColor("#2f7fc4"),
         priceExpensive: HexColor("#d9603f"),
         gridCharge: HexColor("#b23a86"),

@@ -67,7 +67,7 @@ struct ConnectionView: View {
                         if dashboardStore.authFailed {
                             Text("Your session expired. Please sign in again.")
                                 .font(.footnote)
-                                .foregroundStyle(themeColor(theme.amber))
+                                .foregroundStyle(themeColor(theme.warningText))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
 
@@ -129,7 +129,7 @@ struct ConnectionView: View {
                                 if showsHTTPWarning {
                                     Text("Local HTTP can expose your credentials to devices on the same trusted LAN or VPN.")
                                         .font(.footnote)
-                                        .foregroundStyle(themeColor(theme.amber))
+                                        .foregroundStyle(themeColor(theme.warningText))
                                 }
 
                                 Button(useTokenLogin ? "Use username & password" : "Use an access token instead") {

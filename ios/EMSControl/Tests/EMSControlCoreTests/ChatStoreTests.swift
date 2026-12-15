@@ -53,6 +53,18 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(store.messages[1].role, .assistant)
     }
 
+    func testDemoQuestionUsesProvidedAnswerOnlyInDemoSession() async {
+        let store = ChatStore(client: nil, demoData: DemoDataStore(bundle: .module))
+        await store.updateSession(client: nil, mode: .demo)
+        await store.send(question: "How do I use the wash tip?", context: "Wash tip", demoAnswer: "Set a timer.")
+        XCTAssertEqual(store.messages.last?.text, "Set a timer.")
+        XCTAssertEqual(store.messages.last?.source, "demo")
+
+        await store.updateSession(client: nil, mode: .disconnected)
+        await store.send(question: "How do I use the wash tip?", demoAnswer: "Set a timer.")
+        XCTAssertTrue(store.messages.isEmpty)
+    }
+
     func testSendQuestionIsIgnoredWhenExplainerInactive() async {
         let store = ChatStore(client: nil, demoData: DemoDataStore(bundle: .module))
         store.setExplainerStatusForTesting(ExplainerStatus(mode: "template", active: false, language: "en"))
@@ -82,7 +94,8 @@ final class ChatStoreTests: XCTestCase {
         let secondClient = APIClient(baseURL: URL(string: "http://ems-b.local:8080")!, transport: secondTransport)
 
         await store.updateSession(client: firstClient, mode: .live)
-        await store.send(question: "First server question")
+        await store.send(question: "First server question", demoAnswer: "Demo only")
+        XCTAssertEqual(store.messages.last?.text, "A1")
         XCTAssertEqual(store.messages.count, 2)
         XCTAssertEqual(store.faqItems.map(\.key), ["faq-1"])
 

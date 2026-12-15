@@ -25,106 +25,11 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Installation") {
-                    if let client = dashboardStore.client {
-                        LabeledContent("Connected server", value: client.baseURL.host ?? "")
-                    }
-                    if isDemo {
-                        Label("Demo data", systemImage: "play.rectangle")
-                    } else if dashboardStore.client != nil {
-                        Label(dashboardStore.failureState.showUnreachableBanner
-                              ? "The app cannot reach EMS" : "Server connected", systemImage: "network")
-                    }
-                }
-
-                Section("Remote access") {
-                    LabeledContent("Pairing", value: dashboardStore.isRemotelyPaired
-                                   ? String(localized: "Paired") : String(localized: "Unpaired"))
-                    if let route = dashboardStore.connectionRoute {
-                        LabeledContent("Connection") { Text(LocalizedStringKey(route.messageKey)) }
-                    }
-                    if dashboardStore.isChangingRemotePairing {
-                        ProgressView("Updating remote access…")
-                    }
-                    Group {
-                        Button {
-                            Task {
-                                dashboardStore.clearRemotePairingError()
-                                showsPairingScanner = await PairingCodeScanner.isAvailable()
-                                scannerUnavailable = !showsPairingScanner
-                            }
-                        } label: {
-                            Label("Scan pairing code", systemImage: "qrcode.viewfinder")
-                        }
-                        if dashboardStore.isRemotelyPaired {
-                            Button("Unpair", role: .destructive) {
-                                Task { await dashboardStore.unpairRemote() }
-                            }
-                        }
-                    }
-                    .disabled(dashboardStore.isChangingRemotePairing)
-                    if scannerUnavailable {
-                        Text("Pairing code scanner unavailable")
-                            .font(.footnote)
-                    }
-                    if let error = dashboardStore.remotePairingError {
-                        Text(LocalizedStringKey(error.messageKey))
-                            .font(.footnote)
-                            .foregroundStyle(themeColor(theme.error))
-                    }
-                }
-
-                PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
-                                    isPaired: !isDemo && dashboardStore.isRemotelyPaired)
-
-                if !isDemo, let lanClient = dashboardStore.lanClient {
-                    VacationSection(client: lanClient)
-                }
-
-                Section("Appearance") {
-                    Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
-                        Label("App language and iOS settings", systemImage: "globe")
-                    }
-                }
-
-                Section {
-                    Link(destination: AppLinks.privacyPolicyURL()) {
-                        Label("Privacy Policy", systemImage: "hand.raised")
-                    }
-                    Link(destination: AppLinks.supportURL()) {
-                        Label("Support", systemImage: "questionmark.circle")
-                    }
-                } header: {
-                    Text("Support")
-                } footer: {
-                    Text("Opens in your browser.")
-                }
-
-                if showsSignOut, dashboardStore.snapshot != nil || dashboardStore.client != nil {
-                    Section {
-                        Button(role: .destructive) {
-                            confirmForget = true
-                        } label: {
-                            Label(
-                                isDemo ? LocalizedStringKey("Leave Demo") : "Forget Server / Sign Out",
-                                systemImage: "rectangle.portrait.and.arrow.right"
-                            )
-                        }
-                        .accessibilityIdentifier(isDemo ? "settings.leaveDemo" : "settings.forgetServer")
-                        .disabled(dashboardStore.isChangingRemotePairing || (!isDemo && pushRegistration.isChangingPreference))
-                    } header: {
-                        Text("Server")
-                    } footer: {
-                        Text(
-                            isDemo
-                                ? LocalizedStringKey("Returns to the connection screen.")
-                                : "Removes the saved server address, tokens, and shared widget data from this device."
-                        )
-                    }
-                }
+            // A single native list keeps edits (including unsaved vacation dates)
+            // alive when the available side of the fold changes.
+            DuoViewport(supportsColumns: false) { _ in
+                settingsList
             }
-            .scrollContentBackground(.hidden)
             .background(themeColor(theme.background))
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -159,8 +64,143 @@ struct SettingsView: View {
             }
         }
     }
-}
 
+    private var settingsList: some View {
+        List {
+            Section {
+                HStack(alignment: .top, spacing: 14) {
+                    Image(systemName: isDemo ? "play.rectangle" : "house.fill")
+                        .font(.title2)
+                        .foregroundStyle(themeColor(theme.accent))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(dashboardStore.snapshot?.serverName ?? String(localized: "Installation"))
+                            .font(.headline)
+                        connectionStatus.font(.subheadline)
+                            .foregroundStyle(themeColor(theme.muted))
+                    }
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settings.installation")
+                if let host = dashboardStore.client?.baseURL.host {
+                    LabeledContent("Connected server", value: host)
+                }
+                if let route = dashboardStore.connectionRoute {
+                    LabeledContent("Connection") { Text(LocalizedStringKey(route.messageKey)) }
+                }
+            }
+            .listRowBackground(themeColor(theme.secondaryPanel))
+
+            Section("Remote access") {
+                LabeledContent {
+                    Text(dashboardStore.isRemotelyPaired ? LocalizedStringKey("Paired") : "Unpaired")
+                } label: {
+                    Label("Pairing", systemImage: "link")
+                }
+                if dashboardStore.isChangingRemotePairing {
+                    ProgressView("Updating remote access…")
+                }
+                Group {
+                    Button {
+                        Task {
+                            dashboardStore.clearRemotePairingError()
+                            showsPairingScanner = await PairingCodeScanner.isAvailable()
+                            scannerUnavailable = !showsPairingScanner
+                        }
+                    } label: {
+                        Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                    }
+                    if dashboardStore.isRemotelyPaired {
+                        Button("Unpair", role: .destructive) {
+                            Task { await dashboardStore.unpairRemote() }
+                        }
+                    }
+                }
+                .disabled(dashboardStore.isChangingRemotePairing)
+                if scannerUnavailable {
+                    Text("Pairing code scanner unavailable")
+                        .font(.footnote)
+                }
+                if let error = dashboardStore.remotePairingError {
+                    Text(LocalizedStringKey(error.messageKey))
+                        .font(.footnote)
+                        .foregroundStyle(themeColor(theme.error))
+                }
+            }
+            .listRowBackground(themeColor(theme.panel))
+
+            PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
+                                isPaired: !isDemo && dashboardStore.isRemotelyPaired)
+                .listRowBackground(themeColor(theme.panel))
+
+            if !isDemo, let lanClient = dashboardStore.lanClient {
+                VacationSection(client: lanClient)
+                    .listRowBackground(themeColor(theme.panel))
+            }
+
+            Section("Appearance") {
+                Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                    Label("App language and iOS settings", systemImage: "globe")
+                }
+            }
+            .listRowBackground(themeColor(theme.panel))
+
+            Section {
+                Link(destination: AppLinks.privacyPolicyURL()) {
+                    Label("Privacy Policy", systemImage: "hand.raised")
+                }
+                Link(destination: AppLinks.supportURL()) {
+                    Label("Support", systemImage: "questionmark.circle")
+                }
+            } header: {
+                Text("Support")
+            } footer: {
+                Text("Opens in your browser.")
+            }
+            .listRowBackground(themeColor(theme.panel))
+
+            if showsSignOut, dashboardStore.snapshot != nil || dashboardStore.client != nil {
+                Section {
+                    Button(role: .destructive) {
+                        confirmForget = true
+                    } label: {
+                        Label(
+                            isDemo ? LocalizedStringKey("Leave Demo") : "Forget Server / Sign Out",
+                            systemImage: "rectangle.portrait.and.arrow.right"
+                        )
+                    }
+                    .accessibilityIdentifier(isDemo ? "settings.leaveDemo" : "settings.forgetServer")
+                    .disabled(dashboardStore.isChangingRemotePairing || (!isDemo && pushRegistration.isChangingPreference))
+                } header: {
+                    Text("Session")
+                } footer: {
+                    Text(
+                        isDemo
+                            ? LocalizedStringKey("Returns to the connection screen.")
+                            : "Removes the saved server address, tokens, and shared widget data from this device."
+                    )
+                }
+                .listRowBackground(themeColor(theme.panel))
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .tint(themeColor(theme.accent))
+    }
+
+    @ViewBuilder private var connectionStatus: some View {
+        if isDemo {
+            Text("Demo data")
+        } else if dashboardStore.failureState.showUnreachableBanner {
+            Text("The app cannot reach EMS")
+        } else if dashboardStore.client != nil {
+            Text("Server connected")
+        } else {
+            Text("Connect to your EMS")
+        }
+    }
+}
 
 /// Homeowner review gap 3: vacation mode. EMS plans for the always-on load only while you are away
 /// and, by default, gives no charging advice for the car (it never controls the car). Saved with

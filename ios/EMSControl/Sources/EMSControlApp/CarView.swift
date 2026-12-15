@@ -22,6 +22,12 @@ struct CarView: View {
     @Binding var dashboardDestination: CarDashboardDestination?
     @State private var editBatteryOnArrival = false
     @State private var editsNextTrip = false
+    @State private var showSchedule = false
+
+    private var hasTrip: Bool {
+        carPlan.enabled && carPlan.plan != nil && carPlan.pausedForAway != true
+            && carPlan.needsAnchor != true && carPlan.needsSchedule != true
+    }
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
@@ -42,7 +48,7 @@ struct CarView: View {
         NavigationStack {
             ZStack {
                 background
-                DuoViewport(supportsTabletop: carPlan.enabled && carPlan.plan != nil) { layout in
+                DuoViewport(supportsTabletop: hasTrip) { layout in
                     let table = layout.table
                     VStack(spacing: table?.gap ?? 0) {
                         if let table, let plan = carPlan.plan {
@@ -60,7 +66,9 @@ struct CarView: View {
                                 let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
                                     ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                                 panes {
-                                    chargingPlan(showTrip: table == nil).frame(width: columns?.leading)
+                                    chargingPlan(showTrip: table == nil)
+                                        .frame(width: columns?.leading)
+                                        .id(CarDashboardDestination.plan)
                                     chargingSettings.frame(width: columns?.trailing)
                                 }
                                 .padding(.vertical, 16)
@@ -68,7 +76,8 @@ struct CarView: View {
                             .onChange(of: dashboardDestination, initial: true) { _, destination in
                                 guard let destination else { return }
                                 if destination == .battery { editBatteryOnArrival = true }
-                                proxy.scrollTo(destination == .battery ? CarDashboardDestination.plan : destination, anchor: .top)
+                                if destination == .schedule { showSchedule = true }
+                                proxy.scrollTo(destination, anchor: .top)
                                 dashboardDestination = nil
                             }
                         }
@@ -96,7 +105,7 @@ struct CarView: View {
     private func chargingPlan(showTrip: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if carPlan.enabled {
-                if showTrip, let plan = carPlan.plan {
+                if showTrip, hasTrip, let plan = carPlan.plan {
                     TripOverview(car: carPlan, plan: plan, theme: theme)
                 }
                 CarPanel(
@@ -104,7 +113,7 @@ struct CarView: View {
                     showBatteryEditorOnArrival: $editBatteryOnArrival
                 )
                     .accessibilityIdentifier("car.tab.content")
-                    .id(CarDashboardDestination.plan)
+                    .id(CarDashboardDestination.battery)
                 if carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
                    dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
                     Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
@@ -130,12 +139,22 @@ struct CarView: View {
                     .font(.footnote)
                     .id(CarDashboardDestination.schedule)
             } else {
-                Group {
-                    CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
-                    CarScheduleCard(store: store, theme: theme)
-                        .id(CarDashboardDestination.schedule)
+                VStack(alignment: .leading, spacing: 12) {
+                    ResidentPicker(title: String(localized: "Charging settings"), selection: $showSchedule,
+                                   options: [false, true], theme: theme) { schedule in
+                        schedule ? String(localized: "Schedule") : String(localized: "Home battery")
+                    }
+                    .accessibilityIdentifier("car.settings")
+                    Group {
+                        if showSchedule {
+                            CarScheduleCard(store: store, theme: theme)
+                        } else {
+                            CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
+                        }
+                    }
+                    .disabled(carPlan.canOperate == false)
                 }
-                .disabled(carPlan.canOperate == false)
+                .id(CarDashboardDestination.schedule)
             }
             CarSessionsCard(
                 sessions: store.sessions,
@@ -204,9 +223,8 @@ private struct CarModeCard: View {
             }
 
             Text(store.mode.holdEnabled
-                ? "The battery follows the mode you pick below whenever the car is charging."
-                : "Off — the planner runs exactly as with no car; the battery is untouched. Turn "
-                    + "this on to apply the mode you pick below.")
+                ? LocalizedStringKey("The battery follows the selected mode while the car charges.")
+                : LocalizedStringKey("Off. The battery follows the regular plan while the car charges."))
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +278,7 @@ private struct CarModeCard: View {
             if let houseLoadW, Double(store.mode.dischargeW) > houseLoadW {
                 Text("Above your home's usual draw — the extra feeds the car from the battery, which is your choice.")
                     .font(.caption)
-                    .foregroundStyle(themeColor(theme.amber))
+                    .foregroundStyle(themeColor(theme.warningText))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -292,8 +310,10 @@ private struct CarModeCard: View {
     }
 
     private func detail(for mode: CarChargingMode) -> String {
-        // static_discharge's live wattage is already in the stepper; keep its row copy generic.
-        mode == .matchHomeLoad ? mode.detail(houseLoadW: houseLoadW) : mode.detail(houseLoadW: nil)
+        if mode == .matchHomeLoad, let houseLoadW {
+            return String(localized: "The battery covers about \(Int(houseLoadW.rounded())) W of home use. Solar and grid power the car.")
+        }
+        return NSLocalizedString(mode.detail(houseLoadW: nil), comment: "Car charging battery behaviour")
     }
 }
 
@@ -311,7 +331,7 @@ private struct CarModeRow: View {
                     .font(.body)
                     .foregroundStyle(themeColor(selected ? theme.accent : theme.muted))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(mode.title)
+                    Text(LocalizedStringKey(mode.title))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(themeColor(theme.text))
                     Text(detail)
@@ -332,7 +352,7 @@ private struct CarModeRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityLabel(mode.title)
+        .accessibilityLabel(Text(LocalizedStringKey(mode.title)))
     }
 }
 
@@ -368,10 +388,9 @@ private struct CarScheduleCard: View {
     private var subtitle: String {
         let count = store.schedule.enabledDayCount
         if count == 0 {
-            return "No days set. Turn on a day to have EMS reach that charge by your ready-by time."
+            return String(localized: "Enable a day and set the minimum charge at departure.")
         }
-        return "EMS reaches each enabled day's minimum charge by its ready-by time. "
-            + "\(count) day\(count == 1 ? "" : "s") on."
+        return String(localized: "Minimum charge at departure · active days: \(count)")
     }
 }
 
@@ -385,7 +404,7 @@ private struct CarScheduleRow: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text(CarSchedule.dayLabel[day] ?? day.capitalized)
+                Text(LocalizedStringKey(CarSchedule.dayLabel[day] ?? day.capitalized))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(themeColor(value.enabled ? theme.text : theme.muted))
                 Spacer(minLength: 8)
@@ -395,7 +414,7 @@ private struct CarScheduleRow: View {
                 ))
                 .labelsHidden()
                 .tint(themeColor(theme.accent))
-                .accessibilityLabel("Enable \(CarSchedule.dayLabel[day] ?? day)")
+                .accessibilityLabel(Text(LocalizedStringKey(CarSchedule.dayLabel[day] ?? day)))
             }
 
             if value.enabled {
@@ -544,13 +563,7 @@ private struct CarSessionRow: View {
 // Shared card chrome, matching the dashboard panels.
 private extension View {
     func carCardBackground(_ theme: EMSTheme) -> some View {
-        self
-            .background(themeColor(theme.panel))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(themeColor(theme.line), lineWidth: 1)
-            }
+        residentPanel(theme)
     }
 }
 
@@ -702,6 +715,12 @@ private struct CarNextTripEditor: View {
     }
 }
 
+func carChargeAge(_ hours: Double) -> String {
+    if hours < 1 { return String(localized: "anchored just now") }
+    if hours < 48 { return String(localized: "anchored \(Int(hours.rounded()))h ago") }
+    return String(localized: "anchored \(Int((hours / 24).rounded()))d ago")
+}
+
 private struct TripOverview: View {
     let car: CarPlanSnapshot
     let plan: CarPlanBody
@@ -711,53 +730,112 @@ private struct TripOverview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let goal = plan.deadlines.first, let date = goal.readyBy.flatMap(ISOTimestamp.parse) {
-                Label("Next departure", systemImage: "car.fill").font(.headline)
-                Text(date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute()))
-                    .font(.title2.bold())
+            if let goal = plan.deadlines.first {
+                let date = goal.readyBy.flatMap(ISOTimestamp.parse)
+                Label("Next departure", systemImage: "car.fill")
+                    .font(.subheadline.bold()).foregroundStyle(themeColor(theme.accent))
+                if let date {
+                    Text(date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute()))
+                        .font(.title.bold()).monospacedDigit()
+                }
                 if car.soc?.stale == true {
-                    Text("Update the battery level first.")
+                    Label("Update the battery level first.", systemImage: "clock.badge.exclamationmark")
                 } else {
+                    if let soc = car.soc?.socPct {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Current charge")
+                                if let hours = car.soc?.ageHours {
+                                    Text(carChargeAge(hours)).font(.footnote).foregroundStyle(themeColor(theme.muted))
+                                }
+                            }
+                            Spacer()
+                            Text(soc.formatted() + "%").bold().monospacedDigit()
+                        }
+                        .font(.subheadline)
+                        .accessibilityElement(children: .combine)
+                        ProgressView(value: min(100, max(0, soc)), total: 100)
+                            .tint(themeColor(theme.accent))
+                            .accessibilityHidden(true)
+                    }
+                    if car.provisionalPrices == true {
+                        Label("Provisional charging advice", systemImage: "clock").font(.footnote)
+                    }
+                    if goal.alreadyMet == true {
+                        Label("Already charged enough for this.", systemImage: "checkmark.circle")
+                    } else if let date, let interval = plan.nextWindow(at: origin, before: date) {
+                        let time = Date.FormatStyle(timeZone: zone).hour().minute()
+                        let sameDay = homeCalendar.isDate(interval.start, inSameDayAs: interval.end)
+                        let from = interval.start.formatted(time.weekday(.abbreviated))
+                        let to = interval.end.formatted(sameDay ? time : time.weekday(.abbreviated))
+                        Label("Charge \(from)–\(to)", systemImage: "bolt.fill")
+                            .font(.headline).foregroundStyle(themeColor(theme.accent))
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("car.nextWindow")
+                    }
                     DepartureEstimate(goal: goal, theme: theme)
+                        .font(.subheadline)
                 }
             }
-            if let start = plan.windows.first?.start.flatMap(ISOTimestamp.parse) {
-                let origin = dashboard.demoSessionActive ? (dashboard.snapshot?.generatedAt ?? start) : Date()
-                let horizon = origin.addingTimeInterval(48 * 3600)
-                Text("Charging advice · 48 hours").font(.subheadline.bold())
-                Canvas { context, size in
-                    for i in 0...8 {
-                        let x = size.width * Double(i) / 8
-                        context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
-                                     with: .color(themeColor(theme.muted).opacity(0.45)))
-                    }
-                    for window in plan.windows {
-                        guard let left = window.start.flatMap(ISOTimestamp.parse),
-                              let right = window.end.flatMap(ISOTimestamp.parse),
-                              left < horizon, right > origin else { continue }
-                        let x = max(left, origin).timeIntervalSince(origin) / (48 * 3600)
-                        let end = min(right, horizon).timeIntervalSince(origin) / (48 * 3600)
-                        let rect = CGRect(x: x * size.width, y: 2, width: max(1, (end - x) * size.width),
-                                          height: size.height - 4)
-                        context.fill(Path(rect), with: .color(themeColor(theme.accent)))
-                    }
+            Text("Local time at home. EMS advises and does not start the charger.")
+                .font(.footnote).foregroundStyle(themeColor(theme.muted))
+            if !plan.windows.isEmpty, car.soc?.stale != true {
+                DisclosureGroup {
+                    horizonChart.padding(.top, 8)
+                } label: {
+                    Text("Charging advice · 48 hours").frame(minHeight: 44)
                 }
-                .frame(height: 32)
-                .accessibilityHidden(true)
-                HStack {
-                    Text(origin, style: .time)
-                    Spacer()
-                    Text("+24 h")
-                    Spacer()
-                    Text("+48 h")
-                }.font(.caption).environment(\.timeZone, zone)
+                .font(.subheadline.weight(.medium))
             }
-            Text("Local time at home. EMS advises and does not start the charger.").font(.footnote)
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 16))
+        .residentPanel(theme, prominent: true)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("car.trip")
+    }
+
+    private var homeCalendar: Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = zone
+        return calendar
+    }
+
+    private var origin: Date {
+        dashboard.demoSessionActive ? (dashboard.snapshot?.generatedAt ?? Date()) : Date()
+    }
+
+    private var horizonChart: some View {
+        VStack(spacing: 6) {
+            let origin = self.origin
+            let horizon = origin.addingTimeInterval(48 * 3600)
+            Canvas { context, size in
+                for i in 0...8 {
+                    let x = size.width * Double(i) / 8
+                    context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
+                                 with: .color(themeColor(theme.muted).opacity(0.45)))
+                }
+                for window in plan.windows {
+                    guard let left = window.start.flatMap(ISOTimestamp.parse),
+                          let right = window.end.flatMap(ISOTimestamp.parse),
+                          left < horizon, right > origin else { continue }
+                    let x = max(left, origin).timeIntervalSince(origin) / (48 * 3600)
+                    let end = min(right, horizon).timeIntervalSince(origin) / (48 * 3600)
+                    let rect = CGRect(x: x * size.width, y: 2, width: max(1, (end - x) * size.width),
+                                      height: size.height - 4)
+                    context.fill(Path(rect), with: .color(themeColor(theme.accent)))
+                }
+            }
+            .frame(height: 32)
+            .accessibilityHidden(true)
+            HStack {
+                Text(origin, style: .time)
+                Spacer()
+                Text("+24 h")
+                Spacer()
+                Text("+48 h")
+            }.font(.caption).environment(\.timeZone, zone)
+        }
     }
 }
 
@@ -781,14 +859,18 @@ private struct DepartureEstimate: View {
     var showRisk = true
     var body: some View {
         if let pct = goal.expectedPct {
-            estimate("Projected at departure", pct.formatted() + "%")
-            if let target = goal.minPct { estimate("Target", target.formatted() + "%") }
+            estimate(goal.minPct == pct ? "Target and projection" : "Projected at departure", pct.formatted() + "%")
         }
-        if showRisk && goal.feasible == false {
-            Label("Target unreachable", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(themeColor(theme.amber))
-        } else if showRisk && (goal.pendingKwh ?? 0) > 0 {
-            Text("Not fully scheduled").foregroundStyle(themeColor(theme.amber))
+        if let target = goal.minPct, goal.expectedPct != target {
+            estimate("Target", target.formatted() + "%")
+        }
+        if showRisk && (goal.feasible == false || (goal.shortfallKwh ?? 0) > 0.05) {
+            Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(themeColor(theme.warningText))
+        } else if showRisk, let pending = goal.pendingKwh, pending > 0 {
+            Label("Not fully scheduled · \(pending.formatted(.number.precision(.fractionLength(0...2)))) kWh pending",
+                  systemImage: "hourglass")
+                .foregroundStyle(themeColor(theme.warningText))
         }
         if let cost = goal.costEur {
             estimate("Planned costs until departure", cost.formatted(.currency(code: "EUR")))

@@ -12,7 +12,8 @@ struct ActivityView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var filtered: [AuditEntry] {
         store.entries.filter { entry in
-            guard filter == "all" || entry.state == filter || entry.category == filter else { return false }
+            guard filter == "all" || entry.state == filter || entry.category == filter
+                    || (filter == "manual" && entry.category == "manual_override") else { return false }
             guard !search.isEmpty else { return true }
             let summary = store.isDemo ? NSLocalizedString(entry.summary, comment: "") : entry.summary
             return [summary, entry.summary, entry.category, entry.explanation ?? "", entry.result ?? ""]
@@ -27,8 +28,17 @@ struct ActivityView: View {
 
     var body: some View {
         let entries = filtered
+        let recoveries = filter == "all" ? recoveryItems.filter {
+            search.isEmpty || ($0.title + " " + $0.body).localizedCaseInsensitiveContains(search)
+        } : []
+        let zone = store.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        let days = ActivityDay.timeline(entries: entries, recoveries: recoveries, zone: zone)
+        let first = days.lazy.flatMap(\.events).compactMap { event -> AuditEntry.ID? in
+            if case let .change(entry) = event { return entry.id }
+            return nil
+        }.first
         let visible = Set(entries.map(\.id))
-        let active = expandedIDs.last(where: visible.contains)
+        let active = expandedIDs.last(where: visible.contains) ?? first
         NavigationStack {
             ZStack {
                 background
@@ -38,20 +48,20 @@ struct ActivityView: View {
                         table.arrange {
                             eventDetail(entries, selected: active)
                         } lower: {
-                            history(entries, split: true, selected: active)
+                            history(days, first: first, split: true, selected: active)
                         }
                     } else if let columns = layout.columns {
                         columns.arrange {
-                            history(entries, split: true, selected: active)
+                            history(days, first: first, split: true, selected: active)
                         } trailing: {
                             eventDetail(entries, selected: active)
                         }
                     } else {
-                        history(entries, split: false, selected: nil)
+                        history(days, first: first, split: false, selected: nil)
                     }
                 }
             }
-            .environment(\.timeZone, store.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
+            .environment(\.timeZone, zone)
             .onChange(of: store.entries.map(\.id)) { _, ids in
                 let current = Set(ids)
                 expandedIDs.removeAll { !current.contains($0) }
@@ -85,22 +95,25 @@ struct ActivityView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: selected)
     }
 
-    private func history(_ entries: [AuditEntry], split: Bool, selected: AuditEntry.ID?) -> some View {
-        let groups = days(for: entries)
-        return ScrollView {
+    private func history(_ groups: [ActivityDay], first: AuditEntry.ID?, split: Bool, selected: AuditEntry.ID?) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Group {
                     if !store.upcoming.isEmpty && search.isEmpty && filter == "all" {
                         PlannedRows(rows: store.upcoming, zone: store.timeZone, theme: theme)
                     }
-                    Picker("Filter activity", selection: $filter) {
-                        Text("All changes").tag("all")
-                        Text("Battery decisions").tag("battery_decision")
-                        Text("Manual changes").tag("manual")
-                        Text("Needs attention").tag("attention")
-                        Text("Departure time").tag("car_departure")
+                    ResidentPicker(title: String(localized: "Filter activity"), selection: $filter,
+                                   options: ["all", "battery_decision", "manual", "attention", "car_departure"],
+                                   theme: theme, useMenu: true) { option in
+                        switch option {
+                        case "battery_decision": String(localized: "Battery decisions")
+                        case "manual": String(localized: "Manual changes")
+                        case "attention": String(localized: "Needs attention")
+                        case "car_departure": String(localized: "Departure time")
+                        default: String(localized: "All changes")
+                        }
                     }
-                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("activity.filter")
                 }
 
                 if store.isStale {
@@ -122,23 +135,31 @@ struct ActivityView: View {
                     ForEach(groups) { day in
                         VStack(alignment: .leading, spacing: 10) {
                             if let date = day.date {
-                                Text(date.formatted(date: .abbreviated, time: .omitted))
+                                Text(date, style: .date)
                                     .font(.headline).accessibilityAddTraits(.isHeader)
                             }
-                            ForEach(day.entries) { entry in
-                                ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo,
-                                            expandedIDs: $expandedIDs,
-                                            presentation: split ? .selection(selected == entry.id) : .inline)
-                                    .accessibilityIdentifier(entry.id == entries.first?.id
-                                        ? "activity.entry.first" : "activity.entry.\(entry.id)")
-                            }
-                            ForEach(day.recoveries) { item in
-                                DisclosureGroup {
-                                    Text(item.body).padding(.top, 6)
-                                } label: {
-                                    Label(item.title, systemImage: "checkmark.circle")
+                            ForEach(day.events) { event in
+                                switch event {
+                                case let .change(entry):
+                                    ActivityRow(entry: entry, theme: theme, isDemo: store.isDemo,
+                                                expandedIDs: $expandedIDs,
+                                                presentation: split ? .selection(selected == entry.id) : .inline)
+                                        .accessibilityIdentifier(entry.id == first
+                                            ? "activity.entry.first" : "activity.entry.\(entry.id)")
+                                case let .recovery(item):
+                                    DisclosureGroup {
+                                        Text(item.body).padding(.top, 6)
+                                    } label: {
+                                        VStack(alignment: .leading) {
+                                            Label(item.title, systemImage: "checkmark.circle")
+                                            if let date = ISOTimestamp.parse(item.ts) {
+                                                Text(date, style: .time).font(.footnote)
+                                            }
+                                        }
+                                    }
+                                    .padding(12)
+                                    .residentPanel(theme)
                                 }
-                                .padding(12)
                             }
                         }
                     }
@@ -148,27 +169,6 @@ struct ActivityView: View {
         }
         .scrollDismissesKeyboard(.interactively)
     }
-
-    private struct Day: Identifiable {
-        let date: Date?
-        let entries: [AuditEntry]
-        let recoveries: [NotificationItem]
-        var id: Date? { date }
-    }
-
-    private func days(for filtered: [AuditEntry]) -> [Day] {
-        var calendar = Calendar.current
-        calendar.timeZone = store.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-        func day(_ stamp: String) -> Date? {
-            ISOTimestamp.parse(stamp).map { calendar.startOfDay(for: $0) }
-        }
-        let entries = Dictionary(grouping: filtered, by: { day($0.ts) })
-        let recovery = Dictionary(grouping: filter == "all" ? recoveryItems.filter { search.isEmpty || ($0.title + " " + $0.body).localizedCaseInsensitiveContains(search) } : [], by: { day($0.ts) })
-        return Set(entries.keys).union(recovery.keys).sorted {
-            ($0 ?? .distantPast) > ($1 ?? .distantPast)
-        }.map { Day(date: $0, entries: entries[$0] ?? [], recoveries: recovery[$0] ?? []) }
-    }
-
 
     private var background: some View {
         LinearGradient(
@@ -185,6 +185,7 @@ struct ActivityView: View {
 }
 
 private struct ActivityRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let entry: AuditEntry
     @Environment(\.timeZone) private var zone
     let theme: EMSTheme
@@ -223,27 +224,53 @@ private struct ActivityRow: View {
         }
         .multilineTextAlignment(.leading)
         .padding(12)
-        .background(themeColor(theme.secondaryPanel))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .residentPanel(theme, prominent: highlighted)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var highlighted: Bool {
+        switch presentation {
+        case .detail: true
+        case let .selection(selected): selected
+        case .inline: expandedIDs.contains(entry.id)
+        }
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("Timestamp", value: entry.ts)
-            LabeledContent("Event type", value: entry.category)
+            Divider()
+            LabeledContent("Event type", value: categoryLabel)
+                .accessibilityIdentifier("activity.eventType")
+            if let why = entry.explanation, !why.isEmpty, why != entry.summary {
+                Text(why).foregroundStyle(themeColor(theme.muted))
+            }
             if let actor = entry.detail?["actor"]?.string ?? entry.detail?["user"]?.string {
                 LabeledContent("Changed by", value: actor)
             } else if entry.category == "battery_decision" {
                 LabeledContent("Changed by", value: "EMS")
             }
-            if let detail = entry.detail, !detail.isEmpty {
-                let encoder = JSONEncoder()
-                if let data = try? encodedDetail(detail, encoder: encoder),
-                   let raw = String(data: data, encoding: .utf8) {
-                    Text(raw).font(.caption.monospaced()).textSelection(.enabled)
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    LabeledContent("Timestamp", value: entry.ts)
+                    LabeledContent("Event type", value: entry.category)
+                    if let result = entry.result, !result.isEmpty {
+                        LabeledContent("Result", value: result)
+                    }
+                    if let detail = entry.detail, !detail.isEmpty,
+                       let data = try? encodedDetail(detail, encoder: JSONEncoder()),
+                       let raw = String(data: data, encoding: .utf8) {
+                        Text(raw).font(.caption.monospaced())
+                    }
                 }
+                .textSelection(.enabled)
+                .padding(.top, 8)
+            } label: {
+                Text("Technical details").frame(minHeight: 44)
             }
+            .accessibilityIdentifier("activity.technical")
         }
+        .font(.subheadline)
         .padding(.top, 8)
     }
 
@@ -254,40 +281,47 @@ private struct ActivityRow: View {
 
     private var summary: some View {
         HStack(alignment: .top, spacing: 12) {
-            Circle()
-                .fill(themeColor(accent))
-                .frame(width: 9, height: 9)
-                .padding(.top, 5)
-
-            VStack(alignment: .leading, spacing: 4) {
-                if let state = entry.state, provenOutcome == nil {
-                    Text(stateLabel(state)).font(.caption.bold())
-                        .foregroundStyle(themeColor(state == "attention" ? theme.amber : theme.accent))
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: icon)
+                    .foregroundStyle(themeColor(accent))
+                    .frame(minWidth: 24)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(timestampLabel)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(themeColor(accent))
+                if let state = entry.state, provenOutcome == nil || state == "attention" {
+                    Text(stateLabel(state)).font(.footnote.bold())
+                        .foregroundStyle(themeColor(state == "attention" ? theme.warningText : theme.accent))
                 }
                 (isDemo ? Text(LocalizedStringKey(entry.summary)) : Text(verbatim: entry.summary))
                     .font(.subheadline)
                     .foregroundStyle(themeColor(theme.text))
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let why = entry.explanation, !why.isEmpty, why != entry.summary {
-                    Text(why).foregroundStyle(themeColor(theme.muted)).font(.footnote)
+                if !highlighted {
+                    Text(categoryLabel).font(.footnote).foregroundStyle(themeColor(theme.muted))
                 }
-                HStack(spacing: 8) {
-                    Text(LocalizedStringKey(categoryLabel))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(themeColor(accent))
-                    if let outcome = provenOutcome {
-                        Text(outcome)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.muted))
-                    }
-                    Text(timestampLabel)
-                        .font(.caption2)
-                        .foregroundStyle(themeColor(theme.muted))
+                if let outcome = provenOutcome {
+                    Text(outcome).font(.footnote.weight(.medium))
                 }
             }
+        }
+    }
 
-            Spacer(minLength: 0)
+    private var icon: String {
+        if entry.state == "attention" { return "exclamationmark.triangle" }
+        switch entry.category {
+        case "battery_decision": return "battery.75percent"
+        case "manual_override": return "hand.tap"
+        case "ai_validation": return "checkmark.circle"
+        case "config_change": return "gearshape"
+        case "car_departure": return "car.fill"
+        default: return "clock"
         }
     }
 
@@ -322,6 +356,10 @@ private struct ActivityRow: View {
             String(localized: "Config change")
         case "ai_validation":
             String(localized: "AI validation")
+        case "car_departure":
+            String(localized: "Departure time")
+        case "car_soc_anchor":
+            String(localized: "Car charge level")
         case "auth":
             String(localized: "Access")
         default:
@@ -330,8 +368,8 @@ private struct ActivityRow: View {
     }
 
     private var timestampLabel: String {
-        guard let date = ISOTimestamp.parse(entry.ts) else { return entry.ts }
-        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: zone))
+        guard let date = ISOTimestamp.parse(entry.ts) else { return String(localized: "Time unknown") }
+        return date.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
     }
 
     private var accent: HexColor {
@@ -339,9 +377,9 @@ private struct ActivityRow: View {
         case "battery_decision":
             theme.accent
         case "manual_override":
-            theme.amber
+            theme.warningText
         case "ai_validation":
-            theme.winter
+            theme.informationText
         default:
             theme.muted
         }

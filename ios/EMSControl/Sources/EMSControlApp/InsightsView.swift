@@ -1,10 +1,7 @@
 import SwiftUI
 import EMSControlCore
 
-/// Insights (redesign 2026-12-13): the same six blocks, in the same order and with the same words
-/// as the web Inzichten tab — one period control, then your bill · where the money went ·
-/// expensive moments · what you can do (incl. all opportunities) · how well the system did ·
-/// energy in detail (collapsed).
+/// The first pane pairs savings with next steps. Detailed reports remain available below.
 struct InsightsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var store: InsightsStore
@@ -106,6 +103,7 @@ struct InsightsView: View {
     @ViewBuilder private var amounts: some View {
         if store.report?.flows.hasData == true {
             bill
+            if let report = store.report { actBlock(report: report) }
             sinceInstall
         } else {
             emptyReport
@@ -121,7 +119,6 @@ struct InsightsView: View {
 
     @ViewBuilder private var reportActions: some View {
         if let report = store.report, report.flows.hasData {
-            actBlock(report: report)
             ScoreExplanationGrid(report: report, previous: store.previousReport,
                                  period: store.period, theme: theme)
             batteryCycles
@@ -142,7 +139,7 @@ struct InsightsView: View {
 
     private var bill: some View {
         BillHeroPanel(finance: store.finance, previous: store.previousFinance,
-                      period: store.period, theme: theme)
+                      period: store.period, provisional: store.report?.provisional == true, theme: theme)
             .id("savings")
     }
 
@@ -195,9 +192,14 @@ struct InsightsView: View {
     @ViewBuilder
     private func actBlock(report: ReportSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L("Wat je kunt doen", "What you can do"))
+            Label(L("Wat je kunt doen", "What you can do"), systemImage: "lightbulb")
+                .accessibilityIdentifier("insights.actions")
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
+            if store.client == nil && !(report.costs?.tips.contains { ($0.yearEur ?? 0) >= 1 } ?? false) {
+                Text(L("Nog geen tips voor deze periode.", "No tips for this period yet."))
+                    .foregroundStyle(.secondary)
+            }
             CostTipsList(costs: report.costs, theme: theme)
             if store.client != nil {
                 Button {
@@ -267,16 +269,11 @@ struct InsightsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker(L("Periode", "Reporting period"), selection: Binding(
+        VStack(alignment: .leading, spacing: 6) {
+            ResidentPicker(title: L("Periode", "Reporting period"), selection: Binding(
                 get: { store.period },
                 set: { period in Task { await store.setPeriod(period) } }
-            )) {
-                ForEach(InsightsPeriod.allCases, id: \.self) { period in
-                    Text(periodTitle(period)).tag(period)
-                }
-            }
-            .pickerStyle(.segmented)
+            ), options: Array(InsightsPeriod.allCases), theme: theme, name: periodTitle)
             .disabled(store.client == nil)
 
             let periodLabel = Text(store.report?.label == "Today" ? String(localized: "Today") : store.report?.label ?? store.anchor)
@@ -289,9 +286,10 @@ struct InsightsView: View {
                     Task { await store.movePeriod(direction: -1) }
                 } label: {
                     Image(systemName: "chevron.left")
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
+                        .emsControlSurface(theme, interactive: true)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(store.client == nil)
                 .accessibilityLabel(L("Vorige periode", "Previous period"))
 
@@ -301,14 +299,16 @@ struct InsightsView: View {
                     Task { await store.movePeriod(direction: 1) }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
+                        .emsControlSurface(theme, interactive: true)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(!store.canMoveForward)
                 .accessibilityLabel(L("Volgende periode", "Next period"))
             }
         }
-        .insightsCard(theme)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 
     private var background: some View {
@@ -356,12 +356,7 @@ private extension View {
         self
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(themeColor(theme.panel))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(themeColor(theme.line), lineWidth: 1)
-            }
+            .residentPanel(theme)
     }
 }
 
@@ -449,57 +444,63 @@ private struct BillHeroPanel: View {
     let finance: FinanceSnapshot?
     let previous: FinanceSnapshot?
     let period: InsightsPeriod
+    let provisional: Bool
     let theme: EMSTheme
 
     var body: some View {
         if let finance, (finance.totals.daysWithData ?? 0) > 0 {
+            let totals = finance.totals
             VStack(alignment: .leading, spacing: 12) {
-                if let paid = finance.totals.gridCostEur {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(finance.partial == true
-                             ? L("Je betaalde voor stroom (tot nu toe)", "You paid for power (so far)")
-                             : L("Je betaalde voor stroom", "You paid for power"))
-                            .font(.subheadline)
-                            .foregroundStyle(themeColor(theme.muted))
-                        Text(euro(paid))
-                            .font(.largeTitle.bold())
-                            .monospacedDigit()
-                            .foregroundStyle(themeColor(theme.text))
-                            .accessibilityIdentifier("insights.bill.paid")
-                        if let line = compareLine(paid: paid, partial: finance.partial == true) {
-                            Text(line)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(themeColor(theme.accent))
-                        }
+                if let saved = totals.savedEur {
+                    Label(L("Netto bespaard", "Net savings"), systemImage: "wallet.bifold")
+                        .foregroundStyle(themeColor(theme.accent)).font(.headline)
+                    Text(euro(saved))
+                        .font(.largeTitle.bold()).monospacedDigit()
+                        .accessibilityIdentifier("insights.saved")
+                    if finance.partial == true || provisional {
+                        Text(L("Voorlopig bedrag", "Provisional amount")).font(.footnote)
+                    }
+                }
+                if let paid = totals.gridCostEur {
+                    LabeledContent(finance.partial == true
+                                   ? L("Netkosten tot nu toe", "Grid cost so far")
+                                   : L("Stroom via het net", "Grid electricity"), value: euro(paid))
+                        .accessibilityIdentifier("insights.bill.paid")
+                    if let line = compareLine(paid: paid, partial: finance.partial == true) {
+                        Text(line).font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
-                    Text(L("Bedragen verschijnen zodra er een dag prijzen naast je meterdata is opgeslagen.",
-                           "Amounts appear once a day of prices is stored next to your meter data."))
-                        .font(.subheadline)
-                        .foregroundStyle(themeColor(theme.muted))
+                    Text(L("Bedragen verschijnen zodra er prijzen bij je meterdata zijn.",
+                           "Amounts appear when prices are available for your readings."))
                 }
-                if let saved = finance.totals.savedEur {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L("Zon en batterij bespaarden", "Solar and battery saved"))
-                            .font(.subheadline)
-                            .foregroundStyle(themeColor(theme.muted))
-                        Text(euro(saved))
-                            .font(.title2.bold())
-                            .monospacedDigit()
-                            .foregroundStyle(themeColor(theme.text))
-                        if let wear = finance.totals.batteryCostEur {
-                            Text(L("na \(euro(wear)) slijtage", "after \(euro(wear)) wear"))
-                                .font(.caption)
-                                .foregroundStyle(themeColor(theme.text))
+                if let wear = totals.batteryCostEur {
+                    LabeledContent(L("Batterijslijtage", "Battery wear"), value: euro(wear))
+                }
+                if totals.savedEur != nil {
+                    Divider()
+                    DisclosureGroup(L("Hoe is dit berekend?", "How is this calculated?")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let baseline = totals.baselineCostEur ??
+                                (period == .day && finance.days.count == 1 ? finance.days.first?.baselineCostEur : nil) {
+                                LabeledContent(L("Zonder batterij", "Without a battery"),
+                                               value: euro(baseline))
+                            }
+                            Text(L("We vergelijken je stroomkosten met hetzelfde huis zonder batterij, bij dezelfde opwek en hetzelfde verbruik. Teruglevering telt mee in de netkosten.",
+                                   "We compare your costs with the same home without a battery, keeping solar and usage equal. Grid costs include export credits."))
+                            if totals.batteryCostEur != nil {
+                                Text(L("De slijtage is al van de besparing afgetrokken.",
+                                       "The savings already account for battery wear."))
+                            }
                         }
+                        .font(.footnote)
+                        .padding(.top, 8)
                     }
                 }
             }
+            .font(.subheadline)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(themeColor(theme.accent).opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .accessibilityElement(children: .combine)
+            .residentPanel(theme, prominent: true)
         }
     }
 
@@ -521,6 +522,7 @@ private struct BillHeroPanel: View {
 // MARK: - Block 2: where the money went
 
 private struct MoneyWherePanel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let report: ReportSnapshot
     let period: InsightsPeriod
     let theme: EMSTheme
@@ -530,7 +532,7 @@ private struct MoneyWherePanel: View {
         let gas = report.gas
         if report.costs != nil || gas?.eur != nil || period == .year {
             VStack(alignment: .leading, spacing: 10) {
-                Text(L("Waar je geld heen ging", "Where your money went"))
+                Text(L("Kosten per verbruiker", "Cost by consumer"))
                     .font(.headline)
                     .foregroundStyle(themeColor(theme.text))
                 if report.costs == nil && period == .year {
@@ -541,6 +543,10 @@ private struct MoneyWherePanel: View {
                            "No prices for this period yet — only kWh are shown."))
                 }
                 if report.costs?.hasPrices == true {
+                    if let value = report.costs?.usedEur {
+                        LabeledContent(L("Waarde verbruikte stroom", "Value of electricity used"), value: euro(value))
+                            .font(.subheadline)
+                    }
                     CostStack(rows: rows)
                 }
                 ForEach(rows) { row in
@@ -553,8 +559,8 @@ private struct MoneyWherePanel: View {
                             detail: "\(m3.formatted(.number.precision(.fractionLength(0...1)))) m³", value: euro(eur))
                 }
                 if report.costs?.hasPrices == true {
-                    note(L("Zonnestroom telt als gratis; batterijstroom tegen de prijs waarvoor hij is ingeladen.",
-                           "Solar counts as free; battery energy at the price it was charged at."))
+                    note(L("Deze verdeling gaat over verbruik. Zonnestroom telt als gratis, batterijstroom tegen de laadprijs. Daardoor kan het totaal afwijken van je kosten voor netstroom.",
+                           "This breakdown values consumption. Solar is free and battery energy is valued at the charging price. The total can differ from your grid costs."))
                 }
             }
             .insightsCard(theme)
@@ -578,11 +584,16 @@ private struct MoneyWherePanel: View {
     }
 
     private func costRow(color: HexColor, title: String, detail: String, value: String) -> some View {
-        HStack(spacing: 10) {
-            Circle().fill(themeColor(color)).frame(width: 10, height: 10)
-            Text(title).foregroundStyle(themeColor(theme.text))
+        let stacked = typeSize > .xLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10) {
+                Circle().fill(themeColor(color)).frame(width: 10, height: 10)
+                Text(title).foregroundStyle(themeColor(theme.text))
+            }
             Text(detail).foregroundStyle(themeColor(theme.muted))
-            Spacer(minLength: 8)
+            if !stacked { Spacer(minLength: 8) }
             Text(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
@@ -702,13 +713,17 @@ private func parseISO(_ text: String) -> Date? {
 // MARK: - Block 4: tips with a yearly amount
 
 private struct CostTipsList: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let costs: ReportCosts?
     let theme: EMSTheme
 
     var body: some View {
         let tips = (costs?.tips ?? []).filter { ($0.yearEur ?? 0) >= 1 }
+        let stacked = typeSize > .xLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         ForEach(tips) { tip in
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tip.id == "car_later"
                          ? L("Auto laden in de goedkoopste uren", "Charge the car in the cheapest hours")
@@ -720,11 +735,11 @@ private struct CostTipsList: View {
                         .foregroundStyle(themeColor(theme.muted))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
+                if !stacked { Spacer(minLength: 8) }
                 Text(L("≈ \(euroWhole(tip.yearEur ?? 0)) per jaar", "≈ \(euroWhole(tip.yearEur ?? 0)) a year"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(themeColor(theme.accent))
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
             }
             .accessibilityElement(children: .combine)
         }
@@ -866,6 +881,7 @@ private struct BatteryCyclesPanel: View {
 }
 
 private struct ScoreExplanationGrid: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let report: ReportSnapshot
     let previous: ReportSnapshot?
     let period: InsightsPeriod
@@ -885,15 +901,24 @@ private struct ScoreExplanationGrid: View {
                     .accessibilityIdentifier("insights.report.headline")
             }
 
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
             ForEach(report.scores) { score in
-                HStack(alignment: .center, spacing: 14) {
-                    InsightsScoreRing(score: score, name: scoreName(score), theme: theme)
-                        .frame(width: 82)
+                layout {
+                    if !typeSize.isAccessibilitySize {
+                        InsightsScoreRing(score: score, name: scoreName(score), theme: theme)
+                            .frame(width: 82)
+                    }
 
                     VStack(alignment: .leading, spacing: 5) {
                         Text(scoreName(score))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(themeColor(theme.text))
+                        if typeSize.isAccessibilitySize, let value = score.value {
+                            Text(L("\(Int(value.rounded())) van 100", "\(Int(value.rounded())) out of 100"))
+                                .font(.headline.monospacedDigit())
+                        }
                         Text(scoreCaption(score))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(themeColor(theme.accent))
@@ -903,10 +928,10 @@ private struct ScoreExplanationGrid: View {
                                 .foregroundStyle(themeColor(theme.muted))
                         }
                         if let explanation = score.explanation {
-                            Text(explanation)
-                                .font(.caption)
+                            Text(NSLocalizedString(explanation, comment: "Energy score explanation"))
+                                .font(.footnote)
                                 .foregroundStyle(themeColor(theme.muted))
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -962,7 +987,7 @@ private struct InsightsScoreRing: View {
 
     private var scoreAccessibilityValue: String {
         guard let value = score.value else { return L("niet beschikbaar", "not available") }
-        return L("\(Int(value)) van 100", "\(Int(value)) out of 100")
+        return L("\(Int(value.rounded())) van 100", "\(Int(value.rounded())) out of 100")
     }
 }
 
@@ -1172,7 +1197,7 @@ struct StaleBanner: View {
     var body: some View {
         Label(text, systemImage: "wifi.exclamationmark")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(themeColor(theme.amber))
+            .foregroundStyle(themeColor(theme.warningText))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
@@ -1250,7 +1275,7 @@ private struct FlowReportPanel: View {
                         "\(kwh(report.flows.carGuardLeakKwh)) went from the battery into the car — the car-guard should prevent this."),
                       systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(themeColor(theme.amber))
+                    .foregroundStyle(themeColor(theme.warningText))
             }
         }
         .padding(12)

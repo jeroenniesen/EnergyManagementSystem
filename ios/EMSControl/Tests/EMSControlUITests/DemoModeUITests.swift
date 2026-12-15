@@ -11,6 +11,145 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    private func capturePage(_ app: XCUIApplication, name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor
+    func testResidentTabsWithLargeDutchText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["dashboard.settings"].waitForExistence(timeout: 8))
+        capturePage(app, name: "GrootThuis")
+        for (tab, id) in [("Inzichten", "insights.report.headline"), ("Auto", "car.trip"),
+                          ("Activiteit", "activity.entry.first"), ("Hulp", "chat.question.field")] {
+            let button = tabButton(app, tab)
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            let content = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(content.waitForExistence(timeout: 5))
+            capturePage(app, name: "Groot" + tab)
+            if tab == "Activiteit" {
+                let filter = app.buttons["activity.filter"].firstMatch
+                XCTAssertTrue(filter.isHittable)
+                XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+                filter.tap()
+                let manual = app.buttons["Handmatige wijzigingen"].firstMatch
+                XCTAssertTrue(manual.waitForExistence(timeout: 4))
+                manual.tap()
+                XCTAssertEqual(filter.value as? String, "Handmatige wijzigingen")
+                capturePage(app, name: "GrootFilter")
+            }
+        }
+        let input = app.descendants(matching: .any)["chat.question.field"].firstMatch
+        XCTAssertTrue(input.isHittable)
+        XCTAssertLessThanOrEqual(input.frame.maxX, app.frame.maxX)
+    }
+
+    @MainActor
+    func testPlanAndNotificationsInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let plan = app.buttons["dashboard.plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !plan.isHittable { app.swipeUp() }
+        plan.tap()
+        let bar = app.navigationBars["Batterijplan"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        capturePage(app, name: "Batterijplan")
+        goBack(app, from: bar)
+        app.buttons["dashboard.notifications"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["notifications.reports"].firstMatch.waitForExistence(timeout: 5))
+        capturePage(app, name: "Meldingen")
+    }
+
+    @MainActor
+    func testHelpAndWashTipInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let help = tabButton(app, "Hulp")
+        XCTAssertTrue(help.waitForExistence(timeout: 8))
+        help.tap()
+        let flow = app.buttons["chat.faq.app.flow"]
+        XCTAssertTrue(flow.waitForExistence(timeout: 5))
+        flow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["chat.answer"].firstMatch.waitForExistence(timeout: 3))
+        capturePage(app, name: "Hulp")
+
+        tabButton(app, "Thuis").tap()
+        app.buttons["dashboard.washTip"].tap()
+        let bar = app.navigationBars["Wastip"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        capturePage(app, name: "Wastip")
+        let ask = app.buttons["wash.help"]
+        if !ask.isHittable { app.swipeUp() }
+        ask.tap()
+        let use = app.buttons["chat.useQuestion"]
+        XCTAssertTrue(use.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["chat.context.answer"].exists)
+        XCTAssertFalse(app.buttons["chat.faq.app.wash"].exists)
+        XCTAssertFalse(app.buttons["chat.send"].isEnabled)
+        use.tap()
+        let field = app.descendants(matching: .any)["chat.question.field"].firstMatch
+        XCTAssertEqual(field.value as? String, "Hoe gebruik ik de wastip?")
+        XCTAssertTrue(app.buttons["chat.send"].isEnabled)
+        app.buttons["chat.dismissKeyboard"].tap()
+        capturePage(app, name: "Vraag")
+        app.buttons["chat.send"].tap()
+        let reply = app.staticTexts.matching(NSPredicate(
+            format: "identifier != %@ AND label CONTAINS %@", "chat.context.answer", "EMS start je apparaat niet"
+        ))
+        XCTAssertTrue(reply.firstMatch.waitForExistence(timeout: 4))
+        app.buttons["chat.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testSystemAndSettingsInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let system = app.buttons["dashboard.system"]
+        XCTAssertTrue(system.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !system.isHittable { app.swipeUp() }
+        system.tap()
+        let bar = app.navigationBars["Systeemdetails"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        capturePage(app, name: "Systeemdetails")
+        for (channel, watts) in [("grid", "Naar net, 320 W"), ("battery", "Laden, 280 W")] {
+            let item = app.descendants(matching: .any)["system.flow." + channel].firstMatch
+            let reading = item.label + " " + (item.value as? String ?? "")
+            XCTAssertTrue(reading.contains(watts), reading)
+        }
+        XCTAssertTrue(app.staticTexts["Laden, 140 W"].firstMatch.exists)
+        let raw = app.buttons["system.raw"].firstMatch
+        for _ in 0..<3 where !raw.isHittable { app.swipeUp() }
+        raw.tap()
+        XCTAssertTrue(app.staticTexts["Net, -320 W"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Batterij, -280 W"].exists)
+        XCTAssertTrue(app.staticTexts["Hoofdbatterij, -140 W"].exists)
+        goBack(app, from: bar)
+
+        app.buttons["dashboard.settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.installation"].firstMatch.waitForExistence(timeout: 4))
+        capturePage(app, name: "Instellingen")
+        let leaveDemo = app.buttons["settings.leaveDemo"]
+        for _ in 0..<3 where !leaveDemo.isHittable { app.swipeUp() }
+        XCTAssertTrue(leaveDemo.isHittable)
+    }
+
+    @MainActor
     func testResidentScreensInDutch() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
@@ -23,11 +162,23 @@ final class DemoModeUITests: XCTestCase {
             button.tap()
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: element)
                 .firstMatch.waitForExistence(timeout: 5))
-            let image = XCTAttachment(screenshot: app.screenshot())
-            image.name = tab
-            image.lifetime = .keepAlways
-            add(image)
+            if tab == "Auto" {
+                let next = app.descendants(matching: .any)["car.nextWindow"].firstMatch
+                XCTAssertTrue(next.waitForExistence(timeout: 3))
+                XCTAssertTrue(next.label.contains("02:00") && next.label.contains("04:15"))
+            } else if tab == "Inzichten" {
+                XCTAssertTrue(app.staticTexts["insights.saved"].exists)
+                XCTAssertTrue(app.descendants(matching: .any)["insights.actions"].firstMatch.exists)
+            }
+            capturePage(app, name: tab)
         }
+        let first = app.descendants(matching: .any)["activity.entry.first"].firstMatch
+        first.tap()
+        let technical = app.buttons["activity.technical"]
+        XCTAssertTrue(technical.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["Soort gebeurtenis, manual_override"].exists)
+        technical.tap()
+        XCTAssertTrue(app.staticTexts["Soort gebeurtenis, manual_override"].waitForExistence(timeout: 3))
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("woning")
@@ -35,6 +186,25 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["activity.entry.2"].firstMatch.exists)
         search.typeText("onvindbaar123")
         XCTAssertTrue(app.staticTexts["Geen resultaten"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    private func checkPlayback(_ app: XCUIApplication, label: String, capture name: String) {
+        let play = app.buttons["energy.play"]
+        let now = app.buttons["energy.now"]
+        let stamp = app.staticTexts["energy.timestamp"]
+        XCTAssertTrue(play.waitForExistence(timeout: 3))
+        XCTAssertTrue(now.exists && stamp.exists)
+        XCTAssertEqual(play.label, label)
+        XCTAssertGreaterThanOrEqual(play.frame.width, 43)
+        XCTAssertGreaterThanOrEqual(play.frame.height, 43)
+        XCTAssertLessThanOrEqual(play.frame.height, 45, "Playback must fit a single row")
+        XCTAssertLessThanOrEqual(play.frame.maxX, now.frame.minX)
+        XCTAssertFalse(stamp.frame.intersects(play.frame))
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = name
+        capture.lifetime = .keepAlways
+        add(capture)
     }
 
     @MainActor
@@ -63,6 +233,7 @@ final class DemoModeUITests: XCTestCase {
         let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
         start.tap()
         XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 3))
+        checkPlayback(app, label: "Speel dag", capture: "TijdlijnNL")
         let tapped = chart.value as? String
         let end = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: end)
@@ -178,6 +349,7 @@ final class DemoModeUITests: XCTestCase {
         plan.tap()
         XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Battery charge"].exists)
+        capturePage(app, name: "BatteryPlan")
         goBack(app, from: app.navigationBars["Battery plan"])
 
         app.buttons["dashboard.savings"].tap()
@@ -188,10 +360,19 @@ final class DemoModeUITests: XCTestCase {
         app.buttons["dashboard.car"].tap()
         XCTAssertTrue(app.navigationBars["Car"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.descendants(matching: .any)["car.tab.content"].firstMatch.exists)
+        let nextWindow = app.descendants(matching: .any)["car.nextWindow"].firstMatch
+        XCTAssertTrue(nextWindow.waitForExistence(timeout: 3))
+        XCTAssertTrue(nextWindow.isHittable, "Opening the plan must leave the next charge window visible.")
 
         tabButton(app, "Dashboard").tap()
         app.buttons["dashboard.notifications"].tap()
         XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Weekly reports"].waitForExistence(timeout: 3))
+        capturePage(app, name: "Notifications")
+        XCTAssertTrue(app.buttons["Mark all read"].isEnabled)
+        app.buttons["Mark all read"].tap()
+        XCTAssertFalse(app.buttons["Mark all read"].isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Backup failed'")).firstMatch.exists)
         goBack(app, from: app.navigationBars["Notifications"])
 
         let systemDetails = app.buttons["dashboard.system"]
@@ -215,6 +396,7 @@ final class DemoModeUITests: XCTestCase {
         let plan = app.buttons["dashboard.plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         plan.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.plan.goal"].firstMatch.waitForExistence(timeout: 4))
         let readByTime = app.buttons["Read timeline by time"]
         XCTAssertTrue(readByTime.waitForExistence(timeout: 5))
         if !readByTime.isHittable { app.swipeUp() }
@@ -282,8 +464,9 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(detail.waitForExistence(timeout: 4))
         let time = app.descendants(matching: .any)["energy.time"].firstMatch
         if !time.isHittable { app.swipeUp() }
-        time.tap()
+        time.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 4))
+        checkPlayback(app, label: "Play day", capture: "SelectedTime")
         let selected = try XCTUnwrap(time.value as? String)
         let selectionLabel = detail.label
         XCTAssertFalse(selectionLabel.isEmpty)
@@ -293,7 +476,9 @@ final class DemoModeUITests: XCTestCase {
         if app.launchArguments.contains("-UITestDivision"), app.frame.width >= 850 {
             XCTAssertTrue(app.descendants(matching: .any)["dashboard.duo.columns"].firstMatch.exists)
             XCTAssertGreaterThan(detail.frame.midX, app.frame.midX)
+            if !app.buttons["energy.play"].isHittable { app.swipeUp() }
         }
+        checkPlayback(app, label: "Play day", capture: "SelectedLandscape")
         XCTAssertEqual(time.value as? String, selected)
         XCTAssertTrue(app.buttons["energy.now"].exists)
         XCUIDevice.shared.orientation = .portrait
@@ -307,7 +492,8 @@ final class DemoModeUITests: XCTestCase {
         let first = app.descendants(matching: .any)["activity.entry.first"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 4))
         first.tap()
-        let event = app.staticTexts["Event type, manual_override"].firstMatch
+        XCTAssertFalse(app.staticTexts["Event type, manual_override"].exists)
+        let event = app.descendants(matching: .any)["activity.eventType"].firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: 4))
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertEqual(search.value as? String, "car")
@@ -351,6 +537,44 @@ final class DemoModeUITests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+    @MainActor
+    func testHelpAndDetailsAcrossTheFold() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UITestDivision", "-UITestFlat"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        guard app.frame.width >= 850 else { throw XCTSkip("Requires a wide landscape phone.") }
+        let tip = app.buttons["dashboard.washTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 8))
+        tip.tap()
+        let bar = app.navigationBars["Wastip"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        let help = app.buttons["wash.help"]
+        XCTAssertGreaterThan(help.frame.minX, app.staticTexts["Wassen tussen 12:30 en 14:30"].frame.maxX)
+        let wash = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        wash.name = "WastipLiggend"
+        wash.lifetime = .keepAlways
+        add(wash)
+        goBack(app, from: bar)
+        tabButton(app, "Hulp").tap()
+        let question = app.buttons["chat.faq.app.flow"]
+        XCTAssertTrue(question.waitForExistence(timeout: 4))
+        question.tap()
+        let answer = app.descendants(matching: .any)["chat.answer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(answer.frame.minX, question.frame.maxX)
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = "HulpLiggend"
+        landscape.lifetime = .keepAlways
+        add(landscape)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
+    }
+
     @MainActor
     func testTabletopKeepsViewsAndControlsAcrossTheFold() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
