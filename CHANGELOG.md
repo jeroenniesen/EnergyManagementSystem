@@ -5,6 +5,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+- On iPhone and Duo, the dashboard and navigation adapt to portrait, landscape and open
+  layouts. Playback controls fit smaller spaces, and forecast readings are easier to
+  distinguish from live values.
+- Charging, battery planning, insights, activity, notifications and help on iOS have clearer
+  layouts, including when you use larger text.
+- The web dashboard has updated navigation, energy planning, savings and activity views.
+  Settings shows your HomeWizard meters, Indevolt towers, API port and home coordinates
+  together with a shortcut to Setup. Viewing these details leaves your settings unchanged.
+- At home, a paired iPhone with push enabled can send itself an encrypted test notification
+  through the relay from Settings → Notifications. This requires both the updated EMS
+  installation and the new iOS build. Each phone can request one test per minute.
+- Fixed a macOS upgrade issue that could stop installation with error 141.
 - On Linux, `install.sh` / `upgrade.sh` now **restart** the systemd user service after a rebuild.
   Previously `systemctl enable --now` left an already-running unit on the old process, so an
   upgrade that was already on tip looked like a no-op (health stayed alive, Python/SPA unchanged).
