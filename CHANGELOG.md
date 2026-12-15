@@ -5,7 +5,7 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-12-15
+## [0.10.0] - 2026-12-16
 
 - Open Installation status on the web or iPhone to check when your battery and meters
   last reported. Expand a device or use Diagnostics to investigate missing or stale data.
