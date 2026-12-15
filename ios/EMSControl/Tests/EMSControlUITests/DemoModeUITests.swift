@@ -115,6 +115,84 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testInstallationSettingsInDutch() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let open = app.buttons["dashboard.settings"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let battery = app.buttons["settings.battery"]
+        XCTAssertTrue(battery.waitForExistence(timeout: 5))
+        battery.tap()
+        let capacity = app.textFields["installation.battery.usable_kwh"]
+        XCTAssertTrue(capacity.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["192.0.2.21"].firstMatch.exists)
+        capturePage(app, name: "Batterij-instellingen")
+        capacity.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        capacity.typeText("5")
+        let done = app.buttons["Klaar"].firstMatch
+        if done.isHittable { done.tap() }
+        let save = app.buttons["installation.save"]
+        if !save.exists || !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["installation.message"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(save.exists)
+        // The Settings sheet keeps its own navigation bar after popping a detail.
+        if !app.buttons["settings.meters"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["settings.meters"].waitForExistence(timeout: 3))
+        app.buttons["settings.meters"].tap()
+        XCTAssertTrue(app.staticTexts["192.0.2.10"].firstMatch.waitForExistence(timeout: 4))
+        capturePage(app, name: "Energiemeters")
+        if !app.buttons["settings.solar"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["settings.solar"].waitForExistence(timeout: 3))
+        app.buttons["settings.solar"].tap()
+        XCTAssertTrue(app.textFields["installation.site.kwp"].waitForExistence(timeout: 4))
+        capturePage(app, name: "Zon en locatie")
+        if !app.buttons["settings.notifications"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        let notifications = app.buttons["settings.notifications"]
+        if !notifications.exists || !notifications.isHittable { app.swipeUp() }
+        notifications.tap()
+        XCTAssertTrue(app.switches["Pushmeldingen"].firstMatch.waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testInstallationSettingsLandscape() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-UITestDivision", "-AppleLanguages", "(en)"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let open = app.buttons["dashboard.settings"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let battery = app.buttons["settings.battery"]
+        XCTAssertTrue(battery.waitForExistence(timeout: 6))
+        let capacity = app.textFields["installation.battery.usable_kwh"]
+        if app.frame.width >= 800 && app.frame.width > app.frame.height {
+            XCTAssertTrue(app.staticTexts["192.0.2.21"].firstMatch.waitForExistence(timeout: 3))
+            XCTAssertLessThan(battery.frame.maxX, app.staticTexts["192.0.2.21"].firstMatch.frame.minX)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Landscape settings"
+            image.lifetime = .keepAlways
+            add(image)
+            for _ in 0..<3 where !capacity.exists {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.73, dy: 0.79))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.73, dy: 0.45))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+        } else {
+            if !capacity.exists { battery.tap() }
+            capturePage(app, name: "Compact settings")
+        }
+        XCTAssertTrue(capacity.waitForExistence(timeout: 4))
+    }
+
+    @MainActor
     func testSystemAndSettingsInDutch() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]

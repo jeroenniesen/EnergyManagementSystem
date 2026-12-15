@@ -2009,7 +2009,24 @@ body {
   padding: 22px 24px; box-shadow: var(--shadow); min-height: 220px;
 }
 .settings-content-inner { max-width: 640px; }
-.settings-content-inner:has(.settings-connections) { max-width: none; }
+.settings-content-inner[data-installation] { max-width: none; }
+.installation-block { margin: 22px 0; }
+.installation-block + .installation-block { padding-top: 20px; border-top: 1px solid var(--line); }
+.installation-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start; gap: 18px; margin-top: 14px;
+}
+.installation-fields > * { min-width: 0; overflow-wrap: anywhere; }
+.installation-fields :is(.field input:not([type=checkbox]), .field select) {
+  min-height: 44px; border-radius: 11px;
+}
+.settings-content-inner[data-installation] .field-badge {
+  font-size: .73rem; font-weight: 550; line-height: 1.5; letter-spacing: 0;
+  padding: 2px 8px; text-transform: none;
+}
+.installation-fields .field-label { font-weight: 600; justify-content: space-between; }
+.installation-fields .field-help { line-height: 1.5; }
+.settings-content-inner[data-installation] .settings-advanced-toggle { min-height: 44px; }
 .settings-section-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .settings-section-icon {
   flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;

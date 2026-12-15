@@ -176,6 +176,38 @@ test.describe("EMS settings", () => {
     await expect(summary.locator("input")).toHaveCount(0);
   });
 
+  test("installation fields reflow, remain searchable and save only edited values", async ({ page, request }) => {
+    const settings = await (await request.get("/api/settings")).json();
+    Object.assign(settings.values, { "battery.usable_kwh": 10.8, "solar.forecast_provider": "solcast" });
+    const posts: unknown[] = [];
+    await page.route("**/api/settings", async route => {
+      if (route.request().method() === "POST") {
+        const patch = route.request().postDataJSON();
+        posts.push(patch);
+        Object.assign(settings.values, patch);
+      }
+      await route.fulfill({ json: settings });
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/#manage/settings/battery");
+    const fields = page.locator(".installation-block").first().locator(".field");
+    await expect(fields).toHaveCount(2);
+    const rows = () => fields.evaluateAll(nodes => new Set(nodes.map(n => n.getBoundingClientRect().top)).size);
+    expect(await rows()).toBe(1);
+    await page.setViewportSize({ width: 320, height: 680 });
+    expect(await rows()).toBe(2);
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByTestId("field-battery.usable_kwh").locator("input").fill("11");
+    await page.getByTestId("settings-search").fill("hellingshoek");
+    await page.getByTestId("group-site").click();
+    await expect(page.getByTestId("field-site.tilt")).toBeVisible();
+    await expect(page.getByTestId("field-solar.solcast_api_key")).toHaveCount(1);
+    await page.getByTestId("settings-save").click();
+    await expect(page.getByTestId("settings-saved")).toBeVisible();
+    expect(posts).toEqual([{ "battery.usable_kwh": 11 }]);
+  });
+
   test("mobile location flags matching defaults and distinguishes missing data", async ({ page, request }) => {
     const settings = await (await request.get("/api/settings")).json();
     for (const field of settings.schema) {
@@ -326,7 +358,7 @@ test.describe("EMS settings", () => {
     await page.locator("#set-ui\\.theme").selectOption("dark");
     const bar = page.getByTestId("settings-savebar");
     await expect(bar).toBeVisible();
-    await expect(bar).toContainText("1 unsaved change");
+    await expect(bar).toContainText("1 niet-opgeslagen wijziging");
     await page.getByTestId("settings-save").click();
     await expect(page.getByTestId("settings-saved")).toBeVisible();
     expect(saved["ui.theme"]).toBe("dark");
@@ -862,7 +894,7 @@ test.describe("EMS settings", () => {
       // Nothing bypasses the normal path: the existing sticky save bar is the one confirm.
       const bar = page.getByTestId("settings-savebar");
       await expect(bar).toBeVisible();
-      await expect(bar).toContainText("1 unsaved change");
+      await expect(bar).toContainText("1 niet-opgeslagen wijziging");
 
       await page.getByTestId("settings-save").click();
       await expect(page.getByTestId("settings-saved")).toBeVisible();
@@ -1153,7 +1185,7 @@ test.describe("#366 stable number inputs", () => {
     await expect(input).toHaveValue("10");
     await expect(page.getByTestId("settings-savebar")).toHaveCount(0);
     const field = page.getByTestId("field-battery.min_reserve_soc");
-    await expect(field.locator(".field-label")).toContainText("Minimum reserve");
+    await expect(field.locator(".field-label")).toContainText("Minimumreserve");
     await expect(field.locator(".field-label")).not.toContainText("(%)");
     await expect(page.getByTestId("unit-battery.min_reserve_soc")).toHaveText("%");
     mocked.assertRequested();

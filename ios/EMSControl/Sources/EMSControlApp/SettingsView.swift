@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import EMSControlCore
 
-/// App Settings: privacy/support links + forget server / sign out (#257).
+/// The installation and device settings share one native navigation stack.
 struct SettingsView: View {
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(PushRegistration.self) private var pushRegistration
@@ -11,6 +11,9 @@ struct SettingsView: View {
     @State private var confirmForget = false
     @State private var showsPairingScanner = false
     @State private var scannerUnavailable = false
+    @State private var session = InstallationSession()
+    @State private var selected: InstallationPage?
+    @State private var confirmDiscard = false
 
     /// When false (connection screen), hide the sign-out action — there is nothing to forget.
     var showsSignOut: Bool = true
@@ -25,18 +28,44 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            // A single native list keeps edits (including unsaved vacation dates)
-            // alive when the available side of the fold changes.
-            DuoViewport(supportsColumns: false) { _ in
-                settingsList
+            DuoViewport(supportsColumns: showsSignOut, supportsTabletop: false) { layout in
+                let columns = layout.columns
+                // Keep the list in the same position in the view tree across folds.
+                HStack(spacing: columns?.gap ?? 0) {
+                    settingsList(split: columns != nil)
+                        .frame(width: columns?.leading)
+                    if let columns {
+                        InstallationView(page: selected ?? .battery, session: session, split: true)
+                            .id(selected ?? .battery)
+                            .frame(width: columns.trailing)
+                    }
+                }
+                .navigationDestination(isPresented: Binding(
+                    get: { selected != nil && columns == nil },
+                    set: { if !$0 && columns == nil { selected = nil } }
+                )) {
+                    if let selected {
+                        DuoViewport(supportsColumns: false) { _ in
+                            InstallationView(page: selected, session: session, split: false)
+                        }
+                        .navigationTitle(selected.title)
+                        .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
             }
             .background(themeColor(theme.background))
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+                    Button("Close", systemImage: "xmark") {
+                        if session.dirty { confirmDiscard = true } else { dismiss() }
+                    }.labelStyle(.iconOnly).disabled(session.saving)
                 }
+            }
+            .confirmationDialog("Discard unsaved changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Cancel", role: .cancel) {}
             }
             .sheet(isPresented: $showsPairingScanner) {
                 PairingScannerSheet { raw in
@@ -63,9 +92,37 @@ struct SettingsView: View {
                 )
             }
         }
+        .interactiveDismissDisabled(session.dirty || session.saving)
+        .task(id: dashboardStore.connectionRevision) {
+            if showsSignOut { await session.load(dashboardStore) }
+        }
     }
 
-    private var settingsList: some View {
+    private func installationRow(_ page: InstallationPage, split: Bool) -> some View {
+        let current = split && (selected ?? .battery) == page
+        return Button {
+            selected = page
+        } label: {
+            HStack {
+                Label(page.title, systemImage: page.symbol)
+                    .foregroundStyle(current ? themeColor(theme.accent) : .primary)
+                Spacer()
+                if session.data?.dirty(page) == true {
+                    Image(systemName: "pencil").accessibilityLabel("Unsaved changes")
+                }
+                if !split {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("settings." + page.rawValue)
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .listRowBackground(current ? themeColor(theme.accent).opacity(0.13) : themeColor(theme.panel))
+    }
+
+    private func settingsList(split: Bool) -> some View {
         List {
             Section {
                 HStack(alignment: .top, spacing: 14) {
@@ -91,6 +148,17 @@ struct SettingsView: View {
                 }
             }
             .listRowBackground(themeColor(theme.secondaryPanel))
+
+            if showsSignOut {
+                Section("My installation") {
+                    ForEach([InstallationPage.battery, .meters, .solar], id: \.self) { page in
+                        installationRow(page, split: split)
+                    }
+                }
+                Section("Personal") {
+                    installationRow(.notifications, split: split)
+                }
+            }
 
             Section("Remote access") {
                 LabeledContent {
@@ -130,9 +198,11 @@ struct SettingsView: View {
             }
             .listRowBackground(themeColor(theme.panel))
 
-            PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
-                                isPaired: !isDemo && dashboardStore.isRemotelyPaired)
-                .listRowBackground(themeColor(theme.panel))
+            if !showsSignOut {
+                PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
+                                    isPaired: !isDemo && dashboardStore.isRemotelyPaired)
+                    .listRowBackground(themeColor(theme.panel))
+            }
 
             if !isDemo, let lanClient = dashboardStore.lanClient {
                 VacationSection(client: lanClient)
