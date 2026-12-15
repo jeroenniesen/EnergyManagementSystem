@@ -6,6 +6,10 @@
 export type IconName =
   | "battery-level"
   | "home"
+  | "insights"
+  | "activity"
+  | "settings"
+  | "next"
   | "grid"
   | "solar"
   | "bolt"
@@ -32,6 +36,15 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <line x1="23" y1="10" x2="23" y2="14" />
     </>
   ),
+  insights: <path d="M3 13h3v7H3z M10 8h3v12h-3z M17 3h3v17h-3z" />,
+  activity: <path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2" />,
+  settings: (
+    <>
+      <path d="m10 2-.6 2.8-2.1.9-2.5-1.3-2.4 3.4 1.9 2-.3 2.5-2 1.7 1.8 4 2.7-.5 2 1.6.5 2.7h6l.5-2.7 2-1.6 2.7.5 1.8-4-2-1.7-.3-2.5 1.9-2-2.4-3.4-2.5 1.3-2.1-.9L14 2z" />
+      <circle cx="12" cy="12" r="3.5" />
+    </>
+  ),
+  next: <path d="m9 6 6 6-6 6" />,
   // House (whole-home load).
   home: (
     <>

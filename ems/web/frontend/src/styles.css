@@ -1161,15 +1161,15 @@ body {
   background: var(--panel-2); border-radius: 8px; padding: 6px 10px;
 }
 
-/* The 48h plug-in timeline: one flex row of 15-min cells, none of which shrink — the strip is
-   wider than the card and scrolls horizontally in its own container (mobile-safe). Midnight
-   ticks/day-labels and deadline flags are absolutely positioned within the wrap's padding so
-   they never get clipped despite `overflow-x: auto` forcing `overflow-y` to compute to `auto`. */
-.car-timeline-wrap { margin-top: 14px; overflow-x: auto; padding: 16px 2px 20px; }
+/* Keep all 192 quarters and the percentage-based markers on a shared time axis. */
+.car-timeline-wrap { padding: 30px 14px 26px 2px; }
 .car-timeline-track { position: relative; display: flex; height: 24px; }
 .car-timeline-cell {
-  flex: 0 0 6px; width: 6px; height: 100%; margin-right: 1px;
+  flex: 1 1 0; min-width: 0; height: 100%;
   background: var(--line); opacity: 0.45; border-radius: 1px;
+}
+@media (min-width: 580px) {
+  .car-timeline-track { gap: .5px; }
 }
 .car-cell-fill { background: var(--accent); opacity: 1; }
 .car-cell-solar { background: var(--summer); opacity: 1; }
@@ -1177,7 +1177,7 @@ body {
   position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 1px dashed var(--line);
 }
 .car-timeline-day-label {
-  position: absolute; top: 100%; left: 4px; margin-top: 2px;
+  position: absolute; top: 100%; transform: translateX(-50%); margin-top: 2px;
   font-size: 0.68rem; color: var(--muted); white-space: nowrap;
 }
 .car-timeline-deadline {
@@ -1441,31 +1441,10 @@ body {
 .nav-btn:hover { color: var(--text); background: var(--panel-2); }
 .nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nav-active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
-/* The Car nav item carries the --car dot accent (matching the card + iOS), so it reads as its own
-   thing among the five. inline-flex keeps the dot vertically centred with the label. */
-.nav-btn-car { display: inline-flex; align-items: center; }
-.nav-btn-car .car-dot { margin-right: 6px; }
-
-/* Reserve two touch targets in the first row so chat never obscures the chart. */
 @media (max-width: 680px) {
   .app, .app.energy-dashboard { padding: 10px 10px 48px; }
-  .app .topbar { padding: 10px; gap: 6px; margin-bottom: 12px; }
-  .topbar h1 {
-    flex: 1 0 100%;
-    padding-right: 88px;
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    font-size: clamp(1rem, 5vw, 1.2rem);
-  }
-  .topbar .notif-bell-wrap { position: absolute; top: 10px; right: 10px; }
-  .topbar .notif-panel { max-width: calc(100vw - 40px); }
-  .topbar .nav { width: 100%; justify-content: space-between; gap: 0; }
-  .topbar .nav-btn { padding-inline: clamp(4px, 1.6vw, 12px); }
 }
 
-/* Manage sub-nav: a slim segmented switch between Settings · System · Audit (the three folded
-   surfaces). Reuses the nav-btn token language so it reads as the same family, one level down. */
 .manage-subnav {
   display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 20px;
   padding: 4px; background: var(--panel-2); border: 1px solid var(--line);
@@ -3520,43 +3499,10 @@ body {
 .go-live-nudge-actions { display: flex; gap: 8px; }
 .go-live-nudge-actions button { min-height: 44px; }
 
-/* Five-item nav (UX review PR 8): floating "Ask EMS", Trading entry on Kansen, back link. */
-.chat-fab {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 40;
-  font: inherit;
-  font-size: 0.9rem;
-  color: var(--text);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 10px 16px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-  cursor: pointer;
-}
-.chat-fab:hover { background: var(--panel-2); }
-.chat-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app-main { padding-bottom: 72px; }
 .opp-trading { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .opp-trading-title { margin: 0 0 4px; font-size: 1rem; }
 .trading-back { margin-bottom: 8px; }
-@media (max-width: 680px) {
-  .chat-fab {
-    position: absolute;
-    top: 20px;
-    right: 64px;
-    bottom: auto;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    box-shadow: none;
-  }
-  .chat-fab span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-}
-
 /* Settings → Access & security → Remote access (#501). */
 .remote-facts {
   display: grid;
@@ -3672,7 +3618,7 @@ body {
   background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0;
   box-shadow: none; padding: 12px 0 0; margin: 12px 0 0;
 }
-.chat-fab svg { vertical-align: -3px; }
+
 
 /* Dashboard redesign, phase 2 (2026-12-13): the Hemelband ------------------------------------ */
 /* The hero sits over the sun-driven sky backdrop (SkyBackdrop, /api/sky): that IS the band's sky.

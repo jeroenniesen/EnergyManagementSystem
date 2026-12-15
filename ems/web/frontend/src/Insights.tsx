@@ -11,7 +11,7 @@ import { apiFetch } from "./auth";
 import { BatteryCyclesCard } from "./BatteryCycles";
 import { WeekDigest } from "./WeekDigest";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
-import { FinanceSection } from "./FinanceSection";
+import { FinanceSection, useFinance } from "./FinanceSection";
 import { eur, eurDigits, eurWhole } from "./format";
 import { HeatingAdvice } from "./HeatingAdvice";
 import { localized } from "./i18n";
@@ -495,6 +495,7 @@ export function Insights({
 
   const f = report?.flows;
   const hasData = !!f && f.has_data;
+  const finance = useFinance(period, anchor, hasData);
 
   // Scroll to the full Kansen list when the app opened Insights from #opportunities.
   const reportReady = !!report || !!error;
@@ -527,7 +528,6 @@ export function Insights({
       {visible && sections.length > 1 && <SectionNav sections={sections} activeId={activeId} />}
       <div className="insights-head">
         <div>
-          <h2 className="card-title">{T.title}</h2>
           <p className="card-sub">{T.sub}</p>
         </div>
         <div className="period-picker" role="group" aria-label={T.periodAria}>
@@ -586,7 +586,7 @@ export function Insights({
         <>
           {/* 1. Your bill */}
           <div id="insights-sec-bill">
-            <BillHero period={period} anchor={anchor} />
+            <BillHero key={period + anchor} period={period} anchor={anchor} cur={finance.fin} />
             <SinceInstallCard />
           </div>
 
@@ -754,7 +754,7 @@ export function Insights({
                   )}
                 </div>
 
-                <FinanceSection period={period} anchor={anchor} />
+                <FinanceSection {...finance} />
 
                 {report.gas && <GasPanel gas={report.gas} partial={report.partial} />}
 

@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { buildMoneySummary, daysInMonth, type FinanceDay } from "./moneySummary";
+import { buildMoneySummary, daysInMonth, savingsTrend, type FinanceDay } from "./moneySummary";
 
 const now = new Date(2026, 11, 6, 12, 0); // 6 Dec 2026
 
 const days = (vals: (number | null)[]): FinanceDay[] =>
   vals.map((v, i) => ({ day: `2026-12-0${i + 1}`, saved_eur: v }));
+
+describe("savingsTrend", () => {
+  it("uses measured days, preserving losses and ignoring future dates", () => {
+    expect(savingsTrend(days([1, 2, -1, 0, 3, 1, null]), now)).toEqual([0, 1, 3, 2, 2, 5, 6]);
+  });
+
+  it("does not imply a continuous saving when a day or its price is missing", () => {
+    expect(savingsTrend(days([2, null, 2]), now)).toBeUndefined();
+    expect(savingsTrend(days([1, 2, 3]).filter((_, i) => i !== 1), now)).toBeUndefined();
+  });
+});
 
 describe("buildMoneySummary", () => {
   it("projects the month pace from completed priced days only", () => {

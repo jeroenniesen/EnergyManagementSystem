@@ -52,11 +52,11 @@ import {
   SIGNAL_NAME,
 } from "./labels";
 import { Login } from "./Login";
-import { NotificationBell } from "./Notifications";
+import { AppNavigation } from "./AppNavigation";
 import { Onboarding } from "./Onboarding";
 import { HomeMoreNest } from "./HomeMoreNest";
 import { OverrideCard } from "./Override";
-import { CarCard } from "./CarCard";
+import { CarCard, type CarPlanResp } from "./CarCard";
 import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
 import {
@@ -90,7 +90,7 @@ import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
-import { isLang, localized, useI18n } from "./i18n";
+import { isLang, locale, localized, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
 
 type Status = {
@@ -632,8 +632,6 @@ export function App() {
   const [savedToday, setSavedToday] = useState<SavedToday | null>(null);
   // Money-first Home: measured € paid for grid energy today (same /api/finance day call).
   const [gridCostToday, setGridCostToday] = useState<number | null>(null);
-  // Month-to-date / pace / yesterday / plan estimate — own slow refresh (MoneyCard).
-  const money = useMoneySummary();
   // "Jouw zet vandaag": cheapest window for a flexible appliance run (advice only).
   const todaysMove = useTodaysMove();
   const prices = usePrices();
@@ -652,12 +650,22 @@ export function App() {
   const [lastReachableAt, setLastReachableAt] = useState<number | null>(null);
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
   const view = route.view;
+  // Insights owns its selected period. Do not poll Today's monthly summary in parallel.
+  const money = useMoneySummary(view === "dashboard" && !!auth?.authenticated);
   const manageTab = route.tab;
-  // Which of the five nav items owns the current view (UX review PR 8): Trading belongs to Kansen,
-  // Inrichten to Beheer; Chat (reached via the floating button) highlights nothing.
-  const navSection: ViewName | null =
-    view === "trading" || view === "opportunities" ? "insights"
-      : view === "setup" ? "manage" : view === "chat" ? null : view;
+  // Activity shares the existing audit route and its history, permissions and filters.
+  const navSection = view === "trading" || view === "opportunities" ? "insights"
+    : view === "setup" ? "manage"
+    : view === "manage" && manageTab === "audit" ? "activity" : view;
+  const [carSummary, setCarSummary] = useState<CarPlanResp | null>(null);
+  const nextTrip = carSummary?.enabled && !carSummary.paused_for_away && carSummary.soc && !carSummary.soc.stale
+    ? carSummary.plan?.deadlines[0] : undefined;
+  const planRef = useRef<HTMLDivElement>(null);
+  const todayRef = useRef<HTMLDivElement>(null);
+  function jumpTo(target: HTMLDivElement | null) {
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }
   // Which Settings section the hash asked to open (#manage/settings/<id>). Seeded from the URL so
   // a reload or a copied link opens that section. Reset whenever navigate() is called without one,
   // so a plain nav click never leaves a stale section behind. The hashchange listener keeps this
@@ -769,6 +777,8 @@ export function App() {
   const [insightsPeriod, setInsightsPeriod] = useState<InsightsPeriod>("day");
 
   function navigate(next: ViewName, tab: ManageTab = "settings", section?: string) {
+    // A link from a low dashboard card must not land halfway down the destination.
+    if (view === "dashboard" && next !== view) window.scrollTo(0, 0);
     if (next === "insights" && view !== "insights") setInsightsPeriod("day");
     const hash = serialiseAppHash(next, next === "manage" ? tab : "settings", section);
     if (window.location.hash.replace(/^#\/?/, "") !== hash) {
@@ -1191,8 +1201,8 @@ export function App() {
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
       <div className={view === "dashboard" ? "app energy-dashboard" : "app"}>
-      <header className="topbar">
-        <h1>{s.appTitle}</h1>
+      <AppNavigation current={navSection} canOperate={canOperate}
+        onSelect={(key) => key === "activity" ? navigate("manage", "audit") : navigate(key)}>
         <span
           className={`badge ${writingChip.state === "yes" ? "badge-live" : "badge-dryrun"}`}
           data-testid="run-mode-badge"
@@ -1226,47 +1236,7 @@ export function App() {
             {DATA_QUALITY[alertsData.data_quality]?.label ?? humanize(alertsData.data_quality)}
           </span>
         )}
-        <NotificationBell canOperate={canOperate} />
-        {/* Five sections (UX review PR 8): Trading lives under Kansen, Inrichten under Beheer,
-            Chat is a floating button. Their hashes (#trading, #setup, #chat) are unchanged. */}
-        <nav className="nav" aria-label={s.nav.aria}>
-          <button
-            className={`nav-btn${navSection === "dashboard" ? " nav-active" : ""}`}
-            onClick={() => navigate("dashboard")}
-            data-testid="nav-dashboard"
-            aria-current={navSection === "dashboard" ? "page" : undefined}
-          >
-            {s.nav.dashboard}
-          </button>
-          <button
-            className={`nav-btn${navSection === "insights" ? " nav-active" : ""}`}
-            onClick={() => navigate("insights")}
-            data-testid="nav-insights"
-            aria-current={navSection === "insights" ? "page" : undefined}
-          >
-            {s.nav.insights}
-          </button>
-          <button
-            className={`nav-btn nav-btn-car${navSection === "car" ? " nav-active" : ""}`}
-            onClick={() => navigate("car")}
-            data-testid="nav-car"
-            aria-current={navSection === "car" ? "page" : undefined}
-          >
-            <span className="car-dot" aria-hidden="true" />
-            {s.nav.car}
-          </button>
-          {/* Manage folds the three ops surfaces (Settings · System · Audit) — "often used
-              together and eat menu space" — behind one item with its own segmented sub-nav. */}
-          <button
-            className={`nav-btn${navSection === "manage" ? " nav-active" : ""}`}
-            onClick={() => navigate("manage")}
-            data-testid="nav-manage"
-            aria-current={navSection === "manage" ? "page" : undefined}
-          >
-            {s.nav.manage}
-          </button>
-        </nav>
-      </header>
+      </AppNavigation>
 
       {/* Single <main> landmark wrapping all routed view content (a11y: landmark-one-main + region).
           Plain block with no box styling, so the calm-dashboard card spacing is unchanged. */}
@@ -1334,7 +1304,7 @@ export function App() {
 
       {view === "dashboard" && !error && <VacationBanner away={away} />}
 
-      {view === "dashboard" && <div className={!error && home ? "energy-layout" : undefined}>
+      {view === "dashboard" && <div ref={todayRef} tabIndex={-1} className={!error && home ? "energy-layout" : undefined}>
       {/* The hero: one verdict, one synthesis line, one explicit answer to "do I need to act?".
           Absorbs the old status banner + the scattered on-track/score copy into a single read.
           Hidden while unreachable so a stale "Nothing needed" can't sit under the outage banner. */}
@@ -1342,6 +1312,7 @@ export function App() {
         <HeroSkySection tone={heroTone} band={band}>
           <div className="hero-band">
           <div className="hero-band-body">
+          <div className="hero-kicker"><Icon name="home" /> {s.nav.energy}</div>
           <div className="hero-verdict-row">
             <p className="hero-verdict" data-testid="hero-verdict">
               {homeHeadlineNl(home.headline)}
@@ -1389,7 +1360,12 @@ export function App() {
           )}
           </div>
           </div>
-          {status && <EnergyHome meter={status} freshness={freshness} story={story}
+          {status && <EnergyHome
+            onExplore={(channel) => {
+              if (channel === "battery") jumpTo(planRef.current);
+              else navigate(channel === "car" ? "car" : "insights");
+            }}
+            meter={status} freshness={freshness} story={story}
             simulated={home.simulated || status.dev_mode !== "live"}/>}
           <div className="hero-control-row">
           <BatteryRing
@@ -1452,7 +1428,38 @@ export function App() {
           onChanged={() => setControlRevision((n) => n + 1)}
         />
       )}
-      {/* Actie nodig: what asks for a choice comes right under the band ("Nu" first). */}
+      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
+
+      {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
+      {view === "dashboard" && !error && (
+        <MoneyCard
+          summary={money}
+          onOpen={() => {
+            navigate("insights");
+            setInsightsPeriod("month");
+          }}
+        />
+      )}
+      {view === "dashboard" && !error && status && (
+        <div className="plan-links">
+          <button type="button" data-testid="open-battery-plan" onClick={() => jumpTo(planRef.current)}>
+            <Icon name="battery-level" />
+            <span>{s.nav.battery}<small>{status?.soc_pct != null ? Math.round(status.soc_pct) + "% · " : ""}{controlModeLabel(controlMode)}</small></span>
+            <Icon name="next" />
+          </button>
+          <button type="button" data-testid="open-car-plan" onClick={() => navigate("car")}>
+            <Icon name="car" />
+            <span>{s.nav.charging}<small>{nextTrip
+              ? new Date(nextTrip.ready_by).toLocaleString(locale(), {
+                  weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: carSummary?.time_zone,
+                }) + " · ≥" + nextTrip.min_pct + "%"
+              : s.nav.schedule}</small></span>
+            <Icon name="next" />
+          </button>
+        </div>
+      )}
+      {view === "dashboard" && !error && <PriceNow prices={prices} />}
+      {/* Keep the tariff choice visible below the daily plan and price. */}
       {view === "dashboard" && !error && exportChange?.show_on_home && (
         <SalderingCard change={exportChange}>
           <ExportModelConfirmBanner
@@ -1472,25 +1479,7 @@ export function App() {
           }
         />
       )}
-
-
-      {/* Dashboard alignment: today's usage (battery / solar / grid), then price now + next
-          cheap/expensive hours, in the same order as the app. */}
       {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
-      {view === "dashboard" && !error && <PriceNow prices={prices} />}
-      {/* Same order as the app: price now, then the wash moment, then money. */}
-      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
-
-      {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
-      {view === "dashboard" && !error && (
-        <MoneyCard
-          summary={money}
-          onOpen={() => {
-            navigate("insights");
-            setInsightsPeriod("month");
-          }}
-        />
-      )}
       {view === "dashboard" && !error && (
         <GoLiveNudge show={shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
       )}
@@ -1589,6 +1578,11 @@ export function App() {
           {/* B-101 / B-87: PlanStory is the first major visual after tiles — Nu/Waarom and
               evening-peak sit below the chart, not between tiles and chart. */}
           {/* B-97: SoC / Saved live in OutcomeTiles only — PlanStory no longer repeats them. */}
+          <div ref={planRef} tabIndex={-1} className="battery-plan-section" data-testid="battery-plan-section">
+          <div className="plan-heading">
+            <h2>{s.nav.battery}</h2>
+            <button type="button" className="btn-ghost" onClick={() => jumpTo(todayRef.current)}>{s.nav.back}</button>
+          </div>
           <PlanStory
             story={story?.window === "next" ? story : null}
             provenance={batteryPlan?.provenance}
@@ -1626,6 +1620,7 @@ export function App() {
             coverage={batteryPlan?.evening_peak_coverage}
             heroOwnsCoveredMarker={heroOwnsEveningPeakMarker}
           />
+          </div>
         </>
       )}
 
@@ -1650,7 +1645,7 @@ export function App() {
             )}
             {status && (
               <HomeMoreNest kind="car" label={HOME_MORE_NEST.car}>
-                <CarCard compact onOpenCar={() => navigate("car")} canOperate={canOperate} />
+                <CarCard compact onSummary={setCarSummary} onOpenCar={() => navigate("car")} canOperate={canOperate} />
               </HomeMoreNest>
             )}
             {status && (
@@ -1787,16 +1782,6 @@ export function App() {
         </Modal>
       )}
       </main>
-      {/* Floating "Ask EMS" — chat left the main nav (UX review PR 8) but stays one tap away.
-          Hidden where a fixed save bar owns the bottom edge (Beheer, Auto) and on Chat itself.
-          Wrapped in its own landmark so no content sits outside one (axe "region"). */}
-      {view !== "manage" && view !== "setup" && view !== "car" && view !== "chat" && (
-        <aside className="chat-fab-wrap" aria-label={s.nav.chatFab}>
-          <button type="button" className="chat-fab" data-testid="nav-chat" onClick={() => navigate("chat")}>
-            <Icon name="chat" /> <span>{s.nav.chatFab}</span>
-          </button>
-        </aside>
-      )}
       </div>
     </>
   );

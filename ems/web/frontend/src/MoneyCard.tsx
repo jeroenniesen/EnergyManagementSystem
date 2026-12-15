@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "./auth";
 import { eur } from "./format";
 import { localized } from "./i18n";
-import { buildMoneySummary, type FinanceDay, type FinanceTotals, type MoneySummary } from "./moneySummary";
+import { buildMoneySummary, savingsTrend, type FinanceDay, type FinanceTotals, type MoneySummary } from "./moneySummary";
 
 const REFRESH_MS = 5 * 60 * 1000;
 
@@ -57,11 +57,28 @@ async function getFinance(url: string): Promise<FinanceResp> {
   return (await r.json()) as FinanceResp;
 }
 
-export type MoneyState = MoneySummary & { monthKnown: boolean };
+export type MoneyState = MoneySummary & { monthKnown: boolean; trend?: number[] };
 
-export function useMoneySummary(): MoneyState | null {
+function SavingsTrend({ points }: { points: number[] }) {
+  const min = Math.min(...points);
+  const span = Math.max(.01, Math.max(...points) - min);
+  const line = points.map((value, i) =>
+    `${i * 100 / (points.length - 1)},${38 - 36 * (value - min) / span}`).join(" ");
+  return (
+    <svg className="savings-trend" viewBox="0 0 100 40" aria-hidden="true" focusable="false">
+      <polygon points={`0,40 ${line} 100,40`} fill="currentColor" opacity=".14" />
+      <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function useMoneySummary(enabled: boolean): MoneyState | null {
   const [summary, setSummary] = useState<MoneyState | null>(null);
   useEffect(() => {
+    if (!enabled) {
+      setSummary(null);
+      return;
+    }
     let alive = true;
     async function load() {
       const now = new Date();
@@ -94,9 +111,9 @@ export function useMoneySummary(): MoneyState | null {
           next.daysMeasured = m.outlook.days_used;
         }
         if (m == null && prev) {
-          return { ...next, monthToDate: prev.monthToDate, daysMeasured: prev.daysMeasured, projection: prev.projection, monthKnown: prev.monthKnown };
+          return { ...next, monthToDate: prev.monthToDate, daysMeasured: prev.daysMeasured, projection: prev.projection, monthKnown: prev.monthKnown, trend: prev.trend };
         }
-        return { ...next, monthKnown: m != null };
+        return { ...next, monthKnown: m != null, trend: savingsTrend(m?.days, now) };
       });
     }
     void load();
@@ -105,7 +122,7 @@ export function useMoneySummary(): MoneyState | null {
       alive = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [enabled]);
   return summary;
 }
 
@@ -136,6 +153,7 @@ export function MoneyCard({ summary, onOpen }: { summary: MoneyState | null; onO
         {monthToDate != null && daysMeasured > 0 && (
           <span className="money-card-days">{T.days(daysMeasured)}</span>
         )}
+        {summary.trend && monthToDate != null && !noBenefit && <SavingsTrend points={summary.trend} />}
         <span className="sr-only">{T.open}</span>
       </button>
       <ul className="money-card-facts">

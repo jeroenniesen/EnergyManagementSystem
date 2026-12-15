@@ -2,6 +2,7 @@
 // (the backend grounds every answer + guards against invented numbers). Off unless AI is enabled.
 import { useEffect, useRef, useState } from "react";
 
+import { useI18n } from "./i18n";
 import { apiFetch } from "./auth";
 
 type Msg = { role: "you" | "assistant"; text: string; source?: string };
@@ -14,6 +15,12 @@ const SUGGESTIONS = [
 ];
 
 export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) {
+  const nl = useI18n().lang === "nl";
+  const suggestions = nl ? [
+    "Waarom laadt de batterij nu niet?",
+    "Wat is het plan voor vanavond?",
+    "Hoeveel bespaar ik vandaag?",
+  ] : SUGGESTIONS;
   const [active, setActive] = useState<boolean | null>(null);
   const [language, setLanguage] = useState("English");
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -40,12 +47,12 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
       .catch(() => {});
   }, []);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (msgs.length) endRef.current?.scrollIntoView({ block: "nearest" });
   }, [msgs, busy]);
 
   async function send(q: string) {
     const question = q.trim();
-    if (!question || busy) return;
+    if (!question || busy || !canOperate) return;
     setInput("");
     setMsgs((m) => [...m, { role: "you", text: question }]);
     setBusy(true);
@@ -56,11 +63,11 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
         body: JSON.stringify({ question }),
       });
       const b = await r.json();
-      setMsgs((m) => [...m, { role: "assistant", text: b.answer ?? "(no answer)", source: b.source }]);
+      setMsgs((m) => [...m, { role: "assistant", text: b.answer ?? (nl ? "Geen antwoord ontvangen." : "(no answer)"), source: b.source }]);
     } catch {
       setMsgs((m) => [
         ...m,
-        { role: "assistant", text: "Sorry — I couldn't reach the assistant.", source: "error" },
+        { role: "assistant", text: nl ? "De assistent is niet bereikbaar." : "Sorry — I couldn't reach the assistant.", source: "error" },
       ]);
     } finally {
       setBusy(false);
@@ -70,9 +77,9 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
   return (
     <section className="chat" data-testid="chat" data-density-surface="chat" data-density-kind="card">
       <div className="override-head">
-        <span className="metric-label">Ask the assistant</span>
+        <span className="metric-label">{nl ? "Vraag het EMS" : "Ask the assistant"}</span>
         {active === false && (
-          <span className="badge badge-muted" data-testid="chat-off">AI off</span>
+          <span className="badge badge-muted" data-testid="chat-off">{nl ? "AI uit" : "AI off"}</span>
         )}
       </div>
 
@@ -80,7 +87,7 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
       {faq.length > 0 && (
         <div className="faq" data-testid="faq">
           <p className="chat-suggest-lead">
-            Quick answers{active === false ? " — these work without AI" : ""}:
+            {nl ? "Veelgestelde vragen" : "Quick answers"}
           </p>
           {faq.map((f) => (
             <div key={f.key} className="faq-item">
@@ -105,21 +112,22 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
 
       {active === false ? (
         <p className="plan-reason" data-testid="chat-disabled">
-          The answers above always work. For free-form questions, turn on{" "}
-          <b>AI explanations &amp; chat</b> in Manage → Settings.
+          {nl ? "Voor eigen vragen kun je AI-uitleg en chat inschakelen in Beheer."
+            : "For free-form questions, turn on AI explanations and chat in Manage."}
         </p>
       ) : (
         <>
           <p className="chat-intro">
-            Ask about the plan, a decision, prices or savings — answers come only from your current
-            dashboard data{active ? `, in ${language}` : ""}.
+            {nl ? "Stel een vraag over je planning, prijzen of besparingen. EMS gebruikt je actuele dashboardgegevens."
+              : "Ask about the plan, a decision, prices or savings. Answers use your current dashboard data."}
+            {active && <span> {nl ? "Antwoordtaal" : "Answer language"} · {language}</span>}
           </p>
           <div className="chat-log" data-testid="chat-log">
             {msgs.length === 0 && (
               <div className="chat-empty">
-                <p className="chat-suggest-lead">Try asking…</p>
+                <p className="chat-suggest-lead">{nl ? "Voorbeeldvragen" : "Try asking…"}</p>
                 <div className="chat-suggest">
-                  {SUGGESTIONS.map((s) => (
+                  {suggestions.map((s) => (
                     <button
                       key={s}
                       type="button"
@@ -135,14 +143,14 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
             )}
             {msgs.map((m, i) => (
               <div key={i} className={`chat-msg chat-${m.role}`}>
-                <span className="chat-who">{m.role === "you" ? "You" : "Assistant"}</span>
+                <span className="chat-who">{m.role === "you" ? (nl ? "Jij" : "You") : "EMS"}</span>
                 <p className="chat-text">{m.text}</p>
               </div>
             ))}
             {busy && (
               <div className="chat-msg chat-assistant">
-                <span className="chat-who">Assistant</span>
-                <p className="chat-text chat-typing" aria-label="Assistant is typing">
+                <span className="chat-who">EMS</span>
+                <p className="chat-text chat-typing" aria-label={nl ? "EMS typt" : "Assistant is typing"}>
                   <span /><span /><span />
                 </p>
               </div>
@@ -161,9 +169,9 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
               data-testid="chat-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask a question…"
+              placeholder={nl ? "Stel een vraag…" : "Ask a question…"}
               disabled={busy || !canOperate}
-              aria-label="Your question"
+              aria-label={nl ? "Je vraag" : "Your question"}
             />
             <button
               className="btn-primary"
@@ -171,13 +179,13 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
               disabled={busy || !input.trim() || !canOperate}
               data-testid="chat-send"
             >
-              Send
+              {nl ? "Versturen" : "Send"}
             </button>
           </form>
           {!canOperate && (
             <p className="advisor-hint" data-testid="chat-readonly-hint">
-              Sending questions needs a &quot;user&quot; or &quot;admin&quot; account — the quick
-              answers above still work.
+              {nl ? "Om vragen te versturen heb je een gebruikers- of beheerdersaccount nodig."
+                : "Sending questions requires a user or admin account."}
             </p>
           )}
         </>

@@ -1,13 +1,7 @@
-import type { ReactNode } from "react";
-// Manage view (feat/ux-batch-3): folds the three operator surfaces — Settings, System, Audit —
-// behind one top-level nav item with a slim segmented sub-nav. The user's words: they're "often
-// used together and eat menu space." Settings/AuditView are mounted UNCHANGED. SystemView gets one
-// optional prop (`onNavigate`, production feedback: its action lines needed a real destination) —
-// this is purely a container + sub-router otherwise; it never reaches into their internals. The
-// active sub-tab + hash routing (#manage, #manage/system, #manage/audit) live in App.tsx; this
-// component just renders the tab it's told to.
-import { useRef } from "react";
+// Activity shares the audit route so saved links and keyboard navigation keep working.
+import { useRef, type ReactNode } from "react";
 
+import { Icon, type IconName } from "./icons";
 import { AuditView } from "./AuditView";
 import { GoLive } from "./GoLive";
 import { useI18n } from "./i18n";
@@ -18,6 +12,10 @@ import { SystemView } from "./System";
 
 // "setup" (Inrichten) joined Manage in the five-item nav (UX review PR 8); its hash stays #setup.
 export type ManageTab = "settings" | "setup" | "golive" | "system" | "audit" | "profile";
+
+const tabIcons: Record<ManageTab, IconName> = {
+  settings: "sliders", setup: "check", golive: "bolt", system: "grid", audit: "activity", profile: "home",
+};
 
 const TABS: { key: ManageTab; testid: string }[] = [
   { key: "settings", testid: "manage-tab-settings" },
@@ -82,9 +80,9 @@ export function Manage({
   }
 
   return (
-    <section data-testid="manage">
+    <section className="manage-workspace" data-testid="manage">
       <nav
-        className="manage-subnav"
+        className="manage-subnav glass-bar"
         role="tablist"
         aria-label={s.manage.aria}
         onKeyDown={onKeyDown}
@@ -105,7 +103,7 @@ export function Manage({
             data-testid={t.testid}
             onClick={() => onTab(t.key)}
           >
-            {s.manage[t.key]}
+            <Icon name={tabIcons[t.key]} />{s.manage[t.key]}
           </button>
         ))}
       </nav>

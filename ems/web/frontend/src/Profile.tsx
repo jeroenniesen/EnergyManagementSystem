@@ -73,6 +73,14 @@ export function Profile({
           </p>
         )}
       </fieldset>
+      <section className="profile-lang" aria-labelledby="profile-appearance-title">
+        <h3 id="profile-appearance-title" className="settings-group-title">
+          {lang === "nl" ? "Weergave" : "Appearance"}
+        </h3>
+        <a className="btn-ghost" href="#manage/settings/ui" data-testid="profile-theme-link">
+          {lang === "nl" ? "Licht, donker of automatisch" : "Light, dark or automatic"}
+        </a>
+      </section>
       <section className="profile-lang" aria-labelledby="profile-phone-title">
         <h3 id="profile-phone-title" className="settings-group-title">{pairing.title}</h3>
         <p className="field-hint">{pairing.text}</p>

@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { TripOverview, type Departure } from "./ResidentViews";
 import { apiFetch } from "./auth";
 import { Icon } from "./icons";
-import { locale, localized } from "./i18n";
+import { locale, localized, tr } from "./i18n";
 import { type AwayStatus, vacationTitle } from "./VacationCard";
 
 const CAR_AWAY = localized({
@@ -163,16 +163,16 @@ function pctOf(ms: number, startMs: number): number | null {
 }
 
 function deadlineStatus(d: Deadline): { cls: string; badge: string; label: string } {
-  if (d.already_met) return { cls: "car-tick-good", badge: "badge-live", label: "met" };
+  if (d.already_met) return { cls: "car-tick-good", badge: "badge-live", label: tr("bereikt", "met") };
   if (!d.feasible) {
     return {
       cls: "car-tick-bad",
       badge: "badge-danger",
-      label: `not feasible — short ${d.shortfall_kwh.toFixed(1)} kWh`,
+      label: tr(`niet haalbaar · tekort ${d.shortfall_kwh.toFixed(1)} kWh`, `not feasible — short ${d.shortfall_kwh.toFixed(1)} kWh`),
     };
   }
-  if (d.pending_kwh > 0) return { cls: "car-tick-warn", badge: "badge-amber", label: "pending prices" };
-  return { cls: "car-tick-good", badge: "badge-live", label: "planned" };
+  if (d.pending_kwh > 0) return { cls: "car-tick-warn", badge: "badge-amber", label: tr("wacht op prijzen", "pending prices") };
+  return { cls: "car-tick-good", badge: "badge-live", label: tr("gepland", "planned") };
 }
 
 // One line: the question as the row label, then the shared settings-slider (range 0-100 step 5)
@@ -246,7 +246,7 @@ function CardHead() {
     <div className="override-head">
       <span className="metric-label">
         <span className="car-dot" aria-hidden="true" />
-        Car
+        {tr("Auto", "Car")}
       </span>
     </div>
   );
@@ -254,11 +254,13 @@ function CardHead() {
 
 export function CarCard({
   compact = false,
+  onSummary,
   onOpenCar,
   onOpenSettings,
   canOperate = true,
 }: {
   compact?: boolean;
+  onSummary?: (plan: CarPlanResp | null) => void;
   onOpenCar?: () => void;
   // Only used by the FULL (non-compact) variant, when the feature is off (see the `!data.enabled`
   // branch below) — sends the user to Manage → Settings → Car to turn it on. The compact dashboard
@@ -278,6 +280,12 @@ export function CarCard({
   // Immediate UI for the skip-today switch — server `data.skip_today` updates only after POST + refetch.
   const [skipTodayPending, setSkipTodayPending] = useState<boolean | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  // Reuse the compact card's poll for Today. Never keep a previous deadline on a failed refresh.
+  useEffect(() => {
+    onSummary?.(planUnavailable ? null : data);
+    return () => onSummary?.(null);
+  }, [data, planUnavailable, onSummary]);
 
   useEffect(() => {
     let alive = true;
@@ -509,8 +517,9 @@ export function CarCard({
     .map((d) => ({ d, pct: pctOf(Date.parse(d.ready_by), startMs) }))
     .filter((m): m is { d: Deadline; pct: number } => m.pct != null);
   const filledCount = cells.filter((c) => c.slot).length;
-  const timelineLabel =
-    `Car-charging timeline for the next 48 hours: ${filledCount} of ${cells.length} ` +
+  const timelineLabel = locale().startsWith("nl")
+    ? `Laadadvies voor de komende 48 uur. ${filledCount} van de ${cells.length} kwartieren ingepland. Vertrekmomenten: ${deadlineMarkers.length}.`
+    : `Car-charging timeline for the next 48 hours: ${filledCount} of ${cells.length} ` +
     `15-minute slots allocated to charging` +
     (deadlineMarkers.length > 0
       ? `, with ${deadlineMarkers.length} upcoming deadline${deadlineMarkers.length > 1 ? "s" : ""} marked.`
@@ -536,7 +545,9 @@ export function CarCard({
         <span className="car-soc-value" data-testid="car-soc-value">
           {soc.soc_pct.toFixed(1)}%
         </span>
-        <span className="car-soc-meta">estimated · anchored {Math.round(soc.age_hours)}h ago</span>
+        <span className="car-soc-meta">
+          {tr(`schatting · ${Math.round(soc.age_hours)} uur sinds invoer`, `estimated · anchored ${Math.round(soc.age_hours)}h ago`)}
+        </span>
         {soc.stale && (
           <span className="badge badge-amber" data-testid="car-soc-stale">
             stale
@@ -630,6 +641,7 @@ export function CarCard({
             </ul>
           )}
 
+          <div className="timeline-heading">{tr("Laadadvies · komende 48 uur", "Charging advice · next 48 hours")}</div>
           <div className="car-timeline-wrap">
             <div
               className="car-timeline"
@@ -648,7 +660,7 @@ export function CarCard({
                     title={
                       c.slot
                         ? `${fmtTime(c.startMs, data.time_zone)} · ${
-                            c.slot.solar_surplus ? "solar surplus" : "charging"
+                            c.slot.solar_surplus ? tr("overschot zon", "solar surplus") : tr("laden", "charging")
                           } · ${c.slot.battery_kwh.toFixed(1)} kWh`
                         : undefined
                     }

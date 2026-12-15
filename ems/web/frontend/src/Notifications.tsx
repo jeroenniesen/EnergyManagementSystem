@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
-import { localized } from "./i18n";
+import { locale, localized, tr } from "./i18n";
 import { Icon } from "./icons";
 
 const T = localized({
@@ -29,12 +29,12 @@ const FEED_LIMIT = 10;
 
 function relativeTime(iso: string): string {
   const diffSec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (diffSec < 60) return "just now";
-  const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.round(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return `${Math.round(diffHr / 24)}d ago`;
+  const fmt = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
+  if (!Number.isFinite(diffSec)) return "—";
+  if (diffSec < 60) return fmt.format(0, "second");
+  if (diffSec < 3600) return fmt.format(-Math.floor(diffSec / 60), "minute");
+  if (diffSec < 86400) return fmt.format(-Math.floor(diffSec / 3600), "hour");
+  return fmt.format(-Math.floor(diffSec / 86400), "day");
 }
 
 export function NotificationBell({ canOperate = true }: { canOperate?: boolean } = {}) {
@@ -70,7 +70,10 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        wrapRef.current?.querySelector("button")?.focus();
+      }
     }
     function onClick(e: MouseEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
@@ -144,11 +147,14 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
                 >
                   <span className="notif-item-title">{n.title}</span>
                   <span className="notif-item-body">{n.body}</span>
-                  <span className="notif-item-time">{relativeTime(n.ts)}</span>
+                  <time className="notif-item-time" dateTime={n.ts}>{relativeTime(n.ts)}</time>
                 </li>
               ))}
             </ul>
           )}
+          <a className="notif-preferences" href="#manage/settings/notify" onClick={() => setOpen(false)}>
+            {tr("Meldingsvoorkeuren", "Notification preferences")}
+          </a>
         </div>
       )}
     </div>

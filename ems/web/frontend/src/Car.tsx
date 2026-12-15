@@ -19,6 +19,7 @@
 //       recorded meter history, with an honest empty state.
 import { useEffect, useRef, useState } from "react";
 
+import { tr } from "./i18n";
 import { apiFetch } from "./auth";
 import {
   type CarBatteryDraft,
@@ -60,12 +61,14 @@ const CAR_MODE_DEFAULTS = { holdEnabled: true, mode: "hold" as CarChargingMode, 
 
 type CarModeState = { holdEnabled: boolean; mode: CarChargingMode; dischargeW: number };
 
-const CAR_MODE_TITLE: Record<CarChargingMode, string> = {
-  hold: "Hold the battery",
-  only_charge: "Only charge",
-  static_discharge: "Help with a fixed power",
-  match_home_load: "Cover the house automatically",
-};
+function modeTitle(key: CarChargingMode) {
+  switch (key) {
+    case "hold": return tr("Batterij pauzeren", "Hold the battery");
+    case "only_charge": return tr("Alleen laden", "Only charge");
+    case "static_discharge": return tr("Vast vermogen leveren", "Help with a fixed power");
+    case "match_home_load": return tr("Woning automatisch voeden", "Cover the house automatically");
+  }
+}
 
 // Base (mode-independent) description; static_discharge's physics line is appended separately
 // (CarModeSection) once the entered wattage is known, and match_home_load's live "~N W" is filled
@@ -73,17 +76,20 @@ const CAR_MODE_TITLE: Record<CarChargingMode, string> = {
 function carModeDesc(key: CarChargingMode, houseLoadW: number | null): string {
   switch (key) {
     case "hold":
-      return "The battery pauses; solar + grid cover the house and car. Safest, and the default.";
+      return tr("De batterij pauzeert. Zon en net voeden huis en auto. Dit is de standaardinstelling.", "The battery pauses; solar + grid cover the house and car. Safest, and the default.");
     case "only_charge":
-      return "Holds the battery except during planned grid buy windows. No discharge while the car charges.";
+      return tr("De batterij laadt alleen tijdens geplande inkoopuren en ontlaadt niet.", "Holds the battery except during planned grid buy windows. No discharge while the car charges.");
     case "static_discharge":
-      return "Discharges at the fixed wattage below while the car charges.";
+      return tr("De batterij levert tijdens het laden van de auto het ingestelde vermogen.", "Discharges at the fixed wattage below while the car charges.");
     case "match_home_load":
-      return houseLoadW != null
+      return tr(
+        `De batterij dekt het verwachte stroomverbruik van de woning${houseLoadW != null ? " (nu circa " + Math.round(houseLoadW) + " W)" : ""}. De auto laadt met stroom van de zon en het net.`,
+        houseLoadW != null
         ? `The battery quietly covers the home's predicted use (~${Math.round(houseLoadW)} W ` +
           "right now) so the car charges purely on grid + solar."
         : "The battery quietly covers the home's predicted use so the car charges purely on grid " +
-          "+ solar.";
+          "+ solar.",
+      );
   }
 }
 
@@ -104,7 +110,7 @@ function hm(iso: string): string {
 function SessionsTable({ sessions }: { sessions: Session[] | null }) {
   return (
     <div className="car-sessions" data-testid="car-sessions" data-density-kind="card">
-      <span className="metric-label">Recent charging</span>
+      <span className="metric-label">{tr("Recente laadsessies", "Recent charging")}</span>
       <p className="settings-group-hint">
         Charging sessions detected from your meter history over the last 14 days.
       </p>
@@ -196,13 +202,13 @@ function CarModeSection({
   return (
     <div className="car-mode" data-testid="car-battery-mode" data-density-kind="card">
       <div className="car-mode-head">
-        <span className="metric-label">While the car charges</span>
+        <span className="metric-label">{tr("Thuisbatterij tijdens het laden", "While the car charges")}</span>
         <label className="switch-row" data-testid="car-mode-hold-row">
           <button
             type="button"
             role="switch"
             aria-checked={carMode.holdEnabled}
-            aria-label="Special battery behaviour while the car charges"
+            aria-label={tr("Aparte batterijmodus tijdens het laden", "Special battery behaviour while the car charges")}
             disabled={disabled}
             className={`switch${carMode.holdEnabled ? " switch-on" : ""}`}
             data-testid="car-mode-hold-toggle"
@@ -210,17 +216,17 @@ function CarModeSection({
           >
             <span className="switch-knob" />
           </button>
-          <span className="switch-label">{carMode.holdEnabled ? "On" : "Off"}</span>
+          <span className="switch-label">{carMode.holdEnabled ? tr("Aan", "On") : tr("Uit", "Off")}</span>
         </label>
       </div>
       <p className="settings-group-hint">
         {carMode.holdEnabled
-          ? "The battery follows the mode you pick below whenever the car is charging."
-          : "Off — the planner runs exactly as it would with no car; the battery is untouched. " +
-            "Turn this on to apply the mode you pick below."}
+          ? tr("Tijdens het laden volgt de thuisbatterij de gekozen modus.", "The battery follows the mode you pick below whenever the car is charging.")
+          : tr("Uit · De normale planning blijft actief. Zet de schakelaar aan om de gekozen modus toe te passen.",
+              "Off — the planner runs exactly as it would with no car; the battery is untouched. Turn this on to apply the mode you pick below.")}
       </p>
 
-      <div className="car-mode-options" role="radiogroup" aria-label="While the car charges">
+      <div className="car-mode-options" role="radiogroup" aria-label={tr("Tijdens het laden van de auto", "While the car charges")}>
         {CAR_MODE_ORDER.map((key, i) => {
           const selected = carMode.mode === key;
           return (
@@ -245,14 +251,14 @@ function CarModeSection({
               >
                 <span className="car-mode-radio-dot" aria-hidden="true" />
                 <span className="car-mode-option-body">
-                  <span className="car-mode-option-title">{CAR_MODE_TITLE[key]}</span>
+                  <span className="car-mode-option-title">{modeTitle(key)}</span>
                   <span className="car-mode-option-desc">{carModeDesc(key, houseLoadW)}</span>
                 </span>
               </button>
               {selected && key === "static_discharge" && (
                 <div className="car-mode-watts" data-testid="car-mode-watts">
                   <label className="field-label" htmlFor="car-mode-watts-input">
-                    Discharge power <span className="field-unit">(W)</span>
+                    {tr("Ontlaadvermogen", "Discharge power")} <span className="field-unit">(W)</span>
                   </label>
                   <div className="car-mode-watts-row">
                     <input
@@ -597,7 +603,8 @@ export function CarView({
   const fieldsDisabled = status === "saving" || !canOperate;
 
   return (
-    <section data-testid="car-view" data-density-surface="car">
+    <section className="car-workspace" data-testid="car-view" data-density-surface="car">
+      <div className="car-planning">
       {/* (a) The full car-charging card (same component as the dashboard, non-compact). Threads
           the same onOpenSettings this view already has (used below by the config-section link) so
           the feature-off empty state can send you to Manage → Settings → Car too. */}
@@ -622,19 +629,20 @@ export function CarView({
         disabled={!canOperate || status === "saving"}
       />
 
+      </div>
       {/* (c) Config: car picker + weekly schedule, moved here from Settings. */}
       <div className="car-config" data-testid="car-config" data-density-kind="card">
-        <span className="metric-label">Your car &amp; weekly schedule</span>
+        <span className="metric-label">{tr("Auto en weekschema", "Your car & weekly schedule")}</span>
         <p className="settings-group-hint">
-          Pick your car (capacity &amp; AC limit) and set the minimum charge to reach each morning.
-          Charger power, efficiency and the advice toggle live in{" "}
+          {tr("Kies je auto en het minimale laadniveau per ochtend. Laadvermogen, rendement en laadadvies vind je in ",
+            "Pick your car (capacity & AC limit) and set the minimum charge to reach each morning. Charger power, efficiency and the advice toggle live in ")}
           {onOpenSettings ? (
             <button type="button" className="link-inline" data-testid="car-config-settings-link"
               onClick={onOpenSettings}>
-              Manage → Settings → Car
+              {tr("Beheer → Instellingen → Auto", "Manage → Settings → Car")}
             </button>
           ) : (
-            <span>Manage → Settings → Car</span>
+            <span>{tr("Beheer → Instellingen → Auto", "Manage → Settings → Car")}</span>
           )}
           .
         </p>
