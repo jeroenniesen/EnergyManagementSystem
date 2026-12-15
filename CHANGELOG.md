@@ -5,6 +5,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
+- Open Installation status on the web or iPhone to check when your battery and meters
+  last reported. Expand a device or use Diagnostics to investigate missing or stale data.
+  Upgrade the EMS host for individual battery tower status. Older hosts show limited detail.
+- Review your battery strategy and see how much energy your reserve represents. Check
+  example import and export prices against your energy contract. Choose your supplier
+  in the web interface.
+- Set a one-off departure time and charge target in Car and charging, check feasibility
+  and return to the weekly schedule. This is charging advice only.
+- Preview notifications and manage personal push preferences and quiet hours on your iPhone.
+  A paired phone can still view settings at home. Editing requires a local login with the
+  appropriate permissions.
+
 ## [0.9.0] - 2026-12-15
 
 - On the home network, a paired iPhone can now show your battery towers, energy meters,
