@@ -1,6 +1,39 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Checking home connection…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinding met het thuisnetwerk controleren…"
+          }
+        }
+      }
+    },
+    "Open settings in browser": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instellingen openen in de browser"
+          }
+        }
+      }
+    },
+    "This paired phone can view settings. To make changes, sign in to EMS in your browser.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Op deze gekoppelde telefoon kun je de instellingen bekijken. Log voor wijzigingen in bij EMS in je browser."
+          }
+        }
+      }
+    },
     "Personal": {
       "extractionState": "manual",
       "localizations": {
@@ -254,13 +287,13 @@
         }
       }
     },
-    "Local login required": {
+    "No local connection to EMS": {
       "extractionState": "manual",
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokale aanmelding nodig"
+            "value": "Geen lokale verbinding met EMS"
           }
         }
       }
@@ -430,13 +463,13 @@
         }
       }
     },
-    "Sign in to EMS on your home network to view the installation settings.": {
+    "Check that your phone and EMS are on the same network and that EMS has local network access in iOS Settings.": {
       "extractionState": "manual",
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Log via je thuisnetwerk in bij EMS om je installatie te bekijken."
+            "value": "Controleer of je telefoon en EMS op hetzelfde netwerk zitten en of EMS in de iOS-instellingen toegang heeft tot het lokale netwerk."
           }
         }
       }

@@ -43,6 +43,22 @@ public final class DashboardStore {
         return client
     }
 
+    /// Only installation reads may also use the paired phone's signed local client.
+    public var installationReadClient: APIClient? {
+        guard !demoSessionActive, let client, !client.isAway else { return nil }
+        if client.usesDeviceAuthentication && connectionRoute != .home { return nil }
+        return client
+    }
+
+    /// Do not wait for a cached away result to expire after rejoining the home network.
+    public func recheckHomeConnection() async {
+        guard !demoSessionActive, let pairing = remotePairingID, !isChangingRemotePairing else { return }
+        await remoteAccess.invalidateRoute()
+        guard await remoteAccess.route() == .home, !Task.isCancelled,
+              remotePairingID == pairing, !isChangingRemotePairing, !demoSessionActive else { return }
+        await refresh()
+    }
+
     var remoteAccess = RemoteAccessSession()
     private var remoteFailure: RemoteAccessFailure?
 

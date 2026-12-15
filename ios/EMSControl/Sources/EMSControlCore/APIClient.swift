@@ -380,13 +380,20 @@ public struct APIClient: Sendable {
     }
 
     public func fetchInstallation() async throws -> InstallationSettings {
-        guard !usesDeviceAuthentication, !isAway else { throw RemoteAccessFailure.homeLoginRequired }
-        let auth = try await fetchAuthStatus()
-        guard auth.authenticated else { throw APIClientError.httpStatus(401) }
-        let access: InstallationSettings.Access = switch auth.user?.role {
-        case "admin": .admin
-        case "user": .operate
-        default: .readOnly
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        let access: InstallationSettings.Access
+        if usesDeviceAuthentication {
+            // A paired device has VIEW on the LAN, even when its owner is an admin.
+            // The signed settings GET authenticates it. /api/auth reports the owner's role.
+            access = .readOnly
+        } else {
+            let auth = try await fetchAuthStatus()
+            guard auth.authenticated else { throw APIClientError.httpStatus(401) }
+            access = switch auth.user?.role {
+            case "admin": .admin
+            case "user": .operate
+            default: .readOnly
+            }
         }
         let data = try await send(URLRequest(url: url("api/settings")))
         let response = try JSONDecoder().decode(InstallationEnvelope.self, from: data)

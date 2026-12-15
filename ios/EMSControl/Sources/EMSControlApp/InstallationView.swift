@@ -39,6 +39,7 @@ private extension InstallationField {
 final class InstallationSession {
     var data: InstallationSettings?
     var failed = false
+    var checkingHome = false
     var saving = false
     var expanded: Set<InstallationPage> = []
     var messages: [InstallationPage: LocalizedStringKey] = [:]
@@ -54,14 +55,31 @@ final class InstallationSession {
         messages = [:]
         data = nil
         if store.demoSessionActive { data = .demo; return }
-        guard let client = store.lanClient else { return }
+        checkingHome = false
+        guard let client = store.installationReadClient else {
+            if store.client?.isAway == true { await checkHome(store) }
+            return
+        }
         do {
             let response = try await client.fetchInstallation()
             guard !Task.isCancelled, store.connectionRevision == current else { return }
             data = response
         } catch {
+            if case APIClientError.httpStatus(401) = error, store.isRemotelyPaired,
+               !Task.isCancelled, store.connectionRevision == current {
+                // Refresh falls back to the paired phone if the user's LAN session expired.
+                await store.refresh()
+            }
             if !Task.isCancelled && store.connectionRevision == current { failed = true }
         }
+    }
+
+    func checkHome(_ store: DashboardStore) async {
+        guard !checkingHome else { return }
+        checkingHome = true
+        defer { checkingHome = false }
+        // A successful route change restarts the settings task via connectionRevision.
+        await store.recheckHomeConnection()
     }
 
     func save(_ page: InstallationPage, store: DashboardStore) async {
@@ -114,11 +132,16 @@ struct InstallationView: View {
                 PushSettingsSection(hasLANLogin: !store.demoSessionActive && store.lanClient != nil,
                                     isPaired: !store.demoSessionActive && store.isRemotelyPaired)
                     .listRowBackground(themeColor(theme.panel))
-            } else if !store.demoSessionActive && store.lanClient == nil {
+            } else if !store.demoSessionActive && store.installationReadClient == nil {
                 Section {
-                    Label("Local login required", systemImage: "house")
-                    Text("Sign in to EMS on your home network to view the installation settings.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    if session.checkingHome {
+                        ProgressView("Checking home connection…")
+                    } else {
+                        Label("No local connection to EMS", systemImage: "house")
+                        Text("Check that your phone and EMS are on the same network and that EMS has local network access in iOS Settings.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await session.checkHome(store) } }
+                    }
                 }.listRowBackground(themeColor(theme.panel))
             } else if session.revision == store.connectionRevision, let model = session.data {
                 connections(model)
@@ -167,8 +190,11 @@ struct InstallationView: View {
                 reading("Forecast provider", model.provider.map { display[$0] ?? $0 }, "cloud.sun")
             case .notifications: EmptyView()
             }
-            if model.access == .admin, let client = store.lanClient, let destination = setupLink(client.baseURL) {
+            if model.access == .admin, let client = store.lanClient, let destination = webLink(client.baseURL, fragment: "setup") {
                 Link(destination: destination) { Label("Open Setup in EMS", systemImage: "arrow.up.right.square") }
+            } else if let client = store.installationReadClient, client.usesDeviceAuthentication,
+                      let destination = webLink(client.baseURL, fragment: "manage/settings/" + (page == .solar ? "site" : page.rawValue)) {
+                Link(destination: destination) { Label("Open settings in browser", systemImage: "safari") }
             }
         } header: {
             switch page {
@@ -187,6 +213,8 @@ struct InstallationView: View {
                 }
                 if store.demoSessionActive {
                     Text("Example data. Changes last until you close Settings.")
+                } else if store.installationReadClient?.usesDeviceAuthentication == true {
+                    Text("This paired phone can view settings. To make changes, sign in to EMS in your browser.")
                 } else if model.access == .readOnly {
                     Text("Read only")
                 }
@@ -195,12 +223,12 @@ struct InstallationView: View {
         .listRowBackground(themeColor(theme.panel))
     }
 
-    private func setupLink(_ url: URL) -> URL? {
+    private func webLink(_ url: URL, fragment: String) -> URL? {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.user = nil
         parts.password = nil
         parts.query = nil
-        parts.fragment = "setup"
+        parts.fragment = fragment
         return parts.url
     }
 

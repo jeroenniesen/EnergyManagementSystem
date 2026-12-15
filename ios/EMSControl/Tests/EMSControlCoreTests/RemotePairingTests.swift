@@ -838,6 +838,56 @@ private final class TestLANCredentials: CredentialStore {
     func deleteLastBaseURL() {}
 }
 
+@Test @MainActor func pairedInstallationReadsOnlyAtHomeAndRechecksCachedAwayRoute() async throws {
+    let saved = credentials()
+    let store = InMemoryRemoteCredentialStore()
+    store.save(saved)
+    let keys = TestSigningKeys()
+    let probe = PairingTransport { _ in throw URLError(.timedOut) }
+    let away = PairingTransport { _ in (404, Data()) }
+    let local = PairingTransport { request in
+        guard request.url?.path == "/api/settings" else { return (404, Data()) }
+        return (200, Data(#"{"values":{"battery.usable_kwh":10.8,"meters.p1_ip":"192.0.2.10","site.lat":52.1}}"#.utf8))
+    }
+    let dashboard = DashboardStore(client: nil, credentialStore: TestLANCredentials())
+    dashboard.remoteAccess = RemoteAccessSession(
+        store: store, keys: keys, lan: local, probe: probe, remoteTransport: { _, _ in away }, now: { epoch }
+    )
+    dashboard.restoreSavedServer()
+    await dashboard.refresh()
+    #expect(dashboard.installationReadClient == nil)
+    let remoteClient = try #require(dashboard.client)
+    await #expect(throws: RemoteAccessFailure.notAvailableAway) {
+        _ = try await remoteClient.fetchInstallation()
+    }
+    #expect(await away.requests.allSatisfy { $0.url?.path != "/api/settings" })
+
+    let revision = dashboard.connectionRevision
+    await probe.setReply { _ in (200, Data()) }
+    await dashboard.recheckHomeConnection()
+    #expect(dashboard.connectionRevision != revision)
+    #expect(dashboard.connectionRoute == .home)
+    #expect(dashboard.lanClient == nil)
+    let client = try #require(dashboard.installationReadClient)
+    let model = try await client.fetchInstallation()
+    #expect(model.access == .readOnly)
+    #expect(model.numbers[.capacity] == 10.8)
+    #expect(model.addresses["meters.p1_ip"] == "192.0.2.10")
+    #expect(model.latitude == 52.1)
+    #expect(!model.canEdit(.capacity, winter: false))
+    var draft = InstallationSettings.demo
+    draft.edit(.capacity, text: "12", winter: false)
+    await #expect(throws: RemoteAccessFailure.homeLoginRequired) {
+        _ = try await client.saveInstallation(draft, page: .battery, winter: false)
+    }
+    let requests = await local.requests.filter { $0.url?.path == "/api/settings" }
+    #expect(requests.count == 1)
+    let request = try #require(requests.first)
+    #expect(request.httpMethod == "GET")
+    #expect(request.url?.host == saved.lanURL.host)
+    _ = try assertSigned(request, by: keys.signer)
+}
+
 @Test @MainActor func dashboardSwitchesClientsAndKeepsRemoteFailureDuringColdStart() async throws {
     let saved = credentials()
     let store = InMemoryRemoteCredentialStore()
@@ -893,6 +943,8 @@ private final class TestLANCredentials: CredentialStore {
     await dashboard.refresh()
     #expect(lanCredentials.token == nil)
     #expect(dashboard.client?.usesDeviceAuthentication == true)
+    #expect(dashboard.installationReadClient?.usesDeviceAuthentication == true)
+    #expect(dashboard.lanClient == nil)
     #expect(dashboard.authFailed == false)
     let signedLAN = try #require(await lanTransport.requests.last)
     _ = try assertSigned(signedLAN, by: keys.signer)
