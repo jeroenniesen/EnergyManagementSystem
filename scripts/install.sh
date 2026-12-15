@@ -257,7 +257,11 @@ OnUnitActiveSec=1min
 WantedBy=timers.target
 TIMER
   systemctl --user daemon-reload
-  systemctl --user enable --now "$SERVICE_NAME"
+  systemctl --user enable "$SERVICE_NAME"
+  # Always bounce like macOS unload/load: enable --now alone leaves an already-active
+  # unit on the old process (Python + SPA mount from boot). restart starts if stopped.
+  say "Restarting $SERVICE_NAME…"
+  systemctl --user restart "$SERVICE_NAME"
   systemctl --user enable --now smart-energy-manager-watchdog.timer
   ems_systemd_linger_hint
 fi

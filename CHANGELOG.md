@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- On Linux, `install.sh` / `upgrade.sh` now **restart** the systemd user service after a rebuild.
+  Previously `systemctl enable --now` left an already-running unit on the old process, so an
+  upgrade that was already on tip looked like a no-op (health stayed alive, Python/SPA unchanged).
+
 ## [0.7.0] - 2026-12-14
 
 - On the web and iPhone, the dashboard now shows how power moves between the solar panels,
