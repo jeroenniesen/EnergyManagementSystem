@@ -83,6 +83,7 @@ export const SETUP_LOCATION = localized({
     attribution: "© OpenStreetMap-bijdragers",
     tomorrow: (kwh: number) => `Verwachting morgen: ~${kwh.toLocaleString("nl-NL")} kWh`,
     pending: "Verwachting volgt binnen een uur",
+    fromTibber: "We hebben de locatie van je Tibber-adres ingevuld. Controleer de pin en sla op.",
   },
   en: {
     hint: "Click your house on the map, or enter the coordinates yourself.",
@@ -100,6 +101,7 @@ export const SETUP_LOCATION = localized({
     attribution: "© OpenStreetMap contributors",
     tomorrow: (kwh: number) => `Expected tomorrow: ~${kwh.toLocaleString("en-GB")} kWh`,
     pending: "Forecast arrives within an hour",
+    fromTibber: "We filled in the location of your Tibber address. Check the pin and save.",
   },
 });
 
