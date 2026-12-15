@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { InstallationStatus, ContractExample } from "./InstallationStatus";
+import { SettingsTrip } from "./SettingsTrip";
 import { AccountTokens } from "./AccountTokens";
 import { SETTINGS_SETUP_LINK } from "./setupCopy";
 import { SETUP_FOCUS_KEY, writeSessionFlag } from "./setupFlow";
@@ -162,23 +164,23 @@ function restartPollConfig(): { intervalMs: number; timeoutMs: number } {
 // and "remote" are chrome-only sections (no schema fields): the live-writing checklist, and the
 // phone app + relay (moved out of Access & security so people can find it).
 const NAV_GROUPS: { id: string; sections: string[] }[] = [
-  { id: "top", sections: ["overview"] },
-  { id: "setup", sections: ["connection", "meters", "battery", "prices", "consumers", "site"] },
-  { id: "runs", sections: ["strategy", "away", "planner", "control", "ev"] },
-  { id: "app", sections: ["ai", "reporting", "notify", "remote", "access", "ui"] },
+  { id: "top", sections: ["overview", "strategy", "prices"] },
+  { id: "personal", sections: ["ev", "notify", "away"] },
+  { id: "manage", sections: ["diagnostics", "connection", "meters", "battery", "site", "consumers", "planner", "control"] },
+  { id: "app", sections: ["ai", "reporting", "remote", "access", "ui"] },
 ];
 const NAV_HEADER = localized<Record<string, string>>({
-  nl: { top: "", setup: "Je installatie", runs: "Hoe het draait", app: "App" },
-  en: { top: "", setup: "Your setup", runs: "How it runs", app: "App" },
+  nl: { top: "Je installatie", personal: "Persoonlijk", manage: "Beheer", app: "App" },
+  en: { top: "Your setup", personal: "Personal", manage: "Management", app: "App" },
 });
 const GROUP_TITLE = localized<Record<string, string>>({
   nl: {
-    overview: "Overzicht",
-    strategy: "Strategie",
+    overview: "Installatiestatus", diagnostics: "Diagnose",
+    strategy: "Batterijstrategie",
     connection: "Verbinding",
     meters: "Energiemeters (HomeWizard)",
     battery: "Batterij (Indevolt)",
-    prices: "Stroomprijzen (Tibber)",
+    prices: "Energiecontract",
     consumers: "Apparaten",
     site: "Zon & locatie",
     control: "Bediening & veiligheid",
@@ -189,16 +191,16 @@ const GROUP_TITLE = localized<Record<string, string>>({
     ui: "Weergave",
     reporting: "Inzichten & rapportage",
     notify: "Meldingen",
-    ev: "Auto",
+    ev: "Auto en laden",
     away: "Vakantie",
   },
   en: {
-    overview: "Overview",
-    strategy: "Strategy",
+    overview: "Installation status", diagnostics: "Diagnostics",
+    strategy: "Battery strategy",
     connection: "Connection",
     meters: "Energy meters (HomeWizard)",
     battery: "Battery (Indevolt)",
-    prices: "Electricity prices (Tibber)",
+    prices: "Energy contract",
     consumers: "Appliances",
     site: "Solar & location",
     control: "Control & safety",
@@ -209,18 +211,19 @@ const GROUP_TITLE = localized<Record<string, string>>({
     ui: "Appearance",
     reporting: "Insights & reporting",
     notify: "Notifications",
-    ev: "Car",
+    ev: "Car and charging",
     away: "Away",
   },
 });
 const GROUP_HINT = localized<Record<string, string>>({
   nl: {
-    overview: "Wat er nog tussen EMS en het echt aansturen van de batterij staat.",
+    overview: "De laatste metingen van je batterij en meters.",
+    diagnostics: "Controleer je batterij en de laatste meterstanden.",
     strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
     connection: "Lees je echte apparaten uit, of gebruik de ingebouwde simulator.",
     meters: "Lokale IP-adressen van je HomeWizard-meters.",
     battery: "Adres, capaciteit en reserves van de batterij.",
-    prices: "Je Tibber-token voor live day-ahead prijzen.",
+    prices: "Leverancier, kosten voor afname en vergoeding voor teruglevering.",
     consumers:
       "Koppel wasmachines en drogers uit Home Assistant (alleen lezen). URL en token vragen "
       + "Toepassen & herstarten; welke apparaten je kiest geldt zodra je opslaat.",
@@ -241,12 +244,13 @@ const GROUP_HINT = localized<Record<string, string>>({
       + "te laden. Alleen advies: EMS bedient de auto nooit. Schema en auto kies je in de tab Auto.",
   },
   en: {
-    overview: "What still stands between EMS and actually driving the battery.",
+    overview: "Latest readings from your battery and meters.",
+    diagnostics: "Check your battery and the latest meter readings.",
     strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
     connection: "Read your real devices, or run the built-in simulator.",
     meters: "Local IP addresses of your HomeWizard meters.",
     battery: "Battery address, capacity and reserves.",
-    prices: "Your Tibber token for live day-ahead prices.",
+    prices: "Supplier, import fees and feed-in payments.",
     consumers:
       "Link washers and dryers from Home Assistant (read-only). URL and token need Apply & restart; "
       + "which appliances you select apply as soon as you save.",
@@ -847,6 +851,7 @@ function LiveWritingPanel({
 }
 
 export function Settings({
+  strategy,
   onSaved,
   initialSection,
   canOperate = true,
@@ -854,6 +859,7 @@ export function Settings({
   identityAuth = false,
   onOpenSetup,
 }: {
+  strategy?: ReactNode;
   onSaved?: (values: Values) => void;
   // #295: "Run setup again" — opens the guided setup on its first step that is not green.
   onOpenSetup?: () => void;
@@ -1075,24 +1081,6 @@ export function Settings({
       }
     })();
     refreshAuth();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // #314: read-only live-writing checklist. GET /api/status only — never writes control.*.
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const r = await apiFetch("/api/status");
-        if (!r.ok) return;
-        const body = (await r.json()) as LiveWritingStatus;
-        if (alive) setLiveStatus(body);
-      } catch {
-        /* unknown status → checklist stays fail-safe ✗ */
-      }
-    })();
     return () => {
       alive = false;
     };
@@ -1467,6 +1455,7 @@ export function Settings({
   present.add("consumers");
   if (auth?.authenticated) present.add("access");
   present.add("overview");
+  present.add("diagnostics");
   present.add("remote");
   present.add("away");
   const known = new Set(NAV_GROUPS.flatMap((g) => g.sections));
@@ -1560,6 +1549,9 @@ export function Settings({
         )}
         {f.key === "battery.min_reserve_soc" && (
           <p className="advisor-hint" data-testid="min-reserve-vs-night-hint">
+            {typeof edited["battery.usable_kwh"] === "number" &&
+              <strong>{(Number(edited["battery.min_reserve_soc"]) * Number(edited["battery.usable_kwh"]) / 100)
+                .toLocaleString(locale(), { maximumFractionDigits: 2 })} kWh · </strong>}
             {HOME_NIGHT_RESERVE.minReserveExplainer}
           </p>
         )}
@@ -1617,37 +1609,25 @@ export function Settings({
   const basicFields = sectionFields.filter((f) => !f.advanced);
   const advancedFields = sectionFields.filter((f) => f.advanced);
   const blocks = installationSections(active ?? "", basicFields);
-  const installation = ["battery", "meters", "site", "notify"].includes(active ?? "");
+  const installation = ["battery", "meters", "site", "notify", "strategy", "prices", "ev", "overview", "diagnostics"].includes(active ?? "");
   const advIsOpen = active ? advancedOpen.has(active) : false;
   const showSaveBar = canOperate && (dirty || status === "saved");
 
+  // Immediate strategy changes remount Settings, so protect any unsaved fields.
+  const season = strategy && (
+    <fieldset className="settings-immediate" disabled={dirty || status === "saving"}>
+      {strategy}
+    </fieldset>
+  );
+
   return (
+    <>
     <section
       data-testid="settings"
       className="settings-shell"
       data-mobile={mobileList ? "list" : "section"}
       data-density-surface="manage"
     >
-      <ExportModelConfirmBanner
-        values={exportModelFromSettingsValues(values)}
-        ended={schema ? schema.some((f) => f.key === "prices.export_price_model"
-          && (f.disabled_options ?? []).includes("net_metering")) : undefined}
-        onSaved={(patch) => {
-          const next: Values = {
-            ...values,
-            ...(patch.exportPriceModel !== undefined
-              ? { "prices.export_price_model": patch.exportPriceModel }
-              : {}),
-            ...(patch.exportModelConfirmed !== undefined
-              ? { "prices.export_model_confirmed": patch.exportModelConfirmed }
-              : {}),
-          };
-          setValues(next);
-          setEdited(next);
-          onSaved?.(next);
-        }}
-      />
-
       {/* I3 "Apply & restart" (spec §B.4): server-computed capability + pending flag — never
           client-inferred. Shown only when BOTH are true; an unsupervised-but-pending instance gets
           a manual hint instead (no button, since a self-restart with no supervisor would just take
@@ -1838,7 +1818,31 @@ export function Settings({
                 </div>
               </header>
 
-              {/* Overview: the read-only live-writing checklist (#314), out of the way of the menu. */}
+              {(active === "overview" || active === "diagnostics") && (
+                <InstallationStatus values={values} diagnostic={active === "diagnostics"}
+                  open={openSection} onStatus={setLiveStatus} />
+              )}
+              {active === "strategy" && season}
+              {active === "strategy" && (
+                <section className="install-note">
+                  <b>{tr("Strategie", "Strategy")} · {strategyActive === "summer" ? tr("Zomer", "Summer")
+                    : strategyActive === "winter" ? tr("Winter", "Winter") : "—"}</b>
+                  <p>{tr("Na een wijziging van de bediening moet je EMS herstarten.",
+                    "Restart EMS after changing battery control.")}</p>
+                  {schema.filter(f => ["battery.min_reserve_soc", "control.dry_run", "control.operational"].includes(f.key)
+                    && isFieldVisible(f)).map(renderField)}
+                  {present.has("control") && <button type="button" className="btn-ghost" onClick={() => openSection("control")}>
+                    {GROUP_TITLE.control}</button>}
+                </section>
+              )}
+              {active === "ev" && <SettingsTrip key={String(values["ev.advice_enabled"])}
+                capacity={Number(values["ev.battery_kwh"])} canEdit={canOperate} />}
+              {active === "notify" && <details className="install-note">
+                <summary>{tr("Testmelding bekijken", "Preview notification")}</summary>
+                <p>{tr("Voorbeeld · Je batterijplan voor morgen staat klaar.", "Preview · Tomorrow’s battery plan is ready.")}</p>
+                <small>{tr("Stel stille uren en pushmeldingen per iPhone in via Instellingen → Meldingen in de app.",
+                  "Set quiet hours and push preferences on each iPhone in Settings → Notifications in the app.")}</small>
+              </details>}
               {active === "overview" && (
                 <LiveWritingPanel
                   values={values}
@@ -1919,6 +1923,7 @@ export function Settings({
                 />
               )}
 
+              {active === "prices" && <ContractExample values={edited} />}
               {active === "meters" && (
                 <p className="settings-group-hint">
                   {tr("De P1-meter meet afname en teruglevering. De andere meters tonen de opbrengst van je panelen en het verbruik van je laadpaal.",
@@ -1995,6 +2000,28 @@ export function Settings({
         </div>
       </div>
 
+      {/* These actions save immediately. Do not let a refresh discard a draft. */}
+      <fieldset className="settings-immediate" disabled={dirty || status === "saving" || !canOperate}>
+        <ExportModelConfirmBanner
+          values={exportModelFromSettingsValues(values)}
+          ended={schema ? schema.some((f) => f.key === "prices.export_price_model"
+            && (f.disabled_options ?? []).includes("net_metering")) : undefined}
+          onSaved={(patch) => {
+            const next: Values = {
+              ...values,
+              ...(patch.exportPriceModel !== undefined
+                ? { "prices.export_price_model": patch.exportPriceModel }
+                : {}),
+              ...(patch.exportModelConfirmed !== undefined
+                ? { "prices.export_model_confirmed": patch.exportModelConfirmed }
+                : {}),
+            };
+            setValues(next);
+            setEdited(next);
+            onSaved?.(next);
+          }}
+        />
+      </fieldset>
       {showSaveBar && (
         <div className="settings-savebar" data-testid="settings-savebar">
           <div className="settings-savebar-inner">
@@ -2089,5 +2116,7 @@ export function Settings({
         </div>
       )}
     </section>
+    {active === "overview" && season}
+    </>
   );
 }

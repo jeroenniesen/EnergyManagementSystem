@@ -6431,6 +6431,21 @@ def create_app(
             "derived": await store.recent_derived(limit),
         }
 
+    @app.get("/api/settings/diagnostics")
+    def installation_diagnostics() -> dict:
+        """Local VIEW only. Reuse coalesced tower reads and the latest meter samples."""
+        now = _now_utc()
+        towers = control.current_towers_recent(now) or []
+        detail = freshness.detail_snapshot(now) if freshness is not None else {}
+        return {
+            "towers": [{"ip": t.ip, "online": t.online, "soc_pct": t.soc_pct,
+                        "capacity_kwh": t.capacity_kwh} for t in towers],
+            "version": app.version,
+            "checked_at": now,
+            "signals": {key: detail[key] for key in ("battery", "grid", "solar", "ev")
+                        if key in detail},
+        }
+
     @app.get("/api/settings")
     def get_settings() -> dict:
         # The UI renders a form from `schema` and fills it from `values` (effective config).

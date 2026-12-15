@@ -3,6 +3,7 @@
 
 export const SETTINGS_SECTION_IDS = [
   "overview",
+  "diagnostics",
   "connection",
   "meters",
   "battery",

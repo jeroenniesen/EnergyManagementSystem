@@ -376,6 +376,7 @@ def test_pairing_flow_over_the_lan(web):
     settings = web.lan.get("/api/settings", auth=auth)
     assert settings.status_code == 200
     assert "battery.usable_kwh" in settings.json()["values"]
+    assert web.lan.get("/api/settings/diagnostics", auth=auth).status_code == 200
     assert web.lan.post("/api/settings", auth=auth).status_code == 403
     assert web.lan.post("/api/override", auth=auth).status_code == 403
     # A device request never carries a body: refused before anything reads it.
@@ -441,6 +442,7 @@ def test_away_a_paired_phone_reads_and_nothing_else(web):
     assert remote.get("/api/status", auth=auth).status_code == 200
     assert remote.get("/api/dashboard", auth=auth).status_code == 200
     assert remote.get("/api/settings", auth=auth).status_code == 404
+    assert remote.get("/api/settings/diagnostics", auth=auth).status_code == 404
     # Pairing and self-service are LAN only.
     assert remote.post("/api/remote/devices", json={}).status_code == 404
     assert remote.post("/api/remote/devices/self/renew", auth=auth).status_code == 404

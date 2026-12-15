@@ -403,18 +403,31 @@ public struct APIClient: Sendable {
                 defaults[field.key] = field.default
             }
         }
-        return InstallationSettings(values: response.values, defaults: defaults, access: access)
+        let disabled = response.schema?.first { $0.key == InstallationChoice.export.rawValue }?.disabledOptions
+        return InstallationSettings(values: response.values, defaults: defaults, access: access,
+                                    disabledExports: disabled ?? [])
+    }
+
+    public func fetchInstallationDiagnostics() async throws -> InstallationDiagnostics {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        do {
+            return try await get("api/settings/diagnostics", as: InstallationDiagnostics.self)
+        } catch APIClientError.httpStatus(404) {
+            let freshness = try await fetchFreshness()
+            return InstallationDiagnostics(states: freshness.values)
+        }
     }
 
     public func saveInstallation(_ settings: InstallationSettings, page: InstallationPage,
-                                 winter: Bool) async throws -> [String: JSONValue] {
+                                 winter: Bool, confirmedControl: Bool = false) async throws -> [String: JSONValue] {
         guard !usesDeviceAuthentication, !isAway else { throw RemoteAccessFailure.homeLoginRequired }
-        guard let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
+        guard page != .battery || !settings.controlChanged || confirmedControl,
+              let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
             throw APIClientError.invalidResponse
         }
         let data = try await sendSettings(changes)
         let values = try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
-        guard changes.keys.allSatisfy({ values[$0]?.number != nil }) else { throw APIClientError.invalidResponse }
+        guard changes.allSatisfy({ values[$0.key] == $0.value }) else { throw APIClientError.invalidResponse }
         return values.filter { changes[$0.key] != nil }
     }
 
@@ -688,6 +701,11 @@ private struct InstallationEnvelope: Decodable {
     struct Field: Decodable {
         let key: String
         let `default`: JSONValue?
+        let disabledOptions: [String]?
+        enum CodingKeys: String, CodingKey {
+            case key, `default`
+            case disabledOptions = "disabled_options"
+        }
     }
     let schema: [Field]?
     let values: [String: JSONValue]

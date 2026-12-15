@@ -60,6 +60,7 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("GET", "/api/replay"),
     ("GET", "/api/series"),
     ("GET", "/api/settings"),
+    ("GET", "/api/settings/diagnostics"),
     ("GET", "/api/setup/checklist"),
     ("GET", "/api/sky"),
     ("GET", "/api/status"),
