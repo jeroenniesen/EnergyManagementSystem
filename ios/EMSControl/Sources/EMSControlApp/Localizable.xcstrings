@@ -1,6 +1,567 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Checking home connection…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinding met het thuisnetwerk controleren…"
+          }
+        }
+      }
+    },
+    "Open settings in browser": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instellingen openen in de browser"
+          }
+        }
+      }
+    },
+    "This paired phone can view settings. To make changes, sign in to EMS in your browser.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Op deze gekoppelde telefoon kun je de instellingen bekijken. Log voor wijzigingen in bij EMS in je browser."
+          }
+        }
+      }
+    },
+    "Personal": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persoonlijk"
+          }
+        }
+      }
+    },
+    "API port": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API-poort"
+          }
+        }
+      }
+    },
+    "Advanced": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geavanceerd"
+          }
+        }
+      }
+    },
+    "Allowed range: %@–%@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toegestaan van %@ tot %@ %@"
+          }
+        }
+      }
+    },
+    "Array size": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piekvermogen"
+          }
+        }
+      }
+    },
+    "Capacity and reserve": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capaciteit en reserve"
+          }
+        }
+      }
+    },
+    "Check your values and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer je invoer en probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "Could not load your settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je instellingen konden niet worden geladen."
+          }
+        }
+      }
+    },
+    "Could not save your settings. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opslaan is mislukt. Probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "Discard changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wijzigingen negeren"
+          }
+        }
+      }
+    },
+    "Discard unsaved changes?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet-opgeslagen wijzigingen negeren?"
+          }
+        }
+      }
+    },
+    "EMS keeps the minimum reserve in the battery to prevent deep discharge.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS houdt de minimumreserve in de batterij om diepe ontlading te voorkomen."
+          }
+        }
+      }
+    },
+    "EMS uses this location for sunrise, sunset and Forecast.Solar when Solcast is unavailable.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS gebruikt deze locatie voor zonsopkomst, zonsondergang en Forecast.Solar als Solcast niet beschikbaar is."
+          }
+        }
+      }
+    },
+    "EV meter": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadpaalmeter"
+          }
+        }
+      }
+    },
+    "Energy meters": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energiemeters"
+          }
+        }
+      }
+    },
+    "Example data. Changes last until you close Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voorbeeldgegevens. Je wijzigingen blijven staan tot je Instellingen sluit."
+          }
+        }
+      }
+    },
+    "Forecast provider": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bron van de voorspelling"
+          }
+        }
+      }
+    },
+    "Grid meter (P1)": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netmeter (P1)"
+          }
+        }
+      }
+    },
+    "Home location": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locatie van je woning"
+          }
+        }
+      }
+    },
+    "HomeWizard": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomeWizard"
+          }
+        }
+      }
+    },
+    "Indevolt": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indevolt"
+          }
+        }
+      }
+    },
+    "Latitude": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breedtegraad"
+          }
+        }
+      }
+    },
+    "Loading settings…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instellingen laden…"
+          }
+        }
+      }
+    },
+    "No local connection to EMS": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen lokale verbinding met EMS"
+          }
+        }
+      }
+    },
+    "Longitude": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lengtegraad"
+          }
+        }
+      }
+    },
+    "Main tower": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoofdbatterij"
+          }
+        }
+      }
+    },
+    "Minimum reserve": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimumreserve"
+          }
+        }
+      }
+    },
+    "My installation": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mijn installatie"
+          }
+        }
+      }
+    },
+    "Night reserve": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachtreserve"
+          }
+        }
+      }
+    },
+    "Night reserve is inactive during winter.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De nachtreserve is niet actief in de winter."
+          }
+        }
+      }
+    },
+    "Not configured": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet ingesteld"
+          }
+        }
+      }
+    },
+    "Open Setup in EMS": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inrichten openen in EMS"
+          }
+        }
+      }
+    },
+    "Panel azimuth": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oriëntatie"
+          }
+        }
+      }
+    },
+    "Panel azimuth is 0° for south, −90° for east and 90° for west.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vul 0° in voor zuid, −90° voor oost en 90° voor west."
+          }
+        }
+      }
+    },
+    "Panel tilt": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hellingshoek"
+          }
+        }
+      }
+    },
+    "Read only": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen lezen"
+          }
+        }
+      }
+    },
+    "Save changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wijzigingen opslaan"
+          }
+        }
+      }
+    },
+    "Saved for this demo only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen opgeslagen in deze demo."
+          }
+        }
+      }
+    },
+    "Settings saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instellingen opgeslagen."
+          }
+        }
+      }
+    },
+    "Check that your phone and EMS are on the same network and that EMS has local network access in iOS Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer of je telefoon en EMS op hetzelfde netwerk zitten en of EMS in de iOS-instellingen toegang heeft tot het lokale netwerk."
+          }
+        }
+      }
+    },
+    "Solar & location": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zon & locatie"
+          }
+        }
+      }
+    },
+    "Solar meter": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zonnemeter"
+          }
+        }
+      }
+    },
+    "Solar panels": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zonnepanelen"
+          }
+        }
+      }
+    },
+    "These coordinates match the EMS defaults. Check your location in Setup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit zijn de standaardcoördinaten van EMS. Controleer je locatie bij Inrichten."
+          }
+        }
+      }
+    },
+    "Tower %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij %lld"
+          }
+        }
+      }
+    },
+    "Unsaved changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet-opgeslagen wijzigingen"
+          }
+        }
+      }
+    },
+    "Usable capacity": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bruikbare capaciteit"
+          }
+        }
+      }
+    },
+    "You do not have permission to change these settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je hebt geen rechten om deze instellingen te wijzigen."
+          }
+        }
+      }
+    },
     "AI active": {
       "extractionState": "manual",
       "localizations": {

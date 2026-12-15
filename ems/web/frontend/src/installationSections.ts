@@ -1,0 +1,65 @@
+import { tr } from "./i18n";
+
+// Presentation only. The server still owns visibility, ranges, live/restart and validation.
+export function installationSections<T extends { key: string }>(group: string, fields: T[]) {
+  const remaining = new Set(fields);
+  const blocks: { title: string; fields: T[] }[] = [];
+  function take(title: string, ...keys: string[]) {
+    const selected = keys.flatMap(key => fields.filter(field => field.key === key && remaining.delete(field)));
+    if (selected.length) blocks.push({ title, fields: selected });
+  }
+  switch (group) {
+    case "battery":
+      take(tr("Capaciteit en reserve", "Capacity and reserve"), "battery.usable_kwh", "battery.min_reserve_soc");
+      take(tr("Energie voor de nacht", "Overnight energy"), "battery.night_reserve_kwh", "battery.overnight_load_kwh");
+      take(tr("Aanschaf en installatie", "Purchase and installation"), "battery.purchase_eur", "battery.install_date");
+      break;
+    case "site":
+      take(tr("Zonnepanelen", "Solar panels"), "site.kwp", "solar.forecast_provider");
+      take("Solcast", "solar.solcast_api_key", "solar.solcast_resource_id");
+      break;
+    case "notify":
+      take(tr("Tips en waarschuwingen", "Tips and alerts"), "notify.appliance_tip", "notify.ev_expensive",
+        "notify.appliance_tip_hour", "notify.device_unreachable_minutes");
+      take("ntfy", "notify.ntfy_url", "notify.ntfy_topic");
+      take("Apple Push Notifications", "notify.apns_key_id", "notify.apns_team_id");
+      break;
+  }
+  if (remaining.size) blocks.push({ title: "", fields: [...remaining] });
+  return blocks;
+}
+
+const dutchFields: Record<string, [string, string?]> = {
+  "battery.usable_kwh": ["Bruikbare capaciteit", "Tel de bruikbare energie van alle batterijen bij elkaar op. Een SolidFlex 2000 levert standaard ongeveer 5,4 kWh."],
+  "battery.min_reserve_soc": ["Minimumreserve", "Deze lading blijft in de batterij om diepe ontlading te voorkomen. Indevolt vereist minstens 5%."],
+  "battery.night_reserve_kwh": ["Nachtreserve", "Extra energie boven op je verwachte nachtverbruik. In de winter gebruikt EMS het piekverbruik en de minimumreserve en is dit veld vergrendeld."],
+  "battery.overnight_load_kwh": ["Verwacht nachtverbruik", "Het verbruik van je woning tussen zonsondergang en zonsopkomst."],
+  "battery.max_charge_w": ["Maximaal laadvermogen", "Standaard 2,4 kW per batterij. Bij meerdere batterijen telt EMS hun vermogen op."],
+  "battery.max_discharge_w": ["Maximaal ontlaadvermogen", "Standaard 2,4 kW per batterij. Bij meerdere batterijen telt EMS hun vermogen op."],
+  "site.kwp": ["Piekvermogen", "Het totale piekvermogen van je zonnepanelen."],
+  "site.tilt": ["Hellingshoek", "Bij 0° liggen je panelen plat, bij 90° staan ze rechtop."],
+  "site.azimuth": ["Oriëntatie", "Vul 0° in voor zuid, −90° voor oost en 90° voor west."],
+  "solar.forecast_provider": ["Bron van de voorspelling", "Forecast.Solar werkt zonder sleutel. Voor de P10-, P50- en P90-voorspellingen van Solcast Hobbyist heb je een API-sleutel en dak-ID nodig. Als Solcast niet beschikbaar is, valt EMS terug op Forecast.Solar."],
+  "solar.solcast_api_key": ["Solcast API-sleutel", "Je vindt deze onder Account in de Solcast Toolkit. Laat het veld leeg om de lokaal opgeslagen sleutel te bewaren. Je kunt voor de eerste start ook SOLCAST_API_KEY instellen."],
+  "solar.solcast_resource_id": ["Dak-ID van Solcast", "Gebruik rooftop_resource_id uit de locatiegegevens in de Solcast Toolkit. Je kunt voor de eerste start ook SOLCAST_RESOURCE_ID instellen."],
+  "solar.solcast_daily_call_budget": ["Daglimiet voor Solcast", "Het gratis Hobbyist-account staat tien aanvragen per dag toe. Bij het bereiken van de limiet gebruikt EMS Forecast.Solar."],
+  "notify.appliance_tip": ["Ochtendtip voor de was", "Ontvang een tip voor de goedkoopste twee uur voor de wasmachine of vaatwasser. EMS weegt je zonnestroom, stille uren en laadplan mee en stuurt de tip alleen bij voldoende besparing."],
+  "notify.ev_expensive": ["Waarschuwing bij duur laden", "Ontvang maximaal één melding per dag als je auto duur laadt en je later goedkoper kunt laden. EMS stopt de laadpaal niet."],
+  "notify.appliance_tip_hour": ["Tijdstip ochtendtip", "Het hele uur waarop je de tip krijgt, in lokale tijd."],
+  "notify.device_unreachable_minutes": ["Wachttijd bij verbindingsverlies", "Je krijgt een melding als de P1-meter of batterij zo lang geen gegevens doorgeeft. EMS wacht tien minuten op een stabiele verbinding voordat je een herstelmelding krijgt."],
+  "notify.ev_expensive_min_eur": ["Minimale besparing voor laden", "Je ontvangt de waarschuwing alleen als je met later laden minstens dit bedrag bespaart."],
+  "notify.appliance_tip_min_saving_eur": ["Minimale besparing voor de ochtendtip", "De minimale besparing ten opzichte van een gemiddeld moment vandaag voor beide apparaten samen."],
+  "notify.ntfy_url": ["ntfy-server", "Vul https://ntfy.sh of het adres van je eigen server in. Laat dit leeg om ntfy uit te schakelen. Abonneer je in de ntfy-app op het onderstaande onderwerp voor meldingen die je aandacht vragen. Schakel voor een privé-adres ook de lokale ntfy-server in."],
+  "notify.ntfy_topic": ["ntfy-onderwerp", "Kies een lange, willekeurige naam zonder /, ? of #. Iedereen die de naam kent kan de meldingen op ntfy.sh lezen. Gebruik exact dezelfde naam in de ntfy-app."],
+  "notify.allow_lan_url": ["Lokale ntfy-server toestaan", "Schakel dit alleen in voor je eigen ntfy-server op het thuisnetwerk. Standaard zijn privé-adressen geblokkeerd. Link-local- en cloudmetadata-adressen blijven geblokkeerd."],
+  "notify.apns_key_id": ["APNs-sleutel-ID", "De tien tekens van je sleutel-ID uit het Apple Developer-portaal. Samen met het team-ID en het .p8-bestand schakelt dit iOS-pushmeldingen in. Laat leeg om ze uit te schakelen."],
+  "notify.apns_team_id": ["Apple-team-ID", "De tien tekens van je team-ID uit je Apple Developer-lidmaatschap."],
+  "notify.apns_key_path": ["APNs-sleutelbestand", "Het pad naar het .p8-bestand op de EMS-server. Standaard gebruikt EMS ems/data/secrets/apns_key.p8 naast de database. Gebruik chmod 600 en bewaar het bestand buiten Git. EMS toont of exporteert het bestand nooit."],
+  "notify.apns_max_per_day": ["Daglimiet voor iOS-meldingen", "Vul 0 in voor onbeperkte meldingen. Storingsmeldingen van de externe bewaking tellen niet mee."],
+};
+
+export function installationText(field: { key: string; label: string; help: string }) {
+  const copy = dutchFields[field.key];
+  if (!copy) return field;
+  return { label: tr(copy[0], field.label), help: tr(copy[1] ?? field.help, field.help) };
+}

@@ -379,16 +379,59 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
     }
 
+    public func fetchInstallation() async throws -> InstallationSettings {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        let access: InstallationSettings.Access
+        if usesDeviceAuthentication {
+            // A paired device has VIEW on the LAN, even when its owner is an admin.
+            // The signed settings GET authenticates it. /api/auth reports the owner's role.
+            access = .readOnly
+        } else {
+            let auth = try await fetchAuthStatus()
+            guard auth.authenticated else { throw APIClientError.httpStatus(401) }
+            access = switch auth.user?.role {
+            case "admin": .admin
+            case "user": .operate
+            default: .readOnly
+            }
+        }
+        let data = try await send(URLRequest(url: url("api/settings")))
+        let response = try JSONDecoder().decode(InstallationEnvelope.self, from: data)
+        var defaults = [String: JSONValue]()
+        for field in response.schema ?? [] {
+            if field.key == "site.lat" || field.key == "site.lon" {
+                defaults[field.key] = field.default
+            }
+        }
+        return InstallationSettings(values: response.values, defaults: defaults, access: access)
+    }
+
+    public func saveInstallation(_ settings: InstallationSettings, page: InstallationPage,
+                                 winter: Bool) async throws -> [String: JSONValue] {
+        guard !usesDeviceAuthentication, !isAway else { throw RemoteAccessFailure.homeLoginRequired }
+        guard let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
+            throw APIClientError.invalidResponse
+        }
+        let data = try await sendSettings(changes)
+        let values = try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
+        guard changes.keys.allSatisfy({ values[$0]?.number != nil }) else { throw APIClientError.invalidResponse }
+        return values.filter { changes[$0.key] != nil }
+    }
+
     // Save only the changed setting keys (POST /api/settings) — the app's first settings write,
     // following setCarSoc's POST pattern (bearer token rides automatically; audit-logged
     // server-side). Encoded with a PLAIN encoder so the literal keys are sent verbatim (no
     // snake-case conversion). Non-2xx (401 unauthorised, 422 rejected) surfaces as APIClientError.
     public func postSettings(_ changes: [String: JSONValue]) async throws {
+        _ = try await sendSettings(changes)
+    }
+
+    private func sendSettings(_ changes: [String: JSONValue]) async throws -> Data {
         var request = URLRequest(url: baseURL.appending(path: "api/settings"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(changes)
-        _ = try await send(request)
+        return try await send(request)
     }
 
     public func registerPushDevice(
@@ -638,5 +681,14 @@ private struct UnreadResponse: Decodable {
 // GET /api/settings returns {schema, values}; the Car tab only needs `values`. Decoded with a
 // plain decoder so the dictionary keys stay verbatim (see fetchSettings).
 private struct SettingsEnvelope: Decodable {
+    let values: [String: JSONValue]
+}
+
+private struct InstallationEnvelope: Decodable {
+    struct Field: Decodable {
+        let key: String
+        let `default`: JSONValue?
+    }
+    let schema: [Field]?
     let values: [String: JSONValue]
 }

@@ -10,6 +10,7 @@ import {
 import { AdminAccess } from "./Admin";
 import { RemoteSection } from "./RemoteSection";
 import { locale, localized, tr } from "./i18n";
+import { installationSections, installationText } from "./installationSections";
 import { AutomationBoundsCard } from "./AutomationBounds";
 import { SUPPLIER_CARD_KEYS, SupplierCard } from "./SupplierCard";
 import { apiFetch, clearToken } from "./auth";
@@ -34,6 +35,7 @@ import {
   CONTROL_SECTION_HINT,
   DAILY_GRID_CHARGE_CAP,
   PAYBACK_FIELDS,
+  RESTART_PENDING_LABEL,
   GO_LIVE_SAVE_REFUSED,
   MAX_BUY_PRICE_CAP,
   HOME_NIGHT_RESERVE,
@@ -232,8 +234,8 @@ const GROUP_HINT = localized<Record<string, string>>({
       + "netwerk. Als je bent ingelogd, log je hier uit en beheer je API-tokens.",
     ui: "Hoe het dashboard eruitziet.",
     reporting: "CO₂-factoren en de gasprijs voor de tab Inzichten.",
-    notify: "Optioneel, standaard uit. Echte pushmeldingen op je telefoon via ntfy (ntfy.sh of "
-      + "zelf gehost), zonder Apple- of Google-account. De bel bovenin toont meldingen altijd.",
+    notify: "Kies welke tips en waarschuwingen EMS verstuurt. Stel pushmeldingen per iPhone in via "
+      + "de EMS-app of gebruik ntfy. Via de bel zie je altijd je meldingen.",
     ev: "Optioneel, standaard uit. Een kaart op het dashboard met het goedkoopste moment om de auto "
       + "te laden. Alleen advies: EMS bedient de auto nooit. Schema en auto kies je in de tab Auto.",
   },
@@ -258,9 +260,8 @@ const GROUP_HINT = localized<Record<string, string>>({
       + "When signed in, log out and manage API tokens from this page.",
     ui: "How the dashboard looks.",
     reporting: "CO₂ accounting factors and the gas price used by the Insights tab.",
-    notify: "Optional. Off by default. Get a real push to your phone via ntfy (ntfy.sh or "
-      + "self-hosted) — no Apple/Google account, no cloud subscription. The bell in the header always "
-      + "shows notifications in-app regardless.",
+    notify: "Choose which tips and alerts EMS sends. Set up push notifications on each iPhone in "
+      + "the EMS app or use ntfy. The bell always shows your notifications.",
     ev: "Optional. Off by default. Shows a dashboard card suggesting the cheapest window to plug "
       + "in the car — advisory only, the EMS never controls the car. Schedule & car choice live in "
       + "the Car tab.",
@@ -450,7 +451,7 @@ function FieldHelp({ help }: { help: string }) {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {open ? "Less" : "More"}
+        {open ? tr("Minder", "Less") : tr("Meer", "More")}
       </button>
     </p>
   );
@@ -558,6 +559,9 @@ function Field({
   // Number boxes show the unit inside the field (#366). Sliders keep the label unit.
   const unitInField =
     Boolean(field.unit) && !field.slider && (field.type === "number" || field.type === "int");
+  const copy = installationText(field);
+  const restartLabel = restartPendingStatusLabel(Boolean(restartPending));
+  const installation = ["battery", "site", "notify"].includes(field.group);
   const labelText =
     field.key === "planner.max_daily_grid_charge_kwh"
       ? DAILY_GRID_CHARGE_CAP.label
@@ -565,7 +569,7 @@ function Field({
         ? MAX_BUY_PRICE_CAP.label
         : field.key in PAYBACK_FIELDS
           ? PAYBACK_FIELDS[field.key as keyof typeof PAYBACK_FIELDS].label
-          : field.label;
+          : copy.label;
   const helpText =
     field.key === "planner.max_daily_grid_charge_kwh"
       ? DAILY_GRID_CHARGE_CAP.help
@@ -573,7 +577,7 @@ function Field({
         ? MAX_BUY_PRICE_CAP.help
         : field.key in PAYBACK_FIELDS
           ? PAYBACK_FIELDS[field.key as keyof typeof PAYBACK_FIELDS].help
-          : field.help;
+          : copy.help;
   const label = (
     <label htmlFor={id} className="field-label">
       {labelText}
@@ -584,19 +588,19 @@ function Field({
           data-testid={`apply-${field.key}`}
           title={
             restartPending
-              ? "Saved, but still running the old value until Apply & restart"
-              : "Takes effect after Apply & restart — saved ≠ live yet"
+              ? tr("Opgeslagen. De oude waarde blijft actief tot de herstart.", "Saved, but still running the old value until Apply & restart")
+              : tr("Deze waarde wordt actief na toepassen en herstarten.", "Takes effect after Apply & restart — saved ≠ live yet")
           }
         >
-          {restartPendingStatusLabel(Boolean(restartPending))}
+          {installation ? (restartPending ? tr(RESTART_PENDING_LABEL, "Pending restart") : tr("Na herstart", restartLabel)) : restartLabel}
         </span>
       ) : (
         <span
           className="field-badge field-badge-live"
           data-testid={`apply-${field.key}`}
-          title="Takes effect as soon as you save — no restart"
+          title={tr("Direct actief zodra je opslaat.", "Takes effect as soon as you save — no restart")}
         >
-          active now
+          {installation ? tr("Direct na opslaan", "On save") : "active now"}
         </span>
       )}
     </label>
@@ -645,7 +649,8 @@ function Field({
         type={field.type === "secret" ? "password" : "text"}
         value={String(value)}
         disabled={disabled}
-        placeholder={field.type === "secret" && secretSet ? "•••• set (leave blank to keep)" : ""}
+        placeholder={field.type === "secret" && secretSet
+          ? tr("•••• leeg laten om te behouden", "•••• set (leave blank to keep)") : ""}
         autoComplete={field.type === "secret" ? "new-password" : "off"}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -1264,12 +1269,10 @@ export function Settings({
     if (!q) return [];
     return (schema ?? [])
       .filter((f) => f.group === group && isFieldVisible(f))
-      .filter(
-        (f) =>
-          f.label.toLowerCase().includes(q) ||
-          (f.help ?? "").toLowerCase().includes(q) ||
-          f.key.toLowerCase().includes(q),
-      )
+      .filter(f => {
+        const copy = installationText(f);
+        return [f.label, f.help, copy.label, copy.help, f.key].some(text => text?.toLowerCase().includes(q));
+      })
       .map((f) => f.key);
   }
 
@@ -1283,6 +1286,7 @@ export function Settings({
       group === "access" && identityAuth ? ACCESS_IDENTITY.hint : (GROUP_HINT[group] ?? "")
     ).toLowerCase();
     if (hint.includes(q)) return true;
+    if (group === "site" && SETTINGS_SETUP_LINK.locationHint.toLowerCase().includes(q)) return true;
     if (connectionRows(group, values).some(([label]) => label.toLowerCase().includes(q))) return true;
     if (group === "access" && auth?.authenticated) {
       return ACCESS_SIGNED_IN_SEARCH_TERMS.some((term) => term.includes(q));
@@ -1567,6 +1571,8 @@ export function Settings({
     : [];
   const basicFields = sectionFields.filter((f) => !f.advanced);
   const advancedFields = sectionFields.filter((f) => f.advanced);
+  const blocks = installationSections(active ?? "", basicFields);
+  const installation = ["battery", "meters", "site", "notify"].includes(active ?? "");
   const advIsOpen = active ? advancedOpen.has(active) : false;
   const showSaveBar = canOperate && (dirty || status === "saved");
 
@@ -1767,7 +1773,8 @@ export function Settings({
           </button>
 
           {active && (
-            <div className="settings-content-inner" data-density-kind="selected-section">
+            <div className="settings-content-inner" data-density-kind="selected-section"
+              data-installation={installation || undefined}>
               <header className="settings-section-head">
                 <span className="settings-section-icon">
                   <SectionIcon group={active} />
@@ -1867,9 +1874,20 @@ export function Settings({
                 />
               )}
 
-              <div className="settings-section-fields">
-                {basicFields.map((f) => renderField(f))}
-              </div>
+              {active === "meters" && (
+                <p className="settings-group-hint">
+                  {tr("De P1-meter meet afname en teruglevering. De andere meters tonen de opbrengst van je panelen en het verbruik van je laadpaal.",
+                    "The P1 meter records grid imports and exports. The other meters measure solar production and EV charging.")}
+                </p>
+              )}
+              {blocks.map(block => block.title ? (
+                <section key={block.title} className="installation-block">
+                  <h3 className="settings-group-title">{block.title}</h3>
+                  <div className="installation-fields">{block.fields.map(renderField)}</div>
+                </section>
+              ) : (
+                <div key="other" className="settings-section-fields">{block.fields.map(renderField)}</div>
+              ))}
 
               {advancedFields.length > 0 && (
                 <div className="settings-advanced">
@@ -1888,7 +1906,7 @@ export function Settings({
                     }
                   >
                     <span className="settings-advanced-line" aria-hidden="true" />
-                    <span className="settings-advanced-label">Advanced</span>
+                    <span className="settings-advanced-label">{tr("Geavanceerd", "Advanced")}</span>
                     <span className="settings-advanced-count">{advancedFields.length}</span>
                     <span className="settings-advanced-chevron" aria-hidden="true">▾</span>
                   </button>
@@ -1949,13 +1967,19 @@ export function Settings({
             <div className="settings-savebar-msg">
               {dirty && !showArmConfirm && (
                 <span className="settings-dirty" data-testid="settings-dirty">
-                  {changeCount} unsaved change{changeCount === 1 ? "" : "s"}
-                  {restartChanged ? " · some apply on restart" : ""}
+                  {tr(
+                    changeCount === 1 ? "1 niet-opgeslagen wijziging" : changeCount + " niet-opgeslagen wijzigingen",
+                    changeCount + (changeCount === 1 ? " unsaved change" : " unsaved changes")
+                  )}
+                  {restartChanged && tr(" · herstart nodig", " · some apply on restart")}
                 </span>
               )}
               {status === "saved" && (
                 <span className="settings-msg-ok" data-testid="settings-saved">
-                  {savedApplyStatusText(lastSaveRestart)}
+                  {lastSaveRestart
+                    ? tr(`Opgeslagen · ${RESTART_PENDING_LABEL}. De oude waarden blijven actief tot je herstart.`,
+                        "Saved · Pending restart. The previous values remain active until you apply and restart.")
+                    : tr("Opgeslagen en actief", savedApplyStatusText(false))}
                 </span>
               )}
               {status === "error" && errors._ && (
@@ -1998,7 +2022,7 @@ export function Settings({
               <div className="settings-savebar-actions">
                 <button className="btn-ghost" data-testid="settings-discard" onClick={reset}
                   disabled={!dirty}>
-                  Discard
+                  {tr("Negeren", "Discard")}
                 </button>
                 <button
                   className="btn-primary"
@@ -2012,7 +2036,7 @@ export function Settings({
                     void save();
                   }}
                 >
-                  {status === "saving" ? "Saving…" : "Save"}
+                  {status === "saving" ? tr("Opslaan…", "Saving…") : tr("Opslaan", "Save")}
                 </button>
               </div>
             )}

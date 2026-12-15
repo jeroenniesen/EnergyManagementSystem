@@ -373,6 +373,10 @@ def test_pairing_flow_over_the_lan(web):
     assert body["relay_url"] == "https://relay.example.test" and body["idle_days"] == 14
     # A signed device token reads on the LAN, VIEW only.
     assert web.lan.get("/api/status", auth=auth).status_code == 200
+    settings = web.lan.get("/api/settings", auth=auth)
+    assert settings.status_code == 200
+    assert "battery.usable_kwh" in settings.json()["values"]
+    assert web.lan.post("/api/settings", auth=auth).status_code == 403
     assert web.lan.post("/api/override", auth=auth).status_code == 403
     # A device request never carries a body: refused before anything reads it.
     assert web.lan.post("/api/override", json={}, auth=auth).json()["detail"] == "bad_signature"
@@ -436,6 +440,7 @@ def test_away_a_paired_phone_reads_and_nothing_else(web):
     remote = TestClient(web.app.state.remote_app)
     assert remote.get("/api/status", auth=auth).status_code == 200
     assert remote.get("/api/dashboard", auth=auth).status_code == 200
+    assert remote.get("/api/settings", auth=auth).status_code == 404
     # Pairing and self-service are LAN only.
     assert remote.post("/api/remote/devices", json={}).status_code == 404
     assert remote.post("/api/remote/devices/self/renew", auth=auth).status_code == 404
