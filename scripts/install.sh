@@ -69,7 +69,12 @@ fi
 # 1. uv (Python toolchain) -----------------------------------------------------------------------
 if ! command -v uv >/dev/null 2>&1; then
   say "Installing uv (Python package/Python-version manager)…"
-  curl -LsSf https://astral.sh/uv/install.sh | sh
+  # Download then run: `curl | sh` under `set -o pipefail` can exit 141 (SIGPIPE) after `sh`
+  # finishes, even when the install succeeded — make upgrade then falsely fails.
+  _uv_installer="$(mktemp "${TMPDIR:-/tmp}/ems-uv-install.XXXXXX")"
+  curl -LsSf https://astral.sh/uv/install.sh -o "$_uv_installer"
+  sh "$_uv_installer"
+  rm -f "$_uv_installer"
 fi
 # Make uv visible in this shell whether it landed in ~/.local/bin or ~/.cargo/bin.
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -106,7 +111,12 @@ else
   if [ ! -x ".tools/$pkg/bin/node" ]; then
     say "Downloading a local Node ($NODE_VERSION $os-$narch) just for the build…"
     mkdir -p .tools
-    curl -LsSf "https://nodejs.org/dist/${NODE_VERSION}/${pkg}.tar.gz" | tar -xz -C .tools
+    # Download then extract: `curl | tar` under `set -o pipefail` can exit 141 (SIGPIPE)
+    # after tar finishes reading, even when the extract succeeded.
+    _node_tgz="$(mktemp "${TMPDIR:-/tmp}/ems-node.XXXXXX.tar.gz")"
+    curl -LsSf "https://nodejs.org/dist/${NODE_VERSION}/${pkg}.tar.gz" -o "$_node_tgz"
+    tar -xz -C .tools -f "$_node_tgz"
+    rm -f "$_node_tgz"
   fi
   export PATH="$REPO/.tools/$pkg/bin:$PATH"
   say "Using local Node $(node -v)"
