@@ -330,7 +330,6 @@ function useSectionNav(sections: NavSection[]): { activeId: string | null; visib
       return;
     }
     function onScroll() {
-      setVisible(window.scrollY > 280);
       // The section whose top has scrolled up past the bar's height "owns" the current view.
       let current = sections[0].id;
       for (const s of sections) {
@@ -342,6 +341,9 @@ function useSectionNav(sections: NavSection[]): { activeId: string | null; visib
       // is unambiguously the one in view, regardless of where its top sits.
       const atBottom =
         window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      // Short reports may end before the usual threshold. Keep the app header clear
+      // when the page only overflows by a few pixels.
+      setVisible(window.scrollY > 280 || (atBottom && window.scrollY > 96));
       if (atBottom) current = sections[sections.length - 1].id;
       setActiveId(current);
     }
