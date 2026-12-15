@@ -102,17 +102,18 @@ struct ActivityView: View {
                     if !store.upcoming.isEmpty && search.isEmpty && filter == "all" {
                         PlannedRows(rows: store.upcoming, zone: store.timeZone, theme: theme)
                     }
-                    Picker("Filter activity", selection: $filter) {
-                        Text("All changes").tag("all")
-                        Text("Battery decisions").tag("battery_decision")
-                        Text("Manual changes").tag("manual")
-                        Text("Needs attention").tag("attention")
-                        Text("Departure time").tag("car_departure")
+                    ResidentPicker(title: String(localized: "Filter activity"), selection: $filter,
+                                   options: ["all", "battery_decision", "manual", "attention", "car_departure"],
+                                   theme: theme, useMenu: true) { option in
+                        switch option {
+                        case "battery_decision": String(localized: "Battery decisions")
+                        case "manual": String(localized: "Manual changes")
+                        case "attention": String(localized: "Needs attention")
+                        case "car_departure": String(localized: "Departure time")
+                        default: String(localized: "All changes")
+                        }
                     }
-                    .pickerStyle(.menu)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 44)
-                    .emsControlSurface(theme, interactive: true)
+                    .accessibilityIdentifier("activity.filter")
                 }
 
                 if store.isStale {
@@ -184,6 +185,7 @@ struct ActivityView: View {
 }
 
 private struct ActivityRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let entry: AuditEntry
     @Environment(\.timeZone) private var zone
     let theme: EMSTheme
@@ -279,10 +281,12 @@ private struct ActivityRow: View {
 
     private var summary: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(themeColor(accent))
-                .frame(width: 24)
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: icon)
+                    .foregroundStyle(themeColor(accent))
+                    .frame(minWidth: 24)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 Text(timestampLabel)
                     .font(.subheadline.weight(.semibold))
@@ -290,7 +294,7 @@ private struct ActivityRow: View {
                     .foregroundStyle(themeColor(accent))
                 if let state = entry.state, provenOutcome == nil || state == "attention" {
                     Text(stateLabel(state)).font(.footnote.bold())
-                        .foregroundStyle(themeColor(state == "attention" ? theme.amber : theme.accent))
+                        .foregroundStyle(themeColor(state == "attention" ? theme.warningText : theme.accent))
                 }
                 (isDemo ? Text(LocalizedStringKey(entry.summary)) : Text(verbatim: entry.summary))
                     .font(.subheadline)
@@ -373,9 +377,9 @@ private struct ActivityRow: View {
         case "battery_decision":
             theme.accent
         case "manual_override":
-            theme.amber
+            theme.warningText
         case "ai_validation":
-            theme.winter
+            theme.informationText
         default:
             theme.muted
         }

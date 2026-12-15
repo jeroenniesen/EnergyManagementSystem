@@ -357,11 +357,12 @@ struct DashboardView: View {
         }
     }
 
-    private var priceNow: some View {
-        TimelineView(.everyMinute) { context in
-            if !dashboardStore.demoSessionActive,
-               let status = dashboardStore.priceOverview?.status(at: context.date) {
-                PriceNowCard(status: status, now: context.date, theme: theme).dashboardCard(theme)
+    @ViewBuilder private var priceNow: some View {
+        if !dashboardStore.demoSessionActive, let prices = dashboardStore.priceOverview {
+            TimelineView(.everyMinute) { context in
+                if let status = prices.status(at: context.date) {
+                    PriceNowCard(status: status, now: context.date, theme: theme).dashboardCard(theme)
+                }
             }
         }
     }
@@ -405,26 +406,27 @@ struct DashboardView: View {
         }
     }
 
-    private func dayGlance(_ snapshot: MobileDashboardSnapshot, collapsible: Bool = false) -> some View {
-        TimelineView(.everyMinute) { context in
-            if !dashboardStore.demoSessionActive,
-               let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
-                let chart = NavigationLink(value: Route.plan) {
-                    DayGlanceChart(glance: glance, theme: theme, insideDisclosure: collapsible)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("dashboard.dayGlance")
-                if collapsible {
-                    DisclosureGroup(isExpanded: $showsDayPath) {
-                        chart.padding(.top, 8)
-                    } label: {
-                        Label("Day path", systemImage: "chart.xyaxis.line")
-                            .font(.headline)
-                            .frame(minHeight: 36)
+    @ViewBuilder private func dayGlance(_ snapshot: MobileDashboardSnapshot, collapsible: Bool = false) -> some View {
+        if !dashboardStore.demoSessionActive {
+            TimelineView(.everyMinute) { context in
+                if let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
+                    let chart = NavigationLink(value: Route.plan) {
+                        DayGlanceChart(glance: glance, theme: theme, insideDisclosure: collapsible)
                     }
-                    .dashboardCard(theme)
-                } else {
-                    chart.dashboardCard(theme)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("dashboard.dayGlance")
+                    if collapsible {
+                        DisclosureGroup(isExpanded: $showsDayPath) {
+                            chart.padding(.top, 8)
+                        } label: {
+                            Label("Day path", systemImage: "chart.xyaxis.line")
+                                .font(.headline)
+                                .frame(minHeight: 36)
+                        }
+                        .dashboardCard(theme)
+                    } else {
+                        chart.dashboardCard(theme)
+                    }
                 }
             }
         }
@@ -1544,7 +1546,8 @@ private struct DashboardRow: View {
 
 private extension View {
     func dashboardCard(_ theme: EMSTheme, tint: Color? = nil) -> some View {
-        padding(16)
+        labeledContentStyle(ResidentReadingStyle(theme: theme))
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 themeColor(theme.panel)
@@ -2094,7 +2097,7 @@ private struct SystemDetailsView: View {
                 }
                 Label(tower.online ? LocalizedStringKey("Online") : "Offline",
                       systemImage: tower.online ? "checkmark.circle" : "wifi.slash")
-                    .foregroundStyle(themeColor(tower.online ? theme.accent : theme.amber))
+                    .foregroundStyle(themeColor(tower.online ? theme.accent : theme.warningText))
             }
             ForEach(snapshot.freshness.values.sorted(by: { $0.key < $1.key }), id: \.key) { signal in
                 LabeledContent(translated(signal.key.capitalized), value: translated(signal.value))
@@ -2619,7 +2622,7 @@ struct CarPanel: View {
             systemImage: "exclamationmark.triangle"
         )
         .font(.caption)
-        .foregroundStyle(themeColor(theme.amber))
+        .foregroundStyle(themeColor(theme.warningText))
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -2657,7 +2660,7 @@ struct CarPanel: View {
             if let hint = plan.negativePriceHint, !hint.isEmpty, carPlan.soc?.stale != true {
                 Label(hint, systemImage: "bolt.fill")
                     .font(.caption)
-                    .foregroundStyle(themeColor(theme.amber))
+                    .foregroundStyle(themeColor(theme.warningText))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -2718,7 +2721,7 @@ struct CarPanel: View {
             if let sun = window.solarSharePct, sun > 0 {
                 Label("\(Int(sun))% from expected solar", systemImage: "sun.max.fill")
                     .font(.caption2)
-                    .foregroundStyle(themeColor(theme.amber))
+                    .foregroundStyle(themeColor(theme.warningText))
             }
         }
         .padding(10)

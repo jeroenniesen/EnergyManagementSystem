@@ -57,16 +57,30 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(SkyPhase.at(at(22), sunrise: nil, sunset: nil, calendar: calendar), .night)
     }
 
-    func testSkyKeepsWhiteTextReadableAndAvoidsDataColours() {
-        func luminance(_ color: HexColor) -> Double {
-            let hex = color.hex.dropFirst()
-            let channels = stride(from: 0, to: 6, by: 2).map { offset -> Double in
-                let start = hex.index(hex.startIndex, offsetBy: offset)
-                let value = Double(Int(hex[start..<hex.index(start, offsetBy: 2)], radix: 16)!) / 255
-                return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    private func luminance(_ color: HexColor) -> Double {
+        let hex = color.hex.dropFirst()
+        let channels = stride(from: 0, to: 6, by: 2).map { offset -> Double in
+            let start = hex.index(hex.startIndex, offsetBy: offset)
+            let value = Double(Int(hex[start..<hex.index(start, offsetBy: 2)], radix: 16)!) / 255
+            return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
         }
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    }
+
+    func testResidentTextContrastOnDashboardAndCards() {
+        for theme in [EMSTheme.light, .dark] {
+            for surface in [theme.background, theme.panel, theme.secondaryPanel] {
+                for ink in [theme.text, theme.muted, theme.accent, theme.warningText, theme.informationText, theme.error] {
+                    let a = luminance(surface)
+                    let b = luminance(ink)
+                    XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5,
+                                                "\(ink.hex) on \(surface.hex)")
+                }
+            }
+        }
+    }
+
+    func testSkyKeepsWhiteTextReadableAndAvoidsDataColours() {
         let dataColours = [EMSTheme.light.winter, EMSTheme.light.accent, EMSTheme.dark.accent,
                            EMSTheme.light.amber, EMSTheme.dark.amber]
         for phase in SkyPhase.allCases {

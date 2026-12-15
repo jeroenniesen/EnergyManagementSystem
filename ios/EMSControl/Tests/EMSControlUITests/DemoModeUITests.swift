@@ -19,6 +19,59 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testResidentTabsWithLargeDutchText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["dashboard.settings"].waitForExistence(timeout: 8))
+        capturePage(app, name: "GrootThuis")
+        for (tab, id) in [("Inzichten", "insights.report.headline"), ("Auto", "car.trip"),
+                          ("Activiteit", "activity.entry.first"), ("Hulp", "chat.question.field")] {
+            let button = tabButton(app, tab)
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            let content = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(content.waitForExistence(timeout: 5))
+            capturePage(app, name: "Groot" + tab)
+            if tab == "Activiteit" {
+                let filter = app.buttons["activity.filter"].firstMatch
+                XCTAssertTrue(filter.isHittable)
+                XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+                filter.tap()
+                let manual = app.buttons["Handmatige wijzigingen"].firstMatch
+                XCTAssertTrue(manual.waitForExistence(timeout: 4))
+                manual.tap()
+                XCTAssertEqual(filter.value as? String, "Handmatige wijzigingen")
+                capturePage(app, name: "GrootFilter")
+            }
+        }
+        let input = app.descendants(matching: .any)["chat.question.field"].firstMatch
+        XCTAssertTrue(input.isHittable)
+        XCTAssertLessThanOrEqual(input.frame.maxX, app.frame.maxX)
+    }
+
+    @MainActor
+    func testPlanAndNotificationsInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let plan = app.buttons["dashboard.plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !plan.isHittable { app.swipeUp() }
+        plan.tap()
+        let bar = app.navigationBars["Batterijplan"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        capturePage(app, name: "Batterijplan")
+        goBack(app, from: bar)
+        app.buttons["dashboard.notifications"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["notifications.reports"].firstMatch.waitForExistence(timeout: 5))
+        capturePage(app, name: "Meldingen")
+    }
+
+    @MainActor
     func testHelpAndWashTipInDutch() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]

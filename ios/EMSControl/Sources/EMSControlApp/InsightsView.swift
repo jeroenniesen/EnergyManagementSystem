@@ -270,15 +270,10 @@ struct InsightsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker(L("Periode", "Reporting period"), selection: Binding(
+            ResidentPicker(title: L("Periode", "Reporting period"), selection: Binding(
                 get: { store.period },
                 set: { period in Task { await store.setPeriod(period) } }
-            )) {
-                ForEach(InsightsPeriod.allCases, id: \.self) { period in
-                    Text(periodTitle(period)).tag(period)
-                }
-            }
-            .pickerStyle(.segmented)
+            ), options: Array(InsightsPeriod.allCases), theme: theme, name: periodTitle)
             .disabled(store.client == nil)
 
             let periodLabel = Text(store.report?.label == "Today" ? String(localized: "Today") : store.report?.label ?? store.anchor)
@@ -527,6 +522,7 @@ private struct BillHeroPanel: View {
 // MARK: - Block 2: where the money went
 
 private struct MoneyWherePanel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let report: ReportSnapshot
     let period: InsightsPeriod
     let theme: EMSTheme
@@ -588,11 +584,16 @@ private struct MoneyWherePanel: View {
     }
 
     private func costRow(color: HexColor, title: String, detail: String, value: String) -> some View {
-        HStack(spacing: 10) {
-            Circle().fill(themeColor(color)).frame(width: 10, height: 10)
-            Text(title).foregroundStyle(themeColor(theme.text))
+        let stacked = typeSize > .xLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10) {
+                Circle().fill(themeColor(color)).frame(width: 10, height: 10)
+                Text(title).foregroundStyle(themeColor(theme.text))
+            }
             Text(detail).foregroundStyle(themeColor(theme.muted))
-            Spacer(minLength: 8)
+            if !stacked { Spacer(minLength: 8) }
             Text(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
@@ -712,13 +713,17 @@ private func parseISO(_ text: String) -> Date? {
 // MARK: - Block 4: tips with a yearly amount
 
 private struct CostTipsList: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let costs: ReportCosts?
     let theme: EMSTheme
 
     var body: some View {
         let tips = (costs?.tips ?? []).filter { ($0.yearEur ?? 0) >= 1 }
+        let stacked = typeSize > .xLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         ForEach(tips) { tip in
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tip.id == "car_later"
                          ? L("Auto laden in de goedkoopste uren", "Charge the car in the cheapest hours")
@@ -730,11 +735,11 @@ private struct CostTipsList: View {
                         .foregroundStyle(themeColor(theme.muted))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
+                if !stacked { Spacer(minLength: 8) }
                 Text(L("≈ \(euroWhole(tip.yearEur ?? 0)) per jaar", "≈ \(euroWhole(tip.yearEur ?? 0)) a year"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(themeColor(theme.accent))
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
             }
             .accessibilityElement(children: .combine)
         }
@@ -876,6 +881,7 @@ private struct BatteryCyclesPanel: View {
 }
 
 private struct ScoreExplanationGrid: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let report: ReportSnapshot
     let previous: ReportSnapshot?
     let period: InsightsPeriod
@@ -895,15 +901,24 @@ private struct ScoreExplanationGrid: View {
                     .accessibilityIdentifier("insights.report.headline")
             }
 
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
             ForEach(report.scores) { score in
-                HStack(alignment: .center, spacing: 14) {
-                    InsightsScoreRing(score: score, name: scoreName(score), theme: theme)
-                        .frame(width: 82)
+                layout {
+                    if !typeSize.isAccessibilitySize {
+                        InsightsScoreRing(score: score, name: scoreName(score), theme: theme)
+                            .frame(width: 82)
+                    }
 
                     VStack(alignment: .leading, spacing: 5) {
                         Text(scoreName(score))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(themeColor(theme.text))
+                        if typeSize.isAccessibilitySize, let value = score.value {
+                            Text(L("\(Int(value.rounded())) van 100", "\(Int(value.rounded())) out of 100"))
+                                .font(.headline.monospacedDigit())
+                        }
                         Text(scoreCaption(score))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(themeColor(theme.accent))
@@ -972,7 +987,7 @@ private struct InsightsScoreRing: View {
 
     private var scoreAccessibilityValue: String {
         guard let value = score.value else { return L("niet beschikbaar", "not available") }
-        return L("\(Int(value)) van 100", "\(Int(value)) out of 100")
+        return L("\(Int(value.rounded())) van 100", "\(Int(value.rounded())) out of 100")
     }
 }
 
@@ -1182,7 +1197,7 @@ struct StaleBanner: View {
     var body: some View {
         Label(text, systemImage: "wifi.exclamationmark")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(themeColor(theme.amber))
+            .foregroundStyle(themeColor(theme.warningText))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
@@ -1260,7 +1275,7 @@ private struct FlowReportPanel: View {
                         "\(kwh(report.flows.carGuardLeakKwh)) went from the battery into the car — the car-guard should prevent this."),
                       systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(themeColor(theme.amber))
+                    .foregroundStyle(themeColor(theme.warningText))
             }
         }
         .padding(12)

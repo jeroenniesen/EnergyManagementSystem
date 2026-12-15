@@ -64,7 +64,7 @@ struct WeekDigestPanel: View {
                 if let tweak = digest.tweak, !tweak.isEmpty {
                     Label(tweak, systemImage: "lightbulb")
                         .font(.footnote)
-                        .foregroundStyle(themeColor(theme.winter))
+                        .foregroundStyle(themeColor(theme.informationText))
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -358,7 +358,7 @@ private struct NotificationRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: warning ? "exclamationmark.triangle" :
                     recovered ? "checkmark.circle" : item.key == "weekly_digest" ? "chart.bar" : "bell")
-                .foregroundStyle(themeColor(warning ? theme.amber : theme.accent))
+                .foregroundStyle(themeColor(warning ? theme.warningText : theme.accent))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 if !item.read {
@@ -376,7 +376,7 @@ private struct NotificationRow: View {
                 }
                 if let date = ISOTimestamp.parse(item.ts) {
                     Text(date.formatted(date: .abbreviated, time: .shortened))
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(themeColor(theme.muted))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

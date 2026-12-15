@@ -140,11 +140,10 @@ struct CarView: View {
                     .id(CarDashboardDestination.schedule)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker("Charging settings", selection: $showSchedule) {
-                        Text("Home battery").tag(false)
-                        Text("Schedule").tag(true)
+                    ResidentPicker(title: String(localized: "Charging settings"), selection: $showSchedule,
+                                   options: [false, true], theme: theme) { schedule in
+                        schedule ? String(localized: "Schedule") : String(localized: "Home battery")
                     }
-                    .pickerStyle(.segmented)
                     .accessibilityIdentifier("car.settings")
                     Group {
                         if showSchedule {
@@ -279,7 +278,7 @@ private struct CarModeCard: View {
             if let houseLoadW, Double(store.mode.dischargeW) > houseLoadW {
                 Text("Above your home's usual draw — the extra feeds the car from the battery, which is your choice.")
                     .font(.caption)
-                    .foregroundStyle(themeColor(theme.amber))
+                    .foregroundStyle(themeColor(theme.warningText))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -747,7 +746,7 @@ private struct TripOverview: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Current charge")
                                 if let hours = car.soc?.ageHours {
-                                    Text(carChargeAge(hours)).font(.footnote).foregroundStyle(.secondary)
+                                    Text(carChargeAge(hours)).font(.footnote).foregroundStyle(themeColor(theme.muted))
                                 }
                             }
                             Spacer()
@@ -867,11 +866,11 @@ private struct DepartureEstimate: View {
         }
         if showRisk && (goal.feasible == false || (goal.shortfallKwh ?? 0) > 0.05) {
             Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(themeColor(theme.amber))
+                .foregroundStyle(themeColor(theme.warningText))
         } else if showRisk, let pending = goal.pendingKwh, pending > 0 {
             Label("Not fully scheduled · \(pending.formatted(.number.precision(.fractionLength(0...2)))) kWh pending",
                   systemImage: "hourglass")
-                .foregroundStyle(themeColor(theme.amber))
+                .foregroundStyle(themeColor(theme.warningText))
         }
         if let cost = goal.costEur {
             estimate("Planned costs until departure", cost.formatted(.currency(code: "EUR")))
