@@ -5,6 +5,21 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
+- On the home network, a paired iPhone can now show your battery towers, energy meters,
+  solar panels and home coordinates without a separate sign-in. If the app still thinks
+  you are away, open Settings to check the local connection again.
+- With a local EMS login and permission to edit, you can change battery capacity, minimum
+  and night reserves, solar array size, tilt and orientation in the app. A phone paired
+  only by QR code has read-only access and can open the same settings in a browser.
+  Device addresses and coordinates remain in Setup.
+- Settings on iPhone Duo can show the menu and the selected page side by side. Find
+  your phone's push preferences under Settings → Personal → Notifications.
+- The web interface groups related battery, solar and notification settings, fits narrow
+  screens and supports searching by Dutch or English field names. It indicates which
+  changes take effect immediately and which require a restart.
+
 ## [0.8.0] - 2026-12-15
 
 - On iPhone and Duo, the dashboard and navigation adapt to portrait, landscape and open
