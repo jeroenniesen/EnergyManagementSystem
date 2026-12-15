@@ -145,6 +145,46 @@ test.describe("EMS settings", () => {
     await expect(page.getByTestId("field-planner.round_trip_efficiency")).toBeVisible();
   });
 
+  test("Settings shows meter addresses, all battery towers and coordinates without editing setup", async ({
+    page, request,
+  }) => {
+    const settings = await (await request.get("/api/settings")).json();
+    Object.assign(settings.values, {
+      "meters.p1_ip": "192.0.2.10", "meters.solar_ip": "192.0.2.11", "meters.car_ip": "",
+      "battery.indevolt_ip": "192.0.2.20", "battery.indevolt_port": 8091,
+      "battery.indevolt_ips_extra": "192.0.2.21, 192.0.2.22, ",
+      "site.lat": 0, "site.lon": -4.125,
+    });
+    await page.route("**/api/settings", route => route.fulfill({ json: settings }));
+    await page.goto("/#manage/settings/meters");
+    const summary = page.getByTestId("settings-setup-link");
+    await expect(summary.locator("dd")).toHaveText(["192.0.2.10", "192.0.2.11", "Niet ingesteld"]);
+    await page.getByTestId("group-battery").click();
+    await expect(summary.locator("dd")).toHaveText(["192.0.2.20", "192.0.2.21", "192.0.2.22", "8091"]);
+    await expect(page.getByTestId("field-battery.usable_kwh")).toBeVisible();
+    await page.getByTestId("group-site").click();
+    await expect(summary.locator("dd")).toHaveText(["0°", "-4,125°"]);
+    await expect(summary).not.toContainText("standaardwaarden");
+    await expect(summary.locator("input")).toHaveCount(0);
+  });
+
+  test("mobile location flags matching defaults and distinguishes missing data", async ({ page, request }) => {
+    const settings = await (await request.get("/api/settings")).json();
+    for (const field of settings.schema) {
+      if (["site.lat", "site.lon"].includes(field.key)) settings.values[field.key] = field.default;
+    }
+    await page.route("**/api/settings", route => route.fulfill({ json: settings }));
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/#manage/settings/site");
+    const summary = page.getByTestId("settings-setup-link");
+    await expect(summary).toContainText("standaardwaarden");
+    expect(await summary.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+    delete settings.values["site.lon"];
+    await page.reload();
+    await expect(summary.locator("dd").last()).toHaveText("Niet beschikbaar");
+    await expect(summary).not.toContainText("standaardwaarden");
+  });
+
   test("device IPs live in the guided setup; the Tibber token stays in Settings (#296)", async ({
     page,
   }) => {
