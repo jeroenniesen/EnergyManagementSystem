@@ -567,7 +567,7 @@ private extension View {
     }
 }
 
-private struct CarNextTripEditor: View {
+struct CarNextTripEditor: View {
     @Environment(DashboardStore.self) private var dashboard
     @Environment(\.dismiss) private var dismiss
     let client: APIClient
@@ -622,6 +622,12 @@ private struct CarNextTripEditor: View {
                             }
                         }
                         Stepper("Charge target \(target)%", value: $target, in: 0...100, step: 5)
+                        if let soc = dashboard.snapshot?.carPlan.soc, soc.stale == false, let pct = soc.socPct,
+                           let capacity = dashboard.snapshot?.carPlan.car?.batteryNetKwh {
+                            let need = max(0, Double(target) - pct) * capacity / 100
+                            Text("Energy needed before losses: \(need.formatted(.number.precision(.fractionLength(1)))) kWh")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Button("Preview charging plan") { Task { await update(.preview) } }
                     } footer: {
                         Text("This changes the advice for one day. EMS advises when to charge and does not operate the charger.")

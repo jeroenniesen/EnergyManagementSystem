@@ -210,6 +210,7 @@ export function Icon({ name, className }: { name: IconName; className?: string }
 // settingsIcons.tsx on 2026-12-14 so the UI has one icon set).
 const SECTION_PATHS: Record<string, React.ReactNode> = {
   // Overview — a checklist (what still stands between EMS and live writing).
+  diagnostics: <path d="M2 12h5l3-9 4 18 3-9h5" />,
   overview: (
     <>
       <path d="m4.5 7 1.5 1.5L8.5 6" />

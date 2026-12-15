@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only these numeric controls may be sent from the installation pages.
+/// Numeric controls supported by the installation pages.
 /// Network addresses, coordinates and provider credentials belong to Setup.
 public enum InstallationField: String, CaseIterable, Sendable {
     case capacity = "battery.usable_kwh"
@@ -9,10 +9,16 @@ public enum InstallationField: String, CaseIterable, Sendable {
     case peak = "site.kwp"
     case tilt = "site.tilt"
     case azimuth = "site.azimuth"
+    case gridCap = "planner.max_daily_grid_charge_kwh"
+    case markup = "prices.supplier_markup_eur_per_kwh"
+    case importFee = "grid_fees.import_fee_eur_per_kwh"
+    case exportFee = "grid_fees.export_fee_eur_per_kwh"
+    case feedIn = "prices.fixed_feed_in_eur_per_kwh"
 
     public var unit: String {
         switch self {
-        case .capacity, .night: "kWh"
+        case .capacity, .night, .gridCap: "kWh"
+        case .markup, .importFee, .exportFee, .feedIn: "€/kWh"
         case .minimum: "%"
         case .peak: "kWp"
         case .tilt, .azimuth: "°"
@@ -27,6 +33,9 @@ public enum InstallationField: String, CaseIterable, Sendable {
         case .peak: 0.5...30
         case .tilt: 0...90
         case .azimuth: -180...180
+        case .gridCap: 1...40
+        case .markup, .feedIn: 0...0.5
+        case .importFee, .exportFee: 0...1
         }
     }
 
@@ -39,12 +48,29 @@ public enum InstallationField: String, CaseIterable, Sendable {
     }
 }
 
+public enum InstallationChoice: String, CaseIterable, Sendable {
+    case watch = "control.dry_run"
+    case operate = "control.operational"
+    case advice = "ev.advice_enabled"
+    case export = "prices.export_price_model"
+}
+
 public enum InstallationPage: String, CaseIterable, Sendable {
-    case battery, meters, solar, notifications
+    case overview, battery, meters, solar, contract, car, notifications, diagnostics
+
+    public var choices: [InstallationChoice] {
+        switch self {
+        case .battery: [.watch, .operate]
+        case .contract: [.export]
+        case .car: [.advice]
+        default: []
+        }
+    }
 
     public var primary: [InstallationField] {
         switch self {
-        case .battery: [.capacity, .minimum]
+        case .battery: [.capacity, .minimum, .gridCap]
+        case .contract: [.markup, .importFee, .exportFee, .feedIn]
         case .solar: [.peak]
         default: []
         }
@@ -69,9 +95,27 @@ public struct InstallationSettings: Sendable {
     public let matchesDefaultLocation: Bool
     public let provider: String?
     public private(set) var numbers: [InstallationField: Double]
+    private var customExportFee = false
     public private(set) var edits: [InstallationField: String] = [:]
 
-    init(values: [String: JSONValue], defaults: [String: JSONValue], access: Access) {
+    public let supplier: String
+    public let includesImportFee: Bool
+    public let tax: Double?
+    public let carCapacity: Double?
+    public let exportOptions: [String]
+    private var choices: [InstallationChoice: JSONValue]
+    private var selections: [InstallationChoice: JSONValue] = [:]
+
+    init(values: [String: JSONValue], defaults: [String: JSONValue], access: Access,
+         disabledExports: [String] = []) {
+        supplier = values["prices.supplier"]?.string ?? ""
+        includesImportFee = values["grid_fees.price_includes_all_fees"]?.bool == true
+        tax = values["prices.energy_tax_eur_per_kwh"]?.number
+        carCapacity = values["ev.battery_kwh"]?.number
+        exportOptions = ["spot_minus_tax", "fixed", "net_metering"].filter { !disabledExports.contains($0) }
+        choices = Dictionary(uniqueKeysWithValues: InstallationChoice.allCases.compactMap { choice in
+            values[choice.rawValue].map { (choice, $0) }
+        })
         self.access = access
         var addresses = [String: String]()
         for key in ["battery.indevolt_ip", "meters.p1_ip", "meters.solar_ip", "meters.car_ip"] {
@@ -94,17 +138,81 @@ public struct InstallationSettings: Sendable {
         })
     }
 
+    public func value(_ field: InstallationField) -> Double? {
+        if let text = edits[field] { return field.parse(text) }
+        return numbers[field]
+    }
+
+    public func selection(_ key: InstallationChoice) -> JSONValue? {
+        selections[key] ?? choices[key]
+    }
+
+    public func editable(_ key: InstallationChoice) -> Bool {
+        guard access != .readOnly, choices[key] != nil else { return false }
+        switch key {
+        case .watch, .operate: return access == .admin && choices[key]?.bool != nil
+        case .advice: return choices[key]?.bool != nil
+        case .export: return choices[key]?.string != nil
+        }
+    }
+
+    public mutating func select(_ key: InstallationChoice, _ value: JSONValue) {
+        guard editable(key) else { return }
+        if key == .export {
+            guard let option = value.string, exportOptions.contains(option) else { return }
+        } else if value.bool == nil { return }
+        selections[key] = value == choices[key] ? nil : value
+    }
+
+    public var controlChanged: Bool { selections[.watch] != nil || selections[.operate] != nil }
+
+    public var usesMarkup: Bool { !supplier.isEmpty && supplier != "tibber" }
+
+    public var tariffExample: (buy: Double, sell: Double)? {
+        guard let markup = usesMarkup ? value(.markup) : 0,
+              let extra = includesImportFee ? 0 : value(.importFee),
+              let fee = value(.exportFee) else { return nil }
+        let base = 0.24 + markup
+        let credit: Double
+        switch selection(.export)?.string {
+        case "fixed":
+            guard let fixed = value(.feedIn) else { return nil }
+            credit = fixed
+        case "spot_minus_tax":
+            guard let tax else { return nil }
+            credit = base - tax
+        case "net_metering": credit = base
+        default: return nil
+        }
+        return (base + extra, credit - fee)
+    }
+
     public func canEdit(_ field: InstallationField, winter: Bool) -> Bool {
-        access != .readOnly && numbers[field] != nil && !(field == .night && winter)
+        guard access != .readOnly, numbers[field] != nil else { return false }
+        switch field {
+        case .night: return !winter
+        case .markup: return supplier == "other"
+        case .importFee: return !includesImportFee
+        default: return true
+        }
     }
 
     public mutating func edit(_ field: InstallationField, text: String, winter: Bool) {
         guard canEdit(field, winter: winter) else { return }
         edits[field] = text
+        if field == .exportFee { customExportFee = true }
+        // Like the supplier preset, remove the markup from exported power as well.
+        // Preserve the supplier deduction and never overwrite an explicit fee edit.
+        if field == .markup, !customExportFee, let markup = field.parse(text),
+           let old = numbers[.markup], let fee = numbers[.exportFee] {
+            let adjusted = markup + max(0, fee - old)
+            edits[.exportFee] = markup == old ? nil :
+                adjusted.formatted(.number.grouping(.never).precision(.fractionLength(0...5)))
+        }
     }
 
     public func dirty(_ page: InstallationPage) -> Bool {
-        (page.primary + page.advanced).contains { field in
+        page.choices.contains { selections[$0] != nil } || (page.primary + page.advanced).contains { field in
             guard let text = edits[field] else { return false }
             return field.parse(text) != numbers[field]
         }
@@ -120,16 +228,24 @@ public struct InstallationSettings: Sendable {
             guard canEdit(field, winter: winter) else { return nil }
             result[field.rawValue] = .number(number)
         }
+        for key in page.choices {
+            if let value = selections[key] { result[key.rawValue] = value }
+        }
         return result
     }
 
     public mutating func discard(_ page: InstallationPage) {
+        if page == .contract { customExportFee = false }
+        for key in page.choices { selections[key] = nil }
         for field in page.primary + page.advanced { edits[field] = nil }
     }
 
     public mutating func accept(_ saved: [String: JSONValue], for page: InstallationPage) {
         for field in page.primary + page.advanced {
             if let value = saved[field.rawValue]?.number { numbers[field] = value }
+        }
+        for key in page.choices {
+            if let value = saved[key.rawValue] { choices[key] = value }
         }
         discard(page)
     }
@@ -141,6 +257,80 @@ public struct InstallationSettings: Sendable {
         "meters.p1_ip": .string("192.0.2.10"), "meters.solar_ip": .string("192.0.2.11"),
         "meters.car_ip": .string("192.0.2.12"), "site.lat": .number(52.37), "site.lon": .number(4.89),
         "site.kwp": .number(3.9), "site.tilt": .number(35), "site.azimuth": .number(5),
-        "solar.forecast_provider": .string("solcast")
-    ], defaults: [:], access: .operate)
+        "solar.forecast_provider": .string("solcast"), "planner.max_daily_grid_charge_kwh": .number(12),
+        "prices.supplier": .string("other"), "prices.supplier_markup_eur_per_kwh": .number(0.02),
+        "prices.export_price_model": .string("spot_minus_tax"), "prices.energy_tax_eur_per_kwh": .number(0.1065),
+        "grid_fees.import_fee_eur_per_kwh": .number(0), "grid_fees.export_fee_eur_per_kwh": .number(0.03),
+        "prices.fixed_feed_in_eur_per_kwh": .number(0.09), "ev.advice_enabled": .bool(true),
+        "ev.battery_kwh": .number(60), "control.dry_run": .bool(true), "control.operational": .bool(false)
+    ], defaults: [:], access: .admin)
+}
+
+public struct InstallationDiagnostics: Decodable, Sendable {
+    public struct Signal: Decodable, Sendable {
+        public let state: String
+        public let updatedAt: String?
+    }
+    public struct Tower: Decodable, Sendable {
+        public let ip: String
+        public let online: Bool
+        public let socPct: Double?
+        public let capacityKwh: Double?
+    }
+    public let version: String?
+    public let checkedAt: String?
+    public let signals: [String: Signal]
+    public let towers: [Tower]?
+
+    init(states: [String: String], towers: [Tower] = []) {
+        signals = states.mapValues { Signal(state: $0, updatedAt: nil) }
+        self.towers = towers
+        version = nil
+        checkedAt = nil
+    }
+
+    public static let demo = InstallationDiagnostics(
+        states: ["battery": "fresh", "grid": "fresh", "solar": "fresh", "ev": "stale"],
+        towers: ["192.0.2.20", "192.0.2.21"].map { Tower(ip: $0, online: true, socPct: nil, capacityKwh: 5.4) }
+    )
+
+    public struct Device: Identifiable, Sendable {
+        public let id: String
+        public let address: String
+        public let state: String?
+        public let updatedAt: String?
+        public let capacity: Double?
+        public let reading: Double?
+        public let towerNumber: Int?
+    }
+
+    public func devices(_ settings: InstallationSettings, status: StatusSnapshot?) -> [Device] {
+        var seen = Set<String>()
+        let addresses = ([settings.addresses["battery.indevolt_ip"] ?? ""] + settings.extraTowers)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        let cluster = signals["battery"]
+        var result = addresses.enumerated().map { index, address in
+            let tower = towers?.first { $0.ip == address }
+            let single = addresses.count == 1 && tower == nil
+            let state = tower.map { $0.online ? "fresh" : "missing" }
+                ?? (status?.batteryReachable == false ? "missing" : single ? cluster?.state : nil)
+            return Device(id: "tower-\(index)", address: address, state: state,
+                          updatedAt: single ? cluster?.updatedAt : nil, capacity: tower?.capacityKwh,
+                          reading: state == "fresh" ? (single ? status?.socPct : tower?.socPct) : nil,
+                          towerNumber: index + 1)
+        }
+        let flow = status.map { EnergyFlow(status: $0, freshness: FreshnessSnapshot(values: signals.mapValues(\.state))) }
+        let canSplit = ["battery", "grid", "solar"].allSatisfy { signals[$0]?.state == "fresh" }
+        let meters: [(String, String, Double?)] = [
+            ("grid", "meters.p1_ip", status?.gridPowerW), ("solar", "meters.solar_ip", status?.solarPowerW),
+            ("ev", "meters.car_ip", canSplit ? flow?.car : nil)
+        ]
+        for (key, field, watts) in meters {
+            guard let ip = settings.addresses[field], !ip.isEmpty else { continue }
+            let signal = signals[key]
+            result.append(Device(id: key, address: ip, state: signal?.state, updatedAt: signal?.updatedAt,
+                                 capacity: nil, reading: signal?.state == "fresh" ? watts : nil, towerNumber: nil))
+        }
+        return result
+    }
 }

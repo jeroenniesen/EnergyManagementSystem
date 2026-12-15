@@ -18,6 +18,15 @@ export function installationSections<T extends { key: string }>(group: string, f
       take(tr("Zonnepanelen", "Solar panels"), "site.kwp", "solar.forecast_provider");
       take("Solcast", "solar.solcast_api_key", "solar.solcast_resource_id");
       break;
+    case "strategy":
+      take(tr("Netladen", "Grid charging"), "planner.max_daily_grid_charge_kwh", "planner.max_buy_eur_per_kwh");
+      break;
+    case "prices":
+      take(tr("Stroomtarief", "Electricity tariff"), "prices.export_price_model", "prices.tibber_token");
+      break;
+    case "ev":
+      take(tr("Laadadvies", "Charging advice"), "ev.advice_enabled", "ev.charger_kw", "ev.charge_efficiency");
+      break;
     case "notify":
       take(tr("Tips en waarschuwingen", "Tips and alerts"), "notify.appliance_tip", "notify.ev_expensive",
         "notify.appliance_tip_hour", "notify.device_unreachable_minutes");
@@ -30,6 +39,16 @@ export function installationSections<T extends { key: string }>(group: string, f
 }
 
 const dutchFields: Record<string, [string, string?]> = {
+  "control.dry_run": ["Alleen meekijken", "EMS registreert beslissingen zonder de batterij aan te sturen. Uitschakelen vereist een beheerder en een geslaagde controle voor ingebruikname. Na een herstart kan het laden tijdelijk stoppen."],
+  "control.operational": ["Batterijbediening toestaan", "De bediening werkt alleen als Alleen meekijken uitstaat en de veiligheidscontroles slagen. Inschakelen vereist een beheerder en een herstart."],
+  "ev.advice_enabled": ["Laadadvies", "EMS berekent wanneer je voordelig kunt laden. Je bepaalt zelf wanneer de auto laadt."],
+  "ev.charger_kw": ["Laadvermogen", "Het vermogen van de laadpaal. Het laadvermogen van je auto kan lager zijn."],
+  "ev.charge_efficiency": ["Laadrendement"],
+  "prices.export_price_model": ["Teruglevermodel", "Kies hoe EMS teruggeleverde stroom waardeert. Controleer de vergoeding op je contract."],
+  "prices.tibber_token": ["Tibber-token", "Persoonlijk toegangstoken voor de prijzen van Tibber. Laat leeg om je opgeslagen token te behouden."],
+  "grid_fees.import_fee_eur_per_kwh": ["Afnamekosten"],
+  "grid_fees.export_fee_eur_per_kwh": ["Terugleverkosten"],
+  "prices.fixed_feed_in_eur_per_kwh": ["Vaste terugleververgoeding"],
   "battery.usable_kwh": ["Bruikbare capaciteit", "Tel de bruikbare energie van alle batterijen bij elkaar op. Een SolidFlex 2000 levert standaard ongeveer 5,4 kWh."],
   "battery.min_reserve_soc": ["Minimumreserve", "Deze lading blijft in de batterij om diepe ontlading te voorkomen. Indevolt vereist minstens 5%."],
   "battery.night_reserve_kwh": ["Nachtreserve", "Extra energie boven op je verwachte nachtverbruik. In de winter gebruikt EMS het piekverbruik en de minimumreserve en is dit veld vergrendeld."],
