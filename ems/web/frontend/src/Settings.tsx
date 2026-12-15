@@ -51,6 +51,7 @@ import { attachNumberInputWheel, resolveNumberBlur } from "./numberInput";
 import { liveWritingConditions, type LiveWritingStatus } from "./topbarChips";
 import { Icon, SectionIcon, type IconName } from "./icons";
 import { VacationSettings } from "./VacationCard";
+import { fuseLabel, loadTibberHome } from "./tibberHome";
 
 /** Display labels for setting enum tokens that humanize() alone would mangle. */
 const SETTING_OPTION_LABEL: Record<string, string> = {
@@ -291,6 +292,22 @@ const SHELL = localized({
       "Signed in. Log out to end this browser's session — machine/access tokens (widgets, "
       + "scripts) are minted and revoked separately and are unaffected.",
     logout: "Log out",
+  },
+});
+
+/** Main fuse hint when Tibber knows the amperage (phases are not known, so offer both). */
+const TIBBER_FUSE = localized({
+  nl: {
+    known: (amps: number) =>
+      `Volgens Tibber heeft je huis een hoofdzekering van ${amps} A. Kies hieronder de juiste: `
+      + "1× bij één fase, 3× bij drie fasen (zie de groepenkast). Daarna opslaan.",
+    pick: (label: string) => `Kies ${label}`,
+  },
+  en: {
+    known: (amps: number) =>
+      `According to Tibber your home has a ${amps} A main fuse. Pick the right one below: `
+      + "1× for single phase, 3× for three phases (check the fuse box). Then save.",
+    pick: (label: string) => `Pick ${label}`,
   },
 });
 
@@ -875,6 +892,7 @@ export function Settings({
   const [impact, setImpact] = useState<Impact | null>(null);
   const [solarAdvice, setSolarAdvice] = useState<SolarConfidenceAdvice | null>(null);
   const [reserveAdvice, setReserveAdvice] = useState<ReserveAdvicePayload | null>(null);
+  const [tibberFuse, setTibberFuse] = useState<{ amps: number; options: string[] } | null>(null);
   /** Resolved season from /api/strategy — winter disables night-reserve control (EMS-42). */
   const [strategyActive, setStrategyActive] = useState<string | null>(null);
   // True right after the solar-confidence hint's "Apply" is tapped, until: the field is edited
@@ -1121,6 +1139,17 @@ export function Settings({
         /* best-effort — hints stay hidden */
       }
     })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void loadTibberHome().then((home) => {
+      if (!alive || !home?.main_fuse_a || home.fuse_suggestions.length === 0) return;
+      setTibberFuse({ amps: home.main_fuse_a, options: home.fuse_suggestions });
+    });
     return () => {
       alive = false;
     };
@@ -1459,6 +1488,18 @@ export function Settings({
   const active =
     activeSection && present.has(activeSection) ? activeSection : orderedSections[0] ?? null;
 
+  function setFuse(v: string) {
+    // Keep the watt field aligned in the draft so Save posts a consistent pair and the
+    // custom number input (when shown) matches the preset (#197).
+    const nextW = v in GRID_FUSE_PRESET_W ? GRID_FUSE_PRESET_W[v] : v === "unset" ? 5750 : null;
+    setEdited((prev) => ({
+      ...prev,
+      "control.grid_fuse": v,
+      ...(nextW != null ? { "control.grid_limit_w": nextW } : {}),
+    }));
+    setStatus("idle");
+  }
+
   function renderField(f: SettingField) {
     const highlighted = f.key === highlightKey ? " field-highlight" : "";
     const nightReserveEditable = nightReserveUiActive(strategyActive);
@@ -1475,20 +1516,7 @@ export function Settings({
           restartPending={restartPendingKeys.has(f.key)}
           onChange={(v) => {
             if (f.key === "control.grid_fuse" && typeof v === "string") {
-              // Keep the watt field aligned in the draft so Save posts a consistent pair and the
-              // custom number input (when shown) matches the preset (#197).
-              const nextW =
-                v in GRID_FUSE_PRESET_W
-                  ? GRID_FUSE_PRESET_W[v]
-                  : v === "unset"
-                    ? 5750
-                    : null;
-              setEdited((prev) => ({
-                ...prev,
-                [f.key]: v,
-                ...(nextW != null ? { "control.grid_limit_w": nextW } : {}),
-              }));
-              setStatus("idle");
+              setFuse(v);
               return;
             }
             set(f.key, v);
@@ -1501,6 +1529,23 @@ export function Settings({
             Not confirmed yet — EMS is using the conservative 1×25 A (5750 W) default until you
             choose your real main fuse. Three-phase homes are usually 3×25 or 3×35.
           </p>
+        )}
+        {f.key === "control.grid_fuse" && edited["control.grid_fuse"] === "unset" && tibberFuse && (
+          <div className="advisor-hint" role="status" data-testid="grid-fuse-tibber-hint">
+            <p>{TIBBER_FUSE.known(tibberFuse.amps)}</p>
+            {tibberFuse.options.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                className="btn secondary"
+                data-testid={`grid-fuse-tibber-${opt}`}
+                disabled={status === "saving" || !canOperate}
+                onClick={() => setFuse(opt)}
+              >
+                {TIBBER_FUSE.pick(fuseLabel(opt))}
+              </button>
+            ))}
+          </div>
         )}
         {f.key === "battery.min_reserve_soc" && (
           <p className="advisor-hint" data-testid="min-reserve-vs-night-hint">

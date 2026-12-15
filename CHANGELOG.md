@@ -18,6 +18,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 - Preview notifications and manage personal push preferences and quiet hours on your iPhone.
   A paired phone can still view settings at home. Editing requires a local login with the
   appropriate permissions.
+- With Tibber, Setup now fills in your home's location from your Tibber address (check the pin
+  and save). Settings shows the main fuse size Tibber knows for your home, so you only pick one
+  or three phases. Nothing is changed until you save.
 
 ## [0.9.0] - 2026-12-15
 
