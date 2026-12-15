@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openInsightsDetail, openKansen } from "./insights-nav";
 
 const REPORT = {
@@ -1317,15 +1317,22 @@ test.describe("Insights: score card anatomy (ring | headline | trend | one detai
 });
 
 test.describe("Insights: sticky in-page section nav", () => {
-  test("stays hidden until scrolled, then shows section links with the active one marked", async ({
-    page,
-  }) => {
-    await page.route("**/api/report**", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(REPORT) }),
-    );
+  async function openReport(page: Page, report: object) {
+    await page.route("**/api/report**", route => route.fulfill({ json: report }));
+    await page.route("**/api/finance**", route => route.fulfill({ json: FINANCE }));
+    await page.route("**/api/digest**", route => route.fulfill({ json: DIGEST }));
     await page.goto("/");
     await page.getByTestId("nav-insights").click();
     await expect(page.getByTestId("score-grid")).toBeVisible();
+    // Both panels load separately and can change the scroll range after the report renders.
+    await expect(page.getByTestId("bill-hero")).toBeVisible();
+    await expect(page.getByTestId("week-digest-headline")).toBeVisible();
+  }
+
+  test("stays hidden until scrolled, then shows section links with the active one marked", async ({
+    page,
+  }) => {
+    await openReport(page, REPORT);
 
     const nav = page.getByTestId("insights-section-nav");
     await expect(nav).toHaveCount(0); // hidden at the top of the page
@@ -1354,29 +1361,14 @@ test.describe("Insights: sticky in-page section nav", () => {
   });
 
   test("omits the Gas link when the report has no gas data", async ({ page }) => {
-    await page.route("**/api/report**", (route) =>
-      route.fulfill({
-        status: 200, contentType: "application/json",
-        body: JSON.stringify({ ...REPORT, gas: null }),
-      }),
-    );
-    await page.goto("/");
-    await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("score-grid")).toBeVisible();
+    await openReport(page, { ...REPORT, gas: null });
     await page.mouse.wheel(0, 900);
     await expect(page.getByTestId("insights-section-nav")).toBeVisible();
     await expect(page.getByTestId("insights-nav-gas")).toHaveCount(0);
   });
 
   test("short reports also expose navigation at the bottom, then hide it back at the top", async ({ page }) => {
-    await page.route("**/api/report**", route => route.fulfill({ json: REPORT }));
-    await page.route("**/api/finance**", route => route.fulfill({ json: FINANCE }));
-    await page.route("**/api/digest**", route => route.fulfill({ json: DIGEST }));
-    await page.goto("/#insights");
-    await expect(page.getByTestId("score-grid")).toBeVisible();
-    // Both panels load separately and can change the total height after the report renders.
-    await expect(page.getByTestId("bill-hero")).toBeVisible();
-    await expect(page.getByTestId("week-digest-headline")).toBeVisible();
+    await openReport(page, REPORT);
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     await page.setViewportSize({ width: 1280, height: height - 200 });
     await page.mouse.wheel(0, 900);
