@@ -1514,14 +1514,14 @@ body {
   gap: 16px;
 }
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field-label { font-size: 0.85rem; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.field-label { font-size: 0.85rem; font-weight: 500; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .field-badge {
   font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
   color: var(--amber-text); background: rgba(224, 162, 58, 0.16);
   padding: 1px 6px; border-radius: 999px;
 }
 .field-badge-live {
-  color: var(--ok-text, #1a6b3c); background: rgba(46, 160, 90, 0.14);
+  color: var(--green-text); background: color-mix(in srgb, var(--green) 10%, transparent);
 }
 .field-badge-pending {
   color: var(--amber-text); background: rgba(224, 162, 58, 0.28);
@@ -1838,16 +1838,46 @@ body {
 .settings-shell { margin-top: 20px; padding-bottom: 76px; }
 
 /* Access-token bar (only when the app is protected) — sits above the two panes. */
-.settings-connections { margin-bottom: 20px; }
-.settings-connections dl { margin: 8px 0 12px; }
-.settings-connections dl > div {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px;
-  padding: 10px 0; border-bottom: 1px solid var(--line);
+.settings-connections { margin-bottom: 24px; container-type: inline-size; }
+.connection-heading {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0 12px; margin-bottom: 8px;
 }
-.settings-connections dt, .settings-connections dd span { color: var(--muted); }
+.connection-heading button {
+  display: inline-flex; gap: 6px; align-items: center; min-height: 36px;
+  background: none; color: var(--accent-text); border: 0; border-radius: 8px;
+  font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; padding: 0 6px;
+}
+.connection-heading button:hover { background: var(--panel-2); }
+.connection-heading button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .connection-heading button { min-height: 44px; } }
+.settings-connections dl {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px;
+  margin: 0 0 12px; background: var(--line); border-radius: 12px; overflow: hidden;
+}
+.settings-connections dl.connection-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-connections .connection-pairs > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.settings-connections dl > div { background: var(--panel-2); padding: 14px; }
+.settings-connections dt {
+  display: flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--muted);
+}
+.settings-connections dt svg { flex: none; color: var(--accent-text); }
 .settings-connections dd {
-  margin: 0 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere; min-width: 0;
+  margin: 6px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.settings-connections dd span { font-size: .85rem; font-weight: 400; color: var(--muted); }
+@container (max-width: 31rem) {
+  .settings-connections dl, .settings-connections dl.connection-pairs { grid-template-columns: minmax(0, 1fr); }
+  .settings-connections dl > div {
+    display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
+    gap: 4px 10px; padding: 12px;
+  }
+  .settings-connections dd { margin: 0; font-size: .92rem; }
+}
+@container (max-width: 18rem) {
+  .connection-heading { gap: 0 6px; }
+  .connection-heading .settings-group-title { font-size: .94rem; }
+  .connection-heading button svg { display: none; }
 }
 .settings-access-bar {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -1979,6 +2009,7 @@ body {
   padding: 22px 24px; box-shadow: var(--shadow); min-height: 220px;
 }
 .settings-content-inner { max-width: 640px; }
+.settings-content-inner:has(.settings-connections) { max-width: none; }
 .settings-section-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .settings-section-icon {
   flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
