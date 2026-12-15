@@ -49,10 +49,10 @@ struct AppShellView: View {
                             selectedTab = .car
                         }
                     )
-                        .tabItem { Label("Dashboard", systemImage: "bolt.horizontal.circle") }
+                        .tabItem { Label("Dashboard", systemImage: "house.fill") }
                         .tag(AppTab.dashboard)
                     InsightsView(store: insightsStore, notificationsStore: notificationsStore, savingsRequest: savingsRequest)
-                        .tabItem { Label("Insights", systemImage: "chart.xyaxis.line") }
+                        .tabItem { Label("Insights", systemImage: "chart.bar.fill") }
                         .tag(AppTab.insights)
                     CarView(store: carStore, dashboardDestination: $carDestination)
                         .tabItem { Label("Car", systemImage: "car.fill") }
@@ -60,10 +60,10 @@ struct AppShellView: View {
                     ActivityView(store: activityStore, recoveryItems: notificationsStore.items.filter {
                         IncidentIdentity.recovered($0.key)
                     })
-                        .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath") }
+                        .tabItem { Label("Activity", systemImage: "clock.fill") }
                         .tag(AppTab.activity)
                     ChatView(store: chatStore)
-                        .tabItem { Label("Chat", systemImage: "message") }
+                        .tabItem { Label("Chat", systemImage: "message.fill") }
                         .tag(AppTab.chat)
                 }
             }
@@ -122,8 +122,6 @@ struct AppShellView: View {
             ChatView(store: chatStore, topic: topic)
         }
         .tint(themeColor(theme.accent))
-        .toolbarBackground(themeColor(theme.panel), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
         .onChange(of: dashboardStore.snapshot == nil) { _, disconnected in
             if disconnected {
                 resumeTab = dashboardStore.authFailed ? selectedTab : nil
@@ -335,6 +333,7 @@ extension View {
 }
 
 private struct DemoModeBanner: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
 
@@ -351,7 +350,7 @@ private struct DemoModeBanner: ViewModifier {
     private func banner(_ theme: EMSTheme) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "play.rectangle.on.rectangle")
-            Text("Demo mode · Sample data")
+            Text(typeSize.isAccessibilitySize ? LocalizedStringKey("Demo") : "Demo mode · Sample data")
                 .font(.subheadline.weight(.medium))
         }
         .foregroundStyle(themeColor(theme.text))
@@ -380,5 +379,28 @@ private extension Color {
         let blue = Double(value & 0xFF) / 255.0
 
         self.init(.sRGB, red: red, green: green, blue: blue, opacity: 1)
+    }
+}
+
+// Keep navigation and toolbar material under system control. Apply native
+// glass only to custom controls, never to the readings, charts or data cards.
+extension View {
+    @ViewBuilder
+    func emsControlSurface(_ theme: EMSTheme, interactive: Bool = false, emphasized: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+        } else {
+            legacyControlSurface(theme, emphasized: emphasized)
+        }
+        #else
+        legacyControlSurface(theme, emphasized: emphasized)
+        #endif
+    }
+
+    private func legacyControlSurface(_ theme: EMSTheme, emphasized: Bool) -> some View {
+        background(themeColor(theme.panel), in: Capsule())
+            .overlay(Capsule().strokeBorder(themeColor(emphasized ? theme.text : theme.line),
+                                            lineWidth: emphasized ? 2 : 1))
     }
 }

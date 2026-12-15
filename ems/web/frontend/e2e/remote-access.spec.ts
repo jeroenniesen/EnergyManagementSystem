@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Settings → Access & security → Remote access (#501). Runs in the "app" project (an e2e admin,
+// Settings → Remote access (#501; its own menu item since it moved out of Access & security). Runs in the "app" project (an e2e admin,
 // see auth.setup.ts). The first two tests use the REAL backend: an admin password session sees
 // the enrolment form, and the project's access token gets the "sign in with your password" hint
 // (the /api/remote routes are session-only). The enrolment flow itself mocks /api/remote — there
@@ -24,7 +24,7 @@ test.use({ launchOptions: { args: [`--host-resolver-rules=MAP ${LAN_HOST} 127.0.
 async function openAccess(page: Page, base = "") {
   await page.goto(`${base}/`);
   await page.getByTestId("nav-manage").click();
-  await page.getByTestId("group-access").click();
+  await page.getByTestId("group-remote").click();
 }
 
 test("an admin session sees the enrolment form (real backend)", async ({ page, request }) => {
@@ -175,41 +175,27 @@ test.describe("pairing a phone", () => {
   });
 });
 
-test("every user pairs their own phone from their Profile", async ({ page, request, baseURL }) => {
-  test.setTimeout(40_000);
+test("Profile points to Settings → Remote access", async ({ page, request }) => {
   await signInAsAdmin(page, request);
-  let devices: unknown[] = [];
-  const calls: string[] = [];
-  await page.route("**/api/remote/**", async (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname;
-    calls.push(`${req.method()} ${path}`);
-    if (path === "/api/remote/phones" && req.method() === "GET") {
-      await route.fulfill({ json: { available: true, devices } });
-    } else if (path === "/api/remote/pairing" && req.method() === "POST") {
-      devices = [{ id: "d_own", name: "iPhone", username: "e2e-admin",
-        created_at: new Date().toISOString(), last_used_at: null,
-        expires_at: "2027-03-10T18:00:00+00:00", expired: false }];
-      await route.fulfill({ json: { code: "ABCDEFGHJKMNPQRSTUVWXYZ234",
-        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-        remote_url: "https://abcdefghjkmn.home.example.test", pins: { primary: "p", backup: "b" } } });
-    } else if (path === "/api/remote/phones/d_own" && req.method() === "DELETE") {
-      devices = [];
-      await route.fulfill({ status: 204, body: "" });
-    } else {
-      await route.fulfill({ status: 404, json: { detail: "unexpected" } });
-    }
+  await page.route("**/api/remote**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/remote/phones") return route.fulfill({ json: { available: false, devices: [] } });
+    return route.fulfill({ json: { enrolled: false, enabled: false, relay: "relay.example.test" } });
   });
-
-  await page.goto(`${baseURL!.replace("127.0.0.1", LAN_HOST)}/`);
+  await page.goto("/");
   await page.getByTestId("nav-manage").click();
   await page.getByTestId("manage-tab-profile").click();
-  await expect(page.getByTestId("remote-phones")).toBeVisible();
-  await expect(page.getByText("Je telefoon, ook onderweg")).toBeVisible();
-  await expect(page.locator("#ios-pairing-title")).toHaveCount(0); // the LAN-only QR gives way
-  await page.getByTestId("remote-pair-start").click();
-  await expect(page.getByTestId("remote-phone-d_own")).toBeVisible({ timeout: 10_000 });
-  await page.getByRole("button", { name: "iPhone verwijderen" }).click();
-  await expect(page.getByTestId("remote-phone-d_own")).toHaveCount(0);
-  expect(calls).not.toContain("GET /api/remote/devices"); // never the admin list
+  await expect(page.locator("#ios-pairing-title")).toHaveCount(0); // no QR in Profile any more
+  await page.getByTestId("profile-remote-link").click();
+  await expect(page).toHaveURL(/#manage\/settings\/remote$/);
+  await expect(page.getByTestId("group-remote")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("lan-pairing")).toBeVisible(); // not paired through the relay yet
+  await expect(page.getByTestId("remote-relay-link")).toHaveAttribute("href", "https://relay.example.test/");
+});
+
+test("search finds Remote access by its Dutch name", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-manage").click();
+  await page.getByTestId("settings-search").fill("telefoon");
+  await expect(page.getByTestId("group-remote")).toBeVisible();
 });

@@ -161,6 +161,12 @@ def test_prices_endpoint_returns_slots_and_current(local_iso, expected_slots, mo
     assert b["currency"] == "EUR"
     assert len(b["slots"]) == expected_slots
     assert b["current_eur_per_kwh"] is not None
+    # Dashboard alignment: additive tier fields, consistent with the price now.
+    assert b["tier_basis"] == "day_quartiles"
+    assert all(s["tier"] in ("cheap", "normal", "expensive") for s in b["slots"])
+    assert b["now"]["eur_per_kwh"] == b["current_eur_per_kwh"]
+    assert b["now"]["tier"] in ("cheap", "normal", "expensive")
+    assert b["bands"] and {band["tier"] for band in b["bands"]} >= {"cheap", "expensive"}
 
 
 def test_prices_endpoint_without_source():
@@ -168,6 +174,7 @@ def test_prices_endpoint_without_source():
     assert b["slots"] == []
     assert b["current_eur_per_kwh"] is None
     assert b.get("serving_fixed_backup") is False
+    assert "now" not in b  # old contract unchanged when there is no price source
 
 
 # MockSolarForecastSource uses a fixed 2×96-slot horizon from local midnight (not calendar DST).
@@ -406,3 +413,30 @@ def test_unknown_api_path_returns_json_404(tmp_path):
     r = TestClient(app).get("/api/nonexistent")
     assert r.status_code == 404
     assert r.headers["content-type"].startswith("application/json")
+
+
+def test_appliance_tip_ahead_horizon_answers_on_demo_prices(monkeypatch):
+    """Dashboard alignment: ?horizon=24h is the one wash advice for web + app; the bare endpoint
+    keeps its original (push-aligned, today-only, off in mock mode) contract."""
+    from datetime import UTC
+    from zoneinfo import ZoneInfo
+
+    from ems.clock import FrozenClock
+    from ems.sources import prices as prices_mod
+    from ems.sources.prices import MockPriceSource
+    from ems.tests.conftest import freeze_wall_clock_utc
+
+    frozen = _parse_amsterdam_local("2026-12-11T21:57").astimezone(UTC)
+    freeze_wall_clock_utc(monkeypatch, frozen)
+    tz = ZoneInfo("Europe/Amsterdam")
+    app = create_app(
+        MockSource(), dry_run=True, dev_mode="mock",
+        price_source=MockPriceSource(tz, clock=prices_mod._utcnow), tz=tz,
+        clock=FrozenClock(frozen),  # the route's "now" too, not just the price curve
+    )
+    client = TestClient(app)
+    ahead = client.get("/api/appliance-tip?horizon=24h").json()
+    assert ahead["horizon_hours"] == 24
+    assert ahead["advice"]["kind"] in ("now", "shift", "flat")
+    assert ahead["advice"]["assumed_kwh"] == 2.2
+    assert client.get("/api/appliance-tip").json() == {"advice": None}

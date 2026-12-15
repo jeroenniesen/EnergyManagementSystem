@@ -1,20 +1,20 @@
 :root {
-  --bg: #0b0e13;
-  --panel: #161b23;
-  --panel-2: #1e242e;
-  --line: #2a313c;
-  --text: #e6e9ef;
-  --muted: #8b95a5;
+  --bg: #111b1d;
+  --panel: #19272c;
+  --panel-2: #223338;
+  --line: #324548;
+  --text: #f0f6f7;
+  --muted: #a1b5b9;
   /* Elevation — a soft float so cards read as surfaces, not outlines. */
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.28);
   --radius: 16px;
-  --accent: #46c8a8;
-  --accent-text: #46c8a8; /* accent used as small text (graphics/buttons keep --accent) */
+  --accent: #61e2bd;
+  --accent-text: #61e2bd; /* accent used as small text (graphics/buttons keep --accent) */
   --amber: #e0a23a;
   --amber-text: #e0a23a; /* amber used as small text (graphics keep --amber) */
   --error: #f4b0b0; /* error/critical text — AA on dark panels */
-  --green: #46c8a8;
-  --green-text: #46c8a8; /* green used as small text (graphics keep --green) */
+  --green: #61e2bd;
+  --green-text: #61e2bd; /* green used as small text (graphics keep --green) */
   --summer: #f0a830; /* warm sun */
   --summer-text: #f0a830; /* summer used as text (graphics keep --summer) */
   --winter: #5aa2e0; /* cool sky */
@@ -35,22 +35,33 @@
   /* TOK-03: destructive actions (.btn-danger) — fill + label colour (contrast-checked). */
   --danger-fill: #b42318;
   --danger-fill-text: #ffffff;
+  /* Price tiers: cheap = blue, dear = coral (owner decision 2026-12-13: teal means battery only);
+     text AA on its tint. Grid charging gets its own violet so it never reads as "cheap". */
+  --price-cheap: #5aa2e0;
+  --price-expensive: #f08a72;
+  --price-cheap-soft: rgba(90, 162, 224, 0.16);
+  --price-cheap-text: #8cc0ee;
+  --grid-charge: #e27bbf; /* magenta: apart from house violet, cheap blue and dear coral */
+  --price-normal-soft: rgba(139, 149, 165, 0.18);
+  --price-normal-text: #c3cad6;
+  --price-expensive-soft: rgba(240, 138, 114, 0.16);
+  --price-expensive-text: #f7ab98;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 /* Light theme — applied when the app sets <html data-theme="light"> (auto resolves to this
    when the OS prefers light). Dark is the default palette in :root above. */
 :root[data-theme="light"] {
-  --bg: #eef1f6;
+  --bg: #f4f7f8;
   --panel: #ffffff;
-  --panel-2: #f1f4f9;
-  --line: #e2e7ef;
-  --text: #1b2330;
-  --muted: #5c6675;
+  --panel-2: #ecf2f3;
+  --line: #dce5e7;
+  --text: #142b33;
+  --muted: #546873;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px rgba(15, 23, 42, 0.07);
   --accent: #1f9e84;
-  --accent-text: #11745f; /* accent TEXT: AA (4.5:1) not just on white but on the tinted surfaces
-                             it lands on — hero summer-tint (#f7efe3), --panel-2 (#f1f4f9), links */
+  --accent-text: #00725e; /* accent TEXT: AA (4.5:1) not just on white but on the tinted surfaces
+                             it lands on — hero summer-tint (#f7efe3), --panel-2 (#ecf2f3), links */
   --amber: #b07410;
   --amber-text: #8a5a0c; /* darker amber for text — AA on white; --amber stays for graphics */
   --error: #c0392b; /* error/critical text — AA on white */
@@ -72,6 +83,15 @@
   --warn-text: var(--amber-text);
   --danger-fill: #c0392b;
   --danger-fill-text: #ffffff;
+  --price-cheap: #2f7fc4;
+  --price-expensive: #d9603f;
+  --price-cheap-soft: #e1edf8;
+  --price-cheap-text: #1f5f99;
+  --grid-charge: #b23a86;
+  --price-normal-soft: #eceff4;
+  --price-normal-text: #4a5462;
+  --price-expensive-soft: #fbe6df;
+  --price-expensive-text: #9e3a1f;
 }
 
 * { box-sizing: border-box; }
@@ -81,13 +101,13 @@ body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden; /* the full-bleed header scrim uses 100vw; never let it add a h-scrollbar */
+  overflow-x: hidden;
 }
 
 .app {
   max-width: 920px;
   margin: 0 auto;
-  padding: 32px 20px 48px;
+  padding: 18px 20px 48px;
   position: relative; /* sits above the fixed SkyBackdrop */
   z-index: 1;
 }
@@ -98,7 +118,8 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: clamp(260px, 30vw, 440px);
+  height: clamp(170px, 19vw, 260px);
+  filter: saturate(.8);
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
@@ -125,8 +146,8 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 38%;
-  background: linear-gradient(180deg, transparent 0%, var(--bg) 96%);
+  height: 100%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 70%, transparent), var(--bg) 96%);
 }
 
 /* Elevation: lift the primary surfaces off the background so the layout reads as stacked cards. */
@@ -143,110 +164,52 @@ body {
 }
 
 .topbar {
-  position: relative;
-  /* isolation contains the ::before scrim (z-index: -1) behind header chrome. z-index: 20 lifts
-     that whole stacking context above later siblings like .hero — without it, the notification
-     panel's z-index: 60 only competed inside the topbar and painted *under* the frosted hero. */
   isolation: isolate;
-  z-index: 20;
+  position: relative;
+  z-index: 20; /* Keep the notification panel above dashboard cards. */
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  margin-bottom: 28px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
-
-/* A soft, full-width top scrim so the header stays legible over any sky phase (the daytime blue is
-   too light for small text on its own). Fades out downward, reading as the sky's darker crown. */
-.topbar::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  top: -32px; /* cover the .app top padding above the header */
-  left: 50%;
-  width: 100vw;
-  margin-left: -50vw;
-  height: calc(100% + 44px);
-  background: linear-gradient(
-    180deg,
-    rgba(6, 11, 30, 0.82) 0%,
-    rgba(6, 11, 30, 0.58) 52%,
-    rgba(6, 11, 30, 0) 100%
-  );
-  pointer-events: none;
-}
-
 .topbar h1 {
+  margin: 0 auto 0 0;
+  color: var(--text);
   font-size: 1.2rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin: 0;
-  margin-right: auto;
-  white-space: nowrap;
-  color: #f4f7ff; /* light on the scrim, independent of light/dark theme */
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  font-weight: 650;
+  letter-spacing: -.04em;
 }
+.topbar .nav-btn { min-height: 44px; color: var(--text); background: transparent; }
+.topbar .badge { color: var(--text); background: var(--panel-2); }
+.topbar .nav-btn:hover, .topbar .nav-active, .topbar .badge-live {
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border-color: transparent;
+}
+.topbar :is(.badge-dryrun, .dq-degraded, .dq-price_fallback) { color: var(--amber-text); }
+.topbar .dq-unsafe { color: var(--error); }
 
-/* Header contents sit on the dark scrim in both themes — style them light + keep the badge
-   semantics readable with brighter fills/text than the in-body variants. */
-.topbar .nav-btn {
-  color: rgba(240, 245, 255, 0.78);
-}
-.topbar .nav-btn:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-}
-.topbar .nav-active {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.22);
-}
-.topbar .badge-muted {
-  background: rgba(255, 255, 255, 0.15);
-  color: rgba(244, 247, 255, 0.92);
-}
-.topbar .badge-dryrun,
-.topbar .dq-degraded,
-.topbar .dq-price_fallback {
-  background: rgba(224, 162, 58, 0.26);
-  color: #ffd08a;
-}
-.topbar .badge-live,
-.topbar .dq-complete {
-  background: rgba(70, 200, 168, 0.26);
-  color: #79e7c9;
-}
-.topbar .dq-unsafe {
-  background: rgba(220, 80, 80, 0.32);
-  color: #ff9d9d;
-}
-
-/* On narrow screens, the title takes the full first row; badges flow onto the next. */
-@media (max-width: 520px) {
-  .topbar h1 { flex: 1 0 100%; }
-}
-
-/* Header notification bell (B-20) — sits on the same dark scrim as the nav, so it's styled light
-   like .topbar .nav-btn rather than the in-body button variants. */
 .notif-bell-wrap { position: relative; }
 .notif-bell {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: rgba(240, 245, 255, 0.78);
+  color: var(--text);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
 }
-.notif-bell:hover { color: #fff; background: rgba(255, 255, 255, 0.14); }
+.notif-bell:hover { color: var(--accent-text); background: var(--panel-2); }
 .notif-bell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .notif-dot {
   position: absolute;
@@ -316,12 +279,11 @@ body {
 
 .badge {
   white-space: nowrap;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0;
   padding: 4px 10px;
   border-radius: 999px;
-  text-transform: uppercase;
 }
 .badge-dryrun { background: rgba(224, 162, 58, 0.16); color: var(--amber-text); }
 .badge-amber { background: rgba(224, 162, 58, 0.16); color: var(--amber-text); text-transform: none; letter-spacing: 0; }
@@ -686,10 +648,26 @@ body {
   stroke-width: 2;
   opacity: 0.22;
 }
+/* A normal-price bar is neutral; only cheap (blue) and dear (coral) hours carry a colour. */
 .plan-story-prices rect {
-  fill: var(--winter);
+  fill: var(--muted);
   opacity: 0.38;
 }
+.plan-story-prices rect.plan-story-price-cheap { fill: var(--price-cheap); opacity: 0.7; }
+.plan-story-prices rect.plan-story-price-expensive { fill: var(--price-expensive); opacity: 0.7; }
+/* Dashboard alignment: cheap / expensive hour bands behind the plan. */
+.plan-story-tier { opacity: 0.11; }
+.plan-story-tier-cheap { fill: var(--price-cheap); }
+.plan-story-tier-expensive { fill: var(--price-expensive); }
+.plan-story-tier-label {
+  font-size: 12px; font-weight: 600;
+  paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round;
+}
+.plan-story-tier-label-cheap { fill: var(--price-cheap-text); }
+.plan-story-tier-label-expensive { fill: var(--price-expensive-text); }
+.legend-dot.plan-story-tier-key { opacity: 0.55; }
+.legend-dot.plan-story-tier-key.plan-story-tier-cheap { background: var(--price-cheap); }
+.legend-dot.plan-story-tier-key.plan-story-tier-expensive { background: var(--price-expensive); }
 .plan-story-prices [data-price-zero] {
   stroke: var(--muted);
   stroke-width: 1;
@@ -713,73 +691,52 @@ body {
    .plan-story-soc-line's `fill: none` and SVG floods the region between the curve and the chord
    joining its endpoints. That rendered the whole plot as a solid block. Fill belongs on the dot. */
 .plan-story-soc-recorded { stroke: var(--accent); }
+/* Dagbaan (phase 3): one battery colour; the plan ahead is the same line, lighter. The reserve is
+   the only dashed line on the chart. */
 .plan-story-soc-forecast {
-  stroke: var(--text);
-  stroke-dasharray: 8 5;
+  stroke: var(--accent);
+  stroke-width: 1.75;
 }
 .plan-story-soc-dot.plan-story-soc-recorded { fill: var(--accent); }
-.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--text); }
+.plan-story-soc-dot.plan-story-soc-forecast { fill: var(--accent); }
 .plan-story-references line {
   stroke: var(--muted);
   stroke-width: 1.4;
   stroke-dasharray: 3 5;
 }
 .plan-story-references .plan-story-target {
-  stroke: var(--accent);
+  stroke: var(--muted);
   stroke-width: 1.5;
-  opacity: 0.72;
+  stroke-dasharray: none;
+  opacity: 1;
 }
 .plan-story-now line { stroke: var(--text); stroke-width: 1; opacity: 0.55; }
-.plan-story-action-ribbon { opacity: 0.88; stroke: var(--panel); stroke-width: 1; }
-.plan-story-ribbon-base.action-solar_charge { fill: var(--accent); }
-.plan-story-ribbon-base.action-grid_charge { fill: var(--winter); }
-.plan-story-ribbon-base.action-discharge { fill: var(--amber); }
-.plan-story-ribbon-base.action-self_consume { fill: var(--house); }
-.plan-story-ribbon-base.action-hold,
-.plan-story-ribbon-base.action-idle { fill: var(--muted); }
-.plan-story-ribbon-line { stroke: var(--panel); stroke-width: 2; opacity: 0.75; }
+/* Dagbaan: one solid ribbon per plan window, named in place (no hatches, no lookup). */
+.plan-story-action-ribbon { stroke: var(--panel); stroke-width: 1; }
+.plan-story-action-ribbon.action-solar_charge { fill: var(--accent); }
+.plan-story-action-ribbon.action-grid_charge { fill: var(--grid-charge); }
+.plan-story-action-ribbon.action-discharge { fill: var(--amber); }
+.plan-story-action-ribbon.action-self_consume { fill: var(--house); }
+/* Hold is a deliberate plan (solid grey); idle is "nothing planned" (an empty outline), so the two
+   differ in shape as well as tone. */
+.plan-story-action-ribbon.action-hold { fill: var(--muted); }
+.plan-story-action-ribbon.action-idle { fill: none; stroke: var(--muted); stroke-dasharray: 3 2; }
+.plan-story-action-label { fill: var(--text); font-size: 12px; font-weight: 600; }
 .plan-story-actual-key { border-top-color: var(--accent); }
-.plan-story-forecast-key { border-top-color: var(--text); border-top-style: dashed; }
-.legend-dot.plan-story-legend-action {
-  width: 18px;
-  height: 8px;
-  border-radius: 3px;
-}
-.plan-story-legend-action.action-hold {
-  background-color: var(--muted);
-  background-image: repeating-linear-gradient(
-    90deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-solar_charge {
-  background-color: var(--accent);
-  background-image: repeating-linear-gradient(
-    30deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-grid_charge {
-  background-color: var(--winter);
-  background-image: repeating-linear-gradient(
-    60deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-discharge {
-  background-color: var(--amber);
-  background-image: repeating-linear-gradient(
-    90deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-self_consume {
-  background-color: var(--house);
-  background-image: repeating-linear-gradient(
-    120deg, transparent 0 4px, var(--panel) 4px 6px
-  );
-}
-.plan-story-legend-action.action-idle {
-  background-color: var(--muted);
-  background-image: repeating-linear-gradient(
-    150deg, transparent 0 4px, var(--panel) 4px 6px
-  );
+.plan-story-forecast-key { border-top-color: var(--accent); border-top-width: 1px; }
+.legend-dot.plan-story-legend-action { width: 18px; height: 8px; border-radius: 3px; }
+.plan-story-legend-action.action-solar_charge { background-color: var(--accent); }
+.plan-story-legend-action.action-grid_charge { background-color: var(--grid-charge); }
+.plan-story-legend-action.action-discharge { background-color: var(--amber); }
+.plan-story-legend-action.action-self_consume { background-color: var(--house); }
+.plan-story-legend-action.action-hold { background-color: var(--muted); }
+.plan-story-legend-action.action-idle { background-color: transparent; border: 1.5px dashed var(--muted); }
+/* Named in the chart already: off the legend on wide screens, back on a phone where the chart
+   text is too large for in-place labels. */
+.legend-item.legend-item-inplace { display: none; }
+@media (max-width: 520px) {
+  .legend-item.legend-item-inplace { display: inline-flex; }
+  .plan-story-action-label { display: none; }
 }
 @media (max-width: 520px) {
   .plan-story { padding: 12px; }
@@ -813,7 +770,7 @@ body {
   );
 }
 .seg-grid_charge {
-  background: var(--winter); /* blue = topped up from the grid (bought) */
+  background: var(--grid-charge); /* violet = topped up from the grid (bought); blue means cheap */
   background-image: repeating-linear-gradient(
     60deg, transparent 0 2px, var(--text) 2px 3.5px, transparent 3.5px 5px
   );
@@ -1227,8 +1184,13 @@ body {
   position: absolute; top: -14px; bottom: 0; width: 0; border-left: 1.5px solid var(--summer);
 }
 .car-timeline-flag {
-  position: absolute; top: -14px; left: -1px; font-size: 0.8rem; line-height: 1; color: var(--summer-text);
+  position: absolute; top: -14px; left: -1px; line-height: 1; color: var(--summer-text);
 }
+.car-timeline-flag svg { width: 12px; height: 12px; display: block; }
+/* One status mark everywhere (check / cross), replacing the ✓ ✗ glyphs. */
+.status-mark { flex: none; width: 14px; height: 14px; vertical-align: -2px; }
+.is-ok .status-mark, .ok .status-mark { color: var(--green-text); }
+.is-missing .status-mark, .fail .status-mark { color: var(--amber-text); }
 
 /* Compact dashboard variant of the car card (feat/ux-batch-3): the "Open Car →" link sits under
    the advice, dropping the windows/timeline detail (see CarCard.tsx). No extra styling needed
@@ -1475,7 +1437,6 @@ body {
   border-radius: 8px;
   padding: 5px 12px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .nav-btn:hover { color: var(--text); background: var(--panel-2); }
 .nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1484,6 +1445,24 @@ body {
    thing among the five. inline-flex keeps the dot vertically centred with the label. */
 .nav-btn-car { display: inline-flex; align-items: center; }
 .nav-btn-car .car-dot { margin-right: 6px; }
+
+/* Reserve two touch targets in the first row so chat never obscures the chart. */
+@media (max-width: 680px) {
+  .app, .app.energy-dashboard { padding: 10px 10px 48px; }
+  .app .topbar { padding: 10px; gap: 6px; margin-bottom: 12px; }
+  .topbar h1 {
+    flex: 1 0 100%;
+    padding-right: 88px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-size: clamp(1rem, 5vw, 1.2rem);
+  }
+  .topbar .notif-bell-wrap { position: absolute; top: 10px; right: 10px; }
+  .topbar .notif-panel { max-width: calc(100vw - 40px); }
+  .topbar .nav { width: 100%; justify-content: space-between; gap: 0; }
+  .topbar .nav-btn { padding-inline: clamp(4px, 1.6vw, 12px); }
+}
 
 /* Manage sub-nav: a slim segmented switch between Settings · System · Audit (the three folded
    surfaces). Reuses the nav-btn token language so it reads as the same family, one level down. */
@@ -1880,6 +1859,17 @@ body {
 .settings-shell { margin-top: 20px; padding-bottom: 76px; }
 
 /* Access-token bar (only when the app is protected) — sits above the two panes. */
+.settings-connections { margin-bottom: 20px; }
+.settings-connections dl { margin: 8px 0 12px; }
+.settings-connections dl > div {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.settings-connections dt, .settings-connections dd span { color: var(--muted); }
+.settings-connections dd {
+  margin: 0 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; min-width: 0;
+}
 .settings-access-bar {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; margin-bottom: 16px; box-shadow: var(--shadow);
@@ -2091,6 +2081,54 @@ body {
 .setup-wizard-error { margin: 0; font-size: 0.85rem; color: var(--danger); }
 .setup-wizard-success { margin: 0; font-size: 0.85rem; color: var(--accent-text); }
 .setup-battery-save { align-self: flex-start; margin-top: 4px; }
+
+/* #294 location step, #295 EV + end screen, LAN discovery. */
+.setup-location-wizard, .setup-ev-wizard, .setup-discovery {
+  display: flex; flex-direction: column; gap: 8px; margin-top: 8px;
+}
+.setup-discovery {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px;
+  background: var(--panel);
+}
+.setup-discovery h3, .setup-done h3 { margin: 0; font-size: 1rem; }
+.setup-discovery-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.setup-discovery-device {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  border-top: 1px solid var(--border); padding-top: 8px;
+}
+.setup-discovery-device-main { flex: 1 1 14rem; display: flex; flex-direction: column; font-size: 0.9rem; }
+.setup-discovery-device-meta { color: var(--muted); font-size: 0.8rem; }
+.setup-discovery-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-coords { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.setup-coords > div { display: flex; flex-direction: column; gap: 4px; }
+.setup-coords .setup-field-input { max-width: 10rem; }
+.setup-forecast-note { margin: 0; font-size: 0.9rem; font-weight: 600; }
+.setup-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup-done {
+  border: 1px solid var(--accent-text); border-radius: 12px; padding: 14px 16px; margin: 0 0 16px;
+  display: flex; flex-direction: column; gap: 8px; background: var(--panel);
+}
+.setup-done p { margin: 0; line-height: 1.5; }
+.setup-map {
+  position: relative; overflow: hidden; width: 100%; max-width: 32rem; border-radius: 10px;
+  border: 1px solid var(--border); background: #dfe7ea; cursor: crosshair; touch-action: none;
+  user-select: none;
+}
+.setup-map-tile { position: absolute; width: 256px; height: 256px; pointer-events: none; }
+.setup-map-pin {
+  position: absolute; width: 18px; height: 18px; margin: -18px 0 0 -9px; border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg); background: var(--danger); border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); pointer-events: none;
+}
+.setup-map-zoom { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+.setup-map-zoom button {
+  width: 30px; height: 30px; border-radius: 6px; border: 1px solid #888; background: #fff; color: #111;
+  font-size: 1.1rem; line-height: 1; cursor: pointer;
+}
+.setup-map-attribution {
+  position: absolute; right: 0; bottom: 0; padding: 1px 6px; font-size: 0.7rem;
+  background: rgba(255, 255, 255, 0.85); color: #222;
+}
 
 /* Advanced disclosure at the section's end (replaces the old global "Show advanced" toggle). */
 .settings-advanced { margin-top: 22px; }
@@ -3059,7 +3097,7 @@ body {
   margin: 0; font-size: 0.88rem; color: var(--muted); display: flex; align-items: center;
   flex-wrap: wrap; gap: 4px;
 }
-.advice-done-check { color: var(--green-text); font-weight: 700; }
+.advice-done-check { color: var(--green-text); vertical-align: -3px; }
 .advice-undo {
   font: inherit; font-size: 0.78rem; color: var(--accent-text); background: transparent;
   border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
@@ -3409,7 +3447,6 @@ body {
   font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.money-card-value.is-good { color: var(--green-text); }
 .money-card-value.is-calm { color: var(--text); font-size: 1.15rem; }
 .money-card-none { color: var(--muted); font-size: 0.95rem; }
 .money-card-days { color: var(--muted); font-size: 0.75rem; }
@@ -3505,8 +3542,19 @@ body {
 .opp-trading { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .opp-trading-title { margin: 0 0 4px; font-size: 1rem; }
 .trading-back { margin-bottom: 8px; }
-@media (max-width: 520px) {
-  .chat-fab { right: 12px; bottom: 12px; padding: 9px 14px; }
+@media (max-width: 680px) {
+  .chat-fab {
+    position: absolute;
+    top: 20px;
+    right: 64px;
+    bottom: auto;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .chat-fab span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }
 
 /* Settings → Access & security → Remote access (#501). */
@@ -3530,3 +3578,209 @@ body {
 .remote-pair img { background: #fff; border-radius: 8px; }
 .remote-phone-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .remote-phone-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* ---- Stroom nu (dashboard alignment) ---- */
+.price-now {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 18px; box-shadow: var(--shadow); margin: 12px 0;
+}
+.price-now-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 2px; }
+.price-now-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 4px; }
+.price-now-price { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.price-now-unit { color: var(--muted); font-size: 14px; }
+.price-now-line { margin: 2px 0; font-size: 14px; color: var(--muted); }
+.price-tier-chip {
+  display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px;
+  align-self: center;
+}
+.price-tier-cheap { background: var(--price-cheap-soft); color: var(--price-cheap-text); }
+.price-tier-normal { background: var(--price-normal-soft); color: var(--price-normal-text); }
+.price-tier-expensive { background: var(--price-expensive-soft); color: var(--price-expensive-text); }
+
+/* ---- Vandaag verbruikt (dashboard alignment) ---- */
+.usage-today {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 18px; box-shadow: var(--shadow); margin: 12px 0;
+}
+.usage-today-title { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.usage-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--panel-2); }
+.usage-seg { display: block; height: 100%; }
+.usage-battery { background: var(--accent); }
+.usage-solar { background: var(--summer); }
+.usage-grid { background: var(--muted); }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.usage-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.usage-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.usage-car { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+
+/* --- Insights redesign (2026-12-13): bill hero, money per consumer, moments, collapsibles --- */
+.bill-hero {
+  background: var(--price-cheap-soft); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 18px; margin: 4px 0 14px;
+}
+.bill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; }
+.bill-label { font-size: 0.85rem; color: var(--muted); }
+.bill-big { font-size: 1.9rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+.bill-note { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
+.w-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 14px;
+}
+.cost-stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 2px 0 8px; background: var(--panel-2); }
+.cost-stack i { display: block; height: 100%; }
+.cost-sub { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.tip-hint { display: block; }
+.tip-eur { color: var(--accent-text, var(--accent)); white-space: nowrap; }
+.moment { border-left: 4px solid var(--price-expensive); padding: 4px 0 4px 10px; margin: 8px 0; }
+.moment-house { border-left-color: var(--amber, var(--summer)); }
+.moment b { font-weight: 650; }
+.insights-act > .cost-tips { margin-bottom: 10px; }
+.insights-more { margin-top: 10px; }
+.insights-more > summary {
+  cursor: pointer; padding: 10px 2px; list-style-position: inside; min-height: 44px;
+}
+.insights-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.insights-detail {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 4px 18px; margin: 14px 0;
+}
+.insights-detail[open] { padding-bottom: 16px; }
+.insights-detail-body { display: flex; flex-direction: column; gap: 14px; }
+.insights-block-title { margin: 8px 0 10px; }
+.score-name { margin: 0; font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+
+/* Dashboard redesign, phase 1 (2026-12-13) ------------------------------------------------ */
+/* One secondary button style (the saldering choice used unstyled native buttons). */
+.btn-secondary {
+  font: inherit; font-weight: 600; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 16px; cursor: pointer;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+.btn-secondary:hover:not(:disabled) { border-color: var(--muted); }
+.btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-secondary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Saldering is one card: its title sat bare on the sky backdrop (dark on dark) and the choice
+   below it was a second card. */
+.saldering-card {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; margin: 0 0 12px;
+}
+.saldering-card h2 { font-size: 1.05rem; margin: 0 0 6px; }
+.saldering-card > p { margin: 0 0 8px; color: var(--muted); }
+.saldering-card details { margin: 0 0 4px; }
+.saldering-card .export-model-banner {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+  box-shadow: none; padding: 12px 0 0; margin: 12px 0 0;
+}
+.chat-fab svg { vertical-align: -3px; }
+
+/* Dashboard redesign, phase 2 (2026-12-13): the Hemelband ------------------------------------ */
+/* The hero sits over the sun-driven sky backdrop (SkyBackdrop, /api/sky): that IS the band's sky.
+   The frosted panel keeps text at AA on every sky; the ring and pill add what the band promised. */
+.hero-band { display: flex; align-items: center; gap: 16px; }
+.hero-band-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.hero-band-state { margin: 0; font-size: 0.88rem; line-height: 1.4; color: var(--text); }
+.battery-ring {
+  position: relative; flex: none; width: 92px; display: flex; flex-direction: column;
+  align-items: center; gap: 4px;
+}
+.battery-ring svg { width: 92px; height: 92px; display: block; }
+.battery-ring-track { fill: none; stroke: color-mix(in srgb, var(--muted) 25%, transparent); stroke-width: 9; }
+.battery-ring-fill { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray 0.6s ease; }
+.battery-ring-reserve { stroke: var(--text); stroke-width: 3; stroke-dasharray: 3 2; }
+.battery-ring-text {
+  position: absolute; top: 0; left: 0; width: 92px; height: 92px;
+  display: flex; align-items: center; justify-content: center;
+}
+.battery-ring-pct { font-weight: 700; font-size: 1.25rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.battery-ring-caption { font-size: 0.75rem; line-height: 1.25; color: var(--text); text-align: center; max-width: 110px; }
+@media (prefers-reduced-motion: reduce) { .battery-ring-fill { transition: none; } }
+@media (max-width: 480px) {
+  .hero-band { align-items: flex-start; gap: 12px; }
+  .battery-ring, .battery-ring svg, .battery-ring-text { width: 76px; }
+  .battery-ring svg, .battery-ring-text { height: 76px; }
+}
+.hero-control-row { display: flex; margin-top: 6px; }
+.control-pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(15, 25, 55, 0.08);
+}
+.control-pill:hover { border-color: var(--muted); }
+.control-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.control-pill-sep { color: var(--muted); }
+.control-pill-icon { flex: none; }
+.control-pill-action { color: var(--accent-text); }
+/* Manual is a choice, not a warning: white pill with a heavier outline, never amber. */
+.control-pill-manual { border: 2px solid var(--text); }
+/* Designed bad-day states: mist for stale data, amber frame for a battery that does not answer. */
+.band-stale .battery-ring { filter: grayscale(1); opacity: 0.7; }
+.band-fault { border-color: var(--amber); }
+.band-fault .battery-ring { opacity: 0.6; }
+
+/* The band IS a strip of sky (owner decision 2026-12-13, built 2026-12-14): it follows the sun at
+   home. Its own palette, deliberately darker than any data colour (day sky is not the "cheap" blue),
+   so white text stays AA (>= 7:1) on every phase in both themes. Inside the band the dark-theme
+   text tokens apply; the frosted panel look is gone. */
+.hero-sky {
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, 0.84);
+  --line: rgba(255, 255, 255, 0.3);
+  --panel: rgba(255, 255, 255, 0.14);
+  --accent: #5fd6bb;
+  --accent-text: #7fe3cb;
+  --amber-text: #ffd27a;
+  --green-text: #7fe3cb;
+  --error: #ffc2c2;
+  color: var(--text);
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: background 1.2s ease;
+}
+.hero-sky.sky-band-night { --sky-top: #18223a; --sky-bottom: #26334f; }
+.hero-sky.sky-band-dawn { --sky-top: #3f3552; --sky-bottom: #5a4058; }
+.hero-sky.sky-band-day { --sky-top: #24475e; --sky-bottom: #2f5670; }
+.hero-sky.sky-band-dusk { --sky-top: #4a3044; --sky-bottom: #5c3a40; }
+/* Daily moment: one small, true thing a day, in the band's sky style. */
+.moment-card {
+  border-radius: 16px; padding: 14px 18px; margin: 0 0 14px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.moment-title { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--text); }
+.moment-body { margin: 0; color: var(--muted); line-height: 1.45; }
+.moment-actions { display: flex; gap: 8px; margin-top: 4px; }
+.moment-btn {
+  min-height: 44px; padding: 0 16px; border-radius: 999px; font: inherit; font-weight: 600;
+  background: rgba(255, 255, 255, 0.16); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+}
+.moment-btn-quiet { background: transparent; }
+.moment-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.control-sheet {
+  border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(520px, calc(100vw - 24px));
+  background: var(--panel); color: var(--text); box-shadow: 0 24px 60px rgba(15, 25, 55, 0.3);
+}
+.control-sheet::backdrop { background: rgba(10, 15, 30, 0.45); }
+.control-sheet-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 8px;
+}
+.control-sheet-head h2 { margin: 0; font-size: 1.15rem; }
+.control-sheet-close {
+  border: 0; background: transparent; color: var(--muted); font-size: 1.6rem; line-height: 1;
+  min-width: 44px; min-height: 44px; cursor: pointer;
+}
+.control-option { margin: 0 12px 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.control-option h3 { margin: 0 0 4px; font-size: 1rem; display: flex; align-items: center; gap: 6px; }
+.control-option h3 svg { width: 16px; height: 16px; }
+.control-option p { margin: 0 0 10px; color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+.control-option-current { border: 2px solid var(--accent); }
+.control-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.control-field { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; }
+.control-field select, .control-field input {
+  font: inherit; min-height: 40px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+.control-result { margin: 4px 18px 16px; min-height: 1.4em; font-size: 0.9rem; font-weight: 600; }
+.control-result-failed, .control-result-forbidden { color: var(--error); }

@@ -59,11 +59,12 @@ arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy conne
   are dropped before the app sees them.
 
 **Enrolment, tunnel and certificate (#501, backend):** no configuration on the Mini beyond the
-invite code. An admin, signed in with a password on the LAN, opens **Settings → Access &
-security → Remote access**, enters the code and is done: enrolling switches remote access on at
+invite code. An admin, signed in with a password on the LAN, opens **Settings → Remote access**
+(`#manage/settings/remote`), follows the three steps there (with a link to the relay), enters the code and is done: enrolling switches remote access on at
 once. The same screen shows the address, the tunnel state (with what to do for `clock_wrong` and
 `revoked`), the certificate's expiry, a warning if it does not match the pinned key, and lets the
-admin switch it off or disconnect. An access token gets a "sign in with your password" hint
+admin switch it off or disconnect. An access token gets a "sign in with your password" hint, with a button that forgets the token
+in this browser only (it never calls logout, which would revoke a token that scripts may share)
 instead. The screen uses the admin-only and session-only `/api/remote` routes:
 
 | Route | What |
@@ -77,7 +78,7 @@ instead. The screen uses the admin-only and session-only `/api/remote` routes:
 (10 minutes, single use) plus this page's LAN address, the remote address and the TLS pins. The
 app scans it at home and claims its device token over the LAN. The list below shows every paired
 phone (name, user, last use, expired) with **Remove**. Every other user pairs their own phone the
-same way from **Manage → Profile** (a password session; the code is minted for them, so the phone
+same way from **Settings → Remote access** (a password session; the code is minted for them, so the phone
 is theirs) and sees and removes only their own phones there. The flow, the signature format, the error
 states and shared test vectors are in [`remote-pairing.md`](remote-pairing.md).
 

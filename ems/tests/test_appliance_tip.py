@@ -7,7 +7,12 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ems.consumers.start_advice import scoring_from_settings
-from ems.detectors import APPLIANCE_TIP_KWH, appliance_advice, appliance_tip_today
+from ems.detectors import (
+    APPLIANCE_TIP_KWH,
+    appliance_advice,
+    appliance_advice_ahead,
+    appliance_tip_today,
+)
 from ems.notify import PUSH_KEYS
 
 TZ = ZoneInfo("Europe/Amsterdam")
@@ -148,3 +153,64 @@ def test_dashboard_and_morning_push_share_the_advice():
     assert appliance_advice(slots, now=DAY.replace(hour=11)) is not None
     assert appliance_tip_today(slots, now=DAY.replace(hour=11)) is None
     assert appliance_advice(slots, now=DAY.replace(hour=16)) is None
+
+
+# --- Dashboard alignment: one advice for web Home + app, next 24 h (past midnight) ---
+
+def _two_days(price_at):
+    return [Slot(DAY + timedelta(minutes=15 * i), price_at(i % 96)) for i in range(192)]
+
+
+def test_ahead_advice_looks_past_midnight():
+    # Evening now (21:00), cheapest at 02:00-04:00 tomorrow.
+    slots = _two_days(lambda i: 0.08 if 8 <= i < 16 else 0.30)
+    advice = appliance_advice_ahead(slots, now=DAY.replace(hour=21))
+    assert advice is not None and advice["kind"] == "shift"
+    assert advice["start"] == (DAY + timedelta(days=1, hours=2)).isoformat()
+    assert advice["saving_eur"] > 0.10 and advice["horizon_hours"] == 24
+    # The push keeps its today-only contract: nothing cheap is left today.
+    assert appliance_advice(slots, now=DAY.replace(hour=21)) is None
+
+
+def test_ahead_advice_says_now_when_the_cheapest_window_starts_now():
+    slots = _two_days(_cheap_afternoon)
+    advice = appliance_advice_ahead(slots, now=DAY.replace(hour=14, minute=5))
+    assert advice is not None and advice["kind"] == "now"
+
+
+def test_ahead_advice_is_flat_when_it_hardly_matters():
+    slots = _two_days(lambda i: 0.25 + (i % 2) * 0.001)
+    advice = appliance_advice_ahead(slots, now=DAY.replace(hour=9, minute=5))
+    assert advice is not None and advice["kind"] in ("flat", "now")
+    assert advice["saving_eur"] < 0.10
+
+
+def test_ahead_advice_respects_quiet_hours_and_fixed_backup():
+    slots = _two_days(lambda i: 0.08 if 8 <= i < 16 else 0.30)
+    scoring = scoring_from_settings({"consumers.quiet_hours": "22:00-07:00"}, site_tz=TZ)
+    advice = appliance_advice_ahead(slots, now=DAY.replace(hour=21), scoring=scoring)
+    assert advice is not None
+    start = datetime.fromisoformat(advice["start"])
+    assert start.hour >= 7 and start.hour < 22
+    backup = [Slot(s.start, s.eur_per_kwh, "fixed_backup") for s in slots]
+    assert appliance_advice_ahead(backup, now=DAY.replace(hour=21)) is None
+
+
+def test_ahead_advice_says_solar_only_when_half_the_run_is_on_solar():
+    from ems.consumers.start_advice import StartAdviceScoring
+
+    slots = _two_days(lambda i: 0.25)
+
+    def scoring(solar_quarters: range) -> StartAdviceScoring:
+        noon = DAY.replace(hour=12)
+        p50 = {noon + timedelta(minutes=15 * q): 4000.0 for q in solar_quarters}
+        load = {s.start: 0.0 for s in slots}
+        return StartAdviceScoring(p50_w_by_slot=p50, load_w_by_slot=load, site_tz=TZ)
+
+    now = DAY.replace(hour=9, minute=5)
+    one = appliance_advice_ahead(slots, now=now, scoring=scoring(range(1)))
+    assert one is not None and one["solar_slots"] == 1 and one["uses_solar"] is False
+    six = appliance_advice_ahead(slots, now=now, scoring=scoring(range(6)))
+    assert six is not None and six["solar_slots"] == 6 and six["uses_solar"] is True
+    plain = appliance_advice_ahead(slots, now=now)
+    assert plain is not None and plain["solar_slots"] == 0 and plain["uses_solar"] is False

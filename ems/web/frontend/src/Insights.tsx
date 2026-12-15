@@ -1,17 +1,32 @@
-// Insights view: the three energy scores (self-consumption, CO₂, best-price) + where every kWh
-// went, over a day/week/month/year. Fetches /api/report only on mount + when the period/date
-// changes — never on the dashboard poll, so it adds no recurring device load (figures are rolled up
-// from recorded history server-side). Every score explains itself (the "why").
+// Insights view (redesign 2026-12-13): one period control, then the household's journey to a lower
+// bill — your bill · where the money went · expensive moments · what you can do (incl. the full
+// Kansen list, which used to be its own tab) · how well the system did (the three scores) · energy
+// in detail (charts, flows, how the saving is calculated, gas, tariff assumptions; collapsed).
+// The iOS app shows the same blocks in the same order with the same words. Fetches /api/report
+// only on mount + when the period/date changes — never on the dashboard poll, so it adds no
+// recurring device load (figures are rolled up from recorded history server-side).
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { BatteryCyclesCard } from "./BatteryCycles";
+import { WeekDigest } from "./WeekDigest";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection } from "./FinanceSection";
+import { eur, eurDigits, eurWhole } from "./format";
 import { HeatingAdvice } from "./HeatingAdvice";
 import { localized } from "./i18n";
+import {
+  BillHero,
+  CostTips,
+  type CostInsights,
+  ExpensiveMoments,
+  MONEY_T,
+  MoneyWhere,
+} from "./InsightsMoney";
+import { Opportunities } from "./Opportunities";
 import { scoreBand, ScoreRing } from "./ScoreRing";
-import { ringLabel, scoreCaption, splitExplanation } from "./scoreCopy";
-import { WeekDigest } from "./WeekDigest";
+import { ringLabel, scoreCaption, scoreName, splitExplanation } from "./scoreCopy";
+import { SinceInstallCard } from "./InsightsSinceInstall";
 
 type Score = {
   key: string;
@@ -65,6 +80,7 @@ type Report = {
   gas?: GasSummary | null;
   tariff_policy?: TariffPolicy;
   tariff_warnings?: TariffWarning[];
+  costs?: CostInsights | null;
 };
 
 export type Period = "day" | "week" | "month" | "year";
@@ -109,15 +125,20 @@ const T = localized({
     less: "Minder",
     more: "Meer",
     jump: "Naar sectie",
-    nav: { week: "Week", scores: "Scores", energy: "Energie", gas: "Gas", money: "Geld" },
+    nav: { bill: "Rekening", money: "Geld", moments: "Momenten", act: "Doen", scores: "Systeem", detail: "Detail" },
+    scoresTitle: "Hoe goed je systeem werkte",
+    detailTitle: "Energie in detail",
+    detailSub: "Grafieken, waar elke kWh heen ging, hoe de besparing is berekend",
+    allOpps: "Alle kansen",
+    allOppsSub: "Simulaties op je eigen meetdata, rekenhulp, apparaten en handelen",
     gasTitle: (partial: boolean) => `Gas${partial ? " (tot nu toe)" : ""}`,
     gasWindow: "verbruikt in deze periode",
     gasKwh: "energie-equivalent",
     gasCost: "kosten",
     gasHint: "Verwarming is meestal de grootste energiekost die overblijft — zie de CO₂-score.",
-    gasYear: (m3: string, eur: number) => ` Bij ${m3} m³/dag is dat ongeveer €${eur}/jaar.`,
+    gasYear: (m3: string, v: string) => ` Bij ${m3} m³/dag is dat ongeveer ${v} per jaar.`,
     title: "Inzichten",
-    sub: "Je energiescores en waar elke kWh heen ging.",
+    sub: "Wat je betaalde, waar het heen ging en wat je kunt doen.",
     periodAria: "Rapportageperiode",
     chooseAria: "Kies een periode",
     prev: "Vorige periode",
@@ -126,7 +147,7 @@ const T = localized({
     loading: "Laden…",
     empty: (p: Period) => `Nog geen energie gemeten voor ${NL_THIS[p]}.`,
     tariffNote: (included: boolean, imp: string, exp: string) =>
-      `Tariefaannames 2027: invoerkosten ${included ? "inbegrepen in het leveranciersbedrag" : `+€${imp}/kWh`}; exportkosten −€${exp}/kWh.`,
+      `Tariefaannames 2027: invoerkosten ${included ? "inbegrepen in het leveranciersbedrag" : `+${imp} per kWh`}; exportkosten −${exp} per kWh.`,
     waitingSun: "Wachten op de zon",
     buildsUp: "Scores groeien mee met de dag.",
     ariaEarly: (label: string) => `${label}: de dag is net begonnen`,
@@ -136,7 +157,7 @@ const T = localized({
     cameFrom: "Kwam van",
     wentTo: "Ging naar",
     flow: { solar: "Zon", grid: "Net", battery: "Batterij", house: "Huis", car: "Auto", exported: "Teruggeleverd", charged: "Batterij geladen" },
-    leak: (k: string) => `⚠ ${k} ging van de batterij naar de auto — de autobeveiliging hoort dit te voorkomen.`,
+    leak: (k: string) => `${k} ging van de batterij naar de auto — de autobeveiliging hoort dit te voorkomen.`,
     windowNote: (n: string) =>
       `Stromen getoond voor de ${n} (oudere details worden niet bewaard); de scores hierboven gaan over het hele jaar.`,
     sectionAria: "Inzichten en rapportage",
@@ -155,15 +176,20 @@ const T = localized({
     less: "Less",
     more: "More",
     jump: "Jump to section",
-    nav: { week: "Week", scores: "Scores", energy: "Energy", gas: "Gas", money: "Money" },
+    nav: { bill: "Bill", money: "Money", moments: "Moments", act: "Act", scores: "System", detail: "Detail" },
+    scoresTitle: "How well your system did",
+    detailTitle: "Energy in detail",
+    detailSub: "Charts, where every kWh went, how the saving is calculated",
+    allOpps: "All opportunities",
+    allOppsSub: "Simulations on your own meter data, calculator, appliances and trading",
     gasTitle: (partial: boolean) => `Gas${partial ? " (so far)" : ""}`,
     gasWindow: "used this window",
     gasKwh: "energy-equivalent",
     gasCost: "cost",
     gasHint: "Heating is typically the biggest energy cost left — see the CO₂ score.",
-    gasYear: (m3: string, eur: number) => ` At ${m3} m³/day, that is roughly €${eur}/year.`,
+    gasYear: (m3: string, v: string) => ` At ${m3} m³/day, that is roughly ${v} a year.`,
     title: "Insights",
-    sub: "Your energy scores and where every kWh went.",
+    sub: "What you paid, where it went and what you can do.",
     periodAria: "Reporting period",
     chooseAria: "Choose a period",
     prev: "Previous period",
@@ -172,7 +198,7 @@ const T = localized({
     loading: "Loading…",
     empty: (p: Period) => `No energy recorded for this ${PERIOD_WORD[p][1]} yet.`,
     tariffNote: (included: boolean, imp: string, exp: string) =>
-      `2027 tariff assumptions: import fees ${included ? "included in the provider total" : `+€${imp}/kWh`}; export fees −€${exp}/kWh.`,
+      `2027 tariff assumptions: import fees ${included ? "included in the provider total" : `+${imp} per kWh`}; export fees −${exp} per kWh.`,
     waitingSun: "Waiting for the sun",
     buildsUp: "Scores build as the day fills in.",
     ariaEarly: (label: string) => `${label}: the day's just starting`,
@@ -182,7 +208,7 @@ const T = localized({
     cameFrom: "Came from",
     wentTo: "Went to",
     flow: { solar: "Solar", grid: "Grid", battery: "Battery", house: "House", car: "Car", exported: "Exported", charged: "Battery charged" },
-    leak: (k: string) => `⚠ ${k} went from the battery into the car — the car-guard should prevent this.`,
+    leak: (k: string) => `${k} went from the battery into the car — the car-guard should prevent this.`,
     windowNote: (n: string) =>
       `Flows shown for the ${n} (older detail isn’t kept); the scores above cover the full year.`,
     sectionAria: "Insights and reporting",
@@ -211,6 +237,22 @@ function trendLabel(trend: Trend, period: Period): string {
 // A warm one-line summary of the window, synthesised from the flows + scores (goal A: motivation).
 // Day-just-starting (period=day, window still in progress, <1 kWh measured): a night reading is
 // not a verdict — "You ran 0%… cut 0%…" at 00:30 read as failure in production. Calm line instead.
+function FlowBalance({flows, title, direction}: {
+  flows: Flows; title: string; direction: "in" | "out";
+}) {
+  const values = direction === "in"
+    ? [[flows.solar_kwh, "var(--summer)"], [flows.grid_import_kwh, "var(--winter)"],
+       [flows.battery_discharge_kwh, "var(--accent)"]] as const
+    : [[flows.home_kwh, "var(--house)"], [flows.car_kwh, "var(--car)"],
+       [flows.grid_export_kwh, "var(--winter)"], [flows.battery_charge_kwh, "var(--accent)"]] as const;
+  return <div>
+    <div className="flow-col-head">{title}</div>
+    <div className="resident-flow" aria-hidden="true">
+      {values.map(([kwh,color]) => kwh > 0 && <span key={color} style={{flex:kwh,background:color}}/>)}
+    </div>
+  </div>;
+}
+
 function isEarlyDay(period: string, report: Report, f: Flows): boolean {
   return period === "day" && report.partial && (f.home_kwh ?? 0) < 1.0;
 }
@@ -365,7 +407,7 @@ function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
           <div className="gas-tile-name">{T.gasKwh}</div>
         </div>
         <div className="gas-tile" data-testid="gas-eur">
-          <div className="gas-tile-val">€{gas.eur.toFixed(2)}</div>
+          <div className="gas-tile-val">{eur(gas.eur)}</div>
           <div className="gas-tile-name">{T.gasCost}</div>
         </div>
         <div className="gas-tile" data-testid="gas-co2">
@@ -376,7 +418,7 @@ function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
       <p className="gas-hint">
         {T.gasHint}
         {gas.daily_m3 != null && gas.annualized_eur != null &&
-          T.gasYear(gas.daily_m3.toFixed(1), gas.annualized_eur)}
+          T.gasYear(gas.daily_m3.toFixed(1), eurWhole(gas.annualized_eur))}
       </p>
     </div>
   );
@@ -385,13 +427,25 @@ function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
 export function Insights({
   canOperate = true,
   initialPeriod = "day",
-}: { canOperate?: boolean; initialPeriod?: Period } = {}) {
+  openOpportunities = false,
+  onOpenSettings,
+  onOpenTrading,
+}: {
+  canOperate?: boolean;
+  initialPeriod?: Period;
+  // #opportunities (the former Kansen tab) lands here with the full list open.
+  openOpportunities?: boolean;
+  onOpenSettings?: (section: string) => void;
+  onOpenTrading?: () => void;
+} = {}) {
   const [period, setPeriod] = useState<Period>(initialPeriod);
   const [anchor, setAnchor] = useState<string>(todayStr());
   const [report, setReport] = useState<Report | null>(null);
   const [prevReport, setPrevReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [oppsOpen, setOppsOpen] = useState(openOpportunities);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -442,30 +496,35 @@ export function Insights({
   const f = report?.flows;
   const hasData = !!f && f.has_data;
 
-  // Which sections actually exist right now (Gas only when the report has gas data; everything
-  // past "Week" needs hasData) — the nav only ever links to something that's really on the page.
-  // Ordered to match the page's actual top-to-bottom order (Gas sits before Money in the stack
-  // today — see the "no reordering" note below) so the active-section scan and each tap's
-  // direction stay sane.
-  const sections: NavSection[] = [{ id: "insights-sec-week", label: T.nav.week }];
+  // Scroll to the full Kansen list when the app opened Insights from #opportunities.
+  const reportReady = !!report || !!error;
+  useEffect(() => {
+    if (!openOpportunities || !reportReady) return;
+    setOppsOpen(true);
+    const t = window.setTimeout(() => scrollToSection("insights-sec-act"), 50);
+    return () => window.clearTimeout(t);
+  }, [openOpportunities, reportReady]);
+
+  // Which sections exist right now, in page order — the nav only links to what's on the page.
+  const sections: NavSection[] = [];
   if (report && hasData && f) {
-    // Money leads (UX review PR 4): what it cost and saved, before scores and energy detail.
-    sections.push({ id: "insights-sec-money", label: T.nav.money });
-    sections.push({ id: "insights-sec-scores", label: T.nav.scores });
-    sections.push({ id: "insights-sec-energy", label: T.nav.energy });
-    if (report.gas) sections.push({ id: "insights-sec-gas", label: T.nav.gas });
+    sections.push({ id: "insights-sec-bill", label: T.nav.bill });
+    if (report.costs !== undefined || report.gas)
+      sections.push({ id: "insights-sec-money", label: T.nav.money });
+    if (report.costs?.has_prices) sections.push({ id: "insights-sec-moments", label: T.nav.moments });
   }
-  // #224 Appliances card stays on the page (below Insights h2 for heading-order) but is
-  // intentionally omitted from sticky nav: a short last section steals aria-current at the
-  // bottom (useSectionNav bottom rule) so What-if can never become current.
+  if (report || error) sections.push({ id: "insights-sec-act", label: T.nav.act });
+  if (report && hasData && f) {
+    sections.push({ id: "insights-sec-scores", label: T.nav.scores });
+    sections.push({ id: "insights-sec-detail", label: T.nav.detail });
+  }
   const { activeId, visible } = useSectionNav(sections);
+  const early = report && f ? isEarlyDay(period, report, f) : false;
+  const line = report && f ? headline(report, f, early) : "";
 
   return (
     <section className="insights" data-testid="insights" data-density-surface="insights" aria-label={T.sectionAria}>
       {visible && sections.length > 1 && <SectionNav sections={sections} activeId={activeId} />}
-      <div id="insights-sec-week">
-        <WeekDigest canOperate={canOperate} />
-      </div>
       <div className="insights-head">
         <div>
           <h2 className="card-title">{T.title}</h2>
@@ -525,124 +584,41 @@ export function Insights({
 
       {report && hasData && f && (
         <>
-          {headline(report, f, isEarlyDay(period, report, f)) && (
-            <p className="insights-headline" data-testid="insights-headline">
-              {headline(report, f, isEarlyDay(period, report, f))}
-            </p>
-          )}
-          {report.tariff_policy && (
-            <p className="insights-tariff-note" data-testid="tariff-policy-note">
-              {T.tariffNote(
-                report.tariff_policy.price_includes_all_fees,
-                report.tariff_policy.import_fee_eur_per_kwh.toFixed(3),
-                report.tariff_policy.export_fee_eur_per_kwh.toFixed(3),
-              )}
-            </p>
-          )}
-          {report.tariff_warnings?.map((warning) => (
-            <p className="insights-warning" data-testid={`tariff-warning-${warning.code}`} key={warning.code}>
-              {warning.message}
-            </p>
-          ))}
+          {/* 1. Your bill */}
+          <div id="insights-sec-bill">
+            <BillHero period={period} anchor={anchor} />
+            <SinceInstallCard />
+          </div>
+
+          {/* 2. Where the money went */}
           <div id="insights-sec-money">
-            <FinanceSection period={period} anchor={anchor} />
+            <MoneyWhere
+              costs={report.costs}
+              gas={report.gas ? { m3: report.gas.m3, eur: report.gas.eur } : null}
+              period={period}
+            />
           </div>
 
-          {/* One consistent anatomy per card (B-37-style): ring | headline word | trend chip |
-              ONE detail line. The full explanation lives behind the ring's own hover tooltip AND
-              a "More" disclosure on the detail line (Settings' field-help idiom) — never as a
-              second/third paragraph, so a two-sentence score (CO₂ with a gas footnote) doesn't
-              tower over a one-sentence score (production screenshot: wall-of-text vs. an
-              almost-empty card side by side). */}
-          <div
-            id="insights-sec-scores"
-            className={`score-grid${loading ? " is-loading" : ""}`}
-            data-testid="score-grid"
-          >
-            {report.scores.map((s) => {
-              const early = isEarlyDay(period, report, f);
-              const value = early ? null : s.value;
-              const headlineWord = early ? T.waitingSun : (scoreCaption(s.key, s.value) ?? "—");
-              const trend = early ? null : scoreTrend(s, prevReport);
-              const detailText = early ? T.buildsUp : s.explanation;
-              return (
-              <div
-                key={s.key}
-                className={`score-card score-${scoreBand(value)}`}
-                data-density-kind="card"
-                data-testid={`score-${s.key}`}
-                data-state={early ? "early" : undefined}
-                role="group"
-                aria-label={early ? T.ariaEarly(s.label) : T.ariaScore(s.label, s.value)}
-              >
-                <ScoreRing
-                  value={value}
-                  label={ringLabel(s.key, s.label)}
-                  hint={early ? undefined : s.explanation}
-                  size={116}
-                  testId={`score-${s.key}-value`}
-                />
-                <div className="score-detail">
-                  <p className="score-headline" data-testid={`score-${s.key}-headline`}>
-                    {headlineWord}
-                  </p>
-                  {trend && (
-                    <div
-                      className={`score-trend score-trend-${trend.dir}`}
-                      data-testid={`score-${s.key}-trend`}
-                    >
-                      {trendLabel(trend, period)}
-                    </div>
-                  )}
-                  <ScoreDetailLine text={detailText} testId={`score-${s.key}-line`} />
-                </div>
-              </div>
-              );
-            })}
-          </div>
-
-          <div id="insights-sec-energy">
-            {report.series && (
-              <EnergyBehavior buckets={report.series} period={period} partial={report.partial} />
-            )}
-
-            <div className="flow-report" data-testid="flow-report">
-              <h3 className="card-title flow-title">
-                {T.whereTitle(report.partial)}
-              </h3>
-              <div className="flow-cols">
-                <div className="flow-col">
-                  <div className="flow-col-head">{T.cameFrom}</div>
-                  <FlowRow color="var(--summer)" label={T.flow.solar} val={f.solar_kwh} />
-                  <FlowRow color="var(--winter)" label={T.flow.grid} val={f.grid_import_kwh} />
-                  <FlowRow color="var(--accent)" label={T.flow.battery} val={f.battery_discharge_kwh} />
-                </div>
-                <div className="flow-col">
-                  <div className="flow-col-head">{T.wentTo}</div>
-                  <FlowRow color="var(--text)" label={T.flow.house} val={f.home_kwh} />
-                  <FlowRow color="var(--text)" label={T.flow.car} val={f.car_kwh} />
-                  <FlowRow color="var(--winter)" label={T.flow.exported} val={f.grid_export_kwh} />
-                  <FlowRow color="var(--accent)" label={T.flow.charged} val={f.battery_charge_kwh} />
-                </div>
-              </div>
-              {f.car_guard_leak_kwh > 0.05 && (
-                <p className="flow-warn" data-testid="leak-warn">
-                  {T.leak(kwh(f.car_guard_leak_kwh))}
-                </p>
-              )}
-              {f.window_note && (
-                <p className="flow-window-note" data-testid="flow-window-note">
-                  {T.windowNote(f.window_note)}
-                </p>
-              )}
+          {/* 3. Expensive moments */}
+          {report.costs?.has_prices && (
+            <div id="insights-sec-moments">
+              <ExpensiveMoments costs={report.costs} period={period} />
             </div>
-          </div>
+          )}
 
-          {/* The nav above is ordered to MATCH this page order (money → scores → energy → gas)
-              so the active-section tracking and the "next" direction of each tap stay sane. */}
-          {report.gas && (
-            <div id="insights-sec-gas">
-              <GasPanel gas={report.gas} partial={report.partial} />
+        </>
+      )}
+
+      {(report || error) && (
+          /* 4. What you can do: yearly tips, heating advice, then the full Kansen list. Shown
+             even before there is meter data — and when the report failed — so the Kansen list
+             (#opportunities, which fetches on its own) stays reachable. */
+          <div id="insights-sec-act" className="w-card insights-act">
+            <h3 className="card-title flow-title">{MONEY_T.actTitle}</h3>
+            {report && !error && <CostTips costs={report.costs} />}
+            {/* The weekly digest keeps its own week stepper and its one-tap tweak (#337). */}
+            <WeekDigest canOperate={canOperate} />
+            {report && !error && hasData && report.gas && (
               <HeatingAdvice
                 gas={report.gas}
                 partial={report.partial}
@@ -651,13 +627,156 @@ export function Insights({
                 windowEnd={report.window_end}
                 canOperate={canOperate}
               />
-            </div>
-          )}
-
-        </>
+            )}
+            <details
+              className="insights-more"
+              data-testid="insights-all-opps"
+              open={oppsOpen}
+              onToggle={(e) => setOppsOpen((e.currentTarget as HTMLDetailsElement).open)}
+            >
+              <summary>
+                <b>{T.allOpps}</b>
+                <span className="cost-sub"> · {T.allOppsSub}</span>
+              </summary>
+              {oppsOpen && (
+                <Opportunities
+                  canOperate={canOperate}
+                  onOpenSettings={onOpenSettings ?? (() => undefined)}
+                  onOpenTrading={onOpenTrading}
+                />
+              )}
+            </details>
+          </div>
       )}
 
-      {/* What-if and the appliances card moved to Kansen (UX review PR 5). */}
+      {report && hasData && f && (
+        <>
+          {/* 5. How well the system did — the three scores. */}
+          <div id="insights-sec-scores">
+            <h3 className="card-title insights-block-title">{T.scoresTitle}</h3>
+            {line && (
+              <p className="insights-headline" data-testid="insights-headline">
+                {line}
+              </p>
+            )}
+            {/* One consistent anatomy per card (B-37-style): ring | name | headline word | trend
+                chip | ONE detail line; the rest of the explanation behind "More". */}
+            <div className={`score-grid${loading ? " is-loading" : ""}`} data-testid="score-grid">
+              {report.scores.map((s) => {
+                const value = early ? null : s.value;
+                const headlineWord = early ? T.waitingSun : (scoreCaption(s.key, s.value) ?? "—");
+                const trend = early ? null : scoreTrend(s, prevReport);
+                const detailText = early ? T.buildsUp : s.explanation;
+                const name = scoreName(s.key, s.label);
+                return (
+                  <div
+                    key={s.key}
+                    className={`score-card score-${scoreBand(value)}`}
+                    data-density-kind="card"
+                    data-testid={`score-${s.key}`}
+                    data-state={early ? "early" : undefined}
+                    role="group"
+                    aria-label={early ? T.ariaEarly(name) : T.ariaScore(name, s.value)}
+                  >
+                    <ScoreRing
+                      value={value}
+                      label={ringLabel(s.key, s.label)}
+                      hint={early ? undefined : s.explanation}
+                      size={116}
+                      testId={`score-${s.key}-value`}
+                    />
+                    <div className="score-detail">
+                      <p className="score-name" data-testid={`score-${s.key}-name`}>{name}</p>
+                      <p className="score-headline" data-testid={`score-${s.key}-headline`}>
+                        {headlineWord}
+                      </p>
+                      {trend && (
+                        <div
+                          className={`score-trend score-trend-${trend.dir}`}
+                          data-testid={`score-${s.key}-trend`}
+                        >
+                          {trendLabel(trend, period)}
+                        </div>
+                      )}
+                      <ScoreDetailLine text={detailText} testId={`score-${s.key}-line`} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <BatteryCyclesCard />
+          </div>
+
+          {/* 6. Energy in detail — collapsed: charts, flows, the saving's calculation, gas. */}
+          <details
+            id="insights-sec-detail"
+            className="insights-more insights-detail"
+            data-testid="insights-detail"
+            open={detailOpen}
+            onToggle={(e) => setDetailOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary>
+              <b>{T.detailTitle}</b>
+              <span className="cost-sub"> · {T.detailSub}</span>
+            </summary>
+            {detailOpen && (
+              <div className="insights-detail-body">
+                {report.series && (
+                  <EnergyBehavior buckets={report.series} period={period} partial={report.partial} />
+                )}
+
+                <div className="flow-report" data-testid="flow-report">
+                  <h3 className="card-title flow-title">{T.whereTitle(report.partial)}</h3>
+                  <div className="flow-cols">
+                    <div className="flow-col">
+                      <FlowBalance flows={f} title={T.cameFrom} direction="in"/>
+                      <FlowRow color="var(--summer)" label={T.flow.solar} val={f.solar_kwh} />
+                      <FlowRow color="var(--winter)" label={T.flow.grid} val={f.grid_import_kwh} />
+                      <FlowRow color="var(--accent)" label={T.flow.battery} val={f.battery_discharge_kwh} />
+                    </div>
+                    <div className="flow-col">
+                      <FlowBalance flows={f} title={T.wentTo} direction="out"/>
+                      <FlowRow color="var(--house)" label={T.flow.house} val={f.home_kwh} />
+                      <FlowRow color="var(--car)" label={T.flow.car} val={f.car_kwh} />
+                      <FlowRow color="var(--winter)" label={T.flow.exported} val={f.grid_export_kwh} />
+                      <FlowRow color="var(--accent)" label={T.flow.charged} val={f.battery_charge_kwh} />
+                    </div>
+                  </div>
+                  {f.car_guard_leak_kwh > 0.05 && (
+                    <p className="flow-warn" data-testid="leak-warn">
+                      {T.leak(kwh(f.car_guard_leak_kwh))}
+                    </p>
+                  )}
+                  {f.window_note && (
+                    <p className="flow-window-note" data-testid="flow-window-note">
+                      {T.windowNote(f.window_note)}
+                    </p>
+                  )}
+                </div>
+
+                <FinanceSection period={period} anchor={anchor} />
+
+                {report.gas && <GasPanel gas={report.gas} partial={report.partial} />}
+
+                {report.tariff_policy && (
+                  <p className="insights-tariff-note" data-testid="tariff-policy-note">
+                    {T.tariffNote(
+                      report.tariff_policy.price_includes_all_fees,
+                      eurDigits(report.tariff_policy.import_fee_eur_per_kwh, 3),
+                      eurDigits(report.tariff_policy.export_fee_eur_per_kwh, 3),
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
+          </details>
+          {report.tariff_warnings?.map((warning) => (
+            <p className="insights-warning" data-testid={`tariff-warning-${warning.code}`} key={warning.code}>
+              {warning.message}
+            </p>
+          ))}
+        </>
+      )}
     </section>
   );
 }

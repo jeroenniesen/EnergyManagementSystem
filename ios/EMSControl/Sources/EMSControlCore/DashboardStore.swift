@@ -8,7 +8,14 @@ public final class DashboardStore {
     public var client: APIClient?
     public private(set) var snapshot: MobileDashboardSnapshot?
     public private(set) var monthlyFinance: FinanceSnapshot?
+    /// "Vandaag verbruikt" (dashboard alignment), refreshed on the 5-minute dashboard task.
+    public private(set) var usageToday: UsageToday?
+    public private(set) var usageTodayFetchedAt: Date?
     public private(set) var washAdvicePrices: WashAdvicePrices?
+    /// "Stroom nu" (dashboard alignment) — same fetch as `washAdvicePrices`.
+    public private(set) var priceOverview: PriceOverview?
+    /// Shared 24 h wash advice from the server; `nil` (or no `horizonHours`) → local estimate.
+    public private(set) var washAdviceAhead: ApplianceTipResponse?
     public private(set) var interactiveConnection = false
     public private(set) var isLoading = false
     public private(set) var isStale = false
@@ -321,6 +328,24 @@ public final class DashboardStore {
         monthlyFinance = finance
     }
 
+    public func refreshUsageToday() async {
+        guard let client else { return }
+        let generation = sessionGeneration
+        guard let usage = try? await client.fetchUsageToday(),
+              !Task.isCancelled, generation == sessionGeneration,
+              self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
+        usageToday = usage
+        usageTodayFetchedAt = Date()
+    }
+
+    /// Today's usage, or `nil` once the local day has turned since it was fetched (yesterday's
+    /// total must not sit under "today" until the next refresh).
+    public func usageTodayIfCurrent(at now: Date, calendar: Calendar = .current) -> UsageToday? {
+        guard let usage = usageToday, let fetched = usageTodayFetchedAt,
+              calendar.isDate(fetched, inSameDayAs: now) else { return nil }
+        return usage
+    }
+
     public func noteInteractiveConnection() { interactiveConnection = true }
 
     public func refreshWashAdvice() async {
@@ -328,10 +353,25 @@ public final class DashboardStore {
         let session = sessionGeneration
         washAdviceGeneration &+= 1
         let request = washAdviceGeneration
-        guard let prices = try? await client.fetchWashAdvicePrices(),
-              !Task.isCancelled, session == sessionGeneration, request == washAdviceGeneration,
+        async let priceData = try? client.fetchPriceData()
+        async let aheadTip = try? client.fetchApplianceTipAhead()
+        let (prices, ahead) = await (priceData, aheadTip)
+        guard !Task.isCancelled, session == sessionGeneration, request == washAdviceGeneration,
               self.client?.baseURL == client.baseURL, self.client?.token == client.token else { return }
-        washAdvicePrices = prices
+        if let prices {
+            washAdvicePrices = prices.washAdvice
+            priceOverview = prices.overview
+        }
+        if let ahead { washAdviceAhead = ahead }
+    }
+
+    /// The wash advice the card shows: the server's shared 24 h advice when this server offers
+    /// it, otherwise the app's own price-only estimate (older servers).
+    public func washAdvice(at now: Date) -> (advice: WashAdvice?, fromServer: Bool) {
+        if let ahead = washAdviceAhead, ahead.horizonHours != nil {
+            return (ahead.advice?.washAdvice(at: now), true)
+        }
+        return (washAdvicePrices?.advice(at: now), false)
     }
 
     /// Fallback connect path for a MANUALLY-PASTED access token (machine-token users), not the
@@ -418,7 +458,11 @@ public final class DashboardStore {
         sessionGeneration &+= 1
         isLoading = false
         monthlyFinance = nil
+        usageToday = nil
+        usageTodayFetchedAt = nil
         washAdvicePrices = nil
+        priceOverview = nil
+        washAdviceAhead = nil
         interactiveConnection = false
     }
 

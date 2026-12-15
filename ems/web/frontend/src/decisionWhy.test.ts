@@ -98,15 +98,15 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
   it("explains grid charge with expected euro benefit from the reason object", () => {
     const text = formatBatteryActionWhy(reason(), "grid_charge", { dryRun: false });
     expect(text).toMatch(/van het net/i);
-    expect(text).toContain("€1.25");
+    expect(text).toContain("€\u00a01,25");
     expect(text).toMatch(/voordeel/i);
     const other = formatBatteryActionWhy(
       reason({ expected_benefit: { eur: 0.42, summary: "other" } }),
       "grid_charge",
       { dryRun: false },
     );
-    expect(other).toContain("€0.42");
-    expect(other).not.toContain("€1.25");
+    expect(other).toContain("€\u00a00,42");
+    expect(other).not.toContain("€\u00a01,25");
   });
 
   it("explains hold and discharge(=zelfconsumptie) without calling it ontladen", () => {
@@ -143,7 +143,7 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
     );
     expect(discharge).toMatch(/zelfconsumptie/i);
     expect(discharge!.toLowerCase()).not.toMatch(/ontlaadt|ontladen/);
-    expect(discharge).toContain("€1.25");
+    expect(discharge).toContain("€\u00a01,25");
   });
 
   it("explains full-speed discharge as op volle snelheid ontladen", () => {
@@ -155,7 +155,7 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
   it("in dry-run uses 'zou' and never 'doet'", () => {
     for (const action of ["grid_charge", "hold", "discharge", "full_speed_discharge"] as const) {
       const text = formatBatteryActionWhy(reason(), action, { dryRun: true });
-      expect(text, action).toMatch(/\bzou\b/);
+      expect(text, action).toMatch(/\bzou(den)?\b/);
       expect(text!.toLowerCase(), action).not.toMatch(/\bdoet\b/);
     }
   });
@@ -202,7 +202,7 @@ describe("formatBatteryActionWhy (#85 slice 1)", () => {
 
   it("uses chosen_window price from the reason object when charging", () => {
     const text = formatBatteryActionWhy(reason(), "grid_charge", { dryRun: true });
-    expect(text).toContain("€0.08");
+    expect(text).toContain("€\u00a00,08");
   });
 });
 
@@ -221,8 +221,8 @@ describe("formatBatteryActionWhy hold reasons (#397)", () => {
     const dry = formatBatteryActionWhy(reason({ summary }), "hold", { dryRun: true });
     expect(live).toContain(expected);
     expect(dry).toContain(expected.replace("woning krijgt", "woning zou"));
-    expect(live).not.toContain("EMS beschermt de reserve:");
-    expect(dry).toMatch(/\bzou\b/);
+    expect(live).not.toContain("We beschermen de reserve:");
+    expect(dry).toMatch(/\bzou(den)?\b/);
   });
 
   it("keeps the existing fallback when the summary is empty or unknown", () => {
@@ -237,10 +237,10 @@ describe("formatBatteryActionWhy hold reasons (#397)", () => {
     for (const summary of ["", "Grid top-up is planned to reach the battery target."]) {
       const unknown = reason({ summary, chosen_window: holdWindow });
       expect(formatBatteryActionWhy(unknown, "hold", { dryRun: false })).toBe(
-        "EMS beschermt de reserve: de batterij blijft boven je minimumreserve. Verwacht voordeel ≈ €1.25.",
+        "We beschermen de reserve: de batterij blijft boven je minimumreserve. Verwacht voordeel ≈ €\u00a01,25.",
       );
       expect(formatBatteryActionWhy(unknown, "hold", { dryRun: true })).toBe(
-        "EMS zou de reserve beschermen en de batterij niet verder ontladen. Verwacht voordeel ≈ €1.25.",
+        "We zouden de reserve beschermen en de batterij niet verder ontladen. Verwacht voordeel ≈ €\u00a01,25.",
       );
     }
   });
@@ -290,7 +290,7 @@ describe("formatBatteryActionWhy (#85 slice 2)", () => {
     );
     expect(dry).toBe(capabilityUnknownWhy(true, "grid_charge"));
     expect(dry!.toLowerCase()).toContain("zou langzamer laden");
-    expect(dry!.toLowerCase()).toContain("zou daarom voorzichtig laden");
+    expect(dry!.toLowerCase()).toContain("zouden we voorzichtig laden");
   });
 
   it("does not rewrite hold waarom when capability is unknown", () => {
@@ -327,7 +327,7 @@ describe("formatBatteryActionWhy (#85 slice 2)", () => {
       "paused",
       { dryRun: true },
     );
-    expect(unsafe).toMatch(/\bzou\b/);
+    expect(unsafe).toMatch(/\bzou(den)?\b/);
     expect(unsafe).toMatch(/niet veilig/i);
   });
 
@@ -363,14 +363,14 @@ describe("formatBatteryActionWhy (#85 slice 2)", () => {
       dryRun: false,
       overrideActive: true,
     });
-    expect(text).toMatch(/override/i);
+    expect(text).toMatch(/zelf bij/i);
     expect(text).toMatch(/jouw keuze/i);
   });
 
   it("explains self_consume as zelfconsumptie with benefit", () => {
     const text = formatBatteryActionWhy(reason(), "self_consume", { dryRun: true });
     expect(text).toMatch(/zelfconsumptie/i);
-    expect(text).toMatch(/\bzou\b/);
-    expect(text).toContain("€1.25");
+    expect(text).toMatch(/\bzou(den)?\b/);
+    expect(text).toContain("€\u00a01,25");
   });
 });

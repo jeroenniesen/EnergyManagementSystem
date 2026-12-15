@@ -1,0 +1,481 @@
+import EMSControlCore
+import SwiftUI
+
+private typealias Channel = EnergyFlow.Channel
+private typealias Frame = EnergyFlow.Frame
+
+private extension Channel {
+    // The exported illustration, Canvas and web SVG all use the same 400 × 252 grid.
+    var endpoint: CGPoint {
+        switch self {
+        case .solar: CGPoint(x: 89, y: 43)
+        case .grid: CGPoint(x: 311, y: 43)
+        case .battery: CGPoint(x: 64, y: 202)
+        case .car: CGPoint(x: 336, y: 202)
+        case .home: CGPoint(x: 200, y: 219)
+        }
+    }
+
+    var pin: CGPoint {
+        switch self {
+        case .solar: CGPoint(x: 64, y: 43)
+        case .grid: CGPoint(x: 336, y: 43)
+        default: endpoint
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .solar: themeColor(HexColor("#e5a029"))
+        case .grid: themeColor(HexColor("#5596d7"))
+        case .battery: themeColor(HexColor("#12a387"))
+        case .car: themeColor(HexColor("#ce7498"))
+        case .home: themeColor(HexColor("#008974"))
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .solar: "sun.max"
+        case .grid: "powerplug"
+        case .battery: "battery.75percent"
+        case .car: "car"
+        case .home: "house"
+        }
+    }
+
+    func label(_ w: Double?) -> String {
+        switch self {
+        case .solar: return String(localized: "Solar")
+        case .grid:
+            guard let w, w != 0 else { return String(localized: "Grid") }
+            return w > 0 ? String(localized: "To grid") : String(localized: "From grid")
+        case .battery:
+            guard let w, w != 0 else { return String(localized: "Battery") }
+            return w > 0 ? String(localized: "Charging") : String(localized: "Discharging")
+        case .car: return String(localized: "Car")
+        case .home: return String(localized: "Home")
+        }
+    }
+
+    func detail(_ power: EnergyFlow) -> String {
+        guard let w = power[self] else { return String(localized: "No separate reading available.") }
+        switch self {
+        case .solar: return String(localized: "Power from the solar panels.")
+        case .grid:
+            if w == 0 { return String(localized: "No grid exchange.") }
+            return w > 0 ? String(localized: "Power sent to the grid.") : String(localized: "Power drawn from the grid.")
+        case .battery:
+            if w == 0 { return String(localized: "The battery is idle.") }
+            return w > 0 ? String(localized: "The battery is storing energy.") : String(localized: "The battery is supplying power.")
+        case .car: return w == 0 ? String(localized: "No charging detected.") : String(localized: "Car charging power.")
+        case .home: return power.car == nil ? String(localized: "Home and car combined") : String(localized: "Home consumption excluding car charging.")
+        }
+    }
+}
+
+private func flowPower(_ value: Double?) -> String {
+    guard let value else { return "—" }
+    let watts = abs(value)
+    if watts < 1000 { return watts.formatted(.number.precision(.fractionLength(0))) + " W" }
+    return (watts / 1000).formatted(.number.precision(.fractionLength(1))) + " kW"
+}
+
+private struct EnergyWires: View {
+    let power: EnergyFlow
+    let motion: Bool
+    let theme: EMSTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        let paused = !motion || reduceMotion || scenePhase != .active
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: paused)) { tick in
+            Canvas { context, size in
+                context.scaleBy(x: size.width / 400, y: size.height / 252)
+                context.translateBy(x: 200, y: 154)
+                for channel in Channel.allCases {
+                    draw(channel, context: context, seconds: paused ? 0 : tick.date.timeIntervalSinceReferenceDate)
+                }
+                let hub = Path(ellipseIn: CGRect(x: -6, y: -6, width: 12, height: 12))
+                context.fill(hub, with: .color(themeColor(HexColor("#077b6b"))))
+                context.stroke(hub, with: .color(.white), lineWidth: 2.5)
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func draw(_ channel: Channel, context: GraphicsContext, seconds: Double) {
+        var ctx = context
+        let dx = channel.endpoint.x - 200, dy = channel.endpoint.y - 154
+        ctx.rotate(by: .radians(atan2(dy, dx)))
+        let w = power[channel] ?? 0
+        let width = w == 0 ? 1.2 : 2.1 + min(abs(w) / 1000, 6) * 0.32
+        let line = Path { p in
+            p.move(to: .zero)
+            p.addLine(to: CGPoint(x: hypot(dx, dy), y: 0))
+        }
+        ctx.stroke(line, with: .color(themeColor(theme.panel).opacity(0.78)),
+                   style: StrokeStyle(lineWidth: width + 2.6, lineCap: .round))
+        ctx.stroke(line, with: .color(w == 0 ? themeColor(theme.muted).opacity(0.55) : channel.color),
+                   style: StrokeStyle(lineWidth: width, lineCap: .round, dash: w == 0 ? [3, 5] : []))
+        guard w != 0 else { return }
+        let duration = 2.8 / (1 + min(abs(w), 9000) * 0.00035)
+        let shift = seconds.truncatingRemainder(dividingBy: duration) / duration * (w > 0 ? -32 : 32)
+        ctx.stroke(line, with: .color(.white),
+                   style: StrokeStyle(lineWidth: width - 0.7, lineCap: .round, dash: [2, 14], dashPhase: shift))
+        let distance: CGFloat = switch channel {
+        case .solar, .grid: 103
+        case .battery, .car: 43
+        case .home: 24
+        }
+        ctx.translateBy(x: distance, y: 0)
+        if w < 0 { ctx.rotate(by: .degrees(180)) }
+        let arrow = Path { p in
+            p.move(to: CGPoint(x: -3, y: -4))
+            p.addLine(to: CGPoint(x: 3, y: 0))
+            p.addLine(to: CGPoint(x: -3, y: 4))
+        }
+        ctx.stroke(arrow, with: .color(themeColor(theme.panel)), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        ctx.stroke(arrow, with: .color(themeColor(theme.text)), style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
+    }
+}
+
+struct EnergyDetail: View {
+    let channel: EnergyFlow.Channel
+    let power: EnergyFlow
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(channel.label(power[channel]) + " · " + flowPower(power[channel]), systemImage: channel.symbol)
+                .bold()
+            Text(channel.detail(power))
+        }
+        .font(.subheadline)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("energy.detail")
+    }
+}
+
+struct EnergyHomeView: View {
+    enum Part { case all, illustration, timeline }
+    var part: Part = .all
+    var illustrationLimit: CGFloat? = nil
+    let snapshot: MobileDashboardSnapshot
+    let sky: SkyTimes?
+    let simulated: Bool
+    let theme: EMSTheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    let separateDetail: Bool
+    let frames: [EnergyFlow.Frame]
+    @Binding var selected: Date?
+    @Binding var detail: EnergyFlow.Channel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("energy.motion") private var motion = true
+    @State private var playing = false
+    @State private var narrowScene = false
+
+    private static let illustrations = ["day", "dusk", "night"].reduce(into: [String: UIImage]()) { images, name in
+        if let file = Bundle.main.path(forResource: name, ofType: "webp", inDirectory: "home") {
+            images[name] = UIImage(contentsOfFile: file)
+        }
+    }
+
+    private func illustration(at date: Date) -> UIImage? {
+        let sunrise = sky?.sunrise.flatMap(ISOTimestamp.parse)
+            .flatMap { Calendar.current.isDate($0, inSameDayAs: date) ? $0 : nil }
+        let phase = SkyPhase.at(date, sunrise: sunrise, sunset: sky?.sunset.flatMap(ISOTimestamp.parse))
+        return Self.illustrations[phase == .dawn ? "dusk" : phase.rawValue]
+    }
+
+    private var frame: Frame? { frames.first { $0.time == selected } }
+
+    var body: some View {
+        let power = frame?.flow ?? EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
+        VStack(alignment: .leading, spacing: 6) {
+            if part == .all && !separateDetail { controls }
+            if part != .timeline {
+                TimelineView(.everyMinute) { tick in
+                    scene(power, at: selected ?? tick.date)
+                }
+                .frame(maxWidth: illustrationLimit)
+                .frame(maxWidth: .infinity)
+            }
+            if part != .illustration {
+                if separateDetail { controls }
+                timelineReadings(power)
+            }
+        }
+        .foregroundStyle(themeColor(theme.text))
+        // In tabletop the illustration and playback controls are separate views.
+        .onChange(of: detail) { playing = false }
+        .onChange(of: selected) { if selected == nil { playing = false } }
+        .onChange(of: scenePhase) { if scenePhase != .active { playing = false } }
+        .onDisappear { playing = false }
+        .task(id: playing) {
+            while playing && !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+                guard let next = frames.first(where: { $0.time > (selected ?? .distantFuture) }) else {
+                    playing = false
+                    return
+                }
+                selected = next.time
+                if selected == frames.last?.time { playing = false }
+            }
+        }
+    }
+
+    @ViewBuilder private func timelineReadings(_ power: EnergyFlow) -> some View {
+        // Keep the scrubber still when time-specific labels appear or wrap.
+        if frames.count > 1 {
+            FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
+        }
+        if let detail {
+            if !separateDetail {
+                EnergyDetail(channel: detail, power: power, theme: theme)
+            }
+        } else if frame != nil {
+            Text("Home and car combined").font(.caption)
+        } else if Channel.allCases.contains(where: { power[$0] == nil }) {
+            Text("Some readings are outdated or unavailable.").font(.caption)
+        }
+        if let frame {
+            let soc = frame.soc.map { String(localized: "Battery") + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
+            let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
+            Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
+        }
+    }
+
+    private var controls: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            if let frame {
+                let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
+                Text(kind + " · " + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+            } else {
+                Text(simulated ? "Simulation" : "Now")
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if !reduceMotion || frames.count > 1 {
+                playbackTools
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .tint(themeColor(theme.accent))
+    }
+
+    @ViewBuilder private var playbackTools: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) { playbackButtons }
+                .buttonStyle(.bordered)
+        } else {
+            HStack(spacing: 6) { playbackButtons }
+                .padding(.horizontal, 8)
+                .emsControlSurface(theme)
+        }
+    }
+
+    @ViewBuilder private var playbackButtons: some View {
+        if !reduceMotion {
+            Button { motion.toggle() } label: {
+                Image(systemName: motion ? "waveform.path.ecg" : "minus")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Flow animation")
+            .accessibilityAddTraits(motion ? .isSelected : [])
+        }
+        if frames.count > 1 {
+            Button {
+                if !playing, selected == nil || selected == frames.last?.time { selected = frames.first?.time }
+                playing.toggle()
+            } label: {
+                Label(playing ? "Pause" : "Play day", systemImage: playing ? "pause" : "play")
+                    .frame(minHeight: 44)
+            }.accessibilityIdentifier("energy.play")
+            if selected != nil {
+                Button { playing = false; selected = nil } label: {
+                    Text("Now").frame(minWidth: 44, minHeight: 44)
+                }.accessibilityIdentifier("energy.now")
+            }
+        }
+    }
+
+    @ViewBuilder private func scene(_ power: EnergyFlow, at date: Date) -> some View {
+        let art = illustration(at: date)
+        let showPins = !narrowScene && typeSize <= .xLarge
+        if let art {
+            illustrated(art, power: power, showPins: showPins)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 260 } action: { narrowScene = $0 }
+        }
+        if !showPins || art == nil { readings(power) }
+    }
+
+    private func illustrated(_ art: UIImage, power: EnergyFlow, showPins: Bool) -> some View {
+        Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+            .accessibilityHidden(true)
+            .overlay {
+                EnergyWires(power: power, motion: motion, theme: theme)
+                if showPins {
+                    GeometryReader { proxy in
+                        ForEach(Channel.allCases, id: \.self) { channel in
+                            pin(channel, power)
+                                .frame(width: proxy.size.width * 0.31)
+                                .position(x: proxy.size.width * channel.pin.x / 400,
+                                          y: proxy.size.height * channel.pin.y / 252)
+                        }
+                    }
+                }
+            }
+    }
+
+    private func readings(_ power: EnergyFlow) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 135))]) {
+            ForEach(Channel.allCases, id: \.self) { channel in pin(channel, power) }
+        }
+    }
+
+    private func pin(_ channel: Channel, _ power: EnergyFlow) -> some View {
+        let label = channel.label(power[channel])
+        let value = flowPower(power[channel])
+        return Button {
+            playing = false
+            detail = detail == channel ? nil : channel
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 3) {
+                    Image(systemName: channel.symbol).foregroundStyle(channel.color)
+                    Text(label).foregroundStyle(themeColor(theme.muted))
+                }
+                .font(.caption2.weight(.medium))
+                .lineLimit(typeSize > .xLarge ? nil : 1)
+                .minimumScaleFactor(0.82)
+                Text(value).font(.footnote.weight(.bold)).monospacedDigit()
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(minWidth: 66, minHeight: 44)
+            .background(themeColor(theme.panel), in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(detail == channel ? themeColor(theme.accent) : themeColor(theme.line),
+                                  lineWidth: detail == channel ? 2 : 1)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: detail == channel)
+            .shadow(color: .black.opacity(0.07), radius: 3, y: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(detail == channel ? .isSelected : [])
+        .accessibilityIdentifier("energy." + channel.rawValue)
+    }
+}
+
+private struct FlowTimeBar: View {
+    let frames: [Frame]
+    let selected: Date?
+    let pick: (Date) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = scheme == .dark ? EMSTheme.dark : EMSTheme.light
+        let index = frames.firstIndex { $0.time == selected }
+            ?? frames.firstIndex { !$0.measured } ?? (frames.count - 1)
+        let maxSolar = max(1, frames.compactMap { $0.flow.solar.map(abs) }.max() ?? 1)
+        VStack(spacing: 2) {
+            Canvas { ctx, size in
+                let step = size.width / CGFloat(frames.count - 1)
+                for (i, frame) in frames.enumerated() {
+                    let x = CGFloat(i) * step
+                    let h = abs(frame.flow.solar ?? 0) / maxSolar * 42
+                    ctx.fill(Path(CGRect(x: x - step / 2, y: 48 - h, width: step, height: h)), with: .color(themeColor(theme.amber).opacity(0.32)))
+                    guard i > 0, let previous = frames[i-1].soc, let soc = frame.soc,
+                          frame.time.timeIntervalSince(frames[i-1].time) <= 1800 else { continue }
+                    let segment = Path { p in
+                        p.move(to: CGPoint(x: x - step, y: 48 - previous * 0.44))
+                        p.addLine(to: CGPoint(x: x, y: 48 - soc * 0.44))
+                    }
+                    ctx.stroke(segment, with: .color(themeColor(theme.accent)),
+                               style: StrokeStyle(lineWidth: 2, dash: frame.measured ? [] : [3, 3]))
+                }
+                let marker = CGRect(x: step * CGFloat(index) - 1, y: 0, width: 2, height: 50)
+                ctx.fill(Path(marker), with: .color(themeColor(theme.text)))
+            }
+            .frame(height: 50)
+            .clipped()
+            .overlay {
+                FlowScrubber { fraction in
+                    pick(frames[Int((fraction * CGFloat(frames.count - 1)).rounded())].time)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Select a time")
+            .accessibilityValue(frames[index].time.formatted(.dateTime.weekday().hour().minute()))
+            .accessibilityIdentifier("energy.time")
+            .accessibilityAdjustableAction { direction in
+                let next = index + (direction == .increment ? 1 : -1)
+                if frames.indices.contains(next) { pick(frames[next].time) }
+            }
+            HStack {
+                Text(frames[0].time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                Spacer()
+                Text("Solar · Battery")
+                Spacer()
+                Text(frames[frames.count-1].time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+            }.font(.caption2).foregroundStyle(themeColor(theme.muted))
+        }
+    }
+}
+
+/// Decide direction *before* recognizing the drag. Ignoring vertical changes in a
+/// SwiftUI DragGesture still takes the gesture away from the enclosing ScrollView.
+private struct FlowScrubber: UIViewRepresentable {
+    let pick: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Input {
+        Input(frame: .zero)
+    }
+
+    func updateUIView(_ view: Input, context: Context) {
+        view.pick = pick
+    }
+
+    final class Input: UIView, UIGestureRecognizerDelegate {
+        var pick: ((CGFloat) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(selectTime(_:)))
+            pan.delegate = self
+            addGestureRecognizer(pan)
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(selectTime(_:))))
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer.view === self, let pan = gestureRecognizer as? UIPanGestureRecognizer else {
+                return super.gestureRecognizerShouldBegin(gestureRecognizer)
+            }
+            let velocity = pan.velocity(in: self)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            guard let scroll = other.view as? UIScrollView else { return false }
+            return other === scroll.panGestureRecognizer && isDescendant(of: scroll)
+        }
+
+        @objc private func selectTime(_ gesture: UIGestureRecognizer) {
+            guard bounds.width > 0 else { return }
+            pick?(min(1, max(0, gesture.location(in: self).x / bounds.width)))
+        }
+    }
+}

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { setLangForTests } from "./i18n";
 import {
   certExpired,
+  relayHref,
   codeLooksValid,
   errorText,
   failureText,
@@ -75,6 +76,13 @@ describe("not enrolled", () => {
     expect(ok).not.toMatch(/data-testid="remote-enroll"[^>]*disabled/);
   });
 
+  test("shows the three steps and links to the relay", () => {
+    const out = html({ status: st });
+    expect(out).toContain('data-testid="remote-steps"');
+    expect(out).toContain('href="https://relay.example.test/"');
+    expect(out).toContain("Open relay.example.test");
+  });
+
   test("damaged state offers only disconnecting", () => {
     const out = html({ status: { ...st, state_damaged: true } });
     expect(out).toContain("beschadigd");
@@ -143,6 +151,8 @@ test("an access token instead of a password session gets a hint, not the control
   const out = html({ status: null, blocked: "session" });
   expect(out).toContain("remote-session-hint");
   expect(out).not.toContain("remote-code");
+  expect(out).not.toContain("remote-relogin");
+  expect(html({ status: null, blocked: "session", onRelogin: () => {} })).toContain("remote-relogin");
 });
 
 test("a failed refresh keeps the last known status and says so", () => {
@@ -163,7 +173,7 @@ test("an expired certificate is not shown as valid", () => {
 
 test("failed actions are explained in plain words", () => {
   expect(failureText(null, null)).toContain("Geen verbinding met EMS");
-  expect(failureText(403, null)).toContain("Log in met je wachtwoord");
+  expect(failureText(403, null)).toContain("log opnieuw in met je gebruikersnaam en wachtwoord");
   expect(failureText(400, "invalid_code")).toContain("Deze code klopt niet");
   expect(failureText(502, "unreachable")).toContain("niet bereikbaar");
   expect(failureText(500, null)).toBe("Er ging iets mis (HTTP 500).");
@@ -187,8 +197,17 @@ test("polling: fast while changing, slow when settled, none when off", () => {
 test("English copy", () => {
   setLangForTests("en");
   const out = html();
-  expect(out).toContain("Remote access");
+  expect(out).toContain("Away from home");
   expect(out).toContain("Connected");
   expect(out).toContain("Valid until 10 March 2027");
   expect(errorText("unreachable")).toContain("Cannot reach the relay");
+});
+
+test("the relay link is built from a bare host name only", () => {
+  expect(relayHref("relay.example.test")).toBe("https://relay.example.test/");
+  expect(relayHref("relay.example.test:8443")).toBe("https://relay.example.test:8443/");
+  expect(relayHref("")).toBeNull();
+  expect(relayHref(undefined)).toBeNull();
+  expect(relayHref("https://evil.test/x")).toBeNull();
+  expect(relayHref("javascript:alert(1)")).toBeNull();
 });

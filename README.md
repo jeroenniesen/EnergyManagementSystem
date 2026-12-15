@@ -19,7 +19,8 @@ On macOS (including Apple Silicon) or Linux, run:
 curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/bootstrap.sh | bash
 ```
 
-That's it. It downloads the app to `~/EnergyManagementSystem` and bootstraps everything (no sudo,
+That's it. It downloads the latest [release](https://github.com/jeroenniesen/EnergyManagementSystem/releases)
+to `~/EnergyManagementSystem` and bootstraps everything (no sudo,
 Homebrew, or system-wide package changes): installs `uv` if needed, fetches a repo-local Node only
 if needed, builds the dashboard, syncs the Python environment, starts the app, and prints the URL.
 On macOS it installs a LaunchAgent; on Linux it installs a `systemd --user` service. Then open
@@ -34,6 +35,7 @@ for your account (`loginctl enable-linger "$USER"`, subject to your administrato
 ```bash
 git clone https://github.com/jeroenniesen/EnergyManagementSystem.git
 cd EnergyManagementSystem
+git checkout "$(git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1)"  # latest release; skip for main
 ./scripts/install.sh        # auto-start for macOS/Linux
 ./scripts/install.sh --foreground  # run in this terminal, no service
 # or: make install / make dev
@@ -42,20 +44,24 @@ cd EnergyManagementSystem
 
 ### Upgrading
 
-To update a running install (macOS or Linux) without losing configuration:
+To update a running install (macOS or Linux) to the latest release without losing configuration:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/upgrade.sh | bash
 # or from a checkout:  make upgrade   /   ./scripts/upgrade.sh
 # plan only:            ./scripts/upgrade.sh --dry-run
+# a specific release:   ./scripts/upgrade.sh --ref v0.1.0
+# development (main):   ./scripts/upgrade.sh --branch main
 ```
 
 `upgrade.sh` **backs up** `config.yaml` (and any `*.local.yaml` / `secrets.yaml`) under
-`ems/data/upgrade-backups/<timestamp>/`, updates the code (`git pull --ff-only` or a tarball),
+`ems/data/upgrade-backups/<timestamp>/`, updates the code to the newest `vX.Y.Z` release tag
+(git checkout, or a release tarball without git; never backwards),
 **restores your operator `config.yaml`**, verifies live arming keys did not drift back to the
 tracked `mock` / `dry_run: true` starter, then rebuilds and restarts the LaunchAgent or
 `systemd --user` service. Runtime Settings in `ems/data/` (SQLite) are never touched by the
-pull/tarball. See `scripts/upgrade.sh --help`.
+pull/tarball. See `scripts/upgrade.sh --help`, [CHANGELOG.md](CHANGELOG.md) for what changed, and
+[docs/releasing.md](docs/releasing.md) for the version scheme.
 
 ### Managing it
 
@@ -91,24 +97,25 @@ Nothing here needs an environment variable or a config file edit — it's all in
 ## Safety
 
 - Ships in **mock + dry-run**: the simulator runs with no devices, and the battery is never written.
-- **`control.dry_run` has two floors:** (1) **`config.yaml`** (default `true`) — while it is `true`,
-  or while `dev.mode` is `mock`/`replay`, the EMS stays watch-only and **wins over** Settings
-  (#136). (2) **Settings → Watch only** (runtime store, default `true`, seeded from yaml on first
-  boot) — daily enter/exit without editing yaml; takes effect after **Apply & restart** (#171).
-  Missing/uncertain store value ⇒ watch-only. To allow live control: **`dev.mode: live`**, yaml
-  **`control.dry_run: false`**, Settings **Watch only OFF** + **operational ON** (plus a live
-  Indevolt IP **and** live Tibber prices — #126), then Apply & restart.
-- Going live is therefore deliberate layers: live devices (read-only sensing) → live Tibber →
-  `dev.mode: live` + yaml `dry_run: false` → Settings Watch only off + **operational** — gated
-  behind layered readiness + a hard plan validator; both toggles stay fail-safe by default.
+- **You go live in the app, not in a file.** Settings → **Watch only** (default ON) and **Let the
+  system control the battery** (default OFF) are the switches; both take effect after **Apply &
+  restart** (#171). Missing/uncertain store value ⇒ watch-only. Turning them toward live is
+  **gated on the server**: only an **admin signed in with a password** (no access tokens, never
+  remotely), and only when the go-live checks pass — running on live meters + battery and live
+  Tibber prices (#126), battery reachable, usable sensor data, and **at least 24 h of watching**
+  live data. Manage → **Go live** shows the checklist. Every go-live is in the audit log.
+- **`config.yaml` is an optional host lock (#136).** The starter leaves `dev.mode` and
+  `control.dry_run` out. Adding `dev.mode: mock`/`replay` or `control.dry_run: true` locks that
+  machine in watch-only and always wins over Settings — the web UI can never lift it.
 - Reads always work for a guest; only *changes* can be protected by the access token.
 
 ### Migration note (upgrade from pre-#136)
 
 If you already run live battery control:
 
-1. Keep `dev.mode: live` and `control.dry_run: false` in **your** `config.yaml`. An untouched
-   tracked starter (`mock` + `dry_run: true`) safely stays watch-only — intentional fail-safe.
+1. Keep `dev.mode: live` and `control.dry_run: false` in **your** `config.yaml` (they still mean
+   "no host lock"). An older untouched starter (`mock` + `dry_run: true`) stays locked in
+   watch-only — remove those two lines to use the in-app go-live flow.
 2. Use **`./scripts/upgrade.sh`** (not a raw `git pull`). It side-steps and restores operator
    `config.yaml`, so local edits no longer abort the pull and are not replaced by the mock
    starter. Backups land in `ems/data/upgrade-backups/`.

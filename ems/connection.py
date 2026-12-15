@@ -6,7 +6,8 @@ concrete source objects. On first boot the store is seeded from config.yaml + en
 out of the box; thereafter the UI is authoritative. Connection changes take effect on restart.
 
 SAFETY: default path builds READ paths + an UNARMED battery driver with dry_run on. A live writer
-is armed only when ``dev.mode: live``, config + Settings ``control.dry_run`` are both false,
+is armed only when config.yaml does not lock the host (``ems.config._yaml_host_lock``), Settings
+``control.dry_run`` is false (lifted only via the go-live gate, ``ems.control.go_live``),
 UI ``control.operational`` is on, a live Indevolt is configured, AND a live Tibber price source
 is wired (config dry_run / mock|replay always wins over Settings — #136 / #126 / #171 / SPEC §11.6).
 """
@@ -21,21 +22,22 @@ from zoneinfo import ZoneInfo
 
 from ems.battery_profile import normalize_tower_ips
 from ems.settings import effective_settings
+from ems.storage import secret_box
 
 _log = logging.getLogger("ems.connection")
 
 # Surfaced in diagnostics /api/status when config blocks an ON operational toggle (#136 F3).
 CONFIG_FORCED_DRY_RUN_REASON = (
-    "config forces watch-only (this process loaded watch-only from config.yaml at startup — "
-    "need dev.mode: live and control.dry_run: false in the config.yaml EMS loads, then "
-    "Apply & restart; if that file already looks correct, only a restart is missing); "
+    "config.yaml locks this machine in watch-only (dev.mode mock/replay or control.dry_run: "
+    "true, loaded at startup — remove those lines from the config.yaml EMS loads, then Apply & "
+    "restart; if the file no longer has them, only a restart is missing); "
     "UI operational is ON but the battery writer stays unarmed"
 )
 
 # On-disk yaml already allows live, but boot still has config_dry_run True (not hot-reloaded).
 CONFIG_STALE_BOOT_FORCED_REASON = (
-    "config forces watch-only (config.yaml on disk already has dev.mode: live and "
-    "control.dry_run: false — Apply & restart to load it; UI cannot hot-reload yaml); "
+    "config forces watch-only (config.yaml on disk no longer locks this machine — "
+    "Apply & restart to load it; UI cannot hot-reload yaml); "
     "UI operational is ON but the battery writer stays unarmed"
 )
 
@@ -57,20 +59,21 @@ SETTINGS_STALE_BOOT_FORCED_REASON = (
 # a bare "Watching only" as "Settings broken"). Narrow block reasons above stay for diagnostics
 # when operational is ON but forced; these cover every common watch-only path.
 MOCK_WATCH_REASON = (
-    "Demo / mock mode (dev.mode is mock or replay) — battery writes stay off until "
-    "config.yaml uses dev.mode: live"
+    "Demo mode (simulated meters) — battery writes stay off until live devices are set up "
+    "(Setup or Settings → Use live devices, then Apply & restart)"
 )
 CONFIG_WATCH_REASON = (
-    "config.yaml forces watch-only (this process loaded watch-only at startup — set "
-    "control.dry_run: false and dev.mode: live in the config.yaml EMS loads, then Apply & "
-    "restart; if the file already looks correct, only a restart is missing)"
+    "config.yaml locks this machine in watch-only (dev.mode mock/replay or control.dry_run: "
+    "true) — remove those lines from the config.yaml EMS loads, then Apply & restart; if the "
+    "file no longer has them, only a restart is missing"
 )
 CONFIG_STALE_BOOT_WATCH_REASON = (
-    "config.yaml on disk already allows live writes — Apply & restart to load it "
+    "config.yaml on disk no longer locks this machine — Apply & restart to load it "
     "(this process still runs the old watch-only boot; yaml is not hot-reloaded)"
 )
 SETTINGS_WATCH_REASON = (
-    "Settings → Watch only is ON — turn it off under Control & safety, then Apply & restart"
+    "Settings → Watch only is ON — when the go-live checklist under Control & safety is "
+    "complete, an admin can turn it off, then Apply & restart"
 )
 SETTINGS_STALE_BOOT_WATCH_REASON = (
     "Apply & restart pending — Settings already saved Watch only OFF, but this process "
@@ -116,8 +119,14 @@ def _would_otherwise_arm(eff: dict) -> bool:
     use_live = bool(eff.get("connection.use_live_devices")) and bool(eff.get("meters.p1_ip"))
     if not use_live or not (eff.get("battery.indevolt_ip") or ""):
         return False
-    token = (eff.get("prices.tibber_token") or "").strip()
-    return bool(eff.get("connection.use_live_prices")) and bool(token)
+    from ems.sources.price_factory import live_prices_configured
+
+    return live_prices_configured(eff)
+
+
+def live_control_capable(eff: dict) -> bool:
+    """Public name for the #126 arming preconditions (live meters + Indevolt IP + live Tibber)."""
+    return _would_otherwise_arm(eff)
 
 
 def config_forced_reason(*, disk_config_dry_run: bool | None = None) -> str:
@@ -216,8 +225,9 @@ def watching_only_primary_reason(
     use_live = bool(eff.get("connection.use_live_devices")) and bool(eff.get("meters.p1_ip"))
     if not use_live or not (eff.get("battery.indevolt_ip") or ""):
         return "no_live_devices", NO_LIVE_DEVICES_WATCH_REASON
-    token = (eff.get("prices.tibber_token") or "").strip()
-    if not (bool(eff.get("connection.use_live_prices")) and bool(token)):
+    from ems.sources.price_factory import live_prices_configured
+
+    if not live_prices_configured(eff):
         return "no_live_prices", NO_LIVE_PRICES_WATCH_REASON
     # dry_run True with all gates open should not happen; keep a honest fallback.
     return "dry_run", "Watch-only — battery writes are disabled"
@@ -291,10 +301,13 @@ def _seed_from_config(cfg) -> dict:
         "battery.indevolt_ip": cfg.indevolt_ip,
         "battery.indevolt_ips_extra": cfg.indevolt_ips_extra,
         "battery.indevolt_port": cfg.indevolt_port,
-        # #171: seed Settings watch-only from yaml so a production host with
-        # control.dry_run: false keeps that intent after upgrade (schema default is True).
-        "control.dry_run": bool(cfg.dry_run),
     }
+    # #171: seed Settings watch-only from an EXPLICIT yaml value so a production host with
+    # control.dry_run: false keeps that intent after upgrade (schema default is True). The starter
+    # leaves the key out (in-app go-live): then nothing is seeded and Watch only stays ON.
+    yaml_dry_run = getattr(cfg, "yaml_dry_run", None)
+    if yaml_dry_run is not None:
+        seed["control.dry_run"] = bool(cfg.dry_run)
     token = os.environ.get("TIBBER_TOKEN")
     if token:
         seed["prices.tibber_token"] = token
@@ -326,10 +339,9 @@ def _read_store(db_path: str) -> dict:
             con.close()
         out = {}
         for k, v in rows:
-            try:
-                out[k] = json.loads(v)
-            except (ValueError, TypeError):
-                continue
+            ok, value = secret_box.decode_from_store(db_path, k, v)  # #231: decrypt secrets
+            if ok:
+                out[k] = value
         return out
     except sqlite3.Error:
         return {}  # table not created yet (first boot) -> empty
@@ -353,8 +365,9 @@ def _seed_store(db_path: str, seed: dict) -> None:
             # to whatever URL is left (including a hostile host) on the next restart.
             if key == "consumers.ha.token" and "consumers.ha.url" in existing:
                 continue
-            con.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value))
+            con.execute(  # #231: env-seeded tokens are encrypted before they ever hit disk
+                "INSERT INTO settings (key, value) VALUES (?, ?)",
+                (key, secret_box.encode_for_store(db_path, key, value)),
             )
         con.commit()
     finally:
@@ -365,6 +378,64 @@ def _battery_ips(main_ip: str, extra: object) -> list[str]:
     """Ordered, de-duplicated tower IPs: the master first, then any comma-separated extras.
     Blanks are dropped; the master is never listed twice."""
     return list(normalize_tower_ips(main_ip, extra))
+
+
+def enforce_go_live_stamp(db_path: str, cfg, *, now_iso: str) -> str:
+    """Boot check of the go-live stamp (``ems.control.go_live.boot_stamp_action``).
+
+    Runs after first-boot seeding and BEFORE wiring, so an unconfirmed Watch only OFF can never
+    arm the writer. Returns the action taken (``ok`` | ``grandfather`` | ``revert``). Sync
+    sqlite like ``_seed_store``; a failure to read or write fails safe (revert is attempted, and
+    a failed revert is reported so the caller forces watch-only for this boot).
+    """
+    from ems.control import go_live
+
+    stored = _read_store(db_path)
+    try:
+        con = sqlite3.connect(db_path)
+        try:
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS runtime_state "
+                "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            row = con.execute(
+                "SELECT value FROM runtime_state WHERE key = ?", (go_live.GO_LIVE_STAMP_KEY,)
+            ).fetchone()
+            stamp = None
+            if row is not None:
+                try:
+                    stamp = json.loads(row[0])
+                except (ValueError, TypeError):
+                    stamp = None
+            action = go_live.boot_stamp_action(
+                settings_dry_run=stored.get("control.dry_run", True),
+                stamp=stamp,
+                yaml_dry_run=getattr(cfg, "yaml_dry_run", None),
+                host_locked=bool(cfg.dry_run),
+            )
+            if action == "grandfather":
+                con.execute(
+                    "INSERT OR REPLACE INTO runtime_state (key, value) VALUES (?, ?)",
+                    (go_live.GO_LIVE_STAMP_KEY, json.dumps(now_iso)),
+                )
+            elif action == "revert":
+                con.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    ("control.dry_run",
+                     secret_box.encode_for_store(db_path, "control.dry_run", True)),
+                )
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        _log.exception("go-live stamp check failed — this boot stays watch-only")
+        return "error"
+    if action == "revert":
+        _log.warning(
+            "Watch only was OFF without a confirmed go-live — reset to Watch only ON. "
+            "Use Manage → Go live; an admin can turn it off once the checks pass."
+        )
+    return action
 
 
 def effective_connection(db_path: str, cfg) -> dict:
@@ -411,8 +482,9 @@ def build_wiring(
     use_live_devices = bool(eff.get("connection.use_live_devices")) and bool(
         eff.get("meters.p1_ip")
     )
-    token = (eff.get("prices.tibber_token") or "").strip()
-    live_prices = bool(eff.get("connection.use_live_prices")) and bool(token)
+    from ems.sources.price_factory import live_prices_configured
+
+    live_prices = live_prices_configured(eff)
     # Operational requires a real battery AND live prices. force_dry_run (config control.dry_run /
     # mock|replay OR Settings watch-only) always wins over the UI operational toggle (#136/#171).
     # Mock prices keep dry_run (#126).

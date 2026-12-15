@@ -34,7 +34,7 @@ test.describe("UI language (profile)", () => {
     await page.goto("/#dashboard");
     await expect(page.getByTestId("outcome-savings")).toContainText("Saved");
     await page.getByTestId("nav-insights").click();
-    await expect(page.getByTestId("insights")).toContainText("Your energy scores");
+    await expect(page.getByTestId("insights")).toContainText("How well your system did");
   });
 
   test("profile tab is reachable by hash and keeps a 44px target", async ({ page }) => {

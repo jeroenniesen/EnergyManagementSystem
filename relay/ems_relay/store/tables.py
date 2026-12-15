@@ -2,7 +2,9 @@
 
 The relay VM reaches the account with its managed identity; shared-key access is off on the
 account. Tables are created by the Bicep stack (relay/infra): ``minis``, ``invites``, ``nonces``,
-``audit``, ``pushhandles`` (partition = the Mini, row = the handle), plus ``admins`` later.
+``audit``, ``pushhandles`` (partition = the Mini, row = the handle) and ``accounts`` (portal logins:
+partition ``account`` keyed by id, plus partition ``email`` keyed by the address's SHA-256, which
+makes an address unique through insert-if-absent).
 
 Atomicity without cross-table transactions:
 - an invite is claimed with an ETag-conditional update, so only one concurrent claim wins;
@@ -13,6 +15,7 @@ Atomicity without cross-table transactions:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import secrets
 from collections.abc import Callable
 from typing import Any
@@ -27,11 +30,13 @@ from azure.core.exceptions import (
 from azure.data.tables import UpdateMode
 from azure.data.tables.aio import TableServiceClient
 
-from . import AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, StoreError
+from . import Account, AccountExists, AuditEvent, Invite, Mini, MiniIdTaken, PushHandle, StoreError
 
 _INVITE_PK = "invite"
 _MINI_PK = "mini"
 _AUDIT_PK = "audit"
+_ACCOUNT_PK = "account"
+_EMAIL_PK = "email"
 
 
 def _clean(entity: dict[str, Any]) -> dict[str, Any]:
@@ -43,6 +48,7 @@ def _invite(e: Any) -> Invite:
         code_hash=e["RowKey"], created_at=e["created_at"], expires_at=e["expires_at"],
         note=e.get("note", ""), created_by=e.get("created_by", ""), used_at=e.get("used_at"),
         used_by=e.get("used_by"), revoked_at=e.get("revoked_at"),
+        account_id=e.get("account_id", ""),
     )
 
 
@@ -53,6 +59,21 @@ def _mini(e: Any) -> Mini:
         revoked_at=e.get("revoked_at"), last_seen_at=e.get("last_seen_at"),
         offline_alert_at=e.get("offline_alert_at") or None,  # 0 = cleared
     )
+
+
+def _account(e: Any) -> Account:
+    return Account(
+        account_id=e["RowKey"], email=e["email"], role=e["role"],
+        password_hash=e["password_hash"], created_at=e["created_at"], status=e["status"],
+        name=e.get("name", ""), totp_secret=e.get("totp_secret", ""),
+        approved_at=e.get("approved_at") or None,  # 0 = none (MERGE cannot drop a property)
+        disabled_at=e.get("disabled_at") or None,
+    )
+
+
+def _email_key(email: str) -> str:
+    # An address may hold characters a RowKey may not ('/', '#', '?'): key on its hash.
+    return hashlib.sha256(email.encode("utf-8")).hexdigest()
 
 
 def _handle(e: Any) -> PushHandle:
@@ -69,7 +90,7 @@ class TableStore:
         self._svc = service
         self._on_close = on_close
         self._t = {n: service.get_table_client(n)
-                   for n in ("minis", "invites", "nonces", "audit", "pushhandles")}
+                   for n in ("minis", "invites", "nonces", "audit", "pushhandles", "accounts")}
 
     @classmethod
     def with_managed_identity(cls, endpoint: str) -> TableStore:
@@ -123,6 +144,7 @@ class TableStore:
             "PartitionKey": _INVITE_PK, "RowKey": invite.code_hash,
             "created_at": invite.created_at, "expires_at": invite.expires_at,
             "note": invite.note, "created_by": invite.created_by,
+            "account_id": invite.account_id,
         })))
 
     async def list_invites(self) -> list[Invite]:
@@ -302,6 +324,59 @@ class TableStore:
             except ResourceNotFoundError:
                 pass
         return len(rows)
+
+    # accounts -----------------------------------------------------------------------------
+
+    def _account_row(self, a: Account) -> dict[str, Any]:
+        return {"PartitionKey": _ACCOUNT_PK, "RowKey": a.account_id, "email": a.email,
+                "role": a.role, "password_hash": a.password_hash, "created_at": a.created_at,
+                "status": a.status, "name": a.name, "totp_secret": a.totp_secret,
+                "approved_at": a.approved_at or 0.0, "disabled_at": a.disabled_at or 0.0}
+
+    async def create_account(self, account: Account) -> None:
+        t = self._t["accounts"]
+        try:
+            await self._call(t.create_entity({"PartitionKey": _EMAIL_PK,
+                                              "RowKey": _email_key(account.email),
+                                              "account_id": account.account_id}))
+        except ResourceExistsError as exc:
+            raise AccountExists(account.email) from exc
+        try:
+            await self._call(t.create_entity(self._account_row(account)))
+        except BaseException as exc:
+            with contextlib.suppress(AzureError):  # free the address again
+                await t.delete_entity(_EMAIL_PK, _email_key(account.email))
+            if isinstance(exc, ResourceExistsError):
+                raise AccountExists(account.account_id) from exc
+            raise
+
+    async def get_account(self, account_id: str) -> Account | None:
+        try:
+            return _account(await self._call(
+                self._t["accounts"].get_entity(_ACCOUNT_PK, account_id)))
+        except ResourceNotFoundError:
+            return None
+
+    async def get_account_by_email(self, email: str) -> Account | None:
+        try:
+            e = await self._call(self._t["accounts"].get_entity(_EMAIL_PK, _email_key(email)))
+        except ResourceNotFoundError:
+            return None
+        account = await self.get_account(e["account_id"])
+        return account if account is not None and account.email == email else None
+
+    async def list_accounts(self) -> list[Account]:
+        rows = await self._list("accounts", "PartitionKey eq @pk", pk=_ACCOUNT_PK)
+        return sorted((_account(e) for e in rows), key=lambda a: a.created_at)
+
+    async def update_account(self, account: Account) -> None:
+        row = self._account_row(account)
+        for fixed in ("email", "created_at"):
+            row.pop(fixed)
+        try:
+            await self._call(self._t["accounts"].update_entity(row, mode=UpdateMode.MERGE))
+        except ResourceNotFoundError:
+            pass
 
     # audit --------------------------------------------------------------------------------
 

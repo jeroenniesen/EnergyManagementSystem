@@ -255,34 +255,28 @@ describe("PlanStory rendering", () => {
       528,
       352,
     ]);
-    expect(ribbons.map((ribbon) => svgAttr(ribbon, "fill"))).toEqual([
-      "url(#plan-story-ribbon-hold)",
-      "url(#plan-story-ribbon-idle)",
+    expect(ribbons.map((ribbon) => svgAttr(ribbon, "class"))).toEqual([
+      "plan-story-action-ribbon action-hold",
+      "plan-story-action-ribbon action-idle",
     ]);
     expect(html).not.toContain("<foreignObject");
   });
 
-  test("defines all six action textures as user-space SVG patterns with distinct angles", () => {
+  test("Dagbaan: solid ribbons named in place, no hatch patterns, legend keeps only the rest", () => {
     const html = renderToStaticMarkup(createElement(PlanStory, {
-      story: storyData([], [storySlot(0)], 0),
+      story: storyData([], [
+        ...Array.from({ length: 12 }, (_, i) => storySlot(i * 15, { action: "grid_charge" })),
+        storySlot(180, { action: "self_consume" }),
+      ], 0),
     }));
-    const expectedAngles = {
-      hold: 0,
-      solar_charge: 30,
-      grid_charge: 60,
-      discharge: 90,
-      self_consume: 120,
-      idle: 150,
-    };
-
-    for (const [action, angle] of Object.entries(expectedAngles)) {
-      expect(html).toContain(
-        `id="plan-story-ribbon-${action}" width="6" height="6" ` +
-        `patternUnits="userSpaceOnUse" patternTransform="rotate(${angle})"`,
-      );
-      expect(html).toContain(`class="plan-story-ribbon-base action-${action}"`);
-    }
-    expect(html.match(/class="plan-story-ribbon-line"/g)).toHaveLength(6);
+    expect(html).not.toContain("<pattern");
+    expect(html).not.toContain("url(#plan-story-ribbon-");
+    const labels = [...html.matchAll(/data-testid="plan-story-action-label"[^>]*>([^<]+)</g)]
+      .map((m) => m[1]);
+    expect(labels).toEqual(["Laden van het net"]);
+    // A window too narrow to name stays in the legend; the named one is hidden there on desktop.
+    expect(html).toMatch(/class="legend-item legend-item-inplace" data-action-cue="grid_charge"/);
+    expect(html).toMatch(/class="legend-item" data-action-cue="self_consume"/);
   });
 
   test("renders available plan provenance clauses after the legend without a KPI footer", () => {
@@ -307,19 +301,19 @@ describe("PlanStory rendering", () => {
     }));
 
     expect(full).toContain(
-      "Gepland met <span title=\"The live solar forecast source feeding today&#x27;s plan.\">" +
-      "Forecast.Solar at 100% confidence</span> · ",
+      "Gepland met <span title=\"De zonvoorspelling waarop het plan van vandaag rust.\">" +
+      "Forecast.Solar (100% zeker)</span> · ",
     );
-    expect(full).toContain("rule-based winter planner");
-    expect(full).toContain("scenario intelligence: not active yet");
+    expect(full).toContain("winterplanner");
+    expect(full).toContain("scenario&#x27;s: nog niet actief");
     expect(full.indexOf("battery-plan-provenance")).toBeGreaterThan(
       full.indexOf("plan-story-legend"),
     );
     expect(full).not.toContain("story-footer");
     expect(partial).toContain("Gepland met <span");
-    expect(partial).toContain("adaptive summer planner");
-    expect(partial).not.toContain("% confidence");
-    expect(partial).not.toContain("scenario intelligence:");
+    expect(partial).toContain("zomerplanner (lerend)");
+    expect(partial).not.toContain("% zeker");
+    expect(partial).not.toContain("scenario&#x27;s:");
   });
 
   test("keeps provenance visible while the energy story has no plottable slots", () => {
@@ -330,7 +324,7 @@ describe("PlanStory rendering", () => {
 
     expect(html).toContain("Batterijplan niet beschikbaar.");
     expect(html).toContain("Gepland met");
-    expect(html).toContain("rule-based winter planner");
+    expect(html).toContain("winterplanner");
   });
 
   test("#323: shows Voorzorgslading tile with cost estimate from buy_pool", () => {
@@ -381,9 +375,8 @@ describe("PlanStory rendering", () => {
       expect(width).toBeCloseTo(237.6);
     }
     expect(bars.every((bar) => svgAttr(bar, "opacity") == null)).toBe(true);
-    expect(html).toContain("Prijs €-0.20–€-0.10");
-    expect(html).not.toContain("Prijs €-0.20–€0.00");
-    expect(html).not.toContain("Price €-0.20–€0.00");
+    expect(html).toContain("Prijs −€\u00a00,20–−€\u00a00,10");
+    expect(html).not.toContain("Prijs −€\u00a00,20–€\u00a00,00");
   });
 
   test("#330 shows the P10 sizing label only when solarBasis is p10", () => {
@@ -421,5 +414,48 @@ describe("PlanStory rendering", () => {
     const prices = html.split('data-testid="plan-story-price"').length - 1;
     expect(prices).toBe(192);
     expect(html).not.toContain("NaN");
+  });
+});
+
+describe("PlanStory price tiers (dashboard alignment)", () => {
+  const nowMinute = 0;
+  const future = [0, 15, 30, 45, 60, 75, 90, 105].map((m, i) =>
+    storySlot(m, { price_tier: i < 3 ? "cheap" : i < 6 ? "normal" : "expensive" }),
+  );
+
+  test("shades cheap and expensive runs and adds them to the legend", () => {
+    const html = renderToStaticMarkup(
+      createElement(PlanStory, { story: storyData([], future, nowMinute) }),
+    );
+    expect(html.match(/data-testid="plan-story-tier-band"/g)?.length).toBe(2);
+    expect(html).toContain('data-tier="cheap"');
+    expect(html).toContain('data-tier="expensive"');
+    expect(html).toContain('data-tier-cue="cheap"');
+    expect(html).toContain('data-tier-cue="expensive"');
+    // The price at the now line.
+    expect(html).toMatch(/(nu|now) · €\u00a00,20/);
+  });
+
+  test("older servers without price_tier render no bands", () => {
+    const plain = future.map(({ price_tier: _drop, ...rest }) => rest);
+    const html = renderToStaticMarkup(
+      createElement(PlanStory, { story: storyData([], plain, nowMinute) }),
+    );
+    expect(html).not.toContain("plan-story-tier-band");
+    expect(html).not.toContain("data-tier-cue");
+  });
+
+  test("two ribbons with the same label get distinct legend words", () => {
+    const slots = [
+      storySlot(0, { action: "discharge" }),
+      storySlot(15, { action: "self_consume" }),
+      storySlot(30, { action: "self_consume" }),
+    ];
+    const html = renderToStaticMarkup(createElement(PlanStory, { story: storyData([], slots, 0) }));
+    const legend = html.slice(html.indexOf('data-testid="plan-story-legend"'));
+    const discharge = legend.match(/data-action-cue="discharge">.*?<\/span>([^<]+)</)?.[1];
+    const self = legend.match(/data-action-cue="self_consume">.*?<\/span>([^<]+)</)?.[1];
+    expect(discharge).toBeTruthy();
+    expect(discharge).not.toBe(self);
   });
 });

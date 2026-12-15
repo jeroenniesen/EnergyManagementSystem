@@ -10,6 +10,8 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var input = ""
+    @FocusState private var composing: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
@@ -42,98 +44,132 @@ struct ChatView: View {
                 themeColor(theme.background)
                     .ignoresSafeArea()
 
-                VStack(spacing: 16) {
-                    headerCard
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if let error = store.lastError, !error.isEmpty {
-                                statusCard(
-                                    title: "Chat unavailable",
-                                    detail: error,
-                                    accent: theme.error
-                                )
+                DuoViewport { layout in
+                    let table = layout.table
+                    let columns = layout.columns
+                    let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
+                        ?? AnyLayout(VStackLayout(spacing: table?.gap ?? 0))
+                    let split = columns != nil || table != nil
+                    panes {
+                        if split {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 12) { guidance }
+                                    .padding(16)
                             }
-
-                            if let topic {
-                                sectionCard(title: "About this screen") {
-                                    Text(topic.title).font(.headline)
-                                    if let status = topic.status {
-                                        LabeledContent("Status", value: status)
-                                    }
-                                    if let date = topic.date {
-                                        LabeledContent("Context time", value: date.formatted(date: .abbreviated, time: .shortened))
-                                    }
-                                    if store.canSendFreeform {
-                                        Button(topic.question) { input = topic.question }
-                                    }
-                                }
-                            }
-                            if !store.canSendFreeform {
-                                Link("EMS support", destination: AppLinks.supportURL())
-                                    .frame(minHeight: 44)
-                            }
-
-                            if !store.faqItems.isEmpty {
-                                sectionCard(title: "Quick answers") {
-                                    VStack(spacing: 10) {
-                                        ForEach(store.faqItems) { item in
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                Text(item.question)
-                                                    .font(.subheadline.weight(.semibold))
-                                                    .foregroundStyle(themeColor(theme.text))
-                                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                                Text(item.answer)
-                                                    .font(.subheadline)
-                                                    .foregroundStyle(themeColor(theme.muted))
-                                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                            }
-                                            .padding(14)
-                                            .background(themeColor(theme.secondaryPanel))
-                                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                            .overlay {
-                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                    .stroke(themeColor(theme.line), lineWidth: 1)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            sectionCard(title: "Conversation") {
-                                if store.messages.isEmpty {
-                                    Text(emptyStateText)
-                                        .font(.subheadline)
-                                        .foregroundStyle(themeColor(theme.muted))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                } else {
-                                    VStack(spacing: 10) {
-                                        ForEach(store.messages) { message in
-                                            ChatBubble(message: message, theme: theme)
-                                        }
-                                    }
-                                }
-                            }
+                            .frame(width: columns?.leading, height: table?.top)
+                            .accessibilityIdentifier("chat.guidance")
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 8)
+                        conversationPane(includingGuidance: !split)
+                            .frame(width: columns?.trailing, height: table?.bottom)
                     }
-
-                    composerCard
                 }
-                .padding(.top, 16)
             }
             .emsDemoBanner()
             .navigationTitle("Chat")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if composing {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { composing = false }
+                            .accessibilityIdentifier("chat.dismissKeyboard")
+                    }
+                }
                 if topic != nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { dismiss() }
+                        Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
                     }
                 }
             }
             .task(id: sessionSignature) {
                 await synchronizeStore()
+            }
+        }
+    }
+
+    private func conversationPane(includingGuidance: Bool) -> some View {
+        VStack(spacing: 8) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if includingGuidance { guidance }
+                    conversation
+                    if !store.canSendFreeform { composerCard }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            if store.canSendFreeform { composerCard }
+        }
+    }
+
+    @ViewBuilder private var guidance: some View {
+        headerCard
+        if let error = store.lastError, !error.isEmpty {
+            statusCard(
+                title: "Chat unavailable",
+                detail: error,
+                accent: theme.error
+            )
+        }
+
+        if let topic {
+            sectionCard(title: "About this screen") {
+                Text(topic.title).font(.headline)
+                if let status = topic.status {
+                    LabeledContent("Status", value: status)
+                }
+                if let date = topic.date {
+                    LabeledContent("Context time", value: date.formatted(date: .abbreviated, time: .shortened))
+                }
+                if store.canSendFreeform {
+                    Button(topic.question) { input = topic.question }
+                }
+            }
+        }
+        if !store.canSendFreeform {
+            Link("EMS support", destination: AppLinks.supportURL())
+                .frame(minHeight: 44)
+        }
+
+        if !store.faqItems.isEmpty {
+            sectionCard(title: "Quick answers") {
+                VStack(spacing: 10) {
+                    ForEach(store.faqItems) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            (store.isDemoMode ? Text(LocalizedStringKey(item.question)) : Text(verbatim: item.question))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(themeColor(theme.text))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            (store.isDemoMode ? Text(LocalizedStringKey(item.answer)) : Text(verbatim: item.answer))
+                                .font(.subheadline)
+                                .foregroundStyle(themeColor(theme.muted))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(14)
+                        .background(themeColor(theme.secondaryPanel))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(themeColor(theme.line), lineWidth: 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var conversation: some View {
+        sectionCard(title: "Conversation") {
+            if store.messages.isEmpty {
+                Text(LocalizedStringKey(emptyStateText))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(store.messages) { message in
+                        ChatBubble(message: message, theme: theme)
+                    }
+                }
             }
         }
     }
@@ -145,7 +181,7 @@ struct ChatView: View {
                     Text(headerTitle)
                         .font(.headline)
                         .foregroundStyle(themeColor(theme.text))
-                    Text(headerSubtitle)
+                    Text(LocalizedStringKey(headerSubtitle))
                         .font(.caption)
                         .foregroundStyle(themeColor(theme.muted))
                 }
@@ -159,7 +195,10 @@ struct ChatView: View {
                 }
             }
 
-            HStack(spacing: 8) {
+            let badges = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            badges {
                 badge("Mode: \(modeLabel)", color: theme.winter)
                 badge("Language: \(languageLabel)", color: theme.accent)
             }
@@ -172,19 +211,20 @@ struct ChatView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(themeColor(theme.line), lineWidth: 1)
         }
-        .padding(.horizontal, 20)
     }
 
     private var composerCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !store.canSendFreeform {
-                Text(disabledReason)
+                Text(LocalizedStringKey(disabledReason))
                     .font(.footnote)
                     .foregroundStyle(themeColor(theme.muted))
             }
 
             HStack(spacing: 12) {
-                TextField("Ask the EMS why", text: $input, axis: .vertical)
+                TextField(typeSize.isAccessibilitySize ? LocalizedStringKey("Question") : "Ask why", text: $input, axis: .vertical)
+                    .focused($composing)
+                    .lineLimit(1...(typeSize.isAccessibilitySize ? 1 : 3))
                     .accessibilityIdentifier("chat.question.field")
                     .textInputAutocapitalization(.sentences)
                     .autocorrectionDisabled(false)
@@ -205,9 +245,10 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "paperplane.fill")
                         .font(.headline)
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(ChatSendButtonStyle(theme: theme))
+                .accessibilityLabel("Send question")
                 .disabled(!store.canSendFreeform || store.isBusy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -225,11 +266,11 @@ struct ChatView: View {
     private var headerTitle: String {
         switch sessionContext {
         case .live:
-            dashboardStore.snapshot?.serverName ?? "Connected EMS"
+            dashboardStore.snapshot?.serverName ?? String(localized: "Connected EMS")
         case .demo:
             "Demo EMS"
         case .disconnected:
-            "Connect to your EMS"
+            String(localized: "Connect to your EMS")
         }
     }
 
@@ -238,23 +279,23 @@ struct ChatView: View {
         case .live:
             store.canSendFreeform ? "Live grounded chat is available." : "Live FAQ is available. Free-form chat is disabled."
         case .demo:
-            "Synthetic answers for review and offline validation."
+            "Try a question about this sample home."
         case .disconnected:
             "Open Demo mode or connect to a live server."
         }
     }
 
     private var modeLabel: String {
-        store.explainerStatus?.mode.replacingOccurrences(of: "_", with: " ").capitalized ?? "Unavailable"
+        store.explainerStatus?.mode.replacingOccurrences(of: "_", with: " ").capitalized ?? String(localized: "Unavailable")
     }
 
     private var languageLabel: String {
-        guard let language = store.explainerStatus?.language else { return "Unavailable" }
+        guard let language = store.explainerStatus?.language else { return String(localized: "Unavailable") }
         switch language.lowercased() {
         case "nl":
-            return "Dutch"
+            return String(localized: "Dutch")
         case "en":
-            return "English"
+            return String(localized: "English")
         default:
             return language.uppercased()
         }
@@ -283,7 +324,7 @@ struct ChatView: View {
     }
 
     @ViewBuilder
-    private func sectionCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func sectionCard<Content: View>(title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.headline)
@@ -301,7 +342,7 @@ struct ChatView: View {
     }
 
     @ViewBuilder
-    private func statusCard(title: String, detail: String, accent: HexColor) -> some View {
+    private func statusCard(title: LocalizedStringKey, detail: String, accent: HexColor) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -320,7 +361,7 @@ struct ChatView: View {
         }
     }
 
-    private func badge(_ text: String, color: HexColor) -> some View {
+    private func badge(_ text: LocalizedStringKey, color: HexColor) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
             .foregroundStyle(themeColor(theme.text))

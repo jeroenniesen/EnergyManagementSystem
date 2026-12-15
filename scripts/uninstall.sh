@@ -18,6 +18,13 @@ if [ "$OS" = "Darwin" ] && [ -f "$PLIST" ]; then
   echo "✓ Stopped and removed the LaunchAgent. Your data in ems/data is untouched."
 elif [ "$OS" = "Linux" ] && command -v systemctl >/dev/null 2>&1; then
   SERVICE_NAME="smart-energy-manager.service"
+  # shellcheck source=scripts/systemd-user.sh
+  . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/systemd-user.sh"
+  if ! ems_systemd_user_ready; then
+    # Removing the unit files without stopping it would leave the app running unmanaged.
+    ems_systemd_user_help
+    exit 1
+  fi
   systemctl --user disable --now "$SERVICE_NAME" 2>/dev/null || true
   rm -f "$HOME/.config/systemd/user/$SERVICE_NAME"
   systemctl --user disable --now smart-energy-manager-watchdog.timer 2>/dev/null || true

@@ -3,6 +3,7 @@
 // Same object as diagnostics.decision_reason and the export-package manifest — no parallel copy.
 import type { DecisionReason } from "./decisionWhy";
 import { eur } from "./format";
+import { tr } from "./i18n";
 import { CHARGE_BLOCKED_BY_CAP } from "./labels";
 
 function clockRange(start: string | null | undefined, end: string | null | undefined): string | null {
@@ -73,29 +74,29 @@ export function DecisionReasonDetails({
     <dl className="decision-reason-details" data-testid="decision-reason-details">
       {reason.summary && (
         <div className="decision-reason-row" data-testid="decision-reason-summary">
-          <dt>Summary</dt>
+          <dt>{tr("Samenvatting", "Summary")}</dt>
           <dd>{reason.summary}</dd>
         </div>
       )}
       {chosen && (
         <div className="decision-reason-row" data-testid="decision-reason-chosen">
-          <dt>Chosen window</dt>
+          <dt>{tr("Gekozen moment", "Chosen window")}</dt>
           <dd>
             {chosen.label || chosen.intent || "—"}
             {windowClock ? ` · ${windowClock}` : ""}
-            {priceHint ? ` · from ${priceHint}` : ""}
+            {priceHint ? ` · ${tr("vanaf", "from")} ${priceHint}` : ""}
           </dd>
         </div>
       )}
       {alt && (
         <div className="decision-reason-row" data-testid="decision-reason-rejected">
-          <dt>Rejected alternative</dt>
+          <dt>{tr("Niet gekozen", "Rejected alternative")}</dt>
           <dd>{alt.reason}</dd>
         </div>
       )}
       {benefit && (
         <div className="decision-reason-row" data-testid="decision-reason-benefit">
-          <dt>Expected benefit</dt>
+          <dt>{tr("Verwacht voordeel", "Expected benefit")}</dt>
           <dd>
             {typeof benefit.eur === "number" && Number.isFinite(benefit.eur)
               ? `≈ ${eur(benefit.eur)}${benefit.summary ? ` — ${benefit.summary}` : ""}`
@@ -105,17 +106,17 @@ export function DecisionReasonDetails({
       )}
       {risk && (
         <div className="decision-reason-row" data-testid="decision-reason-risk">
-          <dt>Risk</dt>
+          <dt>{tr("Risico", "Risk")}</dt>
           <dd>{risk.summary}</dd>
         </div>
       )}
       <div className="decision-reason-row" data-testid="decision-reason-safety">
-        <dt>Safety</dt>
+        <dt>{tr("Veiligheid", "Safety")}</dt>
         <dd>{safetyLabel(safety, reason.gates)}</dd>
       </div>
       {chips.length > 0 && (
         <div className="decision-reason-row" data-testid="decision-reason-gates">
-          <dt>Gates</dt>
+          <dt>{tr("Voorwaarden", "Gates")}</dt>
           <dd className="decision-reason-gates">
             {chips.map((c) => (
               <span key={c} className="decision-reason-chip">

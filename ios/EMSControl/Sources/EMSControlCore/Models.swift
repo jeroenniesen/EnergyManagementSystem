@@ -21,6 +21,8 @@ public extension JSONEncoder {
 public enum WashAdvice: Equatable, Sendable {
     case startNow
     case wait(start: Date, end: Date, savingEUR: Double)
+    /// Server advice only: prices are so close it hardly matters when.
+    case flat
 }
 
 public struct WashAdvicePrices: Decodable, Sendable {
@@ -86,8 +88,175 @@ public struct WashAdvicePrices: Decodable, Sendable {
     }
 }
 
+/// Dashboard alignment: "Stroom nu" — the price right now plus the server's cheap / normal /
+/// expensive labels (ems/price_tiers.py), decoded from the same `/api/prices` response the wash
+/// advice uses. Every field is optional: an older server without tiers still yields the price,
+/// just without labels, and an unknown tier string is ignored instead of failing the decode.
+public struct PriceOverview: Decodable, Equatable, Sendable {
+    struct Slot: Decodable, Equatable, Sendable {
+        let start: String
+        let eurPerKwh: Double?
+        let origin: String?
+        let tier: String?
+    }
+
+    public struct Band: Decodable, Equatable, Sendable {
+        public let start: String
+        public let end: String
+        public let tier: String
+        public let minEurPerKwh: Double?
+        public let maxEurPerKwh: Double?
+    }
+
+    let servingFixedBackup: Bool?
+    let slots: [Slot]?
+    public let bands: [Band]?
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        servingFixedBackup = try? container.decodeIfPresent(Bool.self, forKey: .servingFixedBackup)
+        slots = try? container.decodeIfPresent([Slot].self, forKey: .slots)
+        bands = try? container.decodeIfPresent([Band].self, forKey: .bands)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case servingFixedBackup, slots, bands
+    }
+
+    /// The price status at `now`, computed on the device so it flips with each quarter-hour
+    /// without waiting for the next fetch. `nil` when no price slot covers `now`.
+    public func status(at now: Date) -> PriceNowStatus? {
+        let quarter: TimeInterval = 15 * 60
+        guard let slot = (slots ?? []).first(where: { slot in
+            guard let start = ISOTimestamp.parse(slot.start) else { return false }
+            return start <= now && now < start.addingTimeInterval(quarter)
+        }), let price = slot.eurPerKwh, price.isFinite else { return nil }
+
+        let fixed = servingFixedBackup == true || slot.origin == "fixed_backup"
+        if fixed {
+            return PriceNowStatus(eurPerKwh: price, tier: nil, fixedBackup: true, cheap: nil, expensive: nil)
+        }
+        typealias ParsedBand = (start: Date, end: Date, tier: PriceNowStatus.Tier, min: Double?)
+        let parsed: [ParsedBand] = (bands ?? []).compactMap { band -> ParsedBand? in
+            guard let start = ISOTimestamp.parse(band.start), let end = ISOTimestamp.parse(band.end),
+                  let tier = PriceNowStatus.Tier(rawValue: band.tier) else { return nil }
+            return (start, end, tier, band.minEurPerKwh)
+        }.sorted { $0.start < $1.start }
+        let current = parsed.first { $0.start <= now && now < $0.end }
+
+        func window(_ tier: PriceNowStatus.Tier) -> PriceNowStatus.Window? {
+            if let current, current.tier == tier {
+                return PriceNowStatus.Window(start: current.start, end: current.end,
+                                             minEurPerKwh: current.min, isNow: true)
+            }
+            guard let next = parsed.first(where: { $0.start > now && $0.tier == tier }) else { return nil }
+            return PriceNowStatus.Window(start: next.start, end: next.end, minEurPerKwh: next.min, isNow: false)
+        }
+
+        return PriceNowStatus(
+            eurPerKwh: price,
+            tier: slot.tier.flatMap(PriceNowStatus.Tier.init(rawValue:)),
+            fixedBackup: false,
+            cheap: window(.cheap),
+            expensive: window(.expensive)
+        )
+    }
+}
+
+public struct PriceBandWindow: Equatable, Identifiable, Sendable {
+    public let start: Date
+    public let end: Date
+    public let tier: PriceNowStatus.Tier
+    public var id: Date { start }
+}
+
+public extension PriceOverview {
+    /// Cheap and expensive bands overlapping `range`, clipped to it — for the day chart.
+    func bandWindows(in range: ClosedRange<Date>) -> [PriceBandWindow] {
+        guard servingFixedBackup != true else { return [] }
+        return (bands ?? []).compactMap { band in
+            guard let tier = PriceNowStatus.Tier(rawValue: band.tier), tier != .normal,
+                  let start = ISOTimestamp.parse(band.start), let end = ISOTimestamp.parse(band.end),
+                  end > range.lowerBound, start < range.upperBound else { return nil }
+            return PriceBandWindow(start: max(start, range.lowerBound), end: min(end, range.upperBound), tier: tier)
+        }
+    }
+}
+
+public struct PriceNowStatus: Equatable, Sendable {
+    public enum Tier: String, Sendable {
+        case cheap, normal, expensive
+    }
+
+    public struct Window: Equatable, Sendable {
+        public let start: Date
+        public let end: Date
+        public let minEurPerKwh: Double?
+        /// True when `now` falls inside this window ("cheap until 06:00").
+        public let isNow: Bool
+    }
+
+    public let eurPerKwh: Double
+    public let tier: Tier?
+    public let fixedBackup: Bool
+    public let cheap: Window?
+    public let expensive: Window?
+}
+
+/// "Vandaag verbruikt" (dashboard alignment): today's house use split by source, from
+/// `/api/energy-distribution` (a rollup of recorded history, no device reads). All optional.
+public struct UsageToday: Decodable, Equatable, Sendable {
+    public let hasData: Bool?
+    public let homeKwh: Double?
+    public let carKwh: Double?
+    public let solarToHome: Double?
+    public let batteryToHome: Double?
+    public let gridToHome: Double?
+
+    public init(hasData: Bool?, homeKwh: Double?, carKwh: Double?, solarToHome: Double?,
+                batteryToHome: Double?, gridToHome: Double?) {
+        self.hasData = hasData
+        self.homeKwh = homeKwh
+        self.carKwh = carKwh
+        self.solarToHome = solarToHome
+        self.batteryToHome = batteryToHome
+        self.gridToHome = gridToHome
+    }
+
+    public struct Part: Equatable, Sendable {
+        public enum Source: String, Sendable { case battery, solar, grid }
+        public let source: Source
+        public let kwh: Double
+        public let share: Double
+    }
+
+    /// Battery / solar / grid parts with their share of the total, or `nil` while there is
+    /// nothing worth showing yet (no data, or under 0.05 kWh).
+    public var parts: [Part]? {
+        guard hasData != false else { return nil }
+        let clean = { (value: Double?) -> Double in
+            guard let value, value.isFinite, value > 0 else { return 0 }
+            return value
+        }
+        let values: [(Part.Source, Double)] = [
+            (.battery, clean(batteryToHome)), (.solar, clean(solarToHome)), (.grid, clean(gridToHome)),
+        ]
+        let sum = values.reduce(0) { $0 + $1.1 }
+        guard sum > 0, totalKwh >= 0.05 else { return nil }
+        return values.map { Part(source: $0.0, kwh: $0.1, share: $0.1 / sum) }
+    }
+
+    public var totalKwh: Double {
+        if let homeKwh, homeKwh.isFinite, homeKwh > 0 { return homeKwh }
+        return [batteryToHome, solarToHome, gridToHome].compactMap { $0 }.filter { $0 > 0 }.reduce(0, +)
+    }
+}
+
 public struct ApplianceTipResponse: Decodable, Sendable {
     public let advice: ApplianceTip?
+    /// Set only by servers that serve the shared 24 h dashboard advice (`?horizon=24h`). An older
+    /// server ignores the query and answers without it: then the app keeps its own estimate.
+    public let horizonHours: Int?
 }
 
 public struct ApplianceTip: Decodable, Equatable, Sendable {
@@ -97,6 +266,27 @@ public struct ApplianceTip: Decodable, Equatable, Sendable {
     public let assumedKwh: Double
     public let usesSolar: Bool
     public let timeZone: String?
+    /// "now" / "shift" / "flat" on the 24 h dashboard advice; absent on the push-style advice.
+    public let kind: String?
+    /// The quiet hours the 24 h advice respected ("22:00-07:00"); empty or absent when none are set.
+    public let quietHours: String?
+
+    public var respectsQuietHours: Bool {
+        !(quietHours ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The card's advice at `now`: a window that has started reads as "now", one that has ended
+    /// is no advice. Saving is against an average moment in the next 24 hours.
+    public func washAdvice(at now: Date) -> WashAdvice? {
+        if kind == "flat" { return .flat }
+        guard let start = ISOTimestamp.parse(start), let end = ISOTimestamp.parse(end), end > now else {
+            return nil
+        }
+        if kind == "shift", start > now {
+            return .wait(start: start, end: end, savingEUR: savingEur)
+        }
+        return .startNow
+    }
 }
 
 public enum SectionState: String, Codable, Equatable, Sendable {
@@ -281,6 +471,8 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
     public let finance: FinanceSnapshot
     public let strategy: StrategySnapshot?
     public var carPlan: CarPlanSnapshot = .empty
+    /// End of saldering (1 Jan 2027). Additive `/api/dashboard.export_change`; nil on older servers.
+    public var exportChange: ExportChangeSnapshot? = nil
 
     public var isDemo: Bool { serverName.lowercased().contains("demo") }
 
@@ -311,8 +503,10 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         report: ReportSnapshot,
         finance: FinanceSnapshot,
         strategy: StrategySnapshot? = nil,
-        carPlan: CarPlanSnapshot = .empty
+        carPlan: CarPlanSnapshot = .empty,
+        exportChange: ExportChangeSnapshot? = nil
     ) {
+        self.exportChange = exportChange
         self.generatedAt = generatedAt
         self.serverName = serverName
         self.cacheTTLSeconds = cacheTTLSeconds
@@ -372,6 +566,7 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         case finance
         case strategy
         case carPlan
+        case exportChange
     }
 
     public init(from decoder: Decoder) throws {
@@ -392,7 +587,8 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
             report: try container.decodeIfPresent(ReportSnapshot.self, forKey: .report) ?? .empty,
             finance: try container.decodeIfPresent(FinanceSnapshot.self, forKey: .finance) ?? .empty,
             strategy: try container.decodeIfPresent(StrategySnapshot.self, forKey: .strategy),
-            carPlan: try container.decodeIfPresent(CarPlanSnapshot.self, forKey: .carPlan) ?? .empty
+            carPlan: try container.decodeIfPresent(CarPlanSnapshot.self, forKey: .carPlan) ?? .empty,
+            exportChange: try? container.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange)
         )
     }
 
@@ -414,7 +610,44 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         try container.encode(finance, forKey: .finance)
         try container.encodeIfPresent(strategy, forKey: .strategy)
         try container.encode(carPlan, forKey: .carPlan)
+        try container.encodeIfPresent(exportChange, forKey: .exportChange)
     }
+}
+
+/// `/api/dashboard.export_change` (ems/saldering.py): what the end of saldering on 1 Jan 2027
+/// means for this household. Every field is optional so a future server can drop one safely.
+public struct ExportChangeSnapshot: Codable, Equatable, Sendable {
+    public enum Phase: String, Codable, Sendable { case upcoming, switched, ended }
+
+    public let date: String?
+    public let daysLeft: Int?
+    public let phase: Phase?
+    public let willSwitch: Bool?
+    public let showOnHome: Bool?
+    public let exportModel: String?
+    public let energyTaxEurPerKwh: Double?
+    public let exportFeeEurPerKwh: Double?
+    public let batteryTaxRefund: Bool?
+    public let switchedAt: String?
+
+    public init(date: String? = "2027-01-01", daysLeft: Int?, phase: Phase?, willSwitch: Bool?,
+                showOnHome: Bool?, exportModel: String? = nil, energyTaxEurPerKwh: Double? = nil,
+                exportFeeEurPerKwh: Double? = nil, batteryTaxRefund: Bool? = nil,
+                switchedAt: String? = nil) {
+        self.date = date
+        self.daysLeft = daysLeft
+        self.phase = phase
+        self.willSwitch = willSwitch
+        self.showOnHome = showOnHome
+        self.exportModel = exportModel
+        self.energyTaxEurPerKwh = energyTaxEurPerKwh
+        self.exportFeeEurPerKwh = exportFeeEurPerKwh
+        self.batteryTaxRefund = batteryTaxRefund
+        self.switchedAt = switchedAt
+    }
+
+    /// Show the Home card only for a phase this app knows and when the server says so.
+    public var isVisibleOnHome: Bool { phase != nil && showOnHome == true }
 }
 
 public struct StatusSnapshot: Codable, Equatable, Sendable {
@@ -435,6 +668,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
     public let batteryPowerW: Double?
     public let houseLoadW: Double?
     public let nonEvLoadW: Double?
+    public let batteryReachable: Bool?
 
     public init(
         dryRun: Bool,
@@ -445,6 +679,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         batteryPowerW: Double?,
         houseLoadW: Double?,
         nonEvLoadW: Double?,
+        batteryReachable: Bool? = nil,
         dryRunCause: String? = nil,
         dryRunReason: String? = nil,
         liveWriting: Bool? = nil,
@@ -459,6 +694,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         self.batteryPowerW = batteryPowerW
         self.houseLoadW = houseLoadW
         self.nonEvLoadW = nonEvLoadW
+        self.batteryReachable = batteryReachable
         self.dryRunCause = dryRunCause
         self.dryRunReason = dryRunReason
         self.liveWriting = liveWriting
@@ -483,6 +719,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
             batteryPowerW: section.values["battery_power_w"]?.number,
             houseLoadW: section.values["house_load_w"]?.number,
             nonEvLoadW: section.values["non_ev_load_w"]?.number,
+            batteryReachable: section.values["battery_reachable"]?.bool,
             dryRunCause: section.values["dry_run_cause"]?.string,
             dryRunReason: section.values["dry_run_reason"]?.string,
             liveWriting: section.values["live_writing"]?.bool,
@@ -921,6 +1158,17 @@ public struct StoryRecentReview: Codable, Equatable, Sendable {
     public let message: String?
 }
 
+/// `enough_until` on `/api/battery-plan`: `kind` is refill, reserve or horizon.
+public struct EnoughUntil: Codable, Equatable, Sendable {
+    public let at: String
+    public let kind: String
+
+    public init(at: String, kind: String) {
+        self.at = at
+        self.kind = kind
+    }
+}
+
 public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
     public let status: String
     public let summary: String
@@ -938,6 +1186,9 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
     public let graph: BatteryPlanGraph
     /// B-74 / #84: structured decision reason from `/api/battery-plan` (same object as web).
     public let reason: DecisionReasonSnapshot?
+    /// Dashboard redesign phase 2: when the plan next refills the battery or reaches the reserve
+    /// (the ring's "enough until"). Absent on older servers.
+    public let enoughUntil: EnoughUntil?
 
     public init(
         status: String,
@@ -954,7 +1205,8 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
         deviation: BatteryPlanDeviation,
         warnings: [String],
         graph: BatteryPlanGraph,
-        reason: DecisionReasonSnapshot? = nil
+        reason: DecisionReasonSnapshot? = nil,
+        enoughUntil: EnoughUntil? = nil
     ) {
         self.status = status
         self.summary = summary
@@ -971,6 +1223,7 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
         self.warnings = warnings
         self.graph = graph
         self.reason = reason
+        self.enoughUntil = enoughUntil
     }
 
     public init(from decoder: Decoder) throws {
@@ -991,6 +1244,8 @@ public struct BatteryPlanSnapshot: Codable, Equatable, Sendable {
         graph = try c.decodeIfPresent(BatteryPlanGraph.self, forKey: .graph) ?? .empty
         // Missing `reason` (older server) → nil; never fail the whole plan decode.
         reason = try c.decodeIfPresent(DecisionReasonSnapshot.self, forKey: .reason)
+        // Additive field: an unknown kind or a malformed value never fails the plan decode.
+        enoughUntil = try? c.decodeIfPresent(EnoughUntil.self, forKey: .enoughUntil)
     }
 
     public static let empty = BatteryPlanSnapshot(
@@ -1323,6 +1578,11 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     public let flows: ReportFlows
     public let scores: [ReportScore]
     public let series: [ReportSeriesBucket]
+    /// Gas meter summary for the window; nil without a gas meter (or on an older server).
+    public let gas: ReportGas?
+    /// Insights redesign (2026-12-13): cost per consumer + expensive moments. nil for the year
+    /// view and on servers that predate it — the app then hides those blocks.
+    public let costs: ReportCosts?
 
     public static let empty = ReportSnapshot(period: nil, label: nil, partial: nil, flows: .empty, scores: [], series: [])
 
@@ -1333,7 +1593,9 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         flows: ReportFlows,
         scores: [ReportScore],
         series: [ReportSeriesBucket],
-        provisional: Bool? = nil
+        provisional: Bool? = nil,
+        gas: ReportGas? = nil,
+        costs: ReportCosts? = nil
     ) {
         self.period = period
         self.label = label
@@ -1342,6 +1604,8 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         self.flows = flows
         self.scores = scores
         self.series = series
+        self.gas = gas
+        self.costs = costs
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1352,6 +1616,8 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         case flows
         case scores
         case series
+        case gas
+        case costs
     }
 
     public init(from decoder: Decoder) throws {
@@ -1363,6 +1629,146 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         flows = try container.decodeIfPresent(ReportFlows.self, forKey: .flows) ?? .empty
         scores = try container.decodeIfPresent([ReportScore].self, forKey: .scores) ?? []
         series = try container.decodeIfPresent([ReportSeriesBucket].self, forKey: .series) ?? []
+        // Additive fields: a malformed block never breaks the whole report.
+        gas = try? container.decodeIfPresent(ReportGas.self, forKey: .gas)
+        costs = try? container.decodeIfPresent(ReportCosts.self, forKey: .costs)
+    }
+}
+
+public struct ReportGas: Codable, Equatable, Sendable {
+    public let m3: Double?
+    public let kwhEq: Double?
+    public let eur: Double?
+    public let co2Kg: Double?
+
+    public init(m3: Double?, kwhEq: Double? = nil, eur: Double?, co2Kg: Double? = nil) {
+        self.m3 = m3
+        self.kwhEq = kwhEq
+        self.eur = eur
+        self.co2Kg = co2Kg
+    }
+}
+
+/// `/api/report` `costs` (Insights redesign): what the household's use cost.
+public struct ReportCosts: Codable, Equatable, Sendable {
+    public let hasPrices: Bool
+    public let usedKwh: Double?
+    public let usedEur: Double?
+    public let eurPerKwh: Double?
+    public let baseLoadW: Double?
+    public let byConsumer: [ConsumerCost]
+    public let expensiveMoments: [ExpensiveMoment]
+    public let tips: [CostTip]
+
+    public init(hasPrices: Bool, usedKwh: Double? = nil, usedEur: Double? = nil, eurPerKwh: Double? = nil,
+                baseLoadW: Double? = nil, byConsumer: [ConsumerCost] = [],
+                expensiveMoments: [ExpensiveMoment] = [], tips: [CostTip] = []) {
+        self.hasPrices = hasPrices
+        self.usedKwh = usedKwh
+        self.usedEur = usedEur
+        self.eurPerKwh = eurPerKwh
+        self.baseLoadW = baseLoadW
+        self.byConsumer = byConsumer
+        self.expensiveMoments = expensiveMoments
+        self.tips = tips
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hasPrices, usedKwh, usedEur, eurPerKwh, baseLoadW, byConsumer, expensiveMoments, tips
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hasPrices = try c.decodeIfPresent(Bool.self, forKey: .hasPrices) ?? false
+        usedKwh = try c.decodeIfPresent(Double.self, forKey: .usedKwh)
+        usedEur = try c.decodeIfPresent(Double.self, forKey: .usedEur)
+        eurPerKwh = try c.decodeIfPresent(Double.self, forKey: .eurPerKwh)
+        baseLoadW = try c.decodeIfPresent(Double.self, forKey: .baseLoadW)
+        byConsumer = try c.decodeIfPresent([ConsumerCost].self, forKey: .byConsumer) ?? []
+        expensiveMoments = try c.decodeIfPresent([ExpensiveMoment].self, forKey: .expensiveMoments) ?? []
+        tips = try c.decodeIfPresent([CostTip].self, forKey: .tips) ?? []
+    }
+}
+
+public struct ConsumerCost: Codable, Equatable, Identifiable, Sendable {
+    public let key: String
+    public let kwh: Double
+    public let eur: Double?
+    public var id: String { key }
+
+    public init(key: String, kwh: Double, eur: Double?) {
+        self.key = key
+        self.kwh = kwh
+        self.eur = eur
+    }
+}
+
+public struct ExpensiveMoment: Codable, Equatable, Identifiable, Sendable {
+    public let source: String
+    public let start: String
+    public let end: String
+    public let kwh: Double
+    public let eur: Double
+    public let eurPerKwh: Double
+    public let altStart: String?
+    public let altEur: Double
+    public let altEurPerKwh: Double
+    public let deltaEur: Double
+    public var id: String { "\(source)-\(start)" }
+
+    public init(source: String, start: String, end: String, kwh: Double, eur: Double, eurPerKwh: Double,
+                altStart: String?, altEur: Double, altEurPerKwh: Double, deltaEur: Double) {
+        self.source = source
+        self.start = start
+        self.end = end
+        self.kwh = kwh
+        self.eur = eur
+        self.eurPerKwh = eurPerKwh
+        self.altStart = altStart
+        self.altEur = altEur
+        self.altEurPerKwh = altEurPerKwh
+        self.deltaEur = deltaEur
+    }
+}
+
+public struct CostTip: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let yearEur: Double?
+    public let baseLoadW: Double?
+    /// JSON `per_10w_year_eur`. `.convertFromSnakeCase` capitalises the digit-led "10w" part
+    /// differently per Foundation version ("10w" or "10W"), so it is decoded under both spellings
+    /// (and the raw snake_case key, for a plain decoder).
+    public let per10wYearEur: Double?
+
+    public init(id: String, yearEur: Double?, baseLoadW: Double? = nil, per10wYearEur: Double? = nil) {
+        self.id = id
+        self.yearEur = yearEur
+        self.baseLoadW = baseLoadW
+        self.per10wYearEur = per10wYearEur
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: DynamicCodingKey.self)
+        func double(_ names: [String]) -> Double? {
+            for name in names {
+                if let v = try? c.decodeIfPresent(Double.self, forKey: DynamicCodingKey(stringValue: name)) {
+                    return v
+                }
+            }
+            return nil
+        }
+        id = try c.decode(String.self, forKey: DynamicCodingKey(stringValue: "id"))
+        yearEur = double(["yearEur", "year_eur"])
+        baseLoadW = double(["baseLoadW", "base_load_w"])
+        per10wYearEur = double(["per10wYearEur", "per10WYearEur", "per_10w_year_eur"])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: DynamicCodingKey.self)
+        try c.encode(id, forKey: DynamicCodingKey(stringValue: "id"))
+        try c.encodeIfPresent(yearEur, forKey: DynamicCodingKey(stringValue: "yearEur"))
+        try c.encodeIfPresent(baseLoadW, forKey: DynamicCodingKey(stringValue: "baseLoadW"))
+        try c.encodeIfPresent(per10wYearEur, forKey: DynamicCodingKey(stringValue: "per10wYearEur"))
     }
 }
 
@@ -1523,7 +1929,14 @@ public enum InsightsPeriod: String, CaseIterable, Codable, Equatable, Sendable {
     }()
 }
 
+public struct SavingsOutlook: Codable, Equatable, Sendable {
+    public let daysUsed: Int
+    public let daysTotal: Int
+    public let projectionEur: Double?
+}
+
 public struct FinanceSnapshot: Codable, Equatable, Sendable {
+    public var outlook: SavingsOutlook? = nil
     public let period: String?
     public let label: String?
     public let partial: Bool?
@@ -1643,6 +2056,7 @@ public struct SavingsOpportunity: Decodable, Identifiable, Sendable {
 // `needs_schedule` (nothing enabled in the weekly schedule), else the full plan. Every field beyond
 // `enabled` is optional so all four shapes decode without throwing; `.empty` is the fan-out fallback.
 public struct CarNextTrip: Codable, Equatable, Sendable {
+    public var revision: Int?
     public let readyBy: String
     public let minPct: Int
 
@@ -1653,6 +2067,8 @@ public struct CarNextTrip: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var timeZone: String?
+    public var tripRevision: Int?
     public let enabled: Bool
     public let needsAnchor: Bool?
     public let needsSchedule: Bool?
@@ -1666,6 +2082,8 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
     public let provisionalPrices: Bool?
     public let nextTripSupported: Bool?
     public let canOperate: Bool?
+    /// Vacation mode: no charging advice while away (servers before it: absent).
+    public let pausedForAway: Bool?
 
     public static let empty = CarPlanSnapshot(
         enabled: false,
@@ -1690,7 +2108,8 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         nextTrip: CarNextTrip? = nil,
         provisionalPrices: Bool? = nil,
         nextTripSupported: Bool? = nil,
-        canOperate: Bool? = nil
+        canOperate: Bool? = nil,
+        pausedForAway: Bool? = nil
     ) {
         self.enabled = enabled
         self.needsAnchor = needsAnchor
@@ -1704,6 +2123,7 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
         self.provisionalPrices = provisionalPrices
         self.nextTripSupported = nextTripSupported
         self.canOperate = canOperate
+        self.pausedForAway = pausedForAway
     }
 }
 
@@ -1751,6 +2171,9 @@ public struct CarPlanBody: Codable, Equatable, Sendable {
 }
 
 public struct CarDeadline: Codable, Equatable, Identifiable, Sendable {
+    public var expectedPct: Double?
+    public var costEur: Double?
+    public var solarOverlapPct: Int?
     public let readyBy: String?
     public let minPct: Double?
     public let requiredKwh: Double?
@@ -1908,7 +2331,17 @@ public struct HealthStatus: Codable, Equatable, Sendable {
     }
 }
 
+public struct PlannedActivity: Codable, Equatable, Sendable, Identifiable {
+    public let start: String
+    public let end: String
+    public let action: String
+    public var id: String { start + action }
+}
+
 public struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
+    public var state: String?
+    public var explanation: String?
+    public var result: String?
     public let id: Int
     public let ts: String
     public let category: String
@@ -1947,6 +2380,8 @@ public struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct AuditResponse: Codable, Equatable, Sendable {
+    public var upcoming: [PlannedActivity]?
+    public var timeZone: String?
     public let entries: [AuditEntry]
 
     public init(entries: [AuditEntry]) {

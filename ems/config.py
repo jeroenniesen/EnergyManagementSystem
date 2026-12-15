@@ -39,6 +39,29 @@ class Config:
     web_bind: str = "0.0.0.0"
     # Optional bootstrap shared token in config.yaml (web.auth_token); runtime UI token overrides.
     web_auth_token: str = ""
+    # Raw yaml ``control.dry_run`` (None when the key is absent). Only an explicit value seeds
+    # Settings → Watch only on first boot; absent leaves the Settings fail-safe default (ON).
+    yaml_dry_run: bool | None = None
+
+
+def _yaml_host_lock(dev: dict, control: dict) -> tuple[str, bool]:
+    """``(dev_mode, host_lock)`` from the yaml ``dev`` / ``control`` blocks (#136, go-live).
+
+    config.yaml is an OPTIONAL host lock on battery writes, not the go-live switch:
+
+    * ``dev.mode: mock|replay`` → locked (SPEC §11.6: simulated modes can never write);
+    * explicit ``control.dry_run: true`` → locked (operator / demo / dev machine);
+    * explicit ``control.dry_run: false`` → not locked (pre-go-live installs keep their meaning);
+    * key absent (the starter since the in-app go-live flow) → not locked: the Settings floors
+      (Watch only, default ON; Let the system control the battery, default OFF) and the
+      server-side go-live gate decide. Absent ``dev.mode`` means ``live``.
+
+    The yaml lock always wins over Settings and the web UI can never lift it.
+    """
+    dev_mode = str(dev.get("mode") or "live").strip().lower()
+    if dev_mode in ("mock", "replay"):
+        return dev_mode, True
+    return dev_mode, bool(control.get("dry_run", False))
 
 
 def yaml_forces_watch_only(path: str | Path) -> bool | None:
@@ -58,11 +81,7 @@ def yaml_forces_watch_only(path: str | Path) -> bool | None:
     control = data.get("control", {}) or {}
     if not isinstance(dev, dict) or not isinstance(control, dict):
         return None
-    dev_mode = dev.get("mode", "mock")
-    dry_run = bool(control.get("dry_run", True))
-    if dev_mode in ("mock", "replay"):
-        dry_run = True
-    return dry_run
+    return _yaml_host_lock(dev, control)[1]
 
 
 def load_config(path: str | Path) -> Config:
@@ -77,10 +96,12 @@ def load_config(path: str | Path) -> Config:
     devices = data.get("devices", {}) or {}
     auth = data.get("auth", {}) or {}
 
-    dev_mode = dev.get("mode", "mock")
-    dry_run = bool(control.get("dry_run", True))
-    if dev_mode in ("mock", "replay"):
-        dry_run = True  # SPEC §11.6: simulated modes can never write
+    dev_mode, dry_run = _yaml_host_lock(dev, control)
+    # Only an explicit yaml value seeds Settings → Watch only on first boot (#171). An absent key
+    # must NOT seed: Settings' own fail-safe default (Watch only ON) then applies.
+    yaml_dry_run = control.get("dry_run") if "dry_run" in control else None
+    if yaml_dry_run is not None:
+        yaml_dry_run = bool(yaml_dry_run)
 
     # Env overrides let you flip on live sensing for a run without editing config.yaml.
     sources_mode = os.environ.get("EMS_SOURCES") or sources.get("mode", "mock")
@@ -100,6 +121,7 @@ def load_config(path: str | Path) -> Config:
         timezone=site.get("timezone", "Europe/Amsterdam"),
         dev_mode=dev_mode,
         dry_run=dry_run,
+        yaml_dry_run=yaml_dry_run,
         web_port=int(web.get("port", 8080)),
         web_bind=str(web.get("bind", "0.0.0.0")),
         web_auth_token=str(web.get("auth_token", "") or ""),

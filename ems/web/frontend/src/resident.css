@@ -1,0 +1,34 @@
+/* Insights, charging advice and the audit trail share the same reading rhythm. */
+.resident-panel,.resident-editor,.resident-preview { display:grid; gap:12px; min-width:0; }
+.resident-panel {
+  background:var(--panel-2); color:var(--text); padding:20px;
+  margin:16px 0; border-radius:16px; line-height:1.45;
+}
+.resident-panel small,.resident-panel time { color:var(--muted); font-size:.9rem; }
+.resident-panel b,.resident-panel output { color:var(--accent-text); font-weight:650; }
+.resident-panel .resident-risk,.resident-risk { color:var(--amber-text); }
+.resident-row,.resident-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.resident-row { justify-content:space-between; }
+.resident-actions :is(button,input) {
+  min-height:44px; max-width:100%; font:inherit; border:1px solid var(--line); padding:8px 14px;
+  color:var(--text); background:var(--panel); border-radius:12px;
+}
+.resident-actions button {cursor:pointer;}
+.resident-actions button:first-of-type {color:white; background:#006b58;}
+.resident-actions button:disabled {opacity:.55;cursor:default;}
+.resident-editor {border-top:1px solid var(--muted);padding-top:14px;}
+.resident-preview {background:var(--panel); padding:16px; border-radius:14px;}
+.resident-bars {position:relative;}
+.resident-bars svg {width:100%; height:130px; display:block;}
+.resident-bars input {width:100%; margin:0; accent-color:var(--accent-text); min-height:36px;}
+.resident-activity .resident-actions {margin:16px 0;}
+.resident-activity input {flex:1; min-width:140px;}
+.resident-activity .audit-summary {min-width:0;overflow-wrap:anywhere;line-height:1.5;}
+.resident-activity details summary {cursor:pointer; color:var(--accent-text); padding:10px 0;}
+.resident-activity pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto; font-size:.85rem;}
+.resident-activity .audit-row {align-items:start; border-inline-start:3px solid var(--line); padding:15px;}
+@media (max-width:680px) {
+  .resident-activity .audit-row {display:flex;flex-direction:column;gap:6px;}
+  .resident-panel {padding:14px;}
+}
+.resident-flow {display:flex;gap:2px;height:12px;border-radius:8px;overflow:hidden;margin:10px 0 16px;}

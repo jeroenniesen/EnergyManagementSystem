@@ -2,6 +2,7 @@
 // Section ids mirror Settings.tsx NAV_GROUPS — do not rename them.
 
 export const SETTINGS_SECTION_IDS = [
+  "overview",
   "connection",
   "meters",
   "battery",
@@ -15,6 +16,7 @@ export const SETTINGS_SECTION_IDS = [
   "ai",
   "reporting",
   "notify",
+  "remote",
   "access",
   "ui",
 ] as const;

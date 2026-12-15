@@ -64,10 +64,100 @@ def test_status_ontbreekt_blocks_watch_steps():
     assert cl.headline == "Nog 1 stap tot EMS kan meekijken"
 
 
-def test_status_optioneel_for_missing_forecast():
-    cl = _base(forecast_ok=False)
-    assert next(i for i in cl.items if i.key == "forecast").status == "optioneel"
-    assert next(i for i in cl.items if i.key == "forecast").to_dict()["status"] == "Optioneel"
+def test_forecast_step_follows_saved_location_not_forecast_arrival():
+    """#294: the location step is red until a pin is saved; then green even before a forecast."""
+    missing = _base(location_set=False)
+    assert next(i for i in missing.items if i.key == "forecast").status == "ontbreekt"
+    assert missing.complete is False
+    assert missing.first_open_step == "forecast"
+    pending = _base(location_set=True, forecast_ok=False)
+    assert next(i for i in pending.items if i.key == "forecast").status == "werkt"
+    assert pending.forecast_tomorrow_kwh is None
+
+
+def test_ev_is_optional_and_never_blocks_complete():
+    """#295: EV has 'Later doen' — status Optioneel, and it does not count for complete."""
+    cl = _base(ev_ok=False)
+    ev = next(i for i in cl.items if i.key == "ev")
+    assert ev.status == "optioneel"
+    assert ev.to_dict()["status"] == "Optioneel"
+    assert ev.to_dict()["optional"] is True
+    assert cl.complete is True
+    assert cl.first_open_step is None
+    assert next(i for i in _base(ev_ok=True).items if i.key == "ev").status == "werkt"
+
+
+def test_complete_ignores_control_only_steps():
+    cl = _base(capability_ok=False, grid_fuse_unset=True)
+    assert cl.complete is True
+
+
+def test_first_open_step_follows_wizard_order():
+    cl = _base(battery_ok=False, prices_live=False, location_set=False)
+    assert cl.complete is False
+    assert cl.first_open_step == "battery"
+    assert cl.to_dict()["first_open_step"] == "battery"
+    assert _base(prices_live=False).first_open_step == "prices"
+
+
+_AMS = ZoneInfo("Europe/Amsterdam")
+
+
+def _slots_for_day(day_start_local: datetime, watts: float):
+    from datetime import timedelta
+
+    from ems.sources.forecast import ForecastSlot
+
+    return [
+        ForecastSlot(start=day_start_local + timedelta(minutes=15 * i), p10_w=watts,
+                     p50_w=watts, p90_w=watts)
+        for i in range(96)
+    ]
+
+
+def test_tomorrow_forecast_from_fresh_real_forecast():
+    from datetime import timedelta
+
+    from ems.setup_checklist import tomorrow_forecast_kwh
+
+    now = datetime(2026, 6, 1, 10, 0, tzinfo=_AMS)
+    today = now.replace(hour=0)
+    slots = _slots_for_day(today, 100.0) + _slots_for_day(today + timedelta(days=1), 500.0)
+    # 96 slots × 500 W × 0.25 h = 12 kWh tomorrow; today's slots are ignored.
+    assert tomorrow_forecast_kwh(slots, now - timedelta(hours=1), now, _AMS) == 12.0
+
+
+def test_tomorrow_forecast_none_when_cache_older_than_24h():
+    """#294 AC: a cache older than 24 hours gives no number."""
+    from datetime import timedelta
+
+    from ems.setup_checklist import tomorrow_forecast_kwh
+
+    now = datetime(2026, 6, 1, 10, 0, tzinfo=_AMS)
+    slots = _slots_for_day(now.replace(hour=0) + timedelta(days=1), 500.0)
+    assert tomorrow_forecast_kwh(slots, now - timedelta(hours=25), now, _AMS) is None
+    assert tomorrow_forecast_kwh(slots, None, now, _AMS) is None
+    # Slots that do not reach tomorrow give no number either.
+    assert tomorrow_forecast_kwh(
+        _slots_for_day(now.replace(hour=0), 500.0), now, now, _AMS
+    ) is None
+
+
+def test_real_forecast_fetched_at_rejects_demo_and_fallback():
+    from ems.setup_checklist import real_forecast_fetched_at
+
+    assert real_forecast_fetched_at(None) is None
+    assert real_forecast_fetched_at(MockSolarForecastSource(_AMS)) is None
+
+    class _Src:
+        def __init__(self, label, cache):
+            self.source_label = label
+            self._cache = cache
+
+    t = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+    assert real_forecast_fetched_at(_Src("forecast.solar", (t, []))) == t
+    assert real_forecast_fetched_at(_Src("model (fallback)", (t, []))) is None
+    assert real_forecast_fetched_at(_Src("forecast_solar (fallback)", (t, []))) is None
 
 
 def test_status_nodig_om_te_sturen_for_control_only_gaps():
@@ -169,9 +259,12 @@ def test_setup_checklist_fixed_backup_is_not_live_prices(tmp_path):
 
 
 def _setup_tsx_text() -> str:
+    """Every wizard source file: Setup.tsx plus the step modules split out of it (#294–#296)."""
     root = __file__.replace("/ems/tests/test_setup_checklist.py", "")
-    setup_tsx = f"{root}/ems/web/frontend/src/Setup.tsx"
-    return open(setup_tsx, encoding="utf-8").read()
+    parts = ("Setup.tsx", "SetupSteps.tsx", "SetupMap.tsx", "setupRestart.tsx", "setupFlow.ts")
+    return "\n".join(
+        open(f"{root}/ems/web/frontend/src/{name}", encoding="utf-8").read() for name in parts
+    )
 
 
 def test_setup_checklist_load_render_does_not_post():
@@ -208,4 +301,6 @@ def test_setup_wizard_post_targets_are_allowlisted():
             text,
         ),
     )
-    assert post_targets == {"/api/setup/settings", "/api/system/restart"}
+    assert post_targets == {
+        "/api/setup/settings", "/api/system/restart", "/api/setup/discover",
+    }

@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from ems.storage.auth import Principal
+from ems.storage.sqlite_guard import run_pragma
 
 PAIRING_TTL = timedelta(minutes=10)
 DEVICE_TTL = timedelta(days=90)
@@ -85,6 +86,19 @@ _PUSH_CLEAR = ("push_token = NULL, push_env = NULL, push_topic = NULL, push_key 
                "push_handle = NULL, push_alerts = NULL, push_tips = NULL")
 # The one device route that carries a body; its SHA-256 is part of the signed message.
 DEVICE_BODY_PATHS = frozenset({"/api/remote/devices/self/push"})
+# Homeowner review gap 2: battery control from a paired phone, away from home. Only these routes,
+# only for a phone the admin switched control on for, only through the remote listener; the body
+# is signed like DEVICE_BODY_PATHS. POST /api/override is further limited to REMOTE_INTENTS.
+REMOTE_CONTROL_ROUTES = frozenset({
+    ("POST", "/api/override"),
+    ("POST", "/api/override/must-charge"),
+    ("DELETE", "/api/override/must-charge"),
+})
+REMOTE_CONTROL_BODY_PATHS = frozenset({"/api/override", "/api/override/must-charge"})
+# POST /api/override from a phone: hold the battery full, or clear (back to the plan). Never
+# export, discharge or a raw grid charge; "charge now" is the bounded must-charge route instead
+# (target ≥ floor + 5 %, deadline ≤ 24 h, the planner picks the cheapest slots).
+REMOTE_INTENTS = frozenset({"hold_reserve"})
 MAX_SIGNED_BODY = 2048
 
 
@@ -215,13 +229,13 @@ class DeviceStore:
     async def _connect(self) -> aiosqlite.Connection:
         db = await aiosqlite.connect(self.db_path, isolation_level=None)
         db.row_factory = aiosqlite.Row
-        await db.execute("PRAGMA busy_timeout=5000")
+        await run_pragma(db, "PRAGMA busy_timeout=5000")
         if not self._ready:
             for ddl in _DDL:
                 await db.execute(ddl)
             cur = await db.execute("PRAGMA table_info(remote_devices)")
             have = {r[1] for r in await cur.fetchall()}
-            for name, kind in _PUSH_COLUMNS:  # databases from before #502
+            for name, kind in (*_PUSH_COLUMNS, ("control", "INTEGER")):  # added after #502
                 if name not in have:
                     await db.execute(f"ALTER TABLE remote_devices ADD COLUMN {name} {kind}")
             self._ready = True
@@ -359,7 +373,8 @@ class DeviceStore:
             await db.close()
         return Principal(user_id=row["user_id"], username=row["username"], role=row["role"],
                          token_id=-1, kind=DEVICE_KIND, token_tier=DEVICE_TIER,
-                         device_id=row["id"])
+                         device_id=row["id"], remote_control=bool(row["control"]),
+                         device_name=row["name"])
 
     def _verify(self, row, scope: Mapping[str, Any], headers: Mapping[str, str],
                 body: bytes | None = None) -> None:
@@ -376,7 +391,7 @@ class DeviceStore:
             length = headers.get("content-length", "0").strip() or "0"
             if length != "0" or "transfer-encoding" in headers:
                 raise bad
-        elif scope.get("path") not in DEVICE_BODY_PATHS:
+        elif scope.get("path") not in DEVICE_BODY_PATHS | REMOTE_CONTROL_BODY_PATHS:
             raise bad
         if abs(server_time - ts) > SKEW_S:
             raise bad
@@ -504,7 +519,8 @@ class DeviceStore:
         db = await self._connect()
         try:
             sql = ("SELECT d.id, d.name, u.username, d.created_at, d.last_used_at, d.expires_at, "
-                   "d.renewed_at FROM remote_devices d JOIN users u ON u.id = d.user_id "
+                   "d.renewed_at, d.control FROM remote_devices d "
+                   "JOIN users u ON u.id = d.user_id "
                    "WHERE d.revoked_at IS NULL")
             args: tuple = ()
             if user_id is not None:
@@ -519,5 +535,26 @@ class DeviceStore:
             idle_ref = datetime.fromisoformat(r["last_used_at"] or r["renewed_at"])
             r["expired"] = (datetime.fromisoformat(r["expires_at"]) <= now
                             or now - idle_ref > DEVICE_IDLE)
+            r["control"] = bool(r["control"])
             del r["renewed_at"]
         return rows
+
+    async def set_control(self, device_id: str, enabled: bool) -> str:
+        """Admin: allow (or stop) battery control from this phone away from home. Returns "ok",
+        "not_found" (unknown or removed) or "reader" (a reader may not control, so allowing it
+        would only produce refusals)."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT u.role FROM remote_devices d JOIN users u ON u.id = d.user_id "
+                "WHERE d.id = ? AND d.revoked_at IS NULL", (device_id,))
+            row = await cur.fetchone()
+            if row is None:
+                return "not_found"
+            if enabled and row["role"] == "reader":
+                return "reader"
+            await db.execute("UPDATE remote_devices SET control = ? WHERE id = ?",
+                             (1 if enabled else None, device_id))
+            return "ok"
+        finally:
+            await db.close()

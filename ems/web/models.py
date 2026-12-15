@@ -140,6 +140,45 @@ class GasSummary(APIResponseModel):
     annualized_eur: float | None = None
 
 
+class ConsumerCost(APIResponseModel):
+    key: Literal["car", "base", "house"] | None = None
+    kwh: float | None = None
+    eur: float | None = None
+
+
+class ExpensiveMoment(APIResponseModel):
+    source: Literal["car", "house"] | None = None
+    start: str | None = None
+    end: str | None = None
+    kwh: float | None = None
+    eur: float | None = None
+    eur_per_kwh: float | None = None
+    alt_start: str | None = None
+    alt_eur: float | None = None
+    alt_eur_per_kwh: float | None = None
+    delta_eur: float | None = None
+
+
+class CostTip(APIResponseModel):
+    id: str | None = None
+    year_eur: float | None = None
+    base_load_w: float | None = None
+    per_10w_year_eur: float | None = None
+
+
+class CostInsights(APIResponseModel):
+    """Insights redesign (2026-12-13): what the household's use cost, per consumer."""
+    has_prices: bool | None = None
+    price_coverage: float | None = None
+    used_kwh: float | None = None
+    used_eur: float | None = None
+    eur_per_kwh: float | None = None
+    base_load_w: float | None = None
+    by_consumer: list[ConsumerCost] | None = None
+    expensive_moments: list[ExpensiveMoment] | None = None
+    tips: list[CostTip] | None = None
+
+
 class EconomicSnapshotModel(APIResponseModel):
     import_price_eur_per_kwh: float | None = None
     export_price_eur_per_kwh: float | None = None
@@ -214,6 +253,7 @@ class ReportResponse(APIResponseModel):
     tariff_policy: TariffPolicyModel | None = None
     tariff_warnings: list[TariffWarning] | None = None
     economic_snapshot: EconomicSnapshotModel | None = None
+    costs: CostInsights | None = None
 
 
 class FinanceDay(APIResponseModel):
@@ -244,7 +284,14 @@ class FinanceTotals(APIResponseModel):
     days_with_data: int | None = None
 
 
+class SavingsOutlook(APIResponseModel):
+    days_used: int
+    days_total: int
+    projection_eur: float | None
+
+
 class FinanceResponse(APIResponseModel):
+    outlook: SavingsOutlook | None = None
     period: Period | None = None
     label: str | None = None
     window_start: str | None = None
@@ -422,6 +469,9 @@ class DashboardResponse(APIResponseModel):
     prices: dict[str, object] | None = None
     alerts: dict[str, object] | None = None
     device_health: dict[str, object] | None = None
+    away: dict[str, object] | None = None  # vacation mode, only while coming up or running
+    # Additive (homeowner review, gap 1): end of saldering on 1 Jan 2027 — see ems/saldering.py.
+    export_change: dict[str, object] | None = None
 
 
 class BatteryPlanDeviation(APIResponseModel):
@@ -500,6 +550,13 @@ class EveningPeakCoverage(APIResponseModel):
     available_kwh: float | None = None
 
 
+class EnoughUntil(APIResponseModel):
+    """Ring marker: when the plan next refills the battery, or when it reaches the reserve."""
+
+    at: str
+    kind: Literal["refill", "reserve", "horizon"]
+
+
 class BatteryPlanResponse(APIResponseModel):
     """`GET /api/battery-plan` — homeowner confidence contract + graph proof."""
 
@@ -523,3 +580,4 @@ class BatteryPlanResponse(APIResponseModel):
     # duplicating every field here; still present on the OpenAPI surface via this key.
     reason: dict[str, object] | None = None
     evening_peak_coverage: EveningPeakCoverage | None = None
+    enough_until: EnoughUntil | None = None

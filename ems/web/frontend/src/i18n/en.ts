@@ -10,8 +10,8 @@ export const en: Strings = {
     opportunities: "Opportunities",
     car: "Car",
     manage: "Manage",
-    chatFab: "Ask EMS",
-    tradingBack: "Back to Opportunities",
+    chatFab: "Ask a question",
+    tradingBack: "Back to Insights",
   },
   manage: {
     aria: "Manage sections",

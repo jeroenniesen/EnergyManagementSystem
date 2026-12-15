@@ -1,0 +1,242 @@
+name: TestFlight
+
+# #255: one click in Actions → a new EMSControl build in TestFlight for internal testers.
+# Run by hand (workflow_dispatch) or by release.yml after every published release (workflow_call). Signing is Xcode's automatic provisioning with an
+# App Store Connect API key, so no certificates or profiles live in the repo or in secrets.
+# Setup and the secrets it needs: docs/ios-testflight.md.
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (leave empty for the UTC time as yyDDDHHMM)"
+        required: false
+        default: ""
+      marketing_version:
+        description: "Version shown to testers, e.g. 1.0 (leave empty to keep project.yml)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      build_number:
+        type: string
+        required: false
+        default: ""
+      marketing_version:
+        type: string
+        required: false
+        default: ""
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The one Xcode that builds releases (and the app-build check in ios.yml uses the same).
+  XCODE_VERSION: "27.2"
+  PROJECT: ios/EMSControl/EMSControl.xcodeproj
+  SCHEME: EMSControl
+  TEAM_ID: C32G3GV975
+
+jobs:
+  testflight:
+    name: Archive and upload to TestFlight
+    # Xcode 27.1+ is required for the iPhone Duo layout; the macos-26 image only has Xcode 26.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # ASC_* can move from repository to environment secrets here (docs/release-automation.md);
+    # until they do, the repository secrets keep working.
+    environment: testflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets:$missing (repository or testflight environment; see docs/ios-testflight.md)"
+            exit 1
+          fi
+
+      # App Store Connect needs the iOS 26 SDK now and the iOS 27 SDK from April 2027.
+      # Pinned, not "newest on the runner": App Store Connect has refused uploads from a freshly
+      # released Xcode for hours (Xcode 27.2, Oct 2026), and a new runner image must not change
+      # the toolchain of a release silently. Bump XCODE_VERSION on purpose, in one place.
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          set -euo pipefail
+          xcode=$(ls -d "/Applications/Xcode_${XCODE_VERSION}.app" "/Applications/Xcode_${XCODE_VERSION}".[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | head -1 || true)
+          if [ -z "$xcode" ]; then
+            echo "::error::Xcode ${XCODE_VERSION} is not installed on this runner. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          got=$(xcodebuild -version | awk 'NR==1{print $2}')
+          case "$got" in "$XCODE_VERSION"|"$XCODE_VERSION".*) ;; *) echo "::error::expected Xcode ${XCODE_VERSION}, got ${got}"; exit 1;; esac
+          # The iPhone Duo layout (DuoViewport.swift) sits behind `#if compiler(>=6.4.1)`. An older
+          # toolchain compiles it out silently and the Duo then shows the app letterboxed, as an
+          # iPhone app in one narrow column (v0.3.0). Fail instead of shipping that.
+          printf '#if !compiler(>=6.4.1)\n#error("Swift 6.4.1 (Xcode 27.1) or newer is needed for the iPhone Duo layout")\n#endif\n' > "$RUNNER_TEMP/duo-toolchain.swift"
+          xcrun swiftc -typecheck "$RUNNER_TEMP/duo-toolchain.swift"
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iphoneos SDK $sdk"
+          major=${sdk%%.*}
+          if [ "$major" -lt 26 ]; then
+            echo "::error::iOS SDK $sdk is too old; App Store Connect needs the iOS 26 SDK"
+            exit 1
+          fi
+
+      - name: Write API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          umask 077
+          # Pasting a .p8 into the GitHub secret box often loses or mangles the line breaks
+          # (CRLF, one long line, stray spaces), which xcodebuild rejects as an invalid PEM
+          # document. Rebuild a clean PEM from the base64 body. A base64-encoded copy of the
+          # whole .p8 file is accepted too.
+          python3 -I - "$key" <<'PY'
+          import base64, binascii, os, re, sys
+          raw = os.environ["ASC_KEY_P8"].strip()
+          if "BEGIN" not in raw:
+              try:
+                  raw = base64.b64decode(re.sub(r"\s+", "", raw), validate=True).decode()
+              except (binascii.Error, UnicodeDecodeError):
+                  sys.exit("::error::ASC_KEY_P8 is neither a .p8 key nor base64 of one")
+          m = re.search(r"-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----", raw, re.S)
+          if not m:
+              sys.exit("::error::ASC_KEY_P8 has no BEGIN/END PRIVATE KEY block")
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", m.group(1).replace("\\n", ""))
+          try:
+              base64.b64decode(body, validate=True)
+          except binascii.Error:
+              sys.exit("::error::ASC_KEY_P8 body is not valid base64; paste the whole .p8 file again")
+          lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+          with open(sys.argv[1], "w") as f:
+              f.write("-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n")
+          PY
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+            echo "::error::ASC_KEY_P8 does not parse as a private key; paste the whole .p8 file again"
+            exit 1
+          fi
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Resolve version
+        env:
+          INPUT_BUILD: ${{ inputs.build_number }}
+          INPUT_VERSION: ${{ inputs.marketing_version }}
+        run: |
+          set -euo pipefail
+          # Default: UTC time as yyDDDHHMM (e.g. 263452130). Unlike a run number it only goes up
+          # whichever workflow uploads (Release or TestFlight each count their own runs), stays
+          # below 2^31, and is above the early builds 1-3.
+          build="${INPUT_BUILD:-$(date -u +%y%j%H%M)}"
+          echo "$build" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "::error::bad build number: $build"; exit 1; }
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          version_args=""
+          if [ -n "$INPUT_VERSION" ]; then
+            echo "$INPUT_VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "::error::bad version: $INPUT_VERSION"; exit 1; }
+            version_args="MARKETING_VERSION=$INPUT_VERSION"
+          fi
+          echo "VERSION_ARGS=$version_args" >> "$GITHUB_ENV"
+          echo "build $build ${INPUT_VERSION:+version $INPUT_VERSION}"
+
+      # Each archive signs with a fresh "Apple Development" certificate (the runner's keychain is
+      # empty) and Apple caps how many an account may hold. Remember the ones that exist now, so
+      # the step at the end revokes only what this run created. Never touches distribution certs.
+      - name: Note existing development certificates
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: python3 -I scripts/asc_dev_certs.py snapshot "$RUNNER_TEMP/dev-certs.json"
+
+      - name: Archive (Release)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          # CURRENT_PROJECT_VERSION on the command line applies to the app and both
+          # extensions, which App Store Connect requires to match.
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/EMSControl.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            $VERSION_ARGS
+
+      # destination=upload: the export step itself uploads to App Store Connect,
+      # so no altool/fastlane is needed.
+      - name: Export and upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          opts="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$opts" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$opts"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/EMSControl.xcarchive" \
+            -exportOptionsPlist "$opts" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          {
+            echo "### Uploaded build $BUILD_NUMBER to App Store Connect"
+            echo
+            echo "Processing takes about 5 to 30 minutes. The build then appears under TestFlight"
+            echo "for the internal testers group."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Revoke the development certificate this run created
+        if: always()
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          [ -f "$RUNNER_TEMP/dev-certs.json" ] || { echo "no snapshot, nothing to revoke"; exit 0; }
+          python3 -I scripts/asc_dev_certs.py revoke-new "$RUNNER_TEMP/dev-certs.json"
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

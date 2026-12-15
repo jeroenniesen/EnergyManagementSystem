@@ -6,8 +6,8 @@ without the relay being able to read their traffic. Design and threat model:
 [`relay/infra/README.md`](../relay/infra/README.md).
 
 **Status:** relay core, container image, host deployment (#500) and the tunnel
-([ADR 2026-12-10](adr/2026-12-10-own-tunnel.md), replacing frp). The admin portal and push (#502)
-follow.
+([ADR 2026-12-10](adr/2026-12-10-own-tunnel.md), replacing frp), push (#502), and the web portal:
+self sign-up for households and the admin portal (#499).
 
 ## Pieces
 
@@ -25,7 +25,8 @@ worker) holds the API, the tunnel WebSockets and the SNI listener, which share t
 | `ems_relay/crypto.py` | ids, invite codes, Ed25519 signed messages |
 | `ems_relay/service.py` | enrolment, invites, revocation, tunnel login |
 | `ems_relay/tunnel.py` | SNI and PROXY parsers, control/data WebSockets, tickets, limits, splice |
-| `ems_relay/api.py` | public app (`/health`, `/v1/enroll`) |
+| `ems_relay/api.py` | public app (`/health`, `/v1/enroll`, push API, portal pages) |
+| `ems_relay/portal/` | sign-up, household accounts and the admin portal (`accounts.py` logic, `web.py` pages, `auth.py` passwords/TOTP/sessions) |
 | `ems_relay/nginx_map.py` | the fixed SNI map: relay name, Mini zone, default drop |
 | `ems_relay/store/` | `sqlite` (dev, tests, non-Azure) and `tables` (Azure Table Storage) |
 | `ems_relay/cli.py` | `ems-relay serve` and the emergency admin CLI |
@@ -102,6 +103,63 @@ bytes it already read are replayed first.
 Tunnel logins count failures per IP (30 per 10 min, then 429). The per-Mini login limit (20 per
 10 min) counts only valid signatures, so nobody can lock a Mini out by forging logins for it.
 
+## Portal: self sign-up and admin
+
+Server-rendered pages on `https://relay.<domain>` (no JavaScript), in Dutch or English after the
+browser's language; the admin pages are English.
+
+**Households** (`/signup`, `/login`, `/account`):
+
+1. Sign up with an e-mail address and a password (≥ 12 characters). With `RELAY_SIGNUP=approval`
+   (default) the account waits for an admin; with `open` it is active at once; `off` hides the
+   page. An address that already has an account gets the same answer as a new one.
+2. Once active, the household makes a **connection code** on `/account`: an ordinary single-use
+   invite code (same 128-bit format, expiry and rate limits as the CLI's), tied to the account.
+   It is shown once. The household pastes it in the EMS at home (Settings → Remote access; before
+   this EMS version: Settings → Access & security → Remote access), which enrols that Mini as before.
+3. `/account` shows the three steps from account to connected home, the account's homes
+   (online/offline, "never connected yet", address) and open codes, and lets the household remove
+   a home (behind a second "Yes, remove" click; revokes the Mini at once) or revoke a code. The
+   code is shown once in a read-only field, so one tap selects it. `/account/password` changes the
+   password (current password, then the new one twice; other sessions end). An account holds at most `RELAY_MINIS_PER_ACCOUNT` homes, enrolled plus open codes.
+
+**Admins** (`/admin`), one page per task with a menu (the Requests item counts sign-ups waiting):
+Overview (figures, waiting sign-ups, a quick invite form), Requests, Accounts and Homes (both
+searchable), Invites, Log (last 200 actions) and Your login. Every destructive action (reject,
+disable, reset a password, revoke) asks for a second click; a POST returns to the page it came
+from (`back`, only these paths). Rejecting a sign-up stores it as a disabled account that was
+never approved (no new status value), shown as "rejected"; Approve lets it in after all. Tables
+stack into labelled rows on a phone. The actions: approve or reject sign-ups; list accounts (disable, enable, reset a
+password); list every home with its owner, state and last seen, and revoke one; create and revoke
+invite codes by hand (for someone without an account); read the audit log; change their own
+password (same form as households, plus a current authenticator code). Disabling an account
+ends its sessions, revokes its open codes and revokes all its homes.
+
+**First admin:** set `RELAY_ADMIN_SETUP_TOKEN` (≥ 32 random characters, or
+`RELAY_ADMIN_SETUP_TOKEN_FILE`), open `/admin/setup`, add the shown key to an authenticator app
+and enter the token, address, password and the app's code. The page closes for good once an admin
+exists; remove the token afterwards. `ems-relay admin create <e-mail>` does the same from the CLI.
+
+**Protection:**
+
+- passwords as scrypt hashes; admins log in with password **and** TOTP (each code works once);
+- a wrong current password (or, for admins, code) on "change password" counts as a failed login
+  for the account, so a stolen session cannot guess it; an admin's change also needs a code, so a
+  stolen admin session plus a leaked password cannot take the account over;
+- uniform login errors (unknown address and wrong password take the same time and answer);
+  lockout after 5 failures per address or 20 per IP in 15 minutes; sign-ups 5/h per IP, 50/day;
+- session cookie `__Host-relay_session` (`Secure`, `HttpOnly`, `SameSite=Strict`), held in the
+  relay's memory only: a restart signs everyone out. Admin sessions: 12 h, 30 min idle; household
+  sessions: 30 days, 7 days idle;
+- every POST must carry the relay's own `Origin`, and a signed-in POST its session's CSRF token;
+- CSP `default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'`;
+- `RELAY_ADMIN_ALLOW` (IPs or CIDRs) limits `/admin` and admin logins; others get 404;
+- the portal never sees a Mini's traffic; it shows only what the store holds.
+
+**Not yet:** e-mail (verification, password reset by mail, notices), passkeys, payments. Until
+the relay sends e-mail, a forgotten password is reset by an admin (portal or
+`ems-relay account reset-password`), who passes the new one on.
+
 ## Revocation
 
 `ems-relay mini revoke <id>` (or the portal) marks the Mini revoked and closes, at once, its
@@ -141,7 +199,7 @@ docker run -d --name ems-relay --read-only \
 
 - **Runs as uid 10001** with a read-only root filesystem; writable are `/data` (Caddy's
   certificates and ACME account, and the SQLite store if used) and the two tmpfs mounts.
-- **Base image:** `python:3.12-slim-bookworm` with Debian's nginx. That is not shell-less as #499
+- **Base image:** `python:3.12-slim-trixie` (Debian 13) with Debian's nginx. That is not shell-less as #499
   first asked; nginx, Caddy and Python in one image make a distroless base impractical. The
   read-only rootfs, non-root user and the absence of any inbound shell access cover most of it.
 - **Pinned:** Caddy 2.11.9, verified against the upstream checksum at build time.
@@ -153,8 +211,9 @@ docker run -d --name ems-relay --read-only \
 - **CI** (`.github/workflows/relay-image.yml`): build, Trivy scan (fails on fixable critical) and
   the integration test on every PR; on main a multi-arch build with SBOM and provenance and a
   keyless cosign signature, then the *published* digest is scanned and integration-tested on
-  amd64 and arm64 runners before it gets the `stable` tag. A weekly rebuild picks up base-image
-  fixes. Actions are pinned by commit SHA.
+  amd64 and arm64 runners. It gets the `stable` tag only with a release (`relay-deploy.yml`,
+  called by `release.yml`, which also installs it on the host at once). A weekly rebuild of the
+  latest release picks up base-image fixes. Actions are pinned by commit SHA.
 
 ### Notes for the host deployment (#500)
 
@@ -199,12 +258,16 @@ nothing. `relay/tests/test_tunnel.py` runs the same client in-process on every C
 | `RELAY_NGINX_MAP` | `/run/ems-relay/minis.map` (written at start) |
 | `RELAY_INVITE_TTL_HOURS` | `24` (1–168) |
 | `RELAY_MAX_MINIS` | `100` |
+| `RELAY_SIGNUP` | `approval` (default), `open` or `off` |
+| `RELAY_MINIS_PER_ACCOUNT` | `2` (1–20) homes per household account |
+| `RELAY_ADMIN_SETUP_TOKEN` / `…_FILE` | one-time token for `/admin/setup` (≥ 32 chars); unset = setup off |
+| `RELAY_ADMIN_ALLOW` | e.g. `203.0.113.7,2001:db8::/48`; empty = any IP |
 | `RELAY_TLS_MODE` | `acme` (default) or `internal` (tests) |
 | `RELAY_ACME_EMAIL`, `RELAY_ACME_CA` | contact for Let's Encrypt; CA directory (default production) |
 
 ## Admin CLI
 
-Inside the container (`podman exec -it ems-relay …`):
+The emergency way in when the portal is unreachable. Inside the container (`podman exec -it ems-relay …`):
 
 ```sh
 ems-relay invite create --note "Anna" [--hours 24]   # prints the code once
@@ -212,6 +275,10 @@ ems-relay invite list
 ems-relay invite revoke <id-prefix>
 ems-relay mini list
 ems-relay mini revoke <mini-id>
+ems-relay account list
+ems-relay account approve|disable|enable|reset-password <e-mail>
+ems-relay admin create <e-mail>        # asks for a password, prints the TOTP key
+ems-relay admin reset-totp <e-mail>    # an admin lost their authenticator
 ems-relay audit [--limit 50]
 ems-relay purge-nonces
 ```

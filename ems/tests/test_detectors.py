@@ -459,3 +459,43 @@ def test_charge_blocked_by_cap_notice_is_one_push_shape_per_local_day():
     assert note["dedupe_key"] == "charge_blocked_by_cap:2026-10-14"
     nxt = charge_blocked_by_cap_notice(True, now=_local(2026, 10, 15, 9, 0))
     assert nxt is not None and nxt["dedupe_key"] == "charge_blocked_by_cap:2026-10-15"
+
+
+# --- ev_charging_expensive (Insights redesign: the car charging in a dear hour) ---------------
+
+def _ev_day(day: datetime) -> list[PriceSlot]:
+    """Two local days: €0.25 normally, €0.45 from 17:00-20:00, €0.10 overnight and 11:00-15:00."""
+    out = []
+    for i in range(96 * 2):
+        t = day + timedelta(minutes=15 * i)
+        h = t.hour
+        p = 0.45 if 17 <= h < 20 else (0.10 if h >= 23 or h < 5 or 11 <= h < 15 else 0.25)
+        out.append(PriceSlot(start=t, eur_per_kwh=p))
+    return out
+
+
+def test_ev_charging_expensive_fires_in_dear_hour_with_cheaper_later():
+    from ems.detectors import ev_charging_expensive
+    day = _local(2026, 12, 8, 0, 0)
+    r = ev_charging_expensive(True, _ev_day(day), now=_local(2026, 12, 8, 17, 50),
+                              kwh=10.0, charger_kw=11.0, min_saving_eur=1.0)
+    assert r is not None
+    assert r["key"] == "ev_charging_expensive"
+    assert "€0,45" in r["body"] and "23:00" in r["body"] and "€0,10" in r["body"]
+    assert r["dedupe_key"] == "ev_charging_expensive:2026-12-08"
+
+
+def test_ev_charging_expensive_quiet_when_not_charging_cheap_hour_or_small_saving():
+    from ems.detectors import ev_charging_expensive
+    day = _local(2026, 12, 8, 0, 0)
+    slots = _ev_day(day)
+    assert ev_charging_expensive(False, slots, now=_local(2026, 12, 8, 17, 50)) is None
+    assert ev_charging_expensive(True, slots, now=_local(2026, 12, 8, 12, 0)) is None
+    assert ev_charging_expensive(True, slots, now=_local(2026, 12, 8, 17, 50),
+                                 kwh=2.0, min_saving_eur=1.0) is None
+    assert ev_charging_expensive(True, [], now=_local(2026, 12, 8, 17, 50)) is None
+
+
+def test_ev_charging_expensive_is_a_push_key():
+    from ems.notify import is_push_worthy
+    assert is_push_worthy("ev_charging_expensive")

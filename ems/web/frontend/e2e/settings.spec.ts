@@ -117,16 +117,14 @@ test.describe("EMS settings", () => {
     const s = page.getByTestId("settings");
     await expect(s).toBeVisible();
     // The sidebar lists the section titles (grouped under the three intent headers).
-    await expect(s).toContainText("Connection");
-    await expect(s).toContainText("Energy meters (HomeWizard)");
-    await expect(s).toContainText("Your setup");
-    await expect(s).toContainText("How it runs");
+    await expect(s).toContainText("Verbinding");
+    await expect(s).toContainText("Energiemeters (HomeWizard)");
+    await expect(s).toContainText("Je installatie");
+    await expect(s).toContainText("Hoe het draait");
     // Account / API tokens must not clutter the top of Settings — they live under Access.
     await expect(page.getByTestId("account-tokens")).toHaveCount(0);
     await expect(page.getByTestId("settings-access")).toHaveCount(0);
     // Opening a section shows its fields in the (single-column) content pane.
-    await page.getByTestId("group-meters").click();
-    await expect(page.getByTestId("field-meters.p1_ip")).toBeVisible();
     await page.getByTestId("group-ui").click();
     await expect(page.getByTestId("field-ui.theme")).toBeVisible();
     // The dashboard panels must be hidden while the Settings view is active.
@@ -147,18 +145,64 @@ test.describe("EMS settings", () => {
     await expect(page.getByTestId("field-planner.round_trip_efficiency")).toBeVisible();
   });
 
-  test("device IPs and the Tibber token are configurable (grouped by type)", async ({ page }) => {
+  test("Settings shows meter addresses, all battery towers and coordinates without editing setup", async ({
+    page, request,
+  }) => {
+    const settings = await (await request.get("/api/settings")).json();
+    Object.assign(settings.values, {
+      "meters.p1_ip": "192.0.2.10", "meters.solar_ip": "192.0.2.11", "meters.car_ip": "",
+      "battery.indevolt_ip": "192.0.2.20", "battery.indevolt_port": 8091,
+      "battery.indevolt_ips_extra": "192.0.2.21, 192.0.2.22, ",
+      "site.lat": 0, "site.lon": -4.125,
+    });
+    await page.route("**/api/settings", route => route.fulfill({ json: settings }));
+    await page.goto("/#manage/settings/meters");
+    const summary = page.getByTestId("settings-setup-link");
+    await expect(summary.locator("dd")).toHaveText(["192.0.2.10", "192.0.2.11", "Niet ingesteld"]);
+    await page.getByTestId("group-battery").click();
+    await expect(summary.locator("dd")).toHaveText(["192.0.2.20", "192.0.2.21", "192.0.2.22", "8091"]);
+    await expect(page.getByTestId("field-battery.usable_kwh")).toBeVisible();
+    await page.getByTestId("group-site").click();
+    await expect(summary.locator("dd")).toHaveText(["0°", "-4,125°"]);
+    await expect(summary).not.toContainText("standaardwaarden");
+    await expect(summary.locator("input")).toHaveCount(0);
+  });
+
+  test("mobile location flags matching defaults and distinguishes missing data", async ({ page, request }) => {
+    const settings = await (await request.get("/api/settings")).json();
+    for (const field of settings.schema) {
+      if (["site.lat", "site.lon"].includes(field.key)) settings.values[field.key] = field.default;
+    }
+    await page.route("**/api/settings", route => route.fulfill({ json: settings }));
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/#manage/settings/site");
+    const summary = page.getByTestId("settings-setup-link");
+    await expect(summary).toContainText("standaardwaarden");
+    expect(await summary.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+    delete settings.values["site.lon"];
+    await page.reload();
+    await expect(summary.locator("dd").last()).toHaveText("Niet beschikbaar");
+    await expect(summary).not.toContainText("standaardwaarden");
+  });
+
+  test("device IPs live in the guided setup; the Tibber token stays in Settings (#296)", async ({
+    page,
+  }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    // Devices are editable fields grouped by type — open each section from the sidebar.
+    // Commissioning-only fields are not editable here; the section points to Setup instead.
     await page.getByTestId("group-meters").click();
-    await expect(page.getByTestId("field-meters.p1_ip")).toBeVisible();
-    // Connection fields are flagged as needing a restart (#178: explicit apply badge).
-    await expect(page.getByTestId("apply-meters.p1_ip")).toHaveText("needs restart");
+    await expect(page.getByTestId("settings-setup-link")).toBeVisible();
+    await expect(page.getByTestId("field-meters.p1_ip")).toHaveCount(0);
     await page.getByTestId("group-battery").click();
-    await expect(page.getByTestId("field-battery.indevolt_ip")).toBeVisible();
+    await expect(page.getByTestId("field-battery.indevolt_ip")).toHaveCount(0);
+    await page.getByTestId("group-site").click();
+    await expect(page.getByTestId("field-site.lat")).toHaveCount(0);
+    await expect(page.getByTestId("field-site.kwp")).toBeVisible();
     await page.getByTestId("group-prices").click();
     await expect(page.getByTestId("field-prices.tibber_token")).toBeVisible();
+    // Connection fields are flagged as needing a restart (#178: explicit apply badge).
+    await expect(page.getByTestId("apply-prices.tibber_token")).toHaveText("needs restart");
   });
 
   test("live planner knobs show active-now apply badge", async ({ page }) => {
@@ -900,7 +944,7 @@ test.describe("EMS settings", () => {
   });
 
   // #314 F-29: read-only Live schrijven checklist. Links open a section; nothing is POSTed.
-  test("#314 live-writing panel shows ✓/✗ and does not POST", async ({ page }) => {
+  test("#314 live-writing panel shows met/missing and does not POST", async ({ page }) => {
     const posts: string[] = [];
     page.on("request", (req) => {
       if (req.method() === "POST") posts.push(new URL(req.url()).pathname);
@@ -966,15 +1010,15 @@ test.describe("EMS settings", () => {
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("heading", { name: "Live schrijven" })).toBeVisible();
     await expect(page.getByTestId("live-writing-row-yaml")).toHaveAttribute("data-ok", "yes");
-    await expect(page.getByTestId("live-writing-row-yaml")).toContainText("✓");
+    await expect(page.getByTestId("live-writing-row-yaml")).toContainText("voldaan");
     await expect(page.getByTestId("live-writing-row-watch_only")).toHaveAttribute("data-ok", "no");
-    await expect(page.getByTestId("live-writing-row-watch_only")).toContainText("✗");
+    await expect(page.getByTestId("live-writing-row-watch_only")).toContainText("ontbreekt");
     await expect(page.getByTestId("live-writing-row-operational")).toHaveAttribute("data-ok", "no");
     await expect(page.getByTestId("live-writing-row-devices")).toHaveAttribute("data-ok", "yes");
     await expect(page.getByTestId("live-writing-row-prices")).toHaveAttribute("data-ok", "yes");
     const before = posts.length;
     await page.getByTestId("live-writing-link-watch_only").click();
-    await expect(page.getByRole("heading", { name: "Control & safety" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
     expect(posts.slice(before)).toEqual([]);
     expect(posts.filter((path) => path.includes("/api/settings"))).toEqual([]);
   });
@@ -1092,6 +1136,7 @@ test.describe("#366 stable number inputs", () => {
     const { mocked } = await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await expect(input).toBeVisible();
     await expect(input).toHaveValue("10");
@@ -1110,6 +1155,7 @@ test.describe("#366 stable number inputs", () => {
     await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.click();
     await expect(input).toBeFocused();
@@ -1155,6 +1201,7 @@ test.describe("#366 stable number inputs", () => {
     const { posts } = await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.fill("20");
     await input.blur();
@@ -1169,6 +1216,7 @@ test.describe("#366 stable number inputs", () => {
     await mockReserveSettings(page, { rejectOutOfRange: true });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.fill("1");
     await input.blur();

@@ -15,10 +15,11 @@ def test_load_defaults_when_minimal(tmp_path: Path, monkeypatch):
     p = tmp_path / "config.yaml"
     p.write_text("site:\n  timezone: Europe/Amsterdam\n")
     cfg = load_config(p)
+    # In-app go-live: absent dev.mode / control.dry_run = no host lock (Settings floors decide).
     assert cfg == Config(
         timezone="Europe/Amsterdam",
-        dev_mode="mock",
-        dry_run=True,
+        dev_mode="live",
+        dry_run=False,
         web_port=8080,
         db_path="ems/data/ems.sqlite",
         cycle_seconds=300.0,
@@ -121,3 +122,27 @@ def test_access_token_idle_days_negative_clamps_to_zero(tmp_path):
     p = tmp_path / "config.yaml"
     p.write_text("auth:\n  access_token_idle_days: -5\n")
     assert load_config(p).access_token_idle_days == 0
+
+
+def test_explicit_dry_run_true_is_a_host_lock(tmp_path: Path):
+    p = tmp_path / "config.yaml"
+    p.write_text("control:\n  dry_run: true\n")
+    cfg = load_config(p)
+    assert cfg.dry_run is True and cfg.yaml_dry_run is True
+
+
+def test_absent_dry_run_records_none_for_seeding(tmp_path: Path):
+    p = tmp_path / "config.yaml"
+    p.write_text("dev:\n  mode: live\n")
+    cfg = load_config(p)
+    assert cfg.dry_run is False and cfg.yaml_dry_run is None
+
+
+def test_shipped_starter_has_no_host_lock(monkeypatch):
+    """The starter config.yaml must not need hand-editing to go live (in-app go-live)."""
+    _no_source_env(monkeypatch)
+    root = Path(__file__).resolve().parents[2]
+    cfg = load_config(root / "config.yaml")
+    assert cfg.dry_run is False
+    assert cfg.yaml_dry_run is None  # nothing seeded → Settings Watch only stays ON
+    assert cfg.sources_mode == "mock" and cfg.prices_provider == "mock"

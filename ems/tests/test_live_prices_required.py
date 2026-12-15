@@ -58,7 +58,7 @@ def test_prices_ok_for_quality_blocks_operational_mock():
     assert prices_ok_for_quality(_UnavailableTibber(), operational_requested=True) is False
 
 
-def test_data_quality_not_complete_when_operational_with_mock_prices(tmp_path):
+def test_data_quality_not_complete_when_operational_with_mock_prices(tmp_path, monkeypatch):
     """#126 klaar-als 3: `_data_quality` /alerts must not report complete for that case."""
     db = str(tmp_path / "ems.sqlite")
     store = SettingsStore(db)
@@ -71,6 +71,7 @@ def test_data_quality_not_complete_when_operational_with_mock_prices(tmp_path):
     )
     with TestClient(app) as c:
         # operational is restart-tagged but updates settings_cache immediately — enough for DQ.
+        _go_live_ready(monkeypatch)  # state under test: control already ON (pre-gate install)
         c.post("/api/settings", json={"control.operational": True})
         body = c.get("/api/alerts").json()
     assert body["data_quality"] != "complete"
@@ -175,7 +176,7 @@ def test_case_b_kijkmodus_tibber_outage_no_self_use_claim():
     assert "Kijkmodus:" not in a.message
 
 
-def test_alerts_api_case_a_surfaces_kijkmodus(tmp_path):
+def test_alerts_api_case_a_surfaces_kijkmodus(tmp_path, monkeypatch):
     db = str(tmp_path / "ems.sqlite")
     app = create_app(
         MockSource(), dry_run=True, dev_mode="mock",
@@ -186,6 +187,7 @@ def test_alerts_api_case_a_surfaces_kijkmodus(tmp_path):
         controller=ModeController(MockBatteryDriver(), Lifecycle(dry_run=True), dry_run=True),
     )
     with TestClient(app) as c:
+        _go_live_ready(monkeypatch)  # state under test: control already ON (pre-gate install)
         c.post("/api/settings", json={"control.operational": True})
         alerts = c.get("/api/alerts").json()["alerts"]
     a = next(x for x in alerts if x["key"] == "no_live_prices")
@@ -229,3 +231,10 @@ def test_alerts_api_case_b_and_b_kijkmodus(tmp_path):
     assert a["severity"] == "critical"
     assert "Laatst bekende stand: onbekend" in a["message"]
     assert "Kijkmodus:" not in a["message"]
+
+
+def _go_live_ready(monkeypatch) -> None:
+    """Turning control ON is gated (ems/control/go_live.py; covered in test_go_live.py). These
+    tests need control ON on a mock-price app as a starting state, so open the gate here."""
+    from ems.control import go_live
+    monkeypatch.setattr(go_live, "evaluate", lambda _inp: go_live.GoLiveReadiness(ready=True))

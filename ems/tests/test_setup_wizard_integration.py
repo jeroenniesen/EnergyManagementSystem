@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ems.storage.settings import SettingsStore
@@ -100,3 +101,68 @@ def test_settings_rejects_allow_export_discharge_arm_without_dry_run_step(tmp_pa
         assert floor_or_step2
         vals = c.get("/api/settings", headers=h).json()["values"]
         assert vals["control.allow_export_discharge"] is False
+
+
+# --- #296: the whole wizard flow leaves control state byte-identical ---------------------------
+
+def _control_snapshot(db: str) -> tuple:
+    """Raw rows (bytes as stored) of every control.* setting + the persisted controller blob."""
+    import sqlite3
+
+    con = sqlite3.connect(db)
+    try:
+        settings_rows = con.execute(
+            "SELECT key, value FROM settings WHERE key LIKE 'control.%' ORDER BY key"
+        ).fetchall()
+        state_rows = con.execute("SELECT * FROM control_state ORDER BY 1").fetchall()
+    finally:
+        con.close()
+    return tuple(settings_rows), tuple(state_rows)
+
+
+
+@pytest.mark.parametrize("operational", [False, True])
+def test_full_wizard_flow_leaves_control_state_byte_equal(tmp_path, monkeypatch, operational):
+    from ems import discovery
+    from ems.storage.control_state import ControlStateStore
+
+    async def fake_discover(subnets, **_kw):
+        return {"devices": [], "subnets": subnets, "duration_ms": 1}
+
+    monkeypatch.setattr(discovery, "discover", fake_discover)
+    monkeypatch.setattr(discovery, "local_ipv4_addresses", lambda: ["192.168.1.5"])
+
+    app, db = _app(tmp_path)
+    store = SettingsStore(db)
+
+    async def seed():
+        await store.init()
+        await store.set_many({"control.operational": operational, "control.dry_run": True})
+
+    asyncio.run(seed())
+    cs = ControlStateStore(db)
+    cs.init()
+    cs.save({"switches_today": 2, "last_requested": "AUTO"})
+    _seed_admin(db)
+    before = _control_snapshot(db)
+    assert before[0] and before[1]
+
+    steps = [
+        _WIZARD_BATTERY_LINK_PAYLOAD,
+        {"meters.p1_ip": "192.168.1.11"},
+        {"prices.tibber_token": "tibber-test-token", "connection.use_live_prices": True},
+        {"battery.min_reserve_soc": 15},
+        {"site.lat": 52.37, "site.lon": 4.9, "site.kwp": 4.2, "meters.solar_ip": "192.168.1.12"},
+        {"meters.car_ip": "192.168.1.13"},
+    ]
+    with TestClient(app) as c:
+        h = _admin_headers(c)
+        assert c.post("/api/setup/discover", headers=h).status_code == 200
+        for payload in steps:
+            r = c.post("/api/setup/settings", json=payload, headers=h)
+            assert r.status_code == 200, (payload, r.json())
+            assert not any(k.startswith("control.") for k in payload)
+        checklist = c.get("/api/setup/checklist", headers=h).json()
+        assert next(i for i in checklist["items"] if i["key"] == "forecast")["status"] == "Werkt"
+
+    assert _control_snapshot(db) == before

@@ -1,9 +1,11 @@
 """Relay configuration from environment variables. It holds no secrets: Minis sign with their own
-keys, and the APNs key stays in Key Vault.
+keys, and the APNs key stays in Key Vault. The one exception is the admin portal's one-time setup
+token (``RELAY_ADMIN_SETUP_TOKEN`` or ``…_FILE``), which only works while no admin exists.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from dataclasses import dataclass
@@ -54,6 +56,12 @@ class RelayConfig:
                                     "com.jeroenniesen.emscontrol.dev")
     offline_after_s: int = 20 * 60
     online_after_s: int = 10 * 60
+    # Portal (accounts, self sign-up, admin). "off": no sign-up page; "approval": an admin
+    # approves each new account; "open": accounts are active at once.
+    signup_mode: str = "approval"
+    minis_per_account: int = 2  # homes (enrolled Minis plus open codes) per household account
+    admin_setup_token: str = ""
+    admin_allow: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()  # () = any IP
 
     @property
     def push_configured(self) -> bool:
@@ -93,6 +101,22 @@ class RelayConfig:
         if not 300 <= offline_after <= 86400 or not 60 <= online_after <= 86400:
             raise ConfigError("RELAY_OFFLINE_AFTER_S must be 300..86400, RELAY_ONLINE_AFTER_S"
                               " 60..86400")
+        signup = env.get("RELAY_SIGNUP", "approval").strip().lower()
+        if signup not in ("off", "approval", "open"):
+            raise ConfigError("RELAY_SIGNUP must be off, approval or open")
+        per_account = int(env.get("RELAY_MINIS_PER_ACCOUNT", "2"))
+        if not 1 <= per_account <= 20:
+            raise ConfigError("RELAY_MINIS_PER_ACCOUNT must be 1..20")
+        setup = env.get("RELAY_ADMIN_SETUP_TOKEN", "").strip()
+        if not setup and env.get("RELAY_ADMIN_SETUP_TOKEN_FILE"):
+            setup = Path(env["RELAY_ADMIN_SETUP_TOKEN_FILE"]).read_text().strip()
+        if setup and len(setup) < 32:
+            raise ConfigError("RELAY_ADMIN_SETUP_TOKEN must be at least 32 characters")
+        try:
+            allow = tuple(ipaddress.ip_network(n.strip(), strict=False)
+                          for n in env.get("RELAY_ADMIN_ALLOW", "").split(",") if n.strip())
+        except ValueError:
+            raise ConfigError("RELAY_ADMIN_ALLOW must be comma-separated IPs or CIDRs") from None
         key_file = env.get("RELAY_APNS_KEY_FILE")
         extra: dict = {}
         if topics:
@@ -105,6 +129,10 @@ class RelayConfig:
             apns_key_file=Path(key_file) if key_file else None,
             offline_after_s=offline_after,
             online_after_s=online_after,
+            signup_mode=signup,
+            minis_per_account=per_account,
+            admin_setup_token=setup,
+            admin_allow=allow,
             **extra,
             relay_hostname=relay_hostname,
             mini_zone=mini_zone,

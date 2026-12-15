@@ -21,6 +21,11 @@ you to pair again, scan a fresh code on your home network. **Unpair** in the app
 pairing. At home the app also asks the Mini to revoke that device. EMS can revoke it from the admin
 device list while the phone is away.
 
+## TestFlight
+
+Builds go to TestFlight from GitHub Actions → **TestFlight** → Run workflow. Setup, the
+Apple identifiers and the secrets it needs: [docs/ios-testflight.md](../../docs/ios-testflight.md).
+
 ## App Store Review
 
 Use **View Demo** on the connection screen (no account or EMS server required). It shows synthetic data across all tabs and updates the home-screen widget with a **DEMO** badge.

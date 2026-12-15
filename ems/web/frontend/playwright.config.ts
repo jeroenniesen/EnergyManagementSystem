@@ -22,6 +22,8 @@ const baseEnv = {
   UV_CACHE_DIR: ".uv-cache",
   EMS_SOURCES: "mock",
   EMS_PRICES: "mock",
+  // Hermetic: supplier presets come from the bundled list, never the relay.
+  EMS_SUPPLIER_PRESETS_OFFLINE: "1",
 } as const;
 
 // Validates the live EMS: API contract + the rendered dashboard (GOAL §6 visual gate). With auth on,

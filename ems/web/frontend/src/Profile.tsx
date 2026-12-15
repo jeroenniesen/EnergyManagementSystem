@@ -1,10 +1,10 @@
 // Manage → Profile: personal preferences for the signed-in user. Today only the UI language
 // (SPEC §9.1 — Dutch + English, per user). With identity auth the choice is saved to the user's
 // profile (PATCH /api/auth/me/preferences); in legacy shared-token mode it stays in this browser.
+// Pairing the phone moved to Settings → Remote access; Profile links there.
 import { useState } from "react";
 
 import { LANGS, useI18n, type Lang } from "./i18n";
-import { RemotePhones } from "./RemotePhones";
 
 export function Profile({
   user,
@@ -16,38 +16,15 @@ export function Profile({
   const { s, lang, setLang } = useI18n();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pairingQR, setPairingQR] = useState<string>();
-  const [qrState, setQRState] = useState<"idle" | "loading" | "failed">("idle");
-  // #503: once this Mini has remote access, pairing goes through RemotePhones (a one-time code for
-  // this user's own phone); the older LAN-only QR below is then not shown.
-  const [remotePairing, setRemotePairing] = useState<boolean | null>(null);
   const pairing = lang === "nl" ? {
-    title: "Verbind de iPhone-app",
-    show: "Toon koppelcode",
-    loading: "Koppelcode maken…",
-    hint: "Open EMS op je iPhone en kies Scan koppelcode. Meld je daarna aan met je eigen account.",
-    alt: "QR-code met het EMS-serveradres",
-    failed: "Koppelcode maken is mislukt. Vul het serveradres handmatig in.",
+    title: "Je telefoon",
+    text: "De iPhone-app koppel je nu onder Instellingen → Toegang op afstand.",
+    link: "Naar Toegang op afstand",
   } : {
-    title: "Connect the iPhone app",
-    show: "Show pairing code",
-    loading: "Creating pairing code…",
-    hint: "Open EMS on iPhone and choose Scan pairing code. Then sign in with your own account.",
-    alt: "QR code containing the EMS server address",
-    failed: "Couldn't create a pairing code. Enter the server address manually.",
+    title: "Your phone",
+    text: "You now connect the iPhone app under Settings → Remote access.",
+    link: "Go to Remote access",
   };
-
-  async function showPairingCode() {
-    setQRState("loading");
-    try {
-      const { toDataURL } = await import("qrcode");
-      const payload = JSON.stringify({ base_url: window.location.origin });
-      setPairingQR(await toDataURL(payload, { width: 240, margin: 4, errorCorrectionLevel: "M" }));
-      setQRState("idle");
-    } catch {
-      setQRState("failed");
-    }
-  }
 
   async function choose(next: Lang) {
     if (next === lang || busy) return;
@@ -96,23 +73,13 @@ export function Profile({
           </p>
         )}
       </fieldset>
-      {identityAuth && <RemotePhones scope="mine" onAvailable={setRemotePairing} />}
-      {/* Only once it is known that remote pairing is not available here (no flash of the old QR). */}
-      {(!identityAuth || remotePairing === false) && (
-        <section className="profile-lang" aria-labelledby="ios-pairing-title">
-          <h3 id="ios-pairing-title" className="settings-group-title">{pairing.title}</h3>
-          <p className="field-hint">{pairing.hint}</p>
-          {pairingQR ? (
-            <img src={pairingQR} alt={pairing.alt} width={240} height={240} />
-          ) : (
-            <button type="button" className="btn-primary" disabled={qrState === "loading"}
-              onClick={() => void showPairingCode()}>
-              {qrState === "loading" ? pairing.loading : pairing.show}
-            </button>
-        )}
-        {qrState === "failed" && <p role="alert">{pairing.failed}</p>}
+      <section className="profile-lang" aria-labelledby="profile-phone-title">
+        <h3 id="profile-phone-title" className="settings-group-title">{pairing.title}</h3>
+        <p className="field-hint">{pairing.text}</p>
+        <a className="btn-ghost" href="#manage/settings/remote" data-testid="profile-remote-link">
+          {pairing.link}
+        </a>
       </section>
-      )}
     </section>
   );
 }

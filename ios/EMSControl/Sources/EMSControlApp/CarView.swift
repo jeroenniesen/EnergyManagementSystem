@@ -42,71 +42,108 @@ struct CarView: View {
         NavigationStack {
             ZStack {
                 background
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if carPlan.enabled {
-                                CarPanel(
-                                    carPlan: carPlan, theme: theme,
-                                    showBatteryEditorOnArrival: $editBatteryOnArrival
-                                )
-                                    .accessibilityIdentifier("car.tab.content")
-                                    .id(CarDashboardDestination.plan)
-                                if carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
-                                   dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
-                                    Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
-                                        editsNextTrip = true
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            } else {
-                                CarChargingOffCard(theme: theme)
+                DuoViewport(supportsTabletop: carPlan.enabled && carPlan.plan != nil) { layout in
+                    let table = layout.table
+                    VStack(spacing: table?.gap ?? 0) {
+                        if let table, let plan = carPlan.plan {
+                            ScrollView {
+                                TripOverview(car: carPlan, plan: plan, theme: theme).padding(16)
                             }
-
-                            if carPlan.canOperate == false {
-                                Label("Read-only access", systemImage: "eye")
-                            }
-                            if dashboardStore.connectionRoute == .away {
-                                Label(LocalizedStringKey(RemoteAccessFailure.notAvailableAway.messageKey),
-                                      systemImage: "lock")
-                                    .font(.footnote)
-                                    .id(CarDashboardDestination.schedule)
-                            } else {
-                                Group {
-                                    CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
-                                    CarScheduleCard(store: store, theme: theme)
-                                        .id(CarDashboardDestination.schedule)
-                                }
-                                .disabled(carPlan.canOperate == false)
-                            }
-                            CarSessionsCard(
-                                sessions: store.sessions,
-                                isLoading: store.isLoading && !store.loaded,
-                                theme: theme
-                            )
+                            .frame(height: table.top)
+                            .clipped()
                         }
-                        .padding()
-                    }
-                    .onChange(of: dashboardDestination, initial: true) { _, destination in
-                        guard let destination else { return }
-                        if destination == .battery { editBatteryOnArrival = true }
-                        proxy.scrollTo(destination == .battery ? CarDashboardDestination.plan : destination, anchor: .top)
-                        dashboardDestination = nil
+                        // The editor always lives in this scroll view, including when a
+                        // separate trip overview appears above the horizontal division.
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                let columns = layout.columns
+                                let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
+                                    ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                                panes {
+                                    chargingPlan(showTrip: table == nil).frame(width: columns?.leading)
+                                    chargingSettings.frame(width: columns?.trailing)
+                                }
+                                .padding(.vertical, 16)
+                            }
+                            .onChange(of: dashboardDestination, initial: true) { _, destination in
+                                guard let destination else { return }
+                                if destination == .battery { editBatteryOnArrival = true }
+                                proxy.scrollTo(destination == .battery ? CarDashboardDestination.plan : destination, anchor: .top)
+                                dashboardDestination = nil
+                            }
+                        }
+                        .frame(height: table?.bottom)
                     }
                 }
             }
             .emsDemoBanner()
             .navigationTitle("Car")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $editsNextTrip) {
                 if let client = dashboardStore.client {
                     CarNextTripEditor(client: client, initialTrip: carPlan.nextTrip,
-                                      nextDeadline: carPlan.plan?.deadlines.first)
+                                      nextDeadline: carPlan.plan?.deadlines.first,
+                                      revision: carPlan.tripRevision)
+                        .environment(\.timeZone, carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
                 }
             }
             .refreshable {
                 if store.client != nil { await store.refresh() }
             }
         }
+    }
+
+    private func chargingPlan(showTrip: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if carPlan.enabled {
+                if showTrip, let plan = carPlan.plan {
+                    TripOverview(car: carPlan, plan: plan, theme: theme)
+                }
+                CarPanel(
+                    carPlan: carPlan, theme: theme,
+                    showBatteryEditorOnArrival: $editBatteryOnArrival
+                )
+                    .accessibilityIdentifier("car.tab.content")
+                    .id(CarDashboardDestination.plan)
+                if carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
+                   dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
+                    Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
+                        editsNextTrip = true
+                    }
+                    .buttonStyle(.bordered)
+                }
+            } else {
+                CarChargingOffCard(theme: theme)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var chargingSettings: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if carPlan.canOperate == false {
+                Label("Read-only access", systemImage: "eye")
+            }
+            if dashboardStore.connectionRoute == .away {
+                Label(LocalizedStringKey(RemoteAccessFailure.notAvailableAway.messageKey),
+                      systemImage: "lock")
+                    .font(.footnote)
+                    .id(CarDashboardDestination.schedule)
+            } else {
+                Group {
+                    CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
+                    CarScheduleCard(store: store, theme: theme)
+                        .id(CarDashboardDestination.schedule)
+                }
+                .disabled(carPlan.canOperate == false)
+            }
+            CarSessionsCard(
+                sessions: store.sessions,
+                isLoading: store.isLoading && !store.loaded,
+                theme: theme
+            )
+        }
+        .padding(.horizontal, 16)
     }
 
     private var background: some View {
@@ -132,8 +169,7 @@ private struct CarChargingOffCard: View {
             Label("Car charging", systemImage: "bolt.car.fill")
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
-            Text("Car charging is off. Turn it on in the web app's Settings → Car to get a "
-                + "cheapest-time-to-charge plan here.")
+            Text("Car charging is off. Turn it on in the web app's Settings → Car to get a cheapest-time-to-charge plan here.")
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
@@ -222,8 +258,7 @@ private struct CarModeCard: View {
                 }
             }
             if let houseLoadW, Double(store.mode.dischargeW) > houseLoadW {
-                Text("Above your home's usual draw — the extra feeds the car from the battery, "
-                    + "which is your choice.")
+                Text("Above your home's usual draw — the extra feeds the car from the battery, which is your choice.")
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.amber))
                     .fixedSize(horizontal: false, vertical: true)
@@ -524,6 +559,8 @@ private struct CarNextTripEditor: View {
     @Environment(\.dismiss) private var dismiss
     let client: APIClient
     let initialTrip: CarNextTrip?
+    let revision: Int?
+    @Environment(\.colorScheme) private var colorScheme
     let dateRange: ClosedRange<Date>
     @State private var readyBy: Date
     @State private var target: Int
@@ -533,7 +570,8 @@ private struct CarNextTripEditor: View {
     @State private var didSave = false
     @State private var confirmsRemoval = false
 
-    init(client: APIClient, initialTrip: CarNextTrip?, nextDeadline: CarDeadline?) {
+    init(client: APIClient, initialTrip: CarNextTrip?, nextDeadline: CarDeadline?, revision: Int?) {
+        self.revision = revision
         self.client = client
         self.initialTrip = initialTrip
         let now = Date()
@@ -558,38 +596,54 @@ private struct CarNextTripEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    DatePicker("Departure", selection: $readyBy, in: dateRange)
-                    Stepper("Charge target \(target)%", value: $target, in: 0...100, step: 5)
-                    Button("Preview charging plan") { Task { await update(.preview) } }
-                } footer: {
-                    Text("This changes the advice for one day. EMS advises when to charge and does not operate the charger.")
-                }
-                .disabled(isWorking || didSave)
-
-                if let deadline {
-                    Section("Expected result") {
-                        if deadline.feasible == false {
-                            Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
-                        } else if deadline.alreadyMet == true {
-                            Label("The estimated charge already meets the target.", systemImage: "checkmark.circle")
-                        } else if (deadline.pendingKwh ?? 0) > 0.05 || preview?.provisionalPrices == true {
-                            Label("Price coverage is incomplete. Check the plan again before departure.", systemImage: "clock")
-                        } else {
-                            Label("The available plan can meet the target.", systemImage: "checkmark.circle")
-                            Text("Plug in the car and follow the charging windows in the Car tab.")
+            DuoViewport(supportsColumns: false) { _ in
+                Form {
+                    Section {
+                        ViewThatFits(in: .horizontal) {
+                            DatePicker("Departure", selection: $readyBy, in: dateRange)
+                                .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Departure").font(.headline).accessibilityAddTraits(.isHeader)
+                                DatePicker("Date", selection: $readyBy, in: dateRange, displayedComponents: .date)
+                                DatePicker("Time", selection: $readyBy, in: dateRange, displayedComponents: .hourAndMinute)
+                            }
                         }
-                        if !didSave && deadline.feasible == true {
-                            Button("Save this departure") { Task { await update(.save) } }
-                                .disabled(isWorking)
+                        Stepper("Charge target \(target)%", value: $target, in: 0...100, step: 5)
+                        Button("Preview charging plan") { Task { await update(.preview) } }
+                    } footer: {
+                        Text("This changes the advice for one day. EMS advises when to charge and does not operate the charger.")
+                    }
+                    .disabled(isWorking || didSave)
+
+                    if let deadline {
+                        Section("Expected result") {
+                            DepartureEstimate(goal: deadline, theme: colorScheme == .dark ? .dark : .light, showRisk: false)
+                            if deadline.feasible == false {
+                                Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
+                            } else if deadline.alreadyMet == true {
+                                Label("The estimated charge already meets the target.", systemImage: "checkmark.circle")
+                            } else if (deadline.pendingKwh ?? 0) > 0.05 || preview?.provisionalPrices == true {
+                                Label("Price coverage is incomplete. Check the plan again before departure.", systemImage: "clock")
+                            } else {
+                                Label("The available plan can meet the target.", systemImage: "checkmark.circle")
+                                Text("Plug in the car and follow the charging windows in the Car tab.")
+                            }
+                            if !didSave && deadline.feasible == true {
+                                Button("Save this departure") { Task { await update(.save) } }
+                                    .disabled(isWorking)
+                            }
+                        }
+                    } else if preview != nil {
+                        Section("Expected result") {
+                            Label("Charging plan unavailable. Try again later.",
+                                  systemImage: "clock")
                         }
                     }
-                }
-                if let message { Text(message).accessibilityAddTraits(.isHeader) }
-                if initialTrip != nil && !didSave {
-                    Button("Restore weekly schedule", role: .destructive) { confirmsRemoval = true }
-                        .disabled(isWorking)
+                    if let message { Text(message).accessibilityAddTraits(.isHeader) }
+                    if initialTrip != nil && !didSave {
+                        Button("Restore weekly schedule", role: .destructive) { confirmsRemoval = true }
+                            .disabled(isWorking)
+                    }
                 }
             }
             .navigationTitle("One-time departure")
@@ -614,7 +668,7 @@ private struct CarNextTripEditor: View {
     private func update(_ operation: Operation) async {
         isWorking = true
         defer { isWorking = false }
-        let requested = trip
+        var requested = trip
         message = nil
         do {
             switch operation {
@@ -623,12 +677,13 @@ private struct CarNextTripEditor: View {
                 guard requested == trip else { return }
                 preview = result
             case .save:
+                requested.revision = preview?.tripRevision ?? revision
                 preview = try await client.saveCarNextTrip(requested)
                 didSave = true
                 message = "Departure saved. Open Car to see the updated advice."
                 await dashboard.refresh()
             case .remove:
-                _ = try await client.clearCarNextTrip()
+                _ = try await client.clearCarNextTrip(revision: revision)
                 preview = nil
                 didSave = true
                 message = "Weekly schedule restored."
@@ -643,6 +698,103 @@ private struct CarNextTripEditor: View {
             } else {
                 message = "Could not update the departure. Try again."
             }
+        }
+    }
+}
+
+private struct TripOverview: View {
+    let car: CarPlanSnapshot
+    let plan: CarPlanBody
+    let theme: EMSTheme
+    @Environment(DashboardStore.self) private var dashboard
+    private var zone: TimeZone { car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let goal = plan.deadlines.first, let date = goal.readyBy.flatMap(ISOTimestamp.parse) {
+                Label("Next departure", systemImage: "car.fill").font(.headline)
+                Text(date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute()))
+                    .font(.title2.bold())
+                if car.soc?.stale == true {
+                    Text("Update the battery level first.")
+                } else {
+                    DepartureEstimate(goal: goal, theme: theme)
+                }
+            }
+            if let start = plan.windows.first?.start.flatMap(ISOTimestamp.parse) {
+                let origin = dashboard.demoSessionActive ? (dashboard.snapshot?.generatedAt ?? start) : Date()
+                let horizon = origin.addingTimeInterval(48 * 3600)
+                Text("Charging advice · 48 hours").font(.subheadline.bold())
+                Canvas { context, size in
+                    for i in 0...8 {
+                        let x = size.width * Double(i) / 8
+                        context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
+                                     with: .color(themeColor(theme.muted).opacity(0.45)))
+                    }
+                    for window in plan.windows {
+                        guard let left = window.start.flatMap(ISOTimestamp.parse),
+                              let right = window.end.flatMap(ISOTimestamp.parse),
+                              left < horizon, right > origin else { continue }
+                        let x = max(left, origin).timeIntervalSince(origin) / (48 * 3600)
+                        let end = min(right, horizon).timeIntervalSince(origin) / (48 * 3600)
+                        let rect = CGRect(x: x * size.width, y: 2, width: max(1, (end - x) * size.width),
+                                          height: size.height - 4)
+                        context.fill(Path(rect), with: .color(themeColor(theme.accent)))
+                    }
+                }
+                .frame(height: 32)
+                .accessibilityHidden(true)
+                HStack {
+                    Text(origin, style: .time)
+                    Spacer()
+                    Text("+24 h")
+                    Spacer()
+                    Text("+48 h")
+                }.font(.caption).environment(\.timeZone, zone)
+            }
+            Text("Local time at home. EMS advises and does not start the charger.").font(.footnote)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(themeColor(theme.secondaryPanel), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("car.trip")
+    }
+}
+
+private struct DepartureEstimate: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder private func estimate(_ title: LocalizedStringKey, _ value: String) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading) {
+                Text(title).font(.subheadline)
+                Text(value).bold()
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            LabeledContent(title, value: value)
+        }
+    }
+
+    let goal: CarDeadline
+    let theme: EMSTheme
+    var showRisk = true
+    var body: some View {
+        if let pct = goal.expectedPct {
+            estimate("Projected at departure", pct.formatted() + "%")
+            if let target = goal.minPct { estimate("Target", target.formatted() + "%") }
+        }
+        if showRisk && goal.feasible == false {
+            Label("Target unreachable", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(themeColor(theme.amber))
+        } else if showRisk && (goal.pendingKwh ?? 0) > 0 {
+            Text("Not fully scheduled").foregroundStyle(themeColor(theme.amber))
+        }
+        if let cost = goal.costEur {
+            estimate("Planned costs until departure", cost.formatted(.currency(code: "EUR")))
+        }
+        if let share = goal.solarOverlapPct {
+            Text("\(share)% of charging intervals overlap expected surplus solar.").font(.footnote)
         }
     }
 }

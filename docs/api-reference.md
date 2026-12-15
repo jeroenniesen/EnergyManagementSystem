@@ -11,6 +11,14 @@ Quick, concrete cheat-sheet for every integration. Details and rationale are in 
 - **Tariff economics:** `/api/plan` and `/api/report` include `tariff_policy`, showing the import and
   export fee assumptions applied to economics. This affects planning and reporting only; it never
   becomes a direct battery power command.
+- **Insights costs (2026-12-13):** `/api/report` (day/week/month; `null` for year and future
+  windows) carries an optional `costs` block: `used_kwh`, `used_eur`, `eur_per_kwh`,
+  `base_load_w` (always-on load from night quarters), `by_consumer[]` (`car` / `base` / `house`
+  with `kwh` + `eur`), `expensive_moments[]` (≤ 3 runs in the day's dearest quarter where the car
+  charged or the house drew ≥ 1.6 kW above always-on: `source`, `start`, `end`, `kwh`, `eur`,
+  `alt_start`, `alt_eur`, `delta_eur`) and `tips[]` (`car_later`, `base_load`). Solar is free;
+  battery energy costs what it cost to store. Display only. Push key `ev_charging_expensive`
+  (settings `notify.ev_expensive`, default on; `notify.ev_expensive_min_eur`, default €1).
 - **Resident must-charge override (#322 / F-41):** `GET/POST /api/override/must-charge` and `DELETE /api/override/must-charge`. POST body `{target_soc, deadline}`. `deadline` is either an ISO-8601 timestamp with a timezone offset, or `HH:MM` (the next occurrence strictly after now in the site timezone), at most 24 h ahead. `target_soc` is between the effective floor + 5 and 100. Missing or invalid prices, or an unknown battery capability, return **422** `{"detail": "geen sturing"}` and store nothing. A stored override is `{target_soc, deadline, created, expires}` in the override KV. The response includes `unreachable_reason` when the price cap, daily ceiling, cycle budget or battery power cannot reach the target, and `execution: "alleen kijken — niet uitgevoerd"` when watch-only or dry-run is on. POST and DELETE require operate; GET is view. Audit categories: `must_charge_override_start`, `must_charge_override_end`, `must_charge_override_cancel`.
 - **Buy-pool explainability (#315):** `/api/plan` and `/api/decision` (and `decision_reason` on
   `/api/battery-plan`) may include optional `buy_pool` — `state`, `max_buy_eur_per_kwh`,
@@ -170,6 +178,8 @@ slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill wa
 | --- | --- | --- |
 | `GET /api/trading` | VIEW | Snapshot: floors, T-vs-Z evaluation, `steps` (advice / dry_run / arm), `dry_run_reviewed_at`, `arm_allowed`, `arm_block_reason`. |
 | `POST /api/trading/dry-run-reviewed` | OPERATE | Records `trading.dry_run_reviewed_at` (ISO UTC) + audit; does not arm. |
+| `POST /api/settings` with `control.dry_run: false` or `control.operational: true` (go live) | OPERATE + **admin session** | Only on a lift (Watch only ON→OFF / control OFF→ON). **403** `go_live_admin_only` unless an admin password session (no access tokens; legacy no-identity installs are not role-checked). **409** `go_live_not_ready` with `go_live` (the checklist below) unless every check passes. Whole payload refused. The safer direction is never gated. Audited as `event: go_live`. |
+| `GET /api/control/go-live` | VIEW | Go-live checklist: `{ready, checks:[{id, ok, detail}], blocking, watched_hours, min_watch_hours, recommended_watch_days, host_locked}`. Check ids: `host_unlocked`, `live_devices`, `live_prices`, `battery_reachable`, `data_ok`, `watched_long_enough`. Evaluated on what this process runs, not on saved-but-not-restarted Settings. Not on the remote allowlist. |
 | `POST /api/settings` with `control.allow_export_discharge: true` | OPERATE | **409** on false→true when Watch-only/dry-run floors block or stap 2 is missing (`Ontbreekt: stap 2 — bekijk de dry-run`). **422** if the client sends `trading.dry_run_reviewed_at`. Disarm (true→false) is never gated. |
 
 ## EMS planner advice (read-only, never applied)
@@ -190,6 +200,8 @@ slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill wa
 ## EMS web API — onboarding setup writes (#291)
 
 - **`POST /api/setup/settings`** — allowlisted settings for the setup wizard only (not a replacement for `POST /api/settings`). Body: JSON `{ "setting.key": value, … }`. Allowed keys: prefixes `battery.*`, `meters.*`, `prices.*`, `site.*`, `ev.*`, plus `connection.use_live_devices`. Device IP fields (`battery.indevolt_ip`, `battery.indevolt_ips_extra` entries, `meters.p1_ip`, `meters.solar_ip`, `meters.car_ip`) must be **RFC1918 private IPv4** literals (no hostnames, no public IPs, no empty disconnect). Response `200`: `{ "values": {…}, "restart_required": bool }` (same shape as settings save; secrets masked). Errors `422` with `errors` per key. **Auth tier: ADMIN** (interactive session or admin role); also listed in `OPERATE_PATHS` for the legacy shared-token write gate. Never accepts `control.*`, `web.*`, or keys outside the allowlist.
+- **`GET /api/setup/checklist`** — read-only onboarding checklist. Besides `items`/`headline`/`readiness` it returns `complete` (battery, P1, prices and location all `Werkt`; the optional `ev` item and the control-only items never count), `first_open_step` (first required key that is not green, or `null`) and `forecast_tomorrow_kwh` (P50 kWh for tomorrow from a real forecast fetched < 24 h ago, else `null`). Login required.
+- **`POST /api/setup/discover`** — finds supported devices on the LAN for the wizard. No body. Sweeps at most two private /24 networks (the /24 of any device IP already saved, then this host's) and returns `{ "devices": [{ "kind": "battery"|"p1"|"kwh", "ip", "brand", "model", "detail" }], "subnets": [...], "duration_ms": n }`. Read-only: HomeWizard `GET http://<ip>/api` (port 80) and Indevolt `GetData` keys 142/606 (port 8080); writes no settings. `409` while a scan is running. **Auth tier: ADMIN, interactive session only.**
 
 ## EMS `/api/remote` — remote access through the EMS relay (#501)
 
@@ -241,3 +253,13 @@ Body `{"language": "nl" | "en" | null}` → `{"ok": true, "language": …}`. VIE
 language); applies only to the calling user. `null` clears the choice (the UI then follows the browser). The saved
 value is reported back as `user.language` on `GET /api/auth` and `language` on `GET /api/auth/me`. `422` for an
 unsupported language or a body without `language`.
+
+## Supplier presets (homeowner review gap 7)
+
+`GET /api/suppliers` (read-only): the dynamic-contract supplier presets (`suppliers[]` with
+`id`, `name`/`name_en`, `price_source` `tibber`|`dayahead`, `markup_eur_per_kwh`,
+`export_fee_eur_per_kwh`, `battery_tax_refund` true|false|null, `note_nl`/`note_en`),
+`last_checked`, `origin` (`relay` | `bundled`) and `current` (the chosen supplier, markup, export
+fee, refund flag, `price_source`, `live_provider`). The choice itself is written with
+`POST /api/settings` (`prices.supplier`, `prices.supplier_markup_eur_per_kwh`, …; restart applies).
+Relay: `GET /v1/supplier-presets` (public, cacheable for an hour).

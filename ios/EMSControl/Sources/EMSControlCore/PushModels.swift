@@ -52,6 +52,24 @@ public struct PushStatus: Decodable, Sendable {
     public let apnsConfigured: Bool
     public let devices: Int
     public let preferencesSupported: Bool?
+    public let categoriesSupported: Bool?
+    public let quietHoursSupported: Bool?
+}
+
+/// Choices beyond alerts/tips (homeowner review gap 4): car advice, weekly overview and quiet
+/// hours ("HH:mm", both nil = none). Urgent alerts always come through.
+public struct PushExtraChoices: Equatable, Sendable {
+    public var car: Bool
+    public var weekly: Bool
+    public var quietStart: String?
+    public var quietEnd: String?
+
+    public init(car: Bool, weekly: Bool, quietStart: String? = nil, quietEnd: String? = nil) {
+        self.car = car
+        self.weekly = weekly
+        self.quietStart = quietStart
+        self.quietEnd = quietEnd
+    }
 }
 
 /// The outcome of an end-to-end relay push test (#502).

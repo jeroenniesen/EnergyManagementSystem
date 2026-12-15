@@ -43,6 +43,7 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("GET", "/api/dashboard"),
     ("GET", "/api/decision"),
     ("GET", "/api/energy-distribution"),
+    ("GET", "/api/moment"),
     ("GET", "/api/energy-forecast"),
     ("GET", "/api/energy-story"),
     ("GET", "/api/explainer"),
@@ -71,7 +72,9 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("DELETE", "/api/override/must-charge"),
     ("POST", "/api/plan-preview"),
     ("POST", "/api/settings"),
+    ("GET", "/api/control/go-live"),
     ("POST", "/api/setup/settings"),
+    ("POST", "/api/setup/discover"),
     ("POST", "/api/trading/test-battery"),
     ("POST", "/api/trading/dry-run-reviewed"),
     # The catch-all is registered for every write method + GET.
@@ -108,6 +111,7 @@ EXTRACTED_GET_ROUTES = [
     "/api/opportunities",              # whatif (UX review PR 5)
 ]
 EXTRACTED_WRITE_ROUTES = [
+    "/api/car/departure",
     "/api/car/soc",                    # car
     "/api/ev/skip-today",              # car (#320)
     "/api/notifications/read",         # notify

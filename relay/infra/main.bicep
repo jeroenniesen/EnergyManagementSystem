@@ -70,7 +70,7 @@ var relayTables = [
   'minis'
   'invites'
   'pushhandles'
-  'admins'
+  'accounts'
   'audit'
   'nonces'
 ]

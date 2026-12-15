@@ -8,6 +8,7 @@ and concurrent clients. Mocks only — no real Indevolt / HomeWizard / Tibber.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -73,6 +74,11 @@ def _app(tmp_path, *, live_read_seconds: float = 60.0, clock: FrozenClock | None
 def test_hot_endpoints_share_one_plan_build_per_cycle(tmp_path):
     """One dashboard-like poll → exactly 1 plan_with_recovery compute (cache miss)."""
     app = _app(tmp_path)
+    # The coalesce key is the wall clock floored to 60 s: a poll that straddles a minute
+    # boundary rightly builds a second plan. Start the poll well inside one window.
+    into_window = time.time() % 60.0
+    if into_window > 45.0:
+        time.sleep(60.0 - into_window + 0.5)
     builds_before = app.state.control_service.plan_builds
 
     with TestClient(app) as client:
@@ -148,7 +154,9 @@ def test_decision_reason_reuses_plan_with_recovery_path(tmp_path, monkeypatch):
 
     monkeypatch.setattr(control_svc.ControlService, "plan_with_recovery", _counting)
 
-    app = _app(tmp_path)
+    # Pinned clock: on the wall clock the request could straddle a coalesce-bucket boundary
+    # and legitimately rebuild, which made this test flaky in CI (Dependabot PR #552).
+    app = _app(tmp_path, clock=FrozenClock(datetime(2026, 12, 8, 10, 15, tzinfo=AMS)))
     before = app.state.control_service.plan_builds
     with TestClient(app) as client:
         body = client.get("/api/battery-plan").json()

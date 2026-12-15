@@ -1,0 +1,202 @@
+# Changelog
+
+All notable changes for users of the EMS. Versions follow [Semantic Versioning](https://semver.org);
+see [docs/releasing.md](docs/releasing.md) for how releases are cut.
+
+## [Unreleased]
+
+## [0.7.0] - 2026-12-14
+
+- On the web and iPhone, the dashboard now shows how power moves between the solar panels,
+  grid, battery, home and car. Select a reading for details. Arrows still show the direction
+  when motion is off. The house illustration follows daylight, twilight and night.
+- Play through recent readings and forecasts or pick a time on the timeline. The timeline
+  combines home and car consumption. The status, battery ring and controls always stay live.
+  Choose Now to return the illustration to current readings.
+- The dashboard adapts to narrow screens and larger text. On iPhone with accessibility text
+  sizes, expand Energy flows to see the house.
+
+Update the EMS installation to load the new web dashboard. No settings or database changes
+are required.
+
+## [0.6.0] - 2026-12-14
+
+- In Insights, select a day to see savings after battery wear. Energy flows show where power
+  came from and went. Month and year estimates use the average of at least three or thirty
+  qualifying days respectively. Missing measurements stay visible as gaps.
+- The car plan shows the expected charge at departure, planned costs and the share of charging
+  intervals that overlap forecast surplus solar. The plan is advisory and never starts the charger.
+- On the web, preview and confirm a different departure time for tomorrow when that day is
+  enabled in the weekly schedule and no other date has a one-time trip. The iPhone retains its
+  seven-day editor and adjustable target. Both editors share the same trip and detect conflicting
+  changes on updated clients. The weekly schedule stays intact.
+- Activity separates upcoming plans from recorded actions and adds search, filters and details
+  about decisions.
+
+Upgrade the EMS server first to enable the new fields and shared trip checks. The database adds
+a revision counter automatically. No manual configuration changes are required.
+
+## [0.5.0] - 2026-12-14
+
+The rest of the dashboard redesign. No setting, config or database changes.
+
+- The status band on the web is now itself a strip of sky that follows the sun at home, like on
+  the iPhone, with mist when data is old and an amber frame when the battery does not answer.
+- One day chart ("Dagbaan") on the web and the iPhone: price bands, solar, the battery line and a
+  solid plan ribbon that names itself in place, so the legend only lists what the chart does not
+  already say. On the iPhone it replaces the two older charts and comes with a VoiceOver summary
+  and an Audio Graph.
+- One icon set (no more emoji or ✓ ✗ glyphs) and a battery-tower icon on the control button.
+- Texts for residents talk about the home and "we" instead of "EMS"; the chat button reads
+  "Stel een vraag".
+- Daily moments: a card when the power price is negative right now, or in the morning "Je sliep
+  op zon van gisteren" when last night ran on yesterday's sun. Hide it for the day or share it.
+  New additive route `GET /api/moment`; older apps ignore it.
+- TestFlight uploads no longer leave a new development certificate behind on every run.
+
+## [0.4.0] - 2026-12-14
+
+A calmer, clearer dashboard on the web and the iPhone. No setting, config or database changes.
+
+- One status band on top: how the home is doing, a battery ring with "genoeg tot 07:00" (when the
+  plan next refills the battery, or reaches the reserve) and one "Automatisch · Bedienen" button.
+  On the iPhone the band's sky follows the sun at home.
+- Battery control in one place: the button opens a sheet with Vasthouden (1–8 hours), Nu bijladen
+  (to a level by a time) and Terug naar automatisch. It says honestly what happened: "Doorgegeven"
+  when the system steers the battery, "Bewaard" when it only watches. The iPhone gives a tap for
+  done or failed.
+- The season strategy (Automatisch / Zomer / Winter) moved to Beheer → Instellingen; the score
+  pills live on Inzichten only. Dashboard texts that were still English are Dutch.
+- One chart language: cheap hours blue, dear hours coral, the battery one teal line (the plan
+  ahead thinner), the reserve the only dashed line; grid charging in magenta. Money in plain ink.
+- New additive API fields: `enough_until` on `/api/battery-plan` and `scheduled` on
+  `/api/override/must-charge`. Older apps ignore them; the new app works with an older server.
+
+## [0.3.1] - 2026-12-13
+
+Security and toolchain updates. No setting, config or database changes.
+
+- Security: `certifi` 2026.11.20 (drops the emSign roots whose intermediate CA keys were
+  compromised) and `anyio` 4.14.2 (TLS host-name encoding fix). Both are used for every HTTPS
+  connection EMS makes, such as Tibber, Apple push and the relay.
+- iPhone Duo: the app now really ships its two-pane Duo layout. The TestFlight build is made with a
+  pinned Xcode 27.2, and the status texts from the server follow the iPhone's language.
+- The dashboard is built with Vite 8. Installing from git (`install.sh` / `upgrade.sh`) now needs
+  Node 20.19+ or 22.12+; an older Node is replaced by a local Node 22.24 just for the build.
+  Release packages have the dashboard prebuilt and need no Node.
+- Fix: upgrading from git on a Mac failed to build the dashboard, because two frontend files
+  differed only in letter case (`priceNow.ts` / `PriceNow.tsx`). The model file is renamed.
+- Relay 0.2.1: the relay image runs on Debian 13 (trixie), which gets regular security updates.
+
+## [0.3.0] - 2026-12-13
+
+Ready for the end of saldering, plus battery control, vacation mode and more suppliers.
+
+- Dutch everywhere a homeowner looks: the iOS Auto, Activiteit and Hulp screens (33 missing
+  Dutch strings, incl. "Klaar", "Annuleren", the car and charging texts) and, on the web, the
+  manual-control card ("Zelf bijsturen") and the change log filter. "Manual override" is now
+  "Handmatig ingesteld" / "Set manually", and the manual-control wording on Home, Waarom? and the
+  card is one term: "Zelf bijsturen".
+- Other dynamic suppliers than Tibber: pick your supplier under Settings → Prices (Frank Energie,
+  Zonneplan, ANWB Energie, easyEnergy, Energiek, Powerpeers, or "Andere leverancier" with your
+  own markup). EMS then uses the public quarter-hour day-ahead price (EnergyZero, no account) +
+  VAT + the supplier's markup + energy tax, with the same cache and fail-safe as Tibber. The
+  preset list (markups, export cost, "laatst gecontroleerd" date) comes from the relay
+  (`GET /v1/supplier-presets`), with the list shipped in EMS as fallback. New read-only
+  endpoint `GET /api/suppliers`. Nothing changes for Tibber households.
+- Inzichten shows how hard the battery works: full cycles since EMS started counting, the average
+  per day, the last 30 days and the share of the 6000 cycles a home battery typically lasts. New
+  read-only endpoint `GET /api/battery/cycles` (also reachable remotely). The battery reports no
+  state of health, so EMS does not show one.
+- Inzichten shows what EMS has saved since the battery was installed (or since EMS started
+  counting). Enter the optional purchase price and install date under Settings → Battery to also
+  see a payback range ("terugverdiend tussen 2031 en 2033"). Without a price only the saved total
+  is shown. New read-only endpoint `GET /api/savings/since-install` (also reachable remotely).
+- Vacation mode (Instellingen → Vakantie, and in the app's Settings): enter the days you are
+  away. EMS then plans for the always-on load only, so it buys less from the grid, and by
+  default gives no charging advice for the car. Home shows a banner from two weeks before.
+- Battery control from the app: hold full (up to 8 hours), charge now and back to automatic.
+  Away from home only for a phone the admin allowed (Settings → Remote access → Phones), and
+  never exporting or discharging. Every command is audited with the phone's name.
+- Notifications per phone: car charging advice and the weekly overview have their own switch
+  (they follow the tips switch until set), and quiet hours hold tips until they end. Outages
+  always come through. Older apps keep working with alerts and tips only.
+- End of saldering on 1 January 2027: Home (web and app) explains what changes, counting down from
+  three weeks before. Households still set to saldering get a notice two weeks before, and on
+  1 January EMS switches them to the dynamic export value by itself (audited, with a notification).
+  Saldering can no longer be chosen after that date; the way back is a fixed feed-in tariff.
+- The energy tax that comes off the export value is now the 2027 rate, € 0,1065 per kWh incl. VAT
+  (was € 0,13). A stored € 0,13 (the old default) is updated once at start-up; a value you type
+  yourself stays. Days before 1 January keep their saldering figures in Insights.
+- New setting `prices.battery_tax_refund` (off by default): turn it on when your supplier refunds
+  the energy tax on grid power that only passed through the battery. Trading then values bought
+  and exported kWh without the double tax.
+- iPhone app on a foldable/large screen (iPhone Duo): Home and Insights use two columns on the
+  inner screen, and in tabletop mode the battery plan shows the chart above the fold.
+- Relay 0.2.0: serves the supplier presets (`GET /v1/supplier-presets`).
+
+## [0.2.0] - 2026-12-13
+
+Home and Insights now show the same information in the app and on the web, in Dutch.
+
+- Home (Vandaag / Thuis): the power price now, with cheap and expensive hours in the day chart; one
+  wash advice for the next 24 hours (web, app and the morning push); today's use split by battery,
+  solar and grid; a day-at-a-glance chart in the app.
+- Insights (Inzichten) is rebuilt around your bill: what you paid compared with the previous
+  period, where the money went (car charging, always-on, rest of the house, gas), expensive
+  moments with the cheaper alternative, and what you can do. Battery energy counts at the price it
+  was charged at; solar is free.
+- Kansen (opportunities) moved into Inzichten; old `#opportunities` links still open it.
+- The scores are now called Eigen energie, Slim ingekocht and CO₂ vermeden.
+- New push: "Je auto laadt in een duur uur" when charging later would save at least € 1. On by
+  default; switch it off in Beheer (`notify.ev_expensive`). Advice only: EMS never stops the
+  charger.
+- Dutch amounts use Dutch notation (€ 1,20).
+
+## [0.1.0] - 2026-12-11
+
+First tagged release. Installs and upgrades now follow releases instead of `main`.
+
+- Battery mode switching for an Indevolt SolidFlex 2000 (Gen-2) from a solar forecast and Tibber
+  prices: summer overnight self-consumption and winter price arbitrage, behind dry-run by default.
+- Web dashboard (Dutch and English) with plan, outcomes, scores, insights and settings.
+- HomeWizard P1 and kWh meters; Solcast or Forecast.Solar forecasts.
+- Remote access through the hosted relay, and an iPhone app you connect by scanning a QR code.
+- Go live from the app: Settings → Overview shows a server-side checklist (live meters, battery and
+  Tibber, safe data, at least 24 h watched) and only an admin can switch Watch only off. A go-live
+  that did not pass the checklist is reverted to watch-only at boot. `config.yaml` is now only an
+  optional host lock; installs with explicit `dev.mode: live` + `control.dry_run: false` keep
+  running live.
+- API tokens are encrypted at rest (AES-256-GCM), including in backups. The key lives in
+  `ems/data/secrets/settings.key` (or `EMS_SECRET_KEY`): back it up separately from the database.
+  If the key is lost, tokens read as unset and the web API stays locked.
+- Guided setup finishes the whole first run (location on a map, forecast, devices, EV meter) and
+  can find HomeWizard and Indevolt devices on the local network.
+- The installer refuses to run as root and the Linux upgrade no longer fails without a systemd user
+  bus.
+- `scripts/bootstrap.sh` and `scripts/upgrade.sh` install the newest tagged release; pin one with
+  `--ref vX.Y.Z` / `EMS_REF`, or follow development with `--branch main`.
+- Web: remote access and connecting the iPhone app have their own Settings menu item, **Remote
+  access** (`#manage/settings/remote`), visible to every signed-in user, with the steps and a link
+  to the relay. It replaces the card at the bottom of Access & security and the pairing QR in
+  Profile. The live-writing checklist moved to a new **Overview** item at the top of Settings, and
+  the Settings menu is now in Dutch too.
+- Relay portal: the admin pages are split into Overview, Requests, Accounts, Homes, Invites, Log
+  and Your login, with a count of waiting sign-ups, search, a second click for destructive actions,
+  a real "Reject" for sign-ups and tables that fit a phone. The household page shows the steps to a
+  connected home, a code field that one tap selects, "never connected yet", and the password form
+  on its own page.
+- iOS: the first screen leads with **Scan QR code** and says where the code is in EMS; the address,
+  username/password and access-token fields fold under "Other ways to connect" (open by itself for
+  a saved server, an expired session or an error). The screen and its messages are in Dutch too.
+  CI now also compiles the app target.
+- Releases: one **Release** run in GitHub Actions now tags, tests and publishes the release, attaches
+  a ready-to-install package for macOS and Linux (`ems-vX.Y.Z.zip` / `.tar.gz` with the dashboard
+  prebuilt, so Node is not needed), rolls the hosted relay out and uploads a TestFlight build
+  ([docs/release-automation.md](docs/release-automation.md)). `install.sh` skips the dashboard
+  build when the prebuilt one matches its sources.
+- Relay: production only changes with a release. A merge to main still builds and tests the relay
+  image but no longer moves `:stable`; the release promotes the image of the tagged tree, and the
+  weekly rebuild rebuilds the latest release.
+- iOS: a one-click GitHub Actions workflow uploads the app to TestFlight
+  ([docs/ios-testflight.md](docs/ios-testflight.md)).

@@ -6,6 +6,9 @@
 #   cd EnergyManagementSystem
 #   ./scripts/install.sh
 #
+# Or without git and Node: download ems-vX.Y.Z.zip (or .tar.gz) from GitHub Releases, unpack it,
+# and run ./scripts/install.sh inside it.
+#
 # Then open http://localhost:8080 and configure everything in the UI (devices, prices, location,
 # tokens, AI key). No credentials live in this repo — you add them through the web interface.
 # On a fresh install the service listens on localhost only until the first admin exists; restart
@@ -13,8 +16,9 @@
 #
 # What it does (idempotent, no sudo, no system-wide changes):
 #   1. installs `uv` (user-local) if missing — manages Python 3.12 for you
-#   2. uses your Node if present (>=18), else downloads a repo-local Node just for the build
-#   3. builds the React dashboard and syncs the Python environment
+#   2. uses your Node if present (>=20.19 or >=22.12, what Vite 8 needs), else downloads a repo-local Node just for the build
+#      (skipped for a release package from GitHub Releases: its dashboard is prebuilt)
+#   3. builds the React dashboard (unless prebuilt) and syncs the Python environment
 #   4. installs LaunchAgent (macOS) or a systemd user service (Linux), plus the external watchdog
 #   5. starts it now and prints the URL
 #
@@ -23,7 +27,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
-NODE_VERSION="v22.11.0"
+NODE_VERSION="v22.24.0"
 LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 # External watchdog (#478): a separate, short-lived check every minute — it notices when EMS itself
@@ -43,10 +47,34 @@ case "$OS" in
   *) die "Unsupported operating system: $OS (use --foreground on a supported macOS or Linux host)" ;;
 esac
 
+# Never as root, and nothing in the checkout (or npm's cache) owned by someone else: a single
+# earlier `sudo` run otherwise makes npm/uv/git fail halfway with EACCES.
+# shellcheck source=scripts/preflight.sh
+. "$REPO/scripts/preflight.sh"
+ems_refuse_root
+ems_check_ownership "$REPO" "${npm_config_cache:-$HOME/.npm}"
+
+# Linux auto-start needs a reachable systemd *user* manager. Check before the (slow) build so a
+# shell without a login session (su / sudo -u / cron) fails fast with a fix instead of at the end.
+if [ "$OS" = "Linux" ] && [ "$FOREGROUND" = "0" ] && [ "$START" = "1" ]; then
+  command -v systemctl >/dev/null 2>&1 || die "systemctl is required for Linux auto-start; use --foreground instead"
+  # shellcheck source=scripts/systemd-user.sh
+  . "$REPO/scripts/systemd-user.sh"
+  if ! ems_systemd_user_ready; then
+    ems_systemd_user_help
+    die "systemctl --user is not reachable from this shell (see above)"
+  fi
+fi
+
 # 1. uv (Python toolchain) -----------------------------------------------------------------------
 if ! command -v uv >/dev/null 2>&1; then
   say "Installing uv (Python package/Python-version manager)…"
-  curl -LsSf https://astral.sh/uv/install.sh | sh
+  # Download then run: `curl | sh` under `set -o pipefail` can exit 141 (SIGPIPE) after `sh`
+  # finishes, even when the install succeeded — make upgrade then falsely fails.
+  _uv_installer="$(mktemp "${TMPDIR:-/tmp}/ems-uv-install.XXXXXX")"
+  curl -LsSf https://astral.sh/uv/install.sh -o "$_uv_installer"
+  sh "$_uv_installer"
+  rm -f "$_uv_installer"
 fi
 # Make uv visible in this shell whether it landed in ~/.local/bin or ~/.cargo/bin.
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -55,8 +83,26 @@ UV="$(command -v uv)"
 say "uv: $UV"
 
 # 2. Node (only needed to build the dashboard) ---------------------------------------------------
-node_major() { node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'; }
-if command -v node >/dev/null 2>&1 && [ "$(node_major)" -ge 18 ] 2>/dev/null; then
+# A release package (ems-vX.Y.Z.zip / .tar.gz from GitHub Releases) ships the dashboard prebuilt,
+# with a fingerprint of its sources. Skip Node and the build only while those sources are unchanged.
+PREBUILT=0
+if [ -f ems/web/static/dist/.prebuilt ] && [ -f ems/web/static/dist/index.html ] \
+   && [ "$(cat ems/web/static/dist/.prebuilt)" = "$(bash scripts/frontend-hash.sh 2>/dev/null || true)" ]; then
+  PREBUILT=1
+fi
+# Vite 8 (the dashboard build) needs Node ^20.19 or >=22.12; an older Node fails mid-build.
+node_ok() {
+  local v major minor
+  v="$(node -v 2>/dev/null | sed -E 's/^v//')" || return 1
+  major="${v%%.*}"; minor="$(echo "$v" | cut -d. -f2)"
+  [ "$major" -ge 23 ] 2>/dev/null && return 0
+  [ "$major" -eq 22 ] 2>/dev/null && [ "$minor" -ge 12 ] && return 0
+  [ "$major" -eq 20 ] 2>/dev/null && [ "$minor" -ge 19 ] && return 0
+  return 1
+}
+if [ "$PREBUILT" = 1 ]; then
+  say "Dashboard is prebuilt (release package); Node is not needed"
+elif command -v node >/dev/null 2>&1 && node_ok; then
   say "Using existing Node $(node -v)"
 else
   arch="$(uname -m)"; [ "$arch" = "arm64" ] && narch="arm64" || narch="x64"
@@ -65,15 +111,26 @@ else
   if [ ! -x ".tools/$pkg/bin/node" ]; then
     say "Downloading a local Node ($NODE_VERSION $os-$narch) just for the build…"
     mkdir -p .tools
-    curl -LsSf "https://nodejs.org/dist/${NODE_VERSION}/${pkg}.tar.gz" | tar -xz -C .tools
+    # Download then extract: `curl | tar` under `set -o pipefail` can exit 141 (SIGPIPE)
+    # after tar finishes reading, even when the extract succeeded.
+    _node_tgz="$(mktemp "${TMPDIR:-/tmp}/ems-node.XXXXXX.tar.gz")"
+    curl -LsSf "https://nodejs.org/dist/${NODE_VERSION}/${pkg}.tar.gz" -o "$_node_tgz"
+    tar -xz -C .tools -f "$_node_tgz"
+    rm -f "$_node_tgz"
   fi
   export PATH="$REPO/.tools/$pkg/bin:$PATH"
   say "Using local Node $(node -v)"
 fi
 
 # 3. Build the dashboard + sync the Python env ---------------------------------------------------
-say "Building the dashboard (React/Vite)…"
-( cd ems/web/frontend && npm ci --no-audit --no-fund && npm run build )
+if [ "$PREBUILT" = 1 ]; then
+  say "Using the prebuilt dashboard"
+else
+  say "Building the dashboard (React/Vite)…"
+  ( cd ems/web/frontend && npm ci --no-audit --no-fund && npm run build )
+  # A fresh build is not the packaged one: drop a stale marker so it is never trusted later.
+  rm -f ems/web/static/dist/.prebuilt
+fi
 say "Syncing the Python environment (uv will fetch Python 3.12 if needed)…"
 "$UV" sync
 mkdir -p ems/data   # SQLite history + UI settings live here (gitignored)
@@ -190,7 +247,7 @@ SERVICE
 Description=Run the Smart Energy Manager watchdog every minute
 
 [Timer]
-# OnActiveSec: also fire right after `enable --now` (OnBootSec is long past on a running system,
+# OnActiveSec: also fire right after enable --now (OnBootSec is long past on a running system,
 # and OnUnitActiveSec needs a first run to count from).
 OnActiveSec=1min
 OnBootSec=2min
@@ -202,6 +259,7 @@ TIMER
   systemctl --user daemon-reload
   systemctl --user enable --now "$SERVICE_NAME"
   systemctl --user enable --now smart-energy-manager-watchdog.timer
+  ems_systemd_linger_hint
 fi
 
 # 5. Wait for health + report --------------------------------------------------------------------

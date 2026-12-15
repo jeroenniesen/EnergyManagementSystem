@@ -34,6 +34,21 @@ final class PushRegistration {
     private(set) var preferencesSupported = false
     private(set) var alertsEnabled = UserDefaults.standard.object(forKey: "push.alerts") as? Bool ?? true
     private(set) var tipsEnabled = UserDefaults.standard.object(forKey: "push.tips") as? Bool ?? false
+    // Homeowner review gap 4: car advice and the weekly overview follow the tips choice until
+    // set; quiet hours ("HH:mm") hold non-urgent pushes until they end.
+    private(set) var categoriesSupported = false
+    /// The Mini once said it knows the car / weekly categories (labels away from home).
+    private(set) var categoriesKnown = UserDefaults.standard.bool(forKey: "push.categoriesKnown")
+    private var pendingExtra: PushExtraChoices?
+    private var isSavingExtra = false
+    private(set) var extraChoices = PushExtraChoices(
+        car: UserDefaults.standard.object(forKey: "push.car") as? Bool
+            ?? (UserDefaults.standard.object(forKey: "push.tips") as? Bool ?? false),
+        weekly: UserDefaults.standard.object(forKey: "push.weekly") as? Bool
+            ?? (UserDefaults.standard.object(forKey: "push.tips") as? Bool ?? false),
+        quietStart: UserDefaults.standard.string(forKey: "push.quietStart"),
+        quietEnd: UserDefaults.standard.string(forKey: "push.quietEnd")
+    )
     private(set) var permission: UNAuthorizationStatus?
     private(set) var testReceivedAt: Date?
     private var testID: UUID?
@@ -62,6 +77,7 @@ final class PushRegistration {
         sessionGeneration += 1
         apnsConfigured = nil
         preferencesSupported = false
+        categoriesSupported = false
         permission = nil
         testID = nil
         testReceivedAt = nil
@@ -167,7 +183,8 @@ final class PushRegistration {
             }
             do {
                 let result = try await client.registerPushDevice(token: token, env: env.rawValue, topic: topic,
-                                                                 alerts: alertsEnabled, tips: tipsEnabled)
+                                                                 alerts: alertsEnabled, tips: tipsEnabled,
+                                                                 extra: extraChoices)
                 guard generation == sessionGeneration else { return }
                 apnsConfigured = result.apnsConfigured
                 statusMessage = nil
@@ -201,6 +218,11 @@ final class PushRegistration {
             guard generation == sessionGeneration, !Task.isCancelled else { return }
             apnsConfigured = status.apnsConfigured
             preferencesSupported = status.preferencesSupported == true
+            categoriesSupported = status.categoriesSupported == true && status.quietHoursSupported == true
+            if categoriesSupported != categoriesKnown {
+                categoriesKnown = categoriesSupported
+                defaults.set(categoriesSupported, forKey: "push.categoriesKnown")
+            }
             statusMessage = nil
         } catch {
             guard generation == sessionGeneration, !Task.isCancelled else { return }
@@ -256,28 +278,71 @@ final class PushRegistration {
             defaults.set(alerts, forKey: "push.alerts")
             defaults.set(tips, forKey: "push.tips")
         }
+        await save(alerts: alerts, tips: tips, extra: extraChoices)
+    }
+
+    /// Shown at once; sent after the picker settles, newest value only (a time wheel fires on
+    /// every step). A failed save puts the last saved choices back.
+    func updateExtraChoices(_ extra: PushExtraChoices) async {
+        guard categoriesSupported else { return }
+        extraChoices = extra
+        pendingExtra = extra
+        guard !isSavingExtra else { return }
+        isSavingExtra = true
+        defer { isSavingExtra = false }
+        while pendingExtra != nil {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let next = pendingExtra else { break }
+            pendingExtra = nil
+            while isChangingPreference { try? await Task.sleep(for: .milliseconds(100)) }
+            let saved = await save(alerts: alertsEnabled, tips: tipsEnabled, extra: next)
+            if !saved && pendingExtra == nil {
+                extraChoices = savedExtraChoices()
+            }
+        }
+    }
+
+    private func savedExtraChoices() -> PushExtraChoices {
+        PushExtraChoices(
+            car: defaults.object(forKey: "push.car") as? Bool ?? tipsEnabled,
+            weekly: defaults.object(forKey: "push.weekly") as? Bool ?? tipsEnabled,
+            quietStart: defaults.string(forKey: "push.quietStart"),
+            quietEnd: defaults.string(forKey: "push.quietEnd")
+        )
+    }
+
+    @discardableResult
+    private func save(alerts: Bool, tips: Bool, extra: PushExtraChoices) async -> Bool {
         guard let client = session.client, preferencesSupported, isEnabled, !isChangingPreference,
               let token = defaults.string(forKey: Self.tokenKey),
               let topic = Bundle.main.bundleIdentifier,
               let environment = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:])
-        else { return }
+        else { return false }
         isChangingPreference = true
         defer { isChangingPreference = false }
         let generation = sessionGeneration
         await deviceWrite?.value
-        guard generation == sessionGeneration, !Task.isCancelled else { return }
+        guard generation == sessionGeneration, !Task.isCancelled else { return false }
         do {
             let result = try await client.registerPushDevice(
-                token: token, env: environment.rawValue, topic: topic, alerts: alerts, tips: tips
+                token: token, env: environment.rawValue, topic: topic, alerts: alerts, tips: tips,
+                extra: extra
             )
-            guard generation == sessionGeneration, result.registered else { return }
+            guard generation == sessionGeneration, result.registered else { return false }
             alertsEnabled = alerts
             tipsEnabled = tips
+            if pendingExtra == nil { extraChoices = extra }
             defaults.set(alerts, forKey: "push.alerts")
             defaults.set(tips, forKey: "push.tips")
+            defaults.set(extra.car, forKey: "push.car")
+            defaults.set(extra.weekly, forKey: "push.weekly")
+            defaults.set(extra.quietStart, forKey: "push.quietStart")
+            defaults.set(extra.quietEnd, forKey: "push.quietEnd")
             registrationMessage = nil
+            return true
         } catch {
             if generation == sessionGeneration { registrationMessage = "push.registrationFailed" }
+            return false
         }
     }
 

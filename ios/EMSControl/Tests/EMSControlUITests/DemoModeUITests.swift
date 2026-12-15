@@ -1,7 +1,86 @@
 import XCTest
+import UIKit
 
 final class DemoModeUITests: XCTestCase {
-    override func setUpWithError() throws {
+    // The native vertical tab strip on Duo exposes individual buttons outside XCUIElementTypeTabBar.
+    @MainActor
+    private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        if app.tabBars.firstMatch.exists { return app.tabBars.buttons[name] }
+        let predicate = NSPredicate(format: "label == %@ AND NOT (identifier BEGINSWITH 'energy.')", name)
+        return app.buttons.matching(predicate).firstMatch
+    }
+
+    @MainActor
+    func testResidentScreensInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        for (tab, element) in [("Inzichten", "insights.report.headline"),
+                               ("Auto", "car.trip"), ("Activiteit", "activity.entry.first")] {
+            let button = tabButton(app, tab)
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            button.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: element)
+                .firstMatch.waitForExistence(timeout: 5))
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = tab
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("woning")
+        XCTAssertTrue(app.descendants(matching: .any)["activity.entry.first"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.descendants(matching: .any)["activity.entry.2"].firstMatch.exists)
+        search.typeText("onvindbaar123")
+        XCTAssertTrue(app.staticTexts["Geen resultaten"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testEnergyHome() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let solar = app.buttons["energy.solar"]
+        XCTAssertTrue(solar.waitForExistence(timeout: 8))
+        for name in ["grid", "battery", "home", "car"] {
+            XCTAssertTrue(app.buttons["energy." + name].isHittable)
+        }
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Energie"
+        image.lifetime = .keepAlways
+        add(image)
+        solar.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["energy.detail"].waitForExistence(timeout: 3))
+        solar.tap()
+        app.buttons["energy.play"].tap()
+        XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 3))
+        app.buttons["energy.now"].tap()
+        XCTAssertFalse(app.buttons["energy.now"].exists)
+        let chart = app.descendants(matching: .any)["energy.time"].firstMatch
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        start.tap()
+        XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 3))
+        let tapped = chart.value as? String
+        let end = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertNotEqual(chart.value as? String, tapped)
+        app.buttons["energy.now"].tap()
+        let before = chart.frame.minY
+        // swipeUp() on a 50-point chart is short enough to register as a tap.
+        // Start on the chart and move a finger a full 200 points up the page.
+        let centre = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centre.press(forDuration: 0.1, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: -200)))
+        XCTAssertLessThan(chart.frame.minY, before)
+        XCTAssertFalse(app.buttons["energy.now"].exists)
+    }
+
+    @MainActor
+    override func setUp() async throws {
+        try await super.setUp()
+        XCUIDevice.shared.orientation = .portrait
         continueAfterFailure = false
     }
 
@@ -21,44 +100,43 @@ final class DemoModeUITests: XCTestCase {
         let banner = app.descendants(matching: .any).matching(identifier: "demo.mode.banner").firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
 
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertTrue(tabBar.waitForExistence(timeout: 3))
+        XCTAssertTrue(tabButton(app, "Dashboard").waitForExistence(timeout: 3))
 
-        tabBar.buttons["Dashboard"].tap()
+        tabButton(app, "Dashboard").tap()
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "dashboard.metric.battery").firstMatch
                 .waitForExistence(timeout: 3)
         )
 
-        tabBar.buttons["Insights"].tap()
+        tabButton(app, "Insights").tap()
         XCTAssertTrue(banner.waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "insights.report.headline").firstMatch
                 .waitForExistence(timeout: 5)
         )
 
-        tabBar.buttons["Car"].tap()
+        tabButton(app, "Car").tap()
         XCTAssertTrue(banner.waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "car.tab.content").firstMatch
                 .waitForExistence(timeout: 5)
         )
 
-        tabBar.buttons["Activity"].tap()
+        tabButton(app, "Activity").tap()
         XCTAssertTrue(banner.waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "activity.entry.first").firstMatch
                 .waitForExistence(timeout: 5)
         )
 
-        tabBar.buttons["Chat"].tap()
+        tabButton(app, "Chat").tap()
         XCTAssertTrue(banner.waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "chat.question.field").firstMatch
                 .waitForExistence(timeout: 5)
         )
 
-        tabBar.buttons["Dashboard"].tap()
+        tabButton(app, "Dashboard").tap()
         app.buttons["dashboard.settings"].tap()
         let leaveDemo = app.buttons["settings.leaveDemo"]
         for _ in 0..<3 where !leaveDemo.isHittable { app.swipeUp() }
@@ -67,6 +145,15 @@ final class DemoModeUITests: XCTestCase {
         app.sheets["Leave demo?"].buttons["Leave Demo"].tap()
 
         XCTAssertTrue(viewDemo.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func goBack(_ app: XCUIApplication, from bar: XCUIElement) {
+        // A Duo can put Back outside the navigation bar, leaving only
+        // contextual actions such as Mark All Read inside the bar.
+        let back = app.buttons["BackButton"].firstMatch
+        if back.exists { back.tap() } else { bar.buttons.firstMatch.tap() }
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 4))
     }
 
     @MainActor
@@ -82,35 +169,75 @@ final class DemoModeUITests: XCTestCase {
         let washTipBar = app.navigationBars["Wash tip"]
         XCTAssertTrue(washTipBar.waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Wash between 12:30 and 14:30"].exists)
-        washTipBar.buttons.firstMatch.tap()
+        goBack(app, from: washTipBar)
 
         let plan = app.buttons["dashboard.plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        if !plan.isHittable { app.swipeUp() }
         XCTAssertTrue(plan.isHittable)
         plan.tap()
         XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Battery charge"].exists)
-        app.navigationBars["Battery plan"].buttons.firstMatch.tap()
+        goBack(app, from: app.navigationBars["Battery plan"])
 
         app.buttons["dashboard.savings"].tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any)["insights.plan.estimate"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["insights.bill.paid"].firstMatch.waitForExistence(timeout: 3))
 
-        app.tabBars.buttons["Dashboard"].tap()
+        tabButton(app, "Dashboard").tap()
         app.buttons["dashboard.car"].tap()
         XCTAssertTrue(app.navigationBars["Car"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.descendants(matching: .any)["car.tab.content"].firstMatch.exists)
 
-        app.tabBars.buttons["Dashboard"].tap()
+        tabButton(app, "Dashboard").tap()
         app.buttons["dashboard.notifications"].tap()
         XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 3))
-        app.navigationBars["Notifications"].buttons.firstMatch.tap()
+        goBack(app, from: app.navigationBars["Notifications"])
 
         let systemDetails = app.buttons["dashboard.system"]
         if !systemDetails.isHittable { app.swipeUp() }
         systemDetails.tap()
         XCTAssertTrue(app.navigationBars["System details"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Live readings"].exists)
+    }
+
+    @MainActor
+    func testBatteryPlanKeepsSingleColumnAndTimeSelectionOnRegularIPhone() throws {
+        let simulatorModel = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"]
+        guard UIDevice.current.userInterfaceIdiom == .phone, simulatorModel != "iPhone19,4" else {
+            throw XCTSkip("This test covers the standard iPhone route.")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+
+        let plan = app.buttons["dashboard.plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        plan.tap()
+        let readByTime = app.buttons["Read timeline by time"]
+        XCTAssertTrue(readByTime.waitForExistence(timeout: 5))
+        if !readByTime.isHittable { app.swipeUp() }
+        readByTime.tap()
+        let nextTime = app.buttons["Next time"]
+        XCTAssertTrue(nextTime.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Previous time"].isEnabled, "Open on the latest measurement, not the first sample.")
+        if !nextTime.isHittable { app.swipeUp() }
+        nextTime.tap()
+        let time = app.staticTexts["dashboard.plan.selectedTime"]
+        XCTAssertTrue(time.exists)
+        let selected = time.label
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.frame.width > app.frame.height
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        XCTAssertTrue(time.waitForExistence(timeout: 5))
+        XCTAssertEqual(time.label, selected)
+        XCTAssertFalse(app.descendants(matching: .any)["dashboard.plan.columns"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["dashboard.plan.tabletop"].firstMatch.exists)
     }
 
     @MainActor
@@ -134,4 +261,211 @@ final class DemoModeUITests: XCTestCase {
         plan.tap()
         XCTAssertTrue(app.navigationBars["Batterijplan"].waitForExistence(timeout: 3))
     }
+
+    @MainActor
+    func testSelectionsAndDraftSurviveRotation() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+        if #available(iOS 27.1, *), ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" {
+            app.launchArguments.append("-UITestDivision")
+        }
+        #endif
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        defer { XCUIDevice.shared.orientation = .portrait }
+
+        let battery = app.buttons["energy.battery"]
+        XCTAssertTrue(battery.waitForExistence(timeout: 8))
+        battery.tap()
+        let detail = app.descendants(matching: .any)["energy.detail"].firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 4))
+        let time = app.descendants(matching: .any)["energy.time"].firstMatch
+        if !time.isHittable { app.swipeUp() }
+        time.tap()
+        XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 4))
+        let selected = try XCTUnwrap(time.value as? String)
+        let selectionLabel = detail.label
+        XCTAssertFalse(selectionLabel.isEmpty)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(detail.waitForExistence(timeout: 4))
+        XCTAssertEqual(detail.label, selectionLabel)
+        if app.launchArguments.contains("-UITestDivision"), app.frame.width >= 850 {
+            XCTAssertTrue(app.descendants(matching: .any)["dashboard.duo.columns"].firstMatch.exists)
+            XCTAssertGreaterThan(detail.frame.midX, app.frame.midX)
+        }
+        XCTAssertEqual(time.value as? String, selected)
+        XCTAssertTrue(app.buttons["energy.now"].exists)
+        XCUIDevice.shared.orientation = .portrait
+
+        tabButton(app, "Activity").tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("car")
+        search.typeText("\n")
+        let first = app.descendants(matching: .any)["activity.entry.first"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 4))
+        first.tap()
+        let event = app.staticTexts["Event type, manual_override"].firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 4))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertEqual(search.value as? String, "car")
+        XCTAssertTrue(event.waitForExistence(timeout: 4))
+        if app.launchArguments.contains("-UITestDivision"), app.frame.width >= 850 {
+            XCTAssertGreaterThan(event.frame.midX, app.frame.midX)
+        }
+        XCUIDevice.shared.orientation = .portrait
+
+        if app.buttons["Cancel"].firstMatch.exists { app.buttons["Cancel"].firstMatch.tap() }
+        tabButton(app, "Chat").tap()
+        let input = app.descendants(matching: .any)["chat.question.field"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        input.tap()
+        input.typeText("solar")
+        let closeKeyboard = app.buttons["chat.dismissKeyboard"]
+        XCTAssertTrue(closeKeyboard.waitForExistence(timeout: 3))
+        closeKeyboard.tap()
+        XCTAssertEqual(input.value as? String, "solar")
+        input.tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertEqual(input.value as? String, "solar")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertEqual(input.value as? String, "solar")
+    }
+
+    @MainActor
+    func testAdviceSurvivesTabChange() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let tip = app.buttons["dashboard.washTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 8))
+        tip.tap()
+        XCTAssertTrue(app.navigationBars["Wash tip"].waitForExistence(timeout: 4))
+        tabButton(app, "Car").tap()
+        XCTAssertTrue(app.navigationBars["Car"].waitForExistence(timeout: 4))
+        tabButton(app, "Dashboard").tap()
+        XCTAssertTrue(app.navigationBars["Wash tip"].waitForExistence(timeout: 4))
+    }
+
+    #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+    @MainActor
+    func testTabletopKeepsViewsAndControlsAcrossTheFold() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UITestDivision", "-UITestHorizontal"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any)[id].firstMatch
+        }
+        let solar = app.buttons["energy.solar"]
+        XCTAssertTrue(solar.waitForExistence(timeout: 8))
+        XCTAssertTrue(element("dashboard.duo.tabletop").exists)
+        let time = element("energy.time")
+        XCTAssertTrue(time.exists)
+        for name in ["solar", "grid", "battery", "home", "car"] {
+            let pin = app.buttons["energy." + name]
+            XCTAssertTrue(pin.isHittable, "The upper pane should show " + name + " without scrolling.")
+            XCTAssertLessThan(pin.frame.maxY + 24, app.buttons["energy.play"].frame.minY)
+        }
+        XCTAssertEqual(app.buttons.matching(identifier: "energy.play").count, 1)
+        solar.tap()
+        let detail = element("energy.detail")
+        XCTAssertTrue(detail.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(detail.frame.minY, time.frame.maxY)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Tabletop"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        tabButton(app, "Insights").tap()
+        XCTAssertTrue(element("insights.duo.tabletop").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("insights.bill.paid").exists)
+        tabButton(app, "Car").tap()
+        XCTAssertTrue(element("car.trip").waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(element("car.tab.content").frame.minY, element("car.trip").frame.minY + 24)
+        tabButton(app, "Activity").tap()
+        let first = element("activity.entry.first")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        let event = element("activity.detail")
+        XCTAssertTrue(event.waitForExistence(timeout: 4))
+        XCTAssertLessThan(event.frame.minY, first.frame.minY)
+        tabButton(app, "Chat").tap()
+        XCTAssertTrue(element("chat.guidance").waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(element("chat.question.field").frame.minY, element("chat.guidance").frame.minY)
+    }
+
+    @MainActor
+    func testWideFlatHorizontalDivisionUsesPortraitDashboard() throws {
+        guard #available(iOS 27.1, *),
+              ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" else {
+            throw XCTSkip("Use the wide simulator to inject a flat horizontal division.")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UITestDivision", "-UITestHorizontal", "-UITestFlat"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        XCTAssertTrue(app.buttons["energy.solar"].waitForExistence(timeout: 8))
+        guard app.frame.width >= 800 else { throw XCTSkip("Requires a wide viewport.") }
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.duo.portrait"].firstMatch.exists)
+        let advice = app.buttons["dashboard.washTip"]
+        let car = app.buttons["dashboard.car"]
+        XCTAssertTrue(advice.exists && car.exists)
+        XCTAssertGreaterThan(advice.frame.minY, app.buttons["energy.home"].frame.maxY)
+        XCTAssertLessThan(advice.frame.maxX, car.frame.minX)
+        XCTAssertEqual(advice.frame.minY, car.frame.minY, accuracy: 3)
+    }
+
+    @MainActor
+    func testFlatAndFoldedDashboardGeometry() throws {
+        guard #available(iOS 27.1, *),
+              ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" else {
+            throw XCTSkip("Use a wide landscape simulator to inject the offset division.")
+        }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for flat in [true, false] {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                   "-UITestingScreenshots", "-UITestDivision", "-UITestOffset"] + (flat ? ["-UITestFlat"] : [])
+            app.launch()
+            XCTAssertTrue(app.buttons["energy.solar"].waitForExistence(timeout: 8))
+            guard app.frame.width >= 940 else { throw XCTSkip("Requires a wide landscape phone.") }
+            let columns = app.descendants(matching: .any)["dashboard.duo.columns"].firstMatch
+            XCTAssertTrue(columns.waitForExistence(timeout: 5))
+            let left = app.buttons["dashboard.system"].frame
+            let right = app.buttons["dashboard.savings"].frame
+            let advice = app.buttons["dashboard.washTip"].frame
+            let car = app.buttons["dashboard.car"]
+            let plan = app.buttons["dashboard.plan"]
+            XCTAssertTrue(car.exists && plan.exists)
+            XCTAssertLessThan(advice.midY, right.midY)
+            XCTAssertLessThan(right.midY, car.frame.midY)
+            XCTAssertLessThan(car.frame.midY, plan.frame.midY)
+            XCTAssertEqual(right.minX - left.maxX, flat ? 16 : 56, accuracy: 2)
+            if flat {
+                XCTAssertEqual(left.width, right.width, accuracy: 2)
+                XCTAssertTrue(car.label.contains("Next departure"))
+            } else {
+                XCTAssertGreaterThan(left.width, right.width)
+            }
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = flat ? "Flat" : "Folded"
+            capture.lifetime = .keepAlways
+            add(capture)
+            app.terminate()
+        }
+    }
+    #endif
 }

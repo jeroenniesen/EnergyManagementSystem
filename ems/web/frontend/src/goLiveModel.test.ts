@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { direction, dryRunEvidence, goLiveStage, shouldNudgeGoLive } from "./goLiveModel";
+import { direction, dryRunEvidence, goLiveCheckRows, goLiveStage, shouldNudgeGoLive } from "./goLiveModel";
 
 describe("goLiveStage / shouldNudgeGoLive", () => {
   it("classifies demo, starting, live and watching", () => {
@@ -59,5 +59,40 @@ describe("dryRunEvidence", () => {
     expect(e.forecastGap).toBe(true);
     expect(e.vsAuto).toBeNull();
     expect(dryRunEvidence(null)).toBeNull();
+  });
+});
+
+describe("goLiveCheckRows (server go-live gate)", () => {
+  const base = {
+    ready: false,
+    blocking: ["watched_long_enough"],
+    watched_hours: 5.7,
+    min_watch_hours: 24,
+    recommended_watch_days: 3,
+    host_locked: false,
+  };
+
+  it("returns nothing without a readiness payload", () => {
+    expect(goLiveCheckRows(null)).toEqual([]);
+  });
+
+  it("maps known ids to homeowner copy and shows watched hours", () => {
+    const rows = goLiveCheckRows({
+      ...base,
+      checks: [
+        { id: "live_prices", ok: true, detail: "x" },
+        { id: "watched_long_enough", ok: false, detail: "x" },
+      ],
+    });
+    expect(rows.map((r) => r.id)).toEqual(["live_prices", "watched_long_enough"]);
+    expect(rows[0].ok).toBe(true);
+    expect(rows[0].text).not.toBe("x");
+    expect(rows[1].text).toMatch(/5/);
+    expect(rows[1].text).toMatch(/24/);
+  });
+
+  it("falls back to the server detail for an unknown check", () => {
+    const rows = goLiveCheckRows({ ...base, checks: [{ id: "new_check", ok: false, detail: "server says" }] });
+    expect(rows[0].text).toBe("server says");
   });
 });

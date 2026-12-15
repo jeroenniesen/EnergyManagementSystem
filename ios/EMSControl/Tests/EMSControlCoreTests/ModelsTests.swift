@@ -2,6 +2,23 @@ import XCTest
 import EMSControlCore
 
 final class ModelsTests: XCTestCase {
+    func testExportChangeDecodesFromSnakeCase() throws {
+        let json = Data("""
+        {"date": "2027-01-01", "days_left": 12, "phase": "upcoming", "will_switch": true,
+         "show_on_home": true, "export_model": "net_metering", "energy_tax_eur_per_kwh": 0.1065,
+         "export_fee_eur_per_kwh": 0, "battery_tax_refund": false}
+        """.utf8)
+        let change = try JSONDecoder.ems.decode(ExportChangeSnapshot.self, from: json)
+        XCTAssertEqual(change.phase, .upcoming)
+        XCTAssertEqual(change.daysLeft, 12)
+        XCTAssertEqual(change.willSwitch, true)
+        XCTAssertEqual(change.energyTaxEurPerKwh, 0.1065)
+        XCTAssertTrue(change.isVisibleOnHome)
+        let hidden = ExportChangeSnapshot(daysLeft: 30, phase: .upcoming, willSwitch: false,
+                                          showOnHome: false)
+        XCTAssertFalse(hidden.isVisibleOnHome)
+    }
+
     func testPublicModelsCanBeConstructedByExternalConsumers() {
         let faqItem = FAQItem(key: "battery-health", question: "What affects battery health?", answer: "Heat and deep discharge.")
         let faqResponse = FAQResponse(aiOn: true, items: [faqItem])
@@ -218,6 +235,25 @@ final class ModelsTests: XCTestCase {
         XCTAssertTrue(graph.solar.isEmpty)
     }
 
+    func testBatteryPlanDecodesEnoughUntilAndToleratesItsAbsence() throws {
+        func plan(_ extra: String) -> Data {
+            """
+            {"status": "on_track", "summary": "s", "current_action": "discharge", "current_reason": "r",
+             "window_start": "a", "window_end": "b", "current_soc_pct": 55.0, "reserve_soc_pct": 10.0,
+             "deviation": {"status": "ok", "message": "m"}, "warnings": [] \(extra)}
+            """.data(using: .utf8)!
+        }
+        let with = try JSONDecoder.ems.decode(
+            BatteryPlanSnapshot.self,
+            from: plan(#", "enough_until": {"at": "2026-12-14T07:00:00+01:00", "kind": "refill"}"#))
+        XCTAssertEqual(with.enoughUntil, EnoughUntil(at: "2026-12-14T07:00:00+01:00", kind: "refill"))
+        XCTAssertNil(try JSONDecoder.ems.decode(BatteryPlanSnapshot.self, from: plan("")).enoughUntil)
+        XCTAssertNil(try JSONDecoder.ems.decode(BatteryPlanSnapshot.self,
+                                                from: plan(#", "enough_until": null"#)).enoughUntil)
+        XCTAssertNil(try JSONDecoder.ems.decode(BatteryPlanSnapshot.self,
+                                                from: plan(#", "enough_until": {"at": 3}"#)).enoughUntil)
+    }
+
     func testReportSnapshotDecodesInsightsFlowsAndSeries() throws {
         let json = """
         {
@@ -255,6 +291,44 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(report.series.count, 1)
         XCTAssertEqual(report.series[0].houseKwh, 0.5)
         XCTAssertEqual(report.series[0].samples, 4)
+        XCTAssertNil(report.costs)  // older servers send no costs block
+        XCTAssertNil(report.gas)
+    }
+
+    func testReportSnapshotDecodesCostsAndGas() throws {
+        let json = """
+        {
+          "period": "week",
+          "flows": {"has_data": true, "solar_kwh": 1, "grid_import_kwh": 1, "grid_export_kwh": 0,
+                    "battery_charge_kwh": 0, "battery_discharge_kwh": 0, "home_kwh": 2, "car_kwh": 8,
+                    "car_guard_leak_kwh": 0},
+          "scores": [],
+          "series": [],
+          "gas": {"m3": 38.0, "kwh_eq": 371, "eur": 49.4, "co2_kg": 67.6},
+          "costs": {
+            "has_prices": true, "price_coverage": 1.0, "used_kwh": 92, "used_eur": 17.85,
+            "eur_per_kwh": 0.194, "base_load_w": 125,
+            "by_consumer": [{"key": "car", "kwh": 34, "eur": 6.9}, {"key": "base", "kwh": 21, "eur": 4.05}],
+            "expensive_moments": [{"source": "car", "start": "2026-12-08T16:45:00+00:00",
+              "end": "2026-12-08T18:30:00+00:00", "kwh": 8.2, "eur": 3.12, "eur_per_kwh": 0.38,
+              "alt_start": "2026-12-08T22:00:00+00:00", "alt_eur": 1.64, "alt_eur_per_kwh": 0.2,
+              "delta_eur": 1.48}],
+            "tips": [{"id": "base_load", "base_load_w": 125, "year_eur": 270, "per_10w_year_eur": 21.9}]
+          }
+        }
+        """.data(using: .utf8)!
+
+        let report = try JSONDecoder.ems.decode(ReportSnapshot.self, from: json)
+
+        XCTAssertEqual(report.gas?.eur, 49.4)
+        XCTAssertEqual(report.gas?.co2Kg, 67.6)
+        let costs = try XCTUnwrap(report.costs)
+        XCTAssertTrue(costs.hasPrices)
+        XCTAssertEqual(costs.baseLoadW, 125)
+        XCTAssertEqual(costs.byConsumer.map(\.key), ["car", "base"])
+        XCTAssertEqual(costs.expensiveMoments.first?.deltaEur, 1.48)
+        XCTAssertEqual(costs.expensiveMoments.first?.altStart, "2026-12-08T22:00:00+00:00")
+        XCTAssertEqual(costs.tips.first?.per10wYearEur, 21.9)
     }
 
     func testFinanceSnapshotDecodesDaysAndTotals() throws {

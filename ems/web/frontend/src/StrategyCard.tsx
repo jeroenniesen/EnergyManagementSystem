@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { Icon, type IconName } from "./icons";
 import { batteryFloorFields, type Battery } from "./BatteryChips";
 import { HOME_BATTERY_FLOOR, isBelowReserveSoc } from "./labels";
+import { localized } from "./i18n";
 import { seasonHoldActions, type StrategyHysteresis } from "./seasonHold";
 
 export type Strategy = {
@@ -18,10 +19,42 @@ export type Strategy = {
   hysteresis?: StrategyHysteresis | null;
 };
 
-const OPTIONS: { key: string; label: string; icon: IconName }[] = [
-  { key: "auto", label: "Auto", icon: "auto" },
-  { key: "summer", label: "Summer", icon: "solar" },
-  { key: "winter", label: "Winter", icon: "winter" },
+// "Automatisch", never "Auto": the Auto tab is the car (dashboard redesign 2026-12-13).
+const COPY = localized({
+  nl: {
+    title: "Seizoensstrategie",
+    group: "Seizoensstrategie",
+    auto: "Automatisch",
+    summer: "Zomer",
+    winter: "Winter",
+    running: (season: string) => `Automatisch · nu ${season === "winter" ? "winter" : "zomer"}`,
+    forceSummer: "Nu zon eerst",
+    backToAuto: "Terug naar automatisch",
+    topup: "Bijladen van het net als de zon tekortschiet",
+    more: "Meer instellingen →",
+    readonly: "Je hebt een gebruikers- of beheerdersaccount nodig om de strategie te wijzigen.",
+    holdGroup: "Seizoenswissel",
+  },
+  en: {
+    title: "Season strategy",
+    group: "Season strategy",
+    auto: "Automatic",
+    summer: "Summer",
+    winter: "Winter",
+    running: (season: string) => `Automatic · running ${season}`,
+    forceSummer: "Solar-first now",
+    backToAuto: "Back to automatic",
+    topup: "Top up from the grid if the sun falls short",
+    more: "Advanced settings →",
+    readonly: "Changing the strategy needs a \"user\" or \"admin\" account.",
+    holdGroup: "Season switch",
+  },
+});
+
+const OPTIONS: { key: "auto" | "summer" | "winter"; icon: IconName }[] = [
+  { key: "auto", icon: "auto" },
+  { key: "summer", icon: "solar" },
+  { key: "winter", icon: "winter" },
 ];
 
 export function StrategyCard({
@@ -68,14 +101,14 @@ export function StrategyCard({
   return (
     <section className={`strategy-card season-${strategy.active}`} data-testid="strategy-card">
       <div className="prices-head">
-        <span className="metric-label">Strategy</span>
+        <span className="metric-label">{COPY.title}</span>
         {strategy.auto && (
           <span className="badge strategy-badge" data-testid="strategy-active">
-            Auto · running {strategy.active}
+            {COPY.running(strategy.active)}
           </span>
         )}
       </div>
-      <div className="strategy-seg" role="radiogroup" aria-label="Energy strategy" onKeyDown={onKeyDown}>
+      <div className="strategy-seg" role="radiogroup" aria-label={COPY.group} onKeyDown={onKeyDown}>
         {OPTIONS.map((o, i) => {
           const selected = strategy.mode === o.key;
           return (
@@ -92,7 +125,7 @@ export function StrategyCard({
               onClick={() => onChange(o.key)}
             >
               <Icon name={o.icon} className={`seg-icon seg-icon-${o.key}`} />
-              {o.label}
+              {COPY[o.key]}
             </button>
           );
         })}
@@ -117,7 +150,7 @@ export function StrategyCard({
         </p>
       )}
       {(hold.holdLabel || hold.backToAuto) && (
-        <div className="strategy-hold" role="group" aria-label="Seizoenswissel">
+        <div className="strategy-hold" role="group" aria-label={COPY.holdGroup}>
           {hold.holdLabel && (
             <span
               id="strategy-hold-chip"
@@ -139,7 +172,7 @@ export function StrategyCard({
                 disabled={!canOperate}
                 onClick={() => onChange("summer")}
               >
-                Nu solar-first
+                {COPY.forceSummer}
               </button>
             )}
             {hold.backToAuto && (
@@ -150,7 +183,7 @@ export function StrategyCard({
                 disabled={!canOperate}
                 onClick={() => onChange("auto")}
               >
-                Terug naar Auto
+                {COPY.backToAuto}
               </button>
             )}
           </div>
@@ -164,7 +197,7 @@ export function StrategyCard({
               type="button"
               role="switch"
               aria-checked={strategy.grid_topup}
-              aria-label="Top up from the grid if the sun falls short"
+              aria-label={COPY.topup}
               disabled={!canOperate}
               className={`switch${strategy.grid_topup ? " switch-on" : ""}`}
               data-testid="strategy-grid-topup"
@@ -172,7 +205,7 @@ export function StrategyCard({
             >
               <span className="switch-knob" />
             </button>
-            <span className="switch-label">Top up from the grid if the sun falls short</span>
+            <span className="switch-label">{COPY.topup}</span>
           </label>
         )}
         <button
@@ -181,12 +214,12 @@ export function StrategyCard({
           data-testid="strategy-more"
           onClick={onTune}
         >
-          Advanced settings →
+          {COPY.more}
         </button>
       </div>
       {!canOperate && (
         <p className="advisor-hint" data-testid="strategy-readonly-hint">
-          Changing the strategy needs a &quot;user&quot; or &quot;admin&quot; account.
+          {COPY.readonly}
         </p>
       )}
     </section>

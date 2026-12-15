@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-// UX review PR 8 — five nav items. Trading lives under Kansen, Inrichten under Beheer, Chat is a
-// floating button; the old hashes keep working.
+// UX review PR 8 — five nav items; since the Insights redesign (2026-12-13) Kansen lives inside
+// Inzichten, so four. Trading lives under Inzichten, Inrichten under Beheer, Chat is a floating
+// button; the old hashes keep working.
 test.describe("Five-item navigation", () => {
-  test("the main nav has exactly five items and chat floats", async ({ page }) => {
+  test("the main nav has exactly four items and chat floats", async ({ page }) => {
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Weergaven" });
-    await expect(nav.getByRole("button")).toHaveCount(5);
+    await expect(nav.getByRole("button")).toHaveCount(4);
+    await expect(page.getByTestId("nav-opportunities")).toHaveCount(0);
     await expect(nav.getByRole("button", { name: "Vandaag" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("nav-trading")).toHaveCount(0);
     await expect(page.getByTestId("nav-setup")).toHaveCount(0);
@@ -20,7 +22,7 @@ test.describe("Five-item navigation", () => {
 
   test("the floating chat button has its own landmark and stays off Auto (save bar)", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("complementary", { name: "Vraag EMS" }).getByTestId("nav-chat")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Stel een vraag" }).getByTestId("nav-chat")).toBeVisible();
     await page.goto("/#car");
     await expect(page.getByTestId("nav-chat")).toHaveCount(0);
   });
@@ -30,7 +32,7 @@ test.describe("Five-item navigation", () => {
     await page.getByTestId("opp-open-trading").click();
     await expect(page).toHaveURL(/#trading$/);
     await expect(page.getByTestId("trading-view")).toBeVisible();
-    await expect(page.getByTestId("nav-opportunities")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("nav-insights")).toHaveAttribute("aria-current", "page");
     await page.getByTestId("trading-back").click();
     await expect(page).toHaveURL(/#opportunities$/);
   });

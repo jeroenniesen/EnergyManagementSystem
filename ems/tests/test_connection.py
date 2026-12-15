@@ -411,7 +411,7 @@ def test_config_forced_dry_run_reason_when_operational_blocked(caplog):
     assert config_forced_dry_run_reason(no_prices, force_dry_run=True) is None
     with caplog.at_level(logging.WARNING, logger="ems.connection"):
         build_wiring(eff, AMS, force_dry_run=True)
-    assert any("config forces watch-only" in r.message for r in caplog.records)
+    assert any("locks this machine in watch-only" in r.message for r in caplog.records)
 
 
 def test_live_indevolt_driver_uses_configured_cluster_power_limits():

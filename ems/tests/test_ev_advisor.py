@@ -172,7 +172,7 @@ _OVERNIGHT = 0.08  # price_for_hour for local hours 0–5
 _SHOULDER = 0.12  # local hour 6
 _MORNING_PEAK = 0.32  # local hours 7–8
 _DAYTIME = 0.18  # local hours 9–16
-_ENERGY_TAX = 0.13  # default prices.energy_tax_eur_per_kwh, spot_minus_tax surplus credit
+_ENERGY_TAX = 0.1065  # default prices.energy_tax_eur_per_kwh (2027), spot_minus_tax surplus credit
 
 
 def _app(tmp_path, clock=None):
@@ -245,7 +245,7 @@ def _boundary(start: datetime) -> dict:
 
 
 def _solar_midday(start: datetime) -> dict:
-    # First P50 >= 1000 W is 09:45; daytime sticker 0.18, surplus credit 0.18 - 0.13.
+    # First P50 >= 1000 W is 09:45; daytime sticker 0.18, surplus credit 0.18 - 0.1065.
     return _window(start, [_DAYTIME - _ENERGY_TAX] * _CHARGE_SLOTS, 100)
 
 

@@ -169,7 +169,7 @@ def _all_fresh_tracker() -> FreshnessTracker:
     return fr
 
 
-def test_decision_reason_price_fallback_when_operational_mock_prices(tmp_path):
+def test_decision_reason_price_fallback_when_operational_mock_prices(tmp_path, monkeypatch):
     """F-13 (#313): price_fallback surfaces Dutch fail-safe copy on /api/decision."""
     db = str(tmp_path / "ems.sqlite")
     app = create_app(
@@ -180,6 +180,7 @@ def test_decision_reason_price_fallback_when_operational_mock_prices(tmp_path):
         settings_store=SettingsStore(db),
     )
     with TestClient(app) as c:
+        _go_live_ready(monkeypatch)  # state under test: control already ON (pre-gate install)
         c.post("/api/settings", json={"control.operational": True})
         assert c.get("/api/alerts").json()["data_quality"] == "price_fallback"
         body = c.get("/api/decision").json()
@@ -251,3 +252,10 @@ def test_control_tick_audit_detail_includes_decision_reason():
     assert detail.get("outcome") is not None
     assert detail["decision_reason"] == structured
     assert set(detail["decision_reason"]) == REASON_DICT_KEYS
+
+
+def _go_live_ready(monkeypatch) -> None:
+    """Turning control ON is gated (ems/control/go_live.py; covered in test_go_live.py). These
+    tests need control ON on a mock-price app as a starting state, so open the gate here."""
+    from ems.control import go_live
+    monkeypatch.setattr(go_live, "evaluate", lambda _inp: go_live.GoLiveReadiness(ready=True))

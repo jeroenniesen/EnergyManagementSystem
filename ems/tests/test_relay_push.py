@@ -412,7 +412,7 @@ class CountingRelay:
     def available(self):
         return self.up
 
-    async def send(self, key, title, body):
+    async def send(self, key, title, body, **_kw):
         self.sent.append((key, title, body))
         return 1
 
@@ -455,7 +455,7 @@ def test_a_mini_with_its_own_apns_key_does_not_use_the_relay(tmp_path, monkeypat
 
 def test_a_broken_relay_never_breaks_a_notification(tmp_path):
     class Broken(CountingRelay):
-        async def send(self, key, title, body):
+        async def send(self, key, title, body, **_kw):
             raise RuntimeError("boom")
 
     n = _notifier(tmp_path)
@@ -518,6 +518,20 @@ def test_the_route_passes_the_phones_choices_on(web):  # noqa: F811
 # the end-to-end test push --------------------------------------------------------------------
 
 
+def test_relay_delivery_preserves_quiet_hours_and_only_releases_held_phones(pusher):
+    rpush, fake, store, ids = pusher
+    for i, device_id in enumerate(ids):
+        run(rpush.register(device_id, token=str(i) * 64, env="sandbox", topic=TOPIC,
+                           push_key=push_keypair()[1], alerts=True, tips=True))
+    handles = {t["device_id"]: t["handle"] for t in run(store.push_targets())}
+    held = "0" * 64
+    assert run(rpush.send("battery_down", "t", "b", hold=lambda token: token == held)) == 1
+    assert run(rpush.send("battery_down", "t", "b", only_tokens={held})) == 1
+    assert run(rpush.send("battery_down", "t", "b", only_tokens=set())) == 0
+    sent = [c[2]["handle"] for c in fake.calls if c[1] == "/v1/push"]
+    assert sent == [handles[ids[1]], handles[ids[0]]]
+
+
 def test_a_test_push_goes_to_that_phone_only_whatever_its_choices(pusher):
     rpush, fake, store, ids = pusher
     keys = {}
@@ -545,7 +559,7 @@ def test_test_push_reasons(pusher):
     assert run(rpush.send_test(ids[0], "t", "b")) == "not_enrolled"
 
 
-class TestingRelayPush(FakeRelayPush):
+class StubRelayPush(FakeRelayPush):
     def __init__(self, answer=None):
         super().__init__()
         self.tested: list[str] = []
@@ -560,7 +574,7 @@ TEST = "/api/remote/devices/self/push/test"
 
 
 def test_a_phone_tests_relay_push_for_itself(web):  # noqa: F811
-    fake = web.app.state.relay_push = TestingRelayPush()
+    fake = web.app.state.relay_push = StubRelayPush()
     body, auth = claim(web)
     r = web.lan.post(TEST, auth=auth)
     assert r.status_code == 200 and r.json() == {"sent": True}
@@ -573,14 +587,14 @@ def test_a_phone_tests_relay_push_for_itself(web):  # noqa: F811
 @pytest.mark.parametrize("answer,status", [("not_registered", 409), ("not_enrolled", 404),
                                            ("unreachable", 502), ("gone", 502)])
 def test_test_push_failures_are_reported(web, answer, status):  # noqa: F811
-    web.app.state.relay_push = TestingRelayPush(answer)
+    web.app.state.relay_push = StubRelayPush(answer)
     _, auth = claim(web)
     r = web.lan.post(TEST, auth=auth)
     assert r.status_code == status and r.json() == {"detail": answer}
 
 
 def test_the_test_push_speaks_the_users_language(web):  # noqa: F811
-    fake = web.app.state.relay_push = TestingRelayPush()
+    fake = web.app.state.relay_push = StubRelayPush()
     sent = []
 
     async def send_test(device_id, title, body):

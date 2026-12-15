@@ -9,6 +9,7 @@
 // comparisons (vs the battery's own default) sit under "More comparisons". Bilingual (nl/en).
 import { useEffect, useState } from "react";
 
+import { SavingsExplorer, type Outlook } from "./ResidentViews";
 import { apiFetch } from "./auth";
 import { buildWaterfall, waterfallBars, type Waterfall, type WaterfallStepKey } from "./financeWaterfall";
 import { eur } from "./format";
@@ -42,6 +43,7 @@ type VsAuto = {
 };
 
 type FinResp = {
+  outlook?: Outlook;
   period: string;
   label: string;
   partial: boolean;
@@ -298,6 +300,7 @@ export function FinanceSection({ period, anchor }: { period: string; anchor: str
   useEffect(() => {
     let alive = true;
     setError(false);
+    setFin(null);
     apiFetch(`/api/finance?period=${period}&date=${anchor}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -357,7 +360,9 @@ export function FinanceSection({ period, anchor }: { period: string; anchor: str
           )}
 
           {caveat && <p className="fin-caveat" data-testid="fin-caveat">{caveat}</p>}
-          {multiDay && <SavedBars days={fin.days} />}
+          {multiDay && (fin.outlook
+            ? <SavingsExplorer key={period+anchor} days={fin.days} period={period} outlook={fin.outlook}/>
+            : <SavedBars days={fin.days} />)}
 
           {vsAuto && (
             <details className="fin-more" data-testid="fin-more">

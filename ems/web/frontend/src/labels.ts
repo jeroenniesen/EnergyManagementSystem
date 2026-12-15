@@ -1,4 +1,5 @@
 import { currentLang, localized } from "./i18n";
+import { eur } from "./format";
 
 // Plain-language labels for the backend's internal enums and signal keys, so a homeowner never
 // sees a raw token like "unsafe", "dry_run" or "solcast: stale". Each map has a humanize() fallback
@@ -143,9 +144,9 @@ type LiveWritingConditionCopy = Record<
 export const LIVE_WRITING_CONDITION = localized<LiveWritingConditionCopy>({
   nl: {
     yaml: {
-      label: "config.yaml",
-      ok: "config.yaml laat live schrijven toe (dev.mode live, dry_run uit).",
-      fail: "config.yaml of demo/mock blokkeert schrijven. Pas config.yaml aan en herstart.",
+      label: "Geen slot op deze computer",
+      ok: "config.yaml vergrendelt deze computer niet op alleen kijken.",
+      fail: "Demo, of config.yaml vergrendelt deze computer op alleen kijken (dev.mode mock/replay of control.dry_run: true). Haal die regels weg en herstart.",
     },
     watch_only: {
       label: "Alleen kijken",
@@ -170,9 +171,9 @@ export const LIVE_WRITING_CONDITION = localized<LiveWritingConditionCopy>({
   },
   en: {
     yaml: {
-      label: "config.yaml",
-      ok: "config.yaml allows live writing (dev.mode live, dry_run off).",
-      fail: "config.yaml or demo/mock blocks writing. Change config.yaml and restart.",
+      label: "No lock on this computer",
+      ok: "config.yaml does not lock this computer in watch-only.",
+      fail: "Demo, or config.yaml locks this computer in watch-only (dev.mode mock/replay or control.dry_run: true). Remove those lines and restart.",
     },
     watch_only: {
       label: "Watch only",
@@ -622,6 +623,30 @@ export const PLANNER_PROVENANCE_LABEL: Record<string, string> = {
   summer: "solar-first summer planner",
 };
 
+const PLANNER_PROVENANCE_LABEL_NL: Record<string, string> = {
+  rule_based: "winterplanner",
+  adaptive: "zomerplanner (lerend)",
+  summer: "zomerplanner (zon eerst)",
+};
+
+/** Planner name for the plan caption, in the UI language. */
+export function plannerProvenanceLabel(planner: string): string {
+  const map = currentLang() === "nl" ? PLANNER_PROVENANCE_LABEL_NL : PLANNER_PROVENANCE_LABEL;
+  return map[planner] ?? planner;
+}
+
+const INTELLIGENCE_SHORT_NL: Record<string, string> = {
+  not_active: "nog niet actief",
+  shadow_evaluation: "meekijkend (stuurt niet)",
+  advisory: "adviserend",
+  active: "actief",
+};
+
+/** Short scenario-intelligence state for the plan caption, in the UI language. */
+export function intelligenceShort(state: string): string | undefined {
+  return currentLang() === "nl" ? INTELLIGENCE_SHORT_NL[state] : INTELLIGENCE_COPY[state]?.short;
+}
+
 /** Scenario/ML planning-intelligence layer status (CLAUDE.md honesty ask, feat/ux-batch-3; B-79
  * made this runtime-derived): ems/intelligence/planning.py builds pessimistic/expected/optimistic
  * planning scenarios (E-08); whether it's actually evaluating/steering is now tracked at runtime,
@@ -661,18 +686,18 @@ export const INTELLIGENCE_COPY: Record<string, { label: string; detail: string; 
  */
 export const HOME_ACT = localized({
   nl: {
-    calm: "Niets te doen.",
-    override: "Handmatig sturen — stopt vanzelf, of wis hieronder.",
+    calm: "Je hoeft niets te doen.",
+    override: "Je stuurt zelf bij. Dat stopt vanzelf, of zet het terug naar automatisch.",
     unsafe:
-      "EMS zet terug naar zelfgebruik tot meters weer kloppen — niets te doen.",
+      "De batterij regelt het zelf tot de meters weer kloppen. Je hoeft niets te doen.",
     /** F-13 (#313): same copy as DecisionReason.safety_constraint.message on price_fallback. */
     priceFallback: "Geen live Tibber — inkopen uit (fail-safe)",
   },
   en: {
-    calm: "Nothing to do.",
-    override: "Manual control — ends by itself, or clear it below.",
+    calm: "You don't need to do anything.",
+    override: "You're steering manually. It ends by itself, or switch back to automatic.",
     unsafe:
-      "EMS returns to self-consumption until the meters add up again — nothing to do.",
+      "The battery runs itself until the meters add up again. You don't need to do anything.",
     priceFallback: "No live Tibber — buying off (fail-safe)",
   },
 });
@@ -724,7 +749,7 @@ export const HOME_HERO = localized({
 export const HOME_HEADLINE = localized({
   nl: {
     needsAttention: "Aandacht nodig — meter- of batterijdata ontbreekt",
-    manualControl: "Handmatige controle",
+    manualControl: "Zelf bijgestuurd",
     allGood: "Alles goed",
     watching: "Aan het kijken",
     toppingUp: "Batterij bijladen",
@@ -879,7 +904,7 @@ export const HOME_MORE_NEST = localized({
 
 /** Resident must-charge override (#322). Copy is fixed — tests and the API share these strings. */
 export const MUST_CHARGE_OVERRIDE = {
-  title: "Vul tot X% vóór HH:MM",
+  title: "Vul de batterij vóór een tijdstip",
   hint: "Tijdelijk laden voor gasten, vorst of piekangst. Stopt vanzelf op het tijdstip of zodra het doel bereikt is.",
   targetLabel: "Doelpercentage",
   hourLabel: "Klaar vóór",
@@ -974,6 +999,19 @@ export const HOME_EVENING_PEAK = localized({
   },
 });
 
+/** The plan's quiet confirmations arrive as fixed English API strings (ems/web/api.py
+ *  `_trust_markers`); show them in the UI language. Unknown markers pass through unchanged. */
+const TRUST_MARKER_NL: Record<string, string> = {
+  "Reserve respected": "Reserve blijft staan",
+  "On track for tonight's target": "Op schema voor vanavond",
+  "No grid top-up needed": "Geen bijladen van het net nodig",
+  "Battery covers the evening peak": "Batterij dekt de avondpiek",
+};
+
+export function trustMarkerLabel(marker: string): string {
+  return currentLang() === "nl" ? (TRUST_MARKER_NL[marker] ?? marker) : marker;
+}
+
 /** PlanStory legend / header / axis / tip chrome (B-98). Chart geometry unchanged. */
 export const HOME_PLAN_STORY = localized({
   nl: {
@@ -983,6 +1021,11 @@ export const HOME_PLAN_STORY = localized({
     unavailable: "Batterijplan niet beschikbaar.",
     plannedWith: "Gepland met",
     now: "nu",
+    nowPrice: (price: string) => `nu · ${price}`,
+    bandCheap: (from: string, to: string) => `goedkoop ${from}–${to}`,
+    bandExpensive: (from: string, to: string) => `duur ${from}–${to}`,
+    legendCheap: "Goedkope uren",
+    legendExpensive: "Dure uren",
     tipRecorded: "gemeten",
     tipForecast: "voorspelling",
     tipBattery: "Batterijniveau",
@@ -1001,7 +1044,7 @@ export const HOME_PLAN_STORY = localized({
     nightTarget: (pct: number, by: string) =>
       `Nachtdoel ${pct}%${by ? ` om ${by}` : ""}.`,
     minReserve: (pct: number) => `Minimumreserve ${pct}%.`,
-    priceRange: (min: string, max: string) => `Prijs €${min}–€${max}`,
+    priceRange: (min: string, max: string) => `Prijs ${min}–${max}`,
     solarRange: (maxW: string) => `Zon 0–${maxW} W`,
     reserveLabel: (pct: number) => `reserve ${pct}%`,
     targetLabel: (pct: number) => `doel ${pct}%`,
@@ -1015,6 +1058,11 @@ export const HOME_PLAN_STORY = localized({
     unavailable: "Battery plan unavailable.",
     plannedWith: "Planned with",
     now: "now",
+    nowPrice: (price: string) => `now · ${price}`,
+    bandCheap: (from: string, to: string) => `cheap ${from}–${to}`,
+    bandExpensive: (from: string, to: string) => `expensive ${from}–${to}`,
+    legendCheap: "Cheap hours",
+    legendExpensive: "Expensive hours",
     tipRecorded: "measured",
     tipForecast: "forecast",
     tipBattery: "Battery level",
@@ -1033,7 +1081,7 @@ export const HOME_PLAN_STORY = localized({
     nightTarget: (pct: number, by: string) =>
       `Night target ${pct}%${by ? ` by ${by}` : ""}.`,
     minReserve: (pct: number) => `Minimum reserve ${pct}%.`,
-    priceRange: (min: string, max: string) => `Price €${min}–€${max}`,
+    priceRange: (min: string, max: string) => `Price ${min}–${max}`,
     solarRange: (maxW: string) => `Solar 0–${maxW} W`,
     reserveLabel: (pct: number) => `reserve ${pct}%`,
     targetLabel: (pct: number) => `target ${pct}%`,
@@ -1189,7 +1237,7 @@ export const HOME_NIGHT_RESERVE = localized({
     winterCardBadge: "Winter",
     overrideBadge: "Instelling overschrijft geleerd",
     planReason: (configured: number, learned: number) =>
-      `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; EMS verwacht vannacht ongeveer `
+      `Je nacht-reserve staat op ${configured.toFixed(1)} kWh; we verwachten vannacht ongeveer `
       + `${learned.toFixed(1)} kWh nodig te hebben.`,
   },
   en: {
@@ -1209,7 +1257,7 @@ export const HOME_NIGHT_RESERVE = localized({
     winterCardBadge: "Winter",
     overrideBadge: "Setting overrides learned",
     planReason: (configured: number, learned: number) =>
-      `Your night reserve is ${configured.toFixed(1)} kWh; EMS expects to need about `
+      `Your night reserve is ${configured.toFixed(1)} kWh; we expect to need about `
       + `${learned.toFixed(1)} kWh tonight.`,
   },
 });
@@ -1278,24 +1326,45 @@ export const CHARGE_BLOCKED_BY_CAP = localized({
 /** #341 / audit F-11 — export model confirmation banner (Home + Settings, not topbar). */
 export const EXPORT_MODEL_BANNER = localized({
   nl: {
-    title: "Kies je exportmodel (saldering of vanaf 2027)",
+    title: "Saldering stopt op 1 januari 2027",
+    titleAfter: "Hoe krijg je betaald voor teruglevering?",
     body:
-      "Het standaardmodel rekent export als spot minus energiebelasting (klaar voor na 2027). " +
-      "Kies saldering alleen als je contract dat nog zo waardeert.",
-    saldering: "Ik saldeer nog (net-metering)",
-    from2027: "Vanaf 2027 (spot minus belasting)",
+      "Tot 1 januari telt teruggeleverde stroom weg tegen je verbruik. Daarna betaalt je " +
+      "leverancier een lagere terugleververgoeding. We stappen op 1 januari vanzelf over. " +
+      "Kies hoe we nu al moeten rekenen.",
+    bodyAfter:
+      "Saldering is gestopt. Kies hoe je leverancier teruglevering betaalt. Het bedrag van een " +
+      "vaste vergoeding stel je in bij Instellingen, onder Prijzen.",
+    saldering: "Ik saldeer nog tot 1 januari",
+    from2027: "Dynamisch: beursprijs min belasting",
+    fixed: "Vaste vergoeding per kWh",
+    endedError: "Saldering is op 1 januari 2027 gestopt. Kies dynamisch of een vaste vergoeding.",
     saving: "Opslaan…",
   },
   en: {
-    title: "Choose your export model (net metering or from 2027)",
+    title: "Net metering ends on 1 January 2027",
+    titleAfter: "How are you paid for export?",
     body:
-      "The default model values export as spot minus energy tax (ready for after 2027). " +
-      "Only choose net metering if your contract still values export that way.",
-    saldering: "I still use net metering (saldering)",
-    from2027: "From 2027 (spot minus tax)",
+      "Until 1 January, exported power nets against what you use. After that your supplier " +
+      "pays a lower feed-in price. We switch by ourselves on 1 January. Choose how we should " +
+      "value export now.",
+    bodyAfter:
+      "Net metering has ended. Choose how your supplier pays for export. Set the amount of a " +
+      "fixed tariff in Settings, under Prices.",
+    saldering: "I net-meter until 1 January",
+    from2027: "Dynamic: spot price minus tax",
+    fixed: "Fixed price per kWh",
+    endedError: "Net metering ended on 1 January 2027. Choose dynamic or a fixed price.",
     saving: "Saving…",
   },
 });
+
+/** Net metering ends on this local date (ems/saldering.py SALDERING_END). */
+export const SALDERING_END = new Date(2027, 0, 1);
+
+export function salderingEnded(today: Date = new Date()): boolean {
+  return today.getTime() >= SALDERING_END.getTime();
+}
 
 /** Mismatch hint using digest/finance assumptions only — no invented euro amounts. */
 export function exportModelMismatchWarning(exportPriceModel: string): string | null {
@@ -1308,8 +1377,8 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
     }
     if (exportPriceModel === "net_metering") {
       return (
-        "The current model follows net metering — the weekly digest reminds you to review the " +
-        "export model before net metering is phased out around 2027."
+        "The current model follows net metering. We switch to the new export value by ourselves " +
+        "on 1 January 2027."
       );
     }
     return null;
@@ -1322,8 +1391,8 @@ export function exportModelMismatchWarning(exportPriceModel: string): string | n
   }
   if (exportPriceModel === "net_metering") {
     return (
-      "Het huidige model volgt saldering — de weekdigest herinnert je om het exportmodel te " +
-      "herzien vóór saldering uitfaseert rond 2027."
+      "Het huidige model volgt saldering. We stappen op 1 januari 2027 vanzelf over op de " +
+      "nieuwe terugleverwaarde."
     );
   }
   return null;
@@ -1414,11 +1483,7 @@ export const WEEK_DIGEST_NEGATIVE_DAY = localized({
 });
 
 export function digestEurNl(v: number): string {
-  const abs = Math.abs(v).toLocaleString(currentLang() === "en" ? "en-GB" : "nl-NL", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${v < 0 ? "−" : ""}€${abs}`;
+  return eur(v);
 }
 
 /** Daily grid-charge ceiling in Settings → Strategy (#317, audit F-03 / F-32). */
@@ -1510,10 +1575,10 @@ export const MODE_BLOCK_RECOVERY = {
     "EMS stuurt de batterij nu niet: zet Alleen kijken uit onder Control & safety en herstart, "
     + "of zet ‘Let the system control the battery’ uit als je wilt blijven kijken.",
   more:
-    "In config.yaml moeten dev.mode op live en control.dry_run op false staan; "
-    + "anders blijft alleen kijken geforceerd. Als dat bestand al klopt maar de UI nog "
-    + "‘config forces watch-only’ toont (vaak met Wacht op herstart), doe Apply & restart — "
-    + "yaml en Control-toggles worden niet hot-reload.",
+    "Alleen kijken uitzetten kan alleen een beheerder, en pas als de controles onder Live gaan "
+    + "allemaal groen zijn. Staat er in config.yaml dev.mode: mock/replay of control.dry_run: "
+    + "true, dan blijft deze computer vergrendeld op alleen kijken — haal die regels weg en doe "
+    + "Apply & restart (yaml en Control-toggles worden niet hot-reload).",
 } as const;
 
 /** TRD-02 (#367) — battery test card copy and gate helpers (Trading.tsx). */
@@ -1563,3 +1628,41 @@ export function tradingTestStartDisabled(
   if (!s.writes_allowed) return true;
   return tradingTestBlockedByStatus(s);
 }
+
+/** In-app go-live gate: why POST /api/settings refused to turn control on (403 / 409). */
+export const GO_LIVE_SAVE_REFUSED = localized({
+  nl: {
+    adminOnly:
+      "Alleen een beheerder die met een wachtwoord is ingelogd kan de batterijsturing aanzetten.",
+    notReady:
+      "Nog niet klaar om de batterij te sturen. Bekijk Beheer → Live gaan voor wat er nog ontbreekt.",
+  },
+  en: {
+    adminOnly: "Only an admin signed in with a password can turn on battery control.",
+    notReady: "Not ready to control the battery yet. See Manage → Go live for what's still missing.",
+  },
+});
+
+/** Homeowner review gap 5 — optional purchase price + install date (Settings → Battery). */
+export const PAYBACK_FIELDS = localized({
+  nl: {
+    "battery.purchase_eur": {
+      label: "Aankoopprijs (optioneel)",
+      help: "Wat de batterij zelf kostte, zonder installatie. Alleen gebruikt voor de terugverdientijd en om de slijtagekosten per kWh te controleren. 0 = niet ingevuld.",
+    },
+    "battery.install_date": {
+      label: "Geïnstalleerd op (optioneel)",
+      help: "De dag dat de batterij is geïnstalleerd (JJJJ-MM-DD). Besparingen tellen vanaf deze dag, of vanaf de eerste dag dat EMS draaide als dat later is.",
+    },
+  },
+  en: {
+    "battery.purchase_eur": {
+      label: "Purchase price (optional)",
+      help: "What the battery itself cost you, without installation. Only used to show a payback range and to check the wear cost per kWh. 0 = not entered.",
+    },
+    "battery.install_date": {
+      label: "Installed on (optional)",
+      help: "The day the battery was installed (YYYY-MM-DD). Savings count from this day, or from the first day EMS ran if that is later.",
+    },
+  },
+});

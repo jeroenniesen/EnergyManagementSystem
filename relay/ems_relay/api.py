@@ -1,12 +1,13 @@
 """The public HTTP app, behind the relay's Caddy on ``relay.<domain>``: ``/health``,
-``/v1/enroll`` and the signed push API for Minis (#502, docs/relay-push.md §3). The admin portal
-joins it later. The tunnel's WebSockets are served separately (``tunnel.py``).
+``/v1/enroll``, the signed push API for Minis (#502, docs/relay-push.md §3) and the web portal
+(self sign-up, household accounts, admin; ``portal/``). The tunnel's WebSockets are served
+separately (``tunnel.py``).
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -14,11 +15,16 @@ from fastapi.responses import JSONResponse, Response
 from .service import ApiError, EnrollError, RateLimited, RelayService, Unavailable
 from .tunnel import forwarded_ip
 
+if TYPE_CHECKING:
+    from .portal.accounts import Portal
+
 MAX_BODY = 4096
 _SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    # Not "no-referrer": with it, browsers send "Origin: null" on form posts, and the portal's
+    # same-origin check then refuses every form. "same-origin" still sends nothing cross-site.
+    "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 }
 
@@ -57,7 +63,16 @@ async def _json_body(request: Request, cap: int = MAX_BODY) -> dict[str, Any] | 
     return data if isinstance(data, dict) else None
 
 
-def public_app(service: RelayService) -> FastAPI:
+def _supplier_presets() -> bytes:
+    from importlib import resources
+
+    return resources.files("ems_relay.data").joinpath("supplier_presets.json").read_bytes()
+
+
+def public_app(service: RelayService, portal: Portal | None = None) -> FastAPI:
+    from .portal import web
+    from .portal.accounts import Portal
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -70,6 +85,13 @@ def public_app(service: RelayService) -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/v1/supplier-presets")
+    async def supplier_presets() -> Response:
+        """Dynamic-contract supplier presets for EMS (homeowner review gap 7). Public data, no
+        auth: the markups suppliers publish. Kept current here so EMS needs no release for it."""
+        return Response(_supplier_presets(), media_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"})
 
     @app.post("/v1/enroll")
     async def enroll(request: Request):
@@ -144,4 +166,5 @@ def public_app(service: RelayService) -> FastAPI:
             return refused(exc)
         return Response(status_code=202)
 
+    web.install(app, portal or Portal(service), client_ip)
     return app

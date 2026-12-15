@@ -18,6 +18,49 @@ final class APIClientTests: XCTestCase {
         ])
     }
 
+    func testHoldBatteryFullIsCappedAtEightHoursAndClearSendsNullIntent() async throws {
+        let transport = RecordingTransport(data: Data(#"{"intent":"hold_reserve","active":true,"expires_at":"2026-12-13T20:00:00.123456+00:00","seconds_remaining":60}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        let state = try await client.holdBatteryFull(hours: 24)
+        XCTAssertTrue(state.isHoldingFull)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastRequest?.httpBody)) as? [String: Any])
+        XCTAssertEqual(json["intent"] as? String, "hold_reserve")
+        XCTAssertEqual(json["minutes"] as? Int, 480)
+
+        _ = try await client.chargeNow(targetSoc: 80, deadline: Date(timeIntervalSince1970: 1_800_000_000))
+        json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastRequest?.httpBody)) as? [String: Any])
+        XCTAssertEqual(json["target_soc"] as? Int, 80)
+        XCTAssertEqual(json["deadline"] as? String, "2027-01-15T08:00:00Z")
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+    }
+
+    func testNextOccurrenceRollsAPassedTimeToTomorrow() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 20))!
+        let picked = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 7))!
+        let next = APIClient.nextOccurrence(of: picked, after: now, calendar: calendar)
+        XCTAssertEqual(calendar.dateComponents([.day, .hour], from: next), DateComponents(day: 14, hour: 7))
+    }
+
+    func testRegisterPushDeviceSendsCategoriesAndClearsQuietHoursWithNull() async throws {
+        let transport = RecordingTransport(data: Data(#"{"registered":true,"apns_configured":true}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
+
+        _ = try await client.registerPushDevice(
+            token: "00ab", env: "sandbox", topic: "com.jeroenniesen.emscontrol.dev", alerts: true, tips: false,
+            extra: PushExtraChoices(car: true, weekly: false)
+        )
+
+        let body = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["car"] as? Bool, true)
+        XCTAssertEqual(json["weekly"] as? Bool, false)
+        XCTAssertTrue(json["quiet_start"] is NSNull)
+        XCTAssertTrue(json["quiet_end"] is NSNull)
+    }
+
     func testUnregisterPushDeviceSendsDeviceTokenAndBearer() async throws {
         let transport = RecordingTransport(data: Data(#"{"removed":true}"#.utf8))
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
@@ -177,6 +220,146 @@ final class APIClientTests: XCTestCase {
         let prices = try await client.fetchWashAdvicePrices()
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/prices")
         return prices
+    }
+
+    // Dashboard alignment: "Stroom nu" from the same /api/prices fetch as the wash advice.
+    func testPriceOverviewStatusUsesServerTiersAndBands() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400) // a quarter-hour boundary
+        let iso = { (offset: Int) in start.addingTimeInterval(Double(offset) * 900).ISO8601Format() }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "serving_fixed_backup": false,
+            "slots": [
+                ["start": iso(0), "eur_per_kwh": 0.12, "origin": "live", "tier": "normal"],
+                ["start": iso(1), "eur_per_kwh": 0.08, "origin": "live", "tier": "cheap"],
+                ["start": iso(2), "eur_per_kwh": 0.45, "origin": "live", "tier": "expensive"],
+            ],
+            "bands": [
+                ["start": iso(0), "end": iso(1), "tier": "normal", "min_eur_per_kwh": 0.12, "max_eur_per_kwh": 0.12],
+                ["start": iso(1), "end": iso(2), "tier": "cheap", "min_eur_per_kwh": 0.08, "max_eur_per_kwh": 0.08],
+                ["start": iso(2), "end": iso(3), "tier": "expensive", "min_eur_per_kwh": 0.45, "max_eur_per_kwh": 0.45],
+            ],
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let prices = try await client.fetchPriceData()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/prices")
+
+        let now = try XCTUnwrap(prices.overview.status(at: start.addingTimeInterval(60)))
+        XCTAssertEqual(now.eurPerKwh, 0.12)
+        XCTAssertEqual(now.tier, .normal)
+        XCTAssertEqual(now.cheap?.start, start.addingTimeInterval(900))
+        XCTAssertEqual(now.cheap?.isNow, false)
+        XCTAssertEqual(now.cheap?.minEurPerKwh, 0.08)
+        XCTAssertEqual(now.expensive?.start, start.addingTimeInterval(1800))
+
+        let inCheap = try XCTUnwrap(prices.overview.status(at: start.addingTimeInterval(1000)))
+        XCTAssertEqual(inCheap.tier, .cheap)
+        XCTAssertEqual(inCheap.cheap?.isNow, true)
+        XCTAssertEqual(inCheap.cheap?.end, start.addingTimeInterval(1800))
+
+        XCTAssertNil(prices.overview.status(at: start.addingTimeInterval(3 * 900)))
+
+        let windows = prices.overview.bandWindows(in: start.addingTimeInterval(1200)...start.addingTimeInterval(3 * 900))
+        XCTAssertEqual(windows.map(\.tier), [.cheap, .expensive])
+        XCTAssertEqual(windows.first?.start, start.addingTimeInterval(1200)) // clipped to the range
+    }
+
+    func testPriceOverviewFromOlderServerShowsPriceWithoutLabels() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "serving_fixed_backup": false,
+            "slots": [["start": start.ISO8601Format(), "eur_per_kwh": 0.21, "origin": "live"]],
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let overview = try await client.fetchPriceData().overview
+        let status = try XCTUnwrap(overview.status(at: start))
+        XCTAssertEqual(status.eurPerKwh, 0.21)
+        XCTAssertNil(status.tier)
+        XCTAssertNil(status.cheap)
+        XCTAssertFalse(status.fixedBackup)
+    }
+
+    func testPriceOverviewOnFixedBackupHasNoWindows() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "serving_fixed_backup": true,
+            "slots": [["start": start.ISO8601Format(), "eur_per_kwh": 0.30, "origin": "fixed_backup"]],
+            "bands": [],
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let overview = try await client.fetchPriceData().overview
+        let status = try XCTUnwrap(overview.status(at: start))
+        XCTAssertTrue(status.fixedBackup)
+        XCTAssertNil(status.tier)
+    }
+
+    // Dashboard alignment: one wash advice from the server (?horizon=24h), app estimate as fallback.
+    func testApplianceTipAheadDecodesSharedAdvice() async throws {
+        let start = Date(timeIntervalSince1970: 1_797_026_400)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "horizon_hours": 24,
+            "advice": [
+                "kind": "shift", "start": start.addingTimeInterval(3600).ISO8601Format(),
+                "end": start.addingTimeInterval(3 * 3600).ISO8601Format(), "saving_eur": 0.27,
+                "avg_eur_per_kwh": 0.08, "assumed_kwh": 2.2, "uses_solar": true,
+                "time_zone": "Europe/Amsterdam", "quiet_hours": "22:00-07:00",
+            ],
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let response = try await client.fetchApplianceTipAhead()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/appliance-tip")
+        XCTAssertEqual(transport.lastRequest?.url?.query, "horizon=24h")
+        XCTAssertEqual(response.horizonHours, 24)
+        let tip = try XCTUnwrap(response.advice)
+        XCTAssertTrue(tip.usesSolar)
+        XCTAssertTrue(tip.respectsQuietHours)
+        XCTAssertEqual(tip.washAdvice(at: start),
+                       .wait(start: start.addingTimeInterval(3600), end: start.addingTimeInterval(3 * 3600), savingEUR: 0.27))
+        XCTAssertEqual(tip.washAdvice(at: start.addingTimeInterval(4000)), .startNow)
+        XCTAssertNil(tip.washAdvice(at: start.addingTimeInterval(3 * 3600)))
+    }
+
+    func testApplianceTipFromOlderServerHasNoHorizon() async throws {
+        let data = try JSONSerialization.data(withJSONObject: ["advice": NSNull()])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let response = try await client.fetchApplianceTipAhead()
+        XCTAssertNil(response.horizonHours)
+        XCTAssertNil(response.advice)
+    }
+
+    func testUsageTodaySplitsHouseUseBySource() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "date": "2026-12-11", "has_data": true, "home_kwh": 9.6, "car_kwh": 0.0,
+            "battery_to_home": 4.8, "solar_to_home": 2.1, "grid_to_home": 2.7,
+        ])
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let usage = try await client.fetchUsageToday()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/energy-distribution")
+        XCTAssertEqual(usage.totalKwh, 9.6)
+        let parts = try XCTUnwrap(usage.parts)
+        XCTAssertEqual(parts.map(\.source), [.battery, .solar, .grid])
+        XCTAssertEqual(parts[0].share, 0.5, accuracy: 0.001)
+
+        let empty = UsageToday(hasData: false, homeKwh: nil, carKwh: nil, solarToHome: nil,
+                               batteryToHome: nil, gridToHome: nil)
+        XCTAssertNil(empty.parts)
+    }
+
+    // Yesterday's total must not stay under "today" after midnight until the next refresh.
+    @MainActor
+    func testUsageTodayIsHiddenOnceTheDayTurns() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "date": "2026-12-11", "has_data": true, "home_kwh": 9.6,
+            "battery_to_home": 4.8, "solar_to_home": 2.1, "grid_to_home": 2.7,
+        ])
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: RecordingTransport(data: data))
+        let store = DashboardStore(client: client)
+        await store.refreshUsageToday()
+        XCTAssertNotNil(store.usageTodayIfCurrent(at: Date()))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        XCTAssertNil(store.usageTodayIfCurrent(at: tomorrow))
     }
 
     func testFetchDecisionDecodesHomeState() async throws {
@@ -931,4 +1114,37 @@ private func healthJSON(status: String) -> Data {
       "status": "\(status)"
     }
     """.data(using: .utf8)!
+}
+
+final class ResidentViewTests: XCTestCase {
+    func testDepartureRevisionAndCost() async throws {
+        let reply = Data(#"""
+        {"enabled":true,"time_zone":"Europe/Amsterdam","trip_revision":3,
+         "plan":{"deadlines":[{"cost_eur":1.2,"expected_pct":78.5,"solar_overlap_pct":40}],"windows":[]}}
+        """#.utf8)
+        let transport = RecordingTransport(data: reply)
+        let client = APIClient(baseURL: URL(string:"https://ems.test")!, token:"test", transport:transport)
+        let result = try await client.fetchCarPlan()
+        XCTAssertEqual(result.plan?.deadlines.first?.expectedPct, 78.5)
+        XCTAssertEqual(result.plan?.deadlines.first?.solarOverlapPct, 40)
+        _ = try await client.clearCarNextTrip(revision: result.tripRevision)
+        let request = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.query, "revision=3")
+    }
+
+    func testActivityAndSavingsContract() throws {
+        let log = try JSONDecoder.ems.decode(AuditResponse.self, from: Data(#"""
+        {"time_zone":"Europe/Amsterdam","upcoming":[{"start":"10","end":"11","action":"car"}],
+         "entries":[{"id":1,"ts":"09","category":"battery_decision","summary":"Hold",
+                     "state":"not_applied","explanation":"Waiting","detail":{"outcome":"deferred"}}]}
+        """#.utf8))
+        XCTAssertEqual(log.upcoming?.first?.action, "car")
+        XCTAssertEqual(log.entries.first?.state, "not_applied")
+        XCTAssertEqual(log.entries.first?.detail?["outcome"]?.string, "deferred")
+        let finance = try JSONDecoder.ems.decode(FinanceSnapshot.self, from: Data(#"""
+        {"outlook":{"days_used":7,"days_total":31,"projection_eur":-1.5},"days":[],"totals":{}}
+        """#.utf8))
+        XCTAssertEqual(finance.outlook?.projectionEur, -1.5)
+    }
 }

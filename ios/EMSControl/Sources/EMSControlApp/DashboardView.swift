@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import Accessibility
 import EMSControlCore
 
 struct DashboardView: View {
@@ -13,7 +14,21 @@ struct DashboardView: View {
     let notificationsStore: NotificationsStore
     let openSavings: (InsightsPeriod) -> Void
     let openCar: (CarDashboardDestination) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsSettings = false
+    @State private var isDuoCover = false
+    @State private var selectedPlanDate: Date?
+    @State private var energyTime: Date?
+    @State private var energyChannel: EnergyFlow.Channel?
+    @State private var energyFrames: [EnergyFlow.Frame] = []
+    @State private var energyExpanded = false
+    @State private var showsDayPath = false
+    @State private var showsBatteryControl = false
+    @State private var skyTimes: SkyTimes?
+    @State private var moment: DailyMoment?
+    @State private var momentFetchedAt: Date?
+    @State private var chargeNowSet = false
 
     private enum Route: Hashable {
         case plan, notifications, system, washTip
@@ -23,65 +38,45 @@ struct DashboardView: View {
     private var theme: EMSTheme { colorScheme == .dark ? .dark : .light }
 
     var body: some View {
+        // Read both selections before the layout branch. The compact view only needs
+        // their bindings, but the first wide render must see their latest values.
+        let channel = energyChannel
+        let time = energyTime
         NavigationStack(path: $path) {
-            ScrollView {
+            DuoViewport(supportsColumns: !dashboardStore.failureState.showUnreachableBanner) { layout in
                 if let snapshot = dashboardStore.snapshot {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if let route = dashboardStore.connectionRoute {
-                            Label(LocalizedStringKey(route.messageKey),
-                                  systemImage: route == .home ? "house" : "location")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(themeColor(theme.muted))
-                        }
-                        if dashboardStore.failureState.showUnreachableBanner {
-                            UnreachableFailureBanner(
-                                lastUpdatedAt: dashboardStore.lastUpdatedAt,
-                                theme: theme,
-                                remoteFailure: dashboardStore.failureState.remoteFailure,
-                                retry: { await dashboardStore.refresh() }
-                            )
-                            if let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {
-                                batteryReading(soc, lastKnown: true)
-                                    .dashboardCard(theme)
-                            }
-                        } else {
-                            if let alert = primaryAlert(in: snapshot) {
-                                alertPreview(alert)
-                            }
-                            currentState(snapshot)
-                            TimelineView(.everyMinute) { context in
-                                let advice = dashboardStore.washAdvicePrices?.advice(at: context.date)
-                                if dashboardStore.demoSessionActive || advice != nil {
-                                    Button {
-                                        washNotificationText = nil
-                                        path.append(.washTip)
-                                    } label: {
-                                        DashboardRow(
-                                            symbol: "washer",
-                                            title: washTipHeadline(advice, at: context.date),
-                                            subtitle: washTipSummary(advice),
-                                            eyebrow: "Wash tip"
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .dashboardGroup(theme, tint: themeColor(theme.accent).opacity(0.10))
-                                    .accessibilityIdentifier("dashboard.washTip")
-                                }
-                            }
-                            nextSection(snapshot)
-                            savingsSection(snapshot)
-                            NavigationLink(value: Route.system) {
-                                DashboardRow(symbol: "waveform.path.ecg", title: "System details")
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("dashboard.system")
-                            .dashboardGroup(theme)
-                        }
-                    }
-                    .frame(maxWidth: 620)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
+                    dashboard(snapshot, layout: layout, channel: channel, time: time)
+                }
+            }
+            .onChange(of: dashboardStore.snapshot?.energyStory, initial: true) { _, story in
+                energyFrames = story.map(EnergyFlow.frames) ?? []
+                if !energyFrames.contains(where: { $0.time == energyTime }) { energyTime = nil }
+            }
+            .onDuoCoverChange { isDuoCover = $0 }
+            // The band's sky follows the sun at home; away (or on an older server) the clock.
+            .task(id: dashboardStore.client == nil) {
+                skyTimes = try? await dashboardStore.client?.fetchSky()
+            }
+            // A charge-now lives apart from /api/override, so the pill reads it after each refresh.
+            .task(id: dashboardStore.snapshot?.generatedAt) {
+                guard let client = dashboardStore.client else { return }
+                if let state = try? await client.fetchMustCharge() {
+                    chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
+                }
+                // Ask at most once per price slot (15 minutes), and again as soon as a new slot has
+                // begun, so a negative-price card never outlives its slot.
+                let slot: TimeInterval = 15 * 60
+                let newSlot = momentFetchedAt.map {
+                    floor($0.timeIntervalSince1970 / slot) != floor(Date().timeIntervalSince1970 / slot)
+                } ?? true
+                if newSlot {
+                    moment = try? await client.fetchMoment()
+                    momentFetchedAt = Date()
+                }
+                // Sun times are for one day: fetch again once they are from an earlier day.
+                if let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
+                   !Calendar.current.isDateInToday(sunrise) {
+                    skyTimes = try? await client.fetchSky()
                 }
             }
             .background(themeColor(theme.background).ignoresSafeArea())
@@ -117,6 +112,16 @@ struct DashboardView: View {
             .sheet(isPresented: $showsSettings) {
                 SettingsView(showsSignOut: true)
             }
+            .sheet(isPresented: $showsBatteryControl) {
+                if let client = dashboardStore.client {
+                    BatteryControlSheet(
+                        client: client,
+                        watchOnly: dashboardStore.snapshot?.status.writingState != .live
+                    ) {
+                        Task { await dashboardStore.refresh() }
+                    }
+                }
+            }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .plan:
@@ -124,7 +129,7 @@ struct DashboardView: View {
                         BatteryPlanDetailView(
                             snapshot: snapshot, theme: theme,
                             isOffline: dashboardStore.failureState.showUnreachableBanner,
-                            lastContact: dashboardStore.lastUpdatedAt
+                            lastContact: dashboardStore.lastUpdatedAt, selectedDate: $selectedPlanDate
                         )
                     }
                 case .notifications:
@@ -143,18 +148,38 @@ struct DashboardView: View {
                                 Section {
                                     Text("Wash between 12:30 and 14:30").font(.headline)
                                     Text("Example advice")
+                                    Label("Use the delayed start on your appliance. EMS does not start the wash.", systemImage: "washer")
                                 }
                             } else if !dashboardStore.failureState.showUnreachableBanner,
-                                      let advice = dashboardStore.washAdvicePrices?.advice(at: context.date) {
+                                      let current = Optional(dashboardStore.washAdvice(at: context.date)),
+                                      let advice = current.advice {
                                 Section {
                                     Text(washAdviceTitle(advice, at: context.date)).font(.headline)
                                     switch advice {
                                     case .startNow:
                                         Text("It won't get noticeably cheaper in the next 24 hours.")
                                     case let .wait(_, _, saving):
-                                        Text("About \(euro(saving)) cheaper than starting now.")
+                                        if current.fromServer {
+                                            Text("About \(euro(saving)) cheaper than an average time in the next 24 hours.")
+                                        } else {
+                                            Text("About \(euro(saving)) cheaper than starting now.")
+                                        }
+                                    case .flat:
+                                        Text("Prices are close together.")
                                     }
-                                    Text("Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.")
+                                    if current.fromServer {
+                                        let tip = dashboardStore.washAdviceAhead?.advice
+                                        if tip?.usesSolar == true {
+                                            Text("Mostly on your own solar power.")
+                                        }
+                                        if tip?.respectsQuietHours == true {
+                                            Text("Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power and quiet hours are included.")
+                                        } else {
+                                            Text("Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power is included.")
+                                        }
+                                    } else {
+                                        Text("Estimate for one 1 kWh cycle over two hours, based on electricity prices. Your own solar power may lower the cost.")
+                                    }
                                 } header: {
                                     if washNotificationText != nil { Text("Current price advice") }
                                 }
@@ -164,6 +189,7 @@ struct DashboardView: View {
                         }
                     }
                     .navigationTitle("Wash tip")
+                    .navigationBarTitleDisplayMode(.inline)
                     .task { await dashboardStore.refreshWashAdvice() }
                 case let .incident(key):
                     IncidentDetailView(key: key, store: notificationsStore)
@@ -182,14 +208,16 @@ struct DashboardView: View {
                 async let finance: Void = dashboardStore.refreshMonthlyFinance()
                 async let notifications: Void = notificationsStore.refresh()
                 async let washTip: Void = dashboardStore.refreshWashAdvice()
-                _ = await (finance, notifications, washTip)
+                async let usage: Void = dashboardStore.refreshUsageToday()
+                _ = await (finance, notifications, washTip, usage)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active, dashboardStore.client != nil else { return }
                 while !Task.isCancelled {
                     async let finance: Void = dashboardStore.refreshMonthlyFinance()
                     async let washTip: Void = dashboardStore.refreshWashAdvice()
-                    _ = await (finance, washTip)
+                    async let usage: Void = dashboardStore.refreshUsageToday()
+                    _ = await (finance, washTip, usage)
                     try? await Task.sleep(for: .seconds(300))
                 }
             }
@@ -198,16 +226,282 @@ struct DashboardView: View {
         .onChange(of: notificationRouter.navigationRevision) { _, _ in openPushDestination() }
     }
 
-    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> LocalizedStringKey {
+    @ViewBuilder private func dashboard(_ snapshot: MobileDashboardSnapshot, layout: DuoLayout,
+                                        channel: EnergyFlow.Channel?, time: Date?) -> some View {
+        switch layout {
+        case let .tabletop(table):
+            // On a shallow upper pane, give the illustration all the available
+            // height. Keep the status in the lower scroll view with its controls.
+            let shallow = table.top < 344 || typeSize > .large
+            let inset: CGFloat = shallow ? 6 : 12
+            let reserved: CGFloat = shallow ? 44 : 168
+            let width = min(460, max(260, (table.top - reserved) * 400 / 252))
+            table.arrange {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !shallow {
+                            if let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                            let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+                            statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: true)
+                        }
+                        energyView(snapshot, separate: true, part: .illustration, limit: width)
+                    }
+                    .dashboardCard(theme)
+                    .padding(inset)
+                }
+            } lower: {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if shallow, let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                        currentState(snapshot, separateDetail: true, part: .timeline, showStatus: shallow)
+                        selection(channel, time, snapshot)
+                        if let change = snapshot.exportChange, change.isVisibleOnHome {
+                            SalderingCard(change: change, theme: theme).dashboardCard(theme)
+                        }
+                        pairedCards(snapshot)
+                        systemLink
+                    }
+                    .padding(16)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dashboard.duo.tabletop")
+        case let .columns(columns):
+            ScrollView {
+                columns.arrange {
+                    VStack(alignment: .leading, spacing: 16) {
+                        houseStatus(snapshot, separateDetail: true)
+                        priceNow
+                        systemLink
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                } trailing: {
+                    VStack(alignment: .leading, spacing: 14) {
+                        selection(channel, time, snapshot)
+                        momentCard
+                        washTip
+                        savingsSection(snapshot, wide: true)
+                        schedule(snapshot)
+                        dayGlance(snapshot, collapsible: energyFrames.count > 1)
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 16)
+                }
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("dashboard.duo.columns")
+            }
+        case .portrait:
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    houseStatus(snapshot, separateDetail: true, limit: 460)
+                    selection(channel, time, snapshot)
+                    pairedCards(snapshot)
+                    systemLink
+                }
+                .frame(maxWidth: 760)
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("dashboard.duo.portrait")
+            }
+        default:
+            ScrollView { singleColumn(snapshot) }
+        }
+    }
+
+    private func selection(_ channel: EnergyFlow.Channel?, _ time: Date?, _ snapshot: MobileDashboardSnapshot) -> some View {
+        Group {
+            if let channel {
+                energySelection(channel, at: time, snapshot: snapshot)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: channel)
+    }
+
+    private func schedule(_ snapshot: MobileDashboardSnapshot) -> some View {
+        VStack(spacing: 0) {
+            if snapshot.carPlan.enabled {
+                carLink(snapshot.carPlan, wide: true)
+                Divider().padding(.leading, 49)
+            }
+            planLink(snapshot, wide: true)
+        }
+        .dashboardGroup(theme)
+    }
+
+    @ViewBuilder private func pairedCards(_ snapshot: MobileDashboardSnapshot) -> some View {
+        momentCard
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 14) {
+                    washTip
+                    priceNow
+                    savingsSection(snapshot, wide: true)
+                }
+                    .frame(minWidth: 272, maxWidth: .infinity)
+                schedule(snapshot)
+                    .frame(minWidth: 272, maxWidth: .infinity)
+            }
+            VStack(spacing: 14) {
+                washTip
+                priceNow
+                savingsSection(snapshot, wide: true)
+                schedule(snapshot)
+            }
+        }
+        dayGlance(snapshot, collapsible: energyFrames.count > 1)
+    }
+
+    private func singleColumn(_ snapshot: MobileDashboardSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            connectionStatus
+            if dashboardStore.failureState.showUnreachableBanner {
+                UnreachableFailureBanner(
+                    lastUpdatedAt: dashboardStore.lastUpdatedAt,
+                    theme: theme,
+                    remoteFailure: dashboardStore.failureState.remoteFailure,
+                    retry: { await dashboardStore.refresh() }
+                )
+                if let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {
+                    batteryReading(soc, lastKnown: true).dashboardCard(theme)
+                }
+            } else {
+                // One order on every layout (dashboard redesign 2026-12-13): status, then what
+                // needs you, then the coming hours, then money and what is scheduled. Every
+                // layout shows the same single Dagbaan chart (2026-12-14).
+                houseStatus(snapshot)
+                momentCard
+                washTip
+                priceNow
+                dayGlance(snapshot)
+                savingsSection(snapshot)
+                nextSection(snapshot)
+                systemLink
+            }
+        }
+        .frame(maxWidth: 620)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var connectionStatus: some View {
+        if let route = dashboardStore.connectionRoute {
+            Label(LocalizedStringKey(route.messageKey), systemImage: route == .home ? "house" : "location")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(themeColor(theme.muted))
+        }
+    }
+
+    @ViewBuilder private func houseStatus(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool = false, limit: CGFloat? = nil) -> some View {
+        if let alert = primaryAlert(in: snapshot) {
+            alertPreview(alert)
+        }
+        currentState(snapshot, separateDetail: separateDetail, limit: limit)
+        // Older servers omit this additive field.
+        if let change = snapshot.exportChange, change.isVisibleOnHome {
+            SalderingCard(change: change, theme: theme)
+                .dashboardCard(theme)
+        }
+    }
+
+    private var priceNow: some View {
+        TimelineView(.everyMinute) { context in
+            if !dashboardStore.demoSessionActive,
+               let status = dashboardStore.priceOverview?.status(at: context.date) {
+                PriceNowCard(status: status, now: context.date, theme: theme).dashboardCard(theme)
+            }
+        }
+    }
+
+    private var washTip: some View {
+        TimelineView(.everyMinute) { context in
+            let advice = dashboardStore.washAdvice(at: context.date).advice
+            if dashboardStore.demoSessionActive || advice != nil {
+                Button {
+                    washNotificationText = nil
+                    path.append(.washTip)
+                } label: {
+                    if isDuoCover, !typeSize.isAccessibilitySize, case let .wait(start, end, _) = advice,
+                       Calendar.current.isDate(start, inSameDayAs: end) {
+                        let time = "\(start.formatted(date: .omitted, time: .shortened))–\(end.formatted(date: .omitted, time: .shortened))"
+                        DashboardRow(symbol: "washer", title: LocalizedStringKey(time),
+                                     subtitle: washTipHeadline(advice, at: context.date),
+                                     eyebrow: "Advice for you")
+                    } else if isDuoCover, !typeSize.isAccessibilitySize, dashboardStore.demoSessionActive, advice == nil {
+                        DashboardRow(symbol: "washer", title: LocalizedStringKey(washTipSummary(nil)),
+                                     subtitle: String(localized: "Wash or run the dishwasher"),
+                                     eyebrow: "Advice for you")
+                    } else {
+                        DashboardRow(symbol: "washer",
+                                     title: LocalizedStringKey(washTipHeadline(advice, at: context.date)),
+                                     subtitle: washTipSummary(advice), eyebrow: "Advice for you")
+                    }
+                }
+                .buttonStyle(.plain)
+                .dashboardGroup(theme, tint: themeColor(theme.accent).opacity(0.10))
+                .accessibilityIdentifier("dashboard.washTip")
+            }
+        }
+    }
+
+    @ViewBuilder private var momentCard: some View {
+        if let moment, !dashboardStore.demoSessionActive {
+            MomentCardView(moment: moment, phase: SkyPhase.at(Date(), sunrise: skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
+                                                              sunset: skyTimes?.sunset.flatMap(ISOTimestamp.parse)))
+                .id(moment.kind) // a new kind later in the day starts un-hidden
+        }
+    }
+
+    private func dayGlance(_ snapshot: MobileDashboardSnapshot, collapsible: Bool = false) -> some View {
+        TimelineView(.everyMinute) { context in
+            if !dashboardStore.demoSessionActive,
+               let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
+                let chart = NavigationLink(value: Route.plan) {
+                    DayGlanceChart(glance: glance, theme: theme)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("dashboard.dayGlance")
+                if collapsible {
+                    DisclosureGroup(isExpanded: $showsDayPath) {
+                        chart.padding(.top, 8)
+                    } label: {
+                        Label("Day path", systemImage: "chart.xyaxis.line")
+                            .font(.headline)
+                            .frame(minHeight: 36)
+                    }
+                    .dashboardCard(theme)
+                } else {
+                    chart.dashboardCard(theme)
+                }
+            }
+        }
+    }
+
+    private var systemLink: some View {
+        NavigationLink(value: Route.system) {
+            DashboardRow(symbol: "waveform.path.ecg", title: "System details")
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.system")
+        .dashboardGroup(theme)
+    }
+
+    private func washTipHeadline(_ advice: WashAdvice?, at now: Date) -> String {
         switch advice {
         case .startNow:
-            return "Wash or run the dishwasher now"
+            return String(localized: "Wash or run the dishwasher now")
         case .wait(let start, _, _):
             return Calendar.current.isDate(start, inSameDayAs: now)
-                ? "Wash or run the dishwasher later today"
-                : "Wash or run the dishwasher tomorrow"
+                ? String(localized: "Wash or run the dishwasher later today")
+                : String(localized: "Wash or run the dishwasher tomorrow")
+        case .flat:
+            return String(localized: "Wash whenever suits you")
         case nil:
-            return "Wash or run the dishwasher later today"
+            return String(localized: "Wash or run the dishwasher later today")
         }
     }
 
@@ -223,6 +517,8 @@ struct DashboardView: View {
             }
             let day = end.formatted(.dateTime.weekday(.abbreviated).hour().minute())
             return String(localized: "\(from)–\(day) · About \(euro(saving)) cheaper")
+        case .flat:
+            return String(localized: "Prices are close together.")
         case nil:
             return String(localized: "12:30–14:30")
         }
@@ -239,6 +535,8 @@ struct DashboardView: View {
                 return String(localized: "Run the washer or dishwasher today between \(from) and \(to)")
             }
             return String(localized: "Run the washer or dishwasher tomorrow between \(from) and \(to)")
+        case .flat:
+            return String(localized: "It hardly matters when you run the washer or dishwasher")
         }
     }
 
@@ -255,57 +553,175 @@ struct DashboardView: View {
         }
     }
 
-    private func currentState(_ snapshot: MobileDashboardSnapshot) -> some View {
+    private func energySelection(_ channel: EnergyFlow.Channel, at time: Date?, snapshot: MobileDashboardSnapshot) -> some View {
+        let frame = energyFrames.first { $0.time == time }
+        let power = frame?.flow ?? EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
+        return VStack(alignment: .leading, spacing: 12) {
+            if let frame {
+                let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
+                Text(kind + " · " + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                    .font(.caption)
+            }
+            EnergyDetail(channel: channel, power: power, theme: theme)
+            switch channel {
+            case .battery:
+                NavigationLink("Battery plan", value: Route.plan)
+            case .car:
+                Button("Car") { openCar(.plan) }
+            default:
+                NavigationLink("System details", value: Route.system)
+            }
+        }
+        .dashboardCard(theme)
+    }
+
+    private func simulated(_ snapshot: MobileDashboardSnapshot) -> Bool {
+        dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
+    }
+
+    private func energyView(_ snapshot: MobileDashboardSnapshot, separate: Bool,
+                            part: EnergyHomeView.Part, limit: CGFloat?) -> some View {
+        EnergyHomeView(part: part, illustrationLimit: limit, snapshot: snapshot, sky: skyTimes,
+                       simulated: simulated(snapshot), theme: theme, separateDetail: separate,
+                       frames: energyFrames, selected: $energyTime, detail: $energyChannel)
+    }
+
+    private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool,
+                              part: EnergyHomeView.Part = .all, limit: CGFloat? = nil, showStatus: Bool = true) -> some View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
-        let simulated = dashboardStore.demoSessionActive || snapshot.isSimulatedServer || snapshot.status.devMode == "replay"
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 12) {
+            if showStatus {
+                statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: separateDetail)
+            }
+            let energy = energyView(snapshot, separate: separateDetail, part: part, limit: limit)
+            if typeSize.isAccessibilitySize {
+                DisclosureGroup("Energy flows", isExpanded: $energyExpanded) { energy }
+                    .accessibilityIdentifier("dashboard.energyDisclosure")
+            } else {
+                energy
+            }
+
+            // Dashboard redesign phase 2: the ring says how full and what that is enough for; the
+            // control sits beside it as one pill (owner decision 2026-12-13), never loose below.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                // The plan's promise only holds while the plan runs, not during a manual choice.
+                let manual = snapshot.decision.overrideActive || chargeNowSet
+                BatteryRingView(soc: soc, reserve: snapshot.batteryPlan.reserveSocPct,
+                                caption: manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil),
+                                theme: theme)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+                    controlPill(manual: manual)
+                }
+            }
+            if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
+               let parts = usage.parts {
+                Divider().padding(.vertical, 3)
+                UsageTodayView(total: usage.totalKwh, parts: parts, theme: theme)
+            }
+        }
+        .padding(14)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(themeColor(theme.panel))
+                .overlay {
+                    LinearGradient(colors: [themeColor(theme.winter).opacity(0.13), .clear],
+                                   startPoint: .top, endPoint: .center)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+        }
+    }
+
+    @ViewBuilder private func controlStatus(_ snapshot: MobileDashboardSnapshot, simulated: Bool) -> some View {
+        if simulated {
+            Label("Simulated server", systemImage: "play.rectangle")
+        } else {
+            switch snapshot.status.writingState {
+            case .live: Label("Live control", systemImage: "checkmark.circle")
+            case .starting: Label("Starting", systemImage: "clock")
+            case .watching: Label("Watch-only", systemImage: "eye")
+            }
+        }
+    }
+
+    private func statusBand(_ snapshot: MobileDashboardSnapshot, soc: Double?, simulated: Bool, showConnection: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             if !dashboardStore.demoSessionActive {
-                if simulated {
-                    Label("Simulated server", systemImage: "play.rectangle")
+                HStack(spacing: 12) {
+                    controlStatus(snapshot, simulated: simulated)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(themeColor(theme.muted))
-                } else {
-                    switch snapshot.status.writingState {
-                    case .live:
-                        Label("Live control", systemImage: "checkmark.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.text))
-                    case .starting:
-                        Label("Starting", systemImage: "clock")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.muted))
-                    case .watching:
-                        Label("Watch-only", systemImage: "eye")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(themeColor(theme.muted))
+                    if showConnection, dashboardStore.connectionRoute != nil {
+                        Spacer(minLength: 0)
+                        connectionStatus
                     }
                 }
             }
-
             currentHeadline(snapshot, soc: soc)
                 .font(.title2.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
-
             if !simulated, snapshot.status.writingState != .live,
                let reason = snapshot.status.dryRunReason, !reason.isEmpty {
-                Text(reason)
+                Text(ServerCopy.watchReason(cause: snapshot.status.dryRunCause, serverText: reason))
                     .font(.subheadline)
-                    .foregroundStyle(themeColor(theme.muted))
             } else if dashboardStore.demoSessionActive {
                 Text("The battery is charging for this evening.")
                     .font(.subheadline)
-                    .foregroundStyle(themeColor(theme.muted))
             } else if soc == nil {
-                Text("EMS is connected. Battery data has not arrived yet.")
+                Text("band.waitingForBattery")
                     .font(.subheadline)
-                    .foregroundStyle(themeColor(theme.muted))
             }
-
-            Divider().padding(.vertical, 3)
-            batteryReading(soc, lastKnown: false)
         }
-        .dashboardCard(theme)
+        .foregroundStyle(themeColor(theme.text))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.statusBand")
+    }
+
+    private func controlPill(manual: Bool) -> some View {
+        Button {
+            showsBatteryControl = true
+        } label: {
+            HStack(spacing: 6) {
+                BatteryTowerGlyph()
+                    .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                    .frame(width: 10, height: 16)
+                    .accessibilityHidden(true)
+                Text(manual ? "control.pill.manual" : "control.pill.auto")
+                    .foregroundStyle(themeColor(theme.text))
+                Text(verbatim: "·").foregroundStyle(themeColor(theme.muted)).accessibilityHidden(true)
+                Text("control.pill.action")
+                    .foregroundStyle(themeColor(theme.accent))
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
+            .emsControlSurface(theme, interactive: true, emphasized: manual)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(manual ? Text("control.pill.a11y.manual") : Text("control.pill.a11y.auto"))
+        .accessibilityIdentifier("dashboard.batteryControl")
+    }
+
+    /// "genoeg tot 07:00" / "genoeg tot morgen 07:00" / "genoeg voor vandaag".
+    private func enoughCaption(_ enough: EnoughUntil?) -> String? {
+        guard let enough else { return nil }
+        if enough.kind == "horizon" { return String(localized: "ring.enough.horizon") }
+        guard let at = ISOTimestamp.parse(enough.at) else { return nil }
+        let time = at.formatted(date: .omitted, time: .shortened)
+        let tomorrow = !Calendar.current.isDateInToday(at)
+        switch (enough.kind, tomorrow) {
+        case ("refill", false): return String(localized: "ring.enough.until \(time)")
+        case ("refill", true): return String(localized: "ring.enough.untilTomorrow \(time)")
+        case ("reserve", false): return String(localized: "ring.reserve.at \(time)")
+        case ("reserve", true): return String(localized: "ring.reserve.atTomorrow \(time)")
+        default: return nil
+        }
     }
 
     private func currentHeadline(_ snapshot: MobileDashboardSnapshot, soc: Double?) -> Text {
@@ -314,12 +730,12 @@ struct DashboardView: View {
         }
         guard soc != nil else { return Text("Waiting for a battery reading") }
         if snapshot.status.writingState == .starting {
-            return Text("EMS is checking your home")
+            return Text("We're checking your home")
         }
         if let headline = snapshot.decision.homeState?.headline, !headline.isEmpty {
-            return Text(headline)
+            return Text(ServerCopy.headline(headline))
         }
-        return Text("EMS is monitoring your home")
+        return Text("We're keeping an eye on your home")
     }
 
     private func batteryReading(_ soc: Double?, lastKnown: Bool) -> some View {
@@ -364,26 +780,49 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Scheduled").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                NavigationLink(value: Route.plan) {
-                    DashboardRow(symbol: "battery.100percent.bolt", title: "Battery plan", subtitle: planSubtitle(snapshot))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("dashboard.plan")
+                planLink(snapshot)
                 if snapshot.carPlan.enabled {
                     Divider().padding(.leading, 49)
-                    let summary = carSummary(snapshot.carPlan)
-                    Button { openCar(summary.destination) } label: {
-                        DashboardRow(symbol: "car", title: "Car charging", subtitle: summary.subtitle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("dashboard.car")
+                    carLink(snapshot.carPlan)
                 }
             }
             .dashboardGroup(theme)
         }
     }
 
-    private func savingsSection(_ snapshot: MobileDashboardSnapshot) -> some View {
+    private func planLink(_ snapshot: MobileDashboardSnapshot, wide: Bool = false) -> some View {
+        NavigationLink(value: Route.plan) {
+            DashboardRow(symbol: "battery.100percent.bolt", title: "Battery plan", subtitle: planSubtitle(snapshot))
+                .frame(minHeight: wide ? 76 : nil)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.plan")
+    }
+
+    private func carLink(_ car: CarPlanSnapshot, wide: Bool = false) -> some View {
+        let departure = wide && car.pausedForAway != true
+            ? car.plan?.deadlines.first?.readyBy.flatMap(ISOTimestamp.parse) : nil
+        let summary = carSummary(car, showsDeparture: departure != nil)
+        let zone = car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        return Button { openCar(summary.destination) } label: {
+            if let departure {
+                let time = departure.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute())
+                DashboardRow(symbol: "car", title: LocalizedStringKey(time), subtitle: summary.subtitle,
+                             eyebrow: "Next departure")
+                    .frame(minHeight: 80)
+                    .contentShape(Rectangle())
+            } else {
+                DashboardRow(symbol: "car", title: "Car charging", subtitle: summary.subtitle)
+                    .frame(minHeight: wide ? 76 : nil)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dashboard.car")
+    }
+
+    private func savingsSection(_ snapshot: MobileDashboardSnapshot, wide: Bool = false) -> some View {
         let monthlyFinance = dashboardStore.monthlyFinance
         let month = monthlyFinance?.totals.savedEur
         let value = month ?? snapshot.finance.totals.savedEur
@@ -398,8 +837,11 @@ struct DashboardView: View {
                 title: value == nil ? "Savings unavailable" : month == nil ? "Saved today" : "Saved this month",
                 subtitle: value == nil ? String(localized: "Waiting for meter data and prices.")
                     : provisional ? String(localized: "Includes provisional data") : nil,
-                value: value.map { euro($0) }
+                value: value.map { euro($0) },
+                prominentAmount: wide
             )
+            .frame(minHeight: wide ? 80 : nil)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("dashboard.savings")
@@ -440,7 +882,10 @@ struct DashboardView: View {
         return String(localized: "Battery target \(percent(target))")
     }
 
-    private func carSummary(_ plan: CarPlanSnapshot) -> (subtitle: String, destination: CarDashboardDestination) {
+    private func carSummary(_ plan: CarPlanSnapshot, showsDeparture: Bool) -> (subtitle: String, destination: CarDashboardDestination) {
+        if plan.pausedForAway == true {
+            return (String(localized: "away.carPaused"), .plan)
+        }
         if plan.needsAnchor == true {
             return (String(localized: "Update car battery level"), .battery)
         }
@@ -455,7 +900,9 @@ struct DashboardView: View {
         }
 
         let targetDescription: String?
-        if let date = deadline.readyBy.flatMap(ISOTimestamp.parse), let target = deadline.minPct {
+        if showsDeparture, let target = deadline.minPct {
+            targetDescription = String(localized: "Target") + " " + percent(target)
+        } else if let date = deadline.readyBy.flatMap(ISOTimestamp.parse), let target = deadline.minPct {
             let time = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
             targetDescription = String(localized: "Target \(percent(target)) by \(time)")
         } else {
@@ -506,12 +953,593 @@ struct DashboardView: View {
     }
 }
 
+/// The daily moment (2026-12-14): one small, true thing a day, in the band's sky style. Hide it
+/// for the day, or share it.
+private struct MomentCardView: View {
+    let moment: DailyMoment
+    let phase: SkyPhase
+    @State private var hidden = false
+
+    /// The LOCAL day, so hiding at 00:30 lasts until the next local midnight.
+    private var key: String {
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return "moment.dismissed.\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0).\(moment.kind)"
+    }
+
+    private var title: String {
+        moment.kind == "negative_price"
+            ? String(localized: "You get paid to use power right now")
+            : String(localized: "You slept on yesterday's sun")
+    }
+
+    private var bodyText: String {
+        if moment.kind == "negative_price" {
+            let value = moment.priceEurPerKwh ?? 0
+            // Small negative prices need a third decimal, or they read as "€ -0,00".
+            let digits = abs(value) < 0.01 ? 3 : 2
+            let price = value.formatted(.currency(code: "EUR").precision(.fractionLength(digits)))
+            return String(localized: "Power costs \(price) per kWh right now. Wash, charge or heat now if you can.")
+        }
+        let kwh = (moment.batteryKwh ?? 0).formatted(.number.precision(.fractionLength(1)))
+        return String(localized: "Last night \(kwh) kWh came from the battery, filled by the sun. The grid barely helped.")
+    }
+
+    var body: some View {
+        if !hidden && !UserDefaults.standard.bool(forKey: key)
+            && (moment.kind == "negative_price" || moment.kind == "slept_on_sun") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                Text(bodyText).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                HStack(spacing: 12) {
+                    ShareLink(item: "\(title). \(bodyText)") {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    Button("Hide") {
+                        UserDefaults.standard.set(true, forKey: key)
+                        hidden = true
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.bordered)
+                .tint(.white)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(
+                LinearGradient(colors: [themeColor(phase.colors.top), themeColor(phase.colors.bottom)],
+                               startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dashboard.moment")
+        }
+    }
+}
+
+/// The home battery as it stands in the hall: a tall tower of stacked modules. The same glyph as
+/// the web's "battery-tower" icon, so both platforms use one sign for "your battery".
+struct BatteryTowerGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path(roundedRect: rect, cornerRadius: rect.width * 0.2)
+        let w = rect.width
+        let h = rect.height
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.35))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + h * 0.35))
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.675))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + h * 0.675))
+        path.move(to: CGPoint(x: rect.minX + w * 0.35, y: rect.minY + h * 0.175))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.65, y: rect.minY + h * 0.175))
+        return path
+    }
+}
+
+/// The Dagbaan (dashboard redesign, 2026-12-14): the one day chart on Thuis, on every layout.
+/// One chart language, the same as the web: cheap/dear hours as background bands, the battery as
+/// a solid teal line (recorded strong, planned lighter), solar as a soft area, the reserve as the
+/// only dashed line, and the plan as a solid ribbon that names itself in place. `nil` when there
+/// is nothing to draw.
+struct DayGlance {
+    struct Point: Identifiable {
+        let date: Date
+        let soc: Double
+        let recorded: Bool
+        var id: String { "\(recorded)-\(date.timeIntervalSince1970)" }
+    }
+
+    struct Solar: Identifiable {
+        let date: Date
+        let share: Double // 0...1 of the day's peak
+        var id: Date { date }
+    }
+
+    struct Run: Identifiable {
+        let start: Date
+        let end: Date
+        let action: String
+        var id: String { "\(start.timeIntervalSince1970)-\(action)" }
+    }
+
+    static let lookBack: TimeInterval = 4 * 60 * 60
+    static let lookAhead: TimeInterval = 20 * 60 * 60
+    static let slot: TimeInterval = 15 * 60
+
+    let range: ClosedRange<Date>
+    let bands: [PriceBandWindow]
+    let soc: [Point]
+    let solar: [Solar]
+    let runs: [Run]
+    let reserve: Double?
+    let now: Date
+
+    init?(snapshot: MobileDashboardSnapshot, prices: PriceOverview?, now: Date) {
+        let range = now.addingTimeInterval(-Self.lookBack)...now.addingTimeInterval(Self.lookAhead)
+        let story = snapshot.energyStory
+        let bands = prices?.bandWindows(in: range) ?? []
+        func points(_ slots: [StorySlot], recorded: Bool) -> [Point] {
+            slots.compactMap { slot in
+                guard let date = ISOTimestamp.parse(slot.start), range.contains(date),
+                      let value = slot.socPct, value.isFinite else { return nil }
+                return Point(date: date, soc: min(max(value, 0), 100), recorded: recorded)
+            }
+        }
+        let soc = points(story.recent, recorded: true) + points(story.slots, recorded: false)
+        let peak = story.slots.map(\.solarW).max() ?? 0
+        let solar: [Solar] = peak > 50 ? story.slots.compactMap { slot in
+            guard let date = ISOTimestamp.parse(slot.start), range.contains(date) else { return nil }
+            return Solar(date: date, share: max(slot.solarW, 0) / peak)
+        } : []
+        var runs: [Run] = []
+        for slot in story.slots {
+            guard let start = ISOTimestamp.parse(slot.start), range.contains(start) else { continue }
+            let action = Self.canonical(slot.action)
+            let end = min(start.addingTimeInterval(Self.slot), range.upperBound)
+            if let last = runs.last, last.action == action, abs(last.end.timeIntervalSince(start)) < 1 {
+                runs[runs.count - 1] = Run(start: last.start, end: end, action: action)
+            } else {
+                runs.append(Run(start: start, end: end, action: action))
+            }
+        }
+        guard !bands.isEmpty || soc.count > 1 else { return nil }
+        self.range = range
+        self.bands = bands
+        self.soc = soc
+        self.solar = solar
+        self.runs = runs
+        self.reserve = story.reserveSocPct
+        self.now = now
+    }
+
+    /// The web's plan actions (planStoryModel.ts canonicalAction): full-speed export joins the
+    /// amber discharge ribbon; unknown values are idle, never "hold".
+    static func canonical(_ action: String) -> String {
+        switch action {
+        case "solar_charge", "grid_charge", "self_consume", "discharge", "hold": return action
+        case "full_speed_discharge": return "discharge"
+        default: return "idle"
+        }
+    }
+
+    static func label(_ action: String) -> String {
+        switch action {
+        case "solar_charge": return String(localized: "Charging from solar")
+        case "grid_charge": return String(localized: "Charging from the grid")
+        case "self_consume": return String(localized: "Self-consumption")
+        case "discharge": return String(localized: "Powering the house")
+        case "hold": return String(localized: "Holding")
+        default: return String(localized: "Idle")
+        }
+    }
+
+    /// One spoken sentence for VoiceOver: where the battery goes and when the plan changes.
+    var summary: String {
+        var parts: [String] = []
+        if let first = soc.first(where: { !$0.recorded }), let last = soc.last {
+            let from = "\(Int(first.soc.rounded()))%"
+            let to = "\(Int(last.soc.rounded()))%"
+            parts.append(String(localized: "Battery from \(from) to \(to)"))
+        }
+        let ahead = runs.filter { $0.end > now }
+        for run in ahead.prefix(4) {
+            let from = max(run.start, now).formatted(date: .omitted, time: .shortened)
+            parts.append("\(Self.label(run.action)) \(String(localized: "from \(from)"))")
+        }
+        for band in bands where band.end > now {
+            let from = band.start.formatted(date: .omitted, time: .shortened)
+            let to = band.end.formatted(date: .omitted, time: .shortened)
+            parts.append(band.tier == .cheap
+                ? String(localized: "Cheap \(from)–\(to)")
+                : String(localized: "Expensive \(from)–\(to)"))
+        }
+        return parts.joined(separator: ". ")
+    }
+}
+
+/// Audio Graph for the Dagbaan: VoiceOver users can hear the battery line rise and fall.
+private struct DayGlanceAudioGraph: AXChartDescriptorRepresentable {
+    let glance: DayGlance
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let start = glance.range.lowerBound
+        let hours = glance.range.upperBound.timeIntervalSince(start) / 3600
+        let xAxis = AXNumericDataAxisDescriptor(
+            title: String(localized: "Time"),
+            range: 0...hours,
+            gridlinePositions: []
+        ) { value in
+            start.addingTimeInterval(value * 3600).formatted(date: .omitted, time: .shortened)
+        }
+        let yAxis = AXNumericDataAxisDescriptor(
+            title: String(localized: "Battery"),
+            range: 0...100,
+            gridlinePositions: []
+        ) { value in "\(Int(value.rounded()))%" }
+        let points = glance.soc.map { point in
+            AXDataPoint(x: point.date.timeIntervalSince(start) / 3600, y: point.soc)
+        }
+        let series = AXDataSeriesDescriptor(name: String(localized: "Battery"), isContinuous: true,
+                                            dataPoints: points)
+        return AXChartDescriptor(title: String(localized: "Day path"), summary: glance.summary,
+                                 xAxis: xAxis, yAxis: yAxis, additionalAxes: [], series: [series])
+    }
+}
+
+private struct DayGlanceChart: View {
+    let glance: DayGlance
+    let theme: EMSTheme
+
+    // The plan ribbon lives under the battery scale: y -30...-6 of a -34...100 domain.
+    private static let ribbonLow = -30.0
+    private static let ribbonHigh = -6.0
+    private static let labelMinimum: TimeInterval = 3 * 60 * 60
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Day path").font(.headline)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            Chart {
+                ForEach(glance.bands) { band in
+                    RectangleMark(
+                        xStart: .value("Start", band.start),
+                        xEnd: .value("End", band.end),
+                        yStart: .value("Low", 0),
+                        yEnd: .value("High", 100)
+                    )
+                    .foregroundStyle(color(band.tier).opacity(0.16))
+                }
+                ForEach(glance.solar) { point in
+                    AreaMark(x: .value("Time", point.date),
+                             yStart: .value("Base", 0),
+                             yEnd: .value("Solar", point.share * 38))
+                        .foregroundStyle(themeColor(theme.amber).opacity(0.22))
+                        .interpolationMethod(.monotone)
+                }
+                if let reserve = glance.reserve {
+                    RuleMark(y: .value("Reserve", reserve))
+                        .foregroundStyle(themeColor(theme.muted))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                }
+                ForEach(glance.soc) { point in
+                    LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc),
+                             series: .value("Kind", point.recorded ? "recorded" : "planned"))
+                        .foregroundStyle(themeColor(theme.accent).opacity(point.recorded ? 1 : 0.55))
+                        .lineStyle(StrokeStyle(lineWidth: point.recorded ? 2.5 : 2))
+                        .interpolationMethod(.monotone)
+                }
+                ForEach(glance.runs) { run in
+                    RectangleMark(
+                        xStart: .value("Start", run.start),
+                        xEnd: .value("End", run.end),
+                        yStart: .value("Low", Self.ribbonLow),
+                        yEnd: .value("High", Self.ribbonHigh)
+                    )
+                    // Idle (nothing planned) is fainter than a deliberate hold, like the web outline.
+                    .foregroundStyle(actionColor(run.action).opacity(run.action == "idle" ? 0.12 : 0.28))
+                    .annotation(position: .overlay, alignment: .leading) {
+                        if run.end.timeIntervalSince(run.start) >= Self.labelMinimum {
+                            Text(DayGlance.label(run.action))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(themeColor(theme.text))
+                                .lineLimit(1)
+                                .padding(.leading, 4)
+                        }
+                    }
+                }
+                RuleMark(x: .value("Now", glance.now))
+                    .foregroundStyle(themeColor(theme.text).opacity(0.5))
+            }
+            .chartXScale(domain: glance.range)
+            .chartYScale(domain: (Self.ribbonLow - 4)...100)
+            .chartYAxis(.hidden)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                    AxisValueLabel(format: .dateTime.hour())
+                }
+            }
+            .frame(height: 150)
+            HStack(spacing: 12) {
+                if glance.bands.contains(where: { $0.tier == .cheap }) {
+                    legendItem(color(.cheap), String(localized: "Cheap hours"))
+                }
+                if glance.bands.contains(where: { $0.tier == .expensive }) {
+                    legendItem(color(.expensive), String(localized: "Expensive hours"))
+                }
+                if !glance.soc.isEmpty {
+                    HStack(spacing: 4) {
+                        Capsule().fill(themeColor(theme.accent)).frame(width: 16, height: 3)
+                        Text("Battery")
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(themeColor(theme.muted))
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Day path"))
+        .accessibilityValue(Text(glance.summary))
+        .accessibilityHint(Text("Opens the battery plan"))
+        .accessibilityChartDescriptor(DayGlanceAudioGraph(glance: glance))
+    }
+
+    private func legendItem(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(color.opacity(0.5)).frame(width: 10, height: 10)
+            Text(text)
+        }
+    }
+
+    private func color(_ tier: PriceNowStatus.Tier) -> Color {
+        tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
+    }
+
+    /// Same colours as the web ribbon: solar teal, grid magenta, house slate, hold/idle grey.
+    private func actionColor(_ action: String) -> Color {
+        switch action {
+        case "solar_charge": return themeColor(theme.accent)
+        case "grid_charge": return themeColor(theme.gridCharge)
+        case "self_consume": return themeColor(theme.house)
+        case "discharge": return themeColor(theme.amber)
+        default: return themeColor(theme.muted)
+        }
+    }
+}
+
+/// "Vandaag verbruikt": today's house use and how much came from battery, solar and grid.
+private struct UsageTodayView: View {
+    let total: Double
+    let parts: [UsageToday.Part]
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(kwh(total)) used today")
+                .font(.subheadline.weight(.semibold))
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    ForEach(parts, id: \.source) { part in
+                        Rectangle()
+                            .fill(color(part.source))
+                            .frame(width: proxy.size.width * part.share)
+                    }
+                }
+            }
+            .frame(height: 8)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { legend }
+                VStack(alignment: .leading, spacing: 2) { legend }
+            }
+            .font(.caption)
+            .foregroundStyle(themeColor(theme.muted))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.usageToday")
+    }
+
+    @ViewBuilder private var legend: some View {
+        ForEach(parts, id: \.source) { part in
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2).fill(color(part.source)).frame(width: 9, height: 9)
+                Text("\(label(part.source)) \(kwh(part.kwh))")
+            }
+        }
+    }
+
+    private func label(_ source: UsageToday.Part.Source) -> String {
+        switch source {
+        case .battery: return String(localized: "Battery")
+        case .solar: return String(localized: "Solar")
+        case .grid: return String(localized: "Grid")
+        }
+    }
+
+    private func color(_ source: UsageToday.Part.Source) -> Color {
+        switch source {
+        case .battery: return themeColor(theme.accent)
+        case .solar: return themeColor(theme.amber)
+        case .grid: return themeColor(theme.muted)
+        }
+    }
+}
+
+/// End of Dutch net metering on 1 January 2027: what changes, and that EMS switches by itself.
+/// Mirrors the web SalderingCard; copy in Localizable.xcstrings (NL + EN).
+private struct SalderingCard: View {
+    let change: ExportChangeSnapshot
+    let theme: EMSTheme
+    @State private var showsDetails = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(themeColor(theme.muted))
+                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(isExpanded: $showsDetails) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let tax = change.energyTaxEurPerKwh {
+                        Text("Energy tax taken off the export value: \(perKwh(tax, digits: 4)) per kWh.")
+                    }
+                    if let fee = change.exportFeeEurPerKwh, fee > 0 {
+                        Text("Your supplier's export fee: \(perKwh(fee, digits: 3)) per kWh.")
+                    } else {
+                        Text("No export fee is set. Does your supplier charge one? Add it in the web Settings.")
+                    }
+                    if change.batteryTaxRefund == true {
+                        Text("Your supplier refunds the energy tax on power that only passed through the battery.")
+                    } else {
+                        Text("Does your battery buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(themeColor(theme.muted))
+                .padding(.top, 4)
+            } label: {
+                Text("What does this mean for me?")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(themeColor(theme.accent))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("dashboard.saldering")
+    }
+
+    private var title: String {
+        switch change.phase {
+        case .switched: return String(localized: "We now value export without net metering")
+        case .ended: return String(localized: "Net metering has ended")
+        default:
+            let days = change.daysLeft ?? 0
+            if days <= 0 { return String(localized: "Net metering ends today") }
+            return days == 1 ? String(localized: "Net metering ends tomorrow")
+                : String(localized: "Net metering ends in \(days) days")
+        }
+    }
+
+    private var message: String {
+        switch change.phase {
+        case .switched:
+            return String(localized: "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.")
+        case .ended:
+            return String(localized: "We already used the new export value. Nothing changes.")
+        default:
+            return change.willSwitch == true
+                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power. You don't need to do anything.")
+                : String(localized: "We already value export the way it works after 1 January. Nothing to do.")
+        }
+    }
+
+    private func perKwh(_ value: Double, digits: Int) -> String {
+        value.formatted(.currency(code: "EUR").precision(.fractionLength(digits)))
+    }
+}
+
+/// "Stroom nu": the price this quarter-hour, whether that is cheap / normal / expensive for the
+/// day (server labels), and the next cheap and expensive windows.
+private struct PriceNowCard: View {
+    let status: PriceNowStatus
+    let now: Date
+    let theme: EMSTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Power price now")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(themeColor(theme.muted))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(price(status.eurPerKwh))
+                    .font(.title2.weight(.bold))
+                    .monospacedDigit()
+                if let tier = status.tier {
+                    Text(tierLabel(tier))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(tierColor(tier).opacity(0.16)))
+                        .foregroundStyle(tierColor(tier))
+                }
+            }
+            if status.fixedBackup {
+                Text("Fixed backup price: no live market prices right now.")
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            if let cheap = status.cheap {
+                Text(cheapLine(cheap))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+            if let expensive = status.expensive {
+                Text(expensiveLine(expensive))
+                    .font(.subheadline)
+                    .foregroundStyle(themeColor(theme.muted))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.priceNow")
+    }
+
+    private func tierLabel(_ tier: PriceNowStatus.Tier) -> String {
+        switch tier {
+        case .cheap: return String(localized: "cheap")
+        case .normal: return String(localized: "normal")
+        case .expensive: return String(localized: "expensive")
+        }
+    }
+
+    private func tierColor(_ tier: PriceNowStatus.Tier) -> Color {
+        switch tier {
+        case .cheap: return themeColor(theme.priceCheap)
+        case .normal: return themeColor(theme.muted)
+        case .expensive: return themeColor(theme.priceExpensive)
+        }
+    }
+
+    private func time(_ date: Date) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+
+    private func cheapLine(_ window: PriceNowStatus.Window) -> String {
+        if window.isNow {
+            return String(localized: "Cheap until \(time(window.end))")
+        }
+        let from = time(window.start)
+        let to = window.end.formatted(date: .omitted, time: .shortened)
+        if let low = window.minEurPerKwh {
+            return String(localized: "Cheap from \(from) to \(to) (\(price(low)))")
+        }
+        return String(localized: "Cheap from \(from) to \(to)")
+    }
+
+    private func expensiveLine(_ window: PriceNowStatus.Window) -> String {
+        if window.isNow {
+            return String(localized: "Expensive until \(time(window.end))")
+        }
+        let from = time(window.start)
+        let to = window.end.formatted(date: .omitted, time: .shortened)
+        return String(localized: "Expensive \(from)–\(to)")
+    }
+}
+
 private struct DashboardRow: View {
     let symbol: String
     let title: LocalizedStringKey
     var subtitle: String? = nil
     var value: String? = nil
     var eyebrow: LocalizedStringKey? = nil
+    var prominentAmount = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
 
@@ -522,7 +1550,7 @@ private struct DashboardRow: View {
                 .foregroundStyle(themeColor(theme.accent))
                 .frame(minWidth: 24)
                 .accessibilityHidden(true)
-            if typeSize.isAccessibilitySize {
+            if typeSize.isAccessibilitySize || prominentAmount {
                 VStack(alignment: .leading, spacing: 5) { labels; amount }
             } else {
                 labels
@@ -560,7 +1588,10 @@ private struct DashboardRow: View {
 
     @ViewBuilder private var amount: some View {
         if let value {
-            Text(value).font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(value)
+                .font((prominentAmount ? Font.title2 : .subheadline).weight(.semibold))
+                .foregroundStyle(themeColor(prominentAmount ? theme.accent : theme.text))
+                .monospacedDigit()
         }
     }
 }
@@ -630,12 +1661,68 @@ private struct BatteryPlanDetailView: View {
     let theme: EMSTheme
     let isOffline: Bool
     let lastContact: Date?
+    @Binding var selectedDate: Date?
     @Environment(\.requestEMSHelp) private var requestHelp
 
     private var plan: BatteryPlanSnapshot { snapshot.batteryPlan }
     private var story: EnergyStorySnapshot { snapshot.energyStory }
 
     var body: some View {
+        let showsTimeline = !isOffline && plan != .empty
+        DuoViewport(supportsColumns: showsTimeline, supportsTabletop: showsTimeline) { layout in
+            if showsTimeline {
+                switch layout {
+                case let .tabletop(table):
+                    table.arrange {
+                        ScrollView {
+                            timeline(.chart, chartHeight: min(220, max(100, table.top - 108))).padding(16)
+                        }
+                    } lower: {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                timeline(.controls)
+                                summary
+                                planDetails
+                                energyTotals
+                            }
+                            .padding(16)
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("dashboard.plan.tabletop")
+                case let .columns(columns):
+                    ScrollView {
+                        columns.arrange {
+                            VStack(alignment: .leading, spacing: 18) {
+                                summary
+                                timeline(.chart)
+                            }
+                            .padding(16)
+                        } trailing: {
+                            VStack(alignment: .leading, spacing: 18) {
+                                timeline(.controls)
+                                planDetails
+                                energyTotals
+                            }
+                            .padding(16)
+                        }
+                    }
+                    .accessibilityIdentifier("dashboard.plan.columns")
+                default:
+                    singleColumn
+                }
+            } else {
+                singleColumn
+            }
+        }
+        .background(themeColor(theme.background).ignoresSafeArea())
+        .emsDemoBanner()
+        .navigationTitle("Battery plan")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("dashboard.plan.detail")
+    }
+
+    private var singleColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if isOffline {
@@ -649,117 +1736,128 @@ private struct BatteryPlanDetailView: View {
                                 .dashboardCard(theme)
                         }
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let summary = nonEmpty(plan.summary) {
-                                Text(summary).font(.title3.weight(.semibold))
-                            } else if let action = nonEmpty(plan.currentAction) {
-                                LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
-                            }
-                        }
-                        .dashboardCard(theme)
-
-                        PlanTimeline(plan: plan, story: story,
-                                     fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme)
-                            .dashboardCard(theme)
-
-                        if plan.deviation.message != nil || !plan.warnings.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if let deviation = nonEmpty(plan.deviation.message), deviation != plan.summary {
-                                    Text(deviation).font(.subheadline)
-                                }
-                                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
-                                    Label(warning, systemImage: "exclamationmark.triangle")
-                                        .font(.subheadline)
-                                }
-                            }
-                            .dashboardCard(theme)
-                        }
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            LabeledContent("Home battery now", value: percent(snapshot.status.socPct ?? plan.currentSocPct))
-                            LabeledContent("Reserve", value: percent(plan.reserveSocPct))
-                            if let target = plan.targetSocPct {
-                                LabeledContent("Battery target", value: percent(target))
-                                if let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
-                                    LabeledContent("Target deadline", value: deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                                }
-                            }
-                            if let topUp = plan.plannedGridTopupKwh {
-                                LabeledContent("Planned grid top-up",
-                                               value: topUp > 0.05 ? kwh(topUp) : String(localized: "None planned"))
-                            }
-                        }
-                        .font(.subheadline)
-                        .dashboardCard(theme)
-
-                        DisclosureGroup("Why this plan?") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                if let action = nonEmpty(plan.currentAction) {
-                                    LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action))
-                                }
-                                if let reason = nonEmpty(plan.currentReason) { Text(reason) }
-                                if plan.reason != nil {
-                                    DecisionReasonDetailsView(reason: plan.reason, theme: theme)
-                                }
-                                if let validation = snapshot.decision.planValidation {
-                                    Text(validation.ok ? "Plan validation passed" : "Plan validation needs attention")
-                                        .font(.headline)
-                                    ForEach(Array(validation.findings.enumerated()), id: \.offset) { _, finding in
-                                        Text(finding.message)
-                                    }
-                                }
-                            }
-                            .padding(.top, 12)
-                        }
-                        .dashboardCard(theme)
-                        .accessibilityIdentifier("dashboard.plan.why")
-                        Button("Ask for an explanation") {
-                            requestHelp(HelpTopic(title: String(localized: "Battery plan"),
-                                                  question: String(localized: "Why is the battery using this plan?"),
-                                                  status: plan.status, date: snapshot.generatedAt))
-                        }
+                        summary
+                        timeline(.full)
+                        planDetails
                     }
-
-                    if plan.status != "data_stale", let totals = story.totals {
-                        DisclosureGroup("Plan energy and costs") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                if let headline = nonEmpty(story.headline) ?? nonEmpty(snapshot.chargeNeed.reason) {
-                                    Text(headline).fontWeight(.semibold)
-                                }
-                                if let assessment = nonEmpty(story.onTrack?.message) {
-                                    Text(assessment)
-                                }
-                                LabeledContent("Grid cost", value: euro(totals.gridCostEur))
-                                LabeledContent("Grid import", value: kwh(totals.importKwh))
-                                LabeledContent("Grid export", value: kwh(totals.exportKwh))
-                                LabeledContent("Solar", value: kwh(totals.solarKwh))
-                                LabeledContent("Battery charged", value: kwh(totals.chargeKwh))
-                                LabeledContent("Battery discharged", value: kwh(totals.dischargeKwh))
-                                LabeledContent("Powered by you", value: percent(totals.selfSufficiencyPct))
-                                if let recent = story.recentReview?.message, !recent.isEmpty {
-                                    Text(recent).foregroundStyle(.secondary)
-                                }
-                                ForEach(story.trustMarkers ?? [], id: \.self) { marker in
-                                    Label(marker, systemImage: "info.circle")
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .font(.subheadline)
-                            .padding(.top, 12)
-                        }
-                        .dashboardCard(theme)
-                    }
+                    energyTotals
                 }
             }
             .frame(maxWidth: 620)
             .padding(16)
             .frame(maxWidth: .infinity)
         }
-        .background(themeColor(theme.background).ignoresSafeArea())
-        .emsDemoBanner()
-        .navigationTitle("Battery plan")
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("dashboard.plan.detail")
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let summary = nonEmpty(plan.summary) {
+                Text(summary).font(.title3.weight(.semibold))
+            } else if let action = nonEmpty(plan.currentAction) {
+                LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
+            }
+        }
+        .dashboardCard(theme)
+    }
+
+    @ViewBuilder private var planDetails: some View {
+        let deviation = nonEmpty(plan.deviation.message).flatMap { $0 == plan.summary ? nil : $0 }
+        if deviation != nil || !plan.warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if let deviation {
+                    Text(deviation).font(.subheadline)
+                }
+                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                }
+            }
+            .dashboardCard(theme)
+        }
+
+        VStack(alignment: .leading, spacing: 10) {
+            LabeledContent("Home battery now", value: percent(snapshot.status.socPct ?? plan.currentSocPct))
+            LabeledContent("Reserve", value: percent(plan.reserveSocPct))
+            if let target = plan.targetSocPct {
+                LabeledContent("Battery target", value: percent(target))
+                if let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
+                    LabeledContent("Target deadline", value: deadline.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                }
+            }
+            if let topUp = plan.plannedGridTopupKwh {
+                LabeledContent("Planned grid top-up",
+                               value: topUp > 0.05 ? kwh(topUp) : String(localized: "None planned"))
+            }
+        }
+        .font(.subheadline)
+        .dashboardCard(theme)
+
+        DisclosureGroup("Why this plan?") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let action = nonEmpty(plan.currentAction) {
+                    LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action))
+                }
+                if let reason = nonEmpty(plan.currentReason) { Text(reason) }
+                if plan.reason != nil {
+                    DecisionReasonDetailsView(reason: plan.reason, theme: theme)
+                }
+                if let validation = snapshot.decision.planValidation {
+                    Text(validation.ok ? "Plan validation passed" : "Plan validation needs attention")
+                        .font(.headline)
+                    ForEach(Array(validation.findings.enumerated()), id: \.offset) { _, finding in
+                        Text(finding.message)
+                    }
+                }
+            }
+            .padding(.top, 12)
+        }
+        .dashboardCard(theme)
+        .accessibilityIdentifier("dashboard.plan.why")
+        Button("Ask for an explanation") {
+            requestHelp(HelpTopic(title: String(localized: "Battery plan"),
+                                  question: String(localized: "Why is the battery using this plan?"),
+                                  status: plan.status, date: snapshot.generatedAt))
+        }
+    }
+
+    @ViewBuilder private var energyTotals: some View {
+        if plan.status != "data_stale", let totals = story.totals {
+            DisclosureGroup("Plan energy and costs") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let headline = nonEmpty(story.headline) ?? nonEmpty(snapshot.chargeNeed.reason) {
+                        Text(headline).fontWeight(.semibold)
+                    }
+                    if let assessment = nonEmpty(story.onTrack?.message) {
+                        Text(assessment)
+                    }
+                    LabeledContent("Grid cost", value: euro(totals.gridCostEur))
+                    LabeledContent("Grid import", value: kwh(totals.importKwh))
+                    LabeledContent("Grid export", value: kwh(totals.exportKwh))
+                    LabeledContent("Solar", value: kwh(totals.solarKwh))
+                    LabeledContent("Battery charged", value: kwh(totals.chargeKwh))
+                    LabeledContent("Battery discharged", value: kwh(totals.dischargeKwh))
+                    LabeledContent("Powered by you", value: percent(totals.selfSufficiencyPct))
+                    if let recent = story.recentReview?.message, !recent.isEmpty {
+                        Text(recent).foregroundStyle(.secondary)
+                    }
+                    ForEach(story.trustMarkers ?? [], id: \.self) { marker in
+                        Label(marker, systemImage: "info.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.top, 12)
+            }
+            .dashboardCard(theme)
+        }
+    }
+
+    private func timeline(_ section: PlanTimeline.Section, chartHeight: CGFloat = 126) -> some View {
+        PlanTimeline(plan: plan, story: story,
+                     fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme,
+                     section: section, referenceDate: snapshot.generatedAt,
+                     chartHeight: chartHeight, selectedDate: $selectedDate)
+            .dashboardCard(theme)
     }
 }
 
@@ -842,9 +1940,16 @@ private struct PlanTimeline: View {
     let story: EnergyStorySnapshot
     let fixedTariff: Bool
     let theme: EMSTheme
+    let section: Section
+    let referenceDate: Date
+    var chartHeight: CGFloat = 126
+    @Binding var selectedDate: Date?
     @State private var chartSelection: Date?
-    @State private var selectedDate: Date?
     @State private var showsReadout = false
+
+    enum Section {
+        case full, preview, chart, controls
+    }
 
     private var actual: [BatteryPlanPoint] {
         plan.graph.actualSoc.isEmpty
@@ -884,30 +1989,27 @@ private struct PlanTimeline: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Battery charge").font(.headline).accessibilityAddTraits(.isHeader)
+            if section != .controls {
+                Text("Battery charge").font(.headline).accessibilityAddTraits(.isHeader)
+            }
             if let window, !times.isEmpty {
-                if (actual + forecast).contains(where: { point in
-                    point.socPct != nil && ISOTimestamp.parse(point.ts).map(window.contains) == true
-                }) {
-                    socChart(window)
-                    ViewThatFits(in: .horizontal) {
-                        HStack { legend }
-                        VStack(alignment: .leading) { legend }
-                    }
-                } else {
-                    Text("Battery measurements and forecast unavailable").foregroundStyle(.secondary)
+                if section != .controls {
+                    chargeChart(window)
                 }
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 12) {
-                        priceTrack(window)
-                        solarTrack(window)
-                        actionTrack(window)
-                    }
-                    .padding(.top, 8)
-                } label: {
-                    Text("Prices, solar and actions").frame(minHeight: 44, alignment: .leading)
+                if section == .preview, let date = focusedTime, let index = times.firstIndex(of: date) {
+                    timePicker(date, index: index)
+                    chargeReadings(at: date)
                 }
-                timeReadout
+                if section == .controls {
+                    Text("Read timeline by time").font(.headline).accessibilityAddTraits(.isHeader)
+                    timeDetails
+                }
+                if section == .full || section == .controls {
+                    tracks(window)
+                }
+                if section == .full {
+                    timeReadout
+                }
             } else {
                 Text("The timeline appears when planning data is available.").foregroundStyle(.secondary)
             }
@@ -920,12 +2022,39 @@ private struct PlanTimeline: View {
         }
     }
 
+    @ViewBuilder private func chargeChart(_ window: ClosedRange<Date>) -> some View {
+        if (actual + forecast).contains(where: { point in
+            point.socPct != nil && ISOTimestamp.parse(point.ts).map(window.contains) == true
+        }) {
+            socChart(window)
+            ViewThatFits(in: .horizontal) {
+                HStack { legend }
+                VStack(alignment: .leading) { legend }
+            }
+        } else {
+            Text("Battery measurements and forecast unavailable").foregroundStyle(.secondary)
+        }
+    }
+
+    private func tracks(_ window: ClosedRange<Date>) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                priceTrack(window)
+                solarTrack(window)
+                actionTrack(window)
+            }
+            .padding(.top, 8)
+        } label: {
+            Text("Prices, solar and actions").frame(minHeight: 44, alignment: .leading)
+        }
+    }
+
     @ViewBuilder private var legend: some View {
         if actual.contains(where: { $0.socPct != nil }) {
             Label("Measured", systemImage: "line.horizontal.3")
         }
         if forecast.contains(where: { $0.socPct != nil }) {
-            Label("Forecast", systemImage: "ellipsis")
+            Label("Forecast", systemImage: "minus")
         } else {
             Text("Forecast unavailable")
         }
@@ -954,7 +2083,8 @@ private struct PlanTimeline: View {
                     } else {
                         LineMark(x: .value("Time", point.date), y: .value("Charge", point.value),
                                  series: .value("Series", "forecast-\(run)"))
-                            .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                            // Same teal as measured, thinner: full contrast, and the width tells them apart.
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
                             .foregroundStyle(themeColor(theme.accent))
                     }
                 }
@@ -964,7 +2094,7 @@ private struct PlanTimeline: View {
             if let target = plan.targetSocPct {
                 RuleMark(y: .value("Target", target)).foregroundStyle(.secondary)
             }
-            if selectedDate != nil, let focusedTime {
+            if section != .full || selectedDate != nil, let focusedTime {
                 RuleMark(x: .value("Selected time", focusedTime)).foregroundStyle(.secondary)
             }
         }
@@ -978,7 +2108,7 @@ private struct PlanTimeline: View {
             }
         }
         .chartXSelection(value: $chartSelection)
-        .frame(height: 126)
+        .frame(height: chartHeight)
         .accessibilityHidden(true)
     }
 
@@ -997,8 +2127,9 @@ private struct PlanTimeline: View {
                 Chart {
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(.secondary)
                     ForEach(prices) { point in
+                        // Neutral bars: blue is kept for "cheap" (dashboard redesign phase 3).
                         BarMark(x: .value("Time", point.date), y: .value("Price", point.value), width: .fixed(3))
-                            .foregroundStyle(themeColor(theme.winter))
+                            .foregroundStyle(themeColor(theme.muted))
                     }
                 }
                 .planTrack(window)
@@ -1059,65 +2190,98 @@ private struct PlanTimeline: View {
 
     private var timeReadout: some View {
         DisclosureGroup(isExpanded: $showsReadout) {
-            if let date = focusedTime, let index = times.firstIndex(of: date) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Button {
-                            selectedDate = times[index - 1]
-                        } label: {
-                            Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
-                        }
-                        .disabled(index == 0)
-                        .accessibilityLabel("Previous time")
-                        Spacer()
-                        Text(date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Button {
-                            selectedDate = times[index + 1]
-                        } label: {
-                            Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
-                        }
-                        .disabled(index == times.count - 1)
-                        .accessibilityLabel("Next time")
-                    }
-                    LabeledContent("Measured", value: percent(actual.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
-                    LabeledContent("Forecast", value: percent(forecast.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
-                    let slot = slots.first { ISOTimestamp.parse($0.start) == date }
-                    LabeledContent("Electricity price", value: price(slot?.eurPerKwh))
-                    let solarPoint = solar.first { ISOTimestamp.parse($0.ts) == date }
-                    LabeledContent("Solar forecast", value: watts(solarPoint?.forecastW))
-                    if let measuredSolar = solarPoint?.actualW {
-                        LabeledContent("Measured solar", value: watts(measuredSolar))
-                    }
-                    if let block = actions.first(where: { block in
-                        guard let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) else { return false }
-                        return date >= start && date < end
-                    }) {
-                        LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(block.action))
-                    } else if let slot {
-                        LabeledContent("Battery action", value: DecisionReasonFormatting.actionLabel(slot.action))
-                    }
-                    Button("Ask about this time") {
-                        let action = actions.first {
-                            guard let start = ISOTimestamp.parse($0.start), let end = ISOTimestamp.parse($0.end)
-                            else { return false }
-                            return start <= date && date < end
-                        }?.action ?? slot?.action
-                        requestHelp(HelpTopic(title: String(localized: "Battery plan"),
-                                              question: String(localized: "What is the battery doing at this time?"),
-                                              status: action, date: date))
-                    }
-                }
-            }
+            timeDetails
         } label: {
             Text("Read timeline by time").frame(minHeight: 44, alignment: .leading)
+        }
+        .onAppear { showsReadout = selectedDate != nil }
+    }
+
+    @ViewBuilder private var timeDetails: some View {
+        if let date = focusedTime, let index = times.firstIndex(of: date) {
+            VStack(alignment: .leading, spacing: 6) {
+                timePicker(date, index: index)
+                chargeReadings(at: date)
+                let slot = slots.first { ISOTimestamp.parse($0.start) == date }
+                let action = actions.first { block in
+                    guard let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) else {
+                        return false
+                    }
+                    return date >= start && date < end
+                }
+                if let action {
+                    LabeledContent("Planned action", value: DecisionReasonFormatting.actionLabel(action.action))
+                } else if let slot {
+                    LabeledContent("Battery action", value: DecisionReasonFormatting.actionLabel(slot.action))
+                }
+                LabeledContent("Electricity price", value: price(slot?.eurPerKwh))
+                let solarPoint = solar.first { ISOTimestamp.parse($0.ts) == date }
+                LabeledContent("Solar forecast", value: watts(solarPoint?.forecastW))
+                if let measuredSolar = solarPoint?.actualW {
+                    LabeledContent("Measured solar", value: watts(measuredSolar))
+                }
+                Button("Ask about this time") {
+                    requestHelp(HelpTopic(title: String(localized: "Battery plan"),
+                                          question: String(localized: "What is the battery doing at this time?"),
+                                          status: action?.action ?? slot?.action, date: date))
+                }
+            }
+        }
+    }
+
+    private func timePicker(_ date: Date, index: Int) -> some View {
+        HStack {
+            Button {
+                selectedDate = times[index - 1]
+            } label: {
+                Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
+            }
+            .disabled(index == 0)
+            .accessibilityLabel("Previous time")
+            Spacer(minLength: 0)
+            Text(date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("dashboard.plan.selectedTime")
+            Spacer(minLength: 0)
+            Button {
+                selectedDate = times[index + 1]
+            } label: {
+                Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
+            }
+            .disabled(index == times.count - 1)
+            .accessibilityLabel("Next time")
+        }
+        .padding(.horizontal, 4)
+        .emsControlSurface(theme)
+    }
+
+    private func chargeReadings(at date: Date) -> some View {
+        Group {
+            LabeledContent("Measured", value: percent(actual.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
+            LabeledContent("Forecast", value: percent(forecast.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
         }
     }
 
     private var focusedTime: Date? {
-        guard let selectedDate else { return times.first }
-        return times.min { abs($0.timeIntervalSince(selectedDate)) < abs($1.timeIntervalSince(selectedDate)) }
+        guard let window else { return nil }
+        if let selectedDate, window.contains(selectedDate) {
+            return times.min { abs($0.timeIntervalSince(selectedDate)) < abs($1.timeIntervalSince(selectedDate)) }
+        }
+
+        if let latestMeasurement = chargeTimes(actual, in: window).max() {
+            return latestMeasurement
+        }
+        let forecastTimes = chargeTimes(forecast, in: window)
+        return forecastTimes.filter { $0 >= referenceDate }.min() ?? forecastTimes.max() ?? times.first
+    }
+
+    private func chargeTimes(_ points: [BatteryPlanPoint], in window: ClosedRange<Date>) -> [Date] {
+        points.compactMap { point in
+            guard point.socPct != nil, let date = ISOTimestamp.parse(point.ts), window.contains(date) else {
+                return nil
+            }
+            return date
+        }
     }
 
     private struct Sample: Identifiable {
@@ -1175,7 +2339,9 @@ struct CarPanel: View {
                 meterHint
             }
 
-            if carPlan.needsAnchor == true {
+            if carPlan.pausedForAway == true {
+                Text("away.carPaused").font(.footnote)
+            } else if carPlan.needsAnchor == true {
                 if carPlan.canOperate == false {
                     Text("No car charge estimate is available.").font(.footnote)
                 } else {
@@ -1210,17 +2376,15 @@ struct CarPanel: View {
     // MARK: sections
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Label("Car charging", systemImage: "bolt.car.fill")
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
-            Spacer(minLength: 8)
             if let name = carName {
                 Text(name)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(themeColor(theme.muted))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1260,7 +2424,7 @@ struct CarPanel: View {
             }
 
             if let advice = plan.advice, !advice.isEmpty {
-                Text(advice)
+                Text(dashboardStore.demoSessionActive ? String(localized: "Demo charging advice") : advice)
                     .font(.footnote)
                     .foregroundStyle(themeColor(theme.text))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1478,38 +2642,43 @@ struct CarPanel: View {
         return (min(max(base, 0), 100) / 5).rounded() * 5
     }
 
+    private var carClock: Date.FormatStyle {
+        let zone = carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        return Date.FormatStyle(timeZone: zone).hour().minute()
+    }
+
     private func agoText(_ hours: Double) -> String {
-        if hours < 1 { return "anchored just now" }
-        if hours < 48 { return "anchored \(Int(hours.rounded()))h ago" }
-        return "anchored \(Int((hours / 24).rounded()))d ago"
+        if hours < 1 { return String(localized: "anchored just now") }
+        if hours < 48 { return String(localized: "anchored \(Int(hours.rounded()))h ago") }
+        return String(localized: "anchored \(Int((hours / 24).rounded()))d ago")
     }
 
     private func deadlineTitle(_ deadline: CarDeadline) -> String {
         let pct = deadline.minPct.map { "\($0.formatted(.number.precision(.fractionLength(0))))%" } ?? "target"
         if let by = deadline.readyBy.flatMap(ISOTimestamp.parse) {
-            return "\(pct) by \(by.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+            return String(localized: "\(pct) by \(by.formatted(carClock.weekday(.abbreviated)))")
         }
         return pct
     }
 
     private func deadlineStyle(_ deadline: CarDeadline) -> (color: HexColor, icon: String, label: String) {
         if deadline.alreadyMet == true {
-            return (theme.accent, "checkmark.circle.fill", "Already charged enough for this.")
+            return (theme.accent, "checkmark.circle.fill", String(localized: "Already charged enough for this."))
         }
         if deadline.feasible == false {
-            return (theme.error, "exclamationmark.triangle.fill", "Not enough time to reach this — plug in sooner.")
+            return (theme.error, "exclamationmark.triangle.fill", String(localized: "Not enough time to reach this — plug in sooner."))
         }
         if let pending = deadline.pendingKwh, pending > 0.05 {
-            return (theme.amber, "hourglass", "Waiting for more price data for \(kwh(pending)).")
+            return (theme.amber, "hourglass", String(localized: "Waiting for more price data for \(kwh(pending))."))
         }
-        return (theme.winter, "clock.fill", "Charging planned to reach this in time.")
+        return (theme.winter, "clock.fill", String(localized: "Charging planned to reach this in time."))
     }
 
     private func windowRange(_ window: CarWindow) -> String {
         guard let start = window.start.flatMap(ISOTimestamp.parse) else { return "Charge window" }
-        let startLabel = start.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        let startLabel = start.formatted(carClock.weekday(.abbreviated))
         if let end = window.end.flatMap(ISOTimestamp.parse) {
-            return "\(startLabel)–\(end.formatted(.dateTime.hour().minute()))"
+            return "\(startLabel)–\(end.formatted(carClock))"
         }
         return startLabel
     }
@@ -1574,4 +2743,223 @@ private func euro(_ value: Double?) -> String {
 private func price(_ value: Double?) -> String {
     guard let value else { return "--" }
     return "\(value.formatted(.currency(code: "EUR")))/kWh"
+}
+
+
+/// Homeowner review gap 2: hold full, charge now, back to automatic. At home with a LAN login;
+/// away only when the admin allowed this phone (the server checks, the app explains a refusal).
+private struct BatteryControlSheet: View {
+    let client: APIClient
+    let watchOnly: Bool
+    let onChange: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var override: BatteryOverrideState?
+    @State private var mustCharge: MustChargeState?
+    @State private var holdHours = 4
+    @State private var targetSoc = 80
+    @State private var readyAt = Date().addingTimeInterval(2 * 3600)
+    @State private var busy = false
+    @State private var message: LocalizedStringKey?
+    @State private var succeeded = 0
+    @State private var failed = 0
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if override?.isHoldingFull == true, let until = override?.expiresAt.flatMap(Self.date) {
+                        Label("battery.control.holdingUntil \(until.formatted(date: .omitted, time: .shortened))",
+                              systemImage: "lock.fill")
+                    } else if mustCharge?.active == true {
+                        Label("battery.control.charging \(Int(mustCharge?.targetSoc ?? 0))",
+                              systemImage: "bolt.fill")
+                    } else {
+                        Label("battery.control.automatic", systemImage: "sparkles")
+                    }
+                } header: {
+                    Text("battery.control.now")
+                }
+                Section {
+                    Stepper("battery.control.hours \(holdHours)", value: $holdHours,
+                            in: 1...BatteryControl.maxHoldHours)
+                    Button("battery.control.hold") { run { _ = try await client.holdBatteryFull(hours: holdHours) } }
+                        .accessibilityIdentifier("batteryControl.hold")
+                } header: {
+                    Text("battery.control.holdTitle")
+                } footer: {
+                    Text("battery.control.holdHint")
+                }
+                Section {
+                    Stepper("battery.control.target \(targetSoc)", value: $targetSoc, in: 50...100, step: 10)
+                    DatePicker("battery.control.readyAt", selection: $readyAt, displayedComponents: .hourAndMinute)
+                    Button("battery.control.charge") {
+                        let deadline = APIClient.nextOccurrence(of: readyAt)
+                        run { _ = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline) }
+                    }
+                    .accessibilityIdentifier("batteryControl.charge")
+                } header: {
+                    Text("battery.control.chargeTitle")
+                } footer: {
+                    Text("battery.control.chargeHint")
+                }
+                Section {
+                    Button("battery.control.auto", role: .destructive) { run { try await client.returnToAutomatic() } }
+                        .accessibilityIdentifier("batteryControl.auto")
+                } footer: {
+                    if let message { Text(message) }
+                }
+            }
+            .disabled(busy)
+            // A choice that went through feels like it; one that failed feels different.
+            .sensoryFeedback(.success, trigger: succeeded)
+            .sensoryFeedback(.warning, trigger: failed)
+            .navigationTitle("battery.control.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        override = try? await client.fetchOverride()
+        mustCharge = try? await client.fetchMustCharge()
+    }
+
+    private func run(_ action: @escaping () async throws -> Void) {
+        busy = true
+        message = "battery.control.sending"
+        Task {
+            defer { busy = false }
+            var ok = false
+            do {
+                try await action()
+                ok = true
+                // Honest: in watch-only the choice is stored but the battery is not steered.
+                message = watchOnly ? "battery.control.saved" : "battery.control.done"
+                succeeded += 1
+                onChange()
+            } catch BatteryControlFailure.notAllowedAway {
+                message = "battery.control.notAllowed"
+            } catch BatteryControlFailure.forbidden {
+                message = "battery.control.forbidden"
+            } catch BatteryControlFailure.refused {
+                message = "battery.control.refused"
+            } catch RemoteAccessFailure.notAvailableAway {
+                message = "battery.control.notAllowed"
+            } catch RemoteAccessFailure.homeLoginRequired {
+                message = "battery.control.loginAtHome"
+            } catch {
+                message = "battery.control.failed"
+            }
+            if !ok { failed += 1 }
+            await load()
+        }
+    }
+
+    private static func date(_ iso: String) -> Date? {
+        // Python isoformat may carry microseconds, which ISO8601DateFormatter does not take.
+        let trimmed = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        return ISO8601DateFormatter().date(from: trimmed)
+    }
+
+}
+
+/// The battery ring on the status card (dashboard redesign phase 2): charge in the battery's teal,
+/// a dashed tick at the reserve, and what the plan promises underneath.
+private struct BatteryRingView: View {
+    let soc: Double?
+    let reserve: Double
+    let caption: String?
+    let theme: EMSTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fraction = min(max((soc ?? 0) / 100, 0), 1)
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(themeColor(theme.muted).opacity(0.25), lineWidth: 5)
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: fraction)
+                Rectangle()
+                    .fill(themeColor(theme.text))
+                    .frame(width: 2, height: 10)
+                    .offset(y: -25)
+                    .rotationEffect(.degrees(min(max(reserve, 0), 100) * 3.6))
+                    .opacity(0.8)
+            }
+            .frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Battery").font(.caption.weight(.semibold))
+                Text(soc.map { "\(Int($0.rounded()))%" } ?? "–")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(themeColor(theme.text))
+                if let caption {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(themeColor(theme.muted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Home battery")
+        .accessibilityValue(soc.map { value in
+            caption.map { "\(Int(value.rounded()))%, \($0)" } ?? "\(Int(value.rounded()))%"
+        } ?? String(localized: "Unavailable"))
+        .accessibilityIdentifier("dashboard.metric.battery")
+    }
+}
+
+/// The EMS server phrases a few status texts in one fixed language (mostly English, the
+/// start-up reason in Dutch). The app follows the iPhone language, so these are translated
+/// here from the stable cause key or the known server sentence. Unknown text, for example
+/// from a newer EMS, is shown as the server sent it.
+enum ServerCopy {
+    static func watchReason(cause: String?, serverText: String) -> String {
+        switch cause {
+        case "observing": return String(localized: "server.watch.observing")
+        case "mock": return String(localized: "server.watch.mock")
+        case "config_dry_run": return String(localized: "server.watch.config")
+        case "settings_dry_run":
+            if serverText.hasPrefix("Apply & restart pending") {
+                return String(localized: "server.watch.restartPending")
+            }
+            return String(localized: "server.watch.settings")
+        case "unarmed": return String(localized: "server.watch.unarmed")
+        case "no_live_prices": return String(localized: "server.watch.noLivePrices")
+        case "no_live_devices": return String(localized: "server.watch.noLiveDevices")
+        default: return serverText
+        }
+    }
+
+    /// Headlines from `home_state` in ems/readiness.py.
+    static func headline(_ text: String) -> String {
+        switch text {
+        case "Needs attention — battery or meter data is unavailable":
+            return String(localized: "server.headline.attention")
+        case "You're in manual control": return String(localized: "server.headline.manual")
+        case "All good — the battery is running the house":
+            return String(localized: "server.headline.allGood")
+        case "Topping up the battery": return String(localized: "server.headline.toppingUp")
+        case "Running the house on your battery": return String(localized: "server.headline.runningOnBattery")
+        case "Holding the battery for later": return String(localized: "server.headline.holding")
+        case "The battery is safe": return String(localized: "server.headline.safe")
+        case "Watching — topping up the battery": return String(localized: "server.headline.watching.toppingUp")
+        case "Watching — running the house on your battery":
+            return String(localized: "server.headline.watching.runningOnBattery")
+        case "Watching — holding the battery for later": return String(localized: "server.headline.watching.holding")
+        case "Watching — the battery is running the house":
+            return String(localized: "server.headline.watching.selfUse")
+        case "Watching — the battery is safe": return String(localized: "server.headline.watching.safe")
+        default: return text
+        }
+    }
 }

@@ -607,3 +607,20 @@ def test_finance_endpoint_week_totals_and_empty_days(tmp_path):
     assert [d["day"] for d in with_data] == ["2026-06-28"]
     assert abs(b["totals"]["saved_eur"] - (-0.03)) < 1e-9
     assert b["totals"]["days_with_prices"] == 1
+
+
+def test_report_endpoint_carries_costs_block(tmp_path):
+    """Insights redesign: /api/report gains an additive `costs` block (kWh per consumer, euros
+    where prices are stored); the year view and future windows carry none."""
+    db = str(tmp_path / "ems.sqlite")
+    _seed(db)
+    with TestClient(_app(db)) as c:
+        day = c.get("/api/report?period=day&date=2026-06-28").json()
+        year = c.get("/api/report?period=year&date=2026-06-28").json()
+        future = c.get("/api/report?period=day&date=2099-01-01").json()
+    costs = day["costs"]
+    assert costs["used_kwh"] > 0
+    assert {c["key"] for c in costs["by_consumer"]} <= {"car", "base", "house"}
+    assert isinstance(costs["expensive_moments"], list)
+    assert year["costs"] is None
+    assert future["costs"] is None

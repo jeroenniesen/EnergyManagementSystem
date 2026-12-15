@@ -24,6 +24,7 @@ import aiosqlite
 from ems.authn import VALID_TOKEN_TIERS, hash_token, new_token
 from ems.storage.history import _log, self_healing
 from ems.storage.settings import _BUSY_TIMEOUT_MS, _connection_is_dead  # reuse the shared helpers
+from ems.storage.sqlite_guard import run_pragma
 
 _SESSION_TTL = timedelta(days=30)
 _SESSION_REFRESH_WINDOW = timedelta(days=7)
@@ -95,6 +96,8 @@ class Principal:
     token_tier: str | None = None  # slice 5: access-token scope ('view'|'operate'|'admin'); None
     #                                for sessions and legacy pre-slice access tokens
     device_id: str | None = None  # #503: kind 'device', a paired phone (ems/remote/devices.py)
+    remote_control: bool = False  # a paired phone the admin allowed to control the battery
+    device_name: str | None = None  # the paired phone's name (audit)
 
 
 class UsernameTaken(Exception):
@@ -133,8 +136,8 @@ class AuthStore:
                     conn = aiosqlite.connect(self.db_path)
                     conn._thread.daemon = True  # see HistoryStore._connection() for rationale
                     db = await conn
-                    await db.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
-                    await db.execute("PRAGMA synchronous=NORMAL")  # WAL-safe; see HistoryStore
+                    await run_pragma(db, f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+                    await run_pragma(db, "PRAGMA synchronous=NORMAL")  # WAL-safe; see HistoryStore
                     self._db = db
         return self._db
 
@@ -203,7 +206,7 @@ class AuthStore:
 
     async def init(self) -> None:
         async with self._write_conn() as db:
-            await db.execute("PRAGMA journal_mode=WAL")
+            await run_pragma(db, "PRAGMA journal_mode=WAL")
             await db.execute(_USERS_DDL)
             await db.execute(_TOKENS_DDL)
             await db.execute(_TOKENS_HASH_INDEX_DDL)

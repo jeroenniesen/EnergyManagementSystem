@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 
 import type { EnergyStoryData, PlanProvenance } from "./EnergyStory";
+import { tr } from "./i18n";
 import {
   HOME_ACT,
   HOME_NIGHT_RESERVE,
@@ -9,7 +10,8 @@ import {
   INTELLIGENCE_COPY,
   COMMIT_SOLAR_P10_LABEL,
   nightReserveOverridesLearned,
-  PLANNER_PROVENANCE_LABEL,
+  intelligenceShort,
+  plannerProvenanceLabel,
 } from "./labels";
 import {
   ACTION_META,
@@ -22,26 +24,37 @@ import {
   SLOT_MS,
   slotTipRows,
   type BuyPool,
+  type PlanAction,
 } from "./planStoryModel";
+import { eur } from "./format";
 import { HOME_WHY_NOT_BUY } from "./labels";
 
+// Two ribbons can share a label ("discharge" and "self_consume" are both Zelfconsumptie in the
+// Nu line). In the legend each pattern needs its own words, so the discharge one uses its phrase.
+function legendLabel(action: PlanAction, present: readonly PlanAction[]): string {
+  const label = ACTION_META[action].label;
+  const clash = present.some((other) => other !== action && ACTION_META[other].label === label);
+  return clash && action === "discharge" ? ACTION_META[action].phrase : label;
+}
+
 const W = 1000;
-const H = 360;
-const PAD = { l: 58, r: 62, t: 30, b: 56 };
+const H = 372;
+const PAD = { l: 58, r: 62, t: 30, b: 68 };
 const PLOT_W = W - PAD.l - PAD.r;
 const PLOT_H = H - PAD.t - PAD.b;
 const PRICE_BAND_HEIGHT = PLOT_H * 0.24;
 const PRICE_BAND_TOP = PAD.t + PLOT_H - PRICE_BAND_HEIGHT;
-const ACTION_Y = PAD.t + PLOT_H + 10;
-const ACTION_H = 9;
-const ACTION_PATTERN_ANGLE = {
-  hold: 0,
-  solar_charge: 30,
-  grid_charge: 60,
-  discharge: 90,
-  self_consume: 120,
-  idle: 150,
-} as const;
+const ACTION_Y = PAD.t + PLOT_H + 8;
+const ACTION_H = 12;
+// Dagbaan (redesign 2026-12-14): the plan ribbon is solid and names itself in place. A label fits
+// when the window is wider than its text at the 12px desktop size; on a phone the chart text is
+// larger, so there the legend names every action instead (CSS, .legend-item-inplace).
+const RIBBON_LABEL_Y = ACTION_Y + ACTION_H + 13;
+const RIBBON_LABEL_CHAR_W = 6.6;
+const TIER_LABEL_MIN_W = 70;
+function ribbonLabelFits(label: string, width: number): boolean {
+  return width >= label.length * RIBBON_LABEL_CHAR_W + 10;
+}
 
 type PlanStoryProvenance =
   Partial<Omit<PlanProvenance, "intelligence">> & {
@@ -95,25 +108,31 @@ function ProvenanceCaption({
   ) {
     clauses.push({
       key: "forecast",
-      text: `${provenance.forecast_source} at ${provenance.solar_confidence_pct}% confidence`,
-      title: "The live solar forecast source feeding today's plan.",
+      text: tr(
+        `${provenance.forecast_source} (${provenance.solar_confidence_pct}% zeker)`,
+        `${provenance.forecast_source} at ${provenance.solar_confidence_pct}% confidence`,
+      ),
+      title: tr("De zonvoorspelling waarop het plan van vandaag rust.",
+        "The live solar forecast source feeding today's plan."),
     });
   }
   if (provenance?.planner) {
     clauses.push({
       key: "planner",
-      text: PLANNER_PROVENANCE_LABEL[provenance.planner] ?? provenance.planner,
-      title:
+      text: plannerProvenanceLabel(provenance.planner),
+      title: tr(
+        "Welke planner dit plan maakte: de vaste basisplanner, geen black box.",
         "Which planner actually produced this plan — the dependable rule-based/adaptive " +
-        "baseline, not a black box.",
+          "baseline, not a black box.",
+      ),
     });
   }
   if (provenance?.intelligence?.state) {
     clauses.push({
       key: "intelligence",
       text:
-        "scenario intelligence: " +
-        (INTELLIGENCE_COPY[provenance.intelligence.state]?.short ??
+        tr("scenario's: ", "scenario intelligence: ") +
+        (intelligenceShort(provenance.intelligence.state) ??
           provenance.intelligence.state),
       title:
         provenance.intelligence.reason ??
@@ -172,6 +191,18 @@ export function PlanStory({
     ? model.scale.x(hovered.startMs + SLOT_MS / 2)
     : null;
   const presentActions = [...new Set(model.slots.map((slot) => canonicalAction(slot.action)))];
+  // Which actions and price bands the chart already names in place (desktop width).
+  const ribbonLabels = model.actions.map((window) => {
+    const width = model.scale.x(window.end) - model.scale.x(window.start);
+    const label = legendLabel(window.action, presentActions);
+    return ribbonLabelFits(label, width) ? label : null;
+  });
+  const namedActions = new Set(
+    model.actions.filter((_, i) => ribbonLabels[i] != null).map((window) => window.action),
+  );
+  const namedTier = (tier: "cheap" | "expensive") =>
+    model.tierBands.some((band) => band.tier === tier && band.width >= TIER_LABEL_MIN_W);
+  const inplace = (named: boolean) => (named ? " legend-item-inplace" : "");
 
   const onMove = (event: React.MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -218,31 +249,39 @@ export function PlanStory({
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
         >
-          <defs>
-            {Object.entries(ACTION_PATTERN_ANGLE).map(([action, angle]) => (
-              <pattern
-                key={action}
-                id={`plan-story-ribbon-${action}`}
-                width="6"
-                height="6"
-                patternUnits="userSpaceOnUse"
-                patternTransform={`rotate(${angle})`}
-              >
-                <rect
-                  width="6"
-                  height="6"
-                  className={`plan-story-ribbon-base action-${action}`}
-                />
-                <line
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="6"
-                  className="plan-story-ribbon-line"
-                />
-              </pattern>
-            ))}
-          </defs>
+
+          {/* Dashboard alignment: cheap / expensive hours (server labels) as full-height bands,
+              named in place so no legend lookup is needed. */}
+          {model.tierBands.length > 0 && (
+            <g className="plan-story-tiers" data-testid="plan-story-tiers">
+              {model.tierBands.map((band) => (
+                <Fragment key={`${band.tier}-${band.startMs}`}>
+                  <rect
+                    data-testid="plan-story-tier-band"
+                    data-tier={band.tier}
+                    className={`plan-story-tier plan-story-tier-${band.tier}`}
+                    x={band.x}
+                    y={PAD.t}
+                    width={band.width}
+                    height={PLOT_H}
+                  />
+                  {band.width >= TIER_LABEL_MIN_W && (
+                    <text
+                      className={`plan-story-tier-label plan-story-tier-label-${band.tier}`}
+                      x={band.x + band.width / 2}
+                      y={PAD.t + 14}
+                      textAnchor="middle"
+                    >
+                      {(band.tier === "cheap" ? HOME_PLAN_STORY.bandCheap : HOME_PLAN_STORY.bandExpensive)(
+                        formatClock(band.startMs),
+                        formatClock(band.endMs),
+                      )}
+                    </text>
+                  )}
+                </Fragment>
+              ))}
+            </g>
+          )}
 
           <g className="plan-story-prices" data-testid="plan-story-prices">
             <line
@@ -254,13 +293,17 @@ export function PlanStory({
             />
             {model.spans.map((span) => {
               const price = model.slots[span.index].eur_per_kwh;
+              const tier = model.slots[span.index].price_tier;
+              const tierClass =
+                tier === "cheap" || tier === "expensive" ? ` plan-story-price-${tier}` : "";
               return typeof price === "number" && Number.isFinite(price) ? (
                 <rect
                   key={span.startMs}
                   data-testid="plan-story-price"
                   data-price-negative={price < 0 ? "true" : undefined}
+                  data-tier={tier ?? undefined}
                   className={`plan-story-price${
-                    price < 0 ? " plan-story-price-negative" : ""
+                    price < 0 ? " plan-story-price-negative" : tierClass
                   }`}
                   x={span.x + span.width * 0.23}
                   y={Math.min(priceY(price), priceY(0))}
@@ -270,10 +313,7 @@ export function PlanStory({
               ) : null;
             })}
             <text x={W - PAD.r} y={18} textAnchor="end">
-              {HOME_PLAN_STORY.priceRange(
-                model.minPrice.toFixed(2),
-                model.maxPrice.toFixed(2),
-              )}
+              {HOME_PLAN_STORY.priceRange(eur(model.minPrice), eur(model.maxPrice))}
             </text>
           </g>
 
@@ -371,7 +411,11 @@ export function PlanStory({
           {model.nowX != null && (
             <g className="plan-story-now" data-testid="plan-story-now">
               <line x1={model.nowX} x2={model.nowX} y1={PAD.t} y2={PAD.t + PLOT_H} />
-              <text x={model.nowX + 5} y={PAD.t + 14}>{HOME_PLAN_STORY.now}</text>
+              <text x={model.nowX + 5} y={PAD.t + (model.tierBands.length > 0 ? 32 : 14)}>
+                {typeof story.current_price_eur_per_kwh === "number"
+                  ? HOME_PLAN_STORY.nowPrice(eur(story.current_price_eur_per_kwh))
+                  : HOME_PLAN_STORY.now}
+              </text>
             </g>
           )}
 
@@ -379,23 +423,36 @@ export function PlanStory({
             className="plan-story-actions"
             data-testid="plan-story-actions"
           >
-            {model.actions.map((window) => {
+            {model.actions.map((window, i) => {
               const x = model.scale.x(window.start);
+              const width = model.scale.x(window.end) - x;
+              const label = ribbonLabels[i];
               return (
-                <rect
-                  key={`${window.start}-${window.action}`}
-                  data-testid="plan-story-action-segment"
-                  data-action={window.action}
-                  data-start-ms={window.start}
-                  data-end-ms={window.end}
-                  aria-hidden="true"
-                  x={x}
-                  y={ACTION_Y}
-                  width={model.scale.x(window.end) - x}
-                  height={ACTION_H}
-                  fill={`url(#plan-story-ribbon-${window.action})`}
-                  className={`plan-story-action-ribbon action-${window.action}`}
-                />
+                <Fragment key={`${window.start}-${window.action}`}>
+                  <rect
+                    data-testid="plan-story-action-segment"
+                    data-action={window.action}
+                    data-start-ms={window.start}
+                    data-end-ms={window.end}
+                    aria-hidden="true"
+                    x={x}
+                    y={ACTION_Y}
+                    width={width}
+                    height={ACTION_H}
+                    rx={3}
+                    className={`plan-story-action-ribbon action-${window.action}`}
+                  />
+                  {label && (
+                    <text
+                      data-testid="plan-story-action-label"
+                      className="plan-story-action-label"
+                      x={x + 2}
+                      y={RIBBON_LABEL_Y}
+                    >
+                      {label}
+                    </text>
+                  )}
+                </Fragment>
               );
             })}
           </g>
@@ -451,12 +508,32 @@ export function PlanStory({
       <div className="chart-legend" data-testid="plan-story-legend">
         <span className="legend-item"><span className="legend-line plan-story-actual-key" />{HOME_PLAN_STORY.recordedBattery}</span>
         <span className="legend-item"><span className="legend-line plan-story-forecast-key" />{HOME_PLAN_STORY.forecastBattery}</span>
+        {/* Only what the chart does not already name in place; on a phone, everything. */}
         {presentActions.map((action) => (
-          <span className="legend-item" key={action} data-action-cue={action}>
+          <span
+            className={`legend-item${inplace(namedActions.has(action))}`}
+            key={action}
+            data-action-cue={action}
+          >
             <span className={`legend-dot plan-story-legend-action action-${action}`} />
-            {ACTION_META[action].label}
+            {legendLabel(action, presentActions)}
           </span>
         ))}
+        {model.tierBands.some((band) => band.tier === "cheap") && (
+          <span className={`legend-item${inplace(namedTier("cheap"))}`} data-tier-cue="cheap">
+            <span className="legend-dot plan-story-tier-key plan-story-tier-cheap" />
+            {HOME_PLAN_STORY.legendCheap}
+          </span>
+        )}
+        {model.tierBands.some((band) => band.tier === "expensive") && (
+          <span
+            className={`legend-item${inplace(namedTier("expensive"))}`}
+            data-tier-cue="expensive"
+          >
+            <span className="legend-dot plan-story-tier-key plan-story-tier-expensive" />
+            {HOME_PLAN_STORY.legendExpensive}
+          </span>
+        )}
       </div>
 
       {nightReserveConfiguredKwh != null && nightReserveLearnedKwh != null && (

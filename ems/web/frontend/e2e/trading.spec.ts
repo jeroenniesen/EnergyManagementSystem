@@ -71,7 +71,7 @@ test.describe("Trading view", () => {
     await page.goto("/#trading");
     await expect(page.getByTestId("trading-view")).toBeVisible();
     // Trading lives under Kansen in the five-item nav (UX review PR 8).
-    await expect(page.getByTestId("nav-opportunities")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("nav-insights")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("trading-live-label")).toContainText("Writes blocked");
     await expect(page.getByTestId("trading-eval-reason")).toContainText("trading staat uit");
     await expect(page.getByTestId("trading-eval-projection")).toContainText("not the act decision");
@@ -79,7 +79,7 @@ test.describe("Trading view", () => {
     await expect(page.getByTestId("trading-eval-projection")).toContainText("Plan validator: valid");
     await expect(page.getByTestId("trading-enabled")).toBeVisible();
     await expect(page.getByTestId("trading-arm")).toBeVisible();
-    await expect(page.getByTestId("trading-step-dry_run")).toContainText("✗");
+    await expect(page.getByTestId("trading-step-dry_run")).toContainText("ontbreekt");
     await expect(page.getByTestId("trading-arm-step2-missing")).toContainText(
       "Ontbreekt: stap 2 — bekijk de dry-run",
     );
@@ -128,7 +128,7 @@ test.describe("Trading view", () => {
       });
     });
     await page.goto("/#trading");
-    await expect(page.getByTestId("trading-step-dry_run")).toContainText("✓");
+    await expect(page.getByTestId("trading-step-dry_run")).toContainText("voltooid");
     await page.getByTestId("trading-arm").click();
     await expect(page.getByTestId("trading-arm-confirm")).toBeVisible();
     await page.getByTestId("trading-arm-confirm").click();

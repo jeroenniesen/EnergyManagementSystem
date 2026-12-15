@@ -1,7 +1,8 @@
 """Daily export of the relay state to blob storage (#500).
 
 Table Storage has no point-in-time restore. Once a day the host runs ``ems-relay export``,
-which writes one JSON document with all Minis, invites (hashes only) and the recent audit log
+which writes one JSON document with all Minis, invites (hashes only), portal accounts and the
+recent audit log
 to the ``exports`` container (lifecycle: 30 days, plus blob soft delete). Nonces are not
 exported: they expire within minutes.
 
@@ -31,6 +32,9 @@ async def snapshot(store: Store, now: dt.datetime) -> dict[str, Any]:
         "exported_at": now.isoformat(),
         "minis": [dataclasses.asdict(m) for m in await store.list_minis()],
         "invites": [dataclasses.asdict(i) for i in await store.list_invites()],
+        # Portal logins, with their scrypt hashes and TOTP secrets: a restore needs them, and
+        # the export container is private to the relay's identity.
+        "accounts": [dataclasses.asdict(a) for a in await store.list_accounts()],
         "audit": [dataclasses.asdict(e) for e in await store.list_audit(AUDIT_LIMIT)],
     }
 

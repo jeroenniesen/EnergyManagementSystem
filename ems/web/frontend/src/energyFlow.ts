@@ -1,0 +1,62 @@
+import type { EnergyStoryData } from "./EnergyStory";
+
+export type Meter = {
+  grid_power_w: number | null;
+  solar_power_w: number | null;
+  battery_power_w: number | null;
+  house_load_w: number | null;
+  non_ev_load_w: number | null;
+  battery_reachable?: boolean | null;
+};
+export type Channel = "solar" | "grid" | "battery" | "car" | "home";
+export type Flows = Record<Channel, number | null>;
+
+// All lines start at the junction. Negative means towards the junction.
+const finite = (v: number | null) => (Number.isFinite(v) ? v : null);
+const source = (v: number | null) => (v == null ? null : finite(-v));
+const demand = (v: number | null) => (v != null && v >= 0 ? finite(v) : null);
+
+export function currentFlows(m: Meter, freshness: Record<string, string> | null): Flows {
+  const available = (name: string) => !freshness?.[name] || freshness[name] === "fresh";
+  const solar = available("solar") ? source(demand(m.solar_power_w)) : null;
+  const grid = available("grid") ? source(m.grid_power_w) : null;
+  const battery = available("battery") && m.battery_reachable !== false ? source(m.battery_power_w) : null;
+  // Both loads are reconstructed from the same three readings.
+  const total = solar != null && grid != null && battery != null ? demand(m.house_load_w) : null;
+  const home = available("ev") && total != null ? demand(m.non_ev_load_w) : null;
+  const car = total != null && home != null ? demand(total - home) : null;
+  return { solar, grid, battery, car, home: car == null ? total : home };
+}
+
+export type Frame = {
+  time: number;
+  kind: "measured" | "forecast";
+  flows: Flows;
+  soc: number | null;
+  price: number | null;
+};
+export function flowFrames(story: EnergyStoryData | null): Frame[] {
+  if (story?.window !== "next") return [];
+  const byTime = new Map<number, Frame>();
+  // The recorded part wins at the join. Never infer an EV split from combined load.
+  for (const kind of ["forecast", "measured"] as const) {
+    for (const slot of (kind === "forecast" ? story.slots : story.recent) ?? []) {
+      const time = Date.parse(slot.start);
+      if (!Number.isFinite(time)) continue;
+      byTime.set(time, {
+        time,
+        kind,
+        soc: finite(slot.soc_pct),
+        price: finite(slot.eur_per_kwh),
+        flows: {
+          solar: source(demand(slot.solar_w)),
+          grid: source(slot.grid_w),
+          battery: source(slot.battery_w),
+          home: demand(slot.load_w),
+          car: null,
+        },
+      });
+    }
+  }
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}

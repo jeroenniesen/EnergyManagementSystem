@@ -150,13 +150,14 @@ class RelayService:
     # invites ------------------------------------------------------------------------------
 
     async def create_invite(self, note: str = "", hours: int | None = None,
-                            actor: str = "cli") -> tuple[str, Invite]:
+                            actor: str = "cli", account_id: str = "") -> tuple[str, Invite]:
         hours = hours or self.cfg.invite_ttl_hours
         if not 1 <= hours <= 168:
             raise ValueError("hours must be 1..168")
         code = crypto.new_invite_code()
         now = self.clock()
-        inv = Invite(crypto.invite_hash(code), now, now + hours * 3600, note[:200], actor)
+        inv = Invite(crypto.invite_hash(code), now, now + hours * 3600, note[:200], actor[:100],
+                     account_id=account_id)
         await self.store.create_invite(inv)
         await self._audit(actor, "invite.created", inv.code_hash[:12], note[:200])
         return code, inv

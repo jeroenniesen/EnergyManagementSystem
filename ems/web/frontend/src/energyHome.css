@@ -1,0 +1,303 @@
+/* Shared with the native dashboard. Keep business-specific status colours intact. */
+.energy-dashboard {
+  max-width: 1180px;
+}
+.energy-layout {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.energy-side {
+  min-width: 0;
+}
+.energy-layout .energy-side > :last-child {
+  margin-bottom: 0;
+}
+.energy-side .money-card-facts li {
+  white-space: normal;
+}
+.energy-side .money-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+.energy-side .money-card-facts {
+  text-align: left;
+}
+.energy-layout .energy-side > :is(.price-now, .usage-today, .todays-move, .money-card) {
+  box-shadow: var(--shadow);
+  border: 0;
+}
+@media (min-width: 920px) {
+  .energy-layout {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  }
+}
+.energy-hero {
+  --tint: #86ccf1;
+  min-width: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 17%, var(--panel)), var(--panel) 62%);
+  box-shadow: var(--shadow);
+  margin: 0;
+  gap: 10px;
+}
+.energy-hero.sky-band-night {
+  --tint: #738cce;
+}
+.energy-hero:is(.sky-band-dawn, .sky-band-dusk) {
+  --tint: #ffbd80;
+}
+.energy-hero.band-fault {
+  border: 2px solid var(--amber);
+}
+.energy-hero .hero-control-row {
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.energy-hero .hero-verdict {
+  letter-spacing: -0.04em;
+}
+.energy-hero .battery-ring {
+  width: auto;
+  flex-direction: row;
+  position: relative;
+}
+.energy-hero .battery-ring :is(svg, .battery-ring-text) {
+  width: 55px;
+  height: 55px;
+}
+.energy-hero .battery-ring-pct {
+  font-size: 0.875rem;
+}
+.energy-hero .battery-ring-caption {
+  text-align: left;
+  color: var(--muted);
+}
+.power-map {
+  container-type: inline-size;
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.flow-tools,
+.flow-chart div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.flow-tools {
+  font-size: 0.82rem;
+}
+.flow-tools strong {
+  margin-right: auto;
+}
+.flow-tools button {
+  border: none;
+  border-radius: 12px;
+  padding: 6px 9px;
+  min-height: 40px;
+  color: var(--accent-text);
+  background: var(--panel);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.flow-scene {
+  position: relative;
+  width: 100%;
+  max-width: 530px;
+  aspect-ratio: 400/252;
+  margin: auto;
+}
+.flow-scene > img,
+.flow-scene > svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.flow-pin {
+  width: max-content;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  justify-items: start;
+  font: inherit;
+  font-size: clamp(0.72rem, 3cqw, 0.83rem);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--panel);
+  color: var(--text);
+  min-height: 44px;
+  min-width: 22%;
+  padding: 6px 8px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px #09291e17;
+}
+.flow-pin span {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  gap: 4px;
+}
+.flow-pin i {
+  display: flex;
+}
+.flow-pin b {
+  letter-spacing: -0.025em;
+  font-size: clamp(0.875rem, 3.8cqw, 1.05rem);
+}
+.flow-solar {
+  left: 16%;
+  top: 17%;
+}
+.flow-grid {
+  left: 84%;
+  top: 17%;
+}
+.flow-battery {
+  left: 16%;
+  top: 80%;
+}
+.flow-car {
+  left: 84%;
+  top: 80%;
+}
+.flow-pin.flow-home {
+  left: 50%;
+  top: 87%;
+  justify-items: center;
+  container-type: normal;
+}
+.flow-pin:is(:hover, [aria-pressed="true"]),
+.flow-tools button:hover {
+  outline: 2px solid var(--accent-text);
+}
+.flow-detail {
+  background: var(--panel-2);
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 0.9rem;
+}
+.flow-chart {
+  position: relative;
+}
+.flow-chart svg {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+.flow-chart input {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 56px;
+  opacity: 0;
+  margin: 0;
+  cursor: ew-resize;
+}
+.flow-chart:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 3px;
+}
+.flow-chart div,
+.power-map small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+@keyframes energy-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .power-map[data-motion="true"] .flow-pulse {
+    animation: energy-flow linear infinite;
+  }
+}
+@container (max-width:335px) {
+  .flow-pin {
+    padding: 4px 5px;
+  }
+  .flow-pin svg {
+    width: 13px;
+    height: 13px;
+  }
+}
+@container (max-width:266px) {
+  .flow-scene {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    aspect-ratio: auto;
+  }
+  .flow-scene > img {
+    position: static;
+    grid-column: 1/-1;
+  }
+  .flow-scene > svg {
+    display: none;
+  }
+  .flow-scene .flow-pin {
+    width: auto;
+    position: static;
+    transform: none;
+    justify-items: center;
+  }
+}
+@media (max-width: 540px) {
+  .energy-hero {
+    padding: 12px;
+  }
+  .energy-hero .control-pill {
+    padding: 0 10px;
+    font-size: 0.86rem;
+  }
+}
+
+.flow-motion {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-motion {
+    display: none;
+  }
+}
+.flow-legend {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.flow-legend span:before {
+  display: inline-block;
+  content: "";
+  width: 10px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--summer);
+  margin-right: 4px;
+}
+.flow-legend span + span:before {
+  height: 3px;
+  vertical-align: middle;
+  background: var(--accent-text);
+}
+@container (max-width:360px) {
+  .flow-chart div {
+    font-size: 0.72rem;
+  }
+  .flow-tools button {
+    padding-inline: 6px;
+  }
+}

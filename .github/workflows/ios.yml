@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "ios/**"
+      - ".github/workflows/ios.yml"
   push:
     branches: [main]
     paths:
@@ -19,13 +20,17 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Keep in step with XCODE_VERSION in testflight.yml.
+  XCODE_VERSION: "27.2"
+
 jobs:
   ios:
     name: iOS (swift test)
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # #251: privacy manifests must be well-formed plists (TestFlight required-reason APIs).
       - name: Lint PrivacyInfo.xcprivacy
@@ -136,6 +141,19 @@ jobs:
             plutil -extract CFBundleShortVersionString raw -o - "$f" | grep -qx '$(MARKETING_VERSION)'
             plutil -extract CFBundleVersion raw -o - "$f" | grep -qx '$(CURRENT_PROJECT_VERSION)'
           done
+          # Embedded EMSControlCore.framework needs a version too, or the TestFlight upload is
+          # rejected ("missing plist key CFBundleShortVersionString").
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("ios/EMSControl/EMSControl.xcodeproj/project.pbxproj").read_text()
+          core = [b for b in re.findall(r"buildSettings = \{(.*?)\};", text, flags=re.S)
+                  if "PRODUCT_NAME = EMSControlCore;" in b]
+          assert len(core) == 2, len(core)
+          for b in core:
+              assert "MARKETING_VERSION = " in b and "CURRENT_PROJECT_VERSION = " in b, b
+          print("EMSControlCore versions OK")
+          PY
           # Shared App Group in both entitlements (Debug + Release).
           for f in \
             ios/EMSControl/Sources/EMSControlApp/EMSControl.entitlements \
@@ -191,3 +209,43 @@ jobs:
       - name: swift test
         working-directory: ios/EMSControl
         run: swift test
+
+  # The app target is not part of `swift test` above, so a SwiftUI change could only break at
+  # TestFlight time. Compile it for the simulator, unsigned, with the same Xcode 27 the
+  # TestFlight workflow uses.
+  app-build:
+    name: iOS app compiles (simulator, unsigned)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Pinned, not "newest on the runner": App Store Connect has refused uploads from a freshly
+      # released Xcode for hours (Xcode 27.2, Oct 2026), and a new runner image must not change
+      # the toolchain of a release silently. Bump XCODE_VERSION on purpose, in one place.
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          set -euo pipefail
+          xcode=$(ls -d "/Applications/Xcode_${XCODE_VERSION}.app" "/Applications/Xcode_${XCODE_VERSION}".[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | head -1 || true)
+          if [ -z "$xcode" ]; then
+            echo "::error::Xcode ${XCODE_VERSION} is not installed on this runner. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          got=$(xcodebuild -version | awk 'NR==1{print $2}')
+          case "$got" in "$XCODE_VERSION"|"$XCODE_VERSION".*) ;; *) echo "::error::expected Xcode ${XCODE_VERSION}, got ${got}"; exit 1;; esac
+          # The iPhone Duo layout (DuoViewport.swift) sits behind `#if compiler(>=6.4.1)`. An older
+          # toolchain compiles it out silently and the Duo then shows the app letterboxed, as an
+          # iPhone app in one narrow column (v0.3.0). Fail instead of shipping that.
+          printf '#if !compiler(>=6.4.1)\n#error("Swift 6.4.1 (Xcode 27.1) or newer is needed for the iPhone Duo layout")\n#endif\n' > "$RUNNER_TEMP/duo-toolchain.swift"
+          xcrun swiftc -typecheck "$RUNNER_TEMP/duo-toolchain.swift"
+      - name: xcodebuild build
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ios/EMSControl/EMSControl.xcodeproj \
+            -scheme EMSControl \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO

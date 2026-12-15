@@ -24,7 +24,7 @@ describe("journey screens follow the UI language", () => {
     expect(homeHeadlineNl("All good — topping up the battery")).toBe("Alles goed — Batterij bijladen");
     setLangForTests("en");
     expect(HOME_TILE.savings.label).toBe("Saved");
-    expect(HOME_ACT.calm).toBe("Nothing to do.");
+    expect(HOME_ACT.calm).toBe("You don't need to do anything.");
     expect(homeHeadlineNl("All good — topping up the battery")).toBe("All good — topping up the battery");
     expect(frameSavedToday({ status: "measuring" } as never).value).toBe("Still measuring");
     expect(formatLaatstBekend(null)).toBe("Last known —");
@@ -44,7 +44,7 @@ describe("journey screens follow the UI language", () => {
     expect(batteryActionLabel("grid_charge")).toBe("Charging from the grid");
     expect(scoreCaption("co2", 90)).toBe("Barely any fossil power");
     expect(formatBatteryActionWhy(reason, "grid_charge", { dryRun: false })).toBe(
-      "EMS is charging from the grid now. Expected benefit ≈ €0.42.",
+      "We're charging from the grid now. Expected benefit ≈ €0.42.",
     );
   });
 });

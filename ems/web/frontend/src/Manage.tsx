@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 // Manage view (feat/ux-batch-3): folds the three operator surfaces — Settings, System, Audit —
 // behind one top-level nav item with a slim segmented sub-nav. The user's words: they're "often
 // used together and eat menu space." Settings/AuditView are mounted UNCHANGED. SystemView gets one
@@ -32,10 +33,13 @@ export function Manage({
   onTab,
   onSettingsSaved,
   settingsSection,
+  settingsRevision = 0,
   canOperate = true,
   isAdmin = false,
   identityAuth = false,
   user = null,
+  onHome,
+  strategy,
 }: {
   tab: ManageTab;
   // `section` is an optional second argument so this same callback can also carry a Settings
@@ -45,6 +49,8 @@ export function Manage({
   onSettingsSaved?: (values: Record<string, number | boolean | string>) => void;
   // Which Settings section to open on mount — threaded straight to Settings' `initialSection`.
   settingsSection?: string;
+  /** Bumped by App after the strategy card saves, so Settings re-reads strategy.mode. */
+  settingsRevision?: number;
   // Reader read-only mode + admin panel gating (auth slice 2 web) — threaded straight to Settings,
   // the only sub-tab with mutating controls or an admin-only surface (System/Audit are read-only).
   canOperate?: boolean;
@@ -53,6 +59,11 @@ export function Manage({
   identityAuth?: boolean;
   // Signed-in user (identity auth) for the Profile tab; null in legacy shared-token mode.
   user?: { username: string; role: string } | null;
+  // Setup's end screen "Go to the overview" (#295).
+  onHome?: () => void;
+  // The season strategy control (Automatisch / Zomer / Winter) lives at the top of Settings, not
+  // on Thuis: it is a setting, not today's battery control (dashboard redesign 2026-12-13).
+  strategy?: ReactNode;
 }) {
   const { s } = useI18n();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -109,16 +120,21 @@ export function Manage({
         aria-labelledby={`manage-tab-${tab}`}
         data-testid="manage-panel"
       >
+        {tab === "settings" && strategy}
         {tab === "settings" && (
           <Settings
+            key={settingsRevision}
             onSaved={onSettingsSaved}
             initialSection={settingsSection}
             canOperate={canOperate}
             isAdmin={isAdmin}
             identityAuth={identityAuth}
+            onOpenSetup={() => onTab("setup")}
           />
         )}
-        {tab === "setup" && <Setup onOpenSettings={(section) => onTab("settings", section)} />}
+        {tab === "setup" && (
+          <Setup onOpenSettings={(section) => onTab("settings", section)} onDone={onHome} />
+        )}
         {tab === "golive" && <GoLive onOpenSettings={(section) => onTab("settings", section)} />}
         {tab === "system" && <SystemView onNavigate={onTab} />}
         {tab === "audit" && <AuditView />}

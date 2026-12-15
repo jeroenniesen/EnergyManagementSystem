@@ -5,8 +5,8 @@ Two implementations: :mod:`.sqlite` (local development, tests, hosting outside A
 ``tests/test_store_contract.py``.
 
 The store holds no energy data: Minis (public keys, status), hashed invites, nonces, the audit
-log and push handles (#502: a phone's APNs token, bound to one Mini). Admin accounts arrive with the
-admin portal.
+log, push handles (#502: a phone's APNs token, bound to one Mini) and portal accounts (admins and
+households that signed up; passwords only as scrypt hashes).
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ class Invite:
     used_at: float | None = None
     used_by: str | None = None
     revoked_at: float | None = None
+    account_id: str = ""  # the household account that made it ("" = made by an admin or the CLI)
 
     def usable(self, now: float) -> bool:
         return self.used_at is None and self.revoked_at is None and now < self.expires_at
@@ -60,6 +61,26 @@ class PushHandle:
 
 
 @dataclass
+class Account:
+    """A portal login: an admin, or a household that signed up (portal, self sign-up)."""
+
+    account_id: str
+    email: str  # lower-cased; unique
+    role: str  # "admin" | "user"
+    password_hash: str
+    created_at: float
+    status: str = "pending"  # "pending" (awaits approval) | "active" | "disabled"
+    name: str = ""
+    totp_secret: str = ""  # base32; admins always have one
+    approved_at: float | None = None
+    disabled_at: float | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.status == "active"
+
+
+@dataclass
 class AuditEvent:
     ts: float
     actor: str
@@ -74,6 +95,10 @@ class StoreError(Exception):
 
 class MiniIdTaken(StoreError):
     """The pre-generated mini id already exists; retry with a new one."""
+
+
+class AccountExists(Exception):
+    """An account with that e-mail address (or id) already exists."""
 
 
 class Store(Protocol):
@@ -112,6 +137,18 @@ class Store(Protocol):
         ...
 
     async def purge_nonces(self, now: float) -> int: ...
+
+    async def create_account(self, account: Account) -> None:
+        """Insert; ``AccountExists`` when the e-mail address or id is taken."""
+        ...
+
+    async def get_account(self, account_id: str) -> Account | None: ...
+    async def get_account_by_email(self, email: str) -> Account | None: ...
+    async def list_accounts(self) -> list[Account]: ...
+
+    async def update_account(self, account: Account) -> None:
+        """Overwrite the mutable fields (all but id, e-mail and created_at)."""
+        ...
 
     async def append_audit(self, event: AuditEvent) -> None: ...
     async def list_audit(self, limit: int = 100) -> list[AuditEvent]: ...

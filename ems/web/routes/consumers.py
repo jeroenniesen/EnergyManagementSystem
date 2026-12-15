@@ -34,7 +34,7 @@ from ems.consumers.start_advice import (
     remember_accepted_window,
     scoring_from_settings,
 )
-from ems.detectors import appliance_advice
+from ems.detectors import appliance_advice, appliance_advice_ahead
 from ems.settings import effective_settings, normalize_ha_url
 from ems.sources.prices import MockPriceSource
 from ems.web.context import AppContext
@@ -364,7 +364,12 @@ def build_router(
         return gather_consumers(wired, ctx.settings_cache)
 
     @router.get("/api/appliance-tip")
-    def current_appliance_tip() -> dict:
+    def current_appliance_tip(horizon: str | None = None) -> dict:
+        if horizon == "24h":
+            # Dashboard alignment: ONE wash advice for the web Home and the app (next 24 h,
+            # same scoring as the push). Shown regardless of the push setting; demo prices are
+            # fine for a display-only card. No horizon → the original today-only contract.
+            return ahead_tip()
         if (ctx.dev_mode in ("mock", "replay") or ctx.price_source is None
                 or isinstance(ctx.price_source, MockPriceSource)
                 or not ctx.settings_cache.get("notify.appliance_tip", True)):
@@ -380,6 +385,23 @@ def build_router(
         if tip is not None:
             tip["time_zone"] = ctx.site_tz.key
         return {"advice": tip}
+
+    def ahead_tip() -> dict:
+        empty = {"advice": None, "horizon_hours": 24}
+        if ctx.price_source is None or getattr(ctx.price_source, "serving_fixed_backup", False):
+            return empty
+        now = current_time()
+        slots = price_slots()
+        if not slots:
+            return empty
+        inputs = gather_appliance_tip_inputs(ctx, now, slots, advice_inputs)
+        tip = appliance_advice_ahead(
+            slots, now=now.astimezone(ctx.site_tz), scoring=inputs["scoring"],
+            min_saving_eur=inputs["min_saving_eur"],
+        )
+        if tip is not None:
+            tip["time_zone"] = ctx.site_tz.key
+        return {"advice": tip, "horizon_hours": 24}
 
     @router.get("/api/consumers/start-advice")
     def get_start_advice() -> dict:

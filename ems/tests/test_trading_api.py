@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ems.control.mode_controller import ModeController
@@ -26,6 +27,13 @@ AMS = ZoneInfo("Europe/Amsterdam")
 _ARM_STEP2_DETAIL = "Ontbreekt: stap 2 — bekijk de dry-run"
 _FROZEN_REVIEWED_AT = "2026-03-15T10:00:00+00:00"
 
+
+
+@pytest.fixture(autouse=True)
+def _go_live_ready(monkeypatch):
+    """These tests turn control ON as setup; the go-live checklist is covered in test_go_live.py."""
+    from ems.control import go_live
+    monkeypatch.setattr(go_live, "evaluate", lambda _inp: go_live.GoLiveReadiness(ready=True))
 
 def _fresh_tracker() -> FreshnessTracker:
     now = datetime.now(UTC)

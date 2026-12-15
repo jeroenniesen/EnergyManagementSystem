@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openKansen } from "./insights-nav";
 import AxeBuilder from "@axe-core/playwright";
 
 const REPORT = {
@@ -98,7 +99,7 @@ test.describe("Consumers start advice (#333)", () => {
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await expect(page.getByTestId("opportunities")).toBeVisible();
     const tip = page.getByTestId("consumer-mock-washer-1-start-advice");
     await expect(tip).toBeVisible();
@@ -175,7 +176,7 @@ test.describe("Consumers start advice (#333)", () => {
       });
     });
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     await expect(page.getByTestId("opportunities")).toBeVisible();
     await expect(page.getByTestId("consumers-card")).toBeVisible();
     const results = await new AxeBuilder({ page })
@@ -260,7 +261,7 @@ test.describe("Consumers start advice (#333)", () => {
       }),
     );
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
+    await openKansen(page);
     const accept = page.getByRole("button", { name: "Ik start hier" });
     await expect(accept).toBeVisible();
     await accept.click();

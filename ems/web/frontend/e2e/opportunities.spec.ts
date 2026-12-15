@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openKansen } from "./insights-nav";
 
 // UX review PR 5 — Kansen: ranked, simulated opportunities; nothing is written from this view.
 const OPPS = {
@@ -35,13 +36,12 @@ test.describe("Kansen (opportunities)", () => {
 
   test("ranks opportunities with yearly figure, evidence, trade-off and what was tried", async ({ page }) => {
     await page.goto("/");
-    await page.getByTestId("nav-opportunities").click();
-    await expect(page).toHaveURL(/#opportunities$/);
+    await openKansen(page);
     const list = page.getByTestId("opp-list");
     await expect(list.locator("> li")).toHaveCount(3);
     await expect(list.locator("> li").first()).toHaveAttribute("data-testid", "opp-export_model_unconfirmed");
     // Headline is the measured-window simulation; the yearly figure is a visible, caveated extrapolation.
-    await expect(page.getByTestId("opp-solar_confidence_up-window")).toHaveText("≈ €1.40 in 14 dagen");
+    await expect(page.getByTestId("opp-solar_confidence_up-window")).toHaveText("≈ €\u00a01,40 in 14 dagen");
     await expect(page.getByTestId("opp-solar_confidence_up-evidence")).toContainText("Simulatie");
     await expect(page.getByTestId("opp-solar_confidence_up-annual")).toContainText("≈ €35 per jaar");
     await expect(page.getByTestId("opp-solar_confidence_up-annual")).toContainText("seizoen");
@@ -50,7 +50,7 @@ test.describe("Kansen (opportunities)", () => {
     await expect(page.getByTestId("opp-negative_price_soak-evidence")).toContainText("weinig data");
     await page.getByTestId("opp-tried").locator("summary").click();
     await expect(page.getByTestId("opp-tried")).toContainText(
-      "Wees voorzichtiger met de zonverwachting: had €0.60 meer gekost",
+      "Wees voorzichtiger met de zonverwachting: had €\u00a00,60 meer gekost",
     );
     // Offered items never appear under "without a gain".
     await expect(page.getByTestId("opp-tried")).not.toContainText("Laad bij negatieve prijzen");
@@ -78,7 +78,7 @@ test.describe("Kansen (opportunities)", () => {
     await page.goto("/#opportunities");
     await page.getByTestId("opp-solar_confidence_up-simulate").click();
     await expect(page.getByTestId("opp-calc")).toBeFocused();
-    await expect(page.getByTestId("whatif-verdict")).toContainText("≈ €1.40 bespaard");
+    await expect(page.getByTestId("whatif-verdict")).toContainText("≈ €\u00a01,40 bespaard");
     await expect(page.getByTestId("whatif-verdict")).toHaveAttribute("role", "status");
     expect(body).toEqual({ overrides: { "planner.solar_confidence": 90 }, days: 14 });
     expect(writes).toEqual([]);

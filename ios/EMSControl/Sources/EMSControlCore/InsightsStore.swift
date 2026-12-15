@@ -9,6 +9,14 @@ public final class InsightsStore {
     public private(set) var anchor: String
     public private(set) var report: ReportSnapshot?
     public private(set) var finance: FinanceSnapshot?
+    /// The same period one step back — for "€ x less than last week" and the score trends.
+    /// Best effort: nil when it can't be loaded, and the comparison is simply not shown.
+    public private(set) var previousReport: ReportSnapshot?
+    public private(set) var previousFinance: FinanceSnapshot?
+    /// Battery cycles from history; nil on older servers (best effort).
+    public private(set) var batteryCycles: BatteryCyclesSnapshot?
+    /// Saved since install + payback range; nil on older servers (best effort).
+    public private(set) var sinceInstall: SinceInstallSnapshot?
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
     /// When the last successful load completed. Drives the "last updated" / stale label.
@@ -50,6 +58,14 @@ public final class InsightsStore {
         isLoading = true
         defer { if id == requestID { isLoading = false } }
 
+        // Not tied to the period: load independently of the report, keep across period changes.
+        let key = serverKey
+        Task { [weak self] in
+            let cycles = try? await client.fetchBatteryCycles()
+            guard let self, self.serverKey == key else { return }
+            if let cycles { self.batteryCycles = cycles }
+        }
+
         do {
             async let report = client.fetchReport(period: period, anchor: anchor)
             async let finance = client.fetchFinance(period: period, anchor: anchor)
@@ -62,10 +78,24 @@ public final class InsightsStore {
             isStale = false
         } catch {
             guard id == requestID, !Task.isCancelled else { return }
+            // The comparison must never pair an old "previous" with whatever is still on screen.
+            self.previousReport = nil
+            self.previousFinance = nil
             errorMessage = emsFailureMessage(error)
             // Old data stays visible; flag it stale so the UI can warn instead of lying.
             isStale = report != nil || finance != nil
+            return
         }
+
+        let previousAnchor = period.shiftedAnchor(self.anchor, direction: -1)
+        async let previousReport = try? client.fetchReport(period: period, anchor: previousAnchor)
+        async let previousFinance = try? client.fetchFinance(period: period, anchor: previousAnchor)
+        async let sinceInstall = try? client.fetchSinceInstall()
+        let (prevReport, prevFinance, since) = await (previousReport, previousFinance, sinceInstall)
+        guard id == requestID, !Task.isCancelled else { return }
+        self.previousReport = prevReport
+        self.previousFinance = prevFinance
+        self.sinceInstall = since
     }
 
     public func setClient(_ client: APIClient?) {
@@ -76,11 +106,13 @@ public final class InsightsStore {
         // Wipe cached data whenever the server identity changes (incl. → nil / demo → live).
         if changed {
             clearReport()
+            batteryCycles = nil
         }
     }
 
     public func setDemo(report: ReportSnapshot, finance: FinanceSnapshot) {
         clearReport()
+        batteryCycles = nil
         client = nil
         serverKey = "demo"
         self.report = report
@@ -126,6 +158,9 @@ public final class InsightsStore {
         requestID += 1
         report = nil
         finance = nil
+        previousReport = nil
+        previousFinance = nil
+        sinceInstall = nil
         errorMessage = nil
         lastUpdatedAt = nil
         isStale = false

@@ -1,6 +1,1293 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "AI active": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI actief"
+          }
+        }
+      }
+    },
+    "Advice for you": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advies voor jou"
+          }
+        }
+      }
+    },
+    "Ask why the EMS is charging, holding, or waiting.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag waarom EMS laadt, het niveau vasthoudt of wacht."
+          }
+        }
+      }
+    },
+    "Chat unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat niet beschikbaar"
+          }
+        }
+      }
+    },
+    "Close": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sluiten"
+          }
+        }
+      }
+    },
+    "Connect to a server or open Demo mode to ask free-form questions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind met een server of open de demomodus om vragen te stellen."
+          }
+        }
+      }
+    },
+    "Connected EMS": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden EMS"
+          }
+        }
+      }
+    },
+    "Conversation": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesprek"
+          }
+        }
+      }
+    },
+    "Conversation starts after you connect or open Demo mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind met je server of open de demomodus om te beginnen."
+          }
+        }
+      }
+    },
+    "Demo chat stays in memory for this session only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit gesprek blijft alleen tijdens deze demosessie bewaard."
+          }
+        }
+      }
+    },
+    "Demo data: the EMS is observing only and would leave the battery in self-consumption.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deze demo kijkt EMS alleen mee. De batterij zou op eigen verbruik blijven staan."
+          }
+        }
+      }
+    },
+    "Dutch": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nederlands"
+          }
+        }
+      }
+    },
+    "English": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engels"
+          }
+        }
+      }
+    },
+    "FAQ only": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen veelgestelde vragen"
+          }
+        }
+      }
+    },
+    "Forget Server / Sign Out": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server vergeten en uitloggen"
+          }
+        }
+      }
+    },
+    "Forget this server?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze server vergeten?"
+          }
+        }
+      }
+    },
+    "Free-form chat follows the server explainer state and is currently disabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server staat op dit moment geen eigen vragen toe."
+          }
+        }
+      }
+    },
+    "Is my battery safe?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is mijn batterij veilig?"
+          }
+        }
+      }
+    },
+    "Language: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taal: %@"
+          }
+        }
+      }
+    },
+    "Leave Demo": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demomodus verlaten"
+          }
+        }
+      }
+    },
+    "Leave demo?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demomodus verlaten?"
+          }
+        }
+      }
+    },
+    "Live FAQ is available. Free-form chat is disabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je kunt de veelgestelde vragen lezen. Zelf vragen stellen is uitgeschakeld."
+          }
+        }
+      }
+    },
+    "Live grounded chat is available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je kunt vragen stellen over je woning."
+          }
+        }
+      }
+    },
+    "Mode: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modus: %@"
+          }
+        }
+      }
+    },
+    "Open Demo mode or connect to a live server.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open de demomodus of verbind met je server."
+          }
+        }
+      }
+    },
+    "Question": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag"
+          }
+        }
+      }
+    },
+    "Quick answers": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veelgestelde vragen"
+          }
+        }
+      }
+    },
+    "Removes the saved server address, tokens, and shared widget data from this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijdert het opgeslagen serveradres, de tokens en gedeelde widgetgegevens van dit toestel."
+          }
+        }
+      }
+    },
+    "Returns to the connection screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je gaat terug naar het verbindingsscherm."
+          }
+        }
+      }
+    },
+    "Search": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoeken"
+          }
+        }
+      }
+    },
+    "Select an event to see its details.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een gebeurtenis om de details te bekijken."
+          }
+        }
+      }
+    },
+    "Send question": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag versturen"
+          }
+        }
+      }
+    },
+    "This device will forget the server address and tokens. Your EMS server is not deleted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit toestel vergeet het serveradres en de tokens. Je EMS-server blijft bestaan."
+          }
+        }
+      }
+    },
+    "Try a question about this sample home.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel een vraag over deze voorbeeldwoning."
+          }
+        }
+      }
+    },
+    "Use the delayed start on your appliance. EMS does not start the wash.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel de starttijd in op je apparaat. EMS start de was niet."
+          }
+        }
+      }
+    },
+    "You can reconnect or open the demo again from the connection screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Op het verbindingsscherm kun je opnieuw verbinding maken of de demo openen."
+          }
+        }
+      }
+    },
+    " so far": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " tot nu toe"
+          }
+        }
+      }
+    },
+    "%@ by %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ om %@"
+          }
+        }
+      }
+    },
+    "%lld%% of charging intervals overlap expected surplus solar.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%% van de laadkwartieren valt samen met verwacht zonoverschot."
+          }
+        }
+      }
+    },
+    "All changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle wijzigingen"
+          }
+        }
+      }
+    },
+    "Already charged enough for this.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het laaddoel is al bereikt."
+          }
+        }
+      }
+    },
+    "Applied": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitgevoerd"
+          }
+        }
+      }
+    },
+    "At the average rate of %lld complete days. Seasonal conditions may change this.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bij gelijk tempo op basis van %lld volledige dagen. Seizoenen kunnen dit veranderen."
+          }
+        }
+      }
+    },
+    "Battery decisions": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijbeslissingen"
+          }
+        }
+      }
+    },
+    "Battery discharge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij ontladen"
+          }
+        }
+      }
+    },
+    "Battery wear": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijslijtage"
+          }
+        }
+      }
+    },
+    "Car Departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertrektijd"
+          }
+        }
+      }
+    },
+    "Car charge window scheduled for 23:00.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het laadmoment van de auto is ingesteld op 23.00 uur."
+          }
+        }
+      }
+    },
+    "Change departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertrektijd wijzigen"
+          }
+        }
+      }
+    },
+    "Change not confirmed. Check the time and refresh the plan.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wijziging niet bevestigd. Controleer het tijdstip en vernieuw het plan."
+          }
+        }
+      }
+    },
+    "Charged": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij geladen"
+          }
+        }
+      }
+    },
+    "Charging advice · 48 hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadadvies · 48 uur"
+          }
+        }
+      }
+    },
+    "Charging planned to reach this in time.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het laden is op tijd ingepland."
+          }
+        }
+      }
+    },
+    "Choose a day": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een dag"
+          }
+        }
+      }
+    },
+    "Choose time": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een tijdstip"
+          }
+        }
+      }
+    },
+    "Confirm departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertrektijd bevestigen"
+          }
+        }
+      }
+    },
+    "Daily savings": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Besparing per dag"
+          }
+        }
+      }
+    },
+    "Day": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dag"
+          }
+        }
+      }
+    },
+    "Demo charging advice": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sluit de auto dinsdag van 02.00 tot 04.15 uur aan om voor 07.30 uur 80% te bereiken."
+          }
+        }
+      }
+    },
+    "Departure time": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertrektijd"
+          }
+        }
+      }
+    },
+    "Energy destinations": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waar de energie naartoe ging"
+          }
+        }
+      }
+    },
+    "Energy sources": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waar de energie vandaan kwam"
+          }
+        }
+      }
+    },
+    "Exported": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruggeleverd"
+          }
+        }
+      }
+    },
+    "Filter activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activiteit filteren"
+          }
+        }
+      }
+    },
+    "Grid charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden uit het net"
+          }
+        }
+      }
+    },
+    "Grid cost + battery wear": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netkosten en batterijslijtage"
+          }
+        }
+      }
+    },
+    "Grid in": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afname"
+          }
+        }
+      }
+    },
+    "Grid out": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruglevering"
+          }
+        }
+      }
+    },
+    "House": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Woning"
+          }
+        }
+      }
+    },
+    "Less bought at expensive hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inkoop op dure uren vermeden"
+          }
+        }
+      }
+    },
+    "Local time at home. EMS advises and does not start the charger.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tijd bij je thuis. EMS geeft advies en start de laadpaal niet."
+          }
+        }
+      }
+    },
+    "Manual change": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatig gewijzigd"
+          }
+        }
+      }
+    },
+    "Manual changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatige wijzigingen"
+          }
+        }
+      }
+    },
+    "Manual override": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatige instelling"
+          }
+        }
+      }
+    },
+    "Month": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maand"
+          }
+        }
+      }
+    },
+    "Month estimate": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maandindicatie"
+          }
+        }
+      }
+    },
+    "More solar used at home": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer zonnestroom zelf gebruikt"
+          }
+        }
+      }
+    },
+    "Needs attention": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controle nodig"
+          }
+        }
+      }
+    },
+    "Next departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volgend vertrek"
+          }
+        }
+      }
+    },
+    "No readings for this time": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen metingen voor dit tijdstip"
+          }
+        }
+      }
+    },
+    "No results": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen resultaten"
+          }
+        }
+      }
+    },
+    "Not applied": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet uitgevoerd"
+          }
+        }
+      }
+    },
+    "Not enough time to reach this — plug in sooner.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te weinig tijd om dit laaddoel te halen."
+          }
+        }
+      }
+    },
+    "Not fully scheduled": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog niet volledig ingepland"
+          }
+        }
+      }
+    },
+    "Only the advice for this date changes. The weekly schedule stays the same.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen het advies voor deze datum verandert. Het weekschema blijft gelijk."
+          }
+        }
+      }
+    },
+    "Other battery contribution": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overig batterijresultaat"
+          }
+        }
+      }
+    },
+    "Overnight plan validated — on track for evening peak.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachtplan gecontroleerd. De batterij ligt op schema voor de avondpiek."
+          }
+        }
+      }
+    },
+    "Own solar and battery covered %@%% of consumption%@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je zonnepanelen en batterij dekten %@%% van je verbruik%@."
+          }
+        }
+      }
+    },
+    "Own solar and battery covered %@%% of consumption%@. CO₂ reduction vs. a home without solar is %@%%.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je zonnepanelen en batterij dekten %@%% van je verbruik%@. De CO₂-uitstoot ligt %@%% lager dan bij een woning zonder zonnepanelen."
+          }
+        }
+      }
+    },
+    "Planned costs until departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geplande kosten tot vertrek"
+          }
+        }
+      }
+    },
+    "Planned · not yet executed": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepland · nog niet uitgevoerd"
+          }
+        }
+      }
+    },
+    "Preview departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk voorstel"
+          }
+        }
+      }
+    },
+    "Projected at departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwacht bij vertrek"
+          }
+        }
+      }
+    },
+    "Provisional": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voorlopig"
+          }
+        }
+      }
+    },
+    "Recorded": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vastgelegd"
+          }
+        }
+      }
+    },
+    "Restore weekly time": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herstel weekschema"
+          }
+        }
+      }
+    },
+    "Saved so far": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot nu toe bespaard"
+          }
+        }
+      }
+    },
+    "Savings after battery wear": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Besparing na batterijslijtage"
+          }
+        }
+      }
+    },
+    "Search activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoek in activiteit"
+          }
+        }
+      }
+    },
+    "Set battery to self-consumption (solar covering the house).": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij staat op eigen verbruik. De zon levert genoeg stroom voor de woning."
+          }
+        }
+      }
+    },
+    "Solar & grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zon en net"
+          }
+        }
+      }
+    },
+    "Solar charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden met zon"
+          }
+        }
+      }
+    },
+    "Target": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel"
+          }
+        }
+      }
+    },
+    "Target unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel onhaalbaar"
+          }
+        }
+      }
+    },
+    "Technical details": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Technische details"
+          }
+        }
+      }
+    },
+    "Today": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vandaag"
+          }
+        }
+      }
+    },
+    "Tomorrow": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morgen"
+          }
+        }
+      }
+    },
+    "Update the battery level first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Werk eerst het laadniveau bij."
+          }
+        }
+      }
+    },
+    "Used by the home": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbruik thuis"
+          }
+        }
+      }
+    },
+    "Waiting for more price data for %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wacht op prijzen voor %@."
+          }
+        }
+      }
+    },
+    "Week": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Week"
+          }
+        }
+      }
+    },
+    "Without a battery": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zonder batterij"
+          }
+        }
+      }
+    },
+    "Year": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jaar"
+          }
+        }
+      }
+    },
+    "Year estimate": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jaarindicatie"
+          }
+        }
+      }
+    },
+    "anchored %lldd ago": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dagen geleden bijgewerkt"
+          }
+        }
+      }
+    },
+    "anchored %lldh ago": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld uur geleden bijgewerkt"
+          }
+        }
+      }
+    },
+    "anchored just now": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zojuist bijgewerkt"
+          }
+        }
+      }
+    },
     "%@–%@ · About %@ cheaper": {
       "localizations": {
         "nl": {
@@ -37,6 +1324,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gepland"
+          }
+        }
+      }
+    },
+    "Wash or run the dishwasher": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wassen of afwassen"
           }
         }
       }
@@ -99,6 +1396,12 @@
             "state": "new",
             "value": "%1$@ of %2$@ days measured"
           }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ van %2$@ dagen gemeten"
+          }
         }
       }
     },
@@ -124,7 +1427,16 @@
         }
       }
     },
-    "About": {},
+    "About": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over"
+          }
+        }
+      }
+    },
     "About %@ cheaper than starting now.": {
       "localizations": {
         "nl": {
@@ -217,13 +1529,28 @@
         }
       }
     },
-    "Approx. %@ per year if those days are representative.": {},
+    "Approx. %@ per year if those days are representative.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongeveer %@ per jaar als die dagen representatief zijn."
+          }
+        }
+      }
+    },
     "Approx. %@ saved in a simulation of %@ days.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "new",
             "value": "Approx. %1$@ saved in a simulation of %2$@ days."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongeveer %1$@ bespaard in een simulatie van %2$@ dagen."
           }
         }
       }
@@ -449,10 +1776,25 @@
             "state": "new",
             "value": "Best day: %1$@ (%2$@)"
           }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beste dag: %1$@ (%2$@)"
+          }
         }
       }
     },
-    "Calculating opportunities…": {},
+    "Calculating opportunities…": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kansen berekenen…"
+          }
+        }
+      }
+    },
     "Car charging": {
       "extractionState": "stale",
       "localizations": {
@@ -539,7 +1881,16 @@
         }
       }
     },
-    "Charge level": {},
+    "Charge level": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadniveau"
+          }
+        }
+      }
+    },
     "Charge target %lld%%": {
       "localizations": {
         "nl": {
@@ -561,7 +1912,16 @@
         }
       }
     },
-    "Charging sessions detected from your meter history.": {},
+    "Charging sessions detected from your meter history.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadsessies herkend uit je metergeschiedenis."
+          }
+        }
+      }
+    },
     "Chat": {
       "localizations": {
         "nl": {
@@ -716,6 +2076,36 @@
         }
       }
     },
+    "Charging plan unavailable. Try again later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadplan nog niet beschikbaar. Probeer het later opnieuw."
+          }
+        }
+      }
+    },
+    "Time": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tijd"
+          }
+        }
+      }
+    },
+    "Date": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datum"
+          }
+        }
+      }
+    },
     "Departure": {
       "localizations": {
         "nl": {
@@ -758,7 +2148,16 @@
         }
       }
     },
-    "Discharge power": {},
+    "Discharge power": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ontlaadvermogen"
+          }
+        }
+      }
+    },
     "EMS_OFFLINE_BODY": {
       "extractionState": "manual",
       "localizations": {
@@ -861,13 +2260,22 @@
         }
       }
     },
-    "EMS Server": {},
-    "EMS is checking your home": {
+    "EMS Server": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS controleert je installatie"
+            "value": "EMS-server"
+          }
+        }
+      }
+    },
+    "We're checking your home": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We controleren je installatie"
           }
         }
       }
@@ -882,12 +2290,12 @@
         }
       }
     },
-    "EMS is monitoring your home": {
+    "We're keeping an eye on your home": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS houdt je installatie in de gaten"
+            "value": "We houden je installatie in de gaten"
           }
         }
       }
@@ -1214,7 +2622,16 @@
         }
       }
     },
-    "How your energy behaved%@": {},
+    "How your energy behaved%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoe je energie zich gedroeg%@"
+          }
+        }
+      }
+    },
     "In watch-only mode EMS never changes your battery. After a clean stop the battery returns to its own self-use; if EMS itself is down, the last commanded mode stays until EMS is back.": {
       "extractionState": "manual",
       "localizations": {
@@ -1330,7 +2747,16 @@
         }
       }
     },
-    "Limited meter history": {},
+    "Limited meter history": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beperkte metergeschiedenis"
+          }
+        }
+      }
+    },
     "Live control": {
       "extractionState": "stale",
       "localizations": {
@@ -1375,7 +2801,16 @@
         }
       }
     },
-    "Local HTTP can expose your credentials to devices on the same trusted LAN or VPN.": {},
+    "Local HTTP can expose your credentials to devices on the same trusted LAN or VPN.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gewone HTTP kan je inloggegevens laten zien aan apparaten op hetzelfde vertrouwde netwerk of VPN."
+          }
+        }
+      }
+    },
     "Manual": {
       "extractionState": "stale",
       "localizations": {
@@ -1409,7 +2844,16 @@
         }
       }
     },
-    "Minimum charge": {},
+    "Minimum charge": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimale lading"
+          }
+        }
+      }
+    },
     "Next check": {
       "localizations": {
         "nl": {
@@ -1452,7 +2896,16 @@
         }
       }
     },
-    "No charging sessions detected recently.": {},
+    "No charging sessions detected recently.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen laadsessies gevonden de laatste tijd."
+          }
+        }
+      }
+    },
     "No current incident details are available.": {
       "localizations": {
         "nl": {
@@ -1547,7 +3000,16 @@
         }
       }
     },
-    "Opens in your browser.": {},
+    "Opens in your browser.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opent in je browser."
+          }
+        }
+      }
+    },
     "Plan energy and costs": {
       "extractionState": "stale",
       "localizations": {
@@ -1728,9 +3190,36 @@
         }
       }
     },
-    "Reading charging history…": {},
-    "Ready by": {},
-    "Recent charging": {},
+    "Reading charging history…": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadgeschiedenis lezen…"
+          }
+        }
+      }
+    },
+    "Ready by": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar om"
+          }
+        }
+      }
+    },
+    "Recent charging": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent geladen"
+          }
+        }
+      }
+    },
     "Recent notifications": {
       "localizations": {
         "nl": {
@@ -1890,7 +3379,16 @@
         }
       }
     },
-    "Savings depend on how your energy provider pays for electricity you export.": {},
+    "Savings depend on how your energy provider pays for electricity you export.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoeveel je bespaart hangt af van wat je leverancier betaalt voor stroom die je teruglevert."
+          }
+        }
+      }
+    },
     "Savings this month": {
       "extractionState": "stale",
       "localizations": {
@@ -1933,7 +3431,16 @@
         }
       }
     },
-    "Scores": {},
+    "Scores": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scores"
+          }
+        }
+      }
+    },
     "Server": {
       "localizations": {
         "nl": {
@@ -2014,7 +3521,16 @@
         }
       }
     },
-    "Sign in to a live server or open the packaged demo.": {},
+    "Sign in to a live server or open the packaged demo.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log in op je EMS of open de demo."
+          }
+        }
+      }
+    },
     "Simulated server": {
       "extractionState": "stale",
       "localizations": {
@@ -2338,6 +3854,12 @@
             "state": "new",
             "value": "Total %1$@ · ≈ %2$@"
           }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Totaal %1$@ · ≈ %2$@"
+          }
         }
       }
     },
@@ -2530,7 +4052,16 @@
         }
       }
     },
-    "Weekly minimum charge": {},
+    "Weekly minimum charge": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimale lading per week"
+          }
+        }
+      }
+    },
     "Weekly schedule restored.": {
       "localizations": {
         "nl": {
@@ -2561,7 +4092,16 @@
         }
       }
     },
-    "What the EMS has done recently.": {},
+    "What happened recently.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat er de laatste tijd is gebeurd."
+          }
+        }
+      }
+    },
     "What’s next": {
       "localizations": {
         "nl": {
@@ -2572,8 +4112,26 @@
         }
       }
     },
-    "Where your energy went%@": {},
-    "While the car charges": {},
+    "Where your energy went%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waar je energie heen ging%@"
+          }
+        }
+      }
+    },
+    "While the car charges": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terwijl de auto laadt"
+          }
+        }
+      }
+    },
     "Why is the battery using this plan?": {
       "localizations": {
         "nl": {
@@ -2605,7 +4163,16 @@
         }
       }
     },
-    "Your session expired. Please sign in again.": {},
+    "Your session expired. Please sign in again.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je sessie is verlopen. Log opnieuw in."
+          }
+        }
+      }
+    },
     "Your week": {
       "localizations": {
         "nl": {
@@ -2616,7 +4183,16 @@
         }
       }
     },
-    "charge": {},
+    "charge": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lading"
+          }
+        }
+      }
+    },
     "iOS notification permission is off": {
       "localizations": {
         "nl": {
@@ -3053,7 +4629,16 @@
         }
       }
     },
-    "saved this week": {},
+    "saved this week": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bespaard deze week"
+          }
+        }
+      }
+    },
     "· %@": {},
     "Connect to your home network to pair with your Mini": {
       "extractionState": "manual",
@@ -3612,6 +5197,2525 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thuis"
+          }
+        }
+      }
+    },
+    "Connect to your EMS": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbind met je EMS"
+          }
+        }
+      }
+    },
+    "Scan the QR code from EMS on your computer, or look around first with the demo.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan de QR-code uit EMS op je computer, of kijk eerst rond in de demo."
+          }
+        }
+      }
+    },
+    "Scan QR code": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-code scannen"
+          }
+        }
+      }
+    },
+    "In EMS, open Manage → Settings → Remote access. Your iPhone needs to be on your home Wi-Fi.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in EMS Beheer → Instellingen → Toegang op afstand. Je iPhone moet thuis op de wifi zitten."
+          }
+        }
+      }
+    },
+    "Other ways to connect": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere manieren om te verbinden"
+          }
+        }
+      }
+    },
+    "Server address": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveradres"
+          }
+        }
+      }
+    },
+    "Access token": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access token"
+          }
+        }
+      }
+    },
+    "Paste an access token": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plak een access token"
+          }
+        }
+      }
+    },
+    "Username": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam"
+          }
+        }
+      }
+    },
+    "username": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gebruikersnaam"
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wachtwoord"
+          }
+        }
+      }
+    },
+    "password": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wachtwoord"
+          }
+        }
+      }
+    },
+    "Use username & password": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam en wachtwoord gebruiken"
+          }
+        }
+      }
+    },
+    "Use an access token instead": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liever een access token gebruiken"
+          }
+        }
+      }
+    },
+    "View Demo": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk de demo"
+          }
+        }
+      }
+    },
+    "Privacy Policy": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacybeleid"
+          }
+        }
+      }
+    },
+    "Support": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        }
+      }
+    },
+    "Connecting...": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden..."
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        }
+      }
+    },
+    "Sign In": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inloggen"
+          }
+        }
+      }
+    },
+    "Signed in, but couldn't load the dashboard.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingelogd, maar het dashboard kon niet worden geladen."
+          }
+        }
+      }
+    },
+    "This EMS requires an access token.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze EMS vraagt een access token."
+          }
+        }
+      }
+    },
+    "Access token rejected.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access token geweigerd."
+          }
+        }
+      }
+    },
+    "Invalid username or password.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam of wachtwoord klopt niet."
+          }
+        }
+      }
+    },
+    "The server returned an error (HTTP %lld).": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server gaf een fout (HTTP %lld)."
+          }
+        }
+      }
+    },
+    "The server sent a response the app couldn't read.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server stuurde een antwoord dat de app niet kan lezen."
+          }
+        }
+      }
+    },
+    "Couldn't reach the server. Check the address and your connection.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server is niet bereikbaar. Controleer het adres en je verbinding."
+          }
+        }
+      }
+    },
+    "This app isn't compatible with the EMS server (API v%lld).": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze app past niet bij deze EMS-server (API v%lld)."
+          }
+        }
+      }
+    },
+    "Power price now": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroom nu"
+          }
+        }
+      }
+    },
+    "cheap": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "goedkoop"
+          }
+        }
+      }
+    },
+    "normal": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "normaal"
+          }
+        }
+      }
+    },
+    "expensive": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "duur"
+          }
+        }
+      }
+    },
+    "Fixed backup price: no live market prices right now.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vaste reserveprijs: er zijn nu geen actuele marktprijzen."
+          }
+        }
+      }
+    },
+    "Cheap until %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop tot %@"
+          }
+        }
+      }
+    },
+    "Cheap from %@ to %@ (%@)": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop %1$@–%2$@, vanaf %3$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheap %1$@–%2$@, from %3$@"
+          }
+        }
+      }
+    },
+    "Cheap from %@ to %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop vanaf %1$@ tot %2$@"
+          }
+        }
+      }
+    },
+    "Expensive until %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duur tot %@"
+          }
+        }
+      }
+    },
+    "Expensive %@–%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duur %1$@–%2$@"
+          }
+        }
+      }
+    },
+    "About %@ cheaper than an average time in the next 24 hours.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongeveer %@ goedkoper dan een gemiddeld moment in de komende 24 uur."
+          }
+        }
+      }
+    },
+    "Prices are close together.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De prijzen liggen dicht bij elkaar."
+          }
+        }
+      }
+    },
+    "Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power and quiet hours are included.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom en stille uren zijn meegerekend."
+          }
+        }
+      }
+    },
+    "Wash whenever suits you": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was wanneer het je uitkomt"
+          }
+        }
+      }
+    },
+    "It hardly matters when you run the washer or dishwasher": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het maakt weinig uit wanneer je de was- of vaatwasser aanzet"
+          }
+        }
+      }
+    },
+    "%@ used today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vandaag %@ verbruikt"
+          }
+        }
+      }
+    },
+    "Cheap hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkope uren"
+          }
+        }
+      }
+    },
+    "Expensive hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dure uren"
+          }
+        }
+      }
+    },
+    "Cheap %@–%@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goedkoop %1$@–%2$@"
+          }
+        }
+      }
+    },
+    "Opens the battery plan": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opent het batterijplan"
+          }
+        }
+      }
+    },
+    "Mostly on your own solar power.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grotendeels op eigen zonnestroom."
+          }
+        }
+      }
+    },
+    "Estimate for one washing machine and one dishwasher run together (2.2 kWh) over two hours. Your own solar power is included.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatting voor een was- én een vaatwasbeurt samen (2,2 kWh) in twee uur. Je eigen zonnestroom is meegerekend."
+          }
+        }
+      }
+    },
+    "Next 24 hours": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komende 24 uur"
+          }
+        }
+      }
+    },
+    "Insights": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inzichten"
+          }
+        }
+      }
+    },
+    "Opportunities": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kansen"
+          }
+        }
+      }
+    },
+    "Energy tax taken off the export value: %@ per kWh.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energiebelasting die van de terugleverwaarde af gaat: %@ per kWh."
+          }
+        }
+      }
+    },
+    "Your supplier's export fee: %@ per kWh.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terugleverkosten van je leverancier: %@ per kWh."
+          }
+        }
+      }
+    },
+    "No export fee is set. Does your supplier charge one? Add it in the web Settings.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er staan geen terugleverkosten ingesteld. Rekent je leverancier die wel? Vul ze in bij Instellingen op het web."
+          }
+        }
+      }
+    },
+    "Your supplier refunds the energy tax on power that only passed through the battery.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je leverancier betaalt de energiebelasting terug op stroom die alleen in de batterij heeft gezeten."
+          }
+        }
+      }
+    },
+    "Does your battery buy grid power to export it later? From 2027 you then pay energy tax on it twice, unless your supplier refunds it.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadt je batterij stroom van het net om die later terug te leveren? Dan betaal je daar vanaf 2027 twee keer energiebelasting over, tenzij je leverancier die terugbetaalt."
+          }
+        }
+      }
+    },
+    "What does this mean for me?": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat betekent dit voor mij?"
+          }
+        }
+      }
+    },
+    "We now value export without net metering": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We rekenen nu zonder saldering"
+          }
+        }
+      }
+    },
+    "Net metering has ended": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering is gestopt"
+          }
+        }
+      }
+    },
+    "Net metering ends tomorrow": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering stopt morgen"
+          }
+        }
+      }
+    },
+    "Net metering ends in %lld days": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering stopt over %lld dagen"
+          }
+        }
+      }
+    },
+    "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sinds 1 januari levert teruggeleverde stroom minder op. We rekenen daarom met de beursprijs en houden je zonnestroom vaker zelf. Krijg je een vaste vergoeding per kWh? Kies die bij Instellingen op het web."
+          }
+        }
+      }
+    },
+    "We already used the new export value. Nothing changes.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We rekenden al met de nieuwe terugleverwaarde. Er verandert niets."
+          }
+        }
+      }
+    },
+    "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power. You don't need to do anything.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot 1 januari levert teruggeleverde stroom net zoveel op als stroom van het net. Daarna krijg je ongeveer de beursprijs. We stappen op 1 januari vanzelf over en gebruiken je zonnestroom dan vaker zelf. Je hoeft niets te doen."
+          }
+        }
+      }
+    },
+    "We already value export the way it works after 1 January. Nothing to do.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We rekenen al met de terugleverwaarde van na 1 januari. Je hoeft niets te doen."
+          }
+        }
+      }
+    },
+    "Net metering ends today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldering stopt vandaag"
+          }
+        }
+      }
+    },
+    "push.tipsOnly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tips and best moments"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tips en goede momenten"
+          }
+        }
+      }
+    },
+    "push.car": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Car charges at a dear moment"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto laadt op een duur moment"
+          }
+        }
+      }
+    },
+    "push.weekly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly overview"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekoverzicht"
+          }
+        }
+      }
+    },
+    "push.quietHours": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet hours"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stille uren"
+          }
+        }
+      }
+    },
+    "push.quietFrom": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Van"
+          }
+        }
+      }
+    },
+    "push.quietUntil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Until"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot"
+          }
+        }
+      }
+    },
+    "push.quietHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outages always come through. Other notifications wait until the quiet hours end."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storingen komen altijd door. Andere meldingen wachten tot de stille uren voorbij zijn."
+          }
+        }
+      }
+    },
+    "battery.control.open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij bedienen"
+          }
+        }
+      }
+    },
+    "battery.control.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij bedienen"
+          }
+        }
+      }
+    },
+    "battery.control.now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu"
+          }
+        }
+      }
+    },
+    "battery.control.holdingUntil %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held full until %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vol gehouden tot %@"
+          }
+        }
+      }
+    },
+    "battery.control.charging %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charging to %lld%%"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadt bij tot %lld%%"
+          }
+        }
+      }
+    },
+    "battery.control.automatic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic: EMS follows the plan"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch: EMS volgt het plan"
+          }
+        }
+      }
+    },
+    "battery.control.holdTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold full"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vol houden"
+          }
+        }
+      }
+    },
+    "battery.control.hours %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For %lld hours"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld uur"
+          }
+        }
+      }
+    },
+    "battery.control.hold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold full"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vol houden"
+          }
+        }
+      }
+    },
+    "battery.control.holdHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The battery keeps its charge, for example before a power cut or when you leave. At most 8 hours."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij houdt zijn lading vast, bijvoorbeeld voor een stroomstoring of als je weggaat. Hooguit 8 uur."
+          }
+        }
+      }
+    },
+    "battery.control.chargeTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charge now"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laad nu bij"
+          }
+        }
+      }
+    },
+    "battery.control.target %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To %lld%%"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot %lld%%"
+          }
+        }
+      }
+    },
+    "battery.control.readyAt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready at"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar om"
+          }
+        }
+      }
+    },
+    "battery.control.charge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charge now"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laad nu bij"
+          }
+        }
+      }
+    },
+    "battery.control.chargeHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS charges from the grid at the cheapest moments before this time."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS laadt van het net op de goedkoopste momenten voor deze tijd."
+          }
+        }
+      }
+    },
+    "battery.control.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to automatic"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terug naar automatisch"
+          }
+        }
+      }
+    },
+    "battery.control.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent. The battery takes over within a few minutes."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doorgegeven. De batterij neemt het binnen een paar minuten over."
+          }
+        }
+      }
+    },
+    "battery.control.notAllowed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Away from home this phone may not control the battery. The admin can allow it in EMS under Settings, Remote access."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onderweg mag deze telefoon de batterij niet bedienen. De beheerder kan dat aanzetten in EMS bij Instellingen, Toegang op afstand."
+          }
+        }
+      }
+    },
+    "battery.control.refused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS cannot do this now, for example because prices or battery data are missing."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kan dit nu niet, bijvoorbeeld omdat prijzen of batterijgegevens ontbreken."
+          }
+        }
+      }
+    },
+    "battery.control.loginAtHome": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in at home to control the battery."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log thuis in om de batterij te bedienen."
+          }
+        }
+      }
+    },
+    "battery.control.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That didn't work. Try again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dat lukte niet. Probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "battery.control.forbidden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your account may only view, not control the battery."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je account mag alleen kijken, niet de batterij bedienen."
+          }
+        }
+      }
+    },
+    "away.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Away"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vakantie"
+          }
+        }
+      }
+    },
+    "away.toggle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I'm away"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ik ben weg"
+          }
+        }
+      }
+    },
+    "away.from": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First day away"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eerste dag weg"
+          }
+        }
+      }
+    },
+    "away.until": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last day away"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatste dag weg"
+          }
+        }
+      }
+    },
+    "away.pauseCar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No charging advice for the car"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen laadadvies voor de auto"
+          }
+        }
+      }
+    },
+    "away.save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opslaan"
+          }
+        }
+      }
+    },
+    "away.hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While you are away, EMS plans for what is always on, like the fridge and the router, and buys less power. EMS never controls the car."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terwijl je weg bent, plant EMS alleen voor wat altijd aan staat, zoals de koelkast en de router, en koopt dus minder stroom in. EMS bedient de auto nooit."
+          }
+        }
+      }
+    },
+    "away.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeslagen."
+          }
+        }
+      }
+    },
+    "away.invalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the dates: at most 60 days."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer de data: hooguit 60 dagen."
+          }
+        }
+      }
+    },
+    "away.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That didn't work. Try again at home."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dat lukte niet. Probeer het thuis opnieuw."
+          }
+        }
+      }
+    },
+    "away.carPaused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No charging advice while you are away."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen laadadvies terwijl je weg bent."
+          }
+        }
+      }
+    },
+    "Above your home's usual draw — the extra feeds the car from the battery, which is your choice.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boven het gewone verbruik van je huis: het extra deel laadt de auto uit de batterij. Dat is jouw keuze."
+          }
+        }
+      }
+    },
+    "Activity": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activiteit"
+          }
+        }
+      }
+    },
+    "Ask why": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag waarom"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuleren"
+          }
+        }
+      }
+    },
+    "Car": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto"
+          }
+        }
+      }
+    },
+    "Car charge level": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadniveau auto"
+          }
+        }
+      }
+    },
+    "Car charging is off. Turn it on in the web app's Settings → Car to get a cheapest-time-to-charge plan here.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto laden staat uit. Zet het aan in de web-app onder Instellingen → Auto om hier het goedkoopste laadmoment te zien."
+          }
+        }
+      }
+    },
+    "Charge windows": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadmomenten"
+          }
+        }
+      }
+    },
+    "Daily savings over the period": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Besparing per dag in deze periode"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar"
+          }
+        }
+      }
+    },
+    "Mark all read": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles gelezen"
+          }
+        }
+      }
+    },
+    "Next week": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volgende week"
+          }
+        }
+      }
+    },
+    "No EV meter is configured, so update the car level after driving or charging.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er is geen laadmeter voor de auto ingesteld. Werk het laadniveau bij na rijden of laden."
+          }
+        }
+      }
+    },
+    "Previous week": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorige week"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeslagen"
+          }
+        }
+      }
+    },
+    "Saving…": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opslaan…"
+          }
+        }
+      }
+    },
+    "Special battery behaviour while the car charges": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat de batterij doet terwijl de auto laadt"
+          }
+        }
+      }
+    },
+    "Status": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "Update charge level": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadniveau bijwerken"
+          }
+        }
+      }
+    },
+    "Battery decision": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijbesluit"
+          }
+        }
+      }
+    },
+    "Config change": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instelling gewijzigd"
+          }
+        }
+      }
+    },
+    "AI validation": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-controle"
+          }
+        }
+      }
+    },
+    "Set manually": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatig ingesteld"
+          }
+        }
+      }
+    },
+    "Access": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toegang"
+          }
+        }
+      }
+    },
+    "server.headline.allGood": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All good: the battery is running the house"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles goed: de batterij voedt het huis"
+          }
+        }
+      }
+    },
+    "server.headline.attention": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs attention: battery or meter data is unavailable"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let op: gegevens van batterij of meter ontbreken"
+          }
+        }
+      }
+    },
+    "server.headline.holding": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Holding the battery for later"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij wordt bewaard voor later"
+          }
+        }
+      }
+    },
+    "server.headline.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're in manual control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je bedient de batterij zelf"
+          }
+        }
+      }
+    },
+    "server.headline.runningOnBattery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running the house on your battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het huis draait op je batterij"
+          }
+        }
+      }
+    },
+    "server.headline.safe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The battery is safe"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij is veilig"
+          }
+        }
+      }
+    },
+    "server.headline.toppingUp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topping up the battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij wordt bijgeladen"
+          }
+        }
+      }
+    },
+    "server.headline.watching.holding": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: holding the battery for later"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij wordt bewaard voor later"
+          }
+        }
+      }
+    },
+    "server.headline.watching.runningOnBattery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: running the house on your battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: het huis draait op je batterij"
+          }
+        }
+      }
+    },
+    "server.headline.watching.safe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: the battery is safe"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij is veilig"
+          }
+        }
+      }
+    },
+    "server.headline.watching.selfUse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: the battery is running the house"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij voedt het huis"
+          }
+        }
+      }
+    },
+    "server.headline.watching.toppingUp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watching: topping up the battery"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kijkt mee: de batterij wordt bijgeladen"
+          }
+        }
+      }
+    },
+    "server.watch.config": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.yaml locks this computer in watch-only. Remove those lines and restart EMS."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.yaml vergrendelt deze computer op alleen kijken. Haal die regels weg en herstart EMS."
+          }
+        }
+      }
+    },
+    "server.watch.mock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo mode: EMS uses simulated meters and won't steer the battery until your own devices are set up."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demostand: EMS gebruikt gesimuleerde meters en stuurt de batterij pas als je eigen apparaten zijn ingesteld."
+          }
+        }
+      }
+    },
+    "server.watch.noLiveDevices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS isn't running on your own meters and battery yet. Finish setup and restart."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS draait nog niet op je eigen meters en batterij. Rond de installatie af en herstart."
+          }
+        }
+      }
+    },
+    "server.watch.noLivePrices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS isn't using live power prices yet. Pick your supplier (Tibber: add your token) and restart."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS gebruikt nog geen live stroomprijzen. Kies je leverancier (bij Tibber: vul je token in) en herstart."
+          }
+        }
+      }
+    },
+    "server.watch.observing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting up (1–2 min). EMS is checking the sensors and the plan and isn't steering the battery yet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opstarten (1–2 min). EMS controleert de sensoren en het plan en stuurt de batterij nog niet."
+          }
+        }
+      }
+    },
+    "server.watch.restartPending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch only is already off, but EMS needs a restart before it takes effect."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen kijken staat al uit, maar EMS moet nog herstarten voordat dat werkt."
+          }
+        }
+      }
+    },
+    "server.watch.settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch only is on. When the go-live checklist is complete, an admin can turn it off."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen kijken staat aan. Als de checklist om live te gaan rond is, kan een beheerder het uitzetten."
+          }
+        }
+      }
+    },
+    "server.watch.unarmed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS isn't allowed to steer the battery yet. Turn on battery control in Settings and restart EMS."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS mag de batterij nog niet aansturen. Zet batterijbesturing aan in Instellingen en herstart EMS."
+          }
+        }
+      }
+    },
+    "band.waitingForBattery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected. Battery data has not arrived yet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden. De batterijgegevens komen zo binnen."
+          }
+        }
+      }
+    },
+    "control.pill.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        }
+      }
+    },
+    "control.pill.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatig"
+          }
+        }
+      }
+    },
+    "control.pill.action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bedienen"
+          }
+        }
+      }
+    },
+    "control.pill.a11y.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery: automatic. Control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij: automatisch. Bedienen"
+          }
+        }
+      }
+    },
+    "control.pill.a11y.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery: manual. Control"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij: handmatig. Bedienen"
+          }
+        }
+      }
+    },
+    "ring.enough.horizon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enough for the hours ahead"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genoeg voor de komende uren"
+          }
+        }
+      }
+    },
+    "ring.enough.until %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enough until %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genoeg tot %@"
+          }
+        }
+      }
+    },
+    "ring.enough.untilTomorrow %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enough until tomorrow %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genoeg tot morgen %@"
+          }
+        }
+      }
+    },
+    "ring.reserve.at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "down to reserve at %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tot de reserve om %@"
+          }
+        }
+      }
+    },
+    "ring.reserve.atTomorrow %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "down to reserve tomorrow %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tot de reserve morgen %@"
+          }
+        }
+      }
+    },
+    "battery.control.sending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doorgeven…"
+          }
+        }
+      }
+    },
+    "battery.control.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved. The system is only watching, so the battery isn't steered."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewaard. Het systeem kijkt nu alleen mee, dus de batterij wordt niet aangestuurd."
+          }
+        }
+      }
+    },
+    "Day path": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dagbaan"
+          }
+        }
+      }
+    },
+    "Charging from solar": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden van zonnepanelen"
+          }
+        }
+      }
+    },
+    "Charging from the grid": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden van het net"
+          }
+        }
+      }
+    },
+    "Self-consumption": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zelfconsumptie"
+          }
+        }
+      }
+    },
+    "Holding": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vasthouden"
+          }
+        }
+      }
+    },
+    "Idle": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactief"
+          }
+        }
+      }
+    },
+    "Battery from %@ to %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterij van %1$@ naar %2$@"
+          }
+        }
+      }
+    },
+    "from %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vanaf %@"
+          }
+        }
+      }
+    },
+    "You get paid to use power right now": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je krijgt nu geld om stroom te gebruiken"
+          }
+        }
+      }
+    },
+    "You slept on yesterday's sun": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je sliep op zon van gisteren"
+          }
+        }
+      }
+    },
+    "Power costs %@ per kWh right now. Wash, charge or heat now if you can.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De stroomprijs is nu %@ per kWh. Was, laad of verwarm nu als het kan."
+          }
+        }
+      }
+    },
+    "Last night %@ kWh came from the battery, filled by the sun. The grid barely helped.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vannacht kwam %@ kWh uit de batterij, gevuld door de zon. Het net hielp bijna niet."
+          }
+        }
+      }
+    },
+    "Share": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delen"
+          }
+        }
+      }
+    },
+    "Hide": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbergen"
+          }
+        }
+      }
+    },
+    "Powering the house": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voedt de woning"
+          }
+        }
+      }
+    },
+    "To grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naar net"
+          }
+        }
+      }
+    },
+    "From grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Van net"
+          }
+        }
+      }
+    },
+    "Charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden"
+          }
+        }
+      }
+    },
+    "Discharging": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ontladen"
+          }
+        }
+      }
+    },
+    "Power from the solar panels.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opwek van de zonnepanelen."
+          }
+        }
+      }
+    },
+    "No separate reading available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen aparte waarde beschikbaar."
+          }
+        }
+      }
+    },
+    "No grid exchange.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen netverkeer."
+          }
+        }
+      }
+    },
+    "Power sent to the grid.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruglevering aan het net."
+          }
+        }
+      }
+    },
+    "Power drawn from the grid.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afname van het net."
+          }
+        }
+      }
+    },
+    "The battery is idle.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij is in rust."
+          }
+        }
+      }
+    },
+    "The battery is storing energy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij slaat energie op."
+          }
+        }
+      }
+    },
+    "The battery is supplying power.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij levert energie."
+          }
+        }
+      }
+    },
+    "No charging detected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er is geen laadsessie gemeten."
+          }
+        }
+      }
+    },
+    "Car charging power.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadvermogen van de auto."
+          }
+        }
+      }
+    },
+    "Home and car combined": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Woning en auto samen"
+          }
+        }
+      }
+    },
+    "Home consumption excluding car charging.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbruik van de woning zonder de auto."
+          }
+        }
+      }
+    },
+    "Some readings are outdated or unavailable.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet alle metingen zijn actueel of beschikbaar."
+          }
+        }
+      }
+    },
+    "Simulation": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulatie"
+          }
+        }
+      }
+    },
+    "Now": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu"
+          }
+        }
+      }
+    },
+    "Play day": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speel dag"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pauze"
+          }
+        }
+      }
+    },
+    "Select a time": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een tijdstip"
+          }
+        }
+      }
+    },
+    "Solar · Battery": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zon · Batterij"
+          }
+        }
+      }
+    },
+    "Flow animation": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroomanimatie"
+          }
+        }
+      }
+    },
+    "Energy flows": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energiestromen"
           }
         }
       }

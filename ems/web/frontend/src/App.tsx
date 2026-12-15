@@ -25,6 +25,8 @@ import {
   exportModelFromSettingsValues,
   type ExportModelBannerValues,
 } from "./ExportModelConfirmBanner";
+import { type AwayStatus, VacationBanner } from "./VacationCard";
+import { SalderingCard, salderingEndedFrom, type ExportChange } from "./SalderingCard";
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
   CAR_BADGE,
@@ -39,6 +41,7 @@ import {
   HOME_CONFIDENCE_CHIP,
   HOME_HERO,
   HOME_MORE_NEST,
+  trustMarkerLabel,
   HOME_NIGHT_RESERVE,
   homeConfidenceReasonNl,
   homeHeadlineNl,
@@ -56,8 +59,17 @@ import { OverrideCard } from "./Override";
 import { CarCard } from "./CarCard";
 import { CarView } from "./Car";
 import { Manage, type ManageTab } from "./Manage";
+import {
+  readSessionFlag,
+  SETUP_AUTO_OPENED_KEY,
+  SETUP_FOCUS_KEY,
+  shouldAutoOpenSetup,
+  writeSessionFlag,
+  type SetupChecklistLike,
+} from "./setupFlow";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
-import { Opportunities } from "./Opportunities";
+import { PriceNow, usePrices } from "./PriceNow";
+import { UsageToday, useUsageToday } from "./UsageToday";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
 import { GoLiveNudge } from "./GoLive";
 import { shouldNudgeGoLive } from "./goLiveModel";
@@ -66,11 +78,16 @@ import { AiValidationCard } from "./AiValidationCard";
 import { ChatPanel } from "./ChatPanel";
 import { TradingView } from "./Trading";
 import { Insights, type Period as InsightsPeriod } from "./Insights";
-import { HomeScores, type Report } from "./HomeScores";
+import type { Report } from "./reportTypes";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
-import { SkyBackdrop } from "./SkyBackdrop";
+import { MomentCard } from "./MomentCard";
+import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
+import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
+import { EnergyHome } from "./EnergyHome";
+import { BatteryRing } from "./BatteryRing";
+import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
 import { isLang, localized, useI18n } from "./i18n";
@@ -90,6 +107,7 @@ type Status = {
   battery_power_w: number;
   house_load_w: number;
   non_ev_load_w: number;
+  battery_reachable?: boolean | null;
 };
 
 type FreshnessMap = Record<string, string>;
@@ -492,6 +510,27 @@ function isAcceptInviteHash(hash: string): boolean {
 // Which signed-in user's profile language has been adopted (see App). Module-level on purpose.
 const adoptedProfileFor: { user: string | null } = { user: null };
 
+/** The Hemelband: the dashboard hero is itself a strip of sky that follows the sun at home
+ *  (night, dawn, day, dusk; /api/sky with a clock fallback). Its own component so the sky is only
+ *  fetched once the user is signed in. */
+function HeroSkySection(
+  { tone, band, children }: { tone: string; band: string; children: React.ReactNode },
+) {
+  const phase = useSkyPhase();
+  return (
+    <section
+      className={`hero energy-hero sky-band-${phase} home-${tone} band-${band}`}
+      data-testid="home-state"
+      data-density-kind="hero"
+      data-tone={tone}
+      data-band={band}
+      data-sky={phase}
+    >
+      {children}
+    </section>
+  );
+}
+
 export function App() {
   // Auth gate (Task 10). Kept as plain hooks at the top, unconditionally called on every render —
   // the gating itself happens ONLY in the final JSX below (never via an early `return` mid-function),
@@ -512,6 +551,42 @@ export function App() {
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth]);
+  // #295: after an interactive login (or first-admin onboarding) open the guided setup once, but
+  // only while its checklist is not complete. Page loads with a remembered session never redirect.
+  const justLoggedInRef = useRef(false);
+  const onInteractiveLogin = useCallback(async () => {
+    justLoggedInRef.current = true;
+    await refreshAuth();
+  }, [refreshAuth]);
+  useEffect(() => {
+    if (!auth?.authenticated || !justLoggedInRef.current) return;
+    justLoggedInRef.current = false;
+    let alive = true;
+    void (async () => {
+      try {
+        const r = await apiFetch("/api/setup/checklist");
+        if (!r.ok || !alive) return;
+        const checklist = (await r.json()) as SetupChecklistLike;
+        const open = shouldAutoOpenSetup({
+          justLoggedIn: true,
+          role: auth.user?.role ?? null,
+          checklist,
+          alreadyOpenedThisSession: readSessionFlag(SETUP_AUTO_OPENED_KEY),
+        });
+        if (open && alive) {
+          writeSessionFlag(SETUP_AUTO_OPENED_KEY, true);
+          writeSessionFlag(SETUP_FOCUS_KEY, true);
+          navigate("setup");
+        }
+      } catch {
+        /* the dashboard is a fine landing page when the checklist can't load */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth?.authenticated]);
   // UI language: adopt the signed-in user's saved profile language (SPEC §9.1) once per signed-in
   // user — never on later auth refreshes, because a switch remounts the app (open edits would be
   // lost). Same-device changes go through Profile → setLang directly. The ref lives at module
@@ -534,11 +609,15 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [freshness, setFreshness] = useState<FreshnessMap | null>(null);
   const [deviceHealth, setDeviceHealth] = useState<DeviceHealth | null>(null);
+  const [exportChange, setExportChange] = useState<ExportChange | null>(null);
   const [story, setStory] = useState<EnergyStoryData | null>(null);
   const [batteryPlan, setBatteryPlan] = useState<
     BatteryPlanData | null
   >(null);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
+  const [settingsRevision, setSettingsRevision] = useState(0);
+  const [controlOpen, setControlOpen] = useState(false);
+  const [controlRevision, setControlRevision] = useState(0);
   const [battery, setBattery] = useState<Battery | null>(null);
   // Which per-tower breakdown is open (if any): "soc" from the Battery level tile, "power" from the
   // Battery (power) tile. Both open the same modal, emphasising the metric you clicked.
@@ -557,6 +636,8 @@ export function App() {
   const money = useMoneySummary();
   // "Jouw zet vandaag": cheapest window for a flexible appliance run (advice only).
   const todaysMove = useTodaysMove();
+  const prices = usePrices();
+  const usageToday = useUsageToday();
   const [report, setReport] = useState<Report | null>(null);
   const emptyFreshness = (): TileFreshness => ({ updatedAt: null, stale: true });
   const [tileFreshness, setTileFreshness] = useState({
@@ -575,7 +656,8 @@ export function App() {
   // Which of the five nav items owns the current view (UX review PR 8): Trading belongs to Kansen,
   // Inrichten to Beheer; Chat (reached via the floating button) highlights nothing.
   const navSection: ViewName | null =
-    view === "trading" ? "opportunities" : view === "setup" ? "manage" : view === "chat" ? null : view;
+    view === "trading" || view === "opportunities" ? "insights"
+      : view === "setup" ? "manage" : view === "chat" ? null : view;
   // Which Settings section the hash asked to open (#manage/settings/<id>). Seeded from the URL so
   // a reload or a copied link opens that section. Reset whenever navigate() is called without one,
   // so a plain nav click never leaves a stale section behind. The hashchange listener keeps this
@@ -603,6 +685,7 @@ export function App() {
   // the fetch below reconciles with the server's canonical value.
   const [theme, setTheme] = useState<Theme>(readStoredTheme);
   const [exportModelBanner, setExportModelBanner] = useState<ExportModelBannerValues | null>(null);
+  const [away, setAway] = useState<AwayStatus | null>(null);
   // While a strategy write is in flight, suppress the background poll's strategy update so the
   // optimistic selection doesn't flicker back to the old value mid-request.
   const strategyPending = useRef(false);
@@ -718,8 +801,12 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
+        export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
+        setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -741,6 +828,8 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
+          export_change?: ExportChange | null;
         }) => {
           if (alive) applyCore(value);
         })
@@ -844,8 +933,12 @@ export function App() {
         freshness: FreshnessMap;
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
+        away?: AwayStatus | null;
+        export_change?: ExportChange | null;
       }) => {
         unreachableRef.current = false;
+        setAway(value.away ?? null);
+        setExportChange(value.export_change ?? null);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -867,6 +960,8 @@ export function App() {
           freshness: FreshnessMap;
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
+          away?: AwayStatus | null;
+          export_change?: ExportChange | null;
         }) => {
           if (!alive) return;
           applyCore(value);
@@ -902,6 +997,36 @@ export function App() {
   // Save a strategy setting live: apply an optimistic patch (instant, self-consistent card), POST
   // it, then reconcile from the server — reverting if the write fails. The pending guard stops the
   // 5 s poll clobbering the change mid-flight.
+  // The season strategy sits at the top of Beheer → Instellingen (dashboard redesign 2026-12-13).
+  // The dashboard poll is off there, so load it (and the battery floor it shows) on arrival —
+  // also when Beheer is opened directly by URL.
+  useEffect(() => {
+    if (view !== "manage" || manageTab !== "settings") return;
+    let alive = true;
+    const load = () => {
+      for (const [url, apply] of [
+        ["/api/strategy", (v: unknown) => { if (!strategyPending.current) setStrategy(v as Strategy); }],
+        ["/api/battery", (v: unknown) => setBattery(v as Battery)],
+        // The same snapshot the dashboard reads, so Beheer and Vandaag never disagree on SoC.
+        ["/api/dashboard", (v: unknown) => {
+          const st = (v as { status?: Status }).status;
+          if (st) setStatus(st);
+        }],
+      ] as const) {
+        apiFetch(url)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((v) => { if (alive && v) apply(v); })
+          .catch(() => { /* the card simply stays hidden; Settings still shows the same fields */ });
+      }
+    };
+    load();
+    const id = setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [view, manageTab]);
+
   async function patchStrategy(body: Record<string, unknown>, optimistic: Partial<Strategy>) {
     const prev = strategy;
     strategyPending.current = true;
@@ -916,6 +1041,8 @@ export function App() {
       const r = await apiFetch("/api/strategy");
       if (r.ok) setStrategy(await r.json());
       else setStrategy(prev);
+      // Settings below the card holds its own copy of strategy.mode: remount it so it re-reads.
+      setSettingsRevision((n) => n + 1);
     } catch {
       setStrategy(prev); // revert on any failure
     } finally {
@@ -956,6 +1083,31 @@ export function App() {
     expectedTodayEur: money?.expectedToday ?? null,
   });
   const heroTone = priceFallbackActive ? "watching" : (home?.tone ?? "watching");
+  // Hemelband (dashboard redesign phase 2): ring, control pill and one of six designed states.
+  const control = useControlState(view === "dashboard", controlRevision);
+  const controlMode: ControlMode = control.chargeActive
+    ? { kind: "charge", targetSoc: control.chargeTarget ?? 0 }
+    : control.holdActive
+      ? { kind: "hold", secondsLeft: control.holdSecondsLeft }
+      : control.overrideActive || decision?.override_active
+        ? { kind: "manual" }
+        : { kind: "auto" };
+  const band = bandState({
+    batteryReachable: status?.battery_reachable,
+    dataQuality: alertsData?.data_quality,
+    manual: controlMode.kind !== "auto",
+    // First day only on a real plan with no recorded SoC yet; a fallback plan (no projection,
+    // incomplete prices) also has an empty graph and must not read as day one.
+    hasHistory: !(
+      batteryPlan
+      && ["on_track", "needs_topup", "behind_target"].includes(batteryPlan.status)
+      && (batteryPlan.graph?.actual_soc?.length ?? 1) === 0
+    ),
+  });
+  // The plan's promise only holds while the plan runs: not during a manual hold or charge.
+  const ringCaption = band === "ok"
+    ? enoughUntilLabel(batteryPlan?.enough_until, new Date())
+    : null;
   // B-98 fix: confidence reason under the chip is Dutch-mapped; hide unmapped EN API copy.
   const confidenceReasonNl = confidence?.reasons?.[0]
     ? homeConfidenceReasonNl(confidence.reasons[0])
@@ -1013,14 +1165,16 @@ export function App() {
   // the branch here, once all hooks are done, is the safe equivalent.
   if (auth === null) return null; // splash while the first GET /api/auth is in flight
   if (auth.onboarding_needed) {
-    return <Onboarding sharedTokenRequired={auth.shared_token_required} onDone={refreshAuth} />;
+    return (
+      <Onboarding sharedTokenRequired={auth.shared_token_required} onDone={onInteractiveLogin} />
+    );
   }
   // Reachable while logged out (BEFORE the login gate below), like Onboarding — but onboarding
   // still wins when both are true (a fresh install has no invites to accept yet anyway).
   if (isAcceptInviteHash(window.location.hash)) {
     return <AcceptInvite onDone={refreshAuth} />;
   }
-  if (!auth.authenticated) return <Login onDone={refreshAuth} />;
+  if (!auth.authenticated) return <Login onDone={onInteractiveLogin} />;
 
   // Reader read-only mode + admin panel gating (auth slice 2 web, design §7): a reader gets every
   // OPERATE control hidden/disabled (mirrors the API's 403); an admin additionally sees the
@@ -1036,7 +1190,7 @@ export function App() {
   return (
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
-      <div className="app">
+      <div className={view === "dashboard" ? "app energy-dashboard" : "app"}>
       <header className="topbar">
         <h1>{s.appTitle}</h1>
         <span
@@ -1091,14 +1245,6 @@ export function App() {
             aria-current={navSection === "insights" ? "page" : undefined}
           >
             {s.nav.insights}
-          </button>
-          <button
-            className={`nav-btn${navSection === "opportunities" ? " nav-active" : ""}`}
-            onClick={() => navigate("opportunities")}
-            data-testid="nav-opportunities"
-            aria-current={navSection === "opportunities" ? "page" : undefined}
-          >
-            {s.nav.opportunities}
           </button>
           <button
             className={`nav-btn nav-btn-car${navSection === "car" ? " nav-active" : ""}`}
@@ -1186,25 +1332,16 @@ export function App() {
         </section>
       )}
 
-      {view === "dashboard" && !error && (
-        <ExportModelConfirmBanner
-          values={exportModelBanner}
-          onSaved={(patch) =>
-            setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
-          }
-        />
-      )}
+      {view === "dashboard" && !error && <VacationBanner away={away} />}
 
+      {view === "dashboard" && <div className={!error && home ? "energy-layout" : undefined}>
       {/* The hero: one verdict, one synthesis line, one explicit answer to "do I need to act?".
           Absorbs the old status banner + the scattered on-track/score copy into a single read.
           Hidden while unreachable so a stale "Nothing needed" can't sit under the outage banner. */}
       {view === "dashboard" && !error && home && (
-        <section
-          className={`hero home-${heroTone}`}
-          data-testid="home-state"
-          data-density-kind="hero"
-          data-tone={heroTone}
-        >
+        <HeroSkySection tone={heroTone} band={band}>
+          <div className="hero-band">
+          <div className="hero-band-body">
           <div className="hero-verdict-row">
             <p className="hero-verdict" data-testid="hero-verdict">
               {homeHeadlineNl(home.headline)}
@@ -1235,7 +1372,7 @@ export function App() {
             <div className="trust-markers" data-testid="trust-markers">
               {trustMarkers.map((marker) => (
                 <span key={marker} className="trust-marker">
-                  <Icon name="check" /> {marker}
+                  <Icon name="check" /> {trustMarkerLabel(marker)}
                 </span>
               ))}
             </div>
@@ -1247,6 +1384,33 @@ export function App() {
             {!actLine.calm && <Icon name="alert" className="hero-act-icon" />}
             {actLine.text}
           </p>
+          {BAND_COPY.state[band] && (
+            <p className="hero-band-state" data-testid="hero-band-state">{BAND_COPY.state[band]}</p>
+          )}
+          </div>
+          </div>
+          {status && <EnergyHome meter={status} freshness={freshness} story={story}
+            simulated={home.simulated || status.dev_mode !== "live"}/>}
+          <div className="hero-control-row">
+          <BatteryRing
+            socPct={status?.soc_pct}
+            reservePct={batteryPlan?.reserve_soc_pct}
+            caption={ringCaption}
+          />
+            <button
+              type="button"
+              className={`control-pill${controlMode.kind !== "auto" ? " control-pill-manual" : ""}`}
+              data-testid="control-pill"
+              aria-haspopup="dialog"
+              aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
+              onClick={() => setControlOpen(true)}
+            >
+              <Icon name="battery-tower" className="control-pill-icon" />
+              <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
+              <span className="control-pill-sep" aria-hidden="true">·</span>
+              <span className="control-pill-action">{BAND_COPY.control}</span>
+            </button>
+          </div>
           {demoActive && (
             <div className="hero-demo-cta" data-testid="demo-cta">
               <span>
@@ -1271,8 +1435,51 @@ export function App() {
               </button>
             </div>
           )}
-        </section>
+        </HeroSkySection>
       )}
+      <div className="energy-side">
+      {view === "dashboard" && !error && home && <MomentCard />}
+      {view === "dashboard" && (
+        <BatteryControlSheet
+          open={controlOpen}
+          onClose={() => setControlOpen(false)}
+          state={control}
+          // Live writes need more than dry_run off (operational, go-live): use the one flag that
+          // says the battery is really steered; older servers without it fall back to dry_run.
+          watchOnly={status?.live_writing != null ? !status.live_writing : (status?.dry_run ?? true)}
+          canOperate={canOperate}
+          reservePct={batteryPlan?.reserve_soc_pct}
+          onChanged={() => setControlRevision((n) => n + 1)}
+        />
+      )}
+      {/* Actie nodig: what asks for a choice comes right under the band ("Nu" first). */}
+      {view === "dashboard" && !error && exportChange?.show_on_home && (
+        <SalderingCard change={exportChange}>
+          <ExportModelConfirmBanner
+            values={exportModelBanner}
+            ended={salderingEndedFrom(exportChange)}
+            onSaved={(patch) =>
+              setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
+            }
+          />
+        </SalderingCard>
+      )}
+      {view === "dashboard" && !error && !exportChange?.show_on_home && (
+        <ExportModelConfirmBanner
+          values={exportModelBanner}
+          onSaved={(patch) =>
+            setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
+          }
+        />
+      )}
+
+
+      {/* Dashboard alignment: today's usage (battery / solar / grid), then price now + next
+          cheap/expensive hours, in the same order as the app. */}
+      {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
+      {view === "dashboard" && !error && <PriceNow prices={prices} />}
+      {/* Same order as the app: price now, then the wash moment, then money. */}
+      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
 
       {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
       {view === "dashboard" && !error && (
@@ -1284,7 +1491,6 @@ export function App() {
           }}
         />
       )}
-      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
       {view === "dashboard" && !error && (
         <GoLiveNudge show={shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
       )}
@@ -1305,6 +1511,8 @@ export function App() {
         />
       )}
 
+      </div>
+      </div>}
       {(view === "manage" || view === "setup") && (
         <Manage
           tab={view === "setup" ? "setup" : manageTab}
@@ -1314,26 +1522,41 @@ export function App() {
             setExportModelBanner(exportModelFromSettingsValues(v));
           }}
           settingsSection={settingsSection}
+          settingsRevision={settingsRevision}
           canOperate={canOperate}
           isAdmin={isAdmin}
           identityAuth={role !== null}
           user={auth.user}
+          onHome={() => navigate("dashboard")}
+          strategy={strategy ? (
+            <StrategyCard
+              strategy={strategy}
+              onChange={setStrategyMode}
+              onSetGridTopup={setGridTopup}
+              onTune={() => navigate("manage", "settings", "strategy")}
+              canOperate={canOperate}
+              battery={battery}
+              currentSocPct={status?.soc_pct ?? null}
+            />
+          ) : undefined}
         />
       )}
 
-      {view === "insights" && (
-        <Insights key={insightsPeriod} canOperate={canOperate} initialPeriod={insightsPeriod} />
-      )}
-
-      {view === "chat" && <ChatPanel canOperate={canOperate} />}
-
-      {view === "opportunities" && (
-        <Opportunities
+      {(view === "insights" || view === "opportunities") && (
+        // Kansen joined Insights (owner decision 2026-12-13): #opportunities opens Insights with
+        // the full list expanded, so old links and bookmarks keep working.
+        <Insights
+          key={`${insightsPeriod}-${view}`}
           canOperate={canOperate}
+          initialPeriod={insightsPeriod}
+          openOpportunities={view === "opportunities"}
           onOpenSettings={(section) => navigate("manage", "settings", section)}
           onOpenTrading={() => navigate("trading")}
         />
       )}
+
+      {view === "chat" && <ChatPanel canOperate={canOperate} />}
+
       {view === "trading" && (
         <>
           <button type="button" className="btn-ghost trading-back" data-testid="trading-back"
@@ -1418,25 +1641,8 @@ export function App() {
             {HOME_MORE_NEST.toggle}
           </summary>
           <div className="home-more-body" data-testid="home-more-body">
-            <HomeScores
-              report={report}
-              onOpenDetail={() => navigate("insights")}
-              scoreKeys={["co2", "best_price"]}
-            />
-            {/* B-102: nest Strategy / Manual / Car — scannable, not a flat dump. */}
-            {strategy && (
-              <HomeMoreNest kind="strategy" label={HOME_MORE_NEST.strategy}>
-                <StrategyCard
-                  strategy={strategy}
-                  onChange={setStrategyMode}
-                  onSetGridTopup={setGridTopup}
-                  onTune={() => navigate("manage", "settings")}
-                  canOperate={canOperate}
-                  battery={battery}
-                  currentSocPct={status?.soc_pct ?? null}
-                />
-              </HomeMoreNest>
-            )}
+            {/* B-102: nest Manual / Car — scannable, not a flat dump. Scores live on Inzichten and
+                the season strategy in Beheer (dashboard redesign 2026-12-13). */}
             {status && (
               <HomeMoreNest kind="manual" label={HOME_MORE_NEST.manual}>
                 <OverrideCard dataQuality={alertsData?.data_quality} canOperate={canOperate} />
@@ -1587,7 +1793,7 @@ export function App() {
       {view !== "manage" && view !== "setup" && view !== "car" && view !== "chat" && (
         <aside className="chat-fab-wrap" aria-label={s.nav.chatFab}>
           <button type="button" className="chat-fab" data-testid="nav-chat" onClick={() => navigate("chat")}>
-            <span aria-hidden="true">💬</span> {s.nav.chatFab}
+            <Icon name="chat" /> <span>{s.nav.chatFab}</span>
           </button>
         </aside>
       )}

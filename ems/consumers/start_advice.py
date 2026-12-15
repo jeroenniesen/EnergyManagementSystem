@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from ems.planner.economics import export_value
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 
 _log = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class StartAdviceScoring:
     grid_limit_w: float | None = None
     appliance_power_w: float = DEFAULT_APPLIANCE_POWER_W
     export_model: str = "spot_minus_tax"
-    energy_tax_eur_per_kwh: float = 0.13
+    energy_tax_eur_per_kwh: float = ETAX_2027
     fixed_feed_in_eur_per_kwh: float = 0.01
     export_fee_eur_per_kwh: float = 0.0
     site_tz: ZoneInfo | None = None
@@ -439,6 +440,8 @@ def propose_start_window(
         "slots": duration_slots,
         "avg_eur_per_kwh": round(avg, 4),
         "reason": reason,
+        # Quarters of the window that the solar forecast covers (0 when prices only).
+        "solar_slots": 0 if price_only else solar_slots,
     }
     if assumed_kwh is not None and assumed_kwh > 0:
         # Σ(price − solar_value) × kWh/slot. Penalties are not euros.
@@ -766,7 +769,7 @@ def scoring_from_settings(
         export_model=str(
             settings.get("prices.export_price_model", "spot_minus_tax") or "spot_minus_tax"
         ),
-        energy_tax_eur_per_kwh=_setting_float(settings, "prices.energy_tax_eur_per_kwh", 0.13),
+        energy_tax_eur_per_kwh=_setting_float(settings, "prices.energy_tax_eur_per_kwh", ETAX_2027),
         fixed_feed_in_eur_per_kwh=_setting_float(
             settings,
             "prices.fixed_feed_in_eur_per_kwh",
