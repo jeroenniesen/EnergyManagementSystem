@@ -19,6 +19,84 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testHelpAndWashTipInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let help = tabButton(app, "Hulp")
+        XCTAssertTrue(help.waitForExistence(timeout: 8))
+        help.tap()
+        let flow = app.buttons["chat.faq.app.flow"]
+        XCTAssertTrue(flow.waitForExistence(timeout: 5))
+        flow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["chat.answer"].firstMatch.waitForExistence(timeout: 3))
+        capturePage(app, name: "Hulp")
+
+        tabButton(app, "Thuis").tap()
+        app.buttons["dashboard.washTip"].tap()
+        let bar = app.navigationBars["Wastip"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        capturePage(app, name: "Wastip")
+        let ask = app.buttons["wash.help"]
+        if !ask.isHittable { app.swipeUp() }
+        ask.tap()
+        let use = app.buttons["chat.useQuestion"]
+        XCTAssertTrue(use.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["chat.context.answer"].exists)
+        XCTAssertFalse(app.buttons["chat.faq.app.wash"].exists)
+        XCTAssertFalse(app.buttons["chat.send"].isEnabled)
+        use.tap()
+        let field = app.descendants(matching: .any)["chat.question.field"].firstMatch
+        XCTAssertEqual(field.value as? String, "Hoe gebruik ik de wastip?")
+        XCTAssertTrue(app.buttons["chat.send"].isEnabled)
+        app.buttons["chat.dismissKeyboard"].tap()
+        capturePage(app, name: "Vraag")
+        app.buttons["chat.send"].tap()
+        let reply = app.staticTexts.matching(NSPredicate(
+            format: "identifier != %@ AND label CONTAINS %@", "chat.context.answer", "EMS start je apparaat niet"
+        ))
+        XCTAssertTrue(reply.firstMatch.waitForExistence(timeout: 4))
+        app.buttons["chat.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testSystemAndSettingsInDutch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let system = app.buttons["dashboard.system"]
+        XCTAssertTrue(system.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !system.isHittable { app.swipeUp() }
+        system.tap()
+        let bar = app.navigationBars["Systeemdetails"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        capturePage(app, name: "Systeemdetails")
+        for (channel, watts) in [("grid", "Naar net, 320 W"), ("battery", "Laden, 280 W")] {
+            let item = app.descendants(matching: .any)["system.flow." + channel].firstMatch
+            let reading = item.label + " " + (item.value as? String ?? "")
+            XCTAssertTrue(reading.contains(watts), reading)
+        }
+        XCTAssertTrue(app.staticTexts["Laden, 140 W"].firstMatch.exists)
+        let raw = app.buttons["system.raw"].firstMatch
+        for _ in 0..<3 where !raw.isHittable { app.swipeUp() }
+        raw.tap()
+        XCTAssertTrue(app.staticTexts["Net, -320 W"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Batterij, -280 W"].exists)
+        XCTAssertTrue(app.staticTexts["Hoofdbatterij, -140 W"].exists)
+        goBack(app, from: bar)
+
+        app.buttons["dashboard.settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.installation"].firstMatch.waitForExistence(timeout: 4))
+        capturePage(app, name: "Instellingen")
+        let leaveDemo = app.buttons["settings.leaveDemo"]
+        for _ in 0..<3 where !leaveDemo.isHittable { app.swipeUp() }
+        XCTAssertTrue(leaveDemo.isHittable)
+    }
+
+    @MainActor
     func testResidentScreensInDutch() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
@@ -406,6 +484,44 @@ final class DemoModeUITests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+    @MainActor
+    func testHelpAndDetailsAcrossTheFold() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UITestDivision", "-UITestFlat"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        guard app.frame.width >= 850 else { throw XCTSkip("Requires a wide landscape phone.") }
+        let tip = app.buttons["dashboard.washTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 8))
+        tip.tap()
+        let bar = app.navigationBars["Wastip"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        let help = app.buttons["wash.help"]
+        XCTAssertGreaterThan(help.frame.minX, app.staticTexts["Wassen tussen 12:30 en 14:30"].frame.maxX)
+        let wash = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        wash.name = "WastipLiggend"
+        wash.lifetime = .keepAlways
+        add(wash)
+        goBack(app, from: bar)
+        tabButton(app, "Hulp").tap()
+        let question = app.buttons["chat.faq.app.flow"]
+        XCTAssertTrue(question.waitForExistence(timeout: 4))
+        question.tap()
+        let answer = app.descendants(matching: .any)["chat.answer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(answer.frame.minX, question.frame.maxX)
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = "HulpLiggend"
+        landscape.lifetime = .keepAlways
+        add(landscape)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
+    }
+
     @MainActor
     func testTabletopKeepsViewsAndControlsAcrossTheFold() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }

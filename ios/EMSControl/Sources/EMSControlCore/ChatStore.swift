@@ -119,7 +119,7 @@ public final class ChatStore {
         faqItems = try demoData.faq().items
     }
 
-    public func send(question: String, context: String? = nil) async {
+    public func send(question: String, context: String? = nil, demoAnswer: String? = nil) async {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isBusy, canSendFreeform else { return }
         messages.append(ChatMessage(role: .user, text: trimmed))
@@ -133,7 +133,14 @@ public final class ChatStore {
                 let context = String($0.prefix(140))
                 return String(trimmed.prefix(498 - context.count)) + "\n\n" + context
             } ?? trimmed
-            let response = try await (client?.sendChat(question: prompt) ?? demoData.chatResponse())
+            let response: ChatResponse
+            if let client {
+                response = try await client.sendChat(question: prompt)
+            } else if isDemoMode, let demoAnswer {
+                response = ChatResponse(answer: demoAnswer, source: "demo")
+            } else {
+                response = try demoData.chatResponse()
+            }
             guard generation == sessionGeneration else { return }
             messages.append(ChatMessage(role: .assistant, text: response.answer,
                                         source: response.source, receivedAt: Date()))

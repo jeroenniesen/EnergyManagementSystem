@@ -10,10 +10,12 @@ struct PushSettingsSection: View {
 
     var body: some View {
         Section {
-            Toggle("push.title", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { isAvailable && registration.isEnabled },
                 set: { enabled in Task { await registration.setEnabled(enabled) } }
-            ))
+            )) {
+                Label("push.title", systemImage: "bell.badge")
+            }
             .disabled(!isAvailable || registration.isChangingPreference || registration.isSendingTest)
 
             if registration.isEnabled

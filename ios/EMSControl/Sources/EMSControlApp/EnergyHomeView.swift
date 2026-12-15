@@ -33,7 +33,10 @@ private extension Channel {
         case .home: themeColor(HexColor("#008974"))
         }
     }
+}
 
+// The diagram and the system readings share sign conventions and names.
+extension EnergyFlow.Channel {
     var symbol: String {
         switch self {
         case .solar: "sun.max"
@@ -57,7 +60,9 @@ private extension Channel {
         case .home: return String(localized: "Home")
         }
     }
+}
 
+private extension Channel {
     func detail(_ power: EnergyFlow) -> String {
         guard let w = power[self] else { return String(localized: "No separate reading available.") }
         switch self {

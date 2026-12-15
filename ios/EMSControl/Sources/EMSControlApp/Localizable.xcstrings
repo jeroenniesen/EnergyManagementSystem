@@ -2607,7 +2607,7 @@
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hoe is mijn besparing berekend?"
+            "value": "Hoe wordt mijn besparing berekend?"
           }
         }
       }
@@ -8093,6 +8093,457 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resultaat"
+          }
+        }
+      }
+    },
+    "EMS compares the same home with and without a battery, keeping solar and usage equal. Savings include battery wear. Open Insights for the amounts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS vergelijkt je huis met en zonder batterij, bij dezelfde opwek en hetzelfde verbruik. Slijtage is al verrekend. Je vindt de bedragen bij Inzichten."
+          }
+        }
+      }
+    },
+    "Who starts the car charger?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie start de laadpaal?"
+          }
+        }
+      }
+    },
+    "Set the timer on your car or charger yourself. In Car, check the advice and update the charge level after a trip.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je stelt zelf de timer van je auto of laadpaal in. Bij Auto vind je het laadadvies en kun je na een rit de laadstand bijwerken."
+          }
+        }
+      }
+    },
+    "How do I use the wash tip?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoe gebruik ik de wastip?"
+          }
+        }
+      }
+    },
+    "Check whether your appliance asks for a start or finish time. Set the timer yourself. EMS never starts your appliance.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer of je apparaat om een begin- of eindtijd vraagt. Stel zelf de timer in. EMS start je apparaat niet."
+          }
+        }
+      }
+    },
+    "How do I read the power flows?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoe lees ik de energiestromen?"
+          }
+        }
+      }
+    },
+    "To grid means exporting electricity. From grid means buying it. Charging stores energy in the battery. Discharging supplies power.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naar het net betekent dat je stroom teruglevert. Van het net betekent dat je stroom inkoopt. Bij laden slaat je batterij energie op, bij ontladen levert ze stroom."
+          }
+        }
+      }
+    },
+    "What would you like to know?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat wil je weten?"
+          }
+        }
+      }
+    },
+    "Ask a question": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel je vraag"
+          }
+        }
+      }
+    },
+    "Preparing answer…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwoord voorbereiden…"
+          }
+        }
+      }
+    },
+    "Select a question to see the answer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een vraag om het antwoord te bekijken."
+          }
+        }
+      }
+    },
+    "Mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modus"
+          }
+        }
+      }
+    },
+    "Answer language": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwoordtaal"
+          }
+        }
+      }
+    },
+    "Session": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessie"
+          }
+        }
+      }
+    },
+    "Complete": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volledig"
+          }
+        }
+      }
+    },
+    "Demo answer: the battery is shown as holding enough charge for tonight. Connect your EMS server for live grounded answers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voorbeeldantwoord over de batterij. Er is genoeg lading voor vanavond. Verbind je EMS voor een antwoord over je eigen woning."
+          }
+        }
+      }
+    },
+    "On your appliance": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Op je apparaat"
+          }
+        }
+      }
+    },
+    "Check whether the timer sets the start or finish time.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer of de timer de begintijd of de eindtijd instelt."
+          }
+        }
+      }
+    },
+    "Start the programme yourself when convenient. EMS does not start the wash.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start het programma zelf wanneer het je uitkomt. EMS start de was niet."
+          }
+        }
+      }
+    },
+    "What is this based on?": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waar is dit advies op gebaseerd?"
+          }
+        }
+      }
+    },
+    "Raw readings": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruwe metingen"
+          }
+        }
+      }
+    },
+    "Explain these readings": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg deze metingen uit"
+          }
+        }
+      }
+    },
+    "fresh": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actueel"
+          }
+        }
+      }
+    },
+    "stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderd"
+          }
+        }
+      }
+    },
+    "missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ontbreekt"
+          }
+        }
+      }
+    },
+    "complete": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volledig"
+          }
+        }
+      }
+    },
+    "degraded": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beperkt"
+          }
+        }
+      }
+    },
+    "partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedeeltelijk"
+          }
+        }
+      }
+    },
+    "Prices": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijzen"
+          }
+        }
+      }
+    },
+    "Ev": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto"
+          }
+        }
+      }
+    },
+    "Master": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoofdbatterij"
+          }
+        }
+      }
+    },
+    "Slave": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra batterij"
+          }
+        }
+      }
+    },
+    "summer": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zomer"
+          }
+        }
+      }
+    },
+    "winter": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Winter"
+          }
+        }
+      }
+    },
+    "Solar-first: the battery banks daytime surplus and runs the house overnight.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij bewaart overtollige zonnestroom voor de nacht."
+          }
+        }
+      }
+    },
+    "Running solar-first — the forecast surplus should carry the home tonight.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naar verwachting is er genoeg zonnestroom over om het huis vannacht van stroom te voorzien."
+          }
+        }
+      }
+    },
+    "Grid charge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden van het net"
+          }
+        }
+      }
+    },
+    "Full-speed discharge": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximaal ontladen"
+          }
+        }
+      }
+    },
+    "Questions enabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je kunt vragen stellen"
+          }
+        }
+      }
+    },
+    "Edit your question": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewerk je vraag"
+          }
+        }
+      }
+    },
+    "Review your question before sending. The screen name and any status and time are included.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je kunt de vraag aanpassen. De schermnaam en eventuele status en tijd gaan mee."
           }
         }
       }
