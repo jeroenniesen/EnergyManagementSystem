@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Security: if someone points the AI endpoint at another server without entering a new API
+  key, EMS now forgets the stored AI key, so it is never sent to that server. Enter the key
+  again after changing the AI server on purpose. Changing only the path on the same server
+  keeps it.
 - With Tibber, Setup now fills in your home's location from your Tibber address (check the pin
   and save). Settings shows the main fuse size Tibber knows for your home, so you only pick one
   or three phases. Nothing is changed until you save.
