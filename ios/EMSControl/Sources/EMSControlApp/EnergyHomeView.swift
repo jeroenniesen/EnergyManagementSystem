@@ -54,7 +54,7 @@ extension EnergyFlow.Channel {
             guard let w, w != 0 else { return String(localized: "Grid") }
             return w > 0 ? String(localized: "To grid") : String(localized: "From grid")
         case .battery:
-            guard let w, w != 0 else { return String(localized: "Battery") }
+            guard let w, abs(w) > 50 else { return String(localized: "Battery") }
             return w > 0 ? String(localized: "Charging") : String(localized: "Discharging")
         case .car: return String(localized: "Car")
         case .home: return String(localized: "Home")
@@ -71,7 +71,7 @@ private extension Channel {
             if w == 0 { return String(localized: "No grid exchange.") }
             return w > 0 ? String(localized: "Power sent to the grid.") : String(localized: "Power drawn from the grid.")
         case .battery:
-            if w == 0 { return String(localized: "The battery is idle.") }
+            if abs(w) <= 50 { return String(localized: "The battery is idle.") }
             return w > 0 ? String(localized: "The battery is storing energy.") : String(localized: "The battery is supplying power.")
         case .car: return w == 0 ? String(localized: "No charging detected.") : String(localized: "Car charging power.")
         case .home: return power.car == nil ? String(localized: "Home and car combined") : String(localized: "Home consumption excluding car charging.")
@@ -115,7 +115,8 @@ private struct EnergyWires: View {
         var ctx = context
         let dx = channel.endpoint.x - 200, dy = channel.endpoint.y - 154
         ctx.rotate(by: .radians(atan2(dy, dx)))
-        let w = power[channel] ?? 0
+        let measured = power[channel] ?? 0
+        let w = channel == .battery && abs(measured) <= 50 ? 0 : measured
         let width = w == 0 ? 1.2 : 2.1 + min(abs(w) / 1000, 6) * 0.32
         let line = Path { p in
             p.move(to: .zero)
@@ -181,6 +182,7 @@ struct EnergyHomeView: View {
     let frames: [EnergyFlow.Frame]
     @Binding var selected: Date?
     @Binding var detail: EnergyFlow.Channel?
+    var editGoal: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("energy.motion") private var motion = true
     @State private var playing = false
@@ -238,8 +240,12 @@ struct EnergyHomeView: View {
 
     @ViewBuilder private func timelineReadings(_ power: EnergyFlow) -> some View {
         // Keep the scrubber still when time-specific labels appear or wrap.
+        if let progress = snapshot.batteryPlan.graph.goalProgress {
+            GoalSummary(progress: progress, theme: theme, edit: editGoal)
+        } else if let goal = snapshot.batteryPlan.graph.chargeGoal {
+            GoalCaption(goal: goal)
+        }
         if frames.count > 1 {
-            if let goal = snapshot.batteryPlan.graph.chargeGoal { GoalCaption(goal: goal) }
             FlowTimeBar(frames: frames, goal: snapshot.batteryPlan.graph.chargeGoal, selected: selected, pick: { playing = false; selected = $0 })
         }
         if let detail {
@@ -357,7 +363,11 @@ struct EnergyHomeView: View {
     }
 
     private func illustrated(_ art: UIImage, power: EnergyFlow, showPins: Bool) -> some View {
-        Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+        let phase = SkyPhase.at(Date(), sunrise: sky?.sunrise.flatMap(ISOTimestamp.parse),
+                                sunset: sky?.sunset.flatMap(ISOTimestamp.parse))
+        let clouds = selected == nil && phase == .day ? min(1, max(0, (sky?.cloudCover ?? 0) / 100)) : 0
+        return Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+            .saturation(1 - clouds * 0.38).brightness(-clouds * 0.08)
             .accessibilityHidden(true)
             .overlay {
                 EnergyWires(power: power, motion: motion, theme: theme)

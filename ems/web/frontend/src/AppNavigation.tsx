@@ -5,9 +5,9 @@ import { NotificationBell } from "./Notifications";
 
 const destinations = [
   ["dashboard", "home"],
-  ["insights", "insights"],
+  ["day", "planner"],
   ["car", "car"],
-  ["activity", "activity"],
+  ["insights", "insights"],
   ["chat", "chat"],
 ] as const satisfies ReadonlyArray<readonly [string, IconName]>;
 
@@ -48,7 +48,7 @@ export function AppNavigation({ current, onSelect, canOperate, canManage = true,
         {destinations.map(([key, icon]) => button(key, icon))}
       </nav>
       <div className="nav-tools glass-bar">
-        <NotificationBell canOperate={canOperate} />
+        <NotificationBell canOperate={canOperate} onSelect={onSelect} />
         {button("manage", "settings")}
       </div>
       <div className="page-context">

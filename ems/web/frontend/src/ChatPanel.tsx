@@ -14,7 +14,7 @@ const SUGGESTIONS = [
   "How much am I saving today?",
 ];
 
-export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) {
+export function ChatPanel({ canOperate = true, openDay }: { canOperate?: boolean; openDay?: () => void } = {}) {
   const nl = useI18n().lang === "nl";
   const suggestions = nl ? [
     "Waarom laadt de batterij nu niet?",
@@ -83,6 +83,11 @@ export function ChatPanel({ canOperate = true }: { canOperate?: boolean } = {}) 
         )}
       </div>
 
+      {openDay && <div className="personal-links">
+        <button type="button" className="btn-ghost" onClick={openDay}>
+          {nl ? "Waarom kiest EMS hiervoor?" : "Why did EMS choose this?"} ›
+        </button>
+      </div>}
       {/* FAQ is interior chat-card content (not a density island; subordinate budget 0). */}
       {faq.length > 0 && (
         <div className="faq" data-testid="faq">

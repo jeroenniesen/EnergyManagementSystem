@@ -37,7 +37,21 @@ function relativeTime(iso: string): string {
   return fmt.format(-Math.floor(diffSec / 86400), "day");
 }
 
-export function NotificationBell({ canOperate = true }: { canOperate?: boolean } = {}) {
+function destination(key: string) {
+  switch (key) {
+    case "charge_goal_risk":
+    case "charge_goal_reached": return {view:"day", label:tr("Bekijk mijn dag","View my day")} as const;
+    case "ev_plug_in":
+    case "charge_blocked_by_cap": return {view:"car", label:tr("Bekijk laadplan auto","View car plan")} as const;
+    case "ev_charging_expensive": return {view:"insights", label:tr("Bekijk inzichten","View insights")} as const;
+    case "appliance_tip": return {view:"dashboard", label:tr("Bekijk het advies","View advice")} as const;
+  }
+}
+
+export function NotificationBell({ canOperate = true, onSelect }: {
+  canOperate?: boolean;
+  onSelect?: (view: "day" | "car" | "insights" | "dashboard") => void;
+} = {}) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -139,7 +153,9 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
             <p className="notif-empty" data-testid="notif-empty">{T.empty}</p>
           ) : (
             <ul className="notif-list">
-              {items.map((n) => (
+              {items.map((n) => {
+                const target = destination(n.key);
+                return (
                 <li
                   key={n.id}
                   className={`notif-item${n.read ? "" : " notif-unread"}`}
@@ -147,9 +163,12 @@ export function NotificationBell({ canOperate = true }: { canOperate?: boolean }
                 >
                   <span className="notif-item-title">{n.title}</span>
                   <span className="notif-item-body">{n.body}</span>
+                  {target && <a className="notif-preferences" href={"#" + target.view}
+                    onClick={() => { setOpen(false); onSelect?.(target.view); }}>{target.label} ›</a>}
                   <time className="notif-item-time" dateTime={n.ts}>{relativeTime(n.ts)}</time>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           <a className="notif-preferences" href="#manage/settings/notify" onClick={() => setOpen(false)}>

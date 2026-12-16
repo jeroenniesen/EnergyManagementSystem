@@ -5,6 +5,35 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+- **Start with Today.** Find your live energy flows, battery status and next
+  planned action in one place. The house illustration follows daylight and
+  current cloud cover when available.
+- **Explore My day on the web and iPhone.** Select a time on the battery and
+  price chart to see what EMS decided and why. Switch between today and
+  yesterday, check how much time you have before your charge deadline and
+  open Activity from My day or Insights. The five tabs are now Today, My day,
+  Car, Insights and Assistant.
+- **Compare before changing anything.** See what an hour of grid use would
+  cost at a later time without changing your schedule. Compare midday and
+  evening household use on the same weekday over the past four weeks,
+  excluding car charging. EMS shows the pattern once it has enough readings.
+- **Update the EMS host and iOS app** to see both comparisons on your iPhone.
+  Your existing settings and charge targets carry over.
+
+## [0.14.0] - 2026-12-16
+
+- **Plan a battery charge on the web or iPhone.** Check when the battery is likely to
+  reach your target before saving it. If time is short, EMS can suggest a lower percentage
+  or a later deadline. Tap the target below the house to compare the original plan,
+  measurements and latest forecast, and see why the plan changed.
+- **Follow a charge through to its deadline.** When charging slows down, EMS can reserve
+  more time within your price, daily energy and battery limits. You can receive one warning
+  if the target is at risk and opt in to a confirmation at the deadline. Without a reliable
+  final reading EMS reports the outcome as unknown. Update the EMS host and iOS app for
+  the full experience.
+
 - **Exact daily kWh from the meters' own counters.** EMS now stores the cumulative kWh
   registers your HomeWizard P1, solar and car meters already report, and builds each day's grid
   import/export, solar and car kWh from "counter at midnight minus counter at the previous

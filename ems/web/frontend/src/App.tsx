@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { MyDay, measuredTitle } from "./MyDay";
 import { currentFlows } from "./energyFlow";
@@ -92,7 +92,7 @@ import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
-import { isLang, locale, localized, useI18n } from "./i18n";
+import { isLang, locale, localized, tr, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
 
 type Status = {
@@ -180,7 +180,9 @@ type AlertsResp = { data_quality: string; alerts: AlertItem[] };
 // The nav restructure (feat/ux-batch-3): five top-level views. Settings/System/Audit are no longer
 // top-level — they are sub-tabs of "manage" (see Manage.tsx + `ManageTab`). "car" is a first-class
 // view because the weekly schedule changes often and car config/insight was scattered before.
-type ViewName = "dashboard" | "insights" | "opportunities" | "car" | "chat" | "trading" | "manage" | "setup";
+const PersonalDay = lazy(() => import("./BatteryDay"));
+
+type ViewName = "day" | "dashboard" | "insights" | "opportunities" | "car" | "chat" | "trading" | "manage" | "setup";
 // A route is the top-level view plus, for "manage", which sub-tab is showing. The manage tab is
 // carried even on other views so returning to Manage can be deterministic, and so the hash router
 // (below) can round-trip `#manage/system` etc.
@@ -621,6 +623,7 @@ export function App() {
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [settingsRevision, setSettingsRevision] = useState(0);
   const [controlOpen, setControlOpen] = useState(false);
+  const [dayVisit, setDayVisit] = useState(0);
   const [controlRevision, setControlRevision] = useState(0);
   const [battery, setBattery] = useState<Battery | null>(null);
   // Which per-tower breakdown is open (if any): "soc" from the Battery level tile, "power" from the
@@ -660,7 +663,7 @@ export function App() {
   // Activity shares the existing audit route and its history, permissions and filters.
   const navSection = view === "trading" || view === "opportunities" ? "insights"
     : view === "setup" ? "manage"
-    : view === "manage" && manageTab === "audit" ? "activity" : view;
+    : view === "manage" && manageTab === "audit" ? "day" : view;
   const [carSummary, setCarSummary] = useState<CarPlanResp | null>(null);
   const nextTrip = carSummary?.enabled && !carSummary.paused_for_away && carSummary.soc && !carSummary.soc.stale
     ? carSummary.plan?.deadlines[0] : undefined;
@@ -782,7 +785,8 @@ export function App() {
 
   function navigate(next: ViewName, tab: ManageTab = "settings", section?: string) {
     // A link from a low dashboard card must not land halfway down the destination.
-    if (view === "dashboard" && next !== view) window.scrollTo(0, 0);
+    if (next !== view || next === "day") window.scrollTo(0, 0);
+    if (next === "day" && view === "day") setDayVisit(v => v + 1);
     if (next === "insights" && view !== "insights") setInsightsPeriod("day");
     const hash = serialiseAppHash(next, next === "manage" ? tab : "settings", section);
     if (window.location.hash.replace(/^#\/?/, "") !== hash) {
@@ -795,7 +799,7 @@ export function App() {
   useEffect(() => {
     // Only poll the dashboard endpoints while the dashboard is visible — Settings has no need
     // for them and System runs its own poll. Avoids wasted load and a cross-tab error banner.
-    if (view !== "dashboard") return;
+    if (view !== "dashboard" && view !== "day") return;
     let alive = true;
     async function getJson(url: string) {
       // Global 401 handler (Task 11): apiFetch clears the (now-invalid) token and notifies the
@@ -934,7 +938,7 @@ export function App() {
   // B-09 / #369 NAV-03: same /api/dashboard → /api/status liveness check on non-dashboard views
   // so the unreachable banner is not dashboard-only. Dashboard keeps the full poll above unchanged.
   useEffect(() => {
-    if (view === "dashboard") return;
+    if (view === "dashboard" || view === "day") return;
     let alive = true;
     async function getJson(url: string) {
       const r = await apiFetch(url);
@@ -1098,7 +1102,7 @@ export function App() {
   });
   const heroTone = priceFallbackActive ? "watching" : (home?.tone ?? "watching");
   // Hemelband (dashboard redesign phase 2): ring, control pill and one of six designed states.
-  const control = useControlState(view === "dashboard", controlRevision);
+  const control = useControlState(view === "dashboard" || view === "day", controlRevision);
   const flows = status ? currentFlows(status, freshness) : null;
   const batteryFlow = flows?.battery ?? null;
   const goal = dayPlanStale || !control.chargeActive ? null : batteryPlan?.graph?.charge_goal;
@@ -1213,7 +1217,7 @@ export function App() {
       <SkyBackdrop compact={view !== "dashboard"} />
       <div className={view === "dashboard" ? "app energy-dashboard" : "app"}>
       <AppNavigation current={navSection} canOperate={canOperate} canManage={canManage}
-        onSelect={(key) => key === "activity" ? navigate("manage", "audit") : navigate(key)}>
+        onSelect={(key) => navigate(key)}>
         <span
           className={`badge ${writingChip.state === "yes" ? "badge-live" : "badge-dryrun"}`}
           data-testid="run-mode-badge"
@@ -1267,7 +1271,9 @@ export function App() {
                 data-testid={`alert-${a.key}`}
               >
                 <span className="alert-message">
-                  {a.key === "charge_blocked_by_cap" ? CHARGE_BLOCKED_BY_CAP.banner : a.message}
+                  {a.key === "charge_blocked_by_cap" ? CHARGE_BLOCKED_BY_CAP.banner
+                    : a.key === "dry_run_active" && a.severity === "info"
+                    ? tr("Alleen advies. EMS stuurt de batterij niet aan.", "Advice only. EMS is not controlling the battery.") : a.message}
                 </span>
                 {/* B-37 / B-09 structured sub-lines — only for warning/critical. Info-level
                     notices (watch-only, dry-run) stay one calm line; their reassurance would
@@ -1313,8 +1319,37 @@ export function App() {
         </section>
       )}
 
+      {(view === "day" || view === "insights") && (
+        <div className="personal-links">
+          {view === "insights" && <button className="btn-ghost" onClick={() => navigate("day")}><Icon name="planner"/>{s.nav.day}</button>}
+          {canManage && <button className="btn-ghost" data-testid="nav-activity" onClick={() => navigate("manage","audit")}><Icon name="activity"/>{s.nav.activity}</button>}
+          {view === "day" && <>
+            <button className="btn-ghost" onClick={() => navigate("car")}><Icon name="car"/>{s.nav.charging}</button>
+            <button className="btn-ghost" onClick={() => navigate("opportunities")}><Icon name="insights"/>{s.nav.opportunities}</button>
+          </>}
+        </div>
+      )}
+      {view === "day" && <Suspense fallback={<progress/>}>
+        <PersonalDay key={dayVisit} solar={dayStoryStale || error ? null : story?.recent_review?.matched_solar}
+          live={measuredTitle(error ? null : batteryFlow)}
+          progress={dayPlanStale || error ? null : batteryPlan?.graph?.goal_progress}
+          edit={() => setControlOpen(true)} revision={controlRevision}/>
+      </Suspense>}
       {view === "dashboard" && !error && <VacationBanner away={away} />}
 
+      {(view === "day" || view === "dashboard") && (
+        <BatteryControlSheet
+          open={controlOpen}
+          onClose={() => setControlOpen(false)}
+          state={control}
+          // Live writes need more than dry_run off (operational, go-live): use the one flag that
+          // says the battery is really steered; older servers without it fall back to dry_run.
+          watchOnly={status?.live_writing != null ? !status.live_writing : (status?.dry_run ?? true)}
+          canOperate={canOperate}
+          reservePct={batteryPlan?.reserve_soc_pct}
+          onChanged={() => setControlRevision((n) => n + 1)}
+        />
+      )}
       {view === "dashboard" && <div ref={todayRef} tabIndex={-1} className={!error && home ? "energy-layout" : undefined}>
       {/* The hero: one verdict, one synthesis line, one explicit answer to "do I need to act?".
           Absorbs the old status banner + the scattered on-track/score copy into a single read.
@@ -1378,6 +1413,8 @@ export function App() {
               else navigate(channel === "car" ? "car" : "insights");
             }}
             meter={status} freshness={freshness} story={story} goal={goal}
+            progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
+            editGoal={() => setControlOpen(true)}
             simulated={home.simulated || status.dev_mode !== "live"}/>}
           <div className="hero-control-row">
           <BatteryRing
@@ -1427,21 +1464,8 @@ export function App() {
       )}
       <div className="energy-side">
       {view === "dashboard" && !error && home && <MomentCard />}
-      {view === "dashboard" && (
-        <BatteryControlSheet
-          open={controlOpen}
-          onClose={() => setControlOpen(false)}
-          state={control}
-          // Live writes need more than dry_run off (operational, go-live): use the one flag that
-          // says the battery is really steered; older servers without it fall back to dry_run.
-          watchOnly={status?.live_writing != null ? !status.live_writing : (status?.dry_run ?? true)}
-          canOperate={canOperate}
-          reservePct={batteryPlan?.reserve_soc_pct}
-          onChanged={() => setControlRevision((n) => n + 1)}
-        />
-      )}
       {view === "dashboard" && !error && (
-        <MyDay
+        <MyDay openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}
@@ -1564,7 +1588,7 @@ export function App() {
         />
       )}
 
-      {view === "chat" && <ChatPanel canOperate={canOperate} />}
+      {view === "chat" && <ChatPanel canOperate={canOperate} openDay={() => navigate("day")} />}
 
       {view === "trading" && (
         <>

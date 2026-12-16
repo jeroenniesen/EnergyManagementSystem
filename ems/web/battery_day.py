@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 
 from ems.control.override_must_charge import AUDIT_CANCEL, AUDIT_END, AUDIT_START
+from ems.web.goal_progress import AUDIT_CHANGE
 
 QUARTER = timedelta(minutes=15)
 
@@ -45,6 +46,64 @@ def solar_revision(rows, start, until):
     return None
 
 
+def evening_pattern(rows, start, zone):
+    """Compare like hours on the previous four matching local weekdays.
+
+    Only complete, well-covered intervals count. Never substitute total load
+    (which can include an EV) or the planner's forecast for an observation.
+    """
+    today = start.astimezone(zone).date()
+    days = {}
+    for row in rows:
+        at = instant(row.get("slot_start"))
+        watts = number(row.get("mean_non_ev_load_w"))
+        if at is None or watts is None or watts < 0 or row.get("flags"):
+            continue
+        local = at.astimezone(zone)
+        if (today - local.date()).days not in (7, 14, 21, 28):
+            continue
+        if (number(row.get("coverage")) or 0) < 0.75 or local.minute % 15:
+            continue
+        days.setdefault(local.date(), {})[local.hour * 4 + local.minute // 15] = watts
+    pairs = []
+    for buckets in days.values():
+        midday = [buckets[k] for k in range(48, 60) if k in buckets]
+        evening = [buckets[k] for k in range(68, 80) if k in buckets]
+        if len(midday) == len(evening) == 12:
+            pairs.append((sum(midday), sum(evening)))
+    if len(pairs) < 2:
+        return None
+    return {
+        "days": len(pairs),
+        "higher": sum(pm > noon for noon, pm in pairs),
+        "midday_kwh": round(sum(a for a, _ in pairs) / (4000 * len(pairs)), 2),
+        "evening_kwh": round(sum(b for _, b in pairs) / (4000 * len(pairs)), 2),
+    }
+
+
+def shift_example(slots, first_minute):
+    """One hour of constant grid demand, starting at or after the next quarter."""
+    starts = {}
+    for minute in slots:
+        if minute < first_minute:
+            continue
+        prices = [slots.get(minute + offset, {}).get("price") for offset in range(0, 60, 15)]
+        if None not in prices:
+            starts[minute] = sum(prices) / 4
+    # No forward fill across missing prices or a site's midnight.
+    first = min(starts, default=None)
+    if first is None or first - first_minute >= 15:
+        return None
+    later = [m for m in starts if m >= first + 60]
+    if not later:
+        return None
+    best = min(later, key=starts.get)
+    return {
+        "first": slots[first]["time"], "later": slots[best]["time"],
+        "first_rate": starts[first], "later_rate": starts[best],
+    }
+
+
 def build_day(
     *,
     start,
@@ -58,6 +117,7 @@ def build_day(
     audits,
     history,
     forecasts,
+    observations=(),
     manual=False,
     advice=False,
 ):
@@ -107,6 +167,9 @@ def build_day(
             "kind": "missing",
             "action": None,
         }
+
+    first_minute = (now - start).total_seconds() / 60 if current else 0
+    shift = shift_example(slots, first_minute)
 
     def event(at, kind, icon, title, why, detail="", target=None, measured=None):
         if at is None or not start <= at < end:
@@ -272,6 +335,37 @@ def build_day(
                 label,
                 target=target,
             )
+        elif category == AUDIT_CHANGE:
+            eta = instant(data.get("ready_at"))
+            before = instant(data.get("previous_eta"))
+            reason = data.get("reason")
+            if data.get("state") == "risk":
+                title = tr("Laaddoel in gevaar", "Charge target at risk")
+                why = {
+                    "price": tr("Te weinig tijd onder je prijsgrens.",
+                                "Too little time within your price limit."),
+                    "budget": tr("De daglimiet is bereikt.", "The daily limit was reached."),
+                    "stalled": tr("Er was laden gepland, maar we maten geen laadvermogen.",
+                                  "Charging was planned but no charging power was measured."),
+                }.get(reason, tr("Je doel lijkt niet meer haalbaar.",
+                                 "Your target may be out of reach."))
+            elif data.get("state") == "adjusted":
+                title = tr("Laadplan aangepast", "Charge plan adjusted")
+                why = (tr("De batterij laadde langzamer dan verwacht.",
+                          "The battery charged more slowly than expected.")
+                       if reason == "slow" else
+                       tr("De batterij liep achter op het eerste plan.",
+                          "The battery fell behind the original plan."))
+            else:
+                title = tr("Laadplan op schema", "Charging on track")
+                why = tr("Je doel lijkt haalbaar.", "Your target looks achievable.")
+            if eta:
+                why += tr(f" Verwacht rond {clock(eta)}.", f" Expected around {clock(eta)}.")
+            if before and (not eta or clock(before) != clock(eta)):
+                label += tr(f" · Eerder verwacht om {clock(before)}",
+                            f" · Previously expected at {clock(before)}")
+            event(at, "decision", "goal", title, why, label,
+                  target=target, measured=number(data.get("soc_pct")))
         elif category == AUDIT_CANCEL:
             event(
                 at, "decision", "goal", tr("Laaddoel geannuleerd", "Charge target cancelled"), label
@@ -548,6 +642,8 @@ def build_day(
         point(now, None, "missing", None)
     return {
         "date": start.astimezone(zone).date().isoformat(),
+        "pattern": evening_pattern(observations, start, zone),
+        "shift": shift,
         "duration": duration,
         "now": minutes(now) if current else None,
         "points": [slots[k] for k in sorted(slots)],

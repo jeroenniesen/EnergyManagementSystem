@@ -34,6 +34,7 @@ PUSH_KEYS: frozenset[str] = frozenset({
     "battery_not_following", "battery_following_again",  # a tower ignores the command
     "store_unhealthy", "backup_failed",                # data at risk
     "ev_plug_in",                                      # plug the car in
+    "charge_goal_risk", "charge_goal_reached",
     "charge_blocked_by_cap",                           # #316: a planned charge is blocked
     "appliance_tip",                                   # morning: cheapest window for a wash
     "ev_charging_expensive",                           # car charging in a dear hour (Inzichten)

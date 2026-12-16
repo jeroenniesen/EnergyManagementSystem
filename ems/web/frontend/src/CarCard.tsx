@@ -550,7 +550,7 @@ export function CarCard({
         </span>
         {soc.stale && (
           <span className="badge badge-amber" data-testid="car-soc-stale">
-            stale
+            {tr("Verouderd", "Out of date")}
           </span>
         )}
         {/* Re-anchoring is a full-view action — the compact dashboard card sends you to the Car
@@ -560,7 +560,7 @@ export function CarCard({
           <button
             type="button"
             className="car-edit-btn"
-            aria-label="Re-anchor the car's charge level"
+            aria-label={tr("Accustand bijwerken", "Update car battery level")}
             onClick={() => {
               setPctInput(Math.round(soc.soc_pct / 5) * 5);
               setErr(null);

@@ -16,7 +16,7 @@ test("personal cards persist, and history is requested only when opened", async 
   await page.goto("/");
   const day = page.getByTestId("my-day");
   const cards = day.locator("[data-day]");
-  const editor = day.locator(".day-heading button");
+  const editor = day.locator(".day-heading button[aria-expanded]");
   await editor.click();
   await day.locator(".day-editor input").first().uncheck();
   await day.locator(".day-editor > div").nth(2).locator("button").first().click();

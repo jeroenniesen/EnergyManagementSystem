@@ -185,6 +185,8 @@ private struct DigestFact: View {
 }
 
 struct NotificationsListView: View {
+    @Environment(NotificationRouter.self) private var router
+    @Environment(\.dismiss) private var dismiss
     let store: NotificationsStore
     var systemAlerts: [DashboardAlert] = []
     @State private var markReadFailure: RemoteAccessFailure?
@@ -269,7 +271,18 @@ struct NotificationsListView: View {
                 Label("Recent notifications", systemImage: "bell")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(messages) { item in
-                    if let key = IncidentIdentity.family(item.key) {
+                    if ["charge_goal_risk", "charge_goal_reached", "ev_plug_in", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
+                        Button {
+                            dismiss()
+                            router.openNotification(key: item.key)
+                        } label: {
+                            HStack {
+                                NotificationRow(item: item, theme: theme, demo: store.isDemo)
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    } else if let key = IncidentIdentity.family(item.key) {
                         NavigationLink {
                             IncidentDetailView(key: key, episode: IncidentIdentity.episode(item), store: store)
                         } label: {

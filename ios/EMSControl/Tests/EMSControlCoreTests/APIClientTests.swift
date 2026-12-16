@@ -3,6 +3,29 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testSampleDayChargingAndTariffComparisonAgreeWithChart() throws {
+        let day = BatteryDay.demo(yesterday: false, dutch: true)
+        let event = try XCTUnwrap(day.events.first { $0.icon == "grid_charge" })
+        let shift = try XCTUnwrap(day.shift)
+        XCTAssertEqual(event.time, shift.later)
+        XCTAssertEqual(day.nearest(event.minute)?.price, shift.laterRate)
+        XCTAssertEqual(day.nearest(event.minute)?.soc, 5)
+        XCTAssertGreaterThan(try XCTUnwrap(day.nearest(event.minute + 15)?.soc), 5)
+    }
+
+    func testPersonalDayTariffsAndObservations() async throws {
+        let json = """
+        {"date":"2026-12-15","duration":1440,"points":[],"events":[],
+         "pattern":{"days":3,"higher":2,"midday_kwh":1.1,"evening_kwh":1.2},
+         "shift":{"first":"10:15","later":"14:00","first_rate":0.23,"later_rate":-0.01}}
+        """
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!,
+                               transport: RecordingTransport(data: Data(json.utf8)))
+        let day = try await client.fetchBatteryDay(yesterday: false, dutch: false)
+        XCTAssertEqual(day.pattern?.eveningKwh, 1.2)
+        XCTAssertEqual(day.shift?.laterRate, -0.01)
+    }
+
     func testBatteryDayKeepsMissingReadingsAndDistinctGoalEvents() async throws {
         let json = """
         {"date":"2026-12-15","duration":1440,"now":null,
@@ -15,6 +38,8 @@ final class APIClientTests: XCTestCase {
         let transport = RecordingTransport(data: Data(json.utf8))
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
         let day = try await client.fetchBatteryDay(yesterday: true, dutch: true)
+        XCTAssertNil(day.pattern)
+        XCTAssertNil(day.shift)
         XCTAssertEqual(day.initial, 270)
         XCTAssertEqual(day.nearest(268)?.soc, 44)
         XCTAssertNil(day.nearest(256)?.soc)
@@ -56,6 +81,30 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(json["keep_until_deadline"] as? Bool, true)
         XCTAssertEqual(json["deadline"] as? String, "2027-01-15T08:00:00Z")
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+    }
+
+    func testPreviewIsReadOnlyAndNotificationChoicesAreSignedWithGoal() async throws {
+        let data = Data(#"{"active":true,"preview":{"state":"risk","reason":"time","suggested_pct":42}}"#.utf8)
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc", transport: transport)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let preview = try await client.previewCharge(targetSoc: 80, deadline: date)
+        XCTAssertEqual(preview?.suggestedPct, 42)
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        XCTAssertTrue(transport.lastRequest?.url?.query?.contains("target_soc=80") == true)
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+        _ = try await client.chargeNow(targetSoc: 42, deadline: date, notifyRisk: false, notifySuccess: true)
+        let body = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["notify_risk"] as? Bool, false)
+        XCTAssertEqual(json["notify_success"] as? Bool, true)
+    }
+
+    func testGoalProgressCanBeMissingOrMalformedOnOlderHosts() throws {
+        let graph = try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: Data(
+            #"{"goal_progress":{"state":"risk"},"actual_soc":[{"ts":"2026-12-16T13:00:00Z","soc_pct":25}]}"#.utf8))
+        XCTAssertNil(graph.goalProgress)
+        XCTAssertEqual(graph.actualSoc.first?.socPct, 25)
     }
 
     func testOvernightGoalSurvivesReachingTargetAndDecodesWarnings() throws {

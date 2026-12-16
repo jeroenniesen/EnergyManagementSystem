@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { GoalPreview } from "./GoalProgress";
 import { localized } from "./i18n";
 import { MUST_CHARGE_OVERRIDE, humanize } from "./labels";
 
@@ -126,6 +127,8 @@ export function MustChargePanel({
     <div className="must-charge" data-testid="must-charge">
       <h3>{MUST_CHARGE_OVERRIDE.title}</h3>
       <p className="override-hint">{MUST_CHARGE_OVERRIDE.hint}</p>
+      {canOperate && target && hour && <GoalPreview target={Number(target)} deadline={hour}
+        choose={value => onTarget(String(value))} later={onHour}/>}
       {watch && (
         <p className="badge badge-muted" data-testid="must-charge-watch-only">
           {watch}

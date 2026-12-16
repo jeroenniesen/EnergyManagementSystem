@@ -514,7 +514,37 @@ class ChargeGoalGraph(APIResponseModel):
     points: list[BatteryPlanGraphPoint]
 
 
+class GoalEvent(APIResponseModel):
+    power_w: float | None = None
+    charge_start: str | None = None
+    ts: str
+    state: str
+    reason: str | None
+    soc_pct: float | None
+    projected_pct: float | None
+    ready_at: str | None
+
+
+class GoalProgress(APIResponseModel):
+    charge_start: str | None = None
+    created: str
+    updated: str
+    deadline: str
+    target_soc_pct: float
+    state: str
+    reason: str | None
+    expected_pct: float | None
+    soc_pct: float | None
+    projected_pct: float | None
+    ready_at: str | None
+    original: list[BatteryPlanGraphPoint]
+    actual: list[BatteryPlanGraphPoint]
+    forecast: list[BatteryPlanGraphPoint]
+    events: list[GoalEvent]
+
+
 class BatteryPlanGraph(APIResponseModel):
+    goal_progress: GoalProgress | None = None
     charge_goal: ChargeGoalGraph | None = None
     forecast_soc: list[BatteryPlanGraphPoint] | None = None
     actual_soc: list[BatteryPlanGraphPoint] | None = None

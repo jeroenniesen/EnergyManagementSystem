@@ -62,6 +62,7 @@ class AdaptiveConfig:
     resident_must_charge_target_soc: float | None = None
     resident_must_charge_deadline: datetime | None = None
     resident_timed_goal: bool = False
+    resident_rate_w: float | None = None
     max_buy_eur_per_kwh: float = 0.0  # #324 / F-15; 0 = automatic
     # #330 / F-18. auto sizes on min(confidence×P50, P10) when slots carry real_p10.
     commit_solar_basis: str = "auto"

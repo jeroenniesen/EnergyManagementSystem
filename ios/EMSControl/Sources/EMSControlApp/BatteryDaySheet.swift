@@ -3,9 +3,11 @@ import SwiftUI
 
 struct BatteryDaySheet: View {
     let theme: EMSTheme
+    var openActivity: (() -> Void)? = nil
     @Environment(DashboardStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(NotificationRouter.self) private var router
     @State private var yesterday = false
     @State private var day: BatteryDay?
     @State private var failed = false
@@ -21,7 +23,8 @@ struct BatteryDaySheet: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 if let day {
-                    BatteryDayContent(day: day, theme: theme, yesterday: $yesterday)
+                    BatteryDayContent(day: day, theme: theme, personal: openActivity != nil, yesterday: $yesterday,
+                                      refresh: { revision += 1 })
                         .id(day.date)
                 } else if failed {
                     ContentUnavailableView {
@@ -38,11 +41,17 @@ struct BatteryDaySheet: View {
                 }
             }
             .background(themeColor(theme.background))
-            .navigationTitle("Battery through the day")
+            .navigationTitle(openActivity == nil ? Text("Battery through the day") : Text("My day"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }.accessibilityIdentifier("batteryDay.close")
+                    if let openActivity {
+                        Button(action: openActivity) {
+                            Label("Activity", systemImage: "clock.arrow.circlepath")
+                        }.accessibilityIdentifier("personal.activity")
+                    } else {
+                        Button("Close") { dismiss() }.accessibilityIdentifier("batteryDay.close")
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button { revision += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -51,6 +60,12 @@ struct BatteryDaySheet: View {
         }
         .tint(themeColor(theme.accent))
         .presentationDetents([.large])
+        .onChange(of: router.navigationRevision) { _, _ in
+            if openActivity != nil && router.selectedTab == .day {
+                yesterday = false
+                revision += 1
+            }
+        }
         .task(id: "\(yesterday)-\(revision)-\(locale.identifier)-\(store.client?.baseURL.absoluteString ?? "")-\(store.demoSessionActive)") {
             day = nil
             failed = false
@@ -61,9 +76,20 @@ struct BatteryDaySheet: View {
                 do {
                     let result = try await client.fetchBatteryDay(yesterday: yesterday, dutch: dutch)
                     guard !Task.isCancelled else { return }
-                    if result.duration > 0 && !result.points.isEmpty { day = result }
-                    else { failed = true }
-                } catch { if !Task.isCancelled { failed = true } }
+                    guard result.duration > 0 && !result.points.isEmpty else { failed = true; return }
+                    day = result
+                    while openActivity != nil && !yesterday {
+                        try await Task.sleep(for: .seconds(300))
+                        let update = try await client.fetchBatteryDay(yesterday: false, dutch: dutch)
+                        try Task.checkCancellation()
+                        guard update.duration > 0 && !update.points.isEmpty else {
+                            day = nil
+                            failed = true
+                            return
+                        }
+                        day = update
+                    }
+                } catch { if !Task.isCancelled { day = nil; failed = true } }
             } else { failed = true }
         }
     }
@@ -89,7 +115,11 @@ private func percent(_ value: Double?) -> String {
 private struct BatteryDayContent: View {
     let day: BatteryDay
     let theme: EMSTheme
+    let personal: Bool
     @Binding var yesterday: Bool
+    let refresh: () -> Void
+    @State private var showsControl = false
+    @State private var kwh = 1.0
     @Environment(\.dynamicTypeSize) private var size
     @Environment(DashboardStore.self) private var store
     @State private var minute: Int?
@@ -98,7 +128,7 @@ private struct BatteryDayContent: View {
 
     private var selected: Int { minute ?? day.initial }
     private var index: Int? {
-        if let specific { return specific }
+        if let specific, day.events.indices.contains(specific), day.events[specific].minute == selected { return specific }
         if minute == nil, day.now == nil,
            let i = day.events.firstIndex(where: { $0.kind == "outcome" }) { return i }
         return day.eventIndex(at: selected)
@@ -106,7 +136,7 @@ private struct BatteryDayContent: View {
     private var accent: Color { themeColor(theme.accent) }
 
     private func pick(_ m: Int, event: Int? = nil) {
-        minute = m
+        minute = m == day.now && event == nil ? nil : m
         specific = event
         more = false
     }
@@ -116,22 +146,115 @@ private struct BatteryDayContent: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let wide = geo.size.width >= 700 && !size.isAccessibilitySize
-            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-                : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            ScrollView {
-                layout {
-                    if let point = day.nearest(selected) {
-                        graph(point).frame(maxWidth: .infinity)
-                    }
-                    timeline.frame(maxWidth: .infinity)
+        DuoViewport { layout in
+            if let table = layout.table {
+                table.arrange {
+                    ScrollView { chartPanel.padding(14) }
+                } lower: {
+                    ScrollView { decisions.padding(14) }
                 }
-                .padding(14)
+            } else if let columns = layout.columns {
+                columns.arrange {
+                    ScrollView { chartPanel.padding(14) }
+                } trailing: {
+                    ScrollView { decisions.padding(14) }
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        chartPanel
+                        decisions
+                    }.padding(14)
+                }
+            }
+        }
+        .sheet(isPresented: $showsControl) {
+            if let client = store.client {
+                BatteryControlSheet(client: client, watchOnly: store.snapshot?.status.writingState != .live) {
+                    Task { await store.refresh(); refresh() }
+                }
             }
         }
         .foregroundStyle(themeColor(theme.text))
         .accessibilityIdentifier("batteryDay.content")
+    }
+
+    private var chartPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if personal, !yesterday, !store.isStale,
+               let progress = store.snapshot?.batteryPlan.graph.goalProgress {
+                GoalSummary(progress: progress, theme: theme) {
+                    if store.client != nil && !store.demoSessionActive { showsControl = true }
+                }
+            }
+            if let point = day.nearest(selected) {
+                graph(point).frame(maxWidth: .infinity)
+            }
+            if personal, !yesterday, store.client != nil, !store.demoSessionActive {
+                Button { showsControl = true } label: {
+                    Label(goalText("Batterij bedienen", "Control battery"), systemImage: "battery.75percent")
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .emsControlSurface(theme, interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("personal.control")
+            }
+            if personal, let shift = day.shift {
+                comparison(shift)
+            }
+        }
+    }
+
+    private var decisions: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            timeline.frame(maxWidth: .infinity)
+            if personal, !yesterday, !store.isStale,
+               let solar = store.snapshot?.energyStory.recentReview?.matchedSolar {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Solar · matching intervals", systemImage: "sun.max").font(.headline)
+                    LabeledContent("Forecast", value: solar.forecastKwh.formatted() + " kWh")
+                    LabeledContent("Measured", value: solar.actualKwh.formatted() + " kWh")
+                }.font(.subheadline).dashboardCard(theme)
+            }
+            if personal, let pattern = day.pattern {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(goalText("Jouw avondverbruik", "Your evening use"), systemImage: "moon.stars")
+                        .font(.headline)
+                    Text(goalText("Op \(pattern.higher) van de \(pattern.days) vorige vergelijkbare dagen gebruikte je ’s avonds meer stroom dan ’s middags.",
+                                  "On \(pattern.higher) of \(pattern.days) previous matching days you used more energy in the evening than at midday."))
+                    Text(goalText("Gemiddeld op dezelfde weekdag, zonder auto", "Average for the same weekday, excluding the car"))
+                        .font(.footnote).foregroundStyle(themeColor(theme.muted))
+                    LabeledContent("12:00–15:00", value: pattern.middayKwh.formatted() + " kWh")
+                    LabeledContent("17:00–20:00", value: pattern.eveningKwh.formatted() + " kWh")
+                }.font(.subheadline).dashboardCard(theme)
+            }
+        }
+    }
+
+    private func comparison(_ shift: BatteryDay.Shift) -> some View {
+        let first = shift.firstRate * kwh
+        let later = shift.laterRate * kwh
+        let saving = abs(first - later).formatted(.currency(code: "EUR"))
+        return VStack(alignment: .leading, spacing: 10) {
+            Label(goalText("Wat als je later begint?", "What if you start later?"), systemImage: "clock")
+                .font(.headline)
+            Text(goalText("Een uur stroom van het net, gelijkmatig verdeeld. Je planning blijft hetzelfde.",
+                          "One hour of steady grid use. Your schedule stays the same."))
+                .font(.footnote).foregroundStyle(themeColor(theme.muted))
+            Picker(goalText("Verbruik", "Energy use"), selection: $kwh) {
+                ForEach([0.5, 1.0, 2.0], id: \.self) { amount in
+                    Text(amount.formatted() + " kWh").tag(amount)
+                }
+            }.pickerStyle(.segmented)
+                .sensoryFeedback(.selection, trigger: kwh)
+                .accessibilityIdentifier("personal.kwh")
+            LabeledContent(shift.first, value: first.formatted(.currency(code: "EUR")))
+            LabeledContent(shift.later, value: later.formatted(.currency(code: "EUR")))
+            Text(abs(first - later) < 0.005 ? goalText("Vrijwel dezelfde prijs", "Almost the same price") :
+                    saving + (first > later ? goalText(" goedkoper", " cheaper") : goalText(" duurder", " more expensive")))
+                .font(.headline).foregroundStyle(first > later ? accent : themeColor(theme.text))
+                .accessibilityIdentifier("personal.result")
+        }.monospacedDigit().dashboardCard(theme)
     }
 
     private func graph(_ point: BatteryDay.Point) -> some View {
@@ -155,7 +278,7 @@ private struct BatteryDayContent: View {
                 : AnyLayout(HStackLayout())
             metrics {
                 Text(percent(point.soc)).font(.title.bold().monospacedDigit())
-                Text(tariff).font(.footnote).foregroundStyle(.secondary)
+                Text(tariff).font(.footnote).foregroundStyle(themeColor(theme.muted))
                 HStack(spacing: 2) {
                     Button { choose(previous) } label: {
                         Image(systemName: "chevron.left").frame(width: 44, height: 44)
@@ -191,7 +314,7 @@ private struct BatteryDayContent: View {
             Divider()
             if let index {
                 let event = day.events[index]
-                HStack { Text(event.time); Text(phase(event.kind)) }.font(.caption).foregroundStyle(.secondary)
+                HStack { Text(event.time); Text(phase(event.kind)) }.font(.caption).foregroundStyle(themeColor(theme.muted))
                 Text(event.title).font(.headline)
                 Text(event.why).font(.subheadline)
                 if !event.detail.isEmpty {
@@ -231,7 +354,7 @@ private struct BatteryDayContent: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("EMS decisions").font(.headline)
             if store.demoSessionActive { Text("Demo").font(.caption) }
-            else { Text(day.date).font(.caption).foregroundStyle(.secondary) }
+            else { Text(day.date).font(.caption).foregroundStyle(themeColor(theme.muted)) }
             if day.events.isEmpty { Text("No decisions yet.") }
             ForEach(day.events.indices, id: \.self) { i in
                 let event = day.events[i]
@@ -252,12 +375,12 @@ private struct BatteryDayContent: View {
                                 Text(event.time).monospacedDigit()
                                 Text(phase(event.kind))
                                 if let measured = event.measured { Text(percent(measured)) }
-                            }.font(.caption).foregroundStyle(.secondary)
+                            }.font(.caption).foregroundStyle(themeColor(theme.muted))
                             Text(event.title).font(.subheadline.bold())
                                 .foregroundStyle(active ? accent : themeColor(theme.text))
                             Text(event.why).font(.subheadline)
                             if active && !event.detail.isEmpty {
-                                Text(event.detail).font(.footnote).foregroundStyle(.secondary)
+                                Text(event.detail).font(.footnote).foregroundStyle(themeColor(theme.muted))
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
