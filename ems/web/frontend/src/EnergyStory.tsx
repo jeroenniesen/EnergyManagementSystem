@@ -50,6 +50,7 @@ export type EnergyStoryData = {
     message: string;
   };
   recent_review?: {
+    matched_solar?: { samples: number; actual_kwh: number; forecast_kwh: number } | null;
     message: string;
     solar_actual_kwh: number;
     solar_forecast_kwh: number | null;

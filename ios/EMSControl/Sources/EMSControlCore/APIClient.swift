@@ -300,6 +300,11 @@ public struct APIClient: Sendable {
         try await get("api/audit?limit=200&timeline=true", as: AuditResponse.self)
     }
 
+    public func recentBatteryDecisions() async throws -> [AuditEntry] {
+        try await get("api/audit?category=battery_decision&limit=5", as: AuditResponse.self)
+            .entries.filter { $0.category == "battery_decision" }
+    }
+
     public func fetchAudit(limit: Int = 100) async throws -> [AuditEntry] {
         try await get("api/audit?limit=\(limit)", as: AuditResponse.self).entries
     }
