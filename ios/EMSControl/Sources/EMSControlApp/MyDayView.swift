@@ -278,6 +278,8 @@ struct BatteryTimeline: View, DayPresentation {
     let frames: [EnergyFlow.Frame]
     let selected: EnergyFlow.Frame?
     var wide = false
+    let sky: SkyTimes?
+    let showHouse: (() -> Void)?
     let pick: (EnergyFlow.Frame?) -> Void
     @Environment(DashboardStore.self) var store
     @Environment(\.dynamicTypeSize) private var size
@@ -285,6 +287,7 @@ struct BatteryTimeline: View, DayPresentation {
     @State private var expanded = false
     @State private var history = false
     @State private var showDay = false
+    @State private var previewAboveViewport = false
 
     private func stepTime(_ time: Date) -> String {
         if Calendar.current.isDate(time, inSameDayAs: snapshot.generatedAt) {
@@ -293,23 +296,53 @@ struct BatteryTimeline: View, DayPresentation {
         return clock(time)
     }
 
-    @ViewBuilder private func row(_ time: String, _ title: String, _ why: String,
-                                  step: EnergyFlow.Step? = nil, detail: String? = nil,
-                                  id: String, symbol: String) -> some View {
-        let target = step.flatMap { candidate -> EnergyFlow.Frame? in
+    private struct Entry: Identifiable {
+        let time, title, why: String
+        let step: EnergyFlow.Step?
+        let detail: String?
+        let id, symbol: String
+
+        init(_ time: String, _ title: String, _ why: String, step: EnergyFlow.Step? = nil,
+             detail: String? = nil, id: String, symbol: String) {
+            self.time = time
+            self.title = title
+            self.why = why
+            self.step = step
+            self.detail = detail
+            self.id = id
+            self.symbol = symbol
+        }
+
+        func isActive(_ selected: EnergyFlow.Frame?) -> Bool {
+            guard let step else { return selected == nil }
+            return selected.map(step.contains) ?? false
+        }
+    }
+
+    private func target(for entry: Entry) -> EnergyFlow.Frame? {
+        entry.step.flatMap { candidate -> EnergyFlow.Frame? in
             if case .target = candidate, goal?.state != "planned" && goal?.state != "shortfall" { return nil }
             if case .recorded = candidate { return frames.first(where: candidate.matches) }
             guard !paused else { return nil }
             return frames.first(where: candidate.matches)
         }
-        let enabled = step == nil || target != nil
-        let active = step.map { candidate in selected.map(candidate.contains) ?? false } ?? (selected == nil)
+    }
+
+    @ViewBuilder private func explanation(for entry: Entry) -> some View {
+        Text(entry.why).foregroundStyle(.secondary)
+        if let detail = entry.detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder private func row(_ entry: Entry) -> some View {
+        let target = target(for: entry)
+        let enabled = entry.step == nil || target != nil
+        let active = entry.isActive(selected)
         let tint = themeColor(active ? theme.accent : theme.muted)
         let layout = size.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         let content = layout {
-            Text(time).font(.caption.weight(.semibold)).foregroundStyle(tint).monospacedDigit()
+            Text(entry.time).font(.caption.weight(.semibold)).foregroundStyle(tint).monospacedDigit()
                 .frame(width: wide ? 55 : nil, alignment: .leading)
                 .frame(minWidth: 42, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -321,21 +354,18 @@ struct BatteryTimeline: View, DayPresentation {
                         .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
                         .accessibilityHidden(true)
                 } else {
-                    Image(systemName: symbol).frame(width: 18).foregroundStyle(tint).accessibilityHidden(true)
+                    Image(systemName: entry.symbol).frame(width: 18).foregroundStyle(tint).accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(title).font(.subheadline.weight(.semibold))
+                        Text(entry.title).font(.subheadline.weight(.semibold))
                             .foregroundStyle(active ? tint : themeColor(theme.text))
                         if enabled {
                             Image(systemName: active ? "checkmark.circle.fill" : "chevron.right")
-                                .font(.caption).foregroundStyle(tint).accessibilityHidden(true)
+                                .font(.caption).frame(width: 14).foregroundStyle(tint).accessibilityHidden(true)
                         }
                     }
-                    if active || !enabled || (wide && expanded) {
-                        Text(why).foregroundStyle(.secondary)
-                        if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
-                    }
+                    if !enabled || expanded { explanation(for: entry) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -358,7 +388,8 @@ struct BatteryTimeline: View, DayPresentation {
             Button { pick(target) } label: { content }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(active ? .isSelected : [])
-                .accessibilityIdentifier(id)
+                .accessibilityHint(Text("Show this time in the house"))
+                .accessibilityIdentifier(entry.id)
         } else {
             content
         }
@@ -393,30 +424,31 @@ struct BatteryTimeline: View, DayPresentation {
             if store.isStale {
                 Text("Waiting for fresh data.")
             } else {
-                if let previous = snapshot.energyStory.recent.last(where: {
-                    guard let time = ISOTimestamp.parse($0.start) else { return false }
-                    return time < snapshot.generatedAt
-                }), let start = ISOTimestamp.parse(previous.start) {
-                    let title = recordedHeadline(-previous.batteryW)
-                    row(stepTime(start), title, String(localized: "Measured") + " · " + percent(previous.socPct),
-                        step: .recorded(start), id: "myDay.measured", symbol: "clock")
+                let entries = entries(for: flow)
+                if let showHouse, entries.contains(where: { target(for: $0) != nil }) {
+                    housePreview(live: flow, action: showHouse)
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            proxy.frame(in: .scrollView).maxY < 44
+                        } action: { previewAboveViewport = $0 }
                 }
-                row(String(localized: "Now"), meterHeadline(flow.battery), explanation(flow.battery),
-                    detail: sources(flow), id: "myDay.now", symbol: "waveform.path.ecg")
-                if let goal, let due = goal.due {
-                    if let start = goal.begins, start > snapshot.generatedAt, goal.state == "planned" {
-                        row(stepTime(start), String(localized: "Planned charging"),
-                            String(localized: "EMS chose this time to reach your target within your price limit."),
-                            step: .charging(start), id: "myDay.charge", symbol: "bolt")
+                ForEach(entries) { entry in row(entry) }
+                // A changing explanation below the list never displaces the next tap.
+                if !expanded, let active = entries.first(where: { $0.isActive(selected) }) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let showHouse, selected != nil, previewAboveViewport {
+                            Button(action: showHouse) {
+                                Label(String(localized: "View house") + " · " + active.time, systemImage: "house")
+                                    .font(.subheadline.bold()).frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("myDay.revealHouse")
+                        } else {
+                            Text(active.time + " · " + active.title).font(.footnote.bold())
+                        }
+                        explanation(for: active)
                     }
-                    if let ready = goal.expected, ready > snapshot.generatedAt, ready != goal.begins, ready < due {
-                        row(stepTime(ready), String(localized: "Forecast") + " · " + percent(goal.targetSocPct),
-                            goal.statusText, step: .target(ready), id: "myDay.ready", symbol: "battery.100percent")
-                    }
-                    row(stepTime(due), String(localized: "Your charge target") + " · " + percent(goal.targetSocPct),
-                        goal.statusText, step: .target(due), id: "myDay.deadline", symbol: "flag")
-                } else if !manual && !paused {
-                    future
+                    .padding(.horizontal, 8).padding(.vertical, 10)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("myDay.reason")
                 }
                 if !manual, !paused, let amount = plan.reason?.expectedBenefit?.eur {
                     DisclosureGroup("What could this plan save?") {
@@ -457,21 +489,92 @@ struct BatteryTimeline: View, DayPresentation {
         .accessibilityIdentifier("myDay.history")
     }
 
-    @ViewBuilder private var future: some View {
-        ForEach(upcoming) { block in
-            if let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) {
-                let copy = timelineCopy(block.action)
-                let step = EnergyFlow.Step.planned(start..<end, action: block.action)
-                let price = frames.first(where: step.matches)?.price
-                let tariff = price.map { " · " + $0.formatted(.currency(code: "EUR")) + "/kWh" } ?? ""
-                let prefix = snapshot.status.writingState == .live ? String(localized: "Planned") : String(localized: "Advice")
-                let why = plannedReason(action: block.action, price: price, now: snapshot.energyStory.currentPriceEurPerKwh)
-                row(stepTime(start), prefix + " · " + copy.0, why,
-                    step: step,
-                    detail: String(localized: "Planned until") + " " + clock(end) + tariff,
-                    id: "myDay.plan." + block.start, symbol: block.action == "solar_charge" ? "sun.max" : "bolt")
+    private func entries(for flow: EnergyFlow) -> [Entry] {
+        var result: [Entry] = []
+        if let previous = snapshot.energyStory.recent.last(where: {
+            guard let time = ISOTimestamp.parse($0.start) else { return false }
+            return time < snapshot.generatedAt
+        }), let start = ISOTimestamp.parse(previous.start) {
+            let title = recordedHeadline(-previous.batteryW)
+            result.append(Entry(stepTime(start), title, String(localized: "Measured") + " · " + percent(previous.socPct),
+                step: .recorded(start), id: "myDay.measured", symbol: "clock"))
+        }
+        result.append(Entry(String(localized: "Now"), meterHeadline(flow.battery), explanation(flow.battery),
+            detail: sources(flow), id: "myDay.now", symbol: "waveform.path.ecg"))
+        if let goal, let due = goal.due {
+            if let start = goal.begins, start > snapshot.generatedAt, goal.state == "planned" {
+                result.append(Entry(stepTime(start), String(localized: "Planned charging"),
+                    String(localized: "EMS chose this time to reach your target within your price limit."),
+                    step: .charging(start), id: "myDay.charge", symbol: "bolt"))
+            }
+            if let ready = goal.expected, ready > snapshot.generatedAt, ready != goal.begins, ready < due {
+                result.append(Entry(stepTime(ready), String(localized: "Forecast") + " · " + percent(goal.targetSocPct),
+                    goal.statusText, step: .target(ready), id: "myDay.ready", symbol: "battery.100percent"))
+            }
+            result.append(Entry(stepTime(due), String(localized: "Your charge target") + " · " + percent(goal.targetSocPct),
+                goal.statusText, step: .target(due), id: "myDay.deadline", symbol: "flag"))
+        } else if !manual && !paused {
+            for block in upcoming {
+                if let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end), start < end {
+                    let copy = timelineCopy(block.action)
+                    let step = EnergyFlow.Step.planned(start..<end, action: block.action)
+                    let price = frames.first(where: step.matches)?.price
+                    let tariff = price.map { " · " + $0.formatted(.currency(code: "EUR")) + "/kWh" } ?? ""
+                    let prefix = snapshot.status.writingState == .live ? String(localized: "Planned") : String(localized: "Advice")
+                    let why = plannedReason(action: block.action, price: price, now: snapshot.energyStory.currentPriceEurPerKwh)
+                    result.append(Entry(stepTime(start), prefix + " · " + copy.0, why,
+                        step: step,
+                        detail: String(localized: "Planned until") + " " + clock(end) + tariff,
+                        id: "myDay.plan." + block.start, symbol: block.action == "solar_charge" ? "sun.max" : "bolt"))
+                }
             }
         }
+        return result
+    }
+
+    private func housePreview(live: EnergyFlow, action: @escaping () -> Void) -> some View {
+        let flow = selected?.flow ?? live
+        let level = selected == nil ? snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+                                    : selected?.batteryLevel(goal: goal)
+        let date = selected?.time ?? (store.demoSessionActive ? snapshot.generatedAt : Date())
+        let stamp = selected.map {
+            ($0.measured ? String(localized: "Recorded") : String(localized: "Forecast")) + " · " + stepTime($0.time)
+        } ?? String(localized: "Now")
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Tap a time to see how power flows through your home.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Button(action: action) {
+                layout {
+                    TimelineHouse(date: date, sky: sky, power: flow, theme: theme)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(stamp).font(.caption.weight(.medium)).monospacedDigit()
+                            .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                        HStack(spacing: 4) {
+                            Image(systemName: "battery.75percent")
+                                .accessibilityLabel("Battery")
+                            Text(percent(level) + " · " + flowPower(flow.battery))
+                                .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.78)
+                        }
+                        .font(.subheadline.bold()).monospacedDigit()
+                        Text("View house").font(.footnote.bold()).foregroundStyle(themeColor(theme.accent))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !size.isAccessibilitySize {
+                        Image(systemName: "arrow.up").foregroundStyle(themeColor(theme.accent))
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(8)
+                .background(themeColor(theme.accent).opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(EMSPressStyle())
+            .accessibilityIdentifier("myDay.house")
+        }
+        .padding(.bottom, 6)
     }
 }
 

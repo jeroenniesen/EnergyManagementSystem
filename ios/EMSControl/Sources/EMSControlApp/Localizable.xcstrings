@@ -1,6 +1,39 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Tap a time to see how power flows through your home.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tik op een tijdstip om te zien hoe de stroom door je huis loopt."
+          }
+        }
+      }
+    },
+    "Show this time in the house": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toon dit tijdstip in het huis"
+          }
+        }
+      }
+    },
+    "View house": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk huis"
+          }
+        }
+      }
+    },
     "Your home uses its own power first.": {
       "extractionState": "manual",
       "localizations": {

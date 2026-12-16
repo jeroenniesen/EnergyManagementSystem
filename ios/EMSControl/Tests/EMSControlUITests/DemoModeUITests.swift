@@ -479,14 +479,26 @@ final class DemoModeUITests: XCTestCase {
         let back = app.buttons["energy.now"]
         let measured = app.buttons["myDay.measured"]
         let planned = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'myDay.plan.'")).firstMatch
+        let house = app.buttons["myDay.house"]
+        XCTAssertTrue(house.waitForExistence(timeout: 4))
         for (row, kind) in [(measured, "Recorded"), (planned, "Forecast")] {
             XCTAssertTrue(row.waitForExistence(timeout: 4))
-            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            for _ in 0..<6 where !row.isHittable || row.frame.midY > app.frame.height * 0.78 {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.75))
+                start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -145)),
+                            withVelocity: .slow, thenHoldForDuration: 0.25)
+            }
             XCTAssertTrue(row.isHittable)
+            let before = row.frame.midY
             row.tap()
             XCTAssertTrue(back.waitForExistence(timeout: 4))
             XCTAssertTrue(stamp.label.contains(kind))
-            XCTAssertTrue(solar.isHittable)
+            XCTAssertTrue(house.label.contains(kind), house.label)
+            capturePage(app, name: (narrow ? "Narrow-Plan-" : "House-Plan-") + kind)
+            XCTAssertEqual(row.frame.midY, before, accuracy: 2, "Selecting a time must keep your place")
+            XCTAssertTrue(house.isHittable)
+            house.tap()
+            XCTAssertTrue(solar.wait(for: \.isHittable, toEqual: true, timeout: 4))
             XCTAssertTrue(row.isSelected)
             XCTAssertNotEqual(ring.value as? String, initialLevel)
             if narrow {
@@ -967,10 +979,21 @@ final class DemoModeUITests: XCTestCase {
         more.tap()
         let next = card.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'myDay.plan.'")).firstMatch
         XCTAssertTrue(next.exists)
+        XCTAssertFalse(app.buttons["myDay.house"].exists)
+        // On a rotated phone the row starts below the tab bar. Avoid
+        // measuring the scroll that XCTest performs to reach an offscreen tap.
+        for _ in 0..<4 where !next.isHittable || next.frame.midY > app.frame.height * 0.78 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.65))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -100)),
+                        withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        XCTAssertTrue(next.isHittable)
+        let before = next.frame.midY
         next.tap()
         XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 4))
+        XCTAssertEqual(next.frame.midY, before, accuracy: 2)
         XCTAssertTrue(next.isSelected)
-        XCTAssertTrue(solar.isHittable)
+        XCTAssertTrue(app.buttons["energy.home"].isHittable)
         do {
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "Duo-Plan"
@@ -1004,6 +1027,30 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertGreaterThan(advice.frame.minY, app.buttons["energy.home"].frame.maxY)
         XCTAssertLessThan(advice.frame.maxX, car.frame.minX)
         XCTAssertEqual(advice.frame.minY, car.frame.minY, accuracy: 3)
+
+        let home = app.buttons["myDay.house"]
+        let now = app.buttons["myDay.now"]
+        let future = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'myDay.plan.'")).firstMatch
+        XCTAssertTrue(home.exists && future.exists)
+        for _ in 0..<8 where !future.isHittable || future.frame.midY > app.frame.height * 0.77 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.37, dy: 0.74))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -116)),
+                       withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        XCTAssertTrue(future.isHittable && now.isHittable)
+        let anchor = future.frame.midY
+        future.tap()
+        XCTAssertTrue(home.label.contains("Forecast"), home.label)
+        XCTAssertEqual(future.frame.midY, anchor, accuracy: 2)
+        XCTAssertTrue(home.isHittable || app.buttons["myDay.revealHouse"].exists)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Portrait-Plan-Forecast"
+        shot.lifetime = .keepAlways
+        add(shot)
+        now.tap()
+        XCTAssertTrue(home.label.contains("Now"))
+        XCTAssertEqual(future.frame.midY, anchor, accuracy: 2)
+        XCTAssertFalse(app.buttons["energy.now"].exists)
     }
 
     @MainActor
