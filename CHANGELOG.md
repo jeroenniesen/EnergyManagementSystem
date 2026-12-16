@@ -9,6 +9,9 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   key, EMS now forgets the stored AI key, so it is never sent to that server. Enter the key
   again after changing the AI server on purpose. Changing only the path on the same server
   keeps it.
+- With Tibber, Insights shows what Tibber itself billed for the period (usage, feed-in and the
+  net amount, without fixed fees) under "Je rekening", in the app and on the web. Tibber's
+  figures run about a day behind.
 
 ## [0.11.0] - 2026-12-16
 

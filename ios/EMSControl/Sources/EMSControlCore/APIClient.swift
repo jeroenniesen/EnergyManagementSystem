@@ -239,6 +239,11 @@ public struct APIClient: Sendable {
         try await get(insightsPath("api/finance", period: period, anchor: anchor), as: FinanceSnapshot.self)
     }
 
+    /// Tibber's billed totals for the same window; older servers answer 404 (caller ignores).
+    public func fetchTibberBill(period: InsightsPeriod = .day, anchor: String? = nil) async throws -> TibberBillSnapshot {
+        try await get(insightsPath("api/tibber/bill", period: period, anchor: anchor), as: TibberBillSnapshot.self)
+    }
+
     /// Today's (site-local) house use split by source — history rollup, no device reads.
     public func fetchUsageToday() async throws -> UsageToday {
         try await get("api/energy-distribution", as: UsageToday.self)
