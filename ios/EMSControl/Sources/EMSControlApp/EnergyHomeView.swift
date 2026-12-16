@@ -93,30 +93,50 @@ private struct EnergyWires: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var pulses: [Channel: EnergyFlow.Pulse] = [:]
+    @State private var visible = false
+
+    private func watts(_ channel: Channel) -> Double {
+        let value = power[channel] ?? 0
+        return channel == .battery && abs(value) <= 50 ? 0 : value
+    }
+
     var body: some View {
-        let paused = !motion || reduceMotion || scenePhase != .active
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: paused)) { tick in
+        let paused = !visible || !motion || reduceMotion || scenePhase != .active
+            || !Channel.allCases.contains { watts($0) != 0 }
+        let fps = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30.0 : 60.0
+        TimelineView(.animation(minimumInterval: 1 / fps, paused: paused)) { tick in
             Canvas { context, size in
                 context.scaleBy(x: size.width / 400, y: size.height / 252)
                 context.translateBy(x: 200, y: 154)
                 for channel in Channel.allCases {
-                    draw(channel, context: context, seconds: paused ? 0 : tick.date.timeIntervalSinceReferenceDate)
+                    let shift = paused ? 0 : pulses[channel]?.offset(at: tick.date.timeIntervalSinceReferenceDate) ?? 0
+                    draw(channel, context: context, shift: shift)
                 }
                 let hub = Path(ellipseIn: CGRect(x: -6, y: -6, width: 12, height: 12))
                 context.fill(hub, with: .color(themeColor(HexColor("#077b6b"))))
                 context.stroke(hub, with: .color(.white), lineWidth: 2.5)
             }
         }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .onChange(of: power, initial: true) {
+            let time = Date.timeIntervalSinceReferenceDate
+            var next = pulses
+            for channel in Channel.allCases {
+                next[channel, default: .init()].update(watts: watts(channel), at: time)
+            }
+            pulses = next
+        }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
-    private func draw(_ channel: Channel, context: GraphicsContext, seconds: Double) {
+    private func draw(_ channel: Channel, context: GraphicsContext, shift: Double) {
         var ctx = context
         let dx = channel.endpoint.x - 200, dy = channel.endpoint.y - 154
         ctx.rotate(by: .radians(atan2(dy, dx)))
-        let measured = power[channel] ?? 0
-        let w = channel == .battery && abs(measured) <= 50 ? 0 : measured
+        let w = watts(channel)
         let width = w == 0 ? 1.2 : 2.1 + min(abs(w) / 1000, 6) * 0.32
         let line = Path { p in
             p.move(to: .zero)
@@ -127,8 +147,6 @@ private struct EnergyWires: View {
         ctx.stroke(line, with: .color(w == 0 ? themeColor(theme.muted).opacity(0.55) : channel.color),
                    style: StrokeStyle(lineWidth: width, lineCap: .round, dash: w == 0 ? [3, 5] : []))
         guard w != 0 else { return }
-        let duration = 2.8 / (1 + min(abs(w), 9000) * 0.00035)
-        let shift = seconds.truncatingRemainder(dividingBy: duration) / duration * (w > 0 ? -32 : 32)
         ctx.stroke(line, with: .color(.white),
                    style: StrokeStyle(lineWidth: width - 0.7, lineCap: .round, dash: [2, 14], dashPhase: shift))
         let distance: CGFloat = switch channel {
@@ -416,10 +434,10 @@ struct EnergyHomeView: View {
                     .strokeBorder(detail == channel ? themeColor(theme.accent) : themeColor(theme.line),
                                   lineWidth: detail == channel ? 2 : 1)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: detail == channel)
+            .animation(EMSMotion.feedback(reduceMotion), value: detail == channel)
             .shadow(color: .black.opacity(0.07), radius: 3, y: 2)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EMSPressStyle())
         .accessibilityLabel(label)
         .accessibilityValue(value)
         .accessibilityAddTraits(detail == channel ? .isSelected : [])

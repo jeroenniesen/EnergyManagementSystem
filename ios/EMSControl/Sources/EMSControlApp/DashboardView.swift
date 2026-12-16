@@ -268,7 +268,7 @@ struct DashboardView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: channel)
+        .animation(EMSMotion.disclosure(reduceMotion), value: channel)
     }
 
     private func schedule(_ snapshot: MobileDashboardSnapshot) -> some View {
@@ -2650,6 +2650,7 @@ struct CarPanel: View {
     @State private var sliderValue: Double = 50
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showReanchor = false
     @State private var windowsExpanded = false
 
@@ -2827,7 +2828,7 @@ struct CarPanel: View {
             Button {
                 sliderValue = initialSlider
                 errorMessage = nil
-                withAnimation { showReanchor = true }
+                withAnimation(EMSMotion.disclosure(reduceMotion)) { showReanchor = true }
             } label: {
                 Label("Update charge level", systemImage: "pencil")
                     .font(.subheadline.weight(.semibold))
@@ -2899,14 +2900,14 @@ struct CarPanel: View {
         errorMessage = nil
         guard let client = dashboardStore.client else {
             // Demo / disconnected: no server to write to, so just collapse the editor.
-            withAnimation { showReanchor = false }
+            withAnimation(EMSMotion.disclosure(reduceMotion)) { showReanchor = false }
             return
         }
         isSubmitting = true
         defer { isSubmitting = false }
         do {
             _ = try await client.setCarSoc(pct: Int(sliderValue.rounded()))
-            withAnimation { showReanchor = false }
+            withAnimation(EMSMotion.disclosure(reduceMotion)) { showReanchor = false }
             await dashboardStore.refresh()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription
@@ -3239,7 +3240,7 @@ private struct BatteryRingView: View {
                     .trim(from: 0, to: fraction)
                     .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: fraction)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: fraction)
                 Rectangle()
                     .fill(themeColor(theme.text))
                     .frame(width: 2, height: 10)

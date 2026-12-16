@@ -78,6 +78,15 @@
   font-size: .9rem;
 }
 .flow-preview span { color: var(--text); }
+.flow-preview[data-mode="forecast"] { background: var(--selected); }
+@container (max-width: 395px) {
+  .flow-preview { flex-direction: column; }
+  .flow-preview span { min-height: 1lh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flow-preview { transition: background-color var(--motion-feedback); }
+  .flow-scene > img { transition: filter 240ms ease-out; }
+}
 .energy-hero {
   --tint: #86ccf1;
   min-width: 0;
@@ -138,9 +147,7 @@
 .flow-tools {
   font-size: 0.82rem;
 }
-.flow-tools strong {
-  margin-right: auto;
-}
+.flow-tools { justify-content: flex-end; }
 .flow-tools button {
   border: none;
   border-radius: 12px;
@@ -266,7 +273,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .power-map[data-motion="true"] .flow-pulse {
-    animation: energy-flow linear infinite;
+    animation: energy-flow 2.8s linear infinite;
   }
 }
 @container (max-width:335px) {

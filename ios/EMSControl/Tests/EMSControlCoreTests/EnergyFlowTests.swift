@@ -2,6 +2,23 @@ import XCTest
 @testable import EMSControlCore
 
 final class EnergyFlowTests: XCTestCase {
+    func testWireKeepsPositionWhenSpeedChangesOrDirectionReverses() {
+        var pulse = EnergyFlow.Pulse()
+        let t = 813_000_000.0
+        pulse.update(watts: -500, at: t)
+        let first = pulse.offset(at: t + 0.25)
+        XCTAssertGreaterThan(first, 0)
+        pulse.update(watts: -3000, at: t + 0.25)
+        XCTAssertEqual(pulse.offset(at: t + 0.25), first)
+        let second = pulse.offset(at: t + 0.5)
+        XCTAssertGreaterThan(second - first, first)
+        pulse.update(watts: 1000, at: t + 0.5)
+        XCTAssertEqual(pulse.offset(at: t + 0.5), second)
+        XCTAssertLessThan(pulse.offset(at: t + 0.75), second)
+        pulse.update(watts: 0, at: t + 0.75)
+        XCTAssertEqual(pulse.offset(at: t + 0.75), pulse.offset(at: t + 3600))
+    }
+
     func testMeterSignsAndVehicleSplit() throws {
         let demo = try DemoDataStore().dashboardSnapshot()
         let flow = EnergyFlow(status: demo.status, freshness: demo.freshness)

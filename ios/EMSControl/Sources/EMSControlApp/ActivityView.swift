@@ -98,7 +98,7 @@ struct ActivityView: View {
         }
         .id(selected)
         .transition(.opacity)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: selected)
+        .animation(EMSMotion.feedback(reduceMotion), value: selected)
     }
 
     private func history(_ groups: [ActivityDay], first: AuditEntry.ID?, split: Bool, selected: AuditEntry.ID?) -> some View {
