@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-16
+
 - Fix a bug where EMS accepted a battery charge target but left the Indevolt in automatic
   mode even during the planned charging window. The planner now uses the same battery
   capabilities as the dashboard. Update the EMS host. The existing iOS app works with this fix.
