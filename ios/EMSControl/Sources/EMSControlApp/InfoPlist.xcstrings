@@ -16,7 +16,7 @@
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS Control maakt verbinding met de Energy Management System-server op je thuisnetwerk, en kan die daar zoeken als je op Zoek op thuisnetwerk tikt."
+            "value": "EMS Control maakt verbinding met het adres van de Energy Management System-server dat je op je thuisnetwerk invult. Tik je op Zoek op thuisnetwerk, dan zoekt de app je EMS daar."
           }
         }
       }

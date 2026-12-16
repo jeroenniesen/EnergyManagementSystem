@@ -5,6 +5,14 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- **Find Home Assistant and EMS itself on the home network.** The Home Assistant wizard has a
+  "Find Home Assistant on my network" button that fills in its address. EMS now announces itself
+  on the home network (Bonjour `_hems._tcp`, through the computer's own dns-sd or Avahi; only
+  name, port and path), and the iPhone app's "Other ways to connect" has **Find on home
+  network** to pick it instead of typing an address. Switch the announcement off with
+  `network.advertise` (Manage → Settings → Access & security, advanced; restart to apply). EMS
+  does not announce itself while it only listens on this computer during first-run setup.
+
 ## [0.15.0] - 2026-12-16
 
 - **Start with Today.** Find your live energy flows, battery status and next
@@ -46,14 +54,6 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   network (mDNS) for HomeWizard meters, and shows which meter needs "Local API" switched on in
   the HomeWizard app instead of saying nothing was found. The question is sent only when you
   press Find devices.
-- **Find Home Assistant and EMS itself on the home network.** The Home Assistant wizard has a
-  "Find Home Assistant on my network" button that fills in its address. EMS now announces itself
-  on the home network (Bonjour `_hems._tcp`, through the computer's own dns-sd or Avahi; only
-  name, port and path), and the iPhone app's "Other ways to connect" has **Find on home
-  network** to pick it instead of typing an address. Switch the announcement off with
-  `network.advertise` (Manage → Settings → Access & security, advanced; restart to apply). EMS
-  does not announce itself while it only listens on this computer during first-run setup.
-
 - **Behaviour change — roles.** Only an **admin** can change settings now. A **user** can
   still use everything day to day: the dashboard, insights, chat, overrides, and the car tab
   (charging mode, car and schedule), vacation, season choice and heating-advice ticks. Everything

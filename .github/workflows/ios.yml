@@ -163,7 +163,10 @@ jobs:
           done
 
 
-      # #254: honest local-network permission copy (no Bonjour / "search" claim).
+      # #254: honest local-network permission copy. The app connects to the address the user
+      # enters, and it may also browse for EMS (`_hems._tcp`, Bonjour) — but only after
+      # the user taps "Find on home network". So: exactly that one Bonjour service on the app,
+      # none on the widget, and the copy must say the look-up happens when you tap.
       - name: Check NSLocalNetworkUsageDescription
         run: |
           set -euo pipefail
@@ -172,14 +175,18 @@ jobs:
           plutil -lint "$app"
           desc=$(plutil -extract NSLocalNetworkUsageDescription raw -o - "$app")
           echo "desc=$desc"
-          # Must mention connect + user-entered server; must not claim network search/discovery.
+          # Must mention connect + the user-entered server; no blanket search/discovery claims.
           echo "$desc" | grep -qi 'connect'
           echo "$desc" | grep -Eqi 'enter|configur|you (set|provide|type)'
           echo "$desc" | grep -Eivq 'search|discover|scan|bonjour|find your'
-          # No Bonjour services key on app or widget; local networking ATS stays on.
+          # The app may browse exactly one Bonjour service, EMS's own; the copy must say it only
+          # looks when the user taps. The widget never browses. Local networking ATS stays on.
           # Note: `! cmd` under `set -e` does NOT fail the step when cmd succeeds — use if/exit.
-          if plutil -extract NSBonjourServices raw -o /dev/null "$app" 2>/dev/null; then
-            echo "NSBonjourServices must not be present in $app" >&2
+          echo "$desc" | grep -qi 'tap'
+          first=$(plutil -extract NSBonjourServices.0 raw -o - "$app")
+          if [ "$first" != "_hems._tcp" ] \
+            || plutil -extract NSBonjourServices.1 raw -o /dev/null "$app" 2>/dev/null; then
+            echo "NSBonjourServices in $app must be exactly _hems._tcp" >&2
             exit 1
           fi
           if plutil -extract NSBonjourServices raw -o /dev/null "$widget" 2>/dev/null; then
