@@ -120,6 +120,15 @@ export type BatteryPlanReason = {
   } | null;
 };
 
+export type ChargeGoal = {
+  target_soc_pct: number;
+  deadline: string;
+  state: string;
+  charge_start?: string | null;
+  ready_at?: string | null;
+  points: { ts: string; soc_pct: number }[];
+};
+
 export type BatteryPlanData = {
   status: "on_track" | "needs_topup" | "behind_target" | "paused_safely" | "data_stale";
   summary: string;
@@ -145,6 +154,7 @@ export type BatteryPlanData = {
   };
   warnings: string[];
   graph: {
+    charge_goal?: ChargeGoal | null;
     forecast_soc: Array<{ ts: string; soc_pct: number | null }>;
     actual_soc: Array<{ ts: string; soc_pct: number | null }>;
     reserve_line: Array<{ ts: string; soc_pct: number | null }>;

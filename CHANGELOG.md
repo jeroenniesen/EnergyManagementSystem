@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Follow battery decisions in chronological order on web and iPhone. The dashboard shows
+  measured power, the reason for the current choice, and upcoming plans. Charge charts
+  distinguish your requested deadline from the estimated time the target will be reached.
+
 - Keep dashboard charge targets scheduled until the chosen time on iPhone and web.
   EMS checks again if the battery drops below the target, accounts for partial
   quarter-hours and shows planning warnings. Update the EMS host and the app together.

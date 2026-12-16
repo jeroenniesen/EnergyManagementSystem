@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { MyDay } from "./MyDay";
+import { MyDay, measuredTitle } from "./MyDay";
+import { currentFlows } from "./energyFlow";
 import { AcceptInvite } from "./AcceptInvite";
 import { apiFetch, setUnauthorizedHandler } from "./auth";
 import { BatteryActionWhy } from "./BatteryActionWhy";
@@ -928,7 +929,7 @@ export function App() {
       alive = false;
       clearInterval(id);
     };
-  }, [view]);
+  }, [view, controlRevision]);
 
   // B-09 / #369 NAV-03: same /api/dashboard → /api/status liveness check on non-dashboard views
   // so the unreachable banner is not dashboard-only. Dashboard keeps the full poll above unchanged.
@@ -1098,6 +1099,9 @@ export function App() {
   const heroTone = priceFallbackActive ? "watching" : (home?.tone ?? "watching");
   // Hemelband (dashboard redesign phase 2): ring, control pill and one of six designed states.
   const control = useControlState(view === "dashboard", controlRevision);
+  const flows = status ? currentFlows(status, freshness) : null;
+  const batteryFlow = flows?.battery ?? null;
+  const goal = dayPlanStale || !control.chargeActive ? null : batteryPlan?.graph?.charge_goal;
   const controlMode: ControlMode = control.chargeActive
     ? { kind: "charge", targetSoc: control.chargeTarget ?? 0 }
     : control.holdActive
@@ -1318,7 +1322,8 @@ export function App() {
           <div className="hero-kicker"><Icon name="home" /> {s.nav.energy}</div>
           <div className="hero-verdict-row">
             <p className="hero-verdict" data-testid="hero-verdict">
-              {homeHeadlineNl(home.headline)}
+              {/running the house/i.test(home.headline) && !home.simulated
+                ? measuredTitle(batteryFlow) : homeHeadlineNl(home.headline)}
             </p>
             {confidence && (
               <span
@@ -1368,7 +1373,7 @@ export function App() {
               if (channel === "battery") jumpTo(planRef.current);
               else navigate(channel === "car" ? "car" : "insights");
             }}
-            meter={status} freshness={freshness} story={story}
+            meter={status} freshness={freshness} story={story} goal={goal}
             simulated={home.simulated || status.dev_mode !== "live"}/>}
           <div className="hero-control-row">
           <BatteryRing
@@ -1433,6 +1438,7 @@ export function App() {
       )}
       {view === "dashboard" && !error && (
         <MyDay
+          battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}
           manual={controlMode.kind !== "auto"}
@@ -1590,6 +1596,7 @@ export function App() {
             <button type="button" className="btn-ghost" onClick={() => jumpTo(todayRef.current)}>{s.nav.back}</button>
           </div>
           <PlanStory
+            goal={goal}
             story={story?.window === "next" ? story : null}
             provenance={batteryPlan?.provenance}
             recentReview={story?.recent_review?.message ?? null}

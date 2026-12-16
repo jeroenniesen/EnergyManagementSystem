@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { apiFetch } from "./auth";
-import { batteryActionLabel } from "./decisionWhy";
+import { goalStatus } from "./ChargeGoal";
 import type { BatteryPlanData, EnergyStoryData } from "./EnergyStory";
 import { eur } from "./format";
-import { localizeHeroPhrase } from "./heroSynthesis";
+import type { ChargeGoal } from "./EnergyStory";
 import { locale, tr } from "./i18n";
 import { defaults, moveSection, preferences, upcoming, type Preferences } from "./dayPreferences";
 import "./dayCards.css";
@@ -25,18 +25,6 @@ function mode(value?: string) {
     case "charge": return tr("Laden", "Charge");
     case "discharge": return tr("Ontladen", "Discharge");
     default: return null;
-  }
-}
-
-function alternativeText(reason: string) {
-  switch (reason) {
-    case "self-consumption only — rejected in favour of the selected charge window":
-      return tr("EMS koos een laadmoment in plaats van alleen eigen verbruik.", "EMS chose a charging window over self-consumption alone.");
-    case "holding through the peak — rejected in favour of self-consumption to serve house load":
-      return tr("Tijdens de piek krijgt je huis stroom uit de batterij.", "Stored energy supplies the house during the peak.");
-    case "grid charge — not selected for this horizon":
-      return tr("Laden uit het net valt buiten dit plan.", "This plan does not include grid charging.");
-    default: return reason;
   }
 }
 
@@ -82,42 +70,102 @@ function Earlier({ story }: { story: EnergyStoryData | null }) {
 
 type DayData = {
   story: EnergyStoryData | null; plan: BatteryPlanData | null;
+  battery?: number | null; grid?: number | null; solar?: number | null; goal?: ChargeGoal | null;
   dryRun: boolean; manual: boolean; measured: number | null; expected: number | null;
 };
 
-function Timeline({ story, plan, dryRun, manual }: DayData) {
-  const [tab, select] = useState(1);
+// Signed as in the house diagram: positive towards the battery.
+export function measuredTitle(watts?: number | null) {
+  if (watts == null) return tr("Wachten op een meting", "Waiting for a reading");
+  if (watts > 0) return tr("De batterij laadt op", "The battery is charging");
+  if (watts < 0) return tr("De batterij levert stroom", "The battery is supplying power");
+  return tr("De batterij is in rust", "The battery is idle");
+}
+
+function actionCopy(action: string): [string, string] {
+  switch (action) {
+    case "solar_charge": return [tr("Laden met zon", "Charge from solar"), tr("Wat je huis niet nodig heeft, gaat naar de batterij.", "Extra solar power goes into the battery for later.")];
+    case "grid_charge": return [tr("Laden uit het net", "Charge from the grid"), tr("Zo heb je later stroom in de batterij.", "This stores electricity for later.")];
+    case "hold": return [tr("Stroom bewaren", "Save stored energy"), tr("Je huis kan de opgeslagen stroom later gebruiken.", "Your home can use the stored energy later.")];
+    case "full_speed_discharge": return [tr("Stroom terugleveren", "Export electricity"), tr("Het net krijgt de stroom die je huis niet gebruikt.", "The grid receives what your home does not use.")];
+    case "discharge": return [tr("De batterij gebruiken", "Use stored energy"), tr("Je hoeft dan minder stroom te kopen.", "Your home needs to buy less electricity.")];
+    default: return [tr("Eerst eigen stroom", "Use home power first"), tr("Je huis gebruikt eerst wat beschikbaar is. Het net vult aan.", "Your home uses available power first. The grid covers the rest.")];
+  }
+}
+
+function Step({ when, title, why, live, children }: {
+  when: string; title: string; why: string; live?: boolean; children?: ReactNode;
+}) {
+  return <li className={live ? "is-current" : ""}>
+    <span>{when}</span><div><b>{title}</b><p>{why}</p>{children}</div>
+  </li>;
+}
+
+function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: DayData) {
+  const [history, showHistory] = useState(false);
   const now = Date.now();
-  const next = manual ? [] : upcoming(plan, now);
-  const why = plan && (localizeHeroPhrase(plan.current_reason)
-    || plan.current_reason);
-  const benefit = plan?.reason?.expected_benefit?.eur;
-  const alternative = plan?.reason?.rejected_alternative?.reason;
   const paused = plan?.current_action === "paused" || ["data_stale","paused_safely"].includes(plan?.status ?? "");
+  const locked = manual && (!goal || goal.state === "paused");
+  const next = locked || paused ? [] : upcoming(plan, now);
+  const reason = (plan?.current_reason ?? "").toLowerCase();
+  const benefit = plan?.reason?.expected_benefit?.eur;
+  const previous = story?.recent?.at(-1);
+  const fromGrid = battery === 0 && grid != null && grid < 0 && solar != null && solar < 0;
+  const reserve = battery === 0 && plan?.current_soc_pct != null && plan.current_soc_pct <= plan.reserve_soc_pct;
+  const waits = goal?.state === "planned" && goal.charge_start && Date.parse(goal.charge_start) > now;
+  const why = !plan ? tr("Het plan wordt opgehaald.", "Waiting for the plan.")
+    : paused ? tr("EMS wacht tot het weer veilig kan sturen.", "EMS is waiting until it can safely take control.")
+    : locked ? tr("Je handmatige keuze gaat voor op het automatische plan.", "Your manual choice overrides the automatic plan.")
+    : dryRun ? tr("EMS geeft alleen advies en stuurt de batterij niet aan.", "EMS is advising only and is not controlling the battery.")
+    : waits ? tr("EMS wacht tot het geplande laadmoment.", "EMS is waiting for the planned charging period.")
+    : goal?.state === "planned" ? tr("EMS plant het laden rond jouw laaddoel.", "EMS is planning around your charge target.")
+    : goal?.state === "met" ? tr("Bijladen voor je doel is nu niet nodig.", "No top-up is needed for your target right now.")
+    : goal ? goalStatus(goal)
+    : reserve && reason.includes("spread below break-even")
+      ? tr("Je batterij zit op de reserve. Stroom inkopen voor later levert nu te weinig op.", "The battery is at its reserve. Buying power for later would not pay off right now.")
+    : reason.includes("spread below break-even") ? tr("Het prijsverschil is te klein om de kosten van laden en ontladen terug te verdienen.", "The price difference is too small to cover the cost of charging and discharging.")
+    : plan.current_action === "hold" ? tr("EMS bewaart de stroom voor later.", "EMS is saving the stored energy for later.")
+    : reserve
+      ? tr("Je batterij zit op de ingestelde reserve. Het net vult aan wat je zonnepanelen niet leveren.", "The battery is at its reserve. The grid covers what solar cannot supply.")
+    : actionCopy(plan.current_action)[1];
   return <section className="day-panel" data-testid="day-decisions">
-    <div className="my-day-periods">{[tr("Eerder", "Earlier"), tr("Nu", "Now"), tr("Straks", "Next")].map((label, i) =>
-      <button key={i} type="button" aria-pressed={tab === i} onClick={() => select(i)}>{label}</button>)}</div>
-    <div className="day-detail" aria-live="polite" key={tab}>
-      {tab === 0 && <Earlier story={story} />}
-      {tab === 1 && (!plan ? tr("Wachten op het batterijplan.", "Waiting for a battery plan.") :
-        <details>
-          <summary>{manual ? tr("Handmatige stand", "Manual control") :
-            paused ? tr("Plan gepauzeerd", "Plan paused") :
-            (dryRun ? tr("Advies · ", "Advice · ") : "") + batteryActionLabel(plan.current_action)}</summary>
-          <p>{manual ? tr("De handmatige stand heeft voorrang.", "Manual control takes priority.") : why}</p>
-          {!manual && !paused && alternative && <p>{tr("Waarom deze keuze?", "Why this choice?")} {alternativeText(alternative)}</p>}
-          {!manual && !paused && benefit != null && <p>{tr("Verwacht planvoordeel", "Estimated plan benefit")} · {amount(benefit)}</p>}
-        </details>)}
-      {tab === 2 && (!next.length ? tr("Geen volgende stap bekend.", "No upcoming step available.") :
-        next.map(block => {
-          const slot = story?.slots?.find(s => Date.parse(s.start) === Date.parse(block.start) && s.action === block.action);
-          return <details key={block.start}>
-            <summary>{time(block.start)} · {batteryActionLabel(block.action)}</summary>
-            <p>{tr("Gepland tot", "Planned until")} {time(block.end)}
-              {slot?.eur_per_kwh != null && " · " + tr("Starttarief", "Starting rate") + " " + amount(slot.eur_per_kwh) + "/kWh"}</p>
-          </details>;
-        }))}
-    </div>
+    <h3>{tr("Je batterij door de dag", "Your battery today")}</h3>
+    <ol className="decision-line">
+      {previous && <Step when={time(previous.start)} title={tr("Gemeten", "Measured") +
+          (previous.soc_pct == null ? "" : " · " + Math.round(previous.soc_pct) + "%")}
+        why={previous.battery_w < -50 ? tr("De batterij laadde op.", "The battery was charging.") :
+          previous.battery_w > 50 ? tr("De batterij leverde stroom.", "The battery supplied power.") :
+          tr("De batterij was in rust.", "The battery was idle.")} />}
+      <Step when={tr("Nu", "Now")} live title={measuredTitle(battery)} why={why}>
+        {fromGrid && <small>{tr("Zon", "Solar")} {Math.round(-solar)} W · {tr("Uit het net", "From grid")} {Math.round(-grid)} W</small>}
+        {plan && !manual && !paused && benefit != null && <details><summary>{tr("Wat bespaart dit plan?", "What could this plan save?")}</summary>
+          <p>{tr("Verwachte besparing voor dit plan", "Estimated savings for this plan")} · {amount(benefit)}</p>
+        </details>}
+      </Step>
+      {waits && goal?.charge_start && <Step when={time(goal.charge_start)} title={tr("Gepland laden", "Planned charging")}
+        why={tr("EMS koos dit moment om je doel te halen binnen je prijsgrens.", "EMS chose this time to reach your target within your price limit.")} />}
+      {goal && <Step when={time(goal.deadline)} title={tr("Jouw laaddoel", "Your charge target") + " · " + goal.target_soc_pct + "%"}
+        why={goalStatus(goal)} />}
+      {!goal && next.map(block => {
+        const [title, description] = actionCopy(block.action);
+        const slot = story?.slots?.find(s => Date.parse(s.start) === Date.parse(block.start) && s.action === block.action);
+        const price = slot?.eur_per_kwh, current = story?.current_price_eur_per_kwh;
+        const why = price != null && current != null && block.action === "grid_charge" && price < current - 0.005
+          ? tr("Stroom is dan goedkoper dan nu. EMS wil die stroom bewaren voor later.", "Power costs less here than it does now. EMS plans to store it for later.")
+          : price != null && current != null && block.action === "discharge" && price > current + 0.005
+          ? tr("Stroom is dan duurder dan nu. Met de batterij hoef je minder in te kopen.", "Power costs more here than it does now. Stored energy reduces what you buy.")
+          : description;
+        return <Step key={block.start} when={time(block.start)}
+          title={(dryRun ? tr("Advies", "Advice") : tr("Gepland", "Planned")) + " · " + title}
+          why={why}>
+          <small>{tr("Tot ", "Until ")}{time(block.end)}{price != null && " · " + amount(price) + "/kWh"}</small>
+        </Step>;
+      })}
+    </ol>
+    <button className="day-glass" type="button" aria-expanded={history} onClick={() => showHistory(!history)}>
+      {history ? tr("Geschiedenis sluiten", "Close history") : tr("Eerdere keuzes", "Earlier decisions")}
+    </button>
+    {history && <div className="day-detail"><Earlier story={story} /></div>}
   </section>;
 }
 
@@ -146,9 +194,10 @@ export function MyDay(props: DayData & { advice: ReactNode; savings: ReactNode }
         <div>{tr("Bespaard tot nu toe", "Saved so far")}<strong>{amount(props.measured)}</strong></div>
         <div>{tr("Verwacht vandaag", "Expected today")}<strong>{amount(canForecast ? props.expected : null)}</strong></div>
       </div>
-      {evening && solar ? <p>{tr("Recente zonnestroom", "Recent solar")} · {solar.actual_kwh.toLocaleString(locale())} kWh</p>
+      {props.goal ? <p>{tr("Laaddoel", "Charge target")} · {props.goal.target_soc_pct}% · {time(props.goal.deadline)}</p>
+        : evening && solar ? <p>{tr("Recente zonnestroom", "Recent solar")} · {solar.actual_kwh.toLocaleString(locale())} kWh</p>
         : canForecast && props.plan?.target_deadline && Date.parse(props.plan.target_deadline) > Date.now() && props.plan.target_soc_pct != null &&
-          <p>{tr("Batterijdoel", "Battery target")} · {Math.round(props.plan.target_soc_pct)}% · {time(props.plan.target_deadline)}</p>}
+          <p>{tr("Doel van EMS", "EMS target")} · {Math.round(props.plan.target_soc_pct)}% · {time(props.plan.target_deadline)}</p>}
     </div>,
   };
   return <div className="my-day" data-testid="my-day">

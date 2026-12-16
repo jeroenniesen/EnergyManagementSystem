@@ -53,6 +53,20 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(old.planningWarning, "Dagplafond")
     }
 
+    func testGoalGraphSeparatesEstimateFromDeadlineAndToleratesOlderServers() throws {
+        func graph(_ value: String) throws -> BatteryPlanGraph {
+            try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: Data(value.utf8))
+        }
+        let raw = #"{"charge_goal":{"target_soc_pct":50,"state":"planned","deadline":"2026-12-16T03:30:00Z","charge_start":"2026-12-16T03:00:00Z","ready_at":"2026-12-16T03:24:00Z","points":[{"ts":"2026-12-16T03:24:00Z","soc_pct":50}]}}"#
+        let goal = try XCTUnwrap(graph(raw).chargeGoal)
+        XCTAssertEqual(goal.points.first?.socPct, 50)
+        XCTAssertEqual(try XCTUnwrap(goal.due).timeIntervalSince(try XCTUnwrap(goal.expected)), 360)
+        XCTAssertNil(try graph(raw.replacingOccurrences(of: "planned", with: "paused")).chargeGoal?.expected)
+        XCTAssertNil(try graph(raw.replacingOccurrences(of: "03:24", with: "03:44")).chargeGoal?.expected)
+        XCTAssertNil(try graph(#"{"charge_goal":{"state":"unknown"}}"#).chargeGoal)
+        XCTAssertNil(try graph("{}").chargeGoal)
+    }
+
     func testNextOccurrenceRollsAPassedTimeToTomorrow() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam")!

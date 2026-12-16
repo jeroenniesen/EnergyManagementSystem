@@ -239,7 +239,8 @@ struct EnergyHomeView: View {
     @ViewBuilder private func timelineReadings(_ power: EnergyFlow) -> some View {
         // Keep the scrubber still when time-specific labels appear or wrap.
         if frames.count > 1 {
-            FlowTimeBar(frames: frames, selected: selected, pick: { playing = false; selected = $0 })
+            if let goal = snapshot.batteryPlan.graph.chargeGoal { GoalCaption(goal: goal) }
+            FlowTimeBar(frames: frames, goal: snapshot.batteryPlan.graph.chargeGoal, selected: selected, pick: { playing = false; selected = $0 })
         }
         if let detail {
             if !separateDetail {
@@ -252,7 +253,9 @@ struct EnergyHomeView: View {
         }
         if let frame {
             let batteryLabel = frame.measured ? String(localized: "Recorded battery level") : String(localized: "Forecast battery level")
-            let soc = frame.soc.map { batteryLabel + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
+            let estimate = frame.measured ? nil : snapshot.batteryPlan.graph.chargeGoal?.points
+                .first(where: { ISOTimestamp.parse($0.ts) == frame.time })?.socPct
+            let soc = (estimate ?? frame.soc).map { batteryLabel + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
             let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
             Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
         }
@@ -416,6 +419,7 @@ struct EnergyHomeView: View {
 
 private struct FlowTimeBar: View {
     let frames: [Frame]
+    let goal: ChargeGoal?
     let selected: Date?
     let pick: (Date) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -434,12 +438,37 @@ private struct FlowTimeBar: View {
                     ctx.fill(Path(CGRect(x: x - step / 2, y: 48 - h, width: step, height: h)), with: .color(themeColor(theme.amber).opacity(0.32)))
                     guard i > 0, let previous = frames[i-1].soc, let soc = frame.soc,
                           frame.time.timeIntervalSince(frames[i-1].time) <= 1800 else { continue }
+                    if let goal, !goal.points.isEmpty, !frame.measured,
+                       let due = goal.due, frame.time <= due { continue }
                     let segment = Path { p in
                         p.move(to: CGPoint(x: x - step, y: 48 - previous * 0.44))
                         p.addLine(to: CGPoint(x: x, y: 48 - soc * 0.44))
                     }
                     ctx.stroke(segment, with: .color(themeColor(theme.accent)),
                                style: StrokeStyle(lineWidth: 2, dash: frame.measured ? [] : [3, 3]))
+                }
+                if let goal, let due = goal.due {
+                    func position(_ date: Date, _ level: Double) -> CGPoint? {
+                        guard date >= frames[0].time, let i = frames.firstIndex(where: { $0.time >= date }) else { return nil }
+                        let delta = i > 0 ? frames[i].time.timeIntervalSince(frames[i-1].time) : 0
+                        let fraction = delta > 0 ? frames[i].time.timeIntervalSince(date) / delta : 0
+                        return CGPoint(x: step * (CGFloat(i) - fraction), y: 48 - level * 0.44)
+                    }
+                    var curve = Path()
+                    for point in goal.points {
+                        guard let date = ISOTimestamp.parse(point.ts), let soc = point.socPct,
+                              let p = position(date, soc) else { continue }
+                        if curve.isEmpty { curve.move(to: p) } else { curve.addLine(to: p) }
+                    }
+                    ctx.stroke(curve, with: .color(themeColor(theme.accent)), style: StrokeStyle(lineWidth: 2, dash: [4, 2]))
+                    if let p = position(due, goal.targetSocPct) {
+                        let dot = CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6)
+                        ctx.stroke(Path(ellipseIn: dot), with: .color(themeColor(theme.text)), lineWidth: 1.5)
+                    }
+                    if let ready = goal.expected, let p = position(ready, goal.targetSocPct) {
+                        ctx.fill(Path(ellipseIn: CGRect(x: p.x-2, y: p.y-2, width: 4, height: 4)),
+                                 with: .color(themeColor(theme.accent)))
+                    }
                 }
                 let marker = CGRect(x: step * CGFloat(index) - 1, y: 0, width: 2, height: 50)
                 ctx.fill(Path(marker), with: .color(themeColor(theme.text)))

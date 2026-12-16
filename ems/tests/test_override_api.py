@@ -490,10 +490,14 @@ def test_timed_charge_restart_and_cancellation(tmp_path):
         body = {"target_soc": 50, "deadline": "04:30", "keep_until_deadline": True}
         assert c.post(path, json=body).status_code == 200
     with TestClient(_must_app(tmp_path)) as c:
+        graph = c.get("/api/battery-plan").json()["graph"]
+        assert graph["charge_goal"]["target_soc_pct"] == 50
+        assert graph["charge_goal"]["state"] == "watch_only"
         state = c.get(path).json()
         assert state["keep_until_deadline"] and state["scheduled"]
         assert state["target_soc"] == 50 and state["deadline_hhmm"] == "04:30"
         assert not c.delete(path).json()["scheduled"]
+        assert "charge_goal" not in c.get("/api/battery-plan").json()["graph"]
     with TestClient(_must_app(tmp_path)) as c:
         assert not c.get(path).json()["scheduled"]
 

@@ -236,6 +236,7 @@ from ems.web.authz import (
     requires_session,
     role_rank,
 )
+from ems.web.charge_goal import charge_goal
 from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
 from ems.web.ratelimit import FixedWindowRateLimiter
@@ -5479,6 +5480,16 @@ def create_app(
         )
         fp = await _forward_projection()
         if fp is None:
+            # Even without a forecast the saved deadline is still meaningful.
+            pending = charge_goal(
+                must_charge_box.get("rec"), {"now": _now_utc()}, _battery_model(),
+                watch_only=_must_charge_watch_only(), paused=True, warning=None,
+            )
+            empty_graph = {
+                **({"charge_goal": pending} if pending else {}),
+                "forecast_soc": [], "actual_soc": [], "reserve_line": [],
+                "target_line": [], "planned_actions": [], "price_windows": [], "solar": [],
+            }
             intent, plan_reason, override_active, _tgt, _pw, _val, _car = (
                 await asyncio.to_thread(_effective_intent, now)
             )
@@ -5499,9 +5510,7 @@ def create_app(
                     "target_deadline": None,
                     "deviation": {"status": "missing", "message": "No forecast to compare yet."},
                     "warnings": ["No plan is available yet — following manual override."],
-                    "graph": {"forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                              "target_line": [], "planned_actions": [],
-                              "price_windows": [], "solar": []},
+                    "graph": empty_graph,
                     "confidence": confidence,
                     "provenance": _plan_provenance(_active_strategy(now)),
                     "reason": empty_decision_reason(
@@ -5528,9 +5537,7 @@ def create_app(
                         "message": PRICE_FALLBACK_SAFETY_MESSAGE,
                     },
                     "warnings": [PRICE_FALLBACK_SAFETY_MESSAGE],
-                    "graph": {"forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                              "target_line": [], "planned_actions": [],
-                              "price_windows": [], "solar": []},
+                    "graph": empty_graph,
                     "confidence": confidence,
                     "provenance": _plan_provenance(_active_strategy(now)),
                     "reason": empty_decision_reason(
@@ -5562,9 +5569,7 @@ def create_app(
                 "target_deadline": None,
                 "deviation": {"status": "missing", "message": "No forecast to compare yet."},
                 "warnings": ["No plan is available yet."],
-                "graph": {"forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                          "target_line": [], "planned_actions": [],
-                          "price_windows": [], "solar": []},
+                "graph": empty_graph,
                 "confidence": confidence,
                 # No plan exists yet, so there is no plan.strategy to read back — resolve it fresh
                 # (idempotent: see _resolve_strategy/apply_hysteresis) just for the provenance line.
@@ -5678,6 +5683,12 @@ def create_app(
         target = round(plan_tgt if plan_tgt is not None else need.target_soc_pct, 1)
         reserve = round(reserve_pct, 1)
         peak_coverage = await _evening_peak_coverage_for_plan(fp, grid_charge_kwh)
+        goal = charge_goal(
+            must_charge_box.get("rec"), fp, _battery_model(),
+            watch_only=_must_charge_watch_only(),
+            paused=_override_active or status in ("paused_safely", "data_stale"),
+            warning=must_charge_box.get("warning"),
+        )
         return {
             "status": status,
             "summary": summary,
@@ -5693,6 +5704,7 @@ def create_app(
             "deviation": deviation,
             "warnings": warnings,
             "graph": {
+                **({"charge_goal": goal} if goal else {}),
                 "forecast_soc": [{"ts": s["start"], "soc_pct": s["soc_pct"]} for s in slots],
                 "actual_soc": [{"ts": s["start"], "soc_pct": s.get("soc_pct")} for s in recent
                                if s.get("soc_pct") is not None],

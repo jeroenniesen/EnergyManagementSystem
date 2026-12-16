@@ -10450,6 +10450,456 @@
           }
         }
       }
+    },
+    "Charge target %lld%% · %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laaddoel %lld%% · %@"
+          }
+        }
+      }
+    },
+    "Target reached": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel bereikt"
+          }
+        }
+      }
+    },
+    "This plan may fall short.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Met dit plan haal je het doel waarschijnlijk niet."
+          }
+        }
+      }
+    },
+    "No estimate yet": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eindtijd nog onbekend"
+          }
+        }
+      }
+    },
+    "Expected around %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwacht rond %@"
+          }
+        }
+      }
+    },
+    "Charging from %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden vanaf %@"
+          }
+        }
+      }
+    },
+    "Your battery today": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je batterij door de dag"
+          }
+        }
+      }
+    },
+    "Advice only. EMS is not controlling the battery.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen advies. EMS stuurt de batterij niet aan."
+          }
+        }
+      }
+    },
+    "EMS is waiting until it can safely take control.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS wacht tot het weer veilig kan sturen."
+          }
+        }
+      }
+    },
+    "EMS is waiting for the planned charging period.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS wacht tot het geplande laadmoment."
+          }
+        }
+      }
+    },
+    "The price difference is too small to cover the cost of charging and discharging.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het prijsverschil is te klein om de kosten van laden en ontladen terug te verdienen."
+          }
+        }
+      }
+    },
+    "EMS is saving the stored energy for later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS bewaart de stroom voor later."
+          }
+        }
+      }
+    },
+    "The battery is at its reserve. The grid covers what solar cannot supply.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je batterij zit op de ingestelde reserve. Het net vult aan wat je zonnepanelen niet leveren."
+          }
+        }
+      }
+    },
+    "The battery was charging.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij laadde op."
+          }
+        }
+      }
+    },
+    "The battery supplied power.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij leverde stroom."
+          }
+        }
+      }
+    },
+    "The battery was idle.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij was in rust."
+          }
+        }
+      }
+    },
+    "Planned charging": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepland laden"
+          }
+        }
+      }
+    },
+    "EMS chose this time to reach your target within your price limit.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS koos dit moment om je doel te halen binnen je prijsgrens."
+          }
+        }
+      }
+    },
+    "Your charge target": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jouw laaddoel"
+          }
+        }
+      }
+    },
+    "Close history": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschiedenis sluiten"
+          }
+        }
+      }
+    },
+    "Earlier decisions": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eerdere keuzes"
+          }
+        }
+      }
+    },
+    "Waiting for a reading": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wachten op een meting"
+          }
+        }
+      }
+    },
+    "The battery is charging": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij laadt op"
+          }
+        }
+      }
+    },
+    "The battery is supplying power": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij levert stroom"
+          }
+        }
+      }
+    },
+    "The battery is idle": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij is in rust"
+          }
+        }
+      }
+    },
+    "Charge from solar": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden met zon"
+          }
+        }
+      }
+    },
+    "Extra solar power goes into the battery for later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat je huis niet nodig heeft, gaat naar de batterij."
+          }
+        }
+      }
+    },
+    "Charge from the grid": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden uit het net"
+          }
+        }
+      }
+    },
+    "This stores electricity for later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zo heb je later stroom in de batterij."
+          }
+        }
+      }
+    },
+    "Save stored energy": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroom bewaren"
+          }
+        }
+      }
+    },
+    "Your home can use the stored energy later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je huis kan de opgeslagen stroom later gebruiken."
+          }
+        }
+      }
+    },
+    "Export electricity": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroom terugleveren"
+          }
+        }
+      }
+    },
+    "The grid receives what your home does not use.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het net krijgt de stroom die je huis niet gebruikt."
+          }
+        }
+      }
+    },
+    "Use stored energy": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De batterij gebruiken"
+          }
+        }
+      }
+    },
+    "Your home needs to buy less electricity.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je hoeft dan minder stroom te kopen."
+          }
+        }
+      }
+    },
+    "Use home power first": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eerst eigen stroom"
+          }
+        }
+      }
+    },
+    "Your home uses available power first. The grid covers the rest.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je huis gebruikt eerst wat beschikbaar is. Het net vult aan."
+          }
+        }
+      }
+    },
+    "Your solar panels are producing less than your home needs. The grid covers the rest.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je zonnepanelen leveren minder dan je huis nodig heeft. Het net vult de rest aan."
+          }
+        }
+      }
+    },
+    "Power costs less here than it does now. EMS plans to store it for later.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroom is dan goedkoper dan nu. EMS wil die stroom bewaren voor later."
+          }
+        }
+      }
+    },
+    "Power costs more here than it does now. Stored energy reduces what you buy.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroom is dan duurder dan nu. Met de batterij hoef je minder in te kopen."
+          }
+        }
+      }
+    },
+    "What could this plan save?": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat bespaart dit plan?"
+          }
+        }
+      }
+    },
+    "EMS is planning around your charge target.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS plant het laden rond jouw laaddoel."
+          }
+        }
+      }
+    },
+    "No top-up is needed for your target right now.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bijladen voor je doel is nu niet nodig."
+          }
+        }
+      }
+    },
+    "The battery is at its reserve. Buying power for later would not pay off right now.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je batterij zit op de reserve. Stroom inkopen voor later levert nu te weinig op."
+          }
+        }
+      }
+    },
+    "Solar %lld W · From grid %lld W": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zon %lld W · Uit het net %lld W"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

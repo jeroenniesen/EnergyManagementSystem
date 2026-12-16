@@ -25,23 +25,93 @@ test("personal cards persist, and history is requested only when opened", async 
   await expect(cards.first()).toHaveAttribute("data-day", "advice");
   await expect(cards).toHaveCount(3);
   expect(reads).toBe(0);
-  for (const button of await day.locator(".my-day-periods button").all()) {
-    const box = await button.boundingBox();
-    expect(box!.width).toBeGreaterThan(54);
-    expect(await button.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
-  }
-  await day.locator(".my-day-periods button").first().click();
-  await day.locator("summary").first().click();
+  const decisions = day.getByTestId("day-decisions");
+  await expect(decisions.locator(".decision-line .is-current")).toBeVisible();
+  const earlier = decisions.getByRole("button", { name: "Eerdere keuzes" });
+  await earlier.click();
+  await decisions.locator(".day-detail summary").first().click();
   await expect(day.getByText("Reserve 15%")).toBeVisible();
   await expect(day.getByText(/1[,.]32/)).toBeVisible();
-  await day.locator("summary").last().click();
+  await decisions.locator(".day-detail summary").last().click();
   await expect(day.getByText(/Automati.* → /)).toBeVisible();
   expect(reads).toBe(1);
-  await day.locator(".my-day-periods button").last().click();
+  await decisions.getByRole("button", {name:"Geschiedenis sluiten"}).click();
   await expect(day.getByText("Reserve 15%")).toHaveCount(0);
   await editor.click();
   await day.locator(".day-editor > button").click();
   await expect(cards.first()).toHaveAttribute("data-day","summary");
   await expect(cards).toHaveCount(4);
   expect(await day.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+
+test("charge graph and timeline distinguish planned and requested times", async ({ page }) => {
+  const ms = Date.now();
+  const stamp = (minutes: number) => new Date(ms + minutes * 60000).toISOString();
+  const goal = {
+    target_soc_pct: 50, state: "planned", charge_start: stamp(30),
+    ready_at: stamp(85), deadline: stamp(105),
+    points: [[0, 20], [30, 20], [45, 28], [60, 36], [75, 44], [85, 50], [105, 50]]
+      .map(([offset, soc_pct]) => ({ts:stamp(offset), soc_pct})),
+  };
+  await page.route("**/api/override/must-charge", route => route.fulfill({ json: {
+    active: true, scheduled: true, target_soc: 50, deadline: goal.deadline
+  } }));
+  await page.route("**/api/battery-plan", async route => {
+    const response = await route.fetch();
+    const plan = await response.json();
+    plan.status = "on_track";
+    plan.current_action = "self_consume";
+    plan.current_reason = "no-trade: spread below break-even (€0.33/kWh)";
+    plan.graph.charge_goal = goal;
+    await route.fulfill({ response, json: plan });
+  });
+  await page.goto("/");
+  const line = page.getByTestId("day-decisions");
+  await expect(line).toContainText("Gepland laden");
+  await expect(line).toContainText("Jouw laaddoel · 50%");
+  await expect(line).toContainText("Verwacht rond");
+  await expect(line).not.toContainText("break-even");
+  await expect(page.getByTestId("charge-goal-marks")).toHaveCount(2);
+  await expect(page.getByTestId("plan-story-target-label")).toHaveCount(0);
+  for (const width of [320, 920, 1440]) {
+    await page.setViewportSize({width, height: 900});
+    expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
+
+test("zero battery power and a small price spread explain the idle state in plain language", async ({ page }) => {
+  await page.route("**/api/dashboard", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    Object.assign(data.status, {
+      battery_power_w: 0, grid_power_w: 589, solar_power_w: 169,
+      house_load_w: 758, soc_pct: 5, live_writing: true, battery_reachable: true,
+    });
+    Object.assign(data.freshness, { battery: "fresh", grid: "fresh", solar: "fresh" });
+    await route.fulfill({ response, json: data });
+  });
+  await page.route("**/api/decision", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.home_state = {headline: "All good — the battery is running the house", tone:"ok", simulated:false};
+    await route.fulfill({ response, json: data });
+  });
+  await page.route("**/api/battery-plan", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    Object.assign(data, {
+      status: "on_track", current_action: "self_consume", current_soc_pct: 5, reserve_soc_pct: 5,
+      current_reason: "no-trade: spread below break-even (€0.33/kWh)",
+    });
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("hero-verdict")).toHaveText("De batterij is in rust");
+  const live = page.getByTestId("day-decisions").locator(".is-current");
+  await expect(live).toContainText("De batterij is in rust");
+  await expect(live).toContainText("Stroom inkopen voor later levert nu te weinig op");
+  await expect(live).toContainText("Zon 169 W · Uit het net 589 W");
+  await expect(live).not.toContainText("no-trade");
 });
