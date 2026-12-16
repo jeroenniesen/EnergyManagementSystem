@@ -219,6 +219,12 @@ public struct APIClient: Sendable {
         try await get("api/moment", as: DailyMomentResponse.self).moment
     }
 
+    public func fetchBatteryDay(yesterday: Bool, dutch: Bool) async throws -> BatteryDay {
+        let day = yesterday ? "yesterday" : "today"
+        let language = dutch ? "nl" : "en"
+        return try await get("api/battery-day?day=\(day)&language=\(language)", as: BatteryDay.self)
+    }
+
     public func fetchBatteryPlan() async throws -> BatteryPlanSnapshot {
         try await get("api/battery-plan", as: BatteryPlanSnapshot.self)
     }

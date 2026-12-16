@@ -4,6 +4,24 @@ Quick, concrete cheat-sheet for every integration. Details and rationale are in 
 
 ---
 
+## Battery day detail
+
+`GET /api/battery-day?day=today&language=nl` is a read-only dashboard detail for
+`today` or `yesterday` in the installation time zone. Supported languages are `nl`
+and `en`. Clients load it on demand. A client paired with an older host can keep
+using the regular dashboard if the route returns 404.
+
+The response carries `date`, elapsed `duration` in minutes, `now` (today only),
+`points`, chronological `events` and an optional `goal`. Use elapsed `minute` for
+positions and the supplied local `time` label for display, including clock changes.
+Prices are EUR/kWh. A null state of charge or price means unknown. Historical
+readings are quarter averages except for the specific end reading of a charge
+request. Separate events can share a timestamp. An unconfirmed command is a
+decision, never a measurement. A late settlement outside the two-minute window
+does not establish the charge at the deadline. The route returns no raw audit
+messages. Forecast revisions compare matching future quarters and do not imply
+a change in battery mode.
+
 ## Indevolt battery — OpenData API (local)
 
 - **Model:** SolidFlex 2000, Gen-2. One tower and multi-tower clusters are supported and controlled

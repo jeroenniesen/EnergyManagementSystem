@@ -40,6 +40,17 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(history.isHittable)
         XCTAssertTrue(app.staticTexts["myDay.now"].exists)
         capturePage(app, name: "Tijdlijn")
+        let explore = app.buttons["myDay.explore"]
+        XCTAssertTrue(explore.waitForExistence(timeout: 4))
+        explore.tap()
+        let chart = app.descendants(matching: .any)["batteryDay.chart"]
+        XCTAssertTrue(chart.waitForExistence(timeout: 6))
+        capturePage(app, name: "Dagverloop")
+        app.buttons["Gisteren"].tap()
+        XCTAssertTrue(app.buttons["batteryDay.event.0"].waitForExistence(timeout: 4))
+        app.buttons["batteryDay.event.0"].tap()
+        app.buttons["batteryDay.close"].tap()
+        XCTAssertTrue(history.waitForExistence(timeout: 4))
         history.tap()
         capturePage(app, name: "Mijn dag")
         history.tap()

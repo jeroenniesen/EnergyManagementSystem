@@ -237,6 +237,7 @@ from ems.web.authz import (
     requires_session,
     role_rank,
 )
+from ems.web.battery_day import build_day
 from ems.web.charge_goal import charge_goal
 from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
@@ -5758,6 +5759,52 @@ def create_app(
             "current_price_eur_per_kwh": slots[-1]["eur_per_kwh"] if slots else None,
             "slots": slots, "totals": _uslot_totals(slots), "headline": past_headline(story),
         }
+
+    @app.get("/api/battery-day")
+    async def battery_day(
+        day: str = Query(default="today", pattern="^(today|yesterday)$"),
+        language: str = Query(default="nl", pattern="^(nl|en)$"),
+    ) -> dict:
+        """On-demand day detail. Never query yesterday's decisions using today's plan."""
+        now = _now_utc()
+        local = now.astimezone(site_tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        if day == "yesterday":
+            local -= timedelta(days=1)
+        start = local.astimezone(UTC)
+        end = (local + timedelta(days=1)).astimezone(UTC)
+        a, b = start.isoformat(), end.isoformat()
+        stop = min(end, now).isoformat()
+        prices = await _window_price_slots(a, b)
+        actual, history, forecasts = [], [], []
+        if store is not None:
+            limit = history_row_cap((end - start).total_seconds(), _sample_cadence_seconds())
+            raw = await store.raw_between(a, stop, limit=limit)
+            derived = await store.derived_between(a, stop, limit=limit)
+            recorded = await asyncio.to_thread(
+                build_past_story, raw, derived, prices, min(now, end), hours=26,
+            )
+            actual = [
+                (s.start, s.soc_pct,
+                 _action_from_battery(s.battery_w, s.solar_w, s.non_ev_load_w))
+                for s in recorded.slots
+            ]
+            history = await store.plan_history_between(a, stop)
+            forecasts = await store.ledger_between("solar", a, b)
+        audits = []
+        if audit_store is not None:
+            # Include settlement just after midnight. build_day assigns the result by
+            # deadline and discards all events outside the requested local day.
+            audits = await audit_store.between(
+                a, min(now, end + timedelta(minutes=2)).isoformat(),
+                categories=(AUDIT_START, AUDIT_END, AUDIT_CANCEL, "battery_decision"),
+            )
+        plan = await battery_plan() if day == "today" else None
+        return await asyncio.to_thread(
+            build_day,
+            start=start, end=end, zone=site_tz, now=now, language=language, actual=actual,
+            prices=prices, plan=plan, audits=audits, history=history, forecasts=forecasts,
+            manual=override_box["ov"].active(now), advice=_must_charge_watch_only(),
+        )
 
     @app.get("/api/energy-story")
     async def energy_story(

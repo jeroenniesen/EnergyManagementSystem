@@ -14,6 +14,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     @AppStorage("ems.dashboard.myDay.v1") private var stored = ""
     @State private var editing = false
     @State private var history = false
+    @State private var showDay = false
 
     private var layout: DayLayout { DayLayout(stored) }
 
@@ -258,6 +259,16 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                     }.padding(.bottom, 6)
                 }
             }
+            Button { showDay = true } label: {
+                Label("Explore the day", systemImage: "chart.xyaxis.line")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .emsControlSurface(theme, interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("myDay.explore")
+            .sheet(isPresented: $showDay) { BatteryDaySheet(theme: theme) }
+            .padding(.bottom, 8)
             Button { history.toggle() } label: {
                 Label(history ? "Close history" : "Earlier decisions", systemImage: "clock.arrow.circlepath")
                     .frame(minHeight: 34)

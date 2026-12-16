@@ -3,6 +3,28 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testBatteryDayKeepsMissingReadingsAndDistinctGoalEvents() async throws {
+        let json = """
+        {"date":"2026-12-15","duration":1440,"now":null,
+         "points":[{"minute":255,"time":"04:15","soc":null,"price":-0.01,"kind":"missing"},
+                   {"minute":270,"time":"04:30","soc":44,"price":0.31,"kind":"actual"}],
+         "events":[{"minute":270,"time":"04:30","kind":"outcome","icon":"goal",
+                    "title":"Doel gemist","why":"44%","detail":"","measured":44,"target":50}],
+         "goal":null}
+        """
+        let transport = RecordingTransport(data: Data(json.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        let day = try await client.fetchBatteryDay(yesterday: true, dutch: true)
+        XCTAssertEqual(day.initial, 270)
+        XCTAssertEqual(day.nearest(268)?.soc, 44)
+        XCTAssertNil(day.nearest(256)?.soc)
+        XCTAssertNil(day.eventIndex(at: 255))
+        XCTAssertEqual(day.eventIndex(at: 270), 0)
+        XCTAssertEqual(day.events.first?.target, 50)
+        XCTAssertEqual(day.events.first?.measured, 44)
+        XCTAssertEqual(transport.lastRequest?.url?.query, "day=yesterday&language=nl")
+    }
+
     func testRegisterPushDeviceSendsDeviceMetadataAndBearer() async throws {
         let transport = RecordingTransport(data: Data(#"{"registered":true,"apns_configured":false}"#.utf8))
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)
