@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
@@ -187,7 +187,9 @@ class _StepClock:
         return self.instant
 
 
-def _must_app(tmp_path, *, clock=None, price_source=None, controller=None, with_prices=True):
+def _must_app(
+    tmp_path, *, clock=None, price_source=None, controller=None, with_prices=True, freshness=None,
+):
     db = str(tmp_path / "ems.sqlite")
     clock = clock or _StepClock(_WHEN)
     if with_prices and price_source is None:
@@ -195,7 +197,7 @@ def _must_app(tmp_path, *, clock=None, price_source=None, controller=None, with_
     if controller is None and with_prices:
         controller = ModeController(MockBatteryDriver(), Lifecycle(dry_run=True), dry_run=True)
     return create_app(
-        MockSource(), dry_run=True, dev_mode="mock", tz=_AMS, clock=clock,
+        MockSource(), dry_run=True, dev_mode="mock", tz=_AMS, clock=clock, freshness=freshness,
         store=HistoryStore(db),
         override_store=SettingsStore(db, table="runtime_state"),
         settings_store=SettingsStore(db),
@@ -445,3 +447,92 @@ def test_reader_cannot_create_or_cancel_must_charge(tmp_path):
         )
         assert created.status_code == 403
         assert c.delete("/api/override/must-charge", headers=headers).status_code == 403
+
+
+def test_overnight_target_stays_scheduled_until_0430_and_replans_after_a_dip(tmp_path):
+    clock = _StepClock(_WHEN)
+    app = _must_app(tmp_path, clock=clock)
+    with TestClient(app) as c:
+        svc = app.state.control_service
+
+        def measure(minutes, soc):
+            clock.instant = now = _WHEN + timedelta(minutes=minutes)
+            svc.current_sample(now)
+            cache = svc._ctx.sample_cache
+            cache["sample"] = replace(cache["sample"], soc_pct=soc)
+            cache["soc_at"] = now
+
+        path = "/api/override/must-charge"
+        measure(0, 50)
+        request = {"target_soc": 50, "deadline": "2026-01-16T03:30:00Z"}
+        assert c.post(path, json={**request, "keep_until_deadline": "false"}).status_code == 422
+        assert c.post(path, json={**request, "keep_until_deadline": True}).status_code == 200
+        state = c.get(path).json()
+        assert state["scheduled"] and not state["active"] and state["target_met"]
+        assert state["deadline_hhmm"] == "04:30" and state["target_soc"] == 50
+        measure(270, 40)
+        assert c.get(path).json()["active"]
+        plan = svc.current_plan(clock.instant)[2]
+        buys = [s for s in plan.slots if "vul tot 50%" in s.reason]
+        assert buys and all(s.target_soc == 50 and s.start < s.deadline for s in buys)
+        measure(315, 50)
+        assert c.get(path).json()["target_met"]
+        current = svc.current_plan(clock.instant)[2].intent_at(clock.instant)
+        assert current.intent.value == "hold_reserve"
+        measure(330, 49)
+        assert not c.get(path).json()["scheduled"]
+        assert svc._ctx.must_charge_box["rec"] is None
+
+
+def test_timed_charge_restart_and_cancellation(tmp_path):
+    path = "/api/override/must-charge"
+    with TestClient(_must_app(tmp_path)) as c:
+        body = {"target_soc": 50, "deadline": "04:30", "keep_until_deadline": True}
+        assert c.post(path, json=body).status_code == 200
+    with TestClient(_must_app(tmp_path)) as c:
+        graph = c.get("/api/battery-plan").json()["graph"]
+        assert graph["charge_goal"]["target_soc_pct"] == 50
+        assert graph["charge_goal"]["state"] == "watch_only"
+        state = c.get(path).json()
+        assert state["keep_until_deadline"] and state["scheduled"]
+        assert state["target_soc"] == 50 and state["deadline_hhmm"] == "04:30"
+        assert not c.delete(path).json()["scheduled"]
+        assert "charge_goal" not in c.get("/api/battery-plan").json()["graph"]
+    with TestClient(_must_app(tmp_path)) as c:
+        assert not c.get(path).json()["scheduled"]
+
+
+def test_overnight_0430_goal_with_house_load_does_not_stop_at_49_percent(tmp_path):
+    """Simulate each minute of a winter night using real planning and decision logic."""
+    clock = _StepClock(_WHEN)
+    fresh = FreshnessTracker()
+    fresh.register(*SIGNALS)
+    app = _must_app(tmp_path, clock=clock, freshness=fresh)
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        soc = 40.0
+        path = "/api/override/must-charge"
+        saw_last_percent = False
+        for minute in range(331):
+            clock.instant = now = _WHEN + timedelta(minutes=minute)
+            for signal in SIGNALS:
+                fresh.mark(signal, now)
+            svc.current_sample(now)
+            cache = svc._ctx.sample_cache
+            cache["sample"] = replace(cache["sample"], soc_pct=soc)
+            cache["soc_at"] = now
+            if minute == 0:
+                request = {"target_soc": 50, "deadline": "04:30", "keep_until_deadline": True}
+                assert c.post(path, json=request).status_code == 200
+            if minute == 330:
+                assert soc == 50 and saw_last_percent
+                assert not c.get(path).json()["scheduled"]
+                break
+            intent, _, _, target, watts, _, _ = svc.effective_intent(now)
+            # Fixed 10.8 kWh mock battery, 90% round-trip efficiency and 300 W house load.
+            if intent == "grid_charge_to_target":
+                assert target == 50
+                saw_last_percent |= 49 <= soc < 50
+                soc = min(target, soc + watts * 0.9**0.5 / 600 / 10.8)
+            elif intent == "allow_self_consumption":
+                soc -= 300 / 600 / 10.8

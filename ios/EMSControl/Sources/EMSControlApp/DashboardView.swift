@@ -61,7 +61,7 @@ struct DashboardView: View {
             .task(id: dashboardStore.snapshot?.generatedAt) {
                 guard let client = dashboardStore.client else { return }
                 if let state = try? await client.fetchMustCharge() {
-                    chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
+                    chargeNowSet = state.hasRequest
                 }
                 // Ask at most once per price slot (15 minutes), and again as soon as a new slot has
                 // begun, so a negative-price card never outlives its slot.
@@ -660,6 +660,9 @@ struct DashboardView: View {
             return Text("We're checking your home")
         }
         if let headline = snapshot.decision.homeState?.headline, !headline.isEmpty {
+            if headline.localizedCaseInsensitiveContains("running the house") {
+                return Text(meterHeadline(EnergyFlow(status: snapshot.status, freshness: snapshot.freshness).battery))
+            }
             return Text(ServerCopy.headline(headline))
         }
         return Text("We're keeping an eye on your home")
@@ -778,6 +781,7 @@ struct DashboardView: View {
     private func planSubtitle(_ snapshot: MobileDashboardSnapshot) -> String? {
         let plan = snapshot.batteryPlan
         guard plan != .empty else { return String(localized: "Waiting for planning data.") }
+        if let goal = plan.graph.chargeGoal { return goal.titleText }
         switch plan.status {
         case "data_stale": return String(localized: "Waiting for fresh plan data")
         case "paused_safely": return String(localized: "Battery plan paused")
@@ -994,6 +998,7 @@ struct DayGlance {
     let range: ClosedRange<Date>
     let bands: [PriceBandWindow]
     let soc: [Point]
+    let goal: ChargeGoal?
     let solar: [Solar]
     let runs: [Run]
     let reserve: Double?
@@ -1010,7 +1015,18 @@ struct DayGlance {
                 return Point(date: date, soc: min(max(value, 0), 100), recorded: recorded)
             }
         }
-        let soc = points(story.recent, recorded: true) + points(story.slots, recorded: false)
+        let goal = snapshot.batteryPlan.graph.chargeGoal
+        self.goal = goal
+        var forecast = points(story.slots, recorded: false)
+        if let goal, !goal.points.isEmpty, let due = goal.due {
+            let curve = goal.points.compactMap { point -> Point? in
+                guard let date = ISOTimestamp.parse(point.ts), range.contains(date),
+                      let level = point.socPct else { return nil }
+                return Point(date: date, soc: level, recorded: false)
+            }
+            forecast = curve + forecast.filter { $0.date > due }
+        }
+        let soc = points(story.recent, recorded: true) + forecast
         let peak = story.slots.map(\.solarW).max() ?? 0
         let solar: [Solar] = peak > 50 ? story.slots.compactMap { slot in
             guard let date = ISOTimestamp.parse(slot.start), range.contains(date) else { return nil }
@@ -1061,6 +1077,7 @@ struct DayGlance {
     /// One spoken sentence for VoiceOver: where the battery goes and when the plan changes.
     var summary: String {
         var parts: [String] = []
+        if let goal { parts.append(goal.titleText + ". " + goal.statusText) }
         if let first = soc.first(where: { !$0.recorded }), let last = soc.last {
             let from = "\(Int(first.soc.rounded()))%"
             let to = "\(Int(last.soc.rounded()))%"
@@ -1108,6 +1125,74 @@ private struct DayGlanceAudioGraph: AXChartDescriptorRepresentable {
                                             dataPoints: points)
         return AXChartDescriptor(title: String(localized: "Day path"), summary: glance.summary,
                                  xAxis: xAxis, yAxis: yAxis, additionalAxes: [], series: [series])
+    }
+}
+
+extension ChargeGoal {
+    var statusText: String {
+        switch state {
+        case "met": return String(localized: "Target reached")
+        case "limited", "shortfall": return String(localized: "This plan may fall short.")
+        case "paused": return String(localized: "Plan paused")
+        case "watch_only": return String(localized: "Advice only. EMS is not controlling the battery.")
+        default:
+            if let expected {
+                return String(localized: "Expected around \(expected.formatted(date: .omitted, time: .shortened))")
+            }
+            return String(localized: "No estimate yet")
+        }
+    }
+
+    var titleText: String {
+        let when = due?.formatted(.dateTime.weekday(.abbreviated).hour().minute()) ?? "—"
+        return String(localized: "Charge target \(Int(targetSocPct.rounded()))% · \(when)")
+    }
+}
+
+struct GoalCaption: View {
+    let goal: ChargeGoal
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(goal.titleText, systemImage: "flag.fill").fontWeight(.semibold)
+            if let start = goal.begins, goal.state == "planned" {
+                Text("Charging from \(start.formatted(date: .omitted, time: .shortened))")
+                    .foregroundStyle(.secondary)
+            }
+            Text(goal.statusText)
+        }
+        .font(.footnote).monospacedDigit()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct GoalMarks: ChartContent {
+    let goal: ChargeGoal
+    let range: ClosedRange<Date>
+    let tint: Color
+
+    var body: some ChartContent {
+        if let due = goal.due, range.contains(due) {
+            RuleMark(x: .value("Time", due), yStart: .value("Base", 0), yEnd: .value("Target", goal.targetSocPct))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3])).foregroundStyle(.secondary)
+            PointMark(x: .value("Time", due), y: .value("Target", goal.targetSocPct))
+                .symbol(.diamond).symbolSize(65).foregroundStyle(.primary)
+        }
+        if let start = goal.begins, range.contains(start),
+           let level = goal.points.first(where: { $0.ts == goal.chargeStart })?.socPct {
+            PointMark(x: .value("Time", start), y: .value("Charge", level))
+                .symbolSize(30).foregroundStyle(tint)
+        }
+        if let ready = goal.expected, range.contains(ready) {
+            PointMark(x: .value("Time", ready), y: .value("Charge", goal.targetSocPct))
+                .symbolSize(24).foregroundStyle(tint)
+        }
+        if let first = goal.points.first.flatMap({ ISOTimestamp.parse($0.ts) }), let due = goal.due,
+           first < range.upperBound, due > range.lowerBound {
+            RuleMark(xStart: .value("Start", max(range.lowerBound, first)),
+                     xEnd: .value("End", min(range.upperBound, due)),
+                     y: .value("Target", goal.targetSocPct))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4])).foregroundStyle(tint)
+        }
     }
 }
 
@@ -1161,6 +1246,9 @@ private struct DayGlanceChart: View {
                         .lineStyle(StrokeStyle(lineWidth: point.recorded ? 2.5 : 2))
                         .interpolationMethod(.monotone)
                 }
+                if let goal = glance.goal {
+                    GoalMarks(goal: goal, range: glance.range, tint: themeColor(theme.accent))
+                }
                 ForEach(glance.runs) { run in
                     RectangleMark(
                         xStart: .value("Start", run.start),
@@ -1192,6 +1280,7 @@ private struct DayGlanceChart: View {
                 }
             }
             .frame(height: 150)
+            if let goal = glance.goal { GoalCaption(goal: goal) }
             HStack(spacing: 12) {
                 if glance.bands.contains(where: { $0.tier == .cheap }) {
                     legendItem(color(.cheap), String(localized: "Cheap hours"))
@@ -1699,7 +1788,7 @@ private struct BatteryPlanDetailView: View {
             } else if let action = nonEmpty(plan.currentAction) {
                 LabeledContent("First planned action", value: DecisionReasonFormatting.actionLabel(action))
             }
-            if usable, let target = plan.targetSocPct {
+            if usable, plan.graph.chargeGoal == nil, let target = plan.targetSocPct {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Battery target").font(.subheadline).foregroundStyle(themeColor(theme.muted))
                     if let date = plan.targetDeadline.flatMap(ISOTimestamp.parse) {
@@ -2176,9 +2265,11 @@ private struct PlanTimeline: View {
 
     private var forecast: [BatteryPlanPoint] {
         guard plan.status != "data_stale" else { return [] }
-        return plan.graph.forecastSoc.isEmpty
+        let base = plan.graph.forecastSoc.isEmpty
             ? story.slots.map { BatteryPlanPoint(ts: $0.start, socPct: $0.socPct) }
             : plan.graph.forecastSoc
+        guard let goal = plan.graph.chargeGoal, !goal.points.isEmpty, let due = goal.due else { return base }
+        return goal.points + base.filter { (ISOTimestamp.parse($0.ts) ?? .distantPast) > due }
     }
     private var slots: [StorySlot] {
         plan.status == "data_stale" ? story.recent : story.recent + story.slots
@@ -2244,6 +2335,7 @@ private struct PlanTimeline: View {
             point.socPct != nil && ISOTimestamp.parse(point.ts).map(window.contains) == true
         }) {
             socChart(window)
+            if let goal = plan.graph.chargeGoal { GoalCaption(goal: goal) }
             ViewThatFits(in: .horizontal) {
                 HStack { legend }
                 VStack(alignment: .leading) { legend }
@@ -2308,7 +2400,9 @@ private struct PlanTimeline: View {
             }
             RuleMark(y: .value("Reserve", plan.reserveSocPct))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3])).foregroundStyle(.secondary)
-            if let target = plan.targetSocPct {
+            if let goal = plan.graph.chargeGoal {
+                GoalMarks(goal: goal, range: window, tint: themeColor(theme.accent))
+            } else if let target = plan.targetSocPct {
                 RuleMark(y: .value("Target", target)).foregroundStyle(.secondary)
             }
             if section != .full || selectedDate != nil, let focusedTime {
@@ -2923,6 +3017,7 @@ private struct BatteryControlSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var override: BatteryOverrideState?
     @State private var mustCharge: MustChargeState?
+    @State private var loadingControl = true
     @State private var holdHours = 4
     @State private var targetSoc = 80
     @State private var readyAt = Date().addingTimeInterval(2 * 3600)
@@ -2938,11 +3033,33 @@ private struct BatteryControlSheet: View {
                     if override?.isHoldingFull == true, let until = override?.expiresAt.flatMap(Self.date) {
                         Label("battery.control.holdingUntil \(until.formatted(date: .omitted, time: .shortened))",
                               systemImage: "lock.fill")
-                    } else if mustCharge?.active == true {
-                        Label("battery.control.charging \(Int(mustCharge?.targetSoc ?? 0))",
-                              systemImage: "bolt.fill")
-                    } else {
+                    }
+                    if let goal = mustCharge, goal.hasRequest {
+                        if let target = goal.targetSoc, let deadline = goal.deadline.flatMap(Self.date) {
+                            Label("battery.control.goal \(Int(target)) \(deadline.formatted(date: .abbreviated, time: .shortened))",
+                                  systemImage: "clock")
+                        } else {
+                            Label("battery.control.request", systemImage: "clock")
+                        }
+                        if goal.watchOnly ?? watchOnly {
+                            Text("battery.control.saved")
+                        } else if override?.active == true {
+                            Text("battery.control.priority")
+                        } else if goal.targetMet == true {
+                            Text("battery.control.met")
+                        }
+                        if let warning = goal.planningWarning, override?.active != true {
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        }
+                    } else if loadingControl {
+                        ProgressView()
+                    } else if mustCharge == nil || override == nil {
+                        Text("battery.control.unknown")
+                    } else if override?.active == false {
                         Label("battery.control.automatic", systemImage: "sparkles")
+                    } else if override?.isHoldingFull != true {
+                        Text("battery.control.priority")
                     }
                 } header: {
                     Text("battery.control.now")
@@ -2962,7 +3079,9 @@ private struct BatteryControlSheet: View {
                     DatePicker("battery.control.readyAt", selection: $readyAt, displayedComponents: .hourAndMinute)
                     Button("battery.control.charge") {
                         let deadline = APIClient.nextOccurrence(of: readyAt)
-                        run { _ = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline) }
+                        run(charge: true) {
+                            mustCharge = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline)
+                        }
                     }
                     .accessibilityIdentifier("batteryControl.charge")
                 } header: {
@@ -2977,7 +3096,8 @@ private struct BatteryControlSheet: View {
                     if let message { Text(message) }
                 }
             }
-            .disabled(busy)
+            .disabled(busy || loadingControl)
+            .refreshable { await load() }
             // A choice that went through feels like it; one that failed feels different.
             .sensoryFeedback(.success, trigger: succeeded)
             .sensoryFeedback(.warning, trigger: failed)
@@ -2988,7 +3108,16 @@ private struct BatteryControlSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task { await load() }
+            .task {
+                await load()
+                if let goal = mustCharge, goal.hasRequest {
+                    if let value = goal.targetSoc, (50...100).contains(value) {
+                        targetSoc = Int(value)
+                    }
+                    if let date = goal.deadline.flatMap(Self.date) { readyAt = date }
+                }
+                loadingControl = false
+            }
         }
     }
 
@@ -2997,7 +3126,7 @@ private struct BatteryControlSheet: View {
         mustCharge = try? await client.fetchMustCharge()
     }
 
-    private func run(_ action: @escaping () async throws -> Void) {
+    private func run(charge: Bool = false, _ action: @escaping () async throws -> Void) {
         busy = true
         message = "battery.control.sending"
         Task {
@@ -3007,8 +3136,17 @@ private struct BatteryControlSheet: View {
                 try await action()
                 ok = true
                 // Honest: in watch-only the choice is stored but the battery is not steered.
-                message = watchOnly ? "battery.control.saved" : "battery.control.done"
-                succeeded += 1
+                if charge {
+                    message = (mustCharge?.watchOnly ?? watchOnly)
+                        ? "battery.control.saved" : "battery.control.request"
+                } else {
+                    message = watchOnly ? "battery.control.saved" : "battery.control.done"
+                }
+                if charge && (mustCharge?.planningWarning != nil || override?.active == true) {
+                    failed += 1
+                } else {
+                    succeeded += 1
+                }
                 onChange()
             } catch BatteryControlFailure.notAllowedAway {
                 message = "battery.control.notAllowed"

@@ -13,7 +13,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("ems.dashboard.myDay.v1") private var stored = ""
     @State private var editing = false
-    @State private var period = 1
+    @State private var history = false
 
     private var layout: DayLayout { DayLayout(stored) }
 
@@ -137,6 +137,8 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
             }
             if store.isStale {
                 Text("Waiting for fresh data.").font(.footnote)
+            } else if let goal {
+                Text(goal.titleText).font(.footnote.bold())
             } else if evening, let solar = snapshot.energyStory.recentReview?.matchedSolar {
                 LabeledContent("Recent solar", value: kWh(solar.actualKwh)).font(.footnote)
             } else if !manual, !paused, let goal = plan.targetSocPct,
@@ -162,86 +164,165 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
         value.formatted(.number.precision(.fractionLength(0...2))) + " kWh"
     }
 
-    private func action(_ raw: String) -> String {
-        NSLocalizedString(DecisionReasonFormatting.actionLabel(raw), comment: "Battery action")
+    private var goal: ChargeGoal? { snapshot.batteryPlan.graph.chargeGoal }
+
+    private func percent(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.precision(.fractionLength(0...1))) + "%"
+    }
+
+    private func explanation(_ watts: Double?) -> String {
+        let plan = snapshot.batteryPlan
+        if paused { return String(localized: "EMS is waiting until it can safely take control.") }
+        if manual && (goal == nil || goal?.state == "paused") { return String(localized: "Manual control takes priority.") }
+        if snapshot.status.writingState != .live {
+            return String(localized: "Advice only. EMS is not controlling the battery.")
+        }
+        if let goal {
+            if let start = goal.begins, start > snapshot.generatedAt {
+                return String(localized: "EMS is waiting for the planned charging period.")
+            }
+            if goal.state == "planned" { return String(localized: "EMS is planning around your charge target.") }
+            if goal.state == "met" { return String(localized: "No top-up is needed for your target right now.") }
+            return goal.statusText
+        }
+        let reserve = watts == 0 && (plan.currentSocPct ?? 101) <= plan.reserveSocPct
+        if plan.currentReason.localizedCaseInsensitiveContains("spread below break-even") {
+            if reserve {
+                return String(localized: "The battery is at its reserve. Buying power for later would not pay off right now.")
+            }
+            return String(localized: "The price difference is too small to cover the cost of charging and discharging.")
+        }
+        if plan.currentAction == "hold" { return String(localized: "EMS is saving the stored energy for later.") }
+        if reserve {
+            return String(localized: "The battery is at its reserve. The grid covers what solar cannot supply.")
+        }
+        return timelineCopy(plan.currentAction).1
+    }
+
+    private func row(_ time: String, _ title: String, _ why: String, live: Bool = false,
+                     detail: String? = nil) -> some View {
+        let color = themeColor(live ? theme.accent : theme.muted)
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(spacing: 4) {
+                Circle().fill(live ? color : .clear).stroke(color, lineWidth: 1.5)
+                    .frame(width: 9, height: 9)
+                    .background { if live { Circle().fill(color.opacity(0.16)).padding(-5) } }
+                Rectangle().fill(themeColor(theme.muted).opacity(0.32)).frame(width: 1.5)
+            }.padding(.top, 5)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(time).font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
+                Text(title).font(.subheadline.bold()).foregroundStyle(live ? color : themeColor(theme.text))
+                Text(why).foregroundStyle(.secondary)
+                if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+            }.padding(.bottom, 15).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sources(_ flow: EnergyFlow) -> String? {
+        guard flow.battery == 0, let grid = flow.grid, grid < 0, let solar = flow.solar, solar < 0 else { return nil }
+        return String(localized: "Solar \(Int(-solar.rounded())) W · From grid \(Int(-grid.rounded())) W")
     }
 
     private var decisions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("Decisions", selection: $period) {
-                Text("Earlier").tag(0)
-                Text("Now").tag(1)
-                Text("Next").tag(2)
+        let plan = snapshot.batteryPlan
+        let flow = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Your battery today").font(.headline).accessibilityAddTraits(.isHeader).padding(.bottom, 14)
+            if store.isStale {
+                Text("Waiting for fresh data.")
+            } else {
+                if let previous = snapshot.energyStory.recent.last, let start = ISOTimestamp.parse(previous.start) {
+                    let title = previous.batteryW < -50 ? String(localized: "The battery was charging.")
+                        : previous.batteryW > 50 ? String(localized: "The battery supplied power.")
+                        : String(localized: "The battery was idle.")
+                    row(clock(start), title, String(localized: "Measured") + " · " + percent(previous.socPct))
+                }
+                row(String(localized: "Now"), meterHeadline(flow.battery), explanation(flow.battery), live: true, detail: sources(flow))
+                    .accessibilityIdentifier("myDay.now")
+                if let goal, let due = goal.due {
+                    if let start = goal.begins, start > snapshot.generatedAt, goal.state == "planned" {
+                        row(clock(start), String(localized: "Planned charging"),
+                            String(localized: "EMS chose this time to reach your target within your price limit."))
+                    }
+                    row(clock(due), String(localized: "Your charge target") + " · " + percent(goal.targetSocPct),
+                        goal.statusText)
+                } else if !manual && !paused {
+                    future
+                }
+                if !manual, !paused, let amount = plan.reason?.expectedBenefit?.eur {
+                    DisclosureGroup("What could this plan save?") {
+                        Text(amount.formatted(.currency(code: "EUR"))).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding(.bottom, 6)
+                }
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("myDay.period")
-            if period == 0 {
+            Button { history.toggle() } label: {
+                Label(history ? "Close history" : "Earlier decisions", systemImage: "clock.arrow.circlepath")
+                    .frame(minHeight: 34)
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .accessibilityIdentifier("myDay.history")
+            if history {
                 if let solar = snapshot.energyStory.recentReview?.matchedSolar {
-                    HStack { Text("Solar · matching intervals"); Text("(\(solar.samples))") }.font(.subheadline.bold())
+                    Text("Solar · matching intervals").bold().padding(.top, 10)
                     LabeledContent("Forecast", value: kWh(solar.forecastKwh))
                     LabeledContent("Measured", value: kWh(solar.actualKwh))
                 }
-                BatteryHistoryView()
-            } else if store.isStale {
-                Text("Waiting for fresh data.")
-            } else if period == 1 {
-                current
-            } else {
-                future
+                BatteryHistoryView().padding(.top, 10)
             }
         }
         .font(.subheadline)
         .dashboardCard(theme)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("myDay.timeline")
     }
 
-    @ViewBuilder private var current: some View {
-        let plan = snapshot.batteryPlan
-        if manual {
-            Label("Manual control takes priority.", systemImage: "hand.raised")
-        } else if plan.currentAction.isEmpty || plan.status == "unavailable" {
-            Text("Waiting for a battery plan.")
-        } else {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(NSLocalizedString(plan.currentReason, comment: "Battery plan reason"))
-                    if !paused, let other = plan.reason?.rejectedAlternative?.reason, !other.isEmpty {
-                        Text("Why this choice?").bold()
-                        Text(NSLocalizedString(other, comment: "Alternative considered by the battery plan"))
-                    }
-                    if !paused, let amount = plan.reason?.expectedBenefit?.eur {
-                        LabeledContent("Estimated plan benefit", value: amount.formatted(.currency(code: "EUR")))
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            } label: {
-                HStack {
-                    if paused {
-                        Text("Plan paused")
-                    } else {
-                        if snapshot.status.writingState != .live { Text("Advice").foregroundStyle(.secondary) }
-                        Text(action(plan.currentAction))
-                    }
-                }.fontWeight(.semibold).frame(minHeight: 44)
-            }.accessibilityIdentifier("myDay.now")
+    private func plannedReason(action: String, price: Double?, fallback: String) -> String {
+        guard let price, let now = snapshot.energyStory.currentPriceEurPerKwh else { return fallback }
+        if action == "grid_charge", price < now - 0.005 {
+            return String(localized: "Power costs less here than it does now. EMS plans to store it for later.")
         }
+        if action == "discharge", price > now + 0.005 {
+            return String(localized: "Power costs more here than it does now. Stored energy reduces what you buy.")
+        }
+        return fallback
     }
 
     @ViewBuilder private var future: some View {
-        let blocks = manual ? [] : snapshot.batteryPlan.nextActions(after: snapshot.generatedAt)
-        if blocks.isEmpty { Text("No upcoming step available.") }
+        let blocks = snapshot.batteryPlan.nextActions(after: snapshot.generatedAt)
         ForEach(blocks) { block in
             if let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) {
-                DisclosureGroup {
-                    LabeledContent("Planned until", value: clock(end))
-                    if let price = snapshot.energyStory.slots.first(where: {
-                        $0.action == block.action && ISOTimestamp.parse($0.start) == start
-                    })?.eurPerKwh {
-                        LabeledContent("Starting rate", value: price.formatted(.currency(code: "EUR")) + "/kWh")
-                    }
-                } label: {
-                    Text(clock(start) + " · " + action(block.action)).frame(minHeight: 44)
-                }
+                let copy = timelineCopy(block.action)
+                let price = snapshot.energyStory.slots.first {
+                    $0.action == block.action && ISOTimestamp.parse($0.start) == start
+                }?.eurPerKwh
+                let tariff = price.map { " · " + $0.formatted(.currency(code: "EUR")) + "/kWh" } ?? ""
+                let prefix = snapshot.status.writingState == .live ? String(localized: "Planned") : String(localized: "Advice")
+                let why = plannedReason(action: block.action, price: price, fallback: copy.1)
+                row(clock(start), prefix + " · " + copy.0, why,
+                    detail: String(localized: "Planned until") + " " + clock(end) + tariff)
             }
         }
+    }
+}
+
+func meterHeadline(_ flow: Double?) -> String {
+    guard let flow else { return String(localized: "Waiting for a reading") }
+    if flow > 0 { return String(localized: "The battery is charging") }
+    if flow < 0 { return String(localized: "The battery is supplying power") }
+    return String(localized: "The battery is idle")
+}
+
+private func timelineCopy(_ action: String) -> (String, String) {
+    switch action {
+    case "solar_charge": (String(localized: "Charge from solar"), String(localized: "Extra solar power goes into the battery for later."))
+    case "grid_charge": (String(localized: "Charge from the grid"), String(localized: "This stores electricity for later."))
+    case "hold": (String(localized: "Save stored energy"), String(localized: "Your home can use the stored energy later."))
+    case "full_speed_discharge": (String(localized: "Export electricity"), String(localized: "The grid receives what your home does not use."))
+    case "discharge": (String(localized: "Use stored energy"), String(localized: "Your home needs to buy less electricity."))
+    default: (String(localized: "Use home power first"), String(localized: "Your home uses available power first. The grid covers the rest."))
     }
 }
 

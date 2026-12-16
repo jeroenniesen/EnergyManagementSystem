@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Literal
 
 from ems.domain import BatteryIntent
+from ems.planner.reason import is_resident_must_charge_reason
 
 # Outcomes for evaluate():
 #   none   — no stored commitment
@@ -44,6 +45,14 @@ ABORT_UNARMED = "commitment_aborted: unarmed"
 ABORT_UNSAFE = "commitment_aborted: unsafe"
 ABORT_PRICE_FALLBACK = "commitment_aborted: price_fallback"
 ABORT_SHUTDOWN_PRESERVED = "commitment_preserved: shutdown_restore"  # audit-only on stop
+
+
+def charge_tolerance_pp(target_soc: float, reason: str | None) -> float:
+    """An explicit whole-percent goal is writable exactly. Preserve the vendor band
+    for calculated or fractional setpoints, including honest-partial reductions."""
+    if is_resident_must_charge_reason(reason) and float(target_soc).is_integer():
+        return 0.0
+    return CHARGE_TARGET_TOLERANCE_PP
 
 
 def charge_target_met(
@@ -140,11 +149,14 @@ def evaluate_commitment(
             commitment,
         )
 
-    if soc_pct is not None and charge_target_met(soc_pct, commitment.target_soc):
+    tolerance = charge_tolerance_pp(commitment.target_soc, commitment.reason)
+    if soc_pct is not None and charge_target_met(
+        soc_pct, commitment.target_soc, tolerance_pp=tolerance,
+    ):
         return CommitmentVerdict(
             "abort",
             (f"{ABORT_TARGET_REACHED} — SoC {soc_pct:.0f}% within "
-             f"{CHARGE_TARGET_TOLERANCE_PP:.0f} pp of target {commitment.target_soc:.0f}%"),
+             f"{tolerance:.0f} pp of target {commitment.target_soc:.0f}%"),
             commitment,
         )
 

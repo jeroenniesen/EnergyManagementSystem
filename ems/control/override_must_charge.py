@@ -26,7 +26,8 @@ KEY_TARGET = "override.must_charge.target_soc"
 KEY_DEADLINE = "override.must_charge.deadline"
 KEY_CREATED = "override.must_charge.created"
 KEY_EXPIRES = "override.must_charge.expires"
-MUST_CHARGE_KEYS = (KEY_TARGET, KEY_DEADLINE, KEY_CREATED, KEY_EXPIRES)
+KEY_KEEP = "override.must_charge.keep_until_deadline"
+MUST_CHARGE_KEYS = (KEY_TARGET, KEY_DEADLINE, KEY_CREATED, KEY_EXPIRES, KEY_KEEP)
 
 AUDIT_START = "must_charge_override_start"
 AUDIT_END = "must_charge_override_end"
@@ -41,6 +42,7 @@ class MustChargeOverride:
     deadline: datetime
     created: datetime
     expires: datetime
+    keep_until_deadline: bool = False
 
     def engages(self, now: datetime, soc_pct: float | None) -> bool:
         """True while the planner should still add grid-charge slots."""
@@ -50,13 +52,21 @@ class MustChargeOverride:
             return False
         return soc_pct + 1e-9 < self.target_soc
 
+    def protects(self, now: datetime, soc_pct: float | None) -> bool:
+        """A narrow hold band avoids repeatedly buying back the same last percentage point."""
+        return (
+            self.keep_until_deadline and now < min(self.deadline, self.expires)
+            and soc_pct is not None and self.target_soc <= soc_pct <= min(100, self.target_soc + 1)
+        )
+
     def end_cause(self, now: datetime, soc_pct: float | None) -> str | None:
         """``target`` or ``deadline`` once the override must end; None while it still applies.
 
-        Unknown SoC does not end the record — the planner simply does not charge until SoC
-        is known again.
+        Timed goals survive reaching the target. Unknown SoC pauses charging without
+        ending the record.
         """
-        if soc_pct is not None and soc_pct + 1e-9 >= self.target_soc:
+        if (not self.keep_until_deadline and soc_pct is not None
+                and soc_pct + 1e-9 >= self.target_soc):
             return "target"
         if now >= self.deadline or now >= self.expires:
             return "deadline"
@@ -85,6 +95,7 @@ def from_stored(raw: dict | None) -> MustChargeOverride | None:
         return None
     return MustChargeOverride(
         target_soc=target, deadline=deadline, created=created, expires=expires,
+        keep_until_deadline=raw.get(KEY_KEEP) is True,
     )
 
 
@@ -142,6 +153,7 @@ def public_view(
     watch_only: bool,
     unreachable_reason: str | None,
     active: bool,
+    target_met: bool = False,
 ) -> dict:
     execution = watch_only_execution(watch_only)
     base = {
@@ -161,10 +173,12 @@ def public_view(
         # does not engage (target reached, SoC unknown), so the app can show it and cancel it.
         "scheduled": rec is not None and rec.seconds_remaining(now) > 0,
     }
-    if rec is None or not active:
+    if rec is None or not base["scheduled"] or (not active and not rec.keep_until_deadline):
         return base
     return {
         **base,
+        "keep_until_deadline": rec.keep_until_deadline,
+        "target_met": target_met,
         "target_soc": rec.target_soc,
         "deadline": rec.deadline.isoformat(),
         "created": rec.created.isoformat(),

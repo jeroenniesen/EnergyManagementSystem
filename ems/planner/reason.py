@@ -56,9 +56,12 @@ def format_resident_must_charge_reason(
     )
 
 
+def is_resident_must_charge_reason(reason: str | None) -> bool:
+    return (reason or "").startswith(f"{MUST_CHARGE_REASON_PREFIX}: vul tot ")
+
+
 def is_resident_must_charge_slot(slot: PlanSlot) -> bool:
-    reason = slot.reason or ""
-    return reason.startswith(MUST_CHARGE_REASON_PREFIX) and "vul tot " in reason
+    return is_resident_must_charge_reason(slot.reason)
 
 
 def must_charge_configured_ceiling_eur(slots: tuple[PlanSlot, ...]) -> float | None:

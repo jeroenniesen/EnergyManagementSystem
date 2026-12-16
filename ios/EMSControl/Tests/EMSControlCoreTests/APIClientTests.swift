@@ -31,8 +31,40 @@ final class APIClientTests: XCTestCase {
         _ = try await client.chargeNow(targetSoc: 80, deadline: Date(timeIntervalSince1970: 1_800_000_000))
         json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastRequest?.httpBody)) as? [String: Any])
         XCTAssertEqual(json["target_soc"] as? Int, 80)
+        XCTAssertEqual(json["keep_until_deadline"] as? Bool, true)
         XCTAssertEqual(json["deadline"] as? String, "2027-01-15T08:00:00Z")
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+    }
+
+    func testOvernightGoalSurvivesReachingTargetAndDecodesWarnings() throws {
+        let saved = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
+            #"{"active":false,"scheduled":true,"target_met":true,"keep_until_deadline":true,"target_soc":50,"deadline":"2026-12-16T03:30:00Z"}"#.utf8))
+        XCTAssertTrue(saved.hasRequest)
+        XCTAssertEqual(saved.targetMet, true)
+        XCTAssertEqual(saved.keepUntilDeadline, true)
+        XCTAssertEqual(saved.targetSoc, 50)
+        let blocked = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
+            #"{"active":true,"watch_only":true,"unreachable_reason":"Prijsplafond"}"#.utf8))
+        XCTAssertEqual(blocked.planningWarning, "Prijsplafond")
+        XCTAssertEqual(blocked.watchOnly, true)
+        let old = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
+            #"{"active":true,"warning":"Dagplafond"}"#.utf8))
+        XCTAssertTrue(old.hasRequest)
+        XCTAssertEqual(old.planningWarning, "Dagplafond")
+    }
+
+    func testGoalGraphSeparatesEstimateFromDeadlineAndToleratesOlderServers() throws {
+        func graph(_ value: String) throws -> BatteryPlanGraph {
+            try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: Data(value.utf8))
+        }
+        let raw = #"{"charge_goal":{"target_soc_pct":50,"state":"planned","deadline":"2026-12-16T03:30:00Z","charge_start":"2026-12-16T03:00:00Z","ready_at":"2026-12-16T03:24:00Z","points":[{"ts":"2026-12-16T03:24:00Z","soc_pct":50}]}}"#
+        let goal = try XCTUnwrap(graph(raw).chargeGoal)
+        XCTAssertEqual(goal.points.first?.socPct, 50)
+        XCTAssertEqual(try XCTUnwrap(goal.due).timeIntervalSince(try XCTUnwrap(goal.expected)), 360)
+        XCTAssertNil(try graph(raw.replacingOccurrences(of: "planned", with: "paused")).chargeGoal?.expected)
+        XCTAssertNil(try graph(raw.replacingOccurrences(of: "03:24", with: "03:44")).chargeGoal?.expected)
+        XCTAssertNil(try graph(#"{"charge_goal":{"state":"unknown"}}"#).chargeGoal)
+        XCTAssertNil(try graph("{}").chargeGoal)
     }
 
     func testNextOccurrenceRollsAPassedTimeToTomorrow() {

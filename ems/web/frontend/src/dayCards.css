@@ -10,10 +10,7 @@
 .day-values > :last-child strong {color:var(--accent-text)}
 .day-panel p {margin:8px 0 0;font-size:.9rem;color:var(--muted);line-height:1.42}
 .day-heading button,.day-panel button {font:inherit;border:0;color:var(--accent-text);background:none;cursor:pointer;border-radius:22px;padding:7px 10px;min-height:40px}
-.day-heading .day-glass,.my-day-periods {background:color-mix(in srgb,var(--panel-2) 85%,transparent);box-shadow:inset 0 0 0 1px var(--line);backdrop-filter:blur(16px);font-size:.9rem}
-.my-day-periods {border-radius:24px;padding:3px;gap:3px}
-.my-day-periods button {flex:1;min-width:0;padding:6px 3px;color:var(--text)}
-.my-day-periods button[aria-pressed=true] {color:var(--accent-text);background:var(--panel);font-weight:600;box-shadow:0 1px 3px #0002}
+.day-heading .day-glass {background:color-mix(in srgb,var(--panel-2) 85%,transparent);box-shadow:inset 0 0 0 1px var(--line);backdrop-filter:blur(16px);font-size:.9rem}
 .day-detail {padding-top:10px;font-size:.93rem}
 .day-detail summary {cursor:pointer;padding:9px 0;font-weight:600}
 .day-detail summary::marker {color:var(--accent-text)}
@@ -25,3 +22,18 @@
 .day-editor button {min-width:44px;min-height:44px}
 .day-editor button:disabled {opacity:.33;cursor:default}
 .day-editor button:not(:disabled):hover,.day-heading button:hover {background:var(--panel-2)}
+
+.goal-caption { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:baseline; margin:6px 0; font-size:.86rem; font-variant-numeric:tabular-nums; color:var(--muted) }
+.goal-caption strong { color:var(--accent-text) }
+.day-panel h3 { font-size:1.04rem; margin:2px 0 16px }
+.decision-line { padding:0; margin:0; list-style:none }
+.decision-line li { display:grid; grid-template-columns:4.7em minmax(0,1fr); font-size:.93rem }
+.decision-line li > span { font-size:.86em; color:var(--muted); font-variant-numeric:tabular-nums; padding:2px 6px 0 0 }
+.decision-line li > div { position:relative; border-inline-start:2px solid var(--line); padding:0 0 17px 18px }
+.decision-line li:last-child > div { border-color:transparent }
+.decision-line li > div::before { content:""; position:absolute; top:.33em; left:-6px; height:8px; width:8px; border:1px solid var(--muted); border-radius:50%; background:var(--panel) }
+.decision-line .is-current > div::before { background:var(--accent-text); border-color:var(--accent-text); box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 15%,transparent) }
+.decision-line .is-current > span,.decision-line .is-current b { color:var(--accent-text) }
+.decision-line p { margin:3px 0 0 }
+.decision-line small,.decision-line summary { color:var(--muted); display:block; font-size:.86rem; margin-top:5px }
+.decision-line summary { cursor:pointer; display:list-item }

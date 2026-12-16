@@ -1404,7 +1404,26 @@ public struct BatteryPlanDeviation: Codable, Equatable, Sendable {
     }
 }
 
+public struct ChargeGoal: Codable, Equatable, Sendable {
+    public let targetSocPct: Double
+    public let deadline: String
+    public let chargeStart: String?
+    public let readyAt: String?
+    public let state: String
+    public let points: [BatteryPlanPoint]
+
+    public var due: Date? { ISOTimestamp.parse(deadline) }
+    public var begins: Date? { chargeStart.flatMap(ISOTimestamp.parse) }
+    public var expected: Date? {
+        guard state == "planned", let due, let start = begins,
+              let finish = readyAt.flatMap(ISOTimestamp.parse),
+              start <= finish, finish <= due else { return nil }
+        return finish
+    }
+}
+
 public struct BatteryPlanGraph: Codable, Equatable, Sendable {
+    public let chargeGoal: ChargeGoal?
     public let forecastSoc: [BatteryPlanPoint]
     public let actualSoc: [BatteryPlanPoint]
     public let reserveLine: [BatteryPlanPoint]
@@ -1422,6 +1441,7 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
         priceWindows: [BatteryPlanPriceWindow],
         solar: [BatteryPlanSolarPoint]
     ) {
+        self.chargeGoal = nil
         self.forecastSoc = forecastSoc
         self.actualSoc = actualSoc
         self.reserveLine = reserveLine
@@ -1436,6 +1456,13 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
     // decode and blanks the dashboard instead of just the plan panel (finding #10).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        // A missing or malformed optional overlay cannot hide the underlying plan.
+        if let goal = try? c.decode(ChargeGoal.self, forKey: .chargeGoal),
+           (0...100).contains(goal.targetSocPct), goal.due != nil {
+            chargeGoal = goal
+        } else {
+            chargeGoal = nil
+        }
         forecastSoc = try c.decodeIfPresent([BatteryPlanPoint].self, forKey: .forecastSoc) ?? []
         actualSoc = try c.decodeIfPresent([BatteryPlanPoint].self, forKey: .actualSoc) ?? []
         reserveLine = try c.decodeIfPresent([BatteryPlanPoint].self, forKey: .reserveLine) ?? []

@@ -24,8 +24,8 @@ final class DemoModeUITests: XCTestCase {
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
-        XCTAssertTrue(app.buttons["dashboard.settings"].waitForExistence(timeout: 10))
         let edit = app.buttons["myDay.customize"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
         for _ in 0..<4 where !edit.isHittable { app.swipeUp() }
         XCTAssertTrue(edit.isHittable)
         edit.tap()
@@ -34,15 +34,15 @@ final class DemoModeUITests: XCTestCase {
         reset.tap()
         capturePage(app, name: "Kaarten")
         edit.tap()
-        let periods = app.segmentedControls["myDay.period"]
-        XCTAssertTrue(periods.waitForExistence(timeout: 4))
-        periods.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(periods.buttons.element(boundBy: 0).isSelected)
+        let history = app.buttons["myDay.history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 4))
+        for _ in 0..<4 where !history.isHittable { app.swipeUp() }
+        XCTAssertTrue(history.isHittable)
+        XCTAssertTrue(app.staticTexts["myDay.now"].exists)
+        capturePage(app, name: "Tijdlijn")
+        history.tap()
         capturePage(app, name: "Mijn dag")
-        periods.buttons.element(boundBy: 2).tap()
-        XCTAssertTrue(periods.buttons.element(boundBy: 2).isSelected)
-        periods.buttons.element(boundBy: 1).tap()
-        XCTAssertTrue(periods.buttons.element(boundBy: 1).isSelected)
+        history.tap()
     }
 
     @MainActor

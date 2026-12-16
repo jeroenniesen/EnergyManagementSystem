@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 
-import type { EnergyStoryData, PlanProvenance } from "./EnergyStory";
+import { GoalCaption, GoalMarks } from "./ChargeGoal";
+import type { ChargeGoal, EnergyStoryData, PlanProvenance } from "./EnergyStory";
 import { tr } from "./i18n";
 import {
   HOME_ACT,
@@ -62,6 +63,7 @@ type PlanStoryProvenance =
   };
 
 export type PlanStoryProps = {
+  goal?: ChargeGoal | null;
   story: EnergyStoryData | null;
   provenance?: PlanStoryProvenance | null;
   /** B-96: Last-3h review demoted behind a plan-header disclosure (not in the hero). */
@@ -155,7 +157,7 @@ function ProvenanceCaption({
 }
 
 export function PlanStory({
-  story,
+  story, goal,
   provenance = null,
   recentReview = null,
   dataQuality = null,
@@ -165,7 +167,11 @@ export function PlanStory({
   solarBasis = null,
 }: PlanStoryProps) {
   const [hover, setHover] = useState<number | null>(null);
-  const model = buildPlanStoryModel(story, PAD.l, PLOT_W);
+  const curve = new Map(goal?.points.map(p => [Date.parse(p.ts), p.soc_pct]));
+  const model = buildPlanStoryModel(story && goal ? {
+    ...story, target_soc_pct: goal.target_soc_pct, target_deadline: goal.deadline,
+    slots: story.slots.map(s => ({ ...s, soc_pct: curve.get(Date.parse(s.start) + SLOT_MS) ?? s.soc_pct })),
+  } : story, PAD.l, PLOT_W);
 
   if (!story || !model) {
     return (
@@ -217,6 +223,7 @@ export function PlanStory({
       data-density-kind="chart"
       aria-label={model.label}
     >
+      {goal && <GoalCaption goal={goal} />}
       {recentReview && <RecentReviewDisclosure message={recentReview} />}
       <SolarBasisNote solarBasis={solarBasis} />
       {shouldShowWhyNotBuy(buyPool, dataQuality) && (
@@ -354,10 +361,13 @@ export function PlanStory({
 
           <g className="plan-story-soc" data-testid="plan-story-soc">
             {model.soc.map((run, index) => {
-              const points = run.points.map((point) =>
+              const visible = goal?.points.length && run.kind === "forecast"
+                ? run.points.filter(p => p.timeMs > Date.parse(goal.deadline)) : run.points;
+              if (!visible.length) return null;
+              const points = visible.map((point) =>
                 `${model.scale.x(point.timeMs)},${socY(point.socPct)}`,
               ).join(" ");
-              return run.points.length > 1 ? (
+              return visible.length > 1 ? (
                 <polyline
                   key={`${run.kind}-${index}`}
                   data-testid={`plan-story-soc-${run.kind}-${index}`}
@@ -369,8 +379,8 @@ export function PlanStory({
                   key={`${run.kind}-${index}`}
                   data-testid={`plan-story-soc-dot-${run.kind}-${index}`}
                   className={`plan-story-soc-dot plan-story-soc-${run.kind}`}
-                  cx={model.scale.x(run.points[0].timeMs)}
-                  cy={socY(run.points[0].socPct)}
+                  cx={model.scale.x(visible[0].timeMs)}
+                  cy={socY(visible[0].socPct)}
                   r={3}
                 />
               );
@@ -387,7 +397,7 @@ export function PlanStory({
             >
               {HOME_PLAN_STORY.reserveLabel(Math.round(story.reserve_soc_pct))}
             </text>
-            {story.target_soc_pct != null && (
+            {!goal && story.target_soc_pct != null && (
               <>
                 <line
                   className="plan-story-target"
@@ -408,6 +418,8 @@ export function PlanStory({
             )}
           </g>
 
+          {goal && <GoalMarks goal={goal} start={model.scale.t0} end={model.scale.t1}
+            x={model.scale.x} y={socY} bottom={PAD.t + PLOT_H} />}
           {model.nowX != null && (
             <g className="plan-story-now" data-testid="plan-story-now">
               <line x1={model.nowX} x2={model.nowX} y1={PAD.t} y2={PAD.t + PLOT_H} />

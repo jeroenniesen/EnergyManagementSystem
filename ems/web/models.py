@@ -505,7 +505,17 @@ class BatteryPlanSolarPoint(APIResponseModel):
     actual_w: float | None = None
 
 
+class ChargeGoalGraph(APIResponseModel):
+    target_soc_pct: float
+    deadline: str
+    state: str
+    charge_start: str | None
+    ready_at: str | None
+    points: list[BatteryPlanGraphPoint]
+
+
 class BatteryPlanGraph(APIResponseModel):
+    charge_goal: ChargeGoalGraph | None = None
     forecast_soc: list[BatteryPlanGraphPoint] | None = None
     actual_soc: list[BatteryPlanGraphPoint] | None = None
     reserve_line: list[BatteryPlanGraphPoint] | None = None

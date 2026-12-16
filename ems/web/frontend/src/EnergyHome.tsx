@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { EnergyStoryData } from "./EnergyStory";
+import { GoalCaption, GoalMarks } from "./ChargeGoal";
+import type { ChargeGoal, EnergyStoryData } from "./EnergyStory";
 import { currentFlows, flowFrames, type Channel, type Frame, type Meter } from "./energyFlow";
 import { Icon, type IconName } from "./icons";
 import { locale } from "./i18n";
@@ -117,11 +118,16 @@ function Wire({ channel, watts }: { channel: (typeof channels)[number]; watts: n
   );
 }
 
-function FlowChart({ frames, index, pick }: { frames: Frame[]; index: number; pick: (i: number) => void }) {
+function FlowChart({ frames, index, pick, goal }: { goal?: ChargeGoal | null; frames: Frame[]; index: number; pick: (i: number) => void }) {
   const max = Math.max(1, ...frames.map((f) => Math.abs(f.flows.solar ?? 0)));
   const x = (i: number) => (i * 400) / (frames.length - 1);
   const title = tr("Kies een tijdstip", "Select a time");
   const width = 400 / (frames.length - 1);
+  const timeX = (t: number) => {
+    const i = frames.findIndex(f => f.time >= t);
+    if (i <= 0) return i === 0 ? 0 : 400;
+    return x(i - 1 + (t - frames[i - 1].time) / (frames[i].time - frames[i - 1].time));
+  };
   const solar = tr("Zon", "Solar"),
     battery = tr("Batterij", "Battery");
   return (
@@ -140,7 +146,8 @@ function FlowChart({ frames, index, pick }: { frames: Frame[]; index: number; pi
                 fill="var(--summer)"
                 opacity=".32"
               />
-              {prev?.soc != null && f.soc != null && f.time - prev.time <= 1800000 && (
+              {prev?.soc != null && f.soc != null && f.time - prev.time <= 1800000 &&
+                !(goal?.points.length && f.kind === "forecast" && f.time <= Date.parse(goal.deadline)) && (
                 <line
                   x1={x(i - 1)}
                   x2={x(i)}
@@ -155,6 +162,8 @@ function FlowChart({ frames, index, pick }: { frames: Frame[]; index: number; pi
             </g>
           );
         })}
+        {goal && <GoalMarks goal={goal} start={frames[0].time} end={frames[frames.length-1].time}
+          x={timeX} y={p => 53 - p * 0.49} bottom={53} />}
         <line x1={x(index)} x2={x(index)} y1="0" y2="56" stroke="currentColor" strokeWidth="1.5" />
       </svg>
       <input
@@ -194,6 +203,7 @@ export function EnergyHome({
   meter,
   freshness,
   story,
+  goal,
   simulated,
   onExplore,
 }: {
@@ -201,9 +211,14 @@ export function EnergyHome({
   meter: Meter;
   freshness: Record<string, string> | null;
   story: EnergyStoryData | null;
+  goal?: ChargeGoal | null;
   simulated: boolean;
 }) {
-  const frames = useMemo(() => flowFrames(story), [story]);
+  const frames = useMemo(() => {
+    const curve = new Map(goal?.points.map(p => [Date.parse(p.ts), p.soc_pct]));
+    return flowFrames(story).map(f => f.kind === "forecast" && curve.has(f.time)
+      ? { ...f, soc: curve.get(f.time)! } : f);
+  }, [story, goal]);
   const [picked, setPicked] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [detail, setDetail] = useState<Channel>();
@@ -342,8 +357,10 @@ export function EnergyHome({
             .join(" · ")}
         </small>
       )}
+      {goal && <GoalCaption goal={goal} />}
       {enough && (
         <FlowChart
+          goal={goal}
           frames={frames}
           index={index < 0 ? (start < 0 ? frames.length - 1 : start) : index}
           pick={(i) => {

@@ -76,6 +76,7 @@ from ems.planner.budgets import (
 from ems.planner.charge_need import compute_charge_need
 from ems.planner.factory import build_planner
 from ems.planner.projection import BatteryModel, mark_floor_holds, project_energy
+from ems.planner.reason import is_resident_must_charge_reason
 from ems.planner.recovery import (
     NOT_APPLICABLE,
     CompletionStatus,
@@ -979,7 +980,7 @@ class ControlService:
         device_min = cap.min_target_soc if cap is not None and cap.min_target_soc > 0 else None
         target_soc = float(s.get("planner.must_charge_target_soc", 30.0))
         floor = self.effective_floor_soc()
-        resident_target, resident_deadline = self._resident_must_charge_inputs()
+        resident_target, resident_deadline, timed = self._resident_must_charge_inputs()
         if device_min is not None:
             target_soc = max(floor, device_min, min(100.0, target_soc))
         else:
@@ -1006,6 +1007,7 @@ class ControlService:
             must_charge_device_min_target_soc=device_min,
             resident_must_charge_target_soc=resident_target,
             resident_must_charge_deadline=resident_deadline,
+            resident_timed_goal=timed,
             max_buy_eur_per_kwh=float(s.get("planner.max_buy_eur_per_kwh", 0.0)),
             commit_solar_basis=str(s.get("planner.commit_solar_basis", "auto")),
         )
@@ -1153,15 +1155,16 @@ class ControlService:
             "round_trip_efficiency": s["planner.round_trip_efficiency"],
         }
 
-    def _resident_must_charge_inputs(self) -> tuple[float | None, datetime | None]:
-        """Active resident override target and deadline, or ``(None, None)``."""
+    def _resident_must_charge_inputs(self) -> tuple[float | None, datetime | None, bool]:
+        """Current resident target, deadline and whether the goal lasts until that time."""
         rec = self._ctx.must_charge_box.get("rec")
-        if rec is None:
-            return None, None
-        now = self._clock.now_utc()
-        if not rec.engages(now, self._current_soc(now)):
-            return None, None
-        return rec.target_soc, rec.deadline
+        if rec is not None:
+            now = self._clock.now_utc()
+            soc = self._current_soc(now)
+            protect = rec.protects(now, soc)
+            if protect or rec.engages(now, soc):
+                return rec.target_soc, rec.deadline, rec.keep_until_deadline
+        return None, None, False
 
     def _resident_override_token(self, now: datetime) -> tuple:
         """Plan-cache identity for the resident override, including expiry and reached target."""
@@ -1172,6 +1175,8 @@ class ControlService:
         cause = rec.end_cause(now, soc)
         if cause is not None:
             return ("ended", cause, rec.created.isoformat())
+        if rec.protects(now, soc):
+            return ("protect", rec.created.isoformat())
         if not rec.engages(now, soc):
             return ("idle", rec.created.isoformat())
         return ("active", rec.target_soc, rec.deadline.isoformat(), rec.created.isoformat())
@@ -1264,7 +1269,6 @@ class ControlService:
             stale_reserve_buffer_pp=stale_buffer_pp,
         )
         plan = build_planner(mode).plan(request)
-        self._note_resident_must_charge(plan, prices, now, soc)
         return now, prices, plan
 
     def plan_with_recovery(self, now: datetime | None = None):
@@ -1363,6 +1367,7 @@ class ControlService:
             round_trip_efficiency=float(s.get("planner.round_trip_efficiency", 0.9)),
             charge_fallback_w=float(s.get("battery.max_charge_w", 4000.0)), tz=self._site_tz,
         )
+        self._note_resident_must_charge(recovered, prices, now, soc)
         return now, prices, recovered, status, catch
 
     def _project_plan(self, plan, now: datetime, soc: float):
@@ -2484,6 +2489,23 @@ class ControlService:
             records.append(self._commitment_audit(
                 note, event="charge_commitment", outcome="aborted"))
             return records, intent, reason, tgt, pw
+
+        # A saved timed charge must still have a validated resident slot. A cancelled
+        # request or a slot dropped by a cap cannot be resurrected by restart recovery.
+        # Conversely, an older automatic target cannot replace the new resident setpoint.
+        saved = self._controller.charge_commitment
+        resident = (
+            intent is BatteryIntent.GRID_CHARGE_TO_TARGET
+            and is_resident_must_charge_reason(reason)
+        )
+        if resident or is_resident_must_charge_reason(saved.reason):
+            if (not resident or not is_resident_must_charge_reason(saved.reason)
+                    or saved.target_soc != tgt or saved.deadline != self._charge_deadline(now)):
+                self._controller.clear_charge_commitment()
+                records.append(self._commitment_audit(
+                    "commitment_aborted: resident_plan_changed — use current validated plan",
+                    event="charge_commitment", outcome="aborted"))
+                return records, intent, reason, tgt, pw
 
         armed = bool(self._controller.driver.armed)
         verdict = evaluate_commitment(

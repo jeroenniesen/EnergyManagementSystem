@@ -19,6 +19,13 @@ public struct MustChargeState: Decodable, Equatable, Sendable {
     public let watchOnly: Bool?
     /// Stored and not expired, also while it does not engage. Absent on older servers.
     public let scheduled: Bool?
+    public let warning: String?
+    public let unreachableReason: String?
+    public let targetMet: Bool?
+    public let keepUntilDeadline: Bool?
+
+    public var hasRequest: Bool { active || scheduled == true || targetSoc != nil }
+    public var planningWarning: String? { unreachableReason ?? warning }
 }
 
 public enum BatteryControl {
@@ -54,10 +61,12 @@ private struct OverrideRequest: Encodable {
 private struct MustChargeRequest: Encodable {
     let targetSoc: Int
     let deadline: String
+    let keepUntilDeadline = true
 
     enum CodingKeys: String, CodingKey {
         case targetSoc = "target_soc"
         case deadline
+        case keepUntilDeadline = "keep_until_deadline"
     }
 }
 

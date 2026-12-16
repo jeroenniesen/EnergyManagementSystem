@@ -180,3 +180,26 @@ def test_battery_power_cannot_reach_target_before_a_short_deadline():
         plan, prices, NOW, soc_pct=20.0, adaptive_cfg=cfg,
     ) == BATTERY_LIMIT_REASON
     assert BATTERY_LIMIT_REASON == "Batterijvermogen: doel niet haalbaar vóór de deadline"
+
+
+def test_resident_uses_actual_soc_even_below_reserve():
+    prices = _prices(lambda _: 0.20)
+    cfg = _adaptive(resident_must_charge_target_soc=50.0)
+    plan = apply_resident_overlay(_plan(prices), prices, NOW, soc_pct=0.0, adaptive_cfg=cfg)
+    # 5 kWh at 0.949 kWh per quarter needs six slots. The reserve is not stored energy.
+    assert _grid_kwh(plan) == 6.0
+
+
+def test_resident_does_not_count_one_minute_as_a_full_quarter():
+    deadline = NOW + SLOT + timedelta(minutes=1)
+    cfg = _adaptive(resident_must_charge_deadline=deadline)
+    prices = _prices(lambda start: 0.10 if start == NOW + SLOT else 0.20)
+    plan = apply_resident_overlay(_plan(prices), prices, NOW, soc_pct=50.0, adaptive_cfg=cfg)
+    assert plan.slots[0].intent is BatteryIntent.GRID_CHARGE_TO_TARGET
+    assert explain_resident_override(plan, prices, NOW, soc_pct=50.0, adaptive_cfg=cfg) is None
+    late = NOW + timedelta(minutes=14)
+    clipped = apply_resident_overlay(_plan(prices), prices, late, soc_pct=50.0, adaptive_cfg=cfg)
+    assert _grid_kwh(clipped) == 2.0
+    assert explain_resident_override(
+        clipped, prices, late, soc_pct=50.0, adaptive_cfg=cfg,
+    ) == BATTERY_LIMIT_REASON

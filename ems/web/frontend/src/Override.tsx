@@ -88,6 +88,7 @@ const RISKY = new Set(["grid_charge_to_target", "discharge_for_load", "export_fo
 const intentLabel = (intent: string): string => T.intent[intent] ?? humanize(intent);
 type MustChargeState = {
   active: boolean;
+  scheduled?: boolean;
   target_soc: number | null;
   deadline_hhmm: string | null;
   unreachable_reason: string | null;
@@ -130,7 +131,7 @@ export function MustChargePanel({
           {watch}
         </p>
       )}
-      {state?.active && state.target_soc != null && state.deadline_hhmm && (
+      {(state?.active || state?.scheduled) && state.target_soc != null && state.deadline_hhmm && (
         <p className="badge badge-amber" data-testid="must-charge-active">
           {MUST_CHARGE_OVERRIDE.active(state.target_soc, state.deadline_hhmm)}
         </p>
@@ -174,7 +175,7 @@ export function MustChargePanel({
           >
             {MUST_CHARGE_OVERRIDE.submit}
           </button>
-          {state?.active && (
+          {(state?.active || state?.scheduled) && (
             <button
               className="btn-ghost"
               type="button"

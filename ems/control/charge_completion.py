@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from ems.control.charge_commitment import CHARGE_TARGET_TOLERANCE_PP, charge_target_met
+from ems.control.charge_commitment import charge_target_met, charge_tolerance_pp
 from ems.domain import BatteryIntent
 from ems.planner.budgets import hold_or_allow_after_buy
 from ems.planner.schedule import Plan
@@ -36,7 +36,8 @@ def complete_grid_charge_if_target_met(
         return intent, reason, target_soc, power_w
     if soc_pct is None or target_soc is None:
         return intent, reason, target_soc, power_w
-    if not charge_target_met(soc_pct, float(target_soc)):
+    tolerance = charge_tolerance_pp(target_soc, reason)
+    if not charge_target_met(soc_pct, float(target_soc), tolerance_pp=tolerance):
         return intent, reason, target_soc, power_w
 
     after = now
@@ -51,13 +52,13 @@ def complete_grid_charge_if_target_met(
     if next_intent is BatteryIntent.HOLD_RESERVE:
         note = (
             f"charge complete — SoC {soc_pct:.0f}% within "
-            f"{CHARGE_TARGET_TOLERANCE_PP:.0f} pp of target {float(target_soc):.0f}%; "
+            f"{tolerance:.0f} pp of target {float(target_soc):.0f}%; "
             "holding for a later peak"
         )
     else:
         note = (
             f"charge complete — SoC {soc_pct:.0f}% within "
-            f"{CHARGE_TARGET_TOLERANCE_PP:.0f} pp of target {float(target_soc):.0f}%; "
+            f"{tolerance:.0f} pp of target {float(target_soc):.0f}%; "
             "self-consumption"
         )
     return next_intent, note, None, None

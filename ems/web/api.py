@@ -70,6 +70,7 @@ from ems.control.override_must_charge import (
     AUDIT_END,
     AUDIT_START,
     GEEN_STURING,
+    KEY_KEEP,
     MUST_CHARGE_KEYS,
     MustChargeOverride,
     parse_deadline,
@@ -236,6 +237,7 @@ from ems.web.authz import (
     requires_session,
     role_rank,
 )
+from ems.web.charge_goal import charge_goal
 from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
 from ems.web.ratelimit import FixedWindowRateLimiter
@@ -4040,11 +4042,20 @@ def create_app(
         soc = _current_soc(now)
         active = rec is not None and rec.engages(now, soc)
         reason = must_charge_box.get("warning") if active else None
+        target_met = rec is not None and soc is not None and rec.target_soc <= soc <= 100
+        if rec is not None and not target_met:
+            if not _must_charge_steering_ok(now):
+                reason = GEEN_STURING
+            elif override_box["ov"].active(now):
+                reason = "Handmatige bediening heeft voorrang op het laaddoel"
+            elif not _must_charge_watch_only() and _data_quality(now) == "unsafe":
+                reason = "Laden gepauzeerd — actuele meetgegevens ontbreken"
         return public_view(
             rec, now, site_tz,
             watch_only=_must_charge_watch_only(),
             unreachable_reason=reason,
             active=active,
+            target_met=target_met,
         )
 
     async def _settle_must_charge(now: datetime) -> None:
@@ -4054,6 +4065,7 @@ def create_app(
         cause = rec.end_cause(now, _current_soc(now))
         if cause is None:
             return
+        must_warning = must_charge_box.get("warning")
         must_charge_box["rec"] = None
         must_charge_box["warning"] = None
         if override_store is not None:
@@ -4066,6 +4078,8 @@ def create_app(
                 {
                     "action": "end",
                     "cause": cause,
+                    "soc_pct": _current_soc(now),
+                    "warning": must_warning,
                     "target_soc": rec.target_soc,
                     "deadline": rec.deadline.isoformat(),
                 },
@@ -4095,20 +4109,26 @@ def create_app(
         deadline, deadline_err = parse_deadline(body.get("deadline"), now, site_tz)
         if deadline_err:
             errors["deadline"] = deadline_err
+        keep = body.get("keep_until_deadline", False)
+        if not isinstance(keep, bool):
+            errors["keep_until_deadline"] = "must be a boolean"
         if errors or target is None or deadline is None:
             return JSONResponse(
                 {"detail": "invalid must-charge override", "errors": errors}, status_code=422,
             )
         rec = MustChargeOverride(
             target_soc=target, deadline=deadline, created=now, expires=deadline,
+            keep_until_deadline=keep,
         )
         await override_store.set_many({
             "override.must_charge.target_soc": rec.target_soc,
             "override.must_charge.deadline": rec.deadline.isoformat(),
             "override.must_charge.created": rec.created.isoformat(),
             "override.must_charge.expires": rec.expires.isoformat(),
+            KEY_KEEP: keep,
         })
         must_charge_box["rec"] = rec
+        must_charge_box["warning"] = None
         control.invalidate_plan_cache()
         if audit_store is not None:
             await audit_store.append(
@@ -4120,6 +4140,7 @@ def create_app(
                     "deadline": rec.deadline.isoformat(),
                     "created": rec.created.isoformat(),
                     "expires": rec.expires.isoformat(),
+                    "keep_until_deadline": keep,
                     **_remote_via(request),
                 },
             )
@@ -5460,6 +5481,16 @@ def create_app(
         )
         fp = await _forward_projection()
         if fp is None:
+            # Even without a forecast the saved deadline is still meaningful.
+            pending = charge_goal(
+                must_charge_box.get("rec"), {"now": _now_utc()}, _battery_model(),
+                watch_only=_must_charge_watch_only(), paused=True, warning=None,
+            )
+            empty_graph = {
+                **({"charge_goal": pending} if pending else {}),
+                "forecast_soc": [], "actual_soc": [], "reserve_line": [],
+                "target_line": [], "planned_actions": [], "price_windows": [], "solar": [],
+            }
             intent, plan_reason, override_active, _tgt, _pw, _val, _car = (
                 await asyncio.to_thread(_effective_intent, now)
             )
@@ -5480,9 +5511,7 @@ def create_app(
                     "target_deadline": None,
                     "deviation": {"status": "missing", "message": "No forecast to compare yet."},
                     "warnings": ["No plan is available yet — following manual override."],
-                    "graph": {"forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                              "target_line": [], "planned_actions": [],
-                              "price_windows": [], "solar": []},
+                    "graph": empty_graph,
                     "confidence": confidence,
                     "provenance": _plan_provenance(_active_strategy(now)),
                     "reason": empty_decision_reason(
@@ -5509,9 +5538,7 @@ def create_app(
                         "message": PRICE_FALLBACK_SAFETY_MESSAGE,
                     },
                     "warnings": [PRICE_FALLBACK_SAFETY_MESSAGE],
-                    "graph": {"forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                              "target_line": [], "planned_actions": [],
-                              "price_windows": [], "solar": []},
+                    "graph": empty_graph,
                     "confidence": confidence,
                     "provenance": _plan_provenance(_active_strategy(now)),
                     "reason": empty_decision_reason(
@@ -5543,9 +5570,7 @@ def create_app(
                 "target_deadline": None,
                 "deviation": {"status": "missing", "message": "No forecast to compare yet."},
                 "warnings": ["No plan is available yet."],
-                "graph": {"forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                          "target_line": [], "planned_actions": [],
-                          "price_windows": [], "solar": []},
+                "graph": empty_graph,
                 "confidence": confidence,
                 # No plan exists yet, so there is no plan.strategy to read back — resolve it fresh
                 # (idempotent: see _resolve_strategy/apply_hysteresis) just for the provenance line.
@@ -5659,6 +5684,12 @@ def create_app(
         target = round(plan_tgt if plan_tgt is not None else need.target_soc_pct, 1)
         reserve = round(reserve_pct, 1)
         peak_coverage = await _evening_peak_coverage_for_plan(fp, grid_charge_kwh)
+        goal = charge_goal(
+            must_charge_box.get("rec"), fp, _battery_model(),
+            watch_only=_must_charge_watch_only(),
+            paused=_override_active or status in ("paused_safely", "data_stale"),
+            warning=must_charge_box.get("warning"),
+        )
         return {
             "status": status,
             "summary": summary,
@@ -5674,6 +5705,7 @@ def create_app(
             "deviation": deviation,
             "warnings": warnings,
             "graph": {
+                **({"charge_goal": goal} if goal else {}),
                 "forecast_soc": [{"ts": s["start"], "soc_pct": s["soc_pct"]} for s in slots],
                 "actual_soc": [{"ts": s["start"], "soc_pct": s.get("soc_pct")} for s in recent
                                if s.get("soc_pct") is not None],

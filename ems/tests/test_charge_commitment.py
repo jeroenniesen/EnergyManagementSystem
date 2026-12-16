@@ -535,3 +535,23 @@ def test_abort_loop_with_a_drifting_fallback_deadline_is_audited_once():
             t, lc, BatteryIntent.GRID_CHARGE_TO_TARGET, "charge", 100.0, 4000.0, False)
         rows += recs
     assert len(rows) == 1
+
+
+def test_stored_commitment_cannot_replace_or_resurrect_a_resident_goal():
+    from ems.planner.reason import format_resident_must_charge_reason
+
+    lc = Lifecycle(dry_run=False, startup_grace_seconds=0.0)
+    ctl = ModeController(_WritesDriver(PhysicalMode.AUTO, armed=True), lc, dry_run=False)
+    lc.start(NOW)
+    svc, _ = _service(ctl, dry_run=False, soc=25.0)
+    reason = format_resident_must_charge_reason(50, "04:30", 0.40)
+    ctl.set_charge_commitment(_commitment(target_soc=80))
+    records, intent, _, tgt, _ = svc._apply_charge_commitment_to_intent(
+        NOW, lc, BatteryIntent.GRID_CHARGE_TO_TARGET, reason, 50, 4000, False)
+    assert intent is BatteryIntent.GRID_CHARGE_TO_TARGET and tgt == 50
+    assert ctl.charge_commitment is None and "resident_plan_changed" in records[0]["summary"]
+    ctl.set_charge_commitment(_commitment(target_soc=50, reason=reason))
+    records, intent, _, tgt, _ = svc._apply_charge_commitment_to_intent(
+        NOW, lc, BatteryIntent.HOLD_RESERVE, "cancelled", None, None, False)
+    assert intent is BatteryIntent.HOLD_RESERVE and tgt is None
+    assert ctl.charge_commitment is None and "resident_plan_changed" in records[0]["summary"]
