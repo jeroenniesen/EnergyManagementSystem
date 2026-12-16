@@ -1049,6 +1049,20 @@ def _action_from_battery(battery_w: float, solar_w: float, load_w: float) -> str
     return "idle"
 
 
+def _matched_solar(recent: list[dict], forecast: dict[int, float]) -> dict | None:
+    """Compare only recorded quarters with a corresponding forecast, including real zeroes."""
+    pairs = [(slot["solar_w"], forecast[bucket]) for slot in recent
+             if (bucket := int(datetime.fromisoformat(slot["start"]).timestamp()) // 900)
+             in forecast]
+    if not pairs:
+        return None
+    return {
+        "samples": len(pairs),
+        "actual_kwh": round(sum(actual for actual, _ in pairs) / 4000, 2),
+        "forecast_kwh": round(sum(expected for _, expected in pairs) / 4000, 2),
+    }
+
+
 def _uslot(start, soc, grid, solar, batt, load, price, action) -> dict:
     return {
         "start": start.isoformat(),
@@ -5210,6 +5224,7 @@ def create_app(
             parts.append(f"battery +{charged:.1f}/−{discharged:.1f} kWh")
         return {
             "hours": RECENT_HOURS,
+            "matched_solar": _matched_solar(recent, fc_by),
             "solar_actual_kwh": round(solar_actual, 1),
             "solar_forecast_kwh": round(solar_fc, 1) if solar_fc is not None else None,
             "solar_pct_of_forecast": pct,
