@@ -389,7 +389,7 @@ private struct BatteryDayContent: View {
                     .background(accent.opacity(active ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 15))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EMSPressStyle())
                 .accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityIdentifier("batteryDay.event.\(i)")
             }

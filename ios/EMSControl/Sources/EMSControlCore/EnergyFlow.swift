@@ -51,6 +51,27 @@ public struct EnergyFlow: Sendable, Equatable {
         car = nil // Energy story slots do not include a separate car reading.
     }
 
+    /// Keep a wire's dash position continuous when a reading changes its speed or direction.
+    /// Position is in diagram points, with one repeating dash every 16 points.
+    public struct Pulse: Sendable {
+        private var position = 0.0
+        private var start = 0.0
+        private var speed = 0.0
+
+        public init() {}
+
+        public mutating func update(watts: Double, at time: TimeInterval) {
+            position = offset(at: time)
+            start = time
+            let rate = 32 / 2.8 * (1 + min(abs(watts), 9000) * 0.00035)
+            speed = watts == 0 ? 0 : (watts > 0 ? -rate : rate)
+        }
+
+        public func offset(at time: TimeInterval) -> Double {
+            (position + (time - start) * speed).truncatingRemainder(dividingBy: 16)
+        }
+    }
+
     public struct Frame: Equatable, Sendable {
         public let time: Date
         public let measured: Bool

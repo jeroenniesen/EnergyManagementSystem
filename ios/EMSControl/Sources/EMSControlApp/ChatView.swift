@@ -11,6 +11,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var input = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedQuestion: FAQItem.ID?
     @State private var showSessionDetails = false
     @FocusState private var composing: Bool
@@ -246,7 +247,9 @@ struct ChatView: View {
                     let selected = selectedQuestion == item.id
                     if item.id != visible.first?.id { Divider().padding(.leading, 14) }
                     Button {
-                        selectedQuestion = selected ? nil : item.id
+                        withAnimation(EMSMotion.disclosure(reduceMotion)) {
+                            selectedQuestion = selected ? nil : item.id
+                        }
                         composing = false
                     } label: {
                         HStack(spacing: 12) {
@@ -254,7 +257,8 @@ struct ChatView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: selected ? "chevron.down" : "chevron.right")
+                            Image(systemName: "chevron.right")
+                                .rotationEffect(.degrees(selected ? 90 : 0))
                                 .font(.footnote.weight(.semibold)).accessibilityHidden(true)
                         }
                         .foregroundStyle(themeColor(selected ? theme.accent : theme.text))
@@ -266,7 +270,7 @@ struct ChatView: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("chat.faq." + item.key)
                     if selected && !split {
-                        answer(item).padding(.horizontal, 14).padding(.bottom, 14)
+                        answer(item).padding(.horizontal, 14).padding(.bottom, 14).transition(.opacity)
                     }
                 }
             }

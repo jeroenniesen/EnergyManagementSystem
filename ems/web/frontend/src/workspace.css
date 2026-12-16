@@ -105,6 +105,68 @@
   outline-offset: 3px;
 }
 
+/* Keep glass stationary. Only its selection moves between tabs. */
+.topbar .nav .nav-btn { position: relative; isolation: isolate; font-weight: 600; }
+.topbar .nav .nav-btn.nav-active { background: transparent; border-color: transparent; }
+.nav-selection {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: var(--selected);
+  z-index: -1;
+  opacity: 0;
+  transform-origin: left center;
+}
+.nav-active .nav-selection { opacity: 1; }
+
+/* Move only the incoming surface. The text keeps its contrast and the fixed
+   navigation, dialogs and save bar keep their viewport coordinates. */
+@keyframes ems-arrive {
+  from { transform: translateY(4px); }
+  to { transform: translateY(0); }
+}
+@keyframes ems-reveal {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app {
+    --motion-ease: cubic-bezier(.22, 1, .36, 1);
+    --motion-feedback: 160ms ease-out;
+  }
+  .page-context h2, .energy-pair, .personal-day, .car-workspace, .chat,
+  .insights .period-picker, .manage-subnav {
+    animation: ems-arrive 190ms var(--motion-ease);
+  }
+  .day-editor, .day-detail, .flow-detail, .faq-answer, .car-anchor-form,
+  .notif-panel, dialog.battery-day[open] {
+    animation: ems-reveal 190ms var(--motion-ease);
+  }
+  .flow-pin, .day-glass, .flow-actions button, .control-pill,
+  .plan-links button, .bd-step {
+    transition: color var(--motion-feedback), background-color var(--motion-feedback),
+      border-color var(--motion-feedback), scale var(--motion-feedback);
+  }
+  :is(.flow-pin, .day-glass, .flow-actions button, .control-pill, .plan-links button,
+      .bd-step, .manage-tab, .period-btn):enabled:active {
+    scale: .98;
+    transition-duration: 80ms;
+  }
+  .step-preview::after, .decision-line li > div::before {
+    transition: background-color var(--motion-feedback), box-shadow var(--motion-feedback);
+  }
+  .decision-line li > span, .step-preview b { transition: color var(--motion-feedback); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Today */
 @media (min-width: 768px) {
   .energy-pair { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }

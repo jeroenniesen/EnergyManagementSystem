@@ -13,6 +13,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     @Environment(DashboardStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("ems.dashboard.myDay.v1") private var stored = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing = false
     @State private var history = false
     @State private var showDay = false
@@ -28,7 +29,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                 }.accessibilityIdentifier("personal.openDay")
                 Spacer()
                 Button {
-                    editing.toggle()
+                    withAnimation(EMSMotion.disclosure(reduceMotion)) { editing.toggle() }
                 } label: {
                     Text(editing ? "Done" : "Customize")
                         .font(.subheadline.weight(.semibold))
@@ -38,7 +39,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("myDay.customize")
             }
-            if editing { editor }
+            if editing { editor.transition(.opacity) }
             ForEach(layout.order, id: \.self) { card in
                 if !layout.hidden.contains(card) {
                     switch card {
@@ -82,7 +83,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     private func change(_ update: (inout DayLayout) -> Void) {
         var next = layout
         update(&next)
-        stored = next.stored
+        withAnimation(EMSMotion.disclosure(reduceMotion)) { stored = next.stored }
     }
 
     private var editor: some View {
@@ -111,7 +112,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                 }
                 Divider()
             }
-            Button("Restore defaults") { stored = "" }
+            Button("Restore defaults") { withAnimation(EMSMotion.disclosure(reduceMotion)) { stored = "" } }
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("myDay.restore")
         }.dashboardCard(theme)
@@ -294,7 +295,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
             .accessibilityIdentifier("myDay.explore")
             .sheet(isPresented: $showDay) { BatteryDaySheet(theme: theme) }
             .padding(.bottom, 8)
-            Button { history.toggle() } label: {
+            Button { withAnimation(EMSMotion.disclosure(reduceMotion)) { history.toggle() } } label: {
                 Label(history ? "Close history" : "Earlier decisions", systemImage: "clock.arrow.circlepath")
                     .frame(minHeight: 34)
             }

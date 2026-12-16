@@ -1,6 +1,7 @@
 import type { EnergyStoryData } from "./EnergyStory";
 
 export type Meter = {
+  soc_pct?: number | null;
   grid_power_w: number | null;
   solar_power_w: number | null;
   battery_power_w: number | null;

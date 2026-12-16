@@ -2,6 +2,29 @@ import SwiftUI
 import UIKit
 import EMSControlCore
 
+/// Custom controls only. Navigation, sheets and glass controls keep their native motion.
+enum EMSMotion {
+    static func feedback(_ reduced: Bool) -> Animation? {
+        reduced ? nil : .easeOut(duration: 0.16)
+    }
+
+    static func disclosure(_ reduced: Bool) -> Animation? {
+        reduced ? nil : .smooth(duration: 0.24, extraBounce: 0)
+    }
+}
+
+struct EMSPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.84 : 1)
+            .animation(reduced ? nil : .easeOut(duration: configuration.isPressed ? 0.08 : 0.16),
+                       value: configuration.isPressed)
+    }
+}
+
 struct AppShellView: View {
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(NotificationRouter.self) private var notificationRouter

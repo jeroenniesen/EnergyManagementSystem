@@ -77,6 +77,14 @@ function description(key: Channel, w: number | null, combined: boolean) {
 }
 
 function Wire({ channel, watts }: { channel: (typeof channels)[number]; watts: number | null }) {
+  const pulse = useRef<SVGLineElement>(null);
+  const speed = 1 + Math.min(Math.abs(watts ?? 0), 9000) * 0.00035;
+  // Changing CSS duration would rescale all elapsed time, making each new
+  // measurement jump. Change just the rate of the existing dash animation.
+  function syncSpeed() {
+    pulse.current?.getAnimations?.()[0]?.updatePlaybackRate?.(speed);
+  }
+  useEffect(syncSpeed, [speed]);
   const { x, y, arrow, color } = channel;
   const dx = x - 200,
     dy = y - 154;
@@ -100,12 +108,13 @@ function Wire({ channel, watts }: { channel: (typeof channels)[number]; watts: n
         <>
           <line
             {...line}
+            ref={pulse}
             className="flow-pulse"
+            onAnimationStart={syncSpeed}
             stroke="#fff"
             strokeWidth={width - 0.7}
             strokeDasharray="2 14"
             style={{
-              animationDuration: 2.8 / (1 + Math.min(Math.abs(watts), 9000) * 0.00035) + "s",
               animationDirection: watts > 0 ? "normal" : "reverse",
             }}
           />
@@ -236,10 +245,13 @@ export function useEnergyPreview(story: EnergyStoryData | null, goal?: ChargeGoa
       const el = scene.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > window.innerHeight) el.scrollIntoView({ block: "center" });
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
+      }
     });
   }
-  return { frames, frame, index, start, enough, playing, setPlaying, setPicked, scene, reveal };
+  return { frames, frame, index, start, enough, playing, setPlaying, setPicked, scene, reveal, livePrice: story?.current_price_eur_per_kwh };
 }
 
 export type EnergyPreview = ReturnType<typeof useEnergyPreview>;
@@ -268,16 +280,18 @@ export function EnergyHome({
   const flows = frame?.flows ?? currentFlows(meter, freshness);
   const now = simulated ? tr("Simulatie", "Simulation") : tr("Nu", "Now");
   const title = frame ? frameTitle(frame) : now;
+  const soc = frame ? frame.soc : flows.battery == null ? null : meter.soc_pct;
+  const price = frame ? frame.price : preview.livePrice;
   const disabled = Object.values(flows).some((v) => v == null);
   return (
     <div ref={scene} id="energy-home" className="power-map" data-motion={motion} data-testid="energy-home">
-      {frame && <div className="flow-preview" aria-live={playing ? "off" : "polite"}>
+      <div className="flow-preview" data-mode={frame?.kind ?? "live"} aria-live={playing || !frame ? "off" : "polite"}>
         <strong>{title}</strong>
         <span>{[
-          frame.soc != null ? tr("Batterij ", "Battery ") + number(frame.soc, 0) + "%" : null,
-          frame.price != null ? "€ " + number(frame.price, 2) + "/kWh" : null,
+          soc != null ? tr("Batterij ", "Battery ") + number(soc, 0) + "%" : null,
+          price != null ? "€ " + number(price, 2) + "/kWh" : null,
         ].filter(Boolean).join(" · ")}</span>
-      </div>}
+      </div>
       <div className="flow-scene">
         <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
           style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />
@@ -310,7 +324,6 @@ export function EnergyHome({
         ))}
       </div>
       <div className="flow-tools">
-        {!frame && <strong>{title}</strong>}
         <div className="flow-actions glass-bar">
           <button
             className="flow-motion"
@@ -357,6 +370,17 @@ export function EnergyHome({
           )}
         </div>
       </div>
+      {enough && (
+        <FlowChart
+          goal={goal}
+          frames={frames}
+          index={index < 0 ? (start < 0 ? frames.length - 1 : start) : index}
+          pick={(i) => {
+            setPlaying(false);
+            setPicked(frames[i]);
+          }}
+        />
+      )}
       {detail && (
         <div className="flow-detail" role="status">
           {label(detail, flows[detail])} · {power(flows[detail])}
@@ -380,17 +404,6 @@ export function EnergyHome({
         </small>
       )}
       {progress && editGoal ? <GoalProgress p={progress} edit={editGoal}/> : goal && <GoalCaption goal={goal} />}
-      {enough && (
-        <FlowChart
-          goal={goal}
-          frames={frames}
-          index={index < 0 ? (start < 0 ? frames.length - 1 : start) : index}
-          pick={(i) => {
-            setPlaying(false);
-            setPicked(frames[i]);
-          }}
-        />
-      )}
     </div>
   );
 }

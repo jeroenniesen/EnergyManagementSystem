@@ -24,8 +24,11 @@ test("energy home separates live, recorded and forecast values", async ({ page }
   const scene = page.getByTestId("energy-home");
   const slider = scene.getByRole("slider");
   await expect(slider).toBeVisible();
+  const top = () => scene.locator(".flow-scene").evaluate(el => el.getBoundingClientRect().top + scrollY);
+  const position = await top();
   await slider.press("End");
   await expect(scene).toContainText("Verwacht");
+  expect(await top()).toBeCloseTo(position, 0);
   await expect(page.getByTestId("flow-grid")).toContainText("Naar net");
   await expect(page.getByTestId("flow-battery")).toContainText("Laden");
   await expect(page.getByTestId("flow-car")).toContainText("—");
@@ -57,4 +60,31 @@ test("energy home separates live, recorded and forecast values", async ({ page }
       ),
     ).toBe(true);
   }
+});
+
+test("the selected tab moves only on navigation and respects reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.matches(".nav-selection")) {
+        const { dataset } = document.documentElement;
+        dataset.slides = String(Number(dataset.slides ?? 0) + 1);
+      }
+      return animate.apply(this, args);
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("energy-home")).toBeVisible();
+  expect(await page.locator("html").getAttribute("data-slides")).toBeNull();
+  await page.getByTestId("nav-day").click();
+  await page.getByTestId("nav-car").click();
+  await expect(page.locator("html")).toHaveAttribute("data-slides", "2");
+  await expect(page.getByTestId("nav-car")).toHaveAttribute("aria-current", "page");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByTestId("nav-dashboard").click();
+  await expect(page.getByTestId("energy-home")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-slides", "2");
+  await expect(page.locator(".energy-pair")).toHaveCSS("animation-name", "none");
+  await expect(page.getByTestId("flow-home")).toHaveCSS("transition-duration", "0s");
 });
