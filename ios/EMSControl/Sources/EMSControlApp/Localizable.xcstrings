@@ -7891,13 +7891,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Charge now"
+            "value": "Charge by a set time"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Laad nu bij"
+            "value": "Laden op tijd"
           }
         }
       }
@@ -7939,13 +7939,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Charge now"
+            "value": "Save charge target"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Laad nu bij"
+            "value": "Laaddoel opslaan"
           }
         }
       }
@@ -7955,13 +7955,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS charges from the grid at the cheapest moments before this time."
+            "value": "EMS plans charging in the cheapest available periods before this time, within your price and battery limits."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "EMS laadt van het net op de goedkoopste momenten voor deze tijd."
+            "value": "EMS plant het laden in de goedkoopste beschikbare periodes vóór dit tijdstip, binnen je prijs- en batterijlimieten."
           }
         }
       }
@@ -10367,6 +10367,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Je kunt de vraag aanpassen. De schermnaam en eventuele status en tijd gaan mee."
+          }
+        }
+      }
+    },
+    "battery.control.goal %lld %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target of %lld%% by %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel van %lld%% om %@"
+          }
+        }
+      }
+    },
+    "battery.control.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charge request saved"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadopdracht opgeslagen"
+          }
+        }
+      }
+    },
+    "battery.control.priority": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual control takes priority."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handmatige bediening heeft voorrang."
+          }
+        }
+      }
+    },
+    "battery.control.met": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target reached. EMS will keep checking until the selected time."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel bereikt. EMS blijft tot het gekozen tijdstip controleren."
+          }
+        }
+      }
+    },
+    "battery.control.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status unavailable. Pull down to try again."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status niet beschikbaar. Trek omlaag om opnieuw te proberen."
           }
         }
       }

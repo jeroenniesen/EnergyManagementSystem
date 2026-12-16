@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Keep dashboard charge targets scheduled until the chosen time on iPhone and web.
+  EMS checks again if the battery drops below the target, accounts for partial
+  quarter-hours and shows planning warnings. Update the EMS host and the app together.
+
 ## [0.11.0] - 2026-12-16
 
 - Customize My day on the web or iPhone. Choose which cards to show and in what order.

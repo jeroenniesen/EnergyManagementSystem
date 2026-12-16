@@ -70,6 +70,7 @@ from ems.control.override_must_charge import (
     AUDIT_END,
     AUDIT_START,
     GEEN_STURING,
+    KEY_KEEP,
     MUST_CHARGE_KEYS,
     MustChargeOverride,
     parse_deadline,
@@ -4039,11 +4040,20 @@ def create_app(
         soc = _current_soc(now)
         active = rec is not None and rec.engages(now, soc)
         reason = must_charge_box.get("warning") if active else None
+        target_met = rec is not None and soc is not None and rec.target_soc <= soc <= 100
+        if rec is not None and not target_met:
+            if not _must_charge_steering_ok(now):
+                reason = GEEN_STURING
+            elif override_box["ov"].active(now):
+                reason = "Handmatige bediening heeft voorrang op het laaddoel"
+            elif not _must_charge_watch_only() and _data_quality(now) == "unsafe":
+                reason = "Laden gepauzeerd — actuele meetgegevens ontbreken"
         return public_view(
             rec, now, site_tz,
             watch_only=_must_charge_watch_only(),
             unreachable_reason=reason,
             active=active,
+            target_met=target_met,
         )
 
     async def _settle_must_charge(now: datetime) -> None:
@@ -4053,6 +4063,7 @@ def create_app(
         cause = rec.end_cause(now, _current_soc(now))
         if cause is None:
             return
+        must_warning = must_charge_box.get("warning")
         must_charge_box["rec"] = None
         must_charge_box["warning"] = None
         if override_store is not None:
@@ -4065,6 +4076,8 @@ def create_app(
                 {
                     "action": "end",
                     "cause": cause,
+                    "soc_pct": _current_soc(now),
+                    "warning": must_warning,
                     "target_soc": rec.target_soc,
                     "deadline": rec.deadline.isoformat(),
                 },
@@ -4094,20 +4107,26 @@ def create_app(
         deadline, deadline_err = parse_deadline(body.get("deadline"), now, site_tz)
         if deadline_err:
             errors["deadline"] = deadline_err
+        keep = body.get("keep_until_deadline", False)
+        if not isinstance(keep, bool):
+            errors["keep_until_deadline"] = "must be a boolean"
         if errors or target is None or deadline is None:
             return JSONResponse(
                 {"detail": "invalid must-charge override", "errors": errors}, status_code=422,
             )
         rec = MustChargeOverride(
             target_soc=target, deadline=deadline, created=now, expires=deadline,
+            keep_until_deadline=keep,
         )
         await override_store.set_many({
             "override.must_charge.target_soc": rec.target_soc,
             "override.must_charge.deadline": rec.deadline.isoformat(),
             "override.must_charge.created": rec.created.isoformat(),
             "override.must_charge.expires": rec.expires.isoformat(),
+            KEY_KEEP: keep,
         })
         must_charge_box["rec"] = rec
+        must_charge_box["warning"] = None
         control.invalidate_plan_cache()
         if audit_store is not None:
             await audit_store.append(
@@ -4119,6 +4138,7 @@ def create_app(
                     "deadline": rec.deadline.isoformat(),
                     "created": rec.created.isoformat(),
                     "expires": rec.expires.isoformat(),
+                    "keep_until_deadline": keep,
                     **_remote_via(request),
                 },
             )

@@ -22,8 +22,11 @@ const T = localized({
     holdHint: "De batterij laadt en ontlaadt niet en houdt vast wat erin zit. Daarna gaat ze vanzelf terug naar automatisch.",
     hours: (h: number) => (h === 1 ? "1 uur" : `${h} uur`),
     holdGo: (h: number) => `Houd ${h === 1 ? "1 uur" : `${h} uur`} vast`,
-    charge: "Nu bijladen",
-    chargeHint: "Laadt van het net tot het gekozen niveau, ook als het nu niet het goedkoopst is.",
+    charge: "Laden op tijd",
+    chargeHint: "EMS plant het laden in de goedkoopste beschikbare periodes binnen je prijs- en batterijlimieten.",
+    requested: "Laadopdracht opgeslagen.",
+    met: "Doel bereikt. EMS blijft tot het gekozen tijdstip controleren.",
+    goal: (pct: number, time: string) => `Laaddoel van ${pct}% om ${time}`,
     target: "Tot",
     readyAt: "Klaar om",
     chargeGo: (pct: number, t: string) => `Laad tot ${pct}% vóór ${t}`,
@@ -45,8 +48,11 @@ const T = localized({
     holdHint: "The battery neither charges nor discharges and keeps what it has. Then it returns to automatic by itself.",
     hours: (h: number) => (h === 1 ? "1 hour" : `${h} hours`),
     holdGo: (h: number) => `Hold for ${h === 1 ? "1 hour" : `${h} hours`}`,
-    charge: "Charge now",
-    chargeHint: "Charges from the grid to the chosen level, even if now isn't the cheapest moment.",
+    charge: "Charge by a set time",
+    chargeHint: "EMS plans charging in the cheapest available periods within your price and battery limits.",
+    requested: "Charge request saved.",
+    met: "Target reached. EMS will keep checking until the selected time.",
+    goal: (pct: number, time: string) => `Target of ${pct}% by ${time}`,
     target: "To",
     readyAt: "Ready by",
     chargeGo: (pct: number, t: string) => `Charge to ${pct}% by ${t}`,
@@ -67,9 +73,12 @@ export type ControlState = {
   holdSecondsLeft: number;
   chargeActive: boolean;
   chargeTarget: number | null;
+  deadline?: string | null;
+  targetMet?: boolean;
+  warning?: string | null;
 };
 
-type Phase = "idle" | "sending" | "sent" | "saved" | "failed" | "partial" | "forbidden";
+type Phase = "idle" | "sending" | "sent" | "requested" | "saved" | "failed" | "partial" | "forbidden";
 
 function send(path: string, method: string, body?: unknown): Promise<Response> {
   return apiFetch(path, {
@@ -141,7 +150,8 @@ export function BatteryControlSheet({
         }
         done += 1;
       }
-      setPhase(watchOnly ? "saved" : "sent");
+      const charging = steps.some(([path, method]) => path.endsWith("/must-charge") && method === "POST");
+      setPhase(watchOnly ? "saved" : charging ? "requested" : "sent");
       onChanged();
     } catch {
       setPhase(done > 0 ? "partial" : "failed");
@@ -214,6 +224,11 @@ export function BatteryControlSheet({
         data-testid="control-charge">
         <h3>{T.charge}</h3>
         <p>{T.chargeHint}</p>
+        {state.chargeActive && state.chargeTarget != null && state.deadline && (
+          <p data-testid="control-goal">{T.goal(state.chargeTarget, state.deadline)}</p>
+        )}
+        {state.targetMet && <p>{T.met}</p>}
+        {state.warning && <p className="field-err" role="status">{state.warning}</p>}
         <div className="control-row">
           <label className="control-field">
             {T.target}
@@ -237,7 +252,7 @@ export function BatteryControlSheet({
             data-testid="control-charge-go"
             // A bare HH:MM: the server reads it in the home's time zone, whatever the browser's.
             onClick={() => run([["/api/override/must-charge", "POST",
-              { target_soc: effectiveTarget, deadline: readyAt }]])}>
+              { target_soc: effectiveTarget, deadline: readyAt, keep_until_deadline: true }]])}>
             {T.chargeGo(effectiveTarget, readyAt)}
           </button>
         </div>
@@ -248,6 +263,7 @@ export function BatteryControlSheet({
         {!canOperate ? T.readOnly
           : phase === "sending" ? T.sending
           : phase === "sent" ? T.sent
+          : phase === "requested" ? T.requested
           : phase === "saved" ? T.saved
           : phase === "failed" ? (detail ? `${T.failed} ${detail}` : T.failed)
           : phase === "partial" ? T.partial
@@ -284,6 +300,9 @@ export function useControlState(enabled: boolean, refreshKey: number): ControlSt
           // A charge-now that waits for its moment is stored ("scheduled") but not yet "active";
           // older servers only send target_soc while it engages.
           next.chargeTarget = typeof b.target_soc === "number" ? b.target_soc : null;
+          next.deadline = b.deadline_hhmm ?? null;
+          next.targetMet = b.target_met === true && b.keep_until_deadline === true;
+          next.warning = b.unreachable_reason || b.warning || null;
           next.chargeActive = !!b.active || !!b.scheduled || next.chargeTarget != null;
         }
       } catch { /* keep the last known state */ }

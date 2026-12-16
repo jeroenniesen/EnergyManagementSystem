@@ -98,6 +98,18 @@ test.describe("Hemelband", () => {
     await expect(sheet).toBeHidden();
   });
 
+  test("shows the saved overnight target and its planning warning", async ({ page }) => {
+    await mockOverride(page);
+    await page.route("**/api/override/must-charge", route => route.fulfill({ json: {
+      active: true, scheduled: true, target_soc: 50, deadline_hhmm: "04:30",
+      unreachable_reason: "Prijsplafond bereikt", watch_only: false,
+    } }));
+    await page.goto("/");
+    await page.getByTestId("control-pill").click();
+    await expect(page.getByTestId("control-goal")).toHaveText("Laaddoel van 50% om 04:30");
+    await expect(page.getByTestId("control-charge")).toContainText("Prijsplafond bereikt");
+  });
+
   test("charge now sends a target and a moment", async ({ page }) => {
     const state = await mockOverride(page);
     await page.goto("/");
@@ -111,7 +123,8 @@ test.describe("Hemelband", () => {
     expect(post).toBeTruthy();
     // A bare HH:MM: the server reads it in the home's time zone.
     expect(post!.deadline).toBe("06:30");
-    await expect(page.getByTestId("control-pill")).toContainText("Bijladen 90%");
+    expect(post).toMatchObject({ keep_until_deadline: true });
+    await expect(page.getByTestId("control-pill")).toContainText("Laaddoel 90%");
   });
 
   test("a failed send says nothing changed", async ({ page }) => {

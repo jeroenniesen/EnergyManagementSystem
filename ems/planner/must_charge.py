@@ -60,6 +60,7 @@ class MustChargeConfig:
     capability_ready: bool = False
     device_min_target_soc_pct: float | None = None
     site_tz: ZoneInfo = ZoneInfo("Europe/Amsterdam")
+    timed_goal: bool = False
 
 
 def clamp_must_charge_target_soc(
@@ -258,18 +259,19 @@ def select_resident_charge(
     if _price_span_incomplete(_quarter_floor_utc(now), deadline, price_by):
         return empty
 
-    usable = cfg.usable_kwh
-    reserve_kwh = cfg.effective_floor_soc_pct / 100.0 * usable
-    target_kwh = target_soc / 100.0 * usable
-    current_kwh = max(0.0, min(100.0, soc_pct)) / 100.0 * usable
-    need_dc = max(0.0, target_kwh - max(reserve_kwh, current_kwh))
+    # The reserve is a discharge limit, not energy already in the battery.
+    need_dc = max(0.0, target_soc - soc_pct) / 100.0 * cfg.usable_kwh
     if need_dc <= 1e-9:
         return ResidentSelection(frozenset(), None, target_soc, deadline)
 
     per_slot_kwh = stored_kwh_per_slot(cfg.max_charge_w, cfg.round_trip_efficiency)
     if per_slot_kwh <= 1e-9:
         return empty
-    n_charge = math.ceil(need_dc / per_slot_kwh)
+    # Allow two minutes for the control loop and telemetry. Without slack, a replan
+    # during charging repeatedly defers the last few minutes until the next quarter.
+    # This sizes the window only. The device target and reachability use actual SoC.
+    window_kwh = need_dc + (per_slot_kwh * 2 / 15 if cfg.timed_goal else 0.0)
+    n_charge = math.ceil(window_kwh / per_slot_kwh)
     pool = [
         p for p in ordered
         if price_by[p.start] <= cfg.max_price_eur_per_kwh + 1e-12
@@ -286,9 +288,25 @@ def select_resident_charge(
         price_of=lambda p: price_by[p.start],
         max_buy=cfg.max_price_eur_per_kwh,
     )
-    charge_set = {start for start in charge_set if start < deadline}
+    # Both ends may be partial quarters. Prefer the normal late-packed window, but
+    # never delay a feasible charge because a truncated slot looked cheaper.
+    def capacity(starts: set[datetime]) -> float:
+        return per_slot_kwh * sum(
+            (min(start + SLOT, deadline) - max(start, now)) / SLOT for start in starts
+        )
+
+    if capacity(charge_set) + 1e-9 < window_kwh:
+        full = [p for p in pool if now <= p.start and p.start + SLOT <= deadline]
+        charge_set = late_pack_charge_starts(
+            full, n_charge, price_of=lambda p: p.eur_per_kwh,
+            max_buy=cfg.max_price_eur_per_kwh,
+        )
+        for p in sorted(pool, key=lambda p: p.eur_per_kwh):
+            if capacity(charge_set) + 1e-9 >= window_kwh:
+                break
+            charge_set.add(p.start)
     reason = None
-    if len(charge_set) < n_charge:
+    if capacity(charge_set) + 1e-9 < need_dc:
         if len(pool) < len(ordered):
             reason = price_cap_unreachable_reason(cfg.max_price_eur_per_kwh)
         else:
@@ -309,6 +327,7 @@ def _resident_cfg(adaptive: AdaptiveConfig, target_soc: float) -> MustChargeConf
         capability_ready=adaptive.must_charge_capability_ready,
         device_min_target_soc_pct=adaptive.must_charge_device_min_target_soc,
         site_tz=adaptive.site_tz,
+        timed_goal=adaptive.resident_timed_goal,
     )
 
 
@@ -332,6 +351,21 @@ def apply_resident_overlay(
         prices, now, soc_pct=soc_pct, cfg=cfg, deadline=deadline,
     )
     if not selected.starts:
+        if (cfg.timed_goal and now < deadline and soc_pct >= target
+                and selected.reason is None):
+            # Protect only the current interval. Re-evaluate against fresh SoC on each plan.
+            # Do not displace a planned charge or force extra grid purchases.
+            cur = plan.intent_at(now)
+            if cur is not None and cur.intent in (
+                BatteryIntent.ALLOW_SELF_CONSUMPTION, BatteryIntent.DISCHARGE_FOR_LOAD,
+                BatteryIntent.EXPORT_FOR_PROFIT,
+            ):
+                hold = PlanSlot(
+                    cur.start, BatteryIntent.HOLD_RESERVE,
+                    f"Laaddoel van {target:g}% bereikt — vasthouden tot de deadline",
+                    floor_soc=cur.floor_soc, end=cur.end,
+                )
+                return replace(plan, slots=tuple(hold if s is cur else s for s in plan.slots))
         return plan
     hhmm = deadline.astimezone(cfg.site_tz).strftime("%H:%M")
     reason = format_resident_must_charge_reason(
@@ -387,7 +421,7 @@ def explain_resident_override(
     for start in sorted(selected.starts):
         slot = by_start.get(start)
         if slot is None:
-            continue
+            return GEEN_STURING
         if (
             slot.intent is BatteryIntent.GRID_CHARGE_TO_TARGET
             and is_resident_must_charge_slot(slot)
@@ -396,6 +430,7 @@ def explain_resident_override(
         text = slot.reason or ""
         if text.startswith(("Dagplafond", "Cycle-budget", "Dagteller")):
             return text
+        return GEEN_STURING
     return selected.reason
 
 

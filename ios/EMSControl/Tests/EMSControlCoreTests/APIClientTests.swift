@@ -31,8 +31,26 @@ final class APIClientTests: XCTestCase {
         _ = try await client.chargeNow(targetSoc: 80, deadline: Date(timeIntervalSince1970: 1_800_000_000))
         json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastRequest?.httpBody)) as? [String: Any])
         XCTAssertEqual(json["target_soc"] as? Int, 80)
+        XCTAssertEqual(json["keep_until_deadline"] as? Bool, true)
         XCTAssertEqual(json["deadline"] as? String, "2027-01-15T08:00:00Z")
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+    }
+
+    func testOvernightGoalSurvivesReachingTargetAndDecodesWarnings() throws {
+        let saved = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
+            #"{"active":false,"scheduled":true,"target_met":true,"keep_until_deadline":true,"target_soc":50,"deadline":"2026-12-16T03:30:00Z"}"#.utf8))
+        XCTAssertTrue(saved.hasRequest)
+        XCTAssertEqual(saved.targetMet, true)
+        XCTAssertEqual(saved.keepUntilDeadline, true)
+        XCTAssertEqual(saved.targetSoc, 50)
+        let blocked = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
+            #"{"active":true,"watch_only":true,"unreachable_reason":"Prijsplafond"}"#.utf8))
+        XCTAssertEqual(blocked.planningWarning, "Prijsplafond")
+        XCTAssertEqual(blocked.watchOnly, true)
+        let old = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
+            #"{"active":true,"warning":"Dagplafond"}"#.utf8))
+        XCTAssertTrue(old.hasRequest)
+        XCTAssertEqual(old.planningWarning, "Dagplafond")
     }
 
     func testNextOccurrenceRollsAPassedTimeToTomorrow() {

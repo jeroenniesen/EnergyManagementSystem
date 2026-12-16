@@ -61,7 +61,7 @@ struct DashboardView: View {
             .task(id: dashboardStore.snapshot?.generatedAt) {
                 guard let client = dashboardStore.client else { return }
                 if let state = try? await client.fetchMustCharge() {
-                    chargeNowSet = state.active || state.scheduled == true || state.targetSoc != nil
+                    chargeNowSet = state.hasRequest
                 }
                 // Ask at most once per price slot (15 minutes), and again as soon as a new slot has
                 // begun, so a negative-price card never outlives its slot.
@@ -2923,6 +2923,7 @@ private struct BatteryControlSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var override: BatteryOverrideState?
     @State private var mustCharge: MustChargeState?
+    @State private var loadingControl = true
     @State private var holdHours = 4
     @State private var targetSoc = 80
     @State private var readyAt = Date().addingTimeInterval(2 * 3600)
@@ -2938,11 +2939,33 @@ private struct BatteryControlSheet: View {
                     if override?.isHoldingFull == true, let until = override?.expiresAt.flatMap(Self.date) {
                         Label("battery.control.holdingUntil \(until.formatted(date: .omitted, time: .shortened))",
                               systemImage: "lock.fill")
-                    } else if mustCharge?.active == true {
-                        Label("battery.control.charging \(Int(mustCharge?.targetSoc ?? 0))",
-                              systemImage: "bolt.fill")
-                    } else {
+                    }
+                    if let goal = mustCharge, goal.hasRequest {
+                        if let target = goal.targetSoc, let deadline = goal.deadline.flatMap(Self.date) {
+                            Label("battery.control.goal \(Int(target)) \(deadline.formatted(date: .abbreviated, time: .shortened))",
+                                  systemImage: "clock")
+                        } else {
+                            Label("battery.control.request", systemImage: "clock")
+                        }
+                        if goal.watchOnly ?? watchOnly {
+                            Text("battery.control.saved")
+                        } else if override?.active == true {
+                            Text("battery.control.priority")
+                        } else if goal.targetMet == true {
+                            Text("battery.control.met")
+                        }
+                        if let warning = goal.planningWarning, override?.active != true {
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        }
+                    } else if loadingControl {
+                        ProgressView()
+                    } else if mustCharge == nil || override == nil {
+                        Text("battery.control.unknown")
+                    } else if override?.active == false {
                         Label("battery.control.automatic", systemImage: "sparkles")
+                    } else if override?.isHoldingFull != true {
+                        Text("battery.control.priority")
                     }
                 } header: {
                     Text("battery.control.now")
@@ -2962,7 +2985,9 @@ private struct BatteryControlSheet: View {
                     DatePicker("battery.control.readyAt", selection: $readyAt, displayedComponents: .hourAndMinute)
                     Button("battery.control.charge") {
                         let deadline = APIClient.nextOccurrence(of: readyAt)
-                        run { _ = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline) }
+                        run(charge: true) {
+                            mustCharge = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline)
+                        }
                     }
                     .accessibilityIdentifier("batteryControl.charge")
                 } header: {
@@ -2977,7 +3002,8 @@ private struct BatteryControlSheet: View {
                     if let message { Text(message) }
                 }
             }
-            .disabled(busy)
+            .disabled(busy || loadingControl)
+            .refreshable { await load() }
             // A choice that went through feels like it; one that failed feels different.
             .sensoryFeedback(.success, trigger: succeeded)
             .sensoryFeedback(.warning, trigger: failed)
@@ -2988,7 +3014,16 @@ private struct BatteryControlSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task { await load() }
+            .task {
+                await load()
+                if let goal = mustCharge, goal.hasRequest {
+                    if let value = goal.targetSoc, (50...100).contains(value) {
+                        targetSoc = Int(value)
+                    }
+                    if let date = goal.deadline.flatMap(Self.date) { readyAt = date }
+                }
+                loadingControl = false
+            }
         }
     }
 
@@ -2997,7 +3032,7 @@ private struct BatteryControlSheet: View {
         mustCharge = try? await client.fetchMustCharge()
     }
 
-    private func run(_ action: @escaping () async throws -> Void) {
+    private func run(charge: Bool = false, _ action: @escaping () async throws -> Void) {
         busy = true
         message = "battery.control.sending"
         Task {
@@ -3007,8 +3042,17 @@ private struct BatteryControlSheet: View {
                 try await action()
                 ok = true
                 // Honest: in watch-only the choice is stored but the battery is not steered.
-                message = watchOnly ? "battery.control.saved" : "battery.control.done"
-                succeeded += 1
+                if charge {
+                    message = (mustCharge?.watchOnly ?? watchOnly)
+                        ? "battery.control.saved" : "battery.control.request"
+                } else {
+                    message = watchOnly ? "battery.control.saved" : "battery.control.done"
+                }
+                if charge && (mustCharge?.planningWarning != nil || override?.active == true) {
+                    failed += 1
+                } else {
+                    succeeded += 1
+                }
                 onChange()
             } catch BatteryControlFailure.notAllowedAway {
                 message = "battery.control.notAllowed"
