@@ -42,6 +42,21 @@ xcodebuild -project EMSControl.xcodeproj -scheme EMSControl \
 
 Pass `-UITestingReset` via `app.launchArguments` in the test (clears saved server state before demo).
 
+### Dashboard cold launch
+
+Run the dashboard tests in Release on a dedicated iOS 27.1+ simulator before sending
+a build to TestFlight. The Release simulator app uses the Duo's 1008 KiB main stack.
+The default simulator stack hid a crash while SwiftUI built the house and timeline.
+Device builds use the system default. The tests clear the simulator's saved server.
+
+```bash
+xcodebuild -project EMSControl.xcodeproj -scheme EMSControl -configuration Release \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro Max' -parallel-testing-enabled NO \
+  -only-testing:EMSControlUITests/DemoModeUITests/testHouseFollowsBatterySteps \
+  -only-testing:EMSControlUITests/DemoModeUITests/testOpenDuoHouseAndDayShareOneCard \
+  -only-testing:EMSControlUITests/DemoModeUITests/testTabletopKeepsViewsAndControlsAcrossTheFold test
+```
+
 ### App Store screenshots (#259)
 
 Generates five PNGs (Dashboard, Insights, Car, Activity, Chat) in demo mode on a 6.9" Pro Max

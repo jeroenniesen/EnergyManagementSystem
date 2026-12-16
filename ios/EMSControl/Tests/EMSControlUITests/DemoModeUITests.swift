@@ -742,7 +742,7 @@ final class DemoModeUITests: XCTestCase {
     func testSelectionsAndDraftSurviveRotation() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+        #if targetEnvironment(simulator) && compiler(>=6.4.1)
         if #available(iOS 27.1, *), ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" {
             app.launchArguments.append("-UITestDivision")
         }
@@ -835,7 +835,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Wash tip"].waitForExistence(timeout: 4))
     }
 
-    #if DEBUG && targetEnvironment(simulator) && compiler(>=6.4.1)
+    #if targetEnvironment(simulator) && compiler(>=6.4.1)
     @MainActor
     func testHelpAndDetailsAcrossTheFold() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }

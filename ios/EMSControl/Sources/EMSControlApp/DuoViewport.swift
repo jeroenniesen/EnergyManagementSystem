@@ -88,7 +88,7 @@ struct DuoViewport<Content: View>: View {
     #if compiler(>=6.4.1)
     @available(iOS 27.1, *)
     private func layout(in proxy: GeometryProxy) -> DuoLayout {
-        #if DEBUG && targetEnvironment(simulator)
+        #if targetEnvironment(simulator)
         // Exercise the same layout decisions when the simulator has no controllable hinge.
         let simulate = ProcessInfo.processInfo.environment["EMS_UI_DEMO"] == "1"
             && ProcessInfo.processInfo.arguments.contains("-UITestDivision")

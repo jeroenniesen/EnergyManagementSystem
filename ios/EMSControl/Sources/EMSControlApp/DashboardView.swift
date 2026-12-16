@@ -3,6 +3,14 @@ import Charts
 import Accessibility
 import EMSControlCore
 
+/// Build snapshot-heavy views in their own SwiftUI body. Inlining their values
+/// into every layout branch exhausted the main thread stack on a cold launch.
+private struct DashboardPanel<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 struct DashboardView: View {
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(NotificationRouter.self) private var notificationRouter
@@ -367,26 +375,30 @@ struct DashboardView: View {
     }
 
     private func batteryTimeline(_ snapshot: MobileDashboardSnapshot, wide: Bool = false) -> some View {
-        BatteryTimeline(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet,
-                        theme: theme, frames: energyFrames, selected: preview, wide: wide) { frame in
-            energyPlaying = false
-            energyTime = frame?.time
-            if typeSize.isAccessibilitySize { energyExpanded = true }
-            revealHouse += 1
+        DashboardPanel {
+            BatteryTimeline(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet,
+                            theme: theme, frames: energyFrames, selected: preview, wide: wide) { frame in
+                energyPlaying = false
+                energyTime = frame?.time
+                if typeSize.isAccessibilitySize { energyExpanded = true }
+                revealHouse += 1
+            }
         }
     }
 
     private func personalDay(_ snapshot: MobileDashboardSnapshot, wide: Bool = false,
                              paired: Bool = false, section: DaySection = .all) -> some View {
-        MyDayView(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet, theme: theme,
-                  paired: paired, section: section, editing: $editingDay) {
-            batteryTimeline(snapshot).dashboardCard(theme)
-        } advice: {
-            washTip
-        } savings: {
-            savingsSection(snapshot, wide: wide)
-        } schedule: {
-            if paired { schedule(snapshot) }
+        DashboardPanel {
+            MyDayView(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet, theme: theme,
+                      paired: paired, section: section, editing: $editingDay) {
+                batteryTimeline(snapshot).dashboardCard(theme)
+            } advice: {
+                washTip
+            } savings: {
+                savingsSection(snapshot, wide: wide)
+            } schedule: {
+                if paired { schedule(snapshot) }
+            }
         }
     }
 
@@ -607,10 +619,12 @@ struct DashboardView: View {
 
     private func energyView(_ snapshot: MobileDashboardSnapshot, separate: Bool,
                             part: EnergyHomeView.Part, limit: CGFloat?) -> some View {
-        EnergyHomeView(part: part, illustrationLimit: limit, snapshot: snapshot, sky: skyTimes,
-                       simulated: simulated(snapshot), demo: dashboardStore.demoSessionActive, theme: theme, separateDetail: separate,
-                       frames: energyFrames, selected: $energyTime, detail: $energyChannel,
-                       editGoal: { showsBatteryControl = true }, playing: $energyPlaying)
+        DashboardPanel {
+            EnergyHomeView(part: part, illustrationLimit: limit, snapshot: snapshot, sky: skyTimes,
+                           simulated: simulated(snapshot), demo: dashboardStore.demoSessionActive, theme: theme, separateDetail: separate,
+                           frames: energyFrames, selected: $energyTime, detail: $energyChannel,
+                           editGoal: { showsBatteryControl = true }, playing: $energyPlaying)
+        }
     }
 
     private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool,
