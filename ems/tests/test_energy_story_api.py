@@ -250,3 +250,15 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
         b = c.get("/api/energy-story?window=past").json()
     assert any(s["eur_per_kwh"] is not None and abs(s["eur_per_kwh"] - 0.11) < 1e-9
                for s in b["slots"]), "stored historical price did not reach the past story"
+
+
+def test_solar_comparison_only_uses_matching_quarters():
+    from ems.web.api import _matched_solar
+
+    recent = [{"start": "1970-01-01T01:00:00+01:00", "solar_w": 0},
+              {"start": "1970-01-01T00:15:00Z", "solar_w": 800},
+              {"start": "1970-01-01T00:30:00Z", "solar_w": 5000}]
+    assert _matched_solar(recent, {0: 400, 1: 800, 9: 600}) == {
+        "samples": 2, "actual_kwh": 0.2, "forecast_kwh": 0.3,
+    }
+    assert _matched_solar(recent, {}) is None

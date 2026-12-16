@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { MyDay } from "./MyDay";
 import { AcceptInvite } from "./AcceptInvite";
 import { apiFetch, setUnauthorizedHandler } from "./auth";
 import { BatteryActionWhy } from "./BatteryActionWhy";
@@ -610,6 +611,8 @@ export function App() {
   const [freshness, setFreshness] = useState<FreshnessMap | null>(null);
   const [deviceHealth, setDeviceHealth] = useState<DeviceHealth | null>(null);
   const [exportChange, setExportChange] = useState<ExportChange | null>(null);
+  const [dayPlanStale, setDayPlanStale] = useState(true);
+  const [dayStoryStale, setDayStoryStale] = useState(true);
   const [story, setStory] = useState<EnergyStoryData | null>(null);
   const [batteryPlan, setBatteryPlan] = useState<
     BatteryPlanData | null
@@ -875,8 +878,8 @@ export function App() {
             if (!unreachableRef.current) setAlertsData(value);
           });
         });
-      fill("/api/energy-story?window=next", setStory);
-      fill("/api/battery-plan", setBatteryPlan);
+      fill("/api/energy-story?window=next", (v: EnergyStoryData) => { setStory(v); setDayStoryStale(false); }, () => setDayStoryStale(true));
+      fill("/api/battery-plan", (v: BatteryPlanData) => { setBatteryPlan(v); setDayPlanStale(false); }, () => setDayPlanStale(true));
       fill("/api/strategy", (v: Strategy) => { if (!strategyPending.current) setStrategy(v); });
       fill("/api/battery", setBattery);
       fill("/api/decision", (v: Decision) => {
@@ -1428,16 +1431,19 @@ export function App() {
           onChanged={() => setControlRevision((n) => n + 1)}
         />
       )}
-      {view === "dashboard" && !error && <TodaysMove {...todaysMove} />}
-
-      {/* Money-first Home (UX review): what the system earns you, before any battery detail. */}
       {view === "dashboard" && !error && (
-        <MoneyCard
-          summary={money}
-          onOpen={() => {
+        <MyDay
+          plan={dayPlanStale ? null : batteryPlan}
+          story={dayStoryStale ? null : story}
+          manual={controlMode.kind !== "auto"}
+          dryRun={!(status?.live_writing ?? (status?.dry_run === false))}
+          measured={!tileFreshness.finance.stale && savedToday?.status === "measured" ? savedToday.eur : null}
+          expected={dayPlanStale || priceFallbackActive ? null : money?.expectedToday ?? null}
+          advice={<TodaysMove {...todaysMove} />}
+          savings={<MoneyCard summary={money} onOpen={() => {
             navigate("insights");
             setInsightsPeriod("month");
-          }}
+          }} />}
         />
       )}
       {view === "dashboard" && !error && status && (

@@ -229,8 +229,7 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         selection(channel, time, snapshot)
                         momentCard
-                        washTip
-                        savingsSection(snapshot, wide: true)
+                        personalDay(snapshot, wide: true)
                         schedule(snapshot)
                         dayGlance(snapshot, collapsible: energyFrames.count > 1)
                     }
@@ -281,26 +280,21 @@ struct DashboardView: View {
         .dashboardGroup(theme)
     }
 
+    private func personalDay(_ snapshot: MobileDashboardSnapshot, wide: Bool = false,
+                             paired: Bool = false) -> some View {
+        MyDayView(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet, theme: theme, paired: paired) {
+            washTip
+        } savings: {
+            savingsSection(snapshot, wide: wide)
+        } schedule: {
+            if paired { schedule(snapshot) }
+        }
+    }
+
     @ViewBuilder private func pairedCards(_ snapshot: MobileDashboardSnapshot) -> some View {
         momentCard
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) {
-                VStack(spacing: 14) {
-                    washTip
-                    priceNow
-                    savingsSection(snapshot, wide: true)
-                }
-                    .frame(minWidth: 272, maxWidth: .infinity)
-                schedule(snapshot)
-                    .frame(minWidth: 272, maxWidth: .infinity)
-            }
-            VStack(spacing: 14) {
-                washTip
-                priceNow
-                savingsSection(snapshot, wide: true)
-                schedule(snapshot)
-            }
-        }
+        personalDay(snapshot, wide: true, paired: true)
+        priceNow
         dayGlance(snapshot, collapsible: energyFrames.count > 1)
     }
 
@@ -318,16 +312,14 @@ struct DashboardView: View {
                     batteryReading(soc, lastKnown: true).dashboardCard(theme)
                 }
             } else {
-                // One order on every layout (dashboard redesign 2026-12-13): status, then what
-                // needs you, then the coming hours, then money and what is scheduled. Every
-                // layout shows the same single Dagbaan chart (2026-12-14).
                 houseStatus(snapshot)
+                // Keep plan controls within reach when large text makes the cards much taller.
+                if typeSize.isAccessibilitySize { nextSection(snapshot) }
                 momentCard
-                washTip
+                personalDay(snapshot)
                 priceNow
                 dayGlance(snapshot)
-                savingsSection(snapshot)
-                nextSection(snapshot)
+                if !typeSize.isAccessibilitySize { nextSection(snapshot) }
                 systemLink
             }
         }
@@ -1544,7 +1536,7 @@ private struct DashboardRow: View {
     }
 }
 
-private extension View {
+extension View {
     func dashboardCard(_ theme: EMSTheme, tint: Color? = nil) -> some View {
         labeledContentStyle(ResidentReadingStyle(theme: theme))
             .padding(16)

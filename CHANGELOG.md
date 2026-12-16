@@ -9,6 +9,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   net amount, without fixed fees) under "Je rekening", in the app and on the web. Tibber's
   figures run about a day behind.
 
+## [0.11.0] - 2026-12-16
+
+- Customize My day on the web or iPhone. Choose which cards to show and in what order.
+  Each device remembers its own layout. Savings so far and the estimate for today appear
+  separately.
+- Open Earlier, Now or Next to review recent battery decisions, see why EMS chose the
+  current plan and check upcoming steps. Historical estimates describe the plan at the
+  time of the decision.
+- Compare measured solar production with the forecast for the same quarter-hours.
+  Upgrade the EMS host to enable this comparison. Battery control is unchanged.
+- Also included since v0.9.0 are installation diagnostics, per-tower battery status,
+  contract examples, one-off charging advice and notification previews. Tibber can
+  suggest your location and main fuse. Review these suggestions before saving.
+
 ## [0.10.0] - 2026-12-16
 
 - Open Installation status on the web or iPhone to check when your battery and meters
