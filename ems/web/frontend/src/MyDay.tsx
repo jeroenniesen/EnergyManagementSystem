@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { apiFetch } from "./auth";
 import { goalStatus } from "./ChargeGoal";
 import type { BatteryPlanData, EnergyStoryData } from "./EnergyStory";
@@ -8,6 +8,7 @@ import { locale, tr } from "./i18n";
 import { defaults, moveSection, preferences, upcoming, type Preferences } from "./dayPreferences";
 import "./dayCards.css";
 
+const BatteryDay = lazy(() => import("./BatteryDay"));
 const storageKey = "ems.dashboard.myDay.v1";
 const amount = (v?: number | null) => v != null && Number.isFinite(v) ? eur(v) : "—";
 const time = (iso: string) => new Date(iso).toLocaleString(locale(), {
@@ -102,6 +103,7 @@ function Step({ when, title, why, live, children }: {
 }
 
 function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: DayData) {
+  const [showDay, setShowDay] = useState(false);
   const [history, showHistory] = useState(false);
   const now = Date.now();
   const paused = plan?.current_action === "paused" || ["data_stale","paused_safely"].includes(plan?.status ?? "");
@@ -162,6 +164,12 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: D
         </Step>;
       })}
     </ol>
+    <button type="button" className="day-glass" aria-haspopup="dialog" onClick={()=>setShowDay(true)}>
+      {tr("Bekijk dagverloop", "Explore the day")} ›
+    </button>
+    {showDay && <Suspense fallback={<span role="status">{tr("Laden…","Loading…")}</span>}>
+      <BatteryDay live={measuredTitle(battery)} close={()=>setShowDay(false)}/>
+    </Suspense>}
     <button className="day-glass" type="button" aria-expanded={history} onClick={() => showHistory(!history)}>
       {history ? tr("Geschiedenis sluiten", "Close history") : tr("Eerdere keuzes", "Earlier decisions")}
     </button>

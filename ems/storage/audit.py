@@ -180,7 +180,10 @@ class AuditStore:
             out.append(d)
         return out
 
-    async def between(self, start_iso: str, end_iso: str, limit: int = 2000) -> list[dict]:
+    async def between(
+        self, start_iso: str, end_iso: str, limit: int = 2000, *,
+        categories: tuple[str, ...] = (),
+    ) -> list[dict]:
         """Audit entries with `ts` in [start, end), oldest-first (`ts` is ISO-8601 UTC, so a
         lexicographic comparison is a correct time comparison — same convention as every other
         `_between` reader in `ems/storage/history.py`). For the weekly digest (BACKLOG B-58):
@@ -189,10 +192,14 @@ class AuditStore:
         decode error — never raises)."""
         async with self._conn() as db:
             db.row_factory = aiosqlite.Row
+            clause = ""
+            if categories:
+                placeholders = ",".join("?" for _ in categories)
+                clause = f" AND category IN ({placeholders})"
             cur = await db.execute(
                 "SELECT id, ts, category, summary, detail FROM audit_log "
-                "WHERE ts >= ? AND ts < ? ORDER BY id ASC LIMIT ?",
-                (start_iso, end_iso, limit),
+                f"WHERE ts >= ? AND ts < ?{clause} ORDER BY id ASC LIMIT ?",
+                (start_iso, end_iso, *categories, limit),
             )
             rows = await cur.fetchall()
         out: list[dict] = []

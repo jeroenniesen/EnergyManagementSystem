@@ -1,0 +1,64 @@
+.battery-day {
+  width:min(1020px,96vw); max-width:none; max-height:94dvh; padding:0 16px 16px;
+  color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:22px;
+  font-variant-numeric:tabular-nums; box-shadow:var(--shadow); overflow-wrap:anywhere; overscroll-behavior:contain;
+}
+.battery-day::backdrop {background:#06121899; backdrop-filter:blur(8px)}
+.battery-day :is(h2,h3,p) {margin:0;line-height:1.4}
+.battery-day h2 {font-size:1.25rem;margin-right:auto}
+.battery-day h3 {font-size:1.07rem}
+.battery-day header {position:sticky;top:0;z-index:2;background:var(--bg);padding:12px 0}
+.bd-between {display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap}
+.battery-day button {font:inherit;font-weight:550;min-height:44px;min-width:44px;cursor:pointer;padding:7px 12px;color:var(--accent-text);background:var(--panel-2);border:none;border-radius:22px}
+.battery-day button:disabled {opacity:.45;cursor:default}
+.battery-day button:not(:disabled):hover {box-shadow:inset 0 0 0 1px var(--accent-text)}
+.bd-switch {border-radius:26px;padding:3px;background:var(--panel-2);display:flex}
+.bd-switch button {color:var(--muted);font-size:.92rem}
+.bd-switch button[aria-pressed=true] {background:var(--panel);color:var(--accent-text);box-shadow:var(--shadow)}
+.bd-layout {display:grid;grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+.bd-layout section {min-width:0;background:var(--panel);padding:18px;border-radius:var(--radius)}
+.bd-layout .bd-body {position:sticky;top:80px;background:linear-gradient(155deg,var(--panel-2),var(--panel) 54%)}
+.bd-soc {font-size:2rem;margin-right:6px;letter-spacing:-.04em}
+.bd-body b,.bd-reading summary {color:var(--accent-text)}
+.bd-body button {font-size:1.18rem}
+.bd-body .bd-between {min-height:44px}
+.bd-body button+button {margin-left:4px}
+.bd-chart {position:relative;margin:10px 0;touch-action:pan-y}
+.bd-chart text {font:12px system-ui; fill:var(--muted)}
+.bd-chart input {position:absolute;appearance:none;inset:0 auto 0 30px;width:calc(100% - 30px);height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+.bd-chart input::-webkit-slider-thumb {appearance:none;width:16px;height:20px}
+.bd-chart input::-moz-range-thumb {width:16px;border:0}
+.bd-chart:focus-within {outline:2px solid var(--winter-text);border-radius:6px}
+.bd-key {display:flex;flex-wrap:wrap;justify-content:center;gap:6px 12px;color:var(--muted);font-size:.82rem}
+.bd-key span::before {content:"";display:inline-block;width:15px;margin-right:5px;border-top:2px solid var(--accent-text);vertical-align:middle}
+.bd-key span:nth-child(2)::before {border-top-style:dashed}
+.bd-key span.bd-price::before {width:9px;height:9px;border:none;background:var(--amber-text)}
+.bd-reading {margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.bd-reading summary {cursor:pointer;padding:10px 0;font-weight:550}
+.bd-reading p,.bd-events small,.bd-reading small,.bd-step span span {color:var(--muted);font-weight:400}
+.bd-reading h3 {margin:5px 0}
+.bd-goal {background:color-mix(in srgb,var(--accent) 10%,var(--panel));border-radius:14px;padding:14px;margin-top:12px}
+.bd-goal svg {color:var(--accent-text)}
+.bd-events>div {position:relative}
+.bd-events>div:first-child {margin-bottom:10px}
+.bd-events>div:not(:first-child,:last-child)::before {content:"";position:absolute;left:25px;top:34px;bottom:-16px;border-left:1px solid var(--line)}
+.battery-day .bd-step {display:grid;position:relative;grid-template-columns:32px minmax(0,1fr);width:100%;gap:10px;text-align:left;background:none;color:var(--text);padding:11px 9px;border-radius:14px}
+.bd-step svg {width:32px;height:32px;padding:7px;background:var(--bg);border-radius:50%;color:var(--accent-text)}
+.bd-step strong {display:block;margin:4px 0}
+.bd-step span span,.bd-extra {font-size:.9rem}
+.bd-step[aria-current=true] {background:color-mix(in srgb,var(--accent) 10%,var(--panel));color:var(--accent-text)}
+.bd-step[aria-current=true] svg {background:var(--accent-text);color:var(--panel)}
+.bd-extra {display:none;padding:6px 10px 10px 50px}
+@media (max-width:760px),(max-height:740px) {
+  .bd-layout .bd-body {position:static}
+}
+@media (max-width:760px) {
+  .battery-day {padding-inline:9px}
+  .battery-day h2 {width:100%;font-size:1.1rem}
+  .bd-layout {grid-template-columns:100%}
+  .bd-layout section {padding:12px}
+  .bd-extra {display:block}
+  .bd-switch button {padding:4px 8px;font-size:.86rem}
+  .bd-switch {margin-right:auto}
+}
+@media (max-height:520px) {.battery-day header {position:static}}

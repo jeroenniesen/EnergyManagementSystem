@@ -1,0 +1,74 @@
+import Foundation
+
+/// Site-local labels come from the host. Elapsed minutes keep both repeated 02:00
+/// intervals distinct on the autumn clock change, including when a user is away.
+public struct BatteryDay: Decodable, Sendable {
+    public struct Point: Decodable, Sendable, Identifiable {
+        public let minute: Int
+        public let time: String
+        public let price: Double?
+        public let soc: Double?
+        public let kind: String
+        public var id: Int { minute }
+    }
+    public struct Event: Decodable, Sendable {
+        public let minute: Int
+        public let time: String
+        public let kind: String
+        public let icon: String
+        public let title: String
+        public let why: String
+        public let detail: String
+        public let target: Double?
+        public let measured: Double?
+    }
+    public struct Goal: Decodable, Sendable {
+        public let target: Double
+        public let due: String
+        public let nextDay: Bool
+        public let status: String
+    }
+    public let date: String
+    public let duration: Int
+    public let now: Int?
+    public let points: [Point]
+    public let events: [Event]
+    public let goal: Goal?
+
+    public var initial: Int {
+        now ?? events.first(where: { $0.kind == "outcome" })?.minute ?? events.last?.minute ?? 0
+    }
+
+    public func nearest(_ minute: Int) -> Point? {
+        points.min { abs($0.minute - minute) < abs($1.minute - minute) }
+    }
+
+    public func eventIndex(at minute: Int) -> Int? {
+        events.lastIndex { $0.minute <= minute }
+    }
+
+    /// The offline demo never requests a real home or reports a missed charge as fact.
+    public static func demo(yesterday: Bool, dutch: Bool) -> BatteryDay {
+        let start = yesterday ? 270 : 615
+        let date = yesterday ? "−1" : ""
+        let points = stride(from: 0, to: 1440, by: 15).map { m in
+            let soc = m <= 450 ? 35 - Double(m)/15 : min(83, 5 + Double(max(0,m-645))*78/285)
+            return Point(minute: m, time: String(format: "%02d:%02d", m/60,m%60),
+                         price: (720..<840).contains(m) ? 0.18 : 0.33, soc: soc,
+                         kind: yesterday || m <= start ? "actual" : "planned")
+        }
+        let choices = [
+            Event(minute: 450, time: "07:30", kind: "actual", icon: "hold",
+                  title: dutch ? "Reserve bereikt" : "At reserve",
+                  why: dutch ? "De batterij stopte met leveren bij 5%." : "The battery stopped supplying power at 5%.",
+                  detail: "", target: nil, measured: 5),
+            Event(minute: 765, time: "12:45", kind: yesterday ? "actual" : "planned", icon: "grid_charge",
+                  title: dutch ? "Laden uit het net" : "Charging from the grid",
+                  why: dutch ? "Stroom kost hier 18 cent per kWh." : "Power costs 18 cents per kWh here.",
+                  detail: dutch ? "Later kost stroom 33 cent per kWh." : "Later it costs 33 cents per kWh.",
+                  target: nil, measured: nil)
+        ]
+        return BatteryDay(date: date, duration: 1440, now: yesterday ? nil : start, points: points,
+                          events: choices, goal: nil)
+    }
+}

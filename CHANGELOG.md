@@ -5,6 +5,12 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+- Open **Explore the day** from **My day** on the web or iPhone. Move through today's plan
+  or yesterday's readings, prices and charge outcomes. The timeline distinguishes
+  measurements from advice, decisions and forecasts. Update the EMS host and app together.
+
 ## [0.12.0] - 2026-12-16
 
 - Follow battery decisions in chronological order on web and iPhone. The dashboard shows
