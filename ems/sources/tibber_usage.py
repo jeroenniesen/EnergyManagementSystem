@@ -7,14 +7,23 @@ a day, so today is never asked for.
 
 Tibber asks clients to cache this data locally: a day older than `_FINAL_AFTER` is kept for a
 year in the cache store; a recent or missing day is re-asked after `_RECENT_TTL`. A window is
-fetched in chunks of at most 31 days (the API cap for DAILY). Network I/O is injectable.
+fetched in runs of at most 30 days, asking one node more than the run so a run is complete
+whether Tibber's `after` cursor counts its own day or not. The cache is keyed per Tibber account
+(a hash of the token) and home, so a new token never shows another account's figures.
+
+The token is shared with the price fetch that the planner needs, so this reader is kept cheap:
+it never asks further back than `_MAX_HISTORY` and, after a failed fetch, does not ask Tibber
+again for `_ERROR_COOLDOWN`. Network I/O and the clock are injectable.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import threading
+import time as _time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -24,8 +33,10 @@ from ems.sources.tibber import ENDPOINT, GraphQLPost, _default_post
 
 _log = logging.getLogger("ems.sources.tibber_usage")
 
-_MAX_DAYS = 31  # Tibber's cap for resolution DAILY
+_MAX_DAYS = 30  # per run; the request asks one node more, staying within 31 (DAILY cap)
 _MAX_REQUESTS = 13  # a full year in one visit, at most
+_MAX_HISTORY = timedelta(days=3 * 366)  # never ask Tibber further back than this
+_ERROR_COOLDOWN = 300.0  # seconds without Tibber calls after a failed fetch
 _FINAL_AFTER = timedelta(days=3)  # older days no longer change
 _FINAL_TTL = timedelta(days=400)
 _RECENT_TTL = timedelta(hours=6)
@@ -123,9 +134,15 @@ class TibberUsageReader:
         self._post = http_post or _default_post
         self._lock = threading.Lock()
         self._memory: dict[str, str] = {}  # used when no cache store is wired (tests, mock)
+        self._monotonic: Callable[[], float] = _time.monotonic
+        self._failed_at: float | None = None
 
-    def _get(self, day: date) -> tuple[bool, DayUsage | None]:
-        key = _KEY + day.isoformat()
+    def _key(self, token: str, day: date) -> str:
+        account = hashlib.sha256(token.encode()).hexdigest()[:16]
+        return f"{_KEY}{account}:{self.home_index}:{day.isoformat()}"
+
+    def _get(self, token: str, day: date) -> tuple[bool, DayUsage | None]:
+        key = self._key(token, day)
         raw = self._cache.get(key) if self._cache is not None else self._memory.get(key)
         if raw is None:
             return False, None
@@ -135,8 +152,8 @@ class TibberUsageReader:
             return False, None
         return True, (DayUsage(**obj) if obj else None)
 
-    def _put(self, day: date, usage: DayUsage | None, today: date) -> None:
-        key = _KEY + day.isoformat()
+    def _put(self, token: str, day: date, usage: DayUsage | None, today: date) -> None:
+        key = self._key(token, day)
         raw = json.dumps(asdict(usage) if usage else None)
         old = today - day >= _FINAL_AFTER
         ttl = (_RECENT_TTL if not old else _FINAL_TTL if usage else _EMPTY_OLD_TTL).total_seconds()
@@ -149,8 +166,10 @@ class TibberUsageReader:
             self._memory[key] = raw
 
     def days(self, token: str, first: date, last: date, today: date) -> list[DayUsage]:
-        """Billed days in [first, last], never today or later. Raises on a failed fetch."""
+        """Billed days in [first, last], never today or later, never before `_MAX_HISTORY`.
+        Raises on a failed fetch, and during `_ERROR_COOLDOWN` after one when a day is missing."""
         last = min(last, today - timedelta(days=1))
+        first = max(first, today - _MAX_HISTORY)
         if not token or last < first:
             return []
         wanted = [first + timedelta(days=i) for i in range((last - first).days + 1)]
@@ -158,20 +177,30 @@ class TibberUsageReader:
             found: dict[date, DayUsage | None] = {}
             missing: list[date] = []
             for d in wanted:
-                hit, usage = self._get(d)
+                hit, usage = self._get(token, d)
                 if hit:
                     found[d] = usage
                 else:
                     missing.append(d)
-            for run in _chunks(missing)[:_MAX_REQUESTS]:
-                data = self._post(self.endpoint, token, {
-                    "query": USAGE_QUERY,
-                    "variables": {"after": cursor_for(run[0], self.tz), "n": len(run)},
-                })
+            runs = _chunks(missing)[:_MAX_REQUESTS]
+            if runs and self._failed_at is not None:
+                if self._monotonic() - self._failed_at < _ERROR_COOLDOWN:
+                    raise RuntimeError("Tibber usage: cooling down after a failed fetch")
+                self._failed_at = None
+            for run in runs:
+                try:
+                    data = self._post(self.endpoint, token, {
+                        "query": USAGE_QUERY,
+                        # One node more than the run: complete whether `after` is inclusive.
+                        "variables": {"after": cursor_for(run[0], self.tz), "n": len(run) + 1},
+                    })
+                except Exception:
+                    self._failed_at = self._monotonic()
+                    raise
                 got = parse_usage(data, self.home_index)
                 for d in run:
                     usage = got.get(d.isoformat())
-                    self._put(d, usage, today)
+                    self._put(token, d, usage, today)
                     found[d] = usage
         return [u for d in wanted if (u := found.get(d)) is not None]
 

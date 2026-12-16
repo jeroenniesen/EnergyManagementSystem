@@ -280,4 +280,6 @@ allowlist): what Tibber billed for the report window. Returns `period`, `label`,
 `days_with_data`, `through` (last billed day), `import_kwh`, `cost_eur` (incl. VAT, no fixed
 fees), `export_kwh`, `profit_eur`, `net_eur` (cost − profit) and `days[]`. Tibber's data runs
 about a day behind; today is never asked. Days are cached in the cache store (final days for a
-year, recent or missing ones for 6 h); a window is fetched in chunks of at most 31 days.
+year, recent or missing ones for 6 h), per Tibber account and home; a window is fetched in runs
+of at most 30 days. Days more than three years back are never asked, and after a failed fetch
+Tibber is left alone for 5 minutes (the token is shared with the price fetch).

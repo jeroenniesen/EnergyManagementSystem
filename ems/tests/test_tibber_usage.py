@@ -35,14 +35,15 @@ def _payload(first: date, n: int) -> dict:
 class FakeTibber:
     """Answers like Tibber: `first` daily nodes after the cursor, nothing for today or later."""
 
-    def __init__(self, today: date) -> None:
+    def __init__(self, today: date, *, inclusive: bool = False) -> None:
         self.today = today
+        self.inclusive = inclusive  # if Tibber's `after` counted its own day
         self.calls: list[dict] = []
 
     def __call__(self, url, token, body):
         self.calls.append(body["variables"])
         ts = base64.b64decode(body["variables"]["after"]).decode()
-        start = datetime.fromisoformat(ts).date() + timedelta(days=1)
+        start = datetime.fromisoformat(ts).date() + timedelta(days=0 if self.inclusive else 1)
         n = min(body["variables"]["n"], max(0, (self.today - start).days))
         return _payload(start, n)
 
@@ -68,10 +69,10 @@ def test_parse_usage_skips_empty_nodes_and_bad_data():
     assert parse_usage({}) == {}
 
 
-def test_chunks_split_runs_and_cap_at_31_days():
+def test_chunks_split_runs_and_cap_at_30_days():
     days = [date(2026, 1, 1) + timedelta(days=i) for i in range(40)] + [date(2026, 3, 1)]
     runs = _chunks(days)
-    assert [len(r) for r in runs] == [31, 9, 1]
+    assert [len(r) for r in runs] == [30, 10, 1]
 
 
 def test_reader_fetches_once_then_serves_from_cache():
@@ -80,7 +81,8 @@ def test_reader_fetches_once_then_serves_from_cache():
     reader = TibberUsageReader(tz=AMS, http_post=fake)
     got = reader.days("tok", date(2026, 12, 1), date(2026, 12, 31), today)
     assert [d.day for d in got][0] == "2026-12-01" and got[-1].day == "2026-12-14"
-    assert len(fake.calls) == 1 and fake.calls[0]["n"] == 14  # never asks for today
+    # One node more than the 14 missing days; Tibber has nothing for today, so none is used.
+    assert len(fake.calls) == 1 and fake.calls[0]["n"] == 15
     reader.days("tok", date(2026, 12, 1), date(2026, 12, 31), today)
     assert len(fake.calls) == 1
 
@@ -90,8 +92,59 @@ def test_reader_chunks_a_year():
     fake = FakeTibber(today)
     got = TibberUsageReader(tz=AMS, http_post=fake).days(
         "tok", date(2026, 1, 1), date(2026, 12, 31), today)
-    assert len(got) == 365 and len(fake.calls) == 12
+    assert len(got) == 365 and len(fake.calls) == 13
     assert all(c["n"] <= 31 for c in fake.calls)
+
+
+def test_reader_is_complete_when_the_cursor_counts_its_own_day():
+    today = date(2027, 1, 1)
+    fake = FakeTibber(today, inclusive=True)
+    got = TibberUsageReader(tz=AMS, http_post=fake).days(
+        "tok", date(2026, 1, 1), date(2026, 12, 31), today)
+    assert len(got) == 365  # no run loses its last day
+
+
+def test_cache_is_per_tibber_account():
+    today = date(2026, 12, 15)
+    fake = FakeTibber(today)
+    reader = TibberUsageReader(tz=AMS, http_post=fake)
+    reader.days("old-token", date(2026, 12, 1), date(2026, 12, 10), today)
+    reader.days("new-token", date(2026, 12, 1), date(2026, 12, 10), today)
+    assert len(fake.calls) == 2  # the new account is asked, not served the old one's days
+    assert not any("old-token" in k or "new-token" in k for k in reader._memory)
+
+
+def test_reader_never_asks_further_back_than_the_history_cap():
+    today = date(2026, 12, 15)
+    fake = FakeTibber(today)
+    reader = TibberUsageReader(tz=AMS, http_post=fake)
+    assert reader.days("tok", date(2001, 1, 1), date(2001, 12, 31), today) == []
+    assert fake.calls == []
+
+
+def test_reader_cools_down_after_a_failed_fetch():
+    today = date(2026, 12, 15)
+    calls: list[int] = []
+    clock = [1000.0]
+
+    def boom(u, t, b):
+        calls.append(1)
+        raise RuntimeError("429")
+
+    reader = TibberUsageReader(tz=AMS, http_post=boom)
+    reader._monotonic = lambda: clock[0]
+    for _ in range(3):
+        try:
+            reader.days("tok", date(2026, 12, 1), date(2026, 12, 10), today)
+        except RuntimeError:
+            pass
+    assert len(calls) == 1
+    clock[0] += 301
+    try:
+        reader.days("tok", date(2026, 12, 1), date(2026, 12, 10), today)
+    except RuntimeError:
+        pass
+    assert len(calls) == 2
 
 
 def test_reader_without_token_or_future_window_asks_nothing():
