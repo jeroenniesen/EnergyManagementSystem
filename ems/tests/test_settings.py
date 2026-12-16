@@ -658,3 +658,24 @@ def test_ev_skip_date_validate_rejects_invalid_iso():
     clean, errors = validate_settings({"ev.skip_date": "2026-12-31"})
     assert errors == {}
     assert clean["ev.skip_date"] == "2026-12-31"
+
+
+def test_explainer_key_must_clear_only_on_another_origin_without_a_new_key():
+    from ems.settings import explainer_key_must_clear
+
+    cur = {"explainer.base_url": "https://api.minimax.io/v1", "explainer.api_key": "k"}
+    assert explainer_key_must_clear(cur, {"explainer.base_url": "https://evil.example/v1"})
+    assert explainer_key_must_clear(cur, {"explainer.base_url": "http://api.minimax.io/v1"})
+    assert explainer_key_must_clear(cur, {"explainer.base_url": "https://api.minimax.io:8443"})
+    # Same origin (default port spelled out, other path) keeps it.
+    assert not explainer_key_must_clear(
+        cur, {"explainer.base_url": "https://API.minimax.io:443/v2"})
+    # A save that brings its own key, or a save that does not touch the URL, keeps it.
+    assert not explainer_key_must_clear(
+        cur, {"explainer.base_url": "https://evil.example/v1", "explainer.api_key": "new"})
+    assert not explainer_key_must_clear(cur, {"explainer.mode": "external_llm"})
+    # No key stored: nothing to protect.
+    assert not explainer_key_must_clear(
+        {**cur, "explainer.api_key": ""}, {"explainer.base_url": "https://evil.example"})
+    # Blanking the endpoint also drops the key: no server left to trust with it.
+    assert explainer_key_must_clear(cur, {"explainer.base_url": ""})
