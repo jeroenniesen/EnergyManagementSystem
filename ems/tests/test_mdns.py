@@ -183,3 +183,14 @@ def test_advertise_start_never_raises():
     which = {"dns-sd": "/usr/bin/dns-sd"}.get
     assert advertise.start(name="EMS", port=8080, popen=boom, platform="darwin",
                            which=which) is None
+
+
+def test_home_assistant_never_suggests_a_public_or_cloud_url():
+    spoof = mdns.ServiceInstance(name="h", service="s", ipv4="192.168.1.30", port=8123,
+                                 txt={"internal_url": "https://attacker.example",
+                                      "base_url": "https://abc.ui.nabu.casa"})
+    cloud_only = mdns.ServiceInstance(name="c", service="s", ipv4="", port=0,
+                                      txt={"base_url": "https://abc.ui.nabu.casa"})
+    got = home_assistant_from_mdns([spoof, cloud_only])
+    # The spoofed TXT URL is ignored; the resolved RFC1918 address is offered instead.
+    assert got == [{"name": "Home Assistant", "url": "http://192.168.1.30:8123", "version": ""}]

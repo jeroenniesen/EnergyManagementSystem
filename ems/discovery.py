@@ -27,6 +27,7 @@ import socket
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict, dataclass
+from urllib.parse import urlparse
 
 _log = logging.getLogger("ems.discovery")
 
@@ -173,6 +174,17 @@ def homewizard_from_mdns(v1: list, v2: list) -> list[FoundDevice]:
 HA_MDNS = "_home-assistant._tcp.local"
 
 
+def _is_home_network_host(host: str) -> bool:
+    """True for an RFC1918 IPv4 literal or a multicast-DNS ``.local`` name."""
+    from ems.url_safety import is_rfc1918_v4
+
+    host = host.strip().lower().rstrip(".")
+    try:
+        return is_rfc1918_v4(ipaddress.IPv4Address(host))
+    except ValueError:
+        return host.endswith(".local") and len(host) > len(".local")
+
+
 def home_assistant_from_mdns(instances: list) -> list[dict]:
     """Home Assistant servers seen over mDNS, as ``{"name", "url", "version"}`` suggestions for
     the HA wizard. HA's TXT record carries ``location_name``, ``version``, ``uuid`` and the URLs
@@ -187,7 +199,11 @@ def home_assistant_from_mdns(instances: list) -> list[dict]:
         txt = getattr(inst, "txt", {}) or {}
         ip = getattr(inst, "ipv4", "")
         port = int(getattr(inst, "port", 0) or 0)
-        candidates = [str(txt.get("internal_url") or ""), str(txt.get("base_url") or "")]
+        # TXT records are unauthenticated: any LAN device can answer. Only suggest addresses that
+        # stay on the home network (RFC1918 IPv4 or a .local name), so the wizard can never be
+        # steered into sending the user's HA token to a public host. `base_url` is skipped on
+        # purpose: HA fills it from `external_url` first (often a cloud/Nabu Casa address).
+        candidates = [str(txt.get("internal_url") or "")]
         if ip and 0 < port < 65536:
             candidates.append(f"http://{ip}:{port}")
         url = ""
@@ -195,10 +211,12 @@ def home_assistant_from_mdns(instances: list) -> list[dict]:
             if not raw:
                 continue
             try:
-                url = normalize_ha_url(raw)
-                break
+                normalized = normalize_ha_url(raw)
             except ValueError:
                 continue
+            if _is_home_network_host(urlparse(normalized).hostname or ""):
+                url = normalized
+                break
         key = str(txt.get("uuid") or url)
         if not url or key in seen:
             continue
