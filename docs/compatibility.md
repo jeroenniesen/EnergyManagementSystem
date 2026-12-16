@@ -76,6 +76,9 @@ a drop-in for arbitrary inverters, fixed tariffs, or charger control.
 | **Solar production** | HomeWizard **kWh** (`HWE-KWH1` / `HWE-KWH3`) | Production = magnitude of meter power; confirm which meter is solar at setup. |
 | **EV / car load** (optional) | HomeWizard **kWh** (often 3-phase) | Used for load reconstruction, Insights, and EV advice — not for charger control. |
 | **Gas** (optional) | HomeWizard P1 `total_gas_m3` | Fed into Insights CO₂ reporting when present. |
+| **Energy counters** | Cumulative kWh registers of the P1 (incl. low/normal tariff), solar and car meters | Daily grid, solar and car kWh come from counter deltas when they bracket the day (≤ 2 h gaps, no reset); otherwise the power-sample estimate. Money figures still use power samples. |
+
+**Discovery:** setup's *Find devices* sweeps the local /24 and asks mDNS once for `_hwenergy._tcp` and `_homewizard._tcp`, so it can name a HomeWizard meter whose *Local API* is still off. EMS reads the v1 API; v2 (token) is not used yet.
 
 **Not supported as first-class adapters:** DSMR USB sticks alone, Shelly EM, Youless, generic Modbus meters, CT-only clamps. You *could* mirror values into something EMS already reads, but there is **no** shipped adapter for those brands.
 

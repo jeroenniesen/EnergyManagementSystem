@@ -114,6 +114,7 @@ class Recorder:
         await self._persist_forecast(now)
         await self._persist_plan(now)
         await self._persist_gas(now, raw)
+        await self._persist_meter_counters(now, raw)
         await self._persist_carbon(now)
 
     async def _persist_prices(self) -> None:
@@ -191,6 +192,19 @@ class Recorder:
             await self.store.record_gas(now.astimezone(UTC).isoformat(), float(raw.total_gas_m3))
         except Exception as exc:
             _log.warning("gas persist failed (non-fatal): %s: %s", type(exc).__name__, exc)
+
+    async def _persist_meter_counters(self, now: datetime, raw: RawSample) -> None:
+        """Record the meters' cumulative kWh registers read this cycle (exact daily totals,
+        `ems.meter_counters`). Best-effort: a store failure must never kill the cycle — the
+        rollup then bridges the gap or falls back to the power-based estimate."""
+        counters = getattr(raw, "meter_counters", ())
+        if not counters:
+            return
+        try:
+            await self.store.record_meter_counters(now.astimezone(UTC).isoformat(), counters)
+        except Exception as exc:
+            _log.warning("meter counter persist failed (non-fatal): %s: %s",
+                         type(exc).__name__, exc)
 
     async def _persist_carbon(self, now: datetime) -> None:
         """Roadmap F3: upsert the current grid CO2 intensity into the CURRENT 15-min slot (floor

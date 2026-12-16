@@ -15,7 +15,8 @@ import logging
 from collections.abc import Callable
 from typing import Protocol
 
-from ems.domain import RawSample
+from ems.domain import MeterCounter, RawSample
+from ems.meter_counters import counters_from_payload
 
 _log = logging.getLogger("ems.sources.live")
 
@@ -115,6 +116,8 @@ class LiveSource:
     def read_sample(self) -> tuple[RawSample, set[str]]:
         fresh: set[str] = set()
         p1_payload: dict | None = None
+        # Raw payloads of the meters read OK this cycle, for their cumulative kWh registers.
+        payloads: dict[str, dict] = {}
 
         def attempt(signal: str, read: Callable[[], float]) -> None:
             try:
@@ -129,13 +132,21 @@ class LiveSource:
         def read_p1() -> dict:
             nonlocal p1_payload
             p1_payload = self.p1.read()
+            payloads["p1"] = p1_payload
             return p1_payload
+
+        def read_meter(role: str, meter: HomeWizardMeter) -> dict:
+            payload = meter.read()
+            payloads[role] = payload
+            return payload
 
         attempt("grid", lambda: grid_w(read_p1()))
         if self.solar is not None:
-            attempt("solar", lambda: solar_w(self.solar.read()))
+            solar_meter = self.solar
+            attempt("solar", lambda: solar_w(read_meter("solar", solar_meter)))
         if self.car is not None:
-            attempt("ev", lambda: ev_w(self.car.read()))
+            car_meter = self.car
+            attempt("ev", lambda: ev_w(read_meter("car", car_meter)))
         if self.battery is not None:
             try:
                 power_w, soc = self.battery.read_power_soc()
@@ -155,6 +166,21 @@ class LiveSource:
         except Exception as exc:
             _log.warning("gas signal read failed (%s: %s); reporting no gas reading",
                          type(exc).__name__, exc)
+        # Counters are best-effort and NOT freshness signals: a payload without registers, or one
+        # that fails to parse, just records nothing (daily totals fall back to power-based).
+        counters: list[MeterCounter] = []
+        for role in ("p1", "solar", "car"):
+            payload = payloads.get(role)
+            if payload is None:
+                continue
+            try:
+                counter = counters_from_payload(role, payload)
+            except Exception as exc:
+                _log.warning("meter counter parse failed for %s (%s: %s)",
+                             role, type(exc).__name__, exc)
+                continue
+            if counter is not None:
+                counters.append(counter)
         sample = RawSample(
             grid_power_w=self._last["grid"],
             solar_power_w=self._last["solar"],
@@ -162,6 +188,7 @@ class LiveSource:
             ev_power_w=self._last["ev"],
             soc_pct=self._last["soc"],
             total_gas_m3=gas_value,
+            meter_counters=tuple(counters),
         )
         return sample, fresh
 
