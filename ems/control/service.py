@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ems.battery_limits import can_plan_must_charge, effective_floor_from_settings
 from ems.clock import Clock, SystemClock
 from ems.consumers.start_advice import accepted_load_bump_w, accepted_windows_revision
 from ems.control.car_mode import (
@@ -486,6 +487,9 @@ class ControlContext:
     # write starts in the sub-second window before the process actually exits (checked atomically
     # atomically with every writer reservation inside command_fence). A pure "stop work" flag.
     draining: bool = False
+    # Single probe result shared by goal admission, planning and validation. Drivers need
+    # only return a report from probe(), never maintain a separate cache for the planner.
+    capability: CapabilityReport | None = None
     # Resident must-charge override (#322). ``rec`` is a MustChargeOverride or None; ``warning``
     # is the latest unreachable-target reason from the planner (display only).
     must_charge_box: dict[str, Any] = field(
@@ -902,19 +906,8 @@ class ControlService:
         return s is not None and float(s.ev_power_w) > self._settings[
             "control.car_charging_threshold_w"]
 
-    def _cached_capability(self) -> CapabilityReport | None:
-        driver = getattr(self._controller, "driver", None) if self._controller is not None else None
-        cached = getattr(driver, "_capabilities", None) if driver is not None else None
-        if isinstance(cached, CapabilityReport):
-            return cached
-        return None
-
     def effective_floor_soc(self) -> float:
-        from ems.battery_limits import effective_floor_from_settings
-
-        return effective_floor_from_settings(
-            self._settings, capability=self._cached_capability(),
-        )
+        return effective_floor_from_settings(self._settings, capability=self._ctx.capability)
 
     def planner_cfg_from(self, s: dict) -> PlannerConfig:
         return PlannerConfig(
@@ -971,15 +964,10 @@ class ControlService:
 
     def adaptive_cfg(self) -> AdaptiveConfig:
         s = self._settings
-        cap = self._cached_capability()
-        cap_ready = (
-            cap is not None
-            and cap.supports_grid_charge
-            and cap.max_charge_w > 0
-        )
+        cap = self._ctx.capability
         device_min = cap.min_target_soc if cap is not None and cap.min_target_soc > 0 else None
         target_soc = float(s.get("planner.must_charge_target_soc", 30.0))
-        floor = self.effective_floor_soc()
+        floor = effective_floor_from_settings(s, capability=cap)
         resident_target, resident_deadline, timed = self._resident_must_charge_inputs()
         if device_min is not None:
             target_soc = max(floor, device_min, min(100.0, target_soc))
@@ -987,7 +975,7 @@ class ControlService:
             target_soc = max(floor, min(100.0, target_soc))
         return AdaptiveConfig(
             usable_kwh=s["battery.usable_kwh"],
-            reserve_soc_pct=self.effective_floor_soc(),
+            reserve_soc_pct=floor,
             round_trip_efficiency=s["planner.round_trip_efficiency"],
             max_charge_w=s["battery.max_charge_w"],
             degradation_eur_per_kwh=s["planner.degradation_eur_per_kwh"],
@@ -1003,7 +991,7 @@ class ControlService:
                 s.get("planner.must_charge_max_price_eur_per_kwh", 0.40),
             ),
             must_charge_buffer_pp=float(s.get("planner.must_charge_buffer_pp", 10.0)),
-            must_charge_capability_ready=cap_ready,
+            must_charge_capability_ready=can_plan_must_charge(cap),
             must_charge_device_min_target_soc=device_min,
             resident_must_charge_target_soc=resident_target,
             resident_must_charge_deadline=resident_deadline,
@@ -1345,11 +1333,11 @@ class ControlService:
         # B-22/B-16/#437: if remaining buy slots can't hit the committed target, size the buy
         # setpoint from the GRID_CHARGE window peak (≥ measured), not SoC-at-deadline.
         # #245: never honest-partial below the device SoC write floor (Indevolt 5%). Prefer a
-        # cached CapabilityReport on the driver; fall back to DEFAULT_MIN_TARGET_SOC_PCT.
+        # cached probe result; fall back to DEFAULT_MIN_TARGET_SOC_PCT.
         from ems.battery_limits import device_min_target_soc
 
-        cap = self._cached_capability()
-        floor = self.effective_floor_soc()
+        cap = self._ctx.capability
+        floor = effective_floor_from_settings(self._settings, capability=cap)
         projected = self._project_plan(recovered, now, soc)
         recovered = mark_floor_holds(recovered, projected, floor, start_soc_pct=soc)
         recovered = honest_partial_from_projection(

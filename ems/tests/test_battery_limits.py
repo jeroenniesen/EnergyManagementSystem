@@ -1,10 +1,12 @@
 """#245: align reserve / honest-partial floors with capability.min_target_soc."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from ems.battery_limits import (
     DEFAULT_MIN_TARGET_SOC_PCT,
+    can_plan_must_charge,
     device_min_target_soc,
     effective_floor_soc,
     soc_control_floor,
@@ -35,6 +37,14 @@ CAP = CapabilityReport(
     supports_grid_charge=True,
     min_target_soc=5.0,
 )
+
+
+def test_must_charge_requires_a_complete_grid_charge_report():
+    assert can_plan_must_charge(CAP)
+    assert not can_plan_must_charge(None)
+    assert not can_plan_must_charge(replace(CAP, supports_grid_charge=False))
+    assert not can_plan_must_charge(replace(CAP, max_charge_w=0))
+    assert not can_plan_must_charge(replace(CAP, min_target_soc=0))
 
 
 def test_settings_schema_floors_min_reserve_at_device_min():

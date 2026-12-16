@@ -1,7 +1,8 @@
 import asyncio
 import logging
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
@@ -13,11 +14,14 @@ from ems.control.override_must_charge import (
     AUDIT_START,
     WATCH_ONLY_TEXT,
 )
+from ems.domain import BatteryIntent
 from ems.freshness import FreshnessTracker
 from ems.lifecycle import Lifecycle
 from ems.sense import SIGNALS
 from ems.sources.battery import MockBatteryDriver
 from ems.sources.forecast import MockSolarForecastSource
+from ems.sources.indevolt import K_CAPACITY, K_METER_CONN, K_MODE, IndevoltReadClient
+from ems.sources.indevolt_driver import IndevoltBatteryDriver
 from ems.sources.mock import MockSource
 from ems.sources.prices import MockPriceSource
 from ems.storage.audit import AuditStore
@@ -189,6 +193,7 @@ class _StepClock:
 
 def _must_app(
     tmp_path, *, clock=None, price_source=None, controller=None, with_prices=True, freshness=None,
+    source=None,
 ):
     db = str(tmp_path / "ems.sqlite")
     clock = clock or _StepClock(_WHEN)
@@ -197,7 +202,8 @@ def _must_app(
     if controller is None and with_prices:
         controller = ModeController(MockBatteryDriver(), Lifecycle(dry_run=True), dry_run=True)
     return create_app(
-        MockSource(), dry_run=True, dev_mode="mock", tz=_AMS, clock=clock, freshness=freshness,
+        source or MockSource(), dry_run=True, dev_mode="mock", tz=_AMS, clock=clock,
+        freshness=freshness,
         store=HistoryStore(db),
         override_store=SettingsStore(db, table="runtime_state"),
         settings_store=SettingsStore(db),
@@ -215,6 +221,116 @@ def _widen_caps(client: TestClient) -> None:
         "planner.daily_min_savings_eur": 0,
     })
     assert saved.status_code == 200
+
+
+def _indevolt_goal_app(tmp_path):
+    """Real two-tower driver with simulated reads. Winter prices do not warrant trading."""
+    clock = _StepClock(datetime(2026, 12, 16, 12, 36, 53, tzinfo=UTC))
+    reader = Mock(spec=IndevoltReadClient)
+    reader.read_keys.return_value = {str(K_CAPACITY): 5.4, str(K_MODE): 1, str(K_METER_CONN): 1000}
+    driver = IndevoltBatteryDriver("192.0.2.1", extra_ips=["192.0.2.2"], reader=reader)
+    controller = ModeController(driver, Lifecycle(dry_run=True), dry_run=True)
+    source = Mock(spec=MockSource)
+    source.read.return_value = replace(MockSource().read(), soc_pct=5.0, battery_power_w=0.0)
+    fresh = FreshnessTracker()
+    fresh.register(*SIGNALS)
+
+    class WinterPrices(MockPriceSource):
+        def slots(self):
+            def price(start):
+                return 0.31 if time(13, 45) <= start.time() < time(15, 15) else 0.35
+
+            return [replace(p, eur_per_kwh=price(p.start)) for p in super().slots()]
+
+    settings = SettingsStore(str(tmp_path / "ems.sqlite"))
+    asyncio.run(settings.init())
+    asyncio.run(settings.set_many({
+        "strategy.mode": "winter", "battery.max_charge_w": 4000, "battery.usable_kwh": 10.8,
+    }))
+    app = _must_app(
+        tmp_path, clock=clock, controller=controller, source=source, freshness=fresh,
+        price_source=WinterPrices(_AMS, clock=clock.now_utc),
+    )
+    return app, clock, reader, fresh
+
+
+def test_indevolt_goal_overrides_winter_no_trade_and_reaches_control(tmp_path):
+    app, clock, reader, fresh = _indevolt_goal_app(tmp_path)
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        baseline = svc.current_plan(clock.instant)[2]
+        assert baseline.strategy == "winter"
+        assert "no-trade" in baseline.intent_at(clock.instant).reason
+        goal = {"target_soc": 50, "deadline": "16:00", "keep_until_deadline": True}
+        response = c.post("/api/override/must-charge", json=goal)
+        assert response.status_code == 200 and response.json()["active"]
+        deadline = datetime(2026, 12, 16, 15, tzinfo=UTC)
+        assert response.json()["deadline"] == deadline.isoformat()
+        plan = svc.current_plan(clock.instant)[2]
+        buys = [s for s in plan.slots if s.intent == BatteryIntent.GRID_CHARGE_TO_TARGET]
+        assert [s.start.astimezone(_AMS).strftime("%H:%M") for s in buys] == [
+            "13:45", "14:00", "14:15", "14:30", "14:45", "15:00",
+        ]
+        assert all(s.target_soc == 50 and s.deadline == deadline for s in buys)
+        clock.instant = datetime(2026, 12, 16, 12, 46, 41, tzinfo=UTC)
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        intent, _, _, target, watts, _, _ = svc.effective_intent(clock.instant)
+        assert (intent, target, watts) == (BatteryIntent.GRID_CHARGE_TO_TARGET, 50, 4000)
+        assert reader.read_keys.call_count == 1  # only the startup probe
+
+
+def test_indevolt_saved_goal_uses_startup_retry_without_resubmission(tmp_path):
+    app, _, _, _ = _indevolt_goal_app(tmp_path)
+    with TestClient(app) as c:
+        goal = {"target_soc": 50, "deadline": "16:00", "keep_until_deadline": True}
+        assert c.post("/api/override/must-charge", json=goal).status_code == 200
+
+    # Restart into the charge window. The settings probe fails, the startup retry succeeds.
+    app, clock, reader, fresh = _indevolt_goal_app(tmp_path)
+    reader.read_keys.side_effect = [{}, reader.read_keys.return_value]
+    clock.instant = datetime(2026, 12, 16, 13, 5, tzinfo=UTC)
+    for signal in SIGNALS:
+        fresh.mark(signal, clock.instant)
+    with TestClient(app) as c:
+        assert c.get("/api/override/must-charge").json()["active"]
+        svc = app.state.control_service
+        intent, _, _, target, watts, _, _ = svc.effective_intent(clock.instant)
+        assert (intent, target, watts) == (BatteryIntent.GRID_CHARGE_TO_TARGET, 50, 4000)
+        assert reader.read_keys.call_count == 2
+
+
+def test_indevolt_goal_follows_failed_and_recovered_settings_probe(tmp_path):
+    app, clock, reader, _ = _indevolt_goal_app(tmp_path)
+    path = "/api/override/must-charge"
+    goal = {"target_soc": 50, "deadline": "16:00", "keep_until_deadline": True}
+    with TestClient(app) as c:
+        svc = app.state.control_service
+
+        def charge_slots():
+            plan = svc.current_plan(clock.instant)[2]
+            return [s for s in plan.slots if s.intent == BatteryIntent.GRID_CHARGE_TO_TARGET]
+
+        assert c.post(path, json=goal).status_code == 200
+        assert {s.power_w for s in charge_slots()} == {4000}
+        # A failed refresh must not keep the previous capability or the cached charge plan.
+        good = reader.read_keys.return_value
+        reader.read_keys.return_value = {}
+        assert c.post("/api/settings", json={"battery.max_charge_w": 3200}).status_code == 200
+        assert not svc.adaptive_cfg().must_charge_capability_ready
+        assert svc.adaptive_cfg().must_charge_device_min_target_soc is None
+        assert not charge_slots()
+        assert c.get(path).json()["warning"] == "geen sturing"
+        assert c.post(path, json=goal).status_code == 422
+
+        reader.read_keys.return_value = good
+        assert c.post("/api/settings", json={"battery.max_charge_w": 3500}).status_code == 200
+        assert svc.adaptive_cfg().must_charge_device_min_target_soc == 5
+        assert {s.power_w for s in charge_slots()} == {3500}
+        assert c.get(path).json()["warning"] is None
+        assert reader.read_keys.call_count == 3
 
 
 def test_must_charge_post_plans_cheapest_slots_before_deadline(tmp_path):

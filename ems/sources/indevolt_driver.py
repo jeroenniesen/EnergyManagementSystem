@@ -140,12 +140,8 @@ class IndevoltBatteryDriver:
     """BatteryDriver for the real Indevolt. Reads via IndevoltReadClient; writes via SetData ONLY
     when explicitly armed AND a real transport is injected (neither true in the default wiring).
 
-    CLUSTER WRITES: the command is written to EVERY tower (master + slaves), not just the master.
-    An Indevolt cluster does NOT relay real-time-control from the master to its slaves — verified
-    live: commanding only the master leaves the slave self-consuming, which the cluster-mismatch
-    audit flagged ("1 tower NOT following the commanded charge"). Each tower is an independent
-    OpenData endpoint, so we command each one. The cluster's requested power is split evenly across
-    towers so the total matches what the planner sized."""
+    The master receives real-time commands for the full cluster power. Returning to AUTO
+    addresses every tower individually. See apply() for the cluster protocol."""
 
     def __init__(
         self,
@@ -166,7 +162,7 @@ class IndevoltBatteryDriver:
     ) -> None:
         self.ip = ip
         # Master first, then any slave towers; de-duped, blanks dropped. Reads still come from the
-        # master via `reader`; WRITES fan out to every IP in this list.
+        # master via `reader`. AUTO needs a transport for each IP in the cluster.
         ips: list[str] = []
         for candidate in (ip, *extra_ips):
             a = (candidate or "").strip()

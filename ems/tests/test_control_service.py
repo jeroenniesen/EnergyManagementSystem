@@ -218,9 +218,9 @@ def test_expected_ev_exogenous_active_skip_reduces_positive_ev_load_to_zero():
 def test_adaptive_cfg_uses_effective_floor_when_device_above_reserve():
     """#310 / F-16a: planner cfgs use max(user reserve, probed min_target_soc)."""
     driver = MockBatteryDriver()
-    driver._capabilities = replace(driver._capabilities, min_target_soc=6.0)
     controller = _controlling_controller(driver)
-    svc, _ = _service(controller)
+    svc, ctx = _service(controller)
+    ctx.capability = replace(driver.probe(), min_target_soc=6.0)
     svc._settings["battery.min_reserve_soc"] = 5.0
     assert svc.effective_floor_soc() == 6.0
     assert svc.adaptive_cfg().reserve_soc_pct == 6.0
