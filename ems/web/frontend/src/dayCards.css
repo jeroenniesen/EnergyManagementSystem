@@ -1,0 +1,27 @@
+.my-day { margin-bottom:16px; overflow-wrap:anywhere; }
+.day-heading, .day-editor > div, .day-values, .my-day-periods {display:flex;align-items:center;gap:8px}
+.day-heading {justify-content:space-between;margin-bottom:8px}
+.day-heading strong {font-size:1.04rem}
+.day-panel {background:var(--panel);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow);margin-bottom:14px}
+.day-summary {background:linear-gradient(112deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel))}
+.day-values {align-items:start;gap:12px;margin-top:8px;flex-wrap:wrap;font-size:.86rem;color:var(--muted)}
+.day-values > div {flex:1 1 98px}
+.day-values strong {display:block;font-variant-numeric:tabular-nums;font-size:1.25rem;color:var(--text);margin-top:3px}
+.day-values > :last-child strong {color:var(--accent-text)}
+.day-panel p {margin:8px 0 0;font-size:.9rem;color:var(--muted);line-height:1.42}
+.day-heading button,.day-panel button {font:inherit;border:0;color:var(--accent-text);background:none;cursor:pointer;border-radius:22px;padding:7px 10px;min-height:40px}
+.day-heading .day-glass,.my-day-periods {background:color-mix(in srgb,var(--panel-2) 85%,transparent);box-shadow:inset 0 0 0 1px var(--line);backdrop-filter:blur(16px);font-size:.9rem}
+.my-day-periods {border-radius:24px;padding:3px;gap:3px}
+.my-day-periods button {flex:1;min-width:0;padding:6px 3px;color:var(--text)}
+.my-day-periods button[aria-pressed=true] {color:var(--accent-text);background:var(--panel);font-weight:600;box-shadow:0 1px 3px #0002}
+.day-detail {padding-top:10px;font-size:.93rem}
+.day-detail summary {cursor:pointer;padding:9px 0;font-weight:600}
+.day-detail summary::marker {color:var(--accent-text)}
+.day-detail details + details,.day-comparison {border-top:1px solid var(--line)}
+.day-comparison {border-top:0;padding:8px 0}
+.day-editor > div {border-bottom:1px solid var(--line);padding:3px 0}
+.day-editor label {flex:1}
+.day-editor input {accent-color:var(--accent-text);width:18px;height:18px;vertical-align:middle}
+.day-editor button {min-width:44px;min-height:44px}
+.day-editor button:disabled {opacity:.33;cursor:default}
+.day-editor button:not(:disabled):hover,.day-heading button:hover {background:var(--panel-2)}

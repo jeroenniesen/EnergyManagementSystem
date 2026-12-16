@@ -1148,7 +1148,14 @@ public struct StoryOnTrack: Codable, Equatable, Sendable {
     public let message: String?
 }
 
+public struct MatchedSolar: Codable, Equatable, Sendable {
+    public let samples: Int
+    public let actualKwh: Double
+    public let forecastKwh: Double
+}
+
 public struct StoryRecentReview: Codable, Equatable, Sendable {
+    public var matchedSolar: MatchedSolar? = nil
     public let hours: Double?
     public let solarActualKwh: Double?
     public let solarForecastKwh: Double?
