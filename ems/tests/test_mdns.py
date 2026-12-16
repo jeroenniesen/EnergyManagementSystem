@@ -70,6 +70,14 @@ def test_collect_instances_drops_public_addresses_and_garbage():
     assert mdns.collect_instances(HW_MDNS_V1, [public, b"\x00\x01garbage", b""]) == []
 
 
+def test_collect_instances_keeps_only_rfc1918():
+    # `is_private` would accept these; the setup save would then refuse them.
+    for ip in ("127.0.0.1", "169.254.1.2", "0.0.0.1"):
+        pkt = _response(HW_MDNS_V1, "x._hwenergy._tcp.local", "x.local", ip, 80,
+                        {"product_type": "HWE-P1"})
+        assert mdns.collect_instances(HW_MDNS_V1, [pkt]) == [], ip
+
+
 def test_parse_rejects_pointer_loops():
     header = struct.pack("!HHHHHH", 0, 0x8400, 0, 1, 0, 0)
     looped = header + b"\xc0\x0c"  # pointer to itself

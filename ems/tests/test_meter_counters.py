@@ -102,6 +102,24 @@ def test_delta_none_on_reset_or_implausible_jump():
     assert delta(jump, "import_kwh", _t(10, 0), _t(10, 15)) is None
 
 
+def test_delta_none_when_register_jumps_up_mid_day():
+    # A solar meter swapped at noon for one whose register is 400 kWh higher: the window average
+    # stays under MAX_KW, but the 5-minute step does not.
+    start = _t(0)
+    pairs = [(start - timedelta(minutes=5) + timedelta(minutes=5 * i),
+              1000.0 + 0.01 * i + (400.0 if i > 150 else 0.0)) for i in range(300)]
+    assert delta(_rows(*pairs), "import_kwh", start, start + timedelta(days=1)) is None
+    # The same jump in the step that brackets a boundary is caught too.
+    edge = _rows((_t(9, 55), 10.0), (_t(10, 5), 60.0), (_t(10, 10), 60.1))
+    assert delta(edge, "import_kwh", _t(10, 0), _t(10, 10)) is None
+
+
+def test_delta_accepts_a_real_peak_step():
+    # 17 kW (3x25 A flat out) for 5 minutes ≈ 1.42 kWh in one step: plausible.
+    rows = _rows((_t(10, 0), 10.0), (_t(10, 5), 11.42), (_t(10, 10), 11.5))
+    assert round(delta(rows, "import_kwh", _t(10, 0), _t(10, 10)), 6) == 1.5
+
+
 def test_window_energy_needs_both_grid_registers():
     p1 = [{"ts": _t(10, 0).isoformat(), "import_kwh": 10.0, "export_kwh": 5.0},
           {"ts": _t(11, 0).isoformat(), "import_kwh": 11.0, "export_kwh": None}]

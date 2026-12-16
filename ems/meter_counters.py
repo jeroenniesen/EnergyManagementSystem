@@ -16,7 +16,9 @@ Safety rules (a counter is never trusted blindly):
   the caller keeps the power-based estimate.
 * A register that goes DOWN inside the window (meter swap, reset, a different device on the same
   IP) invalidates that register for the window.
-* A delta above :data:`MAX_KW` sustained over the window is rejected as implausible.
+* A step between two consecutive readings that rises faster than :data:`MAX_KW` is rejected as
+  implausible (a swapped meter or a role change with a higher register), and so is a window
+  total above it.
 
 Reporting-only: nothing here feeds the planner or battery control.
 """
@@ -34,6 +36,9 @@ MAX_BRACKET_GAP = timedelta(hours=2)
 # Plausibility ceiling for any one register: a Dutch 3×25 A connection tops out near 17 kW; 50 kW
 # leaves headroom for 3×80 A and still catches a swapped or reset meter.
 MAX_KW = 50.0
+# Rounding headroom for the per-step check (registers report to 0.001 kWh; readings can land a
+# few seconds apart).
+STEP_SLACK_KWH = 0.05
 # How far outside a window to look for the readings that bracket its boundaries.
 LOOKAROUND = MAX_BRACKET_GAP
 
@@ -155,9 +160,17 @@ def delta(
     if lo is None or hi is None:
         return None
     s, e = start.astimezone(UTC), end.astimezone(UTC)
-    inside = [v for ts, v in series if s <= ts <= e]
-    if any(b < a for a, b in zip(inside, inside[1:], strict=False)):
-        return None  # register went backwards: reset/swap — don't trust this window
+    # Every step that contributes to the window: the readings inside it plus the two that bracket
+    # its boundaries. Each step is checked on its own, so a jump can't hide in a day's average.
+    before = [tv for tv in series if tv[0] < s][-1:]
+    after = [tv for tv in series if tv[0] > e][:1]
+    steps = before + [tv for tv in series if s <= tv[0] <= e] + after
+    for (t0, a), (t1, b) in zip(steps, steps[1:], strict=False):
+        if b < a:
+            return None  # register went backwards: reset/swap — don't trust this window
+        hours_step = (t1 - t0).total_seconds() / 3600.0
+        if b - a > MAX_KW * hours_step + STEP_SLACK_KWH:
+            return None  # jumped up faster than any connection can deliver: swap/role change
     d = hi - lo
     hours = max((e - s).total_seconds() / 3600.0, 1e-9)
     if d < 0.0 or d > MAX_KW * hours:

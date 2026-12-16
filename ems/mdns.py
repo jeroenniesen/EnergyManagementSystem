@@ -21,6 +21,8 @@ import struct
 import time
 from dataclasses import dataclass, field
 
+from ems.url_safety import is_rfc1918_v4
+
 _log = logging.getLogger("ems.mdns")
 
 MDNS_GROUP = "224.0.0.251"
@@ -155,7 +157,7 @@ def _norm(name: str) -> str:
 
 def collect_instances(service: str, packets: list[bytes]) -> list[ServiceInstance]:
     """Join PTR/SRV/TXT/A records from all ``packets`` into service instances of ``service``.
-    Only instances that resolved to a private IPv4 address are returned."""
+    Only instances that resolved to an RFC1918 IPv4 address are returned."""
     svc = _norm(service)
     ptr: set[str] = set()
     srv: dict[str, tuple[int, str]] = {}
@@ -184,7 +186,9 @@ def collect_instances(service: str, packets: list[bytes]) -> list[ServiceInstanc
         port, host = srv.get(inst, (0, ""))
         ip = addr.get(host, "")
         try:
-            ok = bool(ip) and ipaddress.IPv4Address(ip).is_private
+            # RFC1918 only, the same rule as the /24 sweep and the setup save: `is_private`
+            # would also let loopback, link-local and 0.0.0.0/8 through.
+            ok = bool(ip) and is_rfc1918_v4(ipaddress.IPv4Address(ip))
         except ValueError:
             ok = False
         if not ok:
