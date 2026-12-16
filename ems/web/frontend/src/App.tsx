@@ -60,7 +60,7 @@ import { HomeMoreNest } from "./HomeMoreNest";
 import { OverrideCard } from "./Override";
 import { CarCard, type CarPlanResp } from "./CarCard";
 import { CarView } from "./Car";
-import { Manage, type ManageTab } from "./Manage";
+import { Manage, type ManageTab, UserAccount } from "./Manage";
 import {
   readSessionFlag,
   SETUP_AUTO_OPENED_KEY,
@@ -1201,6 +1201,10 @@ export function App() {
   const role = auth.user?.role ?? null;
   const canOperate = role !== "reader";
   const isAdmin = role === "admin";
+  // Two-role model (S1): only an admin configures. A signed-in non-admin gets no Manage tab —
+  // the gear opens their own Profile (UserAccount) — and no links into Settings. Legacy
+  // shared-token installs (no role) keep the single-owner behaviour. The server enforces this.
+  const canManage = role === null || isAdmin;
   // #314: one chip. Idle tooltip is the latest /api/decision reason; grace copy is separate.
   const writingChip = liveWritingChip(status, decision?.reason ?? null);
 
@@ -1208,7 +1212,7 @@ export function App() {
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
       <div className={view === "dashboard" ? "app energy-dashboard" : "app"}>
-      <AppNavigation current={navSection} canOperate={canOperate}
+      <AppNavigation current={navSection} canOperate={canOperate} canManage={canManage}
         onSelect={(key) => key === "activity" ? navigate("manage", "audit") : navigate(key)}>
         <span
           className={`badge ${writingChip.state === "yes" ? "badge-live" : "badge-dryrun"}`}
@@ -1472,7 +1476,7 @@ export function App() {
       )}
       {view === "dashboard" && !error && <PriceNow prices={prices} />}
       {/* Keep the tariff choice visible below the daily plan and price. */}
-      {view === "dashboard" && !error && exportChange?.show_on_home && (
+      {view === "dashboard" && !error && canManage && exportChange?.show_on_home && (
         <SalderingCard change={exportChange}>
           <ExportModelConfirmBanner
             values={exportModelBanner}
@@ -1483,7 +1487,7 @@ export function App() {
           />
         </SalderingCard>
       )}
-      {view === "dashboard" && !error && !exportChange?.show_on_home && (
+      {view === "dashboard" && !error && canManage && !exportChange?.show_on_home && (
         <ExportModelConfirmBanner
           values={exportModelBanner}
           onSaved={(patch) =>
@@ -1493,7 +1497,7 @@ export function App() {
       )}
       {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
       {view === "dashboard" && !error && (
-        <GoLiveNudge show={shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
+        <GoLiveNudge show={canManage && shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
       )}
 
       {/* Issue #79 / B-94: DeviceHealth — full strip when attention needed; quiet one-line
@@ -1514,7 +1518,10 @@ export function App() {
 
       </div>
       </div>}
-      {(view === "manage" || view === "setup") && (
+      {(view === "manage" || view === "setup") && !canManage && (
+        <UserAccount tab={manageTab} user={auth.user} />
+      )}
+      {(view === "manage" || view === "setup") && canManage && (
         <Manage
           tab={view === "setup" ? "setup" : manageTab}
           onTab={(t, section) => (t === "setup" ? navigate("setup") : navigate("manage", t, section))}
@@ -1551,7 +1558,8 @@ export function App() {
           canOperate={canOperate}
           initialPeriod={insightsPeriod}
           openOpportunities={view === "opportunities"}
-          onOpenSettings={(section) => navigate("manage", "settings", section)}
+          canManage={canManage}
+          onOpenSettings={canManage ? (section) => navigate("manage", "settings", section) : undefined}
           onOpenTrading={() => navigate("trading")}
         />
       )}
@@ -1564,14 +1572,15 @@ export function App() {
             onClick={() => navigate("opportunities")}>
             <span aria-hidden="true">←</span> {s.nav.tradingBack}
           </button>
-          <TradingView canOperate={canOperate} />
+          <TradingView canOperate={canOperate && canManage} />
         </>
       )}
 
       {view === "car" && (
         // Lands on the Car section of Settings (feat/ux-batch-3's "ev" group) rather than just the
         // Settings tab in general — the schedule/picker used to live there.
-        <CarView onOpenSettings={() => navigate("manage", "settings", "ev")} canOperate={canOperate} />
+        <CarView onOpenSettings={canManage ? () => navigate("manage", "settings", "ev") : undefined}
+          canOperate={canOperate} />
       )}
 
       {view === "dashboard" && (

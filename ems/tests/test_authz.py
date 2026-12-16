@@ -45,7 +45,13 @@ def test_required_tier():
     # decisions/config/overrides; the "auth"-category filtering is enforced in the handler, not
     # via the tier (see ems.web.api.audit_endpoint).
     assert required_tier("/api/audit", "GET") == Tier.VIEW
-    assert required_tier("/api/trading/dry-run-reviewed", "POST") == Tier.OPERATE
+    # Two-role model: trading arming + the HA wizard are configuration — ADMIN.
+    assert required_tier("/api/trading/dry-run-reviewed", "POST") == Tier.ADMIN
+    assert required_tier("/api/trading/test-battery", "POST") == Tier.ADMIN
+    assert required_tier("/api/consumers/ha/test-connection", "POST") == Tier.ADMIN
+    assert required_tier("/api/consumers/ha/disconnect", "POST") == Tier.ADMIN
+    # POST /api/settings stays OPERATE at the gate; the handler limits non-admins to
+    # USER_SETTINGS_KEYS (see test_settings_admin_only.py).
     # #334: accept/cancel change the planner load estimate — operate on writes, view on reads.
     assert required_tier("/api/consumers/advice/accept", "POST") == Tier.OPERATE
     assert required_tier("/api/consumers/advice/accept", "DELETE") == Tier.OPERATE

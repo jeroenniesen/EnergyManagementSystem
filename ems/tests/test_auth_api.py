@@ -90,7 +90,11 @@ def test_user_role_can_operate(tmp_path):
         tok = login.json()["token"]
         h = {"Authorization": f"Bearer {tok}"}
         assert c.get("/api/settings", headers=h).status_code == 200  # VIEW ok
-        assert c.post("/api/settings", json={"ui.theme": "dark"}, headers=h).status_code == 200
+        # Two-role model: a user may change the everyday keys (vacation, car tab, …) …
+        assert c.post("/api/settings", json={"away.pause_car_advice": False},
+                      headers=h).status_code == 200
+        # … but not configuration that lives behind Manage (theme is a household setting).
+        assert c.post("/api/settings", json={"ui.theme": "dark"}, headers=h).status_code == 403
 
 
 def test_unauthenticated_is_401_when_users_exist(tmp_path):

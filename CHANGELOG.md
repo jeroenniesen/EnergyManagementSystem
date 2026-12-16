@@ -5,6 +5,16 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- **Behaviour change — roles.** Only an **admin** can change settings now. A **user** can
+  still use everything day to day: the dashboard, insights, chat, overrides, and the car tab
+  (charging mode, car and schedule), vacation, season choice and heating-advice ticks. Everything
+  in **Manage** (settings, setup, go live, system), the Home Assistant wizard, switching on
+  trading and applying a what-if or weekly tip to live settings is admin-only, on web, in the
+  iPhone app and through the API (also for access tokens with `operate` scope). On the web a
+  user's gear icon opens their own profile instead of Manage. If someone in your household
+  configures EMS with a user account, make them an admin under Manage → Settings → Access &
+  security. Installs without user accounts are unchanged.
+
 ## [0.13.1] - 2026-12-16
 
 - Fix a bug where EMS accepted a battery charge target but left the Indevolt in automatic

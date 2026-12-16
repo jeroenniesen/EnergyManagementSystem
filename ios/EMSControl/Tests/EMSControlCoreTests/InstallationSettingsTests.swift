@@ -28,11 +28,12 @@ final class InstallationSettingsTests: XCTestCase {
             data.select(.advice, .bool(true))
             XCTAssertEqual(data.controlChanged, role == .admin)
             XCTAssertFalse(data.dirty(.contract))
-            XCTAssertEqual(data.dirty(.car), role != .readOnly)
+            XCTAssertEqual(data.dirty(.car), role == .admin)
             data.discard(.battery)
             XCTAssertFalse(data.controlChanged)
             data.edit(.gridCap, text: "0", winter: true)
-            if role != .readOnly {
+            // Two-role model: only an admin edits installation settings.
+            if role == .admin {
                 XCTAssertNil(data.changes(for: .battery, winter: true))
                 XCTAssertEqual(data.changes(for: .car, winter: true), ["ev.advice_enabled": .bool(true)])
             }
@@ -124,7 +125,7 @@ final class InstallationSettingsTests: XCTestCase {
             XCTAssertEqual(draft.access, role == "admin" ? .admin : role == "user" ? .operate : .readOnly)
             XCTAssertTrue(draft.matchesDefaultLocation)
             draft.edit(.capacity, text: "12,5", winter: false)
-            if draft.access == .readOnly {
+            if draft.access != .admin {
                 XCTAssertFalse(draft.dirty(.battery))
                 do {
                     _ = try await client.saveInstallation(draft, page: .battery, winter: false)
@@ -143,7 +144,7 @@ final class InstallationSettingsTests: XCTestCase {
 
     func testRejectedAndIncompleteSavesLeaveTheDraftAvailable() async throws {
         for status in [403, 422, 200] {
-            let transport = InstallationTransport(role: "user", rejectedSaveStatus: status)
+            let transport = InstallationTransport(role: "admin", rejectedSaveStatus: status)
             let client = APIClient(baseURL: URL(string: "http://ems.local")!, token: "test", transport: transport)
             var draft = try await client.fetchInstallation()
             draft.edit(.capacity, text: "12,5", winter: false)

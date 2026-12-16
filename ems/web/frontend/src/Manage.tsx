@@ -4,8 +4,11 @@ import { useRef, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { AuditView } from "./AuditView";
 import { GoLive } from "./GoLive";
-import { useI18n } from "./i18n";
+import { localized, useI18n } from "./i18n";
+import { AccountTokens } from "./AccountTokens";
+import { apiFetch, clearToken } from "./auth";
 import { Profile } from "./Profile";
+import { RemoteSection } from "./RemoteSection";
 import { Settings } from "./Settings";
 import { Setup } from "./Setup";
 import { SystemView } from "./System";
@@ -136,6 +139,53 @@ export function Manage({
         {tab === "system" && <SystemView onNavigate={onTab} />}
         {tab === "audit" && <AuditView />}
         {tab === "profile" && <Profile user={user} identityAuth={identityAuth} />}
+      </div>
+    </section>
+  );
+}
+
+const ACCOUNT = localized({
+  nl: { logout: "Uitloggen" },
+  en: { logout: "Log out" },
+});
+
+/** Two-role model: what a signed-in non-admin gets in place of Manage. A user may only USE the
+ *  app, so there is no Settings, Setup, Go live or System here — only their own account: language,
+ *  pairing their own phone and their own access tokens. The Activity nav item shares the audit
+ *  route, so `tab === "audit"` still shows the activity log. The server enforces the same split
+ *  (ems/web/authz.py USER_SETTINGS_KEYS / ADMIN_PATHS); this only keeps the UI honest. */
+export function UserAccount({
+  tab,
+  user,
+}: {
+  tab: ManageTab;
+  user: { username: string; role: string } | null;
+}) {
+  if (tab === "audit") {
+    return (
+      <section className="manage-workspace" data-testid="manage">
+        <div className="manage-panel" data-testid="manage-panel"><AuditView /></div>
+      </section>
+    );
+  }
+  return (
+    <section className="manage-workspace" data-testid="user-account">
+      <div className="manage-panel" data-testid="manage-panel">
+        <Profile user={user} identityAuth canManage={false} />
+        <RemoteSection isAdmin={false} identityAuth />
+        <AccountTokens />
+        <button
+          type="button"
+          className="btn-ghost"
+          data-testid="logout"
+          onClick={async () => {
+            await apiFetch("/api/auth/logout", { method: "POST" });
+            clearToken();
+            location.reload();
+          }}
+        >
+          {ACCOUNT.logout}
+        </button>
       </div>
     </section>
   );

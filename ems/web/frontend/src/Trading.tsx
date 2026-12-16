@@ -14,6 +14,12 @@ import {
   tradingStepStatusText,
 } from "./tradingSteps";
 import { Icon } from "./icons";
+import { localized } from "./i18n";
+
+const ADMIN_ONLY = localized({
+  nl: { arm: "Alleen een beheerder kan handel inschakelen.", test: "Alleen een beheerder kan deze test starten." },
+  en: { arm: "Only an admin can switch on trading.", test: "Only an admin can start this test." },
+});
 
 type TradingStatus = {
   trading_enabled: boolean;
@@ -70,6 +76,7 @@ const THRESHOLD_BOUNDS = { min: 0, max: 20 };
 const CAP_BOUNDS = { min: 0, max: 50 };
 
 export function TradingView({ canOperate = true }: { canOperate?: boolean }) {
+  // Arming trading is configuration: App passes canOperate={canManage} (admin only, two-role model).
   const [status, setStatus] = useState<TradingStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -433,7 +440,7 @@ export function TradingView({ canOperate = true }: { canOperate?: boolean }) {
               </p>
             )}
             {!canOperate ? (
-              <p className="muted">Operate permission required to arm.</p>
+              <p className="muted">{ADMIN_ONLY.arm}</p>
             ) : (
               <>
                 {!dryRunStepOk && (
@@ -518,7 +525,7 @@ export function TradingView({ canOperate = true }: { canOperate?: boolean }) {
               </p>
             )}
             {!canOperate ? (
-              <p className="muted">Operate permission required.</p>
+              <p className="muted">{ADMIN_ONLY.test}</p>
             ) : s.probe_active ? (
               <p className="muted" data-testid="trading-test-running">
                 Test batterij running…

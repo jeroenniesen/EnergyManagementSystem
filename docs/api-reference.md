@@ -190,15 +190,37 @@ when no history store is configured. Cached in-process per (local day, relevant 
 `GET /api/finance` totals also carry `baseline_cost_eur` (same home without a battery, same priced
 slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill waterfall).
 
+## Roles: admin configures, user uses (security review S1)
+
+Two roles matter for writes. **admin** may do everything, including all configuration. **user**
+may only use the app: dashboard, insights, car, chat and overrides. Nothing behind the Manage tab.
+
+- `POST /api/settings` stays OPERATE at the gate, but below ADMIN (a `user` session, or any
+  `operate`-scoped access token, also an admin's) the handler only accepts the fixed keys in
+  `ems/web/authz.py` `USER_SETTINGS_KEYS`: `strategy.mode`, `strategy.summer_grid_topup`,
+  `away.start`, `away.end`, `away.pause_car_advice`, `heating.done`,
+  `control.hold_battery_when_car_charging`, `control.car_charging_battery_mode`,
+  `control.car_discharge_w`, `ev.car_id`, `ev.battery_kwh`, `ev.schedule`. The safe direction
+  of the floors (`control.dry_run: true`, `control.operational: false`) stays open too. Any other
+  key refuses the whole payload with **403** `{"detail": "admin_only", "keys": [...]}` (go-live
+  keys answer `go_live_admin_only`). Checked before validation.
+- ADMIN for every method: `POST /api/consumers/ha/test-connection`, `POST /api/consumers/ha/disconnect`,
+  `POST /api/trading/test-battery`, `POST /api/trading/dry-run-reviewed` (plus the existing
+  `/api/setup/*`, `/api/users`, `/api/invites`, `/api/remote`, `/api/export/package`, `/api/system/restart`).
+- `GET /api/settings` stays VIEW: secrets are never returned (masked to `""` with a `<key>.__set` flag).
+- Legacy shared-token installs (no user accounts) keep their single-owner behaviour.
+- Web: a signed-in non-admin has no Manage tab; the gear opens their own Profile (language, phone
+  pairing, own access tokens). iOS: installation settings are read-only for a `user`.
+
 ## EMS Trading portal (`GET /api/trading`, #339 / F-30)
 
 | Route | Tier | Notes |
 | --- | --- | --- |
 | `GET /api/trading` | VIEW | Snapshot: floors, T-vs-Z evaluation, `steps` (advice / dry_run / arm), `dry_run_reviewed_at`, `arm_allowed`, `arm_block_reason`. |
-| `POST /api/trading/dry-run-reviewed` | OPERATE | Records `trading.dry_run_reviewed_at` (ISO UTC) + audit; does not arm. |
+| `POST /api/trading/dry-run-reviewed` | ADMIN | Records `trading.dry_run_reviewed_at` (ISO UTC) + audit; does not arm. |
 | `POST /api/settings` with `control.dry_run: false` or `control.operational: true` (go live) | OPERATE + **admin session** | Only on a lift (Watch only ON→OFF / control OFF→ON). **403** `go_live_admin_only` unless an admin password session (no access tokens; legacy no-identity installs are not role-checked). **409** `go_live_not_ready` with `go_live` (the checklist below) unless every check passes. Whole payload refused. The safer direction is never gated. Audited as `event: go_live`. |
 | `GET /api/control/go-live` | VIEW | Go-live checklist: `{ready, checks:[{id, ok, detail}], blocking, watched_hours, min_watch_hours, recommended_watch_days, host_locked}`. Check ids: `host_unlocked`, `live_devices`, `live_prices`, `battery_reachable`, `data_ok`, `watched_long_enough`. Evaluated on what this process runs, not on saved-but-not-restarted Settings. Not on the remote allowlist. |
-| `POST /api/settings` with `control.allow_export_discharge: true` | OPERATE | **409** on false→true when Watch-only/dry-run floors block or stap 2 is missing (`Ontbreekt: stap 2 — bekijk de dry-run`). **422** if the client sends `trading.dry_run_reviewed_at`. Disarm (true→false) is never gated. |
+| `POST /api/settings` with `control.allow_export_discharge: true` | ADMIN (settings key) | **409** on false→true when Watch-only/dry-run floors block or stap 2 is missing (`Ontbreekt: stap 2 — bekijk de dry-run`). **422** if the client sends `trading.dry_run_reviewed_at`. Disarm (true→false) is never gated. |
 
 ## EMS planner advice (read-only, never applied)
 

@@ -237,6 +237,7 @@ from ems.web.authz import (
     required_tier,
     requires_session,
     role_rank,
+    settings_keys_need_admin,
 )
 from ems.web.battery_day import build_day
 from ems.web.charge_goal import charge_goal
@@ -6688,6 +6689,31 @@ def create_app(
             return JSONResponse(
                 {"detail": "settings store not configured"}, status_code=503
             )
+        # Two-role model (S1): below ADMIN only the everyday keys in authz.USER_SETTINGS_KEYS may
+        # be written (season switch, vacation, heating ticks, the Car tab). Everything else lives
+        # behind Manage and is admin-only — checked on the raw keys, before any validation, so a
+        # user or an operate-scoped token learns nothing from validation errors either. Legacy
+        # shared-token installs have no principal and keep their single-owner behaviour.
+        principal = request.scope.get("auth_principal")
+        if principal is not None and isinstance(body, dict) and effective_rank(
+            principal.role, principal.kind, principal.token_tier
+        ) < int(Tier.ADMIN):
+            admin_keys = settings_keys_need_admin(body)
+            if {go_live.WATCH_ONLY_KEY, go_live.OPERATIONAL_KEY} & set(admin_keys):
+                # Same answer the go-live gate gives, so the Settings page explains it.
+                return JSONResponse(
+                    {"detail": "go_live_admin_only",
+                     "message": "Only an admin signed in with a password can turn on battery "
+                                "control."},
+                    status_code=403,
+                )
+            if admin_keys:
+                return JSONResponse(
+                    {"detail": "admin_only",
+                     "message": "Only an admin can change these settings.",
+                     "keys": admin_keys},
+                    status_code=403,
+                )
         # Pass body straight through: validate_settings guards non-dict, so a missing/None body
         # becomes a 422 ("expected a JSON object") rather than a silent 200 no-op.
         # #339: the client can never fake stap 2; only POST /api/trading/dry-run-reviewed writes it.

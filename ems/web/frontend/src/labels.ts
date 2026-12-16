@@ -1499,13 +1499,13 @@ export const DAILY_GRID_CHARGE_CAP = {
 export const WEEK_DIGEST_APPLY = localized({
   nl: {
     button: (pct: number) => `Pas ${pct}% toe`,
-    readonly: "Alleen-lezen: een reader kan deze instelling niet wijzigen.",
+    readonly: "Alleen een beheerder kan deze instelling wijzigen.",
     saved: "Opgeslagen. Het volgende plan gebruikt deze waarde.",
     failed: "Opslaan mislukt — de instelling is niet gewijzigd.",
   },
   en: {
     button: (pct: number) => `Apply ${pct}%`,
-    readonly: "Read-only: a reader can't change this setting.",
+    readonly: "Only an admin can change this setting.",
     saved: "Saved. The next plan uses this value.",
     failed: "Saving failed — the setting wasn't changed.",
   },
@@ -1518,7 +1518,7 @@ export const WHATIF_APPLY_LIVE = localized({
     title: "Deze instellingen live gebruiken?",
     confirm: "Bevestigen",
     cancel: "Annuleren",
-    readonly: "Alleen-lezen: een reader kan deze instellingen niet live zetten.",
+    readonly: "Alleen een beheerder kan deze instellingen live zetten.",
     saved: "Opgeslagen. Het volgende plan gebruikt deze waarden.",
     failed: "Opslaan mislukt — er is niets gewijzigd.",
     loading: "Huidige waarden ophalen…",
@@ -1528,7 +1528,7 @@ export const WHATIF_APPLY_LIVE = localized({
     title: "Use these settings live?",
     confirm: "Confirm",
     cancel: "Cancel",
-    readonly: "Read-only: a reader can't put these settings live.",
+    readonly: "Only an admin can put these settings live.",
     saved: "Saved. The next plan uses these values.",
     failed: "Saving failed — nothing was changed.",
     loading: "Fetching current values…",

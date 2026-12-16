@@ -147,8 +147,10 @@ public struct InstallationSettings: Sendable {
         selections[key] ?? choices[key]
     }
 
+    // Two-role model (S1): installation settings are configuration, so only an admin edits them.
+    // A user (.operate) keeps the everyday actions elsewhere (Car tab, vacation, one-time trip).
     public func editable(_ key: InstallationChoice) -> Bool {
-        guard access != .readOnly, choices[key] != nil else { return false }
+        guard access == .admin, choices[key] != nil else { return false }
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
         case .advice: return choices[key]?.bool != nil
@@ -188,7 +190,7 @@ public struct InstallationSettings: Sendable {
     }
 
     public func canEdit(_ field: InstallationField, winter: Bool) -> Bool {
-        guard access != .readOnly, numbers[field] != nil else { return false }
+        guard access == .admin, numbers[field] != nil else { return false }
         switch field {
         case .night: return !winter
         case .markup: return supplier == "other"

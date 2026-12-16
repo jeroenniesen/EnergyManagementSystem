@@ -155,8 +155,9 @@ def test_test_battery_refuses_watch_only_detail(tmp_path):
         assert "watch only" in r.json()["detail"].lower()
 
 
-def test_test_battery_operate_gated():
-    assert required_tier("/api/trading/test-battery", "POST") == Tier.OPERATE
+def test_test_battery_admin_gated():
+    # Two-role model: arming/testing trading is configuration — admin only.
+    assert required_tier("/api/trading/test-battery", "POST") == Tier.ADMIN
     assert required_tier("/api/trading", "GET") == Tier.VIEW
 
 
@@ -287,8 +288,8 @@ def test_trading_get_includes_arm_steps_and_legacy_fields(tmp_path):
         assert "evaluation" in body
 
 
-def test_dry_run_reviewed_operate_gated():
-    assert required_tier("/api/trading/dry-run-reviewed", "POST") == Tier.OPERATE
+def test_dry_run_reviewed_admin_gated():
+    assert required_tier("/api/trading/dry-run-reviewed", "POST") == Tier.ADMIN
 
 
 def test_dry_run_reviewed_forbidden_for_reader(tmp_path):

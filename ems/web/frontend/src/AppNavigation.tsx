@@ -13,10 +13,12 @@ const destinations = [
 
 type Destination = (typeof destinations)[number][0] | "manage";
 
-export function AppNavigation({ current, onSelect, canOperate, children }: {
+export function AppNavigation({ current, onSelect, canOperate, canManage = true, children }: {
   current: Destination;
   onSelect: (key: Destination) => void;
   canOperate: boolean;
+  // Two-role model: a non-admin's gear opens their own Profile instead of Manage.
+  canManage?: boolean;
   children: ReactNode;
 }) {
   const { s } = useI18n();
@@ -26,7 +28,9 @@ export function AppNavigation({ current, onSelect, canOperate, children }: {
         aria-current={current === key ? "page" : undefined} data-testid={"nav-" + key}
         onClick={() => onSelect(key)}>
         <Icon name={icon} />
-        <span className={key === "manage" ? "sr-only" : undefined}>{s.nav[key]}</span>
+        <span className={key === "manage" ? "sr-only" : undefined}>
+          {key === "manage" && !canManage ? s.manage.profile : s.nav[key]}
+        </span>
       </button>
     );
   }

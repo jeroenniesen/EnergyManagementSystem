@@ -166,7 +166,8 @@ export function Opportunities({
   onOpenTrading,
 }: {
   canOperate?: boolean;
-  onOpenSettings: (section: string) => void;
+  // Undefined for a non-admin (two-role model): the settings link is then left out.
+  onOpenSettings?: (section: string) => void;
   // Trading left the main nav (UX review PR 8); Kansen is its home now.
   onOpenTrading?: () => void;
 }) {
@@ -264,12 +265,12 @@ export function Opportunities({
                     onClick={() => simulate(o)}>
                     {T.simulate}
                   </button>
-                ) : (
+                ) : onOpenSettings ? (
                   <button type="button" className="btn-primary" data-testid={`opp-${o.id}-settings`}
                     onClick={() => onOpenSettings("prices")}>
                     {T.toSettings}
                   </button>
-                )}
+                ) : null}
               </div>
             </li>
           ))}
