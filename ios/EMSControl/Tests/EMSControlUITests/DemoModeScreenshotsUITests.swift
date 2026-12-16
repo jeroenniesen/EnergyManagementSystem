@@ -31,7 +31,7 @@ final class DemoModeScreenshotsUITests: XCTestCase {
             outputDir: outputDir,
             app: app,
             tabBar: tabBar,
-            tab: "Dashboard",
+            tab: "Today",
             fileName: "01-dashboard",
             readyIdentifier: "dashboard.metric.battery"
         )
@@ -55,15 +55,15 @@ final class DemoModeScreenshotsUITests: XCTestCase {
             outputDir: outputDir,
             app: app,
             tabBar: tabBar,
-            tab: "Activity",
-            fileName: "04-activity",
-            readyIdentifier: "activity.entry.first"
+            tab: "My day",
+            fileName: "04-my-day",
+            readyIdentifier: "batteryDay.content"
         )
         captureTab(
             outputDir: outputDir,
             app: app,
             tabBar: tabBar,
-            tab: "Chat",
+            tab: "Assistant",
             fileName: "05-chat",
             readyIdentifier: "chat.question.field"
         )

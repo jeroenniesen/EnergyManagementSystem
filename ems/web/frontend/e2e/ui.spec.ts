@@ -2484,7 +2484,7 @@ test.describe("EMS dashboard", () => {
   test("hides complete data-quality chip; still shows the watch-only alert", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("data-quality")).toHaveCount(0);
-    await expect(page.getByTestId("alerts")).toContainText("Watch-only");
+    await expect(page.getByTestId("alert-dry_run_active")).toContainText("Alleen advies. EMS stuurt de batterij niet aan.");
   });
 
   test("B-99: degraded data-quality chip remains visible as attention", async ({ page }) => {

@@ -5,7 +5,7 @@ import type { ChargeGoal, EnergyStoryData } from "./EnergyStory";
 import { currentFlows, flowFrames, type Channel, type Frame, type Meter } from "./energyFlow";
 import { Icon, type IconName } from "./icons";
 import { locale } from "./i18n";
-import { useSkyPhase } from "./SkyBackdrop";
+import { useSky } from "./SkyBackdrop";
 import day from "./assets/home/day.webp";
 import dusk from "./assets/home/dusk.webp";
 import night from "./assets/home/night.webp";
@@ -42,7 +42,7 @@ function label(key: Channel, w: number | null) {
     case "home":
       return tr("Woning", "Home");
     case "battery":
-      return !w ? tr("Batterij", "Battery") : w > 0 ? tr("Laden", "Charging") : tr("Ontladen", "Discharge");
+      return w == null || Math.abs(w) <= 50 ? tr("Batterij", "Battery") : w > 0 ? tr("Laden", "Charging") : tr("Ontladen", "Discharge");
   }
 }
 function description(key: Channel, w: number | null, combined: boolean) {
@@ -68,7 +68,7 @@ function description(key: Channel, w: number | null, combined: boolean) {
           )
         : tr("Verbruik van de woning zonder de auto.", "Home consumption excluding car charging.");
     case "battery":
-      return !w
+      return Math.abs(w) <= 50
         ? tr("De batterij is in rust.", "The battery is idle.")
         : w > 0
           ? tr("De batterij slaat energie op.", "The battery is storing energy.")
@@ -228,7 +228,7 @@ export function EnergyHome({
   const [motion, setMotion] = useState(true);
   const index = frames.findIndex((f) => f.time === picked);
   const frame = frames[index];
-  const phase = useSkyPhase(frame ? new Date(frame.time) : undefined);
+  const { phase, cloudFraction } = useSky(frame ? new Date(frame.time) : undefined);
   const flows = frame?.flows ?? currentFlows(meter, freshness);
   const start = frames.findIndex((f) => f.kind === "forecast");
   const enough = frames.length > 1;
@@ -251,10 +251,11 @@ export function EnergyHome({
   return (
     <div className="power-map" data-motion={motion} data-testid="energy-home">
       <div className="flow-scene">
-        <img src={{ day, dusk, dawn: dusk, night }[phase]} alt="" />
+        <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
+          style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />
         <svg viewBox="0 0 400 252" aria-hidden="true">
           {channels.map((c) => (
-            <Wire key={c.key} channel={c} watts={flows[c.key]} />
+            <Wire key={c.key} channel={c} watts={c.key === "battery" && Math.abs(flows.battery ?? Infinity) <= 50 ? 0 : flows[c.key]} />
           ))}
           <circle cx="200" cy="154" r="6" fill="#077b6b" stroke="#f8ffff" strokeWidth="2.5" />
         </svg>

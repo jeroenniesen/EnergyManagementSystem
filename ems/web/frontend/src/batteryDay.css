@@ -3,6 +3,18 @@
   color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:22px;
   font-variant-numeric:tabular-nums; box-shadow:var(--shadow); overflow-wrap:anywhere; overscroll-behavior:contain;
 }
+.battery-day.personal-day { padding:0; width:100%; max-height:none; border:none; background:none; box-shadow:none }
+.battery-day.personal-day header, .personal-day .bd-layout .bd-body { position:static }
+.personal-extras { margin:14px 0 }
+.personal-extras section { display:grid; gap:12px; line-height:1.45 }
+.personal-extras section > p { font-size:.9rem; color:var(--muted) }
+.personal-extras .bd-switch { flex-wrap:wrap; width:fit-content }
+.personal-extras .bd-switch button { font-size:.9rem; flex:auto }
+.personal-extras strong { color:var(--accent-text) }
+@media (prefers-reduced-motion:no-preference) {
+ .personal-day .bd-reading { transition:background .18s ease }
+ .personal-day .bd-step { transition:box-shadow .18s ease }
+}
 .battery-day::backdrop {background:#06121899; backdrop-filter:blur(8px)}
 .battery-day :is(h2,h3,p) {margin:0;line-height:1.4}
 .battery-day h2 {font-size:1.25rem;margin-right:auto}

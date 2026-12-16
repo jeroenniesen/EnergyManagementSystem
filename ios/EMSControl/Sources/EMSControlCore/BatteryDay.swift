@@ -35,6 +35,17 @@ public struct BatteryDay: Decodable, Sendable {
     public let events: [Event]
     public let goal: Goal?
 
+    public struct Pattern: Decodable, Sendable {
+        public let days, higher: Int
+        public let middayKwh, eveningKwh: Double
+    }
+    public struct Shift: Decodable, Sendable {
+        public let first, later: String
+        public let firstRate, laterRate: Double
+    }
+    public let pattern: Pattern?
+    public let shift: Shift?
+
     public var initial: Int {
         now ?? events.first(where: { $0.kind == "outcome" })?.minute ?? events.last?.minute ?? 0
     }
@@ -52,7 +63,7 @@ public struct BatteryDay: Decodable, Sendable {
         let start = yesterday ? 270 : 615
         let date = yesterday ? "−1" : ""
         let points = stride(from: 0, to: 1440, by: 15).map { m in
-            let soc = m <= 450 ? 35 - Double(m)/15 : min(83, 5 + Double(max(0,m-645))*78/285)
+            let soc = m <= 450 ? 35 - Double(m)/15 : min(83, 5 + Double(max(0,m-720))*78/210)
             return Point(minute: m, time: String(format: "%02d:%02d", m/60,m%60),
                          price: (720..<840).contains(m) ? 0.18 : 0.33, soc: soc,
                          kind: yesterday || m <= start ? "actual" : "planned")
@@ -62,13 +73,15 @@ public struct BatteryDay: Decodable, Sendable {
                   title: dutch ? "Reserve bereikt" : "At reserve",
                   why: dutch ? "De batterij stopte met leveren bij 5%." : "The battery stopped supplying power at 5%.",
                   detail: "", target: nil, measured: 5),
-            Event(minute: 765, time: "12:45", kind: yesterday ? "actual" : "planned", icon: "grid_charge",
+            Event(minute: 720, time: "12:00", kind: yesterday ? "actual" : "planned", icon: "grid_charge",
                   title: dutch ? "Laden uit het net" : "Charging from the grid",
                   why: dutch ? "Stroom kost hier 18 cent per kWh." : "Power costs 18 cents per kWh here.",
                   detail: dutch ? "Later kost stroom 33 cent per kWh." : "Later it costs 33 cents per kWh.",
                   target: nil, measured: nil)
         ]
         return BatteryDay(date: date, duration: 1440, now: yesterday ? nil : start, points: points,
-                          events: choices, goal: nil)
+                          events: choices, goal: nil,
+                          pattern: Pattern(days: 4, higher: 3, middayKwh: 1.3, eveningKwh: 2.2),
+                          shift: Shift(first: yesterday ? "00:00" : "10:15", later: "12:00", firstRate: 0.33, laterRate: 0.18))
     }
 }

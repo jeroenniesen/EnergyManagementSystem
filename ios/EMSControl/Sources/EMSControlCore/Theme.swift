@@ -110,7 +110,10 @@ public struct SkyTimes: Codable, Equatable, Sendable {
     public let sunrise: String?
     public let sunset: String?
 
-    public init(sunrise: String?, sunset: String?) {
+    public let cloudCover: Double?
+
+    public init(sunrise: String?, sunset: String?, cloudCover: Double? = nil) {
+        self.cloudCover = cloudCover
         self.sunrise = sunrise
         self.sunset = sunset
     }

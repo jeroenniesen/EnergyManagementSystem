@@ -11,6 +11,14 @@ Quick, concrete cheat-sheet for every integration. Details and rationale are in 
 and `en`. Clients load it on demand. A client paired with an older host can keep
 using the regular dashboard if the route returns 404.
 
+Two optional fields support the personal day view. `pattern` compares home load
+excluding EV charging from 12–15 and 17–20 on the same weekday over four weeks.
+It requires at least two days with all 24 quarters, each with at least 75%
+coverage and no quality flags. `shift` contrasts the average EUR/kWh of the next
+complete hour starting on a quarter with the lowest non-overlapping later hour
+of known prices that day. Both are nullable. The comparison assumes steady grid
+use and does not change any schedule.
+
 The response carries `date`, elapsed `duration` in minutes, `now` (today only),
 `points`, chronological `events` and an optional `goal`. Use elapsed `minute` for
 positions and the supplied local `time` label for display, including clock changes.

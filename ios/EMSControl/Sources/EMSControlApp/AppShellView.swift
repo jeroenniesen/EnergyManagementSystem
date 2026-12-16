@@ -15,6 +15,7 @@ struct AppShellView: View {
     @State private var selectedTab: AppTab = .dashboard
     @State private var resumeTab: AppTab?
     @State private var savingsRequest = 0
+    @State private var showsActivity = false
     @State private var showsWelcome = false
     @State private var showsPairingError = false
     @State private var pendingRemotePairing: RemotePairingRequest?
@@ -49,21 +50,20 @@ struct AppShellView: View {
                             selectedTab = .car
                         }
                     )
-                        .tabItem { Label("Dashboard", systemImage: "house.fill") }
+                        .tabItem { Label("Today", systemImage: "house.fill") }
                         .tag(AppTab.dashboard)
-                    InsightsView(store: insightsStore, notificationsStore: notificationsStore, savingsRequest: savingsRequest)
-                        .tabItem { Label("Insights", systemImage: "chart.bar.fill") }
-                        .tag(AppTab.insights)
+                    BatteryDaySheet(theme: theme, openActivity: { showsActivity = true })
+                        .tabItem { Label("My day", systemImage: "calendar") }
+                        .tag(AppTab.day)
                     CarView(store: carStore, dashboardDestination: $carDestination)
                         .tabItem { Label("Car", systemImage: "car.fill") }
                         .tag(AppTab.car)
-                    ActivityView(store: activityStore, recoveryItems: notificationsStore.items.filter {
-                        IncidentIdentity.recovered($0.key)
-                    })
-                        .tabItem { Label("Activity", systemImage: "clock.fill") }
-                        .tag(AppTab.activity)
+                    InsightsView(store: insightsStore, notificationsStore: notificationsStore,
+                                 savingsRequest: savingsRequest, openActivity: { showsActivity = true })
+                        .tabItem { Label("Insights", systemImage: "chart.bar.fill") }
+                        .tag(AppTab.insights)
                     ChatView(store: chatStore)
-                        .tabItem { Label("Chat", systemImage: "message.fill") }
+                        .tabItem { Label(goalText("Assistent", "Assistant"), systemImage: "message.fill") }
                         .tag(AppTab.chat)
                 }
             }
@@ -71,6 +71,7 @@ struct AppShellView: View {
         // #483: a tapped push opens its tab, and closes an open car detail. Also on a cold start,
         // where the tap arrives before this view exists. (An open Settings sheet stays open.)
         .onChange(of: notificationRouter.navigationRevision) { _, _ in
+            showsActivity = false
             carDestination = nil
             selectedTab = notificationRouter.selectedTab
         }
@@ -203,14 +204,21 @@ struct AppShellView: View {
         .task(id: notificationsSessionKey) {
             await syncNotificationsSession()
         }
+        .sheet(isPresented: $showsActivity) {
+            ActivityView(store: activityStore, recoveryItems: notificationsStore.items.filter {
+                IncidentIdentity.recovered($0.key)
+            })
+            .task {
+                if activityStore.client != nil {
+                    async let activity: Void = activityStore.refresh()
+                    async let notices: Void = notificationsStore.refresh()
+                    _ = await (activity, notices)
+                }
+            }
+        }
         .task(id: selectedTab) {
             if selectedTab == .insights, insightsStore.client != nil, insightsStore.report == nil, !insightsStore.isLoading {
                 await insightsStore.refresh()
-            }
-            if selectedTab == .activity, activityStore.client != nil {
-                async let activity: Void = activityStore.refresh()
-                async let notices: Void = notificationsStore.refresh()
-                _ = await (activity, notices)
             }
             if selectedTab == .car, carStore.client != nil, !carStore.loaded {
                 await carStore.refresh()
@@ -322,7 +330,7 @@ enum AppTab {
     case dashboard
     case insights
     case car
-    case activity
+    case day
     case chat
 }
 

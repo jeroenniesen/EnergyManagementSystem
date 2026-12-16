@@ -24,7 +24,7 @@ export const SETTINGS_SECTION_IDS = [
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
 
-const VIEWS = ["dashboard", "insights", "opportunities", "car", "chat", "trading", "setup", "manage"] as const;
+const VIEWS = ["dashboard", "day", "insights", "opportunities", "car", "chat", "trading", "setup", "manage"] as const;
 const MANAGE_TABS = ["settings", "setup", "golive", "system", "audit", "profile"] as const;
 
 export type AppView = (typeof VIEWS)[number];

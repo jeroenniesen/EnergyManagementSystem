@@ -25,6 +25,7 @@ export type IconName =
   | "chat"
   | "battery-tower"
   | "edit"
+  | "planner"
   | "flag"
   | "cross";
 
@@ -37,6 +38,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   insights: <path d="M3 13h3v7H3z M10 8h3v12h-3z M17 3h3v17h-3z" />,
+  planner: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h3"/></>,
   activity: <path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2" />,
   settings: (
     <>

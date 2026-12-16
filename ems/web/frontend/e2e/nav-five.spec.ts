@@ -2,10 +2,10 @@ import { expect, test } from "@playwright/test";
 
 // Five everyday destinations. Management and notifications remain separately accessible.
 test.describe("Five-item navigation", () => {
-  test("five everyday destinations keep Help selected", async ({ page }) => {
+  test("five everyday destinations keep Assistant selected", async ({ page }) => {
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Weergaven" });
-    await expect(nav.getByRole("button")).toHaveCount(5);
+    await expect(nav.getByRole("button")).toHaveText(["Vandaag", "Mijn dag", "Auto", "Inzichten", "Assistent"]);
     await expect(page.getByTestId("nav-opportunities")).toHaveCount(0);
     await expect(nav.getByRole("button", { name: "Vandaag" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("nav-trading")).toHaveCount(0);
@@ -17,14 +17,33 @@ test.describe("Five-item navigation", () => {
     await expect(nav.locator("[aria-current='page']")).toHaveCount(1);
   });
 
+  test("a goal notification opens today even when looking at yesterday", async ({page}) => {
+    await page.route("**/api/notifications?*", r => r.fulfill({json: {unread: 1, items: [
+      {id: 42, key: "charge_goal_risk", title: "Laaddoel", body: "Bekijk de planning", ts: new Date().toISOString()},
+    ]}}));
+    await page.goto("/#day");
+    const day = page.getByTestId("personal-day");
+    await day.getByRole("button", {name: "Gisteren"}).click();
+    await expect(day.getByRole("button", {name: "Gisteren"})).toHaveAttribute("aria-pressed","true");
+    await page.getByTestId("notif-bell").click();
+    await page.getByTestId("notif-item-42").getByRole("link").click();
+    await expect(day.getByRole("button", {name: "Vandaag"})).toHaveAttribute("aria-pressed","true");
+    await day.getByRole("button", {name:"Batterij bedienen"}).click();
+    await expect(page.getByTestId("control-sheet-close")).toBeVisible();
+  });
+
   test("Activity opens the existing log and preserves browser history", async ({ page }) => {
     await page.goto("/#car");
     await expect(page.getByTestId("nav-chat")).toBeVisible();
+    await page.getByTestId("nav-day").click();
+    await expect(page.getByTestId("personal-day")).toBeVisible();
     await page.getByTestId("nav-activity").click();
     await expect(page).toHaveURL(/#manage\/audit$/);
     await expect(page.getByTestId("audit")).toBeVisible();
-    await expect(page.getByTestId("nav-activity")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("nav-day")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("manage-tab-audit")).toHaveAttribute("aria-selected", "true");
+    await page.goBack();
+    await expect(page.getByTestId("nav-day")).toHaveAttribute("aria-current", "page");
     await page.goBack();
     await expect(page.getByTestId("nav-car")).toHaveAttribute("aria-current", "page");
   });

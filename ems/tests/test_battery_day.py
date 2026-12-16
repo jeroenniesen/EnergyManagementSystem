@@ -36,6 +36,31 @@ def test_calendar_days_include_clock_changes_and_missing_quarters():
         assert all(p["soc"] is None for p in result["points"])
 
 
+def test_pattern_requires_comparable_days_without_missing_or_ev_samples():
+    rows = [
+        dict(slot_start=(BASE - timedelta(days=days) + timedelta(minutes=m)).isoformat(),
+             mean_non_ev_load_w=800 if m >= 1020 else 400, coverage=1, flags=[])
+        for days in (1, 7, 14) for m in (*range(720, 900, 15), *range(1020, 1200, 15))
+    ]
+    assert _day(observations=rows)["pattern"] == {
+        "days": 2, "higher": 2, "midday_kwh": 1.2, "evening_kwh": 2.4,
+    }
+    rows[-1]["coverage"] = 0.1
+    assert _day(observations=rows)["pattern"] is None
+
+
+def test_shift_compares_only_contiguous_future_hours_including_negative_prices():
+    from types import SimpleNamespace
+
+    slots = [SimpleNamespace(start=BASE + timedelta(hours=12, minutes=15 * n),
+                             eur_per_kwh=0.25 if n < 5 else -0.10) for n in range(9)]
+    data = _day(now=BASE + timedelta(hours=12, seconds=1), prices=slots)
+    assert data["shift"] == {
+        "first": "12:15", "later": "13:15", "first_rate": 0.25, "later_rate": -0.10,
+    }
+    assert _day(prices=slots[:6] + slots[7:])["shift"] is None
+
+
 def test_late_expiry_and_unrecorded_cause_never_fabricate_an_outcome():
     due = (BASE + timedelta(hours=4, minutes=30)).isoformat()
     end = dict(

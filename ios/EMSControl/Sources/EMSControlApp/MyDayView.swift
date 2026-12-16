@@ -9,6 +9,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     @ViewBuilder let advice: () -> Advice
     @ViewBuilder let savings: () -> Savings
     @ViewBuilder let schedule: () -> Schedule
+    @Environment(NotificationRouter.self) private var router
     @Environment(DashboardStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("ems.dashboard.myDay.v1") private var stored = ""
@@ -21,7 +22,10 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("My day").font(.headline).accessibilityAddTraits(.isHeader)
+                Button { router.openDay() } label: {
+                    HStack { Text("My day"); Image(systemName: "chevron.right").font(.caption) }
+                        .font(.headline).frame(minHeight: 44)
+                }.accessibilityIdentifier("personal.openDay")
                 Spacer()
                 Button {
                     editing.toggle()
@@ -131,6 +135,27 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
         let plan = snapshot.batteryPlan
         return VStack(alignment: .leading, spacing: 10) {
             Text(greeting).font(.headline)
+            if !store.isStale {
+                let watts = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness).battery
+                Text(meterHeadline(watts)).font(.title3.bold())
+                if let progress = plan.graph.goalProgress, progress.state == "risk" {
+                    Text(goalText("Je laaddoel is in gevaar. Bekijk je opties.", "Your charge target is at risk. Review your options."))
+                        .font(.subheadline.bold()).foregroundStyle(themeColor(theme.warningText))
+                } else if watts != nil {
+                    Text(explanation(watts)).font(.subheadline)
+                }
+                if let goal {
+                    Button { router.openDay() } label: {
+                        HStack {
+                            Text(goal.titleText).multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.font(.subheadline.bold()).frame(minHeight: 44)
+                    }
+                } else if !manual, !paused, let block = plan.nextActions(after: snapshot.generatedAt).first,
+                          let start = ISOTimestamp.parse(block.start) {
+                    Text(clock(start) + " · " + timelineCopy(block.action).0).font(.subheadline.bold())
+                }
+            }
             amounts {
                 value("Saved so far", store.isStale ? nil : snapshot.finance.totals.savedEur, color: .primary)
                 value("Expected today", store.isStale || paused || manual ? nil : snapshot.savings.todayEur,
@@ -138,11 +163,11 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
             }
             if store.isStale {
                 Text("Waiting for fresh data.").font(.footnote)
-            } else if let goal {
-                Text(goal.titleText).font(.footnote.bold())
             } else if evening, let solar = snapshot.energyStory.recentReview?.matchedSolar {
-                LabeledContent("Recent solar", value: kWh(solar.actualKwh)).font(.footnote)
-            } else if !manual, !paused, let goal = plan.targetSocPct,
+                Text("Solar · matching intervals").font(.footnote.bold())
+                LabeledContent("Forecast", value: kWh(solar.forecastKwh)).font(.footnote)
+                LabeledContent("Measured", value: kWh(solar.actualKwh)).font(.footnote)
+            } else if goal == nil, !manual, !paused, let goal = plan.targetSocPct,
                       let deadline = plan.targetDeadline.flatMap(ISOTimestamp.parse), deadline > snapshot.generatedAt {
                 LabeledContent("Battery target", value: "\(Int(goal.rounded()))% · \(clock(deadline))").font(.footnote)
             }
@@ -187,7 +212,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
             if goal.state == "met" { return String(localized: "No top-up is needed for your target right now.") }
             return goal.statusText
         }
-        let reserve = watts == 0 && (plan.currentSocPct ?? 101) <= plan.reserveSocPct
+        let reserve = abs(watts ?? .infinity) <= 50 && (plan.currentSocPct ?? 101) <= plan.reserveSocPct
         if plan.currentReason.localizedCaseInsensitiveContains("spread below break-even") {
             if reserve {
                 return String(localized: "The battery is at its reserve. Buying power for later would not pay off right now.")
@@ -223,7 +248,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
     }
 
     private func sources(_ flow: EnergyFlow) -> String? {
-        guard flow.battery == 0, let grid = flow.grid, grid < 0, let solar = flow.solar, solar < 0 else { return nil }
+        guard let battery = flow.battery, abs(battery) <= 50, let grid = flow.grid, grid < 0, let solar = flow.solar, solar < 0 else { return nil }
         return String(localized: "Solar \(Int(-solar.rounded())) W · From grid \(Int(-grid.rounded())) W")
     }
 
@@ -321,8 +346,8 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
 
 func meterHeadline(_ flow: Double?) -> String {
     guard let flow else { return String(localized: "Waiting for a reading") }
-    if flow > 0 { return String(localized: "The battery is charging") }
-    if flow < 0 { return String(localized: "The battery is supplying power") }
+    if flow > 50 { return String(localized: "The battery is charging") }
+    if flow < -50 { return String(localized: "The battery is supplying power") }
     return String(localized: "The battery is idle")
 }
 

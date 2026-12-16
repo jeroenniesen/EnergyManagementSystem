@@ -250,7 +250,7 @@ test.describe("EMS settings", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     await page.getByTestId("group-planner").click();
-    await expect(page.getByTestId("apply-planner.solar_confidence")).toHaveText("active now");
+    await expect(page.getByTestId("apply-planner.solar_confidence")).toHaveText("Direct na opslaan");
   });
 
   test("watch-only and operational toggles are present, fail-safe defaults, restart-tagged", async ({

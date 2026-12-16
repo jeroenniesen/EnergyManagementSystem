@@ -1,3 +1,7 @@
+.personal-links { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px }
+.personal-links > button { color:var(--text); transition:none; display:flex; align-items:center; gap:7px; min-height:44px; border-radius:24px; padding:8px 14px; max-width:100% }
+.personal-links .icon { width:18px; height:18px }
+.day-panel .personal-briefing { color:var(--text); line-height:1.55; font-size:1rem }
 .my-day { margin-bottom:16px; overflow-wrap:anywhere; }
 .day-heading, .day-editor > div, .day-values, .my-day-periods {display:flex;align-items:center;gap:8px}
 .day-heading {justify-content:space-between;margin-bottom:8px}

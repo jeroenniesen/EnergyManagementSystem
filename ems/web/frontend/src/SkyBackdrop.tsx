@@ -9,7 +9,7 @@ import dayImg from "./assets/sky/day.webp";
 import duskImg from "./assets/sky/dusk.webp";
 import nightImg from "./assets/sky/night.webp";
 
-type Sky = { now: string; sunrise: string | null; sunset: string | null };
+type Sky = { cloud_cover?: number | null; now: string; sunrise: string | null; sunset: string | null };
 export type Phase = "night" | "dawn" | "day" | "dusk";
 
 // Three illustrated scenes drive four phases — dawn shares the warm dusk scene.
@@ -39,17 +39,19 @@ export function phaseAt(now: Date, sunrise: Date | null, sunset: Date | null): P
 // band and the scene behind it always agree on the phase.
 let skyRequest: Promise<Sky | null> | null = null;
 let skyDay = "";
+let fetchedAt = 0;
 function localDay(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 function loadSky(): Promise<Sky | null> {
   // Sun times are for one day: a page left open past midnight asks again (wall tablets).
   const today = localDay(new Date());
-  if (skyDay !== today) {
+  if (skyDay !== today || Date.now() - fetchedAt >= 15 * 60_000) {
     skyRequest = null;
     skyDay = today;
   }
   if (!skyRequest) {
+    fetchedAt = Date.now();
     skyRequest = apiFetch("/api/sky")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("sky"))))
       .catch(() => {
@@ -63,6 +65,10 @@ function loadSky(): Promise<Sky | null> {
 /** The sky phase right now: sunrise/sunset at home from /api/sky, clock fallback. Re-evaluated
  *  every minute. */
 export function useSkyPhase(selected?: Date): Phase {
+  return useSky(selected).phase;
+}
+
+export function useSky(selected?: Date) {
   const [sky, setSky] = useState<Sky | null>(null);
   const [, setTick] = useState(0);
 
@@ -76,7 +82,7 @@ export function useSkyPhase(selected?: Date): Phase {
     const id = window.setInterval(() => {
       if (!alive) return;
       setTick((n) => n + 1);
-      void refresh(); // cached the same day; fetches again once the day has turned
+      void refresh(); // refresh current cloud cover every 15 minutes
     }, 60_000);
     return () => {
       alive = false;
@@ -88,7 +94,9 @@ export function useSkyPhase(selected?: Date): Phase {
   const sunset = sky?.sunset ? new Date(sky.sunset) : null;
   const instant = selected ?? new Date();
   const sameDay = !selected || (sunrise && localDay(sunrise) === localDay(instant));
-  return phaseAt(instant, sameDay ? sunrise : null, sameDay ? sunset : null);
+  const phase = phaseAt(instant, sameDay ? sunrise : null, sameDay ? sunset : null);
+  const clouds = !selected && phase === "day" ? sky?.cloud_cover : null;
+  return { phase, cloudFraction: clouds == null ? 0 : Math.min(1, Math.max(0, clouds / 100)) };
 }
 
 export function SkyBackdrop({ compact = false }: { compact?: boolean }) {

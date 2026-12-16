@@ -621,7 +621,7 @@ function Field({
           data-testid={`apply-${field.key}`}
           title={tr("Direct actief zodra je opslaat.", "Takes effect as soon as you save — no restart")}
         >
-          {installation ? tr("Direct na opslaan", "On save") : "active now"}
+          {tr("Direct na opslaan", "On save")}
         </span>
       )}
     </label>

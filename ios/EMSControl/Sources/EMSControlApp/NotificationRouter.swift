@@ -29,8 +29,7 @@ final class NotificationRouter {
             // The car charging in a dear hour: Insights shows the expensive moments.
             selectedTab = .insights
         case "charge_goal_risk", "charge_goal_reached":
-            selectedTab = .dashboard
-            dashboardDestination = .home
+            selectedTab = .day
         case "price_opportunity", "push_test":
             selectedTab = .dashboard
         case let key where key == "store_unhealthy" || key == "backup_failed"
@@ -41,6 +40,13 @@ final class NotificationRouter {
             return
         }
         // Bumped on every tap, so a repeat tap on the same tab is still seen.
+        navigationRevision += 1
+    }
+
+    func openDay() {
+        dashboardDestination = nil
+        washNotificationText = nil
+        selectedTab = .day
         navigationRevision += 1
     }
 

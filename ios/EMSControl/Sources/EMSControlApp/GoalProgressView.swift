@@ -171,10 +171,14 @@ struct GoalDetails: View {
                     Text(progress.headline)
                     if let due = ISOTimestamp.parse(progress.deadline),
                        let ready = progress.readyAt.flatMap(ISOTimestamp.parse) {
-                        Text("\(Int(due.timeIntervalSince(ready) / 60)) min " + goalText("over", "to spare"))
+                        let minutes = Int(due.timeIntervalSince(ready) / 60)
+                        Text(minutes == 0 ? goalText("Rond je eindtijd", "Around your deadline") :
+                            "\(abs(minutes)) min " + (minutes > 0
+                                ? goalText("vóór je eindtijd", "before your deadline")
+                                : goalText("na je eindtijd", "after your deadline")))
                     }
                     if let planned = progress.expectedPct {
-                        Text(goalText("Eerste plan ", "Original plan ") + percentage(planned)).foregroundStyle(.secondary)
+                        Text(goalText("Volgens het eerste plan nu ", "Original estimate for now ") + percentage(planned)).foregroundStyle(.secondary)
                     }
                 }.font(.subheadline)
             }
