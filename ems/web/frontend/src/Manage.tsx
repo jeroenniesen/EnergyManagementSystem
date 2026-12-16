@@ -119,7 +119,7 @@ export function Manage({
       >
         {tab === "settings" && (
           <Settings
-            key={settingsRevision}
+            revision={settingsRevision}
             strategy={strategy}
             onSaved={onSettingsSaved}
             initialSection={settingsSection}
