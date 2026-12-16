@@ -5,6 +5,23 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+- **Start with Today.** Find your live energy flows, battery status and next
+  planned action in one place. The house illustration follows daylight and
+  current cloud cover when available.
+- **Explore My day on the web and iPhone.** Select a time on the battery and
+  price chart to see what EMS decided and why. Switch between today and
+  yesterday, check how much time you have before your charge deadline and
+  open Activity from My day or Insights. The five tabs are now Today, My day,
+  Car, Insights and Assistant.
+- **Compare before changing anything.** See what an hour of grid use would
+  cost at a later time without changing your schedule. Compare midday and
+  evening household use on the same weekday over the past four weeks,
+  excluding car charging. EMS shows the pattern once it has enough readings.
+- **Update the EMS host and iOS app** to see both comparisons on your iPhone.
+  Your existing settings and charge targets carry over.
+
 ## [0.14.0] - 2026-12-16
 
 - **Plan a battery charge on the web or iPhone.** Check when the battery is likely to
