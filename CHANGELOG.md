@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-16
+
+- **Preview a battery plan in your house diagram.** On the web dashboard,
+  select a step with a matching reading or forecast to see the power flows,
+  battery level and graph for that time. Select **Back to now** to return to
+  live readings. Exploring the plan never changes how the battery runs.
+- **See more of Today at a glance.** The house and battery timeline now share
+  a card. On wider screens, the remaining cards use both columns. Your saved
+  dashboard preferences carry over.
+- Update the EMS host to get the new dashboard. No iPhone update is needed.
+
 ## [0.15.0] - 2026-12-16
 
 - **Start with Today.** Find your live energy flows, battery status and next

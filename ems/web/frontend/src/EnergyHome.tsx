@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GoalProgress, type Progress } from "./GoalProgress";
 import { GoalCaption, GoalMarks } from "./ChargeGoal";
 import type { ChargeGoal, EnergyStoryData } from "./EnergyStory";
@@ -200,36 +200,19 @@ function frameTitle(frame: Frame) {
   );
 }
 
-export function EnergyHome({
-  meter,
-  freshness,
-  story,
-  goal, progress, editGoal,
-  simulated,
-  onExplore,
-}: {
-  onExplore: (channel: Channel) => void;
-  meter: Meter;
-  freshness: Record<string, string> | null;
-  story: EnergyStoryData | null;
-  goal?: ChargeGoal | null;
-  progress?: Progress | null;
-  editGoal?: () => void;
-  simulated: boolean;
-}) {
+// The diagram, chart and timeline share one cursor. Only the diagram's readings
+// change during a preview. Battery control continues to use the live status.
+export function useEnergyPreview(story: EnergyStoryData | null, goal?: ChargeGoal | null) {
   const frames = useMemo(() => {
     const curve = new Map(goal?.points.map(p => [Date.parse(p.ts), p.soc_pct]));
     return flowFrames(story).map(f => f.kind === "forecast" && curve.has(f.time)
       ? { ...f, soc: curve.get(f.time)! } : f);
   }, [story, goal]);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<Frame | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [detail, setDetail] = useState<Channel>();
-  const [motion, setMotion] = useState(true);
-  const index = frames.findIndex((f) => f.time === picked);
+  const scene = useRef<HTMLDivElement>(null);
+  const index = frames.findIndex((f) => f.time === picked?.time && f.kind === picked.kind && f.action === picked.action);
   const frame = frames[index];
-  const { phase, cloudFraction } = useSky(frame ? new Date(frame.time) : undefined);
-  const flows = frame?.flows ?? currentFlows(meter, freshness);
   const start = frames.findIndex((f) => f.kind === "forecast");
   const enough = frames.length > 1;
   useEffect(() => {
@@ -238,18 +221,63 @@ export function EnergyHome({
       setPlaying(false);
       return;
     }
-    const timer = setTimeout(() => setPicked(frames[index + 1].time), 650);
+    const timer = setTimeout(() => setPicked(frames[index + 1]), 650);
     return () => clearTimeout(timer);
   }, [playing, frames, index, enough]);
   useEffect(() => {
     // A refresh may have rotated the selected measurement out of the window.
     if (index < 0 && picked != null) setPicked(null);
   }, [picked, index]);
+  function reveal(target: Frame | null) {
+    setPlaying(false);
+    setPicked(target);
+    // Keep the plan in view on wide screens. On a phone the house can be above the fold.
+    requestAnimationFrame(() => {
+      const el = scene.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight) el.scrollIntoView({ block: "center" });
+    });
+  }
+  return { frames, frame, index, start, enough, playing, setPlaying, setPicked, scene, reveal };
+}
+
+export type EnergyPreview = ReturnType<typeof useEnergyPreview>;
+
+export function EnergyHome({
+  meter,
+  freshness,
+  preview,
+  goal, progress, editGoal,
+  simulated,
+  onExplore,
+}: {
+  onExplore: (channel: Channel) => void;
+  meter: Meter;
+  freshness: Record<string, string> | null;
+  preview: EnergyPreview;
+  goal?: ChargeGoal | null;
+  progress?: Progress | null;
+  editGoal?: () => void;
+  simulated: boolean;
+}) {
+  const { frames, frame, index, start, enough, playing, setPlaying, setPicked, scene } = preview;
+  const [detail, setDetail] = useState<Channel>();
+  const [motion, setMotion] = useState(true);
+  const { phase, cloudFraction } = useSky(frame ? new Date(frame.time) : undefined);
+  const flows = frame?.flows ?? currentFlows(meter, freshness);
   const now = simulated ? tr("Simulatie", "Simulation") : tr("Nu", "Now");
   const title = frame ? frameTitle(frame) : now;
   const disabled = Object.values(flows).some((v) => v == null);
   return (
-    <div className="power-map" data-motion={motion} data-testid="energy-home">
+    <div ref={scene} id="energy-home" className="power-map" data-motion={motion} data-testid="energy-home">
+      {frame && <div className="flow-preview" aria-live={playing ? "off" : "polite"}>
+        <strong>{title}</strong>
+        <span>{[
+          frame.soc != null ? tr("Batterij ", "Battery ") + number(frame.soc, 0) + "%" : null,
+          frame.price != null ? "€ " + number(frame.price, 2) + "/kWh" : null,
+        ].filter(Boolean).join(" · ")}</span>
+      </div>}
       <div className="flow-scene">
         <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
           style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />
@@ -282,7 +310,7 @@ export function EnergyHome({
         ))}
       </div>
       <div className="flow-tools">
-        <strong>{title}</strong>
+        {!frame && <strong>{title}</strong>}
         <div className="flow-actions glass-bar">
           <button
             className="flow-motion"
@@ -309,7 +337,7 @@ export function EnergyHome({
             <button
               type="button"
               onClick={() => {
-                if (!playing && (index < 0 || index === frames.length - 1)) setPicked(frames[0].time);
+                if (!playing && (index < 0 || index === frames.length - 1)) setPicked(frames[0]);
                 setPlaying(!playing);
               }}
             >
@@ -351,16 +379,6 @@ export function EnergyHome({
               )}
         </small>
       )}
-      {frame && (
-        <small>
-          {[
-            frame.soc != null ? tr("Batterij ", "Battery ") + number(frame.soc, 0) + "%" : null,
-            frame.price != null ? "€ " + number(frame.price, 2) + "/kWh" : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </small>
-      )}
       {progress && editGoal ? <GoalProgress p={progress} edit={editGoal}/> : goal && <GoalCaption goal={goal} />}
       {enough && (
         <FlowChart
@@ -369,7 +387,7 @@ export function EnergyHome({
           index={index < 0 ? (start < 0 ? frames.length - 1 : start) : index}
           pick={(i) => {
             setPlaying(false);
-            setPicked(frames[i].time);
+            setPicked(frames[i]);
           }}
         />
       )}

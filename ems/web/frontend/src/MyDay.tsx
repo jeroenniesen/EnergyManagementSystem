@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { useEnergyPreview, type EnergyPreview } from "./EnergyHome";
+import type { Frame } from "./energyFlow";
 import { apiFetch } from "./auth";
 import { goalStatus } from "./ChargeGoal";
 import type { BatteryPlanData, EnergyStoryData } from "./EnergyStory";
@@ -113,16 +115,29 @@ function actionCopy(action: string): [string, string] {
   }
 }
 
-function Step({ when, title, why, live, children }: {
-  when: string; title: string; why: string; live?: boolean; children?: ReactNode;
+function Step({ when, title, why, live, children, preview, target, active, compact }: {
+  when: string; title: string; why?: string; live?: boolean; children?: ReactNode;
+  preview?: EnergyPreview; target?: Frame | null; active?: boolean; compact?: boolean;
 }) {
-  return <li className={live ? "is-current" : ""}>
-    <span>{when}</span><div><b>{title}</b><p>{why}</p>{children}</div>
+  const selected = live ? !preview?.frame : active ?? (!!target && preview?.frame === target);
+  return <li className={selected ? "is-current" : compact ? "is-compact" : ""}>
+    <span>{when}</span>
+    <div>
+      {preview && target !== undefined ? (
+        <button type="button" className="step-preview" aria-controls="energy-home"
+          aria-pressed={selected} aria-label={when + " · " + title}
+          onClick={() => preview.reveal(target)}>
+          <b>{title}</b><span aria-hidden="true"> ›</span>
+        </button>
+      ) : <b>{title}</b>}
+      {why && <p>{why}</p>}{children}
+    </div>
   </li>;
 }
 
-function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: DayData) {
+function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, preview }: DayData & { preview?: EnergyPreview }) {
   const [showDay, setShowDay] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [history, showHistory] = useState(false);
   const now = Date.now();
   const paused = plan?.current_action === "paused" || ["data_stale","paused_safely"].includes(plan?.status ?? "");
@@ -131,9 +146,16 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: D
   const reason = (plan?.current_reason ?? "").toLowerCase();
   const benefit = plan?.reason?.expected_benefit?.eur;
   const previous = story?.recent?.at(-1);
+  const at = (iso: string, kind: Frame["kind"] = "forecast") =>
+    preview?.frames.find(f => f.kind === kind && f.time === Date.parse(iso));
+  const selected = preview?.frame;
+  const hasMore = !!previous || (!goal && next.slice(1).some(b => at(b.start)?.action === b.action));
   const fromGrid = battery != null && Math.abs(battery) <= 50 && grid != null && grid < 0 && solar != null && solar < 0;
   const reserve = battery != null && Math.abs(battery) <= 50 && plan?.current_soc_pct != null && plan.current_soc_pct <= plan.reserve_soc_pct;
   const waits = goal?.state === "planned" && goal.charge_start && Date.parse(goal.charge_start) > now;
+  const charge = waits && goal.charge_start ? at(goal.charge_start) : undefined;
+  const deadline = goal && !paused && !locked && ["planned", "shortfall"].includes(goal.state)
+    ? at(goal.deadline) : undefined;
   const why = !plan ? tr("Het plan wordt opgehaald.", "Waiting for the plan.")
     : paused ? tr("EMS wacht tot het weer veilig kan sturen.", "EMS is waiting until it can safely take control.")
     : locked ? tr("Je handmatige keuze gaat voor op het automatische plan.", "Your manual choice overrides the automatic plan.")
@@ -150,33 +172,47 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: D
       ? tr("Je batterij zit op de ingestelde reserve. Het net vult aan wat je zonnepanelen niet leveren.", "The battery is at its reserve. The grid covers what solar cannot supply.")
     : actionCopy(plan.current_action)[1];
   return <section className="day-panel" data-testid="day-decisions">
-    <h3>{tr("Je batterij door de dag", "Your battery today")}</h3>
+    <div className="decision-heading">
+      <h3>{tr("Je batterij door de dag", "Your battery today")}</h3>
+      {hasMore && <button type="button" className={previous ? undefined : "compact-only"} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? tr("Minder tonen", "Show less") : tr("Meer uitleg", "More details")}
+      </button>}
+    </div>
+    {preview && <p className="decision-tip">
+      {tr("Kies een tijdstip om de stroom in huis te zien.", "Select a time to see how power flows at home.")}
+    </p>}
     <ol className="decision-line">
-      {previous && <Step when={time(previous.start)} title={tr("Gemeten", "Measured") +
+      {expanded && previous && <Step when={time(previous.start)} preview={preview} target={at(previous.start, "measured")} title={tr("Gemeten", "Measured") +
           (previous.soc_pct == null ? "" : " · " + Math.round(previous.soc_pct) + "%")}
         why={previous.battery_w < -50 ? tr("De batterij laadde op.", "The battery was charging.") :
           previous.battery_w > 50 ? tr("De batterij leverde stroom.", "The battery supplied power.") :
           tr("De batterij was in rust.", "The battery was idle.")} />}
-      <Step when={tr("Nu", "Now")} live title={measuredTitle(battery)} why={why}>
+      <Step when={tr("Nu", "Now")} live preview={preview} target={null} title={measuredTitle(battery)} why={why}>
         {fromGrid && <small>{tr("Zon", "Solar")} {Math.round(-solar)} W · {tr("Uit het net", "From grid")} {Math.round(-grid)} W</small>}
         {plan && !manual && !paused && benefit != null && <details><summary>{tr("Wat bespaart dit plan?", "What could this plan save?")}</summary>
           <p>{tr("Verwachte besparing voor dit plan", "Estimated savings for this plan")} · {amount(benefit)}</p>
         </details>}
       </Step>
-      {waits && goal?.charge_start && <Step when={time(goal.charge_start)} title={tr("Gepland laden", "Planned charging")}
+      {waits && goal?.charge_start && <Step when={time(goal.charge_start)} preview={preview} target={charge && (charge.flows.battery ?? 0) > 0 ? charge : undefined} title={tr("Gepland laden", "Planned charging")}
         why={tr("EMS koos dit moment om je doel te halen binnen je prijsgrens.", "EMS chose this time to reach your target within your price limit.")} />}
-      {goal && <Step when={time(goal.deadline)} title={tr("Jouw laaddoel", "Your charge target") + " · " + goal.target_soc_pct + "%"}
+      {goal && <Step when={time(goal.deadline)} preview={preview} target={deadline} title={tr("Jouw laaddoel", "Your charge target") + " · " + goal.target_soc_pct + "%"}
         why={goalStatus(goal)} />}
-      {!goal && next.map(block => {
+      {!goal && next.map((block, i) => {
         const [title, description] = actionCopy(block.action);
-        const slot = story?.slots?.find(s => Date.parse(s.start) === Date.parse(block.start) && s.action === block.action);
-        const price = slot?.eur_per_kwh, current = story?.current_price_eur_per_kwh;
+        const frame = at(block.start);
+        const target = frame?.action === block.action ? frame : undefined;
+        const price = target?.price ?? story?.slots?.find(s =>
+          Date.parse(s.start) === Date.parse(block.start) && s.action === block.action)?.eur_per_kwh;
+        const current = story?.current_price_eur_per_kwh;
         const why = price != null && current != null && block.action === "grid_charge" && price < current - 0.005
           ? tr("Stroom is dan goedkoper dan nu. EMS wil die stroom bewaren voor later.", "Power costs less here than it does now. EMS plans to store it for later.")
           : price != null && current != null && block.action === "discharge" && price > current + 0.005
           ? tr("Stroom is dan duurder dan nu. Met de batterij hoef je minder in te kopen.", "Power costs more here than it does now. Stored energy reduces what you buy.")
           : description;
-        return <Step key={block.start} when={time(block.start)}
+        const active = selected?.kind === "forecast" && selected.action === block.action
+          && selected.time >= Date.parse(block.start) && selected.time < Date.parse(block.end);
+        return <Step key={block.start} when={time(block.start)} preview={preview}
+          target={target} active={active} compact={!!target && !expanded && i > 0}
           title={(dryRun ? tr("Advies", "Advice") : tr("Gepland", "Planned")) + " · " + title}
           why={why}>
           <small>{tr("Tot ", "Until ")}{time(block.end)}{price != null && " · " + amount(price) + "/kWh"}</small>
@@ -196,7 +232,11 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: D
   </section>;
 }
 
-export function MyDay(props: DayData & { openDay: () => void; advice: ReactNode; savings: ReactNode }) {
+export function MyDay(props: DayData & {
+  openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
+  house?: (preview: EnergyPreview) => ReactNode; canPreview: boolean; facts: ReactNode;
+}) {
+  const preview = useEnergyPreview(props.story, props.goal);
   const [prefs, setPrefs] = useState(() => {
     try { return preferences(localStorage.getItem(storageKey)); } catch { return defaults; }
   });
@@ -213,8 +253,9 @@ export function MyDay(props: DayData & { openDay: () => void; advice: ReactNode;
   const solar = props.story?.recent_review?.matched_solar;
   const canForecast = !props.manual && props.plan != null && props.plan.current_action !== "paused"
     && !["data_stale","paused_safely"].includes(props.plan.status);
+  const interactive = props.house && props.canPreview && preview.frames.length > 0;
   const blocks = {
-    advice: props.advice, savings: props.savings, decisions: <Timeline {...props} />,
+    advice: props.advice, savings: props.savings, decisions: <Timeline {...props} preview={interactive ? preview : undefined} />,
     summary: <div className="day-panel day-summary">
       <b>{morning ? tr("Goedemorgen", "Good morning") : evening ? tr("Goedenavond", "Good evening") : tr("Goedemiddag", "Good afternoon")}</b>
       <Briefing {...props} />
@@ -223,26 +264,38 @@ export function MyDay(props: DayData & { openDay: () => void; advice: ReactNode;
         <div>{tr("Verwacht vandaag", "Expected today")}<strong>{amount(canForecast ? props.expected : null)}</strong></div>
       </div>
       {props.goal ? <p>{tr("Laaddoel", "Charge target")} · {props.goal.target_soc_pct}% · {time(props.goal.deadline)}</p>
-        : evening && solar ? <p>{tr("Zon · dezelfde kwartieren", "Solar · matching intervals")}<br/>
+        : evening && solar && (solar.actual_kwh > 0 || solar.forecast_kwh > 0) ? <p>{tr("Zon · dezelfde kwartieren", "Solar · matching intervals")}<br/>
           {tr("Verwacht", "Forecast")} {solar.forecast_kwh.toLocaleString(locale())} kWh · {tr("Gemeten", "Measured")} {solar.actual_kwh.toLocaleString(locale())} kWh</p>
         : canForecast && props.plan?.target_deadline && Date.parse(props.plan.target_deadline) > Date.now() && props.plan.target_soc_pct != null &&
           <p>{tr("Doel van EMS", "EMS target")} · {Math.round(props.plan.target_soc_pct)}% · {time(props.plan.target_deadline)}</p>}
     </div>,
   };
+  const visible = prefs.order.filter(key => !prefs.hidden.includes(key));
+  const cards = visible.map(key => <div key={key} data-day={key}>{blocks[key]}</div>);
+  const shortDay = cards.length < 2;
   return <div className="my-day" data-testid="my-day">
-    <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
-      <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>
-        {editing ? tr("Gereed", "Done") : tr("Pas aan", "Customize")}</button></div>
-    {editing && <div className="day-panel day-editor">
-      {prefs.order.map((key,i) => <div key={key}>
-        <label><input type="checkbox" checked={!prefs.hidden.includes(key)} onChange={e =>
-          save({ ...prefs, hidden: e.target.checked ? prefs.hidden.filter(k => k !== key) : [...prefs.hidden, key] })} /> {names[key]}</label>
-        {[-1,1].map(offset => <button key={offset} type="button" disabled={i + offset < 0 || i + offset >= prefs.order.length}
-          aria-label={names[key] + " " + (offset < 0 ? tr("omhoog", "up") : tr("omlaag", "down"))}
-          onClick={() => save({ ...prefs, order: moveSection(prefs.order,key,offset) })}>{offset < 0 ? "↑" : "↓"}</button>)}
-      </div>)}
-      <button type="button" onClick={() => save(defaults)}>{tr("Herstel standaard", "Restore defaults")}</button>
-    </div>}
-    {prefs.order.map(key => !prefs.hidden.includes(key) && <div key={key} data-day={key}>{blocks[key]}</div>)}
+    <div className={props.house ? "energy-pair" : undefined}>
+      {props.house?.(preview)}
+      <div className="energy-brief">
+        {props.moment}
+        <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
+          <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>
+            {editing ? tr("Gereed", "Done") : tr("Pas aan", "Customize")}</button></div>
+        {editing && <div className="day-panel day-editor">
+          {prefs.order.map((key,i) => <div key={key}>
+            <label><input type="checkbox" checked={!prefs.hidden.includes(key)} onChange={e =>
+              save({ ...prefs, hidden: e.target.checked ? prefs.hidden.filter(k => k !== key) : [...prefs.hidden, key] })} /> {names[key]}</label>
+            {[-1,1].map(offset => <button key={offset} type="button" disabled={i + offset < 0 || i + offset >= prefs.order.length}
+              aria-label={names[key] + " " + (offset < 0 ? tr("omhoog", "up") : tr("omlaag", "down"))}
+              onClick={() => save({ ...prefs, order: moveSection(prefs.order,key,offset) })}>{offset < 0 ? "↑" : "↓"}</button>)}
+          </div>)}
+          <button type="button" onClick={() => save(defaults)}>{tr("Herstel standaard", "Restore defaults")}</button>
+        </div>}
+        {cards.slice(0, 2)}
+        {shortDay && props.facts}
+      </div>
+    </div>
+    {cards.length > 2 && <div className="day-extras">{cards.slice(2)}</div>}
+    {!shortDay && props.facts}
   </div>;
 }

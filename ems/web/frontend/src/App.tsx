@@ -1351,120 +1351,7 @@ export function App() {
         />
       )}
       {view === "dashboard" && <div ref={todayRef} tabIndex={-1} className={!error && home ? "energy-layout" : undefined}>
-      {/* The hero: one verdict, one synthesis line, one explicit answer to "do I need to act?".
-          Absorbs the old status banner + the scattered on-track/score copy into a single read.
-          Hidden while unreachable so a stale "Nothing needed" can't sit under the outage banner. */}
-      {view === "dashboard" && !error && home && (
-        <HeroSkySection tone={heroTone} band={band}>
-          <div className="hero-band">
-          <div className="hero-band-body">
-          <div className="hero-kicker"><Icon name="home" /> {s.nav.energy}</div>
-          <div className="hero-verdict-row">
-            <p className="hero-verdict" data-testid="hero-verdict">
-              {/running the house/i.test(home.headline) && !home.simulated
-                ? measuredTitle(batteryFlow) : homeHeadlineNl(home.headline)}
-            </p>
-            {confidence && (
-              <span
-                className={`badge confidence-chip confidence-${confidence.level}`}
-                data-testid="confidence-chip"
-                data-density-kind="badge"
-                data-level={confidence.level}
-                title={confidenceTitleNl || undefined}
-              >
-                {CONFIDENCE_CHIP_LABEL[confidence.level]}
-              </span>
-            )}
-          </div>
-          {confidence && confidence.level !== "high" && confidenceReasonNl && (
-            <p className="hero-confidence-reason" data-testid="hero-confidence-reason">
-              {confidenceReasonNl}
-            </p>
-          )}
-          {synthesis && (
-            <p className="hero-synthesis" data-testid="hero-synthesis">
-              {synthesis}
-            </p>
-          )}
-          {trustMarkers.length > 0 && (
-            <div className="trust-markers" data-testid="trust-markers">
-              {trustMarkers.map((marker) => (
-                <span key={marker} className="trust-marker">
-                  <Icon name="check" /> {trustMarkerLabel(marker)}
-                </span>
-              ))}
-            </div>
-          )}
-          <p
-            className={`hero-act ${actLine.calm ? "hero-act-calm" : "hero-act-attention"}`}
-            data-testid="hero-act"
-          >
-            {!actLine.calm && <Icon name="alert" className="hero-act-icon" />}
-            {actLine.text}
-          </p>
-          {BAND_COPY.state[band] && (
-            <p className="hero-band-state" data-testid="hero-band-state">{BAND_COPY.state[band]}</p>
-          )}
-          </div>
-          </div>
-          {status && <EnergyHome
-            onExplore={(channel) => {
-              if (channel === "battery") jumpTo(planRef.current);
-              else navigate(channel === "car" ? "car" : "insights");
-            }}
-            meter={status} freshness={freshness} story={story} goal={goal}
-            progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
-            editGoal={() => setControlOpen(true)}
-            simulated={home.simulated || status.dev_mode !== "live"}/>}
-          <div className="hero-control-row">
-          <BatteryRing
-            socPct={status?.soc_pct}
-            reservePct={batteryPlan?.reserve_soc_pct}
-            caption={ringCaption}
-          />
-            <button
-              type="button"
-              className={`control-pill${controlMode.kind !== "auto" ? " control-pill-manual" : ""}`}
-              data-testid="control-pill"
-              aria-haspopup="dialog"
-              aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
-              onClick={() => setControlOpen(true)}
-            >
-              <Icon name="battery-tower" className="control-pill-icon" />
-              <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
-              <span className="control-pill-sep" aria-hidden="true">·</span>
-              <span className="control-pill-action">{BAND_COPY.control}</span>
-            </button>
-          </div>
-          {demoActive && (
-            <div className="hero-demo-cta" data-testid="demo-cta">
-              <span>
-                {HOME_HERO.demoLead}{" "}
-                <button
-                  type="button"
-                  className="hero-demo-link"
-                  data-testid="demo-cta-link"
-                  onClick={() => navigate("manage", "settings")}
-                >
-                  {HOME_HERO.demoLink}
-                </button>
-              </span>
-              <button
-                type="button"
-                className="hero-demo-dismiss"
-                data-testid="demo-cta-dismiss"
-                aria-label={HOME_HERO.demoDismissAria}
-                onClick={dismissDemoCta}
-              >
-                ×
-              </button>
-            </div>
-          )}
-        </HeroSkySection>
-      )}
-      <div className="energy-side">
-      {view === "dashboard" && !error && home && <MomentCard />}
-      {view === "dashboard" && !error && (
+      {!error && (
         <MyDay openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
@@ -1478,27 +1365,144 @@ export function App() {
             navigate("insights");
             setInsightsPeriod("month");
           }} />}
+          canPreview={!!status}
+          moment={home && <MomentCard />}
+          facts={
+            <div className="energy-facts">
+              {status && (
+                <div className="plan-links">
+                  <button type="button" data-testid="open-battery-plan" onClick={() => jumpTo(planRef.current)}>
+                    <Icon name="battery-level" />
+                    <span>{s.nav.battery}<small>{status?.soc_pct != null ? Math.round(status.soc_pct) + "% · " : ""}{controlModeLabel(controlMode)}</small></span>
+                    <Icon name="next" />
+                  </button>
+                  <button type="button" data-testid="open-car-plan" onClick={() => navigate("car")}>
+                    <Icon name="car" />
+                    <span>{s.nav.charging}<small>{nextTrip
+                      ? new Date(nextTrip.ready_by).toLocaleString(locale(), {
+                          weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: carSummary?.time_zone,
+                        }) + " · ≥" + nextTrip.min_pct + "%"
+                      : s.nav.schedule}</small></span>
+                    <Icon name="next" />
+                  </button>
+                </div>
+              )}
+              <PriceNow prices={prices} />
+              <UsageToday distribution={usageToday} />
+            </div>
+          }
+          house={home ? preview => (
+            <HeroSkySection tone={heroTone} band={band}>
+              <div className="hero-band">
+              <div className="hero-band-body">
+              <div className="hero-kicker"><Icon name="home" /> {s.nav.energy}{preview.frame && tr(" · Nu", " · Now")}</div>
+              <div className="hero-verdict-row">
+                <p className="hero-verdict" data-testid="hero-verdict">
+                  {/running the house/i.test(home.headline) && !home.simulated
+                    ? measuredTitle(batteryFlow) : homeHeadlineNl(home.headline)}
+                </p>
+                {confidence && (
+                  <span
+                    className={`badge confidence-chip confidence-${confidence.level}`}
+                    data-testid="confidence-chip"
+                    data-density-kind="badge"
+                    data-level={confidence.level}
+                    title={confidenceTitleNl || undefined}
+                  >
+                    {CONFIDENCE_CHIP_LABEL[confidence.level]}
+                  </span>
+                )}
+              </div>
+              {confidence && confidence.level !== "high" && confidenceReasonNl && (
+                <p className="hero-confidence-reason" data-testid="hero-confidence-reason">
+                  {confidenceReasonNl}
+                </p>
+              )}
+              {synthesis && (
+                <p className="hero-synthesis" data-testid="hero-synthesis">
+                  {synthesis}
+                </p>
+              )}
+              {trustMarkers.length > 0 && (
+                <div className="trust-markers" data-testid="trust-markers">
+                  {trustMarkers.map((marker) => (
+                    <span key={marker} className="trust-marker">
+                      <Icon name="check" /> {trustMarkerLabel(marker)}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p
+                className={`hero-act ${actLine.calm ? "hero-act-calm" : "hero-act-attention"}`}
+                data-testid="hero-act"
+              >
+                {!actLine.calm && <Icon name="alert" className="hero-act-icon" />}
+                {actLine.text}
+              </p>
+              {BAND_COPY.state[band] && (
+                <p className="hero-band-state" data-testid="hero-band-state">{BAND_COPY.state[band]}</p>
+              )}
+              </div>
+              </div>
+              {status && <EnergyHome
+                onExplore={(channel) => {
+                  if (channel === "battery") jumpTo(planRef.current);
+                  else navigate(channel === "car" ? "car" : "insights");
+                }}
+                meter={status} freshness={freshness} preview={preview} goal={goal}
+                progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
+                editGoal={() => setControlOpen(true)}
+                simulated={home.simulated || status.dev_mode !== "live"}/>}
+              <div className="hero-control-row">
+                {preview.frame && <strong>{tr("Nu", "Now")}</strong>}
+                <BatteryRing
+                  socPct={status?.soc_pct}
+                  reservePct={batteryPlan?.reserve_soc_pct}
+                  caption={ringCaption}
+                />
+                <button
+                  type="button"
+                  className={`control-pill${controlMode.kind !== "auto" ? " control-pill-manual" : ""}`}
+                  data-testid="control-pill"
+                  aria-haspopup="dialog"
+                  aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
+                  onClick={() => setControlOpen(true)}
+                >
+                  <Icon name="battery-tower" className="control-pill-icon" />
+                  <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
+                  <span className="control-pill-sep" aria-hidden="true">·</span>
+                  <span className="control-pill-action">{BAND_COPY.control}</span>
+                </button>
+              </div>
+              {demoActive && (
+                <div className="hero-demo-cta" data-testid="demo-cta">
+                  <span>
+                    {HOME_HERO.demoLead}{" "}
+                    <button
+                      type="button"
+                      className="hero-demo-link"
+                      data-testid="demo-cta-link"
+                      onClick={() => navigate("manage", "settings")}
+                    >
+                      {HOME_HERO.demoLink}
+                    </button>
+                  </span>
+                  <button
+                    type="button"
+                    className="hero-demo-dismiss"
+                    data-testid="demo-cta-dismiss"
+                    aria-label={HOME_HERO.demoDismissAria}
+                    onClick={dismissDemoCta}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </HeroSkySection>
+          ) : undefined}
         />
       )}
-      {view === "dashboard" && !error && status && (
-        <div className="plan-links">
-          <button type="button" data-testid="open-battery-plan" onClick={() => jumpTo(planRef.current)}>
-            <Icon name="battery-level" />
-            <span>{s.nav.battery}<small>{status?.soc_pct != null ? Math.round(status.soc_pct) + "% · " : ""}{controlModeLabel(controlMode)}</small></span>
-            <Icon name="next" />
-          </button>
-          <button type="button" data-testid="open-car-plan" onClick={() => navigate("car")}>
-            <Icon name="car" />
-            <span>{s.nav.charging}<small>{nextTrip
-              ? new Date(nextTrip.ready_by).toLocaleString(locale(), {
-                  weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: carSummary?.time_zone,
-                }) + " · ≥" + nextTrip.min_pct + "%"
-              : s.nav.schedule}</small></span>
-            <Icon name="next" />
-          </button>
-        </div>
-      )}
-      {view === "dashboard" && !error && <PriceNow prices={prices} />}
+      <div className="energy-notices">
       {/* Keep the tariff choice visible below the daily plan and price. */}
       {view === "dashboard" && !error && canManage && exportChange?.show_on_home && (
         <SalderingCard change={exportChange}>
@@ -1519,7 +1523,6 @@ export function App() {
           }
         />
       )}
-      {view === "dashboard" && !error && <UsageToday distribution={usageToday} />}
       {view === "dashboard" && !error && (
         <GoLiveNudge show={canManage && shouldNudgeGoLive(status)} onOpen={() => navigate("manage", "golive")} />
       )}

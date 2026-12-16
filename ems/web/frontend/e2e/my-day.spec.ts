@@ -66,11 +66,23 @@ test("charge graph and timeline distinguish planned and requested times", async 
     plan.graph.charge_goal = goal;
     await route.fulfill({ response, json: plan });
   });
+  await page.route("**/api/energy-story?window=next", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    // Only the start has a matching forecast. Do not invent a reading for the deadline.
+    data.slots = [{ start: goal.charge_start, action: "grid_charge", battery_w: -2000,
+      load_w: 400, solar_w: 0, grid_w: 2400, soc_pct: 23, eur_per_kwh: 0.15 }];
+    await route.fulfill({ response, json: data });
+  });
   await page.goto("/");
   const line = page.getByTestId("day-decisions");
   await expect(line).toContainText("Gepland laden");
   await expect(line).toContainText("Jouw laaddoel · 50%");
   await expect(line).toContainText("Verwacht rond");
+  await line.getByRole("button", { name: /Gepland laden/ }).click();
+  await expect(page.getByTestId("flow-battery")).toContainText("2,0 kW");
+  await expect(page.getByTestId("energy-home")).toContainText("Batterij 20%");
+  await expect(line.getByRole("button", { name: /Jouw laaddoel/ })).toHaveCount(0);
   await expect(line).not.toContainText("break-even");
   await expect(page.getByTestId("charge-goal-marks")).toHaveCount(2);
   await expect(page.getByTestId("plan-story-target-label")).toHaveCount(0);

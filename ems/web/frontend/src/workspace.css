@@ -106,11 +106,28 @@
 }
 
 /* Today */
-.energy-layout { gap: 20px; }
-@media (min-width: 920px) {
-  .energy-layout { grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); }
+@media (min-width: 768px) {
+  .energy-pair { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .energy-pair .energy-hero { border-radius: var(--radius) 0 0 var(--radius); }
+  .energy-brief { border-top: 0; border-left: 1px solid var(--line); }
+  .energy-notices .saldering-card:has(.export-model-banner) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 20px;
+  }
+  .energy-notices .saldering-card .export-model-banner {
+    grid-area: 1 / 2 / 4 / 3;
+    margin: 0;
+    padding: 0 0 0 20px;
+    border: 0;
+    border-left: 1px solid var(--line);
+  }
 }
-.energy-layout .energy-hero { padding: clamp(14px, 2vw, 24px); border-radius: var(--radius); }
+@media (min-width: 1000px) {
+  .energy-pair { grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); }
+}
+.energy-layout .energy-hero { padding: clamp(14px, 2vw, 24px); }
 .hero-kicker { display: flex; align-items: center; gap: 8px; font-size: .95rem; font-weight: 550; margin-bottom: 10px; }
 .energy-hero .hero-verdict { font-size: clamp(1.32rem, 2.3vw, 1.72rem); }
 .energy-hero .control-pill { min-height: 46px; padding: 10px 16px; flex-wrap: wrap; }
@@ -124,8 +141,8 @@
   display: flex; gap: 4px; align-items: center; padding: 8px 0 0;
   background: none; border: 0; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer;
 }
-.energy-layout .energy-side > .todays-move { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
-.energy-layout .energy-side > .money-card { gap: 12px; }
+.my-day .todays-move { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.my-day .money-card { gap: 8px; }
 .money-card { container-type: inline-size; }
 .savings-trend { display: none; }
 @container (min-width: 365px) {
