@@ -11109,6 +11109,39 @@
           }
         }
       }
+    },
+    "Find on home network": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoek op thuisnetwerk"
+          }
+        }
+      }
+    },
+    "Searching your home network…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thuisnetwerk doorzoeken…"
+          }
+        }
+      }
+    },
+    "No EMS found on this network. Enter the address below.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen EMS gevonden op dit netwerk. Vul hieronder het adres in."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 import VisionKit
 import AVFoundation
 import UIKit
@@ -24,6 +25,7 @@ struct ConnectionView: View {
     @State private var showsManual = false
 
     private let discovery = ServerDiscovery()
+    @State private var lanBrowser = LanServerBrowser()
     private let credentialStore = KeychainCredentialStore()
 
     private var theme: EMSTheme {
@@ -88,6 +90,7 @@ struct ConnectionView: View {
 
                         DisclosureGroup(isExpanded: $showsManual) {
                             VStack(alignment: .leading, spacing: 12) {
+                                lanSearchSection
                                 fieldLabel("Server address")
                                 if let pairing = scannedPairing, pairing.baseURL.absoluteString == baseURL,
                                    let label = pairing.serverLabel {
@@ -250,6 +253,41 @@ struct ConnectionView: View {
             showsManual = true  // an address-only code: sign in next
         } catch {
             validationError = String(localized: "This pairing code is invalid. Enter the server address below.")
+        }
+    }
+
+    /// Find an EMS that announces itself on this Wi-Fi (`_hems._tcp`); tapping one fills the
+    /// address. Nothing is sent on the network until the user taps the button.
+    @ViewBuilder
+    private var lanSearchSection: some View {
+        Button {
+            lanBrowser.start()
+        } label: {
+            if lanBrowser.isSearching {
+                Label("Searching your home network…", systemImage: "wifi")
+            } else {
+                Label("Find on home network", systemImage: "wifi")
+            }
+        }
+        .disabled(lanBrowser.isSearching)
+        .accessibilityIdentifier("connection.findOnLan")
+
+        ForEach(lanBrowser.found) { server in
+            Button {
+                baseURL = server.url.absoluteString
+                validationError = nil
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(server.name).font(.subheadline.weight(.semibold))
+                    Text(server.url.absoluteString).font(.footnote)
+                }
+            }
+            .accessibilityIdentifier("connection.lanServer")
+        }
+
+        if lanBrowser.finishedEmpty {
+            Text("No EMS found on this network. Enter the address below.")
+                .font(.footnote)
         }
     }
 
@@ -602,5 +640,98 @@ struct PairingCodeScanner: UIViewControllerRepresentable {
         func dataScanner(_ controller: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
             complete(nil)
         }
+    }
+}
+
+/// Browses for EMS servers announced as `_hems._tcp` and resolves each to an IPv4 base URL.
+/// Runs for a few seconds after the user taps "Find on home network", then stops.
+@MainActor
+@Observable
+final class LanServerBrowser {
+    struct Found: Identifiable, Hashable {
+        let id: String
+        let name: String
+        let url: URL
+    }
+
+    private(set) var found: [Found] = []
+    private(set) var isSearching = false
+    private(set) var finishedEmpty = false
+    private var browser: NWBrowser?
+    private var resolvers: [String: NWConnection] = [:]
+    private var generation = 0
+
+    func start() {
+        stop()
+        found = []
+        finishedEmpty = false
+        isSearching = true
+        generation += 1
+        let current = generation
+        let browser = NWBrowser(
+            for: .bonjour(type: LanServerAddress.serviceType, domain: nil),
+            using: .tcp
+        )
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            let endpoints = results.map(\.endpoint)
+            Task { @MainActor in self?.resolve(endpoints, generation: current) }
+        }
+        browser.start(queue: .main)
+        self.browser = browser
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self, self.generation == current else { return }
+            self.stop()
+            self.finishedEmpty = self.found.isEmpty
+        }
+    }
+
+    func stop() {
+        browser?.cancel()
+        browser = nil
+        for connection in resolvers.values {
+            connection.cancel()
+        }
+        resolvers = [:]
+        isSearching = false
+    }
+
+    private func resolve(_ endpoints: [NWEndpoint], generation current: Int) {
+        guard current == generation, isSearching else { return }
+        for endpoint in endpoints {
+            guard case let .service(name, _, _, _) = endpoint else { continue }
+            let key = "\(endpoint)"
+            if resolvers[key] != nil || found.contains(where: { $0.id == key }) { continue }
+            let parameters = NWParameters.tcp
+            if let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+                ip.version = .v4
+            }
+            let connection = NWConnection(to: endpoint, using: parameters)
+            resolvers[key] = connection
+            connection.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready:
+                    let remote = connection.currentPath?.remoteEndpoint
+                    Task { @MainActor in
+                        self?.resolved(key: key, name: name, remote: remote, generation: current)
+                    }
+                case .failed, .cancelled:
+                    Task { @MainActor in self?.resolvers[key] = nil }
+                default:
+                    break
+                }
+            }
+            connection.start(queue: .main)
+        }
+    }
+
+    private func resolved(key: String, name: String, remote: NWEndpoint?, generation current: Int) {
+        resolvers.removeValue(forKey: key)?.cancel()
+        guard current == generation,
+              case let .hostPort(host, port) = remote,
+              let url = LanServerAddress.baseURL(host: "\(host)", port: port.rawValue),
+              !found.contains(where: { $0.url == url })
+        else { return }
+        found.append(Found(id: key, name: name, url: url))
     }
 }

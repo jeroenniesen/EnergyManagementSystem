@@ -2,8 +2,14 @@
 import asyncio
 import struct
 
-from ems import mdns
-from ems.discovery import HW_MDNS_V1, HW_MDNS_V2, discover, homewizard_from_mdns
+from ems import advertise, mdns
+from ems.discovery import (
+    HW_MDNS_V1,
+    HW_MDNS_V2,
+    discover,
+    home_assistant_from_mdns,
+    homewizard_from_mdns,
+)
 
 
 def _name(n):
@@ -131,3 +137,60 @@ def test_discover_survives_browse_failure():
 
     result = asyncio.run(discover(["192.168.1.0/24"], port_open=port_open, browse=browse))
     assert result["devices"] == []
+
+
+# --- Home Assistant suggestions + EMS advertising ----------------------------------------------
+
+
+def test_home_assistant_prefers_internal_url_and_dedupes_by_uuid():
+    a = mdns.ServiceInstance(name="Home._home-assistant._tcp.local", service="s",
+                             ipv4="192.168.1.30", port=8123,
+                             txt={"location_name": "Thuis", "uuid": "u1", "version": "2026.12.1",
+                                  "internal_url": "http://homeassistant.local:8123",
+                                  "base_url": "http://192.168.1.30:8123"})
+    dup = mdns.ServiceInstance(name="x", service="s", ipv4="192.168.1.30", port=8123,
+                               txt={"uuid": "u1"})
+    bare = mdns.ServiceInstance(name="y", service="s", ipv4="192.168.1.31", port=8123,
+                                txt={"internal_url": "not a url/path"})
+    got = home_assistant_from_mdns([a, dup, bare])
+    assert got == [
+        {"name": "Thuis", "url": "http://homeassistant.local:8123", "version": "2026.12.1"},
+        {"name": "Home Assistant", "url": "http://192.168.1.31:8123", "version": ""},
+    ]
+
+
+def test_advertise_command_per_platform():
+    which = {"dns-sd": "/usr/bin/dns-sd", "avahi-publish": "/usr/bin/avahi-publish"}.get
+    assert advertise.advertise_command(name="EMS", port=8080, platform="darwin", which=which) == [
+        "/usr/bin/dns-sd", "-R", "EMS", "_hems._tcp", "local", "8080", "path=/"]
+    assert advertise.advertise_command(name="EMS", port=8080, platform="linux", which=which) == [
+        "/usr/bin/avahi-publish", "-s", "EMS", "_hems._tcp", "8080", "path=/"]
+    assert advertise.advertise_command(
+        name="EMS", port=8080, platform="linux", which=lambda _n: None) is None
+    assert advertise.advertise_command(name="EMS", port=0, platform="darwin", which=which) is None
+
+
+def test_advertise_only_when_enabled_and_on_the_lan():
+    assert advertise.should_advertise(enabled=True, bind_host="0.0.0.0")
+    assert not advertise.should_advertise(enabled=False, bind_host="0.0.0.0")
+    assert not advertise.should_advertise(enabled=True, bind_host="127.0.0.1")
+
+
+def test_advertise_start_never_raises():
+    def boom(*_a, **_k):
+        raise OSError("no exec")
+
+    which = {"dns-sd": "/usr/bin/dns-sd"}.get
+    assert advertise.start(name="EMS", port=8080, popen=boom, platform="darwin",
+                           which=which) is None
+
+
+def test_home_assistant_never_suggests_a_public_or_cloud_url():
+    spoof = mdns.ServiceInstance(name="h", service="s", ipv4="192.168.1.30", port=8123,
+                                 txt={"internal_url": "https://attacker.example",
+                                      "base_url": "https://abc.ui.nabu.casa"})
+    cloud_only = mdns.ServiceInstance(name="c", service="s", ipv4="", port=0,
+                                      txt={"base_url": "https://abc.ui.nabu.casa"})
+    got = home_assistant_from_mdns([spoof, cloud_only])
+    # The spoofed TXT URL is ignored; the resolved RFC1918 address is offered instead.
+    assert got == [{"name": "Home Assistant", "url": "http://192.168.1.30:8123", "version": ""}]

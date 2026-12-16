@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { localized } from "./i18n";
 import {
   KIND_LABEL,
   type HaProbeDevice,
@@ -13,6 +14,25 @@ import {
 } from "./haWizardHelpers";
 
 type SettingsValues = Record<string, string | number | boolean>;
+
+type FoundHa = { name: string; url: string; version: string };
+
+const HA_FIND = localized({
+  nl: {
+    button: "Zoek Home Assistant op mijn netwerk",
+    searching: "Zoeken…",
+    none: "Geen Home Assistant gevonden. Vul het adres zelf in.",
+    failed: "Zoeken is niet gelukt. Vul het adres zelf in.",
+    use: "Gebruik",
+  },
+  en: {
+    button: "Find Home Assistant on my network",
+    searching: "Searching…",
+    none: "No Home Assistant found. Enter the address yourself.",
+    failed: "Searching failed. Enter the address yourself.",
+    use: "Use",
+  },
+});
 
 type Props = {
   values: SettingsValues;
@@ -41,6 +61,21 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manualId, setManualId] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [findState, setFindState] = useState<"idle" | "searching" | "done" | "error">("idle");
+  const [foundHa, setFoundHa] = useState<FoundHa[]>([]);
+
+  async function findHa() {
+    setFindState("searching");
+    try {
+      const r = await apiFetch("/api/setup/discover-ha", { method: "POST" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const b = await r.json();
+      setFoundHa(Array.isArray(b.servers) ? (b.servers as FoundHa[]) : []);
+      setFindState("done");
+    } catch {
+      setFindState("error");
+    }
+  }
 
   useEffect(() => {
     if (connected) setStep("status");
@@ -264,6 +299,45 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
             {" "}(<code>https://….ui.nabu.casa</code>).
           </p>
           {urlHint && <p className="ha-wizard-error">{urlHint}</p>}
+          <div className="ha-wizard-actions">
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={!canOperate || busy || findState === "searching"}
+              onClick={() => void findHa()}
+              data-testid="ha-wizard-find"
+            >
+              {findState === "searching" ? HA_FIND.searching : HA_FIND.button}
+            </button>
+          </div>
+          {findState === "error" && <p className="ha-wizard-hint">{HA_FIND.failed}</p>}
+          {findState === "done" && foundHa.length === 0 && (
+            <p className="ha-wizard-hint" data-testid="ha-wizard-find-none">{HA_FIND.none}</p>
+          )}
+          {findState === "done" && foundHa.length > 0 && (
+            <ul className="ha-wizard-found" data-testid="ha-wizard-found">
+              {foundHa.map((h) => (
+                <li key={h.url}>
+                  <span>
+                    {h.name} · <code>{h.url}</code>
+                    {h.version ? ` · ${h.version}` : ""}
+                  </span>{" "}
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={!canOperate || busy}
+                    onClick={() => {
+                      setUrl(h.url);
+                      setUrlHint(null);
+                    }}
+                    data-testid={`ha-wizard-use-${h.url}`}
+                  >
+                    {HA_FIND.use}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="ha-wizard-actions">
             <button
               type="button"

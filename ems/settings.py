@@ -721,6 +721,14 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the app over a VPN or from outside your home — otherwise anyone who reaches the port can "
         "read your energy data. Requires a token to be set.",
     ),
+    SettingsField(
+        "network.advertise", "Announce EMS on the home network", "bool", True, "access",
+        help="On (default): EMS announces itself on your home network (Bonjour/mDNS service "
+        "_hems._tcp, using the computer's own dns-sd or Avahi) so the iPhone app can find it "
+        "without typing an address. Only the name, port and path are published. Off: the app "
+        "connects by QR code or address only. Takes effect after Apply & restart.",
+        advanced=True, applies="restart",
+    ),
     # --- Insights & reporting (CO₂ accounting factors) ---
     SettingsField(
         "reporting.carbon_signal", "Grid CO₂ signal", "enum", "static", "reporting",

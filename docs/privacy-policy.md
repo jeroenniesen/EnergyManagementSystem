@@ -75,6 +75,7 @@ De iOS-app **configureert** deze serverkoppelingen niet; die staan in de EMS-web
 
 - Gebruik een **sterk API-token**; zet **`web.require_auth`** aan als je via VPN of een breder netwerk verbindt (zie [remote access](./remote-access.md)).
 - De EMS-poort **niet** publiek op internet zetten; ondersteund remote = VPN naar LAN.
+- EMS kondigt zich standaard aan op je thuisnetwerk (Bonjour/mDNS `_hems._tcp`: alleen naam, poort en pad) zodat de app hem vindt. Zet **`network.advertise`** uit als je dat niet wilt. De app zoekt alleen als jij op "Zoek op thuisnetwerk" tikt.
 - Widget-token staat in App Group `UserDefaults` (bewuste afweging voor LAN-only, read-only widget-token); bescherm je toestel en netwerk.
 
 ### 6. Bewaartermijn en verwijderen
@@ -158,6 +159,7 @@ The iOS app does **not** configure these server integrations; they are set in th
 
 - Use a **strong API token**; enable **`web.require_auth`** when connecting over VPN or a wider network (see [remote access](./remote-access.md)).
 - Do **not** expose the EMS port to the public internet; supported remote access is VPN to the LAN.
+- EMS announces itself on your home network by default (Bonjour/mDNS `_hems._tcp`: name, port and path only) so the app can find it. Switch **`network.advertise`** off if you don't want that. The app only searches when you tap "Find on home network".
 - The widget token is stored in App Group `UserDefaults` (a deliberate LAN read-only widget trade-off); protect your device and network.
 
 ### 6. Retention and deletion

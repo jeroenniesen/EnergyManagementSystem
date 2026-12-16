@@ -10,6 +10,16 @@
           }
         }
       }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS Control maakt verbinding met het adres van de Energy Management System-server dat je op je thuisnetwerk invult. Tik je op Zoek op thuisnetwerk, dan zoekt de app je EMS daar."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

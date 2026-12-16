@@ -177,6 +177,8 @@ def build_app():
         live_watch_capable=bool(dev_mode == "live" and live_control_capable(eff)),
         go_live_boot_action=go_live_boot,
     )
+    # Read once at boot (restart-tagged): main() decides whether to announce EMS on the LAN.
+    app.state.advertise_enabled = bool(eff.get("network.advertise", True))
     return app, cfg
 
 
@@ -215,6 +217,12 @@ def main() -> None:
         shared_token_configured=token_configured,
         configured=_cfg.web_bind,
     )
+    from ems import advertise
+
+    if advertise.should_advertise(
+        enabled=getattr(app.state, "advertise_enabled", True), bind_host=host,
+    ):
+        advertise.start(name=advertise.DEFAULT_NAME, port=_cfg.web_port)
     uvicorn.run(
         app,
         host=host,
