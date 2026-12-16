@@ -744,6 +744,8 @@ class ControlService:
         cache["at"] = now
         if "soc" in fresh:
             cache["soc_at"] = now
+        if "battery" in fresh:
+            cache["power_at"] = now
 
     def current_sample(self, now: datetime):
         """Coalesced live sample (meters + last-reported SoC field). SoC *trust* is gated separately
@@ -996,6 +998,7 @@ class ControlService:
             resident_must_charge_target_soc=resident_target,
             resident_must_charge_deadline=resident_deadline,
             resident_timed_goal=timed,
+            resident_rate_w=self._ctx.must_charge_box.get('rate_w') if timed else None,
             max_buy_eur_per_kwh=float(s.get("planner.max_buy_eur_per_kwh", 0.0)),
             commit_solar_basis=str(s.get("planner.commit_solar_basis", "auto")),
         )
@@ -1112,7 +1115,7 @@ class ControlService:
             HYSTERESIS_KEY, HYSTERESIS_TTL_SECONDS,
         )
 
-    def resolve_strategy(self, now: datetime) -> tuple[str, str]:
+    def resolve_strategy(self, now: datetime, *, commit: bool = True) -> tuple[str, str]:
         """(strategy, reason). Forced modes skip the (cheap-but-unneeded) energy-input computation;
         `auto` decides by forecast surplus + price spread, then dampened by the seasonal-transition
         hysteresis (SPEC §8.4 / B-15) so shoulder-month days can't flap."""
@@ -1126,7 +1129,8 @@ class ControlService:
             now, mode, self._site_tz, self._ctx.hysteresis_box["state"],
             surplus_kwh=surplus, price_spread_eur=spread, hysteresis_days=hyst_days,
         )
-        self.commit_hysteresis(new_state)
+        if commit:
+            self.commit_hysteresis(new_state)
         return strat, why
 
     def active_strategy(self, now: datetime) -> str:
@@ -1183,7 +1187,7 @@ class ControlService:
             return
         await hook(self._clock.now_utc())
 
-    def build_plan_now(self, now: datetime | None = None):
+    def build_plan_now(self, now: datetime | None = None, *, preview=None):
         """The fresh plan the active strategy builds THIS instant, BEFORE any missed-window
         recovery. Goes through the Planner port (B-47): registry selects the producer by
         `planner.mode` (default rule_based); seasonal summer/winter dispatch stays inside the
@@ -1196,14 +1200,16 @@ class ControlService:
         # Clear in place — do NOT call invalidate_plan_cache() here: plan_with_recovery already
         # holds the non-reentrant plan_lock across this stack (deadlock).
         serving_backup = bool(getattr(self._price_source, "serving_fixed_backup", False))
-        if getattr(self, "_prev_serving_fixed_backup", False) and not serving_backup:
-            self._clear_plan_cache_unlocked()
-        self._prev_serving_fixed_backup = serving_backup
-        self._price_horizon_status = validate_price_horizon(
-            prices, now=now, site_tz=self._site_tz)
-        if not self._price_horizon_status.ok:
+        horizon = validate_price_horizon(prices, now=now, site_tz=self._site_tz)
+        if preview is None:
+            if getattr(self, "_prev_serving_fixed_backup", False) and not serving_backup:
+                self._clear_plan_cache_unlocked()
+            self._prev_serving_fixed_backup = serving_backup
+            self._price_horizon_status = horizon
+        if not horizon.ok:
             return None
-        strategy = self._active_strategy(now)
+        strategy = (self._active_strategy(now) if preview is None
+                    else self.resolve_strategy(now, commit=False)[0])
         # BOTH seasons now use the adaptive (demand-aware) charger, so both need the live SoC, the
         # solar forecast and the expected-load profile — winter sizes the top-up to the evening
         # peak load above reserve, not just the cheapest slots (energy review P1.2).
@@ -1227,10 +1233,21 @@ class ControlService:
         ) if fc is not None else None
         forecast_issued_at = getattr(fc, "issued_at", None) if fc is not None else None
         mode = self._settings.get("planner.mode", "rule_based")
-        bought = self.bought_today_for(now)
-        throughput = self._cycle_throughput = self.cycle_throughput_today(now)
+        bought = (self.bought_today_for(now) if preview is None
+                  else self.already_bought_today_kwh(now))
+        throughput = self.cycle_throughput_today(now)
+        if preview is None:
+            self._cycle_throughput = throughput
         stale_ev, stale_grid = stale_flags(self._stale_signals, now)
         stale_buffer_pp = float(self._settings.get("planner.stale_reserve_buffer_pp", 5.0))
+        adaptive = self._adaptive_cfg()
+        if preview is not None:
+            # Preview uses a private planner request, never swap the live override or plan.
+            adaptive = replace(
+                adaptive, resident_must_charge_target_soc=preview.target_soc,
+                resident_must_charge_deadline=preview.deadline,
+                resident_timed_goal=True, resident_rate_w=None,
+            )
         request = PlannerRequest(
             now=now,
             prices=prices,
@@ -1242,7 +1259,7 @@ class ControlService:
             summer_cfg=_stamp_already_bought(self._summer_cfg(soc), bought),
             load_w_by=load_by,
             adaptive_cfg=_with_throughput(
-                _stamp_already_bought(self._adaptive_cfg(), bought), throughput),
+                _stamp_already_bought(adaptive, bought), throughput),
             expected_ev_kwh=expected_ev_kwh,
             trading_cfg=_with_throughput(trading_config_from_settings(
                 self._settings, reserve_soc_pct=self.effective_floor_soc(),
@@ -1358,14 +1375,15 @@ class ControlService:
         self._note_resident_must_charge(recovered, prices, now, soc)
         return now, prices, recovered, status, catch
 
-    def _project_plan(self, plan, now: datetime, soc: float):
+    def _project_plan(self, plan, now: datetime, soc: float, *, allow_no_solar=False):
         """Best-effort forward SoC projection for honest-partial sizing. Returns None when inputs
         are missing — the validator then skips / warns without a reshape, and fail-safes still
         cover reserve / stale data."""
-        if self._solar_forecast is None or not plan.slots:
+        if (self._solar_forecast is None and not allow_no_solar) or not plan.slots:
             return None
         try:
-            solar_by = {f.start: f.p50_w for f in self._solar_forecast.slots()}
+            forecast = self._solar_forecast.slots() if self._solar_forecast else []
+            solar_by = {f.start: f.p50_w for f in forecast}
             load_by = self._load_by([s.start for s in plan.slots])
             s = self._settings
             model = BatteryModel(

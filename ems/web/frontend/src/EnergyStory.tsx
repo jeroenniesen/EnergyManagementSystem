@@ -154,6 +154,7 @@ export type BatteryPlanData = {
   };
   warnings: string[];
   graph: {
+    goal_progress?: import("./GoalProgress").Progress | null;
     charge_goal?: ChargeGoal | null;
     forecast_soc: Array<{ ts: string; soc_pct: number | null }>;
     actual_soc: Array<{ ts: string; soc_pct: number | null }>;

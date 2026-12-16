@@ -203,3 +203,13 @@ def test_resident_does_not_count_one_minute_as_a_full_quarter():
     assert explain_resident_override(
         clipped, prices, late, soc_pct=50.0, adaptive_cfg=cfg,
     ) == BATTERY_LIMIT_REASON
+
+
+def test_measured_rate_expands_window_not_setpoint_or_price_limit():
+    prices = _prices(lambda start: 0.90 if start == CHEAP else 0.20)
+    cfg = _adaptive(resident_timed_goal=True, resident_rate_w=1200)
+    plan = apply_resident_overlay(_plan(prices), prices, NOW, soc_pct=50, adaptive_cfg=cfg)
+    buys = [s for s in plan.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+    assert len(buys) > 1
+    assert all(s.start != CHEAP and s.power_w == cfg.max_charge_w for s in buys)
+    assert all(s.target_soc == 55 and s.deadline == DEADLINE for s in buys)

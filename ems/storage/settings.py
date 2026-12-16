@@ -200,7 +200,9 @@ class SettingsStore:
                 continue
         return out
 
-    async def set_many(self, items: dict[str, Any]) -> None:
+    async def set_many(
+        self, items: dict[str, Any], *, remove: tuple[str, ...] = (),
+    ) -> None:
         """Upsert the given key→value pairs in a single transaction. No-op for an empty dict.
 
         Settings are not a battery command, but a lost write must stay visible: a lock that
@@ -219,6 +221,10 @@ class SettingsStore:
         async def _body() -> None:
             async with atimed("store.settings.write"):
                 async with self._write_conn() as db:
+                    if remove:
+                        await db.executemany(
+                            f"DELETE FROM {self.table} WHERE key = ?", [(k,) for k in remove]
+                        )
                     for key, raw in encoded:
                         await db.execute(
                             f"INSERT INTO {self.table} (key, value) VALUES (?, ?) "

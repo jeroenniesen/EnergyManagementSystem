@@ -173,3 +173,18 @@ def test_audit_category_filter_before_limit(tmp_path):
             await audit.close()
 
     asyncio.run(verify())
+
+
+def test_changed_goal_eta_is_visible_in_the_day_after_replacing_a_goal():
+    def at(hour):
+        return (BASE + timedelta(hours=hour)).isoformat()
+
+    day = _day(audits=[dict(
+        ts=at(8), category="charge_goal_change", detail=dict(
+            target_soc=50, deadline=at(12), soc_pct=22, state="adjusted", reason="slow",
+            previous_eta=at(9), ready_at=at(11),
+        ),
+    )])
+    event = next(e for e in day["events"] if e["title"] == "Laadplan aangepast")
+    assert "11:00" in event["why"] and "09:00" in event["detail"]
+    assert event["measured"] == 22

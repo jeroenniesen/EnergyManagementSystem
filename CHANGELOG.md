@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-16
+
+- **Plan a battery charge on the web or iPhone.** Check when the battery is likely to
+  reach your target before saving it. If time is short, EMS can suggest a lower percentage
+  or a later deadline. Tap the target below the house to compare the original plan,
+  measurements and latest forecast, and see why the plan changed.
+- **Follow a charge through to its deadline.** When charging slows down, EMS can reserve
+  more time within your price, daily energy and battery limits. You can receive one warning
+  if the target is at risk and opt in to a confirmation at the deadline. Without a reliable
+  final reading EMS reports the outcome as unknown. Update the EMS host and iOS app for
+  the full experience.
+
 - **Exact daily kWh from the meters' own counters.** EMS now stores the cumulative kWh
   registers your HomeWizard P1, solar and car meters already report, and builds each day's grid
   import/export, solar and car kWh from "counter at midnight minus counter at the previous

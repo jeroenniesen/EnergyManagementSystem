@@ -228,6 +228,11 @@ struct DashboardView: View {
                 } trailing: {
                     VStack(alignment: .leading, spacing: 14) {
                         selection(channel, time, snapshot)
+                        if let progress = snapshot.batteryPlan.graph.goalProgress {
+                            GoalDetails(progress: progress, theme: theme) {
+                                showsBatteryControl = true
+                            }.dashboardCard(theme)
+                        }
                         momentCard
                         personalDay(snapshot, wide: true)
                         schedule(snapshot)
@@ -510,7 +515,8 @@ struct DashboardView: View {
                             part: EnergyHomeView.Part, limit: CGFloat?) -> some View {
         EnergyHomeView(part: part, illustrationLimit: limit, snapshot: snapshot, sky: skyTimes,
                        simulated: simulated(snapshot), theme: theme, separateDetail: separate,
-                       frames: energyFrames, selected: $energyTime, detail: $energyChannel)
+                       frames: energyFrames, selected: $energyTime, detail: $energyChannel,
+                       editGoal: { showsBatteryControl = true })
     }
 
     private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool,
@@ -3020,6 +3026,10 @@ private struct BatteryControlSheet: View {
     @State private var loadingControl = true
     @State private var holdHours = 4
     @State private var targetSoc = 80
+    @State private var notifyRisk = true
+    @State private var notifySuccess = false
+    @State private var preview: GoalUpdate?
+    @State private var checking = false
     @State private var readyAt = Date().addingTimeInterval(2 * 3600)
     @State private var busy = false
     @State private var message: LocalizedStringKey?
@@ -3075,12 +3085,50 @@ private struct BatteryControlSheet: View {
                     Text("battery.control.holdHint")
                 }
                 Section {
-                    Stepper("battery.control.target \(targetSoc)", value: $targetSoc, in: 50...100, step: 10)
+                    Stepper("battery.control.target \(targetSoc)", value: $targetSoc, in: min(50, targetSoc)...100, step: 1)
                     DatePicker("battery.control.readyAt", selection: $readyAt, displayedComponents: .hourAndMinute)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if checking {
+                            ProgressView(goalText("Haalbaarheid berekenen…", "Checking feasibility…"))
+                        } else if let preview {
+                            Label(preview.caption, systemImage: preview.state == "risk"
+                                  ? "exclamationmark.triangle" : "clock")
+                            Text(preview.explanation).font(.subheadline).foregroundStyle(.secondary)
+                            if let later = preview.suggestedDeadline.flatMap(ISOTimestamp.parse) {
+                                Button(goalText("Kies ", "Use ") + later.formatted(date: .abbreviated, time: .shortened)) {
+                                    readyAt = later
+                                }.buttonStyle(.borderless)
+                            }
+                            if let lower = preview.suggestedPct {
+                                Button(goalText("Kies ", "Use ") + "\(lower)%") { targetSoc = lower }
+                                    .buttonStyle(.borderless)
+                            }
+                        } else {
+                            Text(goalLabel("pending")).foregroundStyle(.secondary)
+                        }
+                    }
+                    .task(id: "\(targetSoc)-\(readyAt.timeIntervalSince1970)-\(loadingControl)") {
+                        guard !loadingControl else { return }
+                        checking = true
+                        preview = nil
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        let update = try? await client.previewCharge(
+                            targetSoc: targetSoc, deadline: APIClient.nextOccurrence(of: readyAt))
+                        guard !Task.isCancelled else { return }
+                        preview = update
+                        checking = false
+                    }
+                    if !(mustCharge?.watchOnly ?? watchOnly) {
+                        Toggle(goalText("Waarschuw bij risico", "Warn if at risk"), isOn: $notifyRisk)
+                        Toggle(goalText("Meld als het doel gehaald is", "Notify when reached"), isOn: $notifySuccess)
+                    }
                     Button("battery.control.charge") {
                         let deadline = APIClient.nextOccurrence(of: readyAt)
                         run(charge: true) {
-                            mustCharge = try await client.chargeNow(targetSoc: targetSoc, deadline: deadline)
+                            mustCharge = try await client.chargeNow(
+                                targetSoc: targetSoc, deadline: deadline,
+                                notifyRisk: notifyRisk, notifySuccess: notifySuccess)
                         }
                     }
                     .accessibilityIdentifier("batteryControl.charge")
@@ -3111,7 +3159,9 @@ private struct BatteryControlSheet: View {
             .task {
                 await load()
                 if let goal = mustCharge, goal.hasRequest {
-                    if let value = goal.targetSoc, (50...100).contains(value) {
+                    notifyRisk = goal.notifyRisk ?? true
+                    notifySuccess = goal.notifySuccess ?? false
+                    if let value = goal.targetSoc, (5...100).contains(value) {
                         targetSoc = Int(value)
                     }
                     if let date = goal.deadline.flatMap(Self.date) { readyAt = date }

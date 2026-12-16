@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 
 from ems.control.override_must_charge import AUDIT_CANCEL, AUDIT_END, AUDIT_START
+from ems.web.goal_progress import AUDIT_CHANGE
 
 QUARTER = timedelta(minutes=15)
 
@@ -272,6 +273,37 @@ def build_day(
                 label,
                 target=target,
             )
+        elif category == AUDIT_CHANGE:
+            eta = instant(data.get("ready_at"))
+            before = instant(data.get("previous_eta"))
+            reason = data.get("reason")
+            if data.get("state") == "risk":
+                title = tr("Laaddoel in gevaar", "Charge target at risk")
+                why = {
+                    "price": tr("Te weinig tijd onder je prijsgrens.",
+                                "Too little time within your price limit."),
+                    "budget": tr("De daglimiet is bereikt.", "The daily limit was reached."),
+                    "stalled": tr("Er was laden gepland, maar we maten geen laadvermogen.",
+                                  "Charging was planned but no charging power was measured."),
+                }.get(reason, tr("Je doel lijkt niet meer haalbaar.",
+                                 "Your target may be out of reach."))
+            elif data.get("state") == "adjusted":
+                title = tr("Laadplan aangepast", "Charge plan adjusted")
+                why = (tr("De batterij laadde langzamer dan verwacht.",
+                          "The battery charged more slowly than expected.")
+                       if reason == "slow" else
+                       tr("De batterij liep achter op het eerste plan.",
+                          "The battery fell behind the original plan."))
+            else:
+                title = tr("Laadplan op schema", "Charging on track")
+                why = tr("Je doel lijkt haalbaar.", "Your target looks achievable.")
+            if eta:
+                why += tr(f" Verwacht rond {clock(eta)}.", f" Expected around {clock(eta)}.")
+            if before and (not eta or clock(before) != clock(eta)):
+                label += tr(f" · Eerder verwacht om {clock(before)}",
+                            f" · Previously expected at {clock(before)}")
+            event(at, "decision", "goal", title, why, label,
+                  target=target, measured=number(data.get("soc_pct")))
         elif category == AUDIT_CANCEL:
             event(
                 at, "decision", "goal", tr("Laaddoel geannuleerd", "Charge target cancelled"), label

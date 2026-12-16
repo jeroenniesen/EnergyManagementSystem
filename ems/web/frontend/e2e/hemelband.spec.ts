@@ -219,3 +219,50 @@ test.describe("Hemelband sky and daily moment (2026-12-14)", () => {
     await expect(page.getByTestId("moment-card")).toHaveCount(0);
   });
 });
+
+
+test("charge preview suggests an achievable alternative without submitting it", async ({page}) => {
+  const state = await mockOverride(page);
+  await page.route("**/api/override/must-charge?**", route => {
+    const target = new URL(route.request().url()).searchParams.get("target_soc");
+    return route.fulfill({ json: { preview: target === "43" ?
+      {state:"on_track", ready_at:"2026-12-16T05:30:00Z"} :
+      {state:"risk", reason:"time", suggested_pct:43, projected_pct:43.5, suggested_hhmm:"09:00"} } });
+  });
+  await page.goto("/");
+  await page.getByTestId("control-pill").click();
+  const sheet = page.getByTestId("control-sheet");
+  await sheet.getByRole("button", {name:"Kies 09:00"}).click();
+  await expect(sheet.getByTestId("control-charge-ready")).toHaveValue("09:00");
+  await sheet.getByRole("button", {name:"Kies 43%"}).click();
+  await expect(sheet.getByTestId("control-charge-target")).toHaveValue("43");
+  await expect(sheet).toContainText("Verwacht rond");
+  expect(state.posts).toHaveLength(0);
+});
+
+test("charge progress keeps the house and shows both plans and the reason", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const start = "2026-12-16T12:30:00Z", now = "2026-12-16T13:00:00Z", end = "2026-12-16T15:00:00Z";
+  const first = {ts:start,soc_pct:5}, current = {ts:now,soc_pct:17}, last = {ts:end,soc_pct:50};
+  await page.route("**/api/battery-plan", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.graph.goal_progress = {
+      created:start,updated:now,deadline:end,target_soc_pct:50,state:"adjusted",soc_pct:17,
+      expected_pct:21,ready_at:"2026-12-16T14:40:00Z",original:[first,last],
+      actual:[first,current],forecast:[current,last],events:[
+        {...first,state:"on_track"}, {...current,state:"adjusted",reason:"slow"}]
+    };
+    await route.fulfill({response,json:data});
+  });
+  await page.goto("/");
+  const summary = page.locator(".gp-summary");
+  await expect(summary).toContainText("Bijgestuurd");
+  await summary.click();
+  const dialog = page.locator(".gp-dialog");
+  await expect(dialog).toContainText("De batterij laadt langzamer");
+  await expect(dialog.locator("polyline")).toHaveCount(3);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole("button",{name:"Doel instellen"}).click();
+  await expect(page.getByTestId("control-sheet")).toBeVisible();
+});

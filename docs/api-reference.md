@@ -323,3 +323,12 @@ about a day behind; today is never asked. Days are cached in the cache store (fi
 year, recent or missing ones for 6 h), per Tibber account and home; a window is fetched in runs
 of at most 30 days. Days more than three years back are never asked, and after a failed fetch
 Tibber is left alone for 5 minutes (the token is shared with the price fetch).
+
+
+### Charge target preview and monitoring
+
+A GET to `/api/override/must-charge?target_soc=50&deadline=16:00` estimates a timed request without saving it. The optional preview includes estimated first charge, completion, projected percentage, and the reason for a limit or pause. Suggested percentages and later deadlines are independently checked against the planner. Clients must still submit a POST to change the goal.
+
+For timed requests, the optional POST booleans notify_risk (default true) and notify_success (default false) govern this shared goal. Existing device preferences and quiet hours still apply. The notification keys are charge_goal_risk and charge_goal_reached. A recovered delay alone does not trigger a push.
+
+The battery plan graph adds optional goal_progress. Its original, actual and forecast arrays use timestamped percentages. Events describe changes in state, estimated completion and observed charging power. The last result stays visible for 24 hours unless replaced or cleared. Only a fresh measurement at or within two minutes after the deadline can confirm reached or missed. Without one, the result is unknown. All times are offset-aware. Watch-only mode never steers or sends goal notifications.

@@ -1378,6 +1378,8 @@ export function App() {
               else navigate(channel === "car" ? "car" : "insights");
             }}
             meter={status} freshness={freshness} story={story} goal={goal}
+            progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
+            editGoal={() => setControlOpen(true)}
             simulated={home.simulated || status.dev_mode !== "live"}/>}
           <div className="hero-control-row">
           <BatteryRing

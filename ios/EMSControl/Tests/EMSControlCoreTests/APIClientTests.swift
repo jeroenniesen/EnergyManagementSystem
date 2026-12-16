@@ -58,6 +58,30 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
     }
 
+    func testPreviewIsReadOnlyAndNotificationChoicesAreSignedWithGoal() async throws {
+        let data = Data(#"{"active":true,"preview":{"state":"risk","reason":"time","suggested_pct":42}}"#.utf8)
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc", transport: transport)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let preview = try await client.previewCharge(targetSoc: 80, deadline: date)
+        XCTAssertEqual(preview?.suggestedPct, 42)
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        XCTAssertTrue(transport.lastRequest?.url?.query?.contains("target_soc=80") == true)
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/override/must-charge")
+        _ = try await client.chargeNow(targetSoc: 42, deadline: date, notifyRisk: false, notifySuccess: true)
+        let body = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["notify_risk"] as? Bool, false)
+        XCTAssertEqual(json["notify_success"] as? Bool, true)
+    }
+
+    func testGoalProgressCanBeMissingOrMalformedOnOlderHosts() throws {
+        let graph = try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: Data(
+            #"{"goal_progress":{"state":"risk"},"actual_soc":[{"ts":"2026-12-16T13:00:00Z","soc_pct":25}]}"#.utf8))
+        XCTAssertNil(graph.goalProgress)
+        XCTAssertEqual(graph.actualSoc.first?.socPct, 25)
+    }
+
     func testOvernightGoalSurvivesReachingTargetAndDecodesWarnings() throws {
         let saved = try JSONDecoder.ems.decode(MustChargeState.self, from: Data(
             #"{"active":false,"scheduled":true,"target_met":true,"keep_until_deadline":true,"target_soc":50,"deadline":"2026-12-16T03:30:00Z"}"#.utf8))

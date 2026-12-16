@@ -19,6 +19,52 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testChargeGoalProgress() {
+        let app = XCUIApplication()
+        let goal = #"""
+        {"created":"2026-12-16T12:30:00Z","deadline":"2026-12-16T15:00:00Z",
+         "updated":"2026-12-16T13:00:00Z","target_soc_pct":50,"state":"adjusted",
+         "soc_pct":17,"expected_pct":21,"ready_at":"2026-12-16T14:40:00Z",
+         "original":[{"ts":"2026-12-16T12:30:00Z","soc_pct":5},{"ts":"2026-12-16T14:00:00Z","soc_pct":50}],
+         "actual":[{"ts":"2026-12-16T12:30:00Z","soc_pct":5},{"ts":"2026-12-16T13:00:00Z","soc_pct":17}],
+         "forecast":[{"ts":"2026-12-16T13:00:00Z","soc_pct":17},{"ts":"2026-12-16T14:40:00Z","soc_pct":50}],
+         "events":[{"ts":"2026-12-16T12:30:00Z","soc_pct":5,"state":"on_track","ready_at":"2026-12-16T14:00:00Z"},
+                   {"ts":"2026-12-16T13:00:00Z","soc_pct":17,"state":"adjusted","reason":"slow","ready_at":"2026-12-16T14:40:00Z"}]}
+        """#
+        app.launchEnvironment["EMS_UI_GOAL"] = goal
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses = [("Staand", []), ("Liggend", ["-UITestDivision", "-UITestFlat"]),
+                     ("Boek", ["-UITestDivision"]), ("Tafel", ["-UITestDivision", "-UITestHorizontal"])]
+        for (pose, flags) in poses {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"] + flags
+            let position: UIDeviceOrientation = (pose == "Staand" || pose == "Tafel") ? .portrait : .landscapeLeft
+            XCUIDevice.shared.orientation = position
+            app.launch()
+            XCUIDevice.shared.orientation = position
+            XCTAssertTrue(app.buttons["energy.home"].waitForExistence(timeout: 10))
+            let summary = app.buttons["dashboard.chargeProgress"].firstMatch
+            guard summary.waitForExistence(timeout: 5) else { XCTFail(pose); return }
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Doel " + pose
+            shot.lifetime = .keepAlways
+            add(shot)
+            for _ in 0..<4 where !summary.isHittable {
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.82))
+                let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.64))
+                from.press(forDuration: 0.1, thenDragTo: to)
+            }
+            summary.tap()
+            XCTAssertTrue(app.navigationBars["Laaddoel"].waitForExistence(timeout: 5))
+            let detail = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            detail.name = "Voortgang " + pose
+            detail.lifetime = .keepAlways
+            add(detail)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testMyDayOnDashboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
