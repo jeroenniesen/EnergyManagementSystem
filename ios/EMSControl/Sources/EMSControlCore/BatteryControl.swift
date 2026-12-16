@@ -23,6 +23,8 @@ public struct MustChargeState: Decodable, Equatable, Sendable {
     public let unreachableReason: String?
     public let targetMet: Bool?
     public let keepUntilDeadline: Bool?
+    public let notifyRisk: Bool?
+    public let notifySuccess: Bool?
 
     public var hasRequest: Bool { active || scheduled == true || targetSoc != nil }
     public var planningWarning: String? { unreachableReason ?? warning }
@@ -62,11 +64,15 @@ private struct MustChargeRequest: Encodable {
     let targetSoc: Int
     let deadline: String
     let keepUntilDeadline = true
+    let notifyRisk: Bool?
+    let notifySuccess: Bool?
 
     enum CodingKeys: String, CodingKey {
         case targetSoc = "target_soc"
         case deadline
         case keepUntilDeadline = "keep_until_deadline"
+        case notifyRisk = "notify_risk"
+        case notifySuccess = "notify_success"
     }
 }
 
@@ -98,11 +104,13 @@ extension APIClient {
 
     /// Charge to `targetSoc` % by `deadline` (at most 24 h ahead). Sent as an ISO-8601 instant,
     /// so a phone in another time zone than the Mini still means the same moment.
-    public func chargeNow(targetSoc: Int, deadline: Date) async throws -> MustChargeState {
+    public func chargeNow(targetSoc: Int, deadline: Date, notifyRisk: Bool = true,
+                          notifySuccess: Bool = false) async throws -> MustChargeState {
         try await controlRequest(
             "api/override/must-charge", method: "POST",
             body: JSONEncoder().encode(MustChargeRequest(
-                targetSoc: targetSoc, deadline: ISO8601DateFormatter().string(from: deadline))))
+                targetSoc: targetSoc, deadline: ISO8601DateFormatter().string(from: deadline),
+                notifyRisk: notifyRisk ? nil : false, notifySuccess: notifySuccess ? true : nil)))
     }
 
     /// The next moment at the picked clock time: today, or tomorrow when it has passed.

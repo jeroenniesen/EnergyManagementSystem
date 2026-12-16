@@ -193,7 +193,7 @@ class _StepClock:
 
 def _must_app(
     tmp_path, *, clock=None, price_source=None, controller=None, with_prices=True, freshness=None,
-    source=None,
+    source=None, operational=False,
 ):
     db = str(tmp_path / "ems.sqlite")
     clock = clock or _StepClock(_WHEN)
@@ -202,7 +202,7 @@ def _must_app(
     if controller is None and with_prices:
         controller = ModeController(MockBatteryDriver(), Lifecycle(dry_run=True), dry_run=True)
     return create_app(
-        source or MockSource(), dry_run=True, dev_mode="mock", tz=_AMS, clock=clock,
+        source or MockSource(), dry_run=not operational, dev_mode="mock", tz=_AMS, clock=clock,
         freshness=freshness,
         store=HistoryStore(db),
         override_store=SettingsStore(db, table="runtime_state"),
@@ -223,7 +223,7 @@ def _widen_caps(client: TestClient) -> None:
     assert saved.status_code == 200
 
 
-def _indevolt_goal_app(tmp_path):
+def _indevolt_goal_app(tmp_path, *, operational=False):
     """Real two-tower driver with simulated reads. Winter prices do not warrant trading."""
     clock = _StepClock(datetime(2026, 12, 16, 12, 36, 53, tzinfo=UTC))
     reader = Mock(spec=IndevoltReadClient)
@@ -249,7 +249,7 @@ def _indevolt_goal_app(tmp_path):
     }))
     app = _must_app(
         tmp_path, clock=clock, controller=controller, source=source, freshness=fresh,
-        price_source=WinterPrices(_AMS, clock=clock.now_utc),
+        price_source=WinterPrices(_AMS, clock=clock.now_utc), operational=operational,
     )
     return app, clock, reader, fresh
 
@@ -652,3 +652,142 @@ def test_overnight_0430_goal_with_house_load_does_not_stop_at_49_percent(tmp_pat
                 soc = min(target, soc + watts * 0.9**0.5 / 600 / 10.8)
             elif intent == "allow_self_consumption":
                 soc -= 300 / 600 / 10.8
+
+
+def test_goal_preview_and_receipt_real_probe_without_hardware(tmp_path):
+    app, clock, reader, fresh = _indevolt_goal_app(tmp_path, operational=True)
+    path = "/api/override/must-charge"
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        svc._settings["control.operational"] = True
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        goal = {"target_soc": 50, "deadline": "16:00"}
+        preview = c.get(path, params=goal).json()["preview"]
+        assert preview["state"] == "on_track", preview
+        assert reader.read_keys.call_count == 1  # only startup, no probe for preview
+        assert preview["ready_at"] < preview["deadline"]
+        assert not c.get(path).json()["scheduled"]
+        assert svc._ctx.must_charge_box["rec"] is None
+        assert c.post(path, json={**goal, "notify_success": 1}).status_code == 422
+        assert c.post(path, json={
+            **goal, "keep_until_deadline": True, "notify_success": True,
+        }).status_code == 200
+        first = c.get("/api/battery-plan").json()["graph"]["goal_progress"]
+        assert first["original"] == preview["forecast"]
+        assert first["actual"][0]["soc_pct"] == 5
+        impossible = c.get(path, params={**goal, "deadline": "14:00"}).json()["preview"]
+        assert impossible["state"] == "risk", impossible
+        assert 5 < impossible["suggested_pct"] < 50
+        assert impossible["suggested_hhmm"] in {"15:00", "16:00", "18:00"}
+        assert c.get(path).json()["deadline_hhmm"] == "16:00"
+        clock.instant = datetime(2026, 12, 16, 15, tzinfo=UTC)
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        assert not c.get(path).json()["scheduled"]
+        result = c.get("/api/battery-plan").json()["graph"]["goal_progress"]
+        assert result["state"] == "missed"
+        assert result["original"] == first["original"]
+        assert result["soc_pct"] == 5
+        assert "rate_w" not in result
+
+
+def test_live_monitor_replans_then_deduplicates_and_clears(tmp_path, monkeypatch):
+    from ems.notify import Notifier
+
+    sent = []
+
+    async def capture(self, key, title, body, **kwargs):
+        sent.append((key, kwargs["dedupe_key"]))
+
+    monkeypatch.setattr(Notifier, "send", capture)
+    app, clock, _, fresh = _indevolt_goal_app(tmp_path, operational=True)
+    path = "/api/override/must-charge"
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        svc._settings["control.operational"] = True
+        clock.instant = datetime(2026, 12, 16, 12, 46, tzinfo=UTC)
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        body = {"target_soc": 50, "deadline": "16:00", "keep_until_deadline": True}
+        assert c.post(path, json=body).status_code == 200
+        prev = svc._ctx.must_charge_box["progress"]
+        assert prev["watts"] == 0
+        for minute in range(7):
+            if minute < 5:
+                assert not sent  # first device write cycle may still be pending
+            clock.instant += timedelta(minutes=1)
+            for signal in SIGNALS:
+                fresh.mark(signal, clock.instant)
+            c.portal.call(svc.settle_resident_override, clock.instant)
+        saved = svc._ctx.must_charge_box["progress"]
+        assert saved["state"] == "risk"
+        assert saved["reason"] == "stalled"
+        entries = c.get("/api/audit").json()["entries"]
+        assert any(row["category"] == "charge_goal_change" for row in entries)
+        assert saved["original"] == prev["original"]
+        assert svc.adaptive_cfg().resident_rate_w < 4000
+        assert [x[0] for x in sent] == ["charge_goal_risk"]
+        assert c.delete(path).status_code == 200
+        assert svc._ctx.must_charge_box["progress"] is None
+        assert svc.adaptive_cfg().resident_rate_w is None
+
+
+def test_goal_success_push_is_optional_and_only_at_deadline(tmp_path, monkeypatch):
+    from ems.notify import Notifier
+
+    sent = []
+
+    async def capture(self, key, title, body, **kwargs):
+        sent.append(key)
+
+    monkeypatch.setattr(Notifier, "send", capture)
+    app, clock, _, fresh = _indevolt_goal_app(tmp_path, operational=True)
+    path = "/api/override/must-charge"
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        svc._settings["control.operational"] = True
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        for enabled in (False, True):
+            due = clock.instant + timedelta(minutes=5)
+            response = c.post(path, json={
+                "target_soc": 50, "deadline": due.isoformat(), "keep_until_deadline": True,
+                "notify_success": enabled, "notify_risk": False,
+            })
+            assert response.json()["notify_success"] is enabled
+            clock.instant = due
+            for signal in SIGNALS:
+                fresh.mark(signal, due)
+            svc.current_sample(due)
+            cache = svc._ctx.sample_cache
+            cache["sample"] = replace(cache["sample"], soc_pct=50)
+            assert not c.get(path).json()["scheduled"]
+            assert not c.get(path).json()["scheduled"]
+            assert sent == (["charge_goal_reached"] if enabled else [])
+            assert svc._ctx.must_charge_box["progress"]["state"] == "reached"
+
+
+def test_timed_goal_waits_for_evidence_without_extending_control(tmp_path):
+    clock = _StepClock(_WHEN)
+    app = _must_app(tmp_path, clock=clock)
+    path = "/api/override/must-charge"
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        due = clock.instant + timedelta(hours=1)
+        assert c.post(path, json={
+            "target_soc": 50, "deadline": due.isoformat(), "keep_until_deadline": True,
+        }).status_code == 200
+        svc.current_sample(due - timedelta(milliseconds=10))
+        clock.instant = due
+        cache = svc._ctx.sample_cache
+        cache["at"] = due
+        assert not c.get(path).json()["scheduled"]
+        rec = svc._ctx.must_charge_box["rec"]
+        assert not rec.engages(due, 5) and not rec.protects(due, 50)
+        clock.instant += timedelta(seconds=60)
+        svc.current_sample(clock.instant)
+        cache["sample"] = replace(cache["sample"], soc_pct=48)
+        assert not c.get(path).json()["scheduled"]
+        assert svc._ctx.must_charge_box["rec"] is None
+        assert svc._ctx.must_charge_box["progress"]["state"] == "missed"

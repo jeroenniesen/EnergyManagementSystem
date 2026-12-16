@@ -61,6 +61,7 @@
 		A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E410739D2A3710496D0625 /* DashboardView.swift */; };
 		45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A941161F704741AAA5292F /* MyDayView.swift */; };
 		FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */; };
+		FE798E8F41F9BB658DC98D17 /* GoalProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */; };
 		CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */; };
 		A6051AC0D594B0A546FEC823 /* DashboardFailureState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB935CCB5A775854090C566 /* DashboardFailureState.swift */; };
 		A93F94C222669DFBD1867493 /* demo-explainer.json in Resources */ = {isa = PBXBuildFile; fileRef = A447D414CC4B7CC4F68D91D0 /* demo-explainer.json */; };
@@ -209,6 +210,7 @@
 		78E410739D2A3710496D0625 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		90A941161F704741AAA5292F /* MyDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
 		B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDaySheet.swift; sourceTree = "<group>"; };
+		B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalProgressView.swift; sourceTree = "<group>"; };
 		688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyHomeView.swift; sourceTree = "<group>"; };
 		7AE8E5DCF24A00DA770185CB /* CarStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarStore.swift; sourceTree = "<group>"; };
 		81C65C37F0360A3E36856B3C /* EMSWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSWidgetBundle.swift; sourceTree = "<group>"; };
@@ -399,6 +401,7 @@
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
 				90A941161F704741AAA5292F /* MyDayView.swift */,
 				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
+				B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */,
 				688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */,
 				6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */,
 				93334206BA35A14EC4153324 /* EMSControl.entitlements */,
@@ -731,6 +734,7 @@
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
 				45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */,
 				FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */,
+				FE798E8F41F9BB658DC98D17 /* GoalProgressView.swift in Sources */,
 				CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */,
 				E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */,
 				729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */,

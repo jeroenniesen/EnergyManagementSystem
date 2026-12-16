@@ -225,6 +225,13 @@ public struct APIClient: Sendable {
         return try await get("api/battery-day?day=\(day)&language=\(language)", as: BatteryDay.self)
     }
 
+    public func previewCharge(targetSoc: Int, deadline: Date) async throws -> GoalUpdate? {
+        struct Response: Decodable { let preview: GoalUpdate? }
+        let date = ISO8601DateFormatter().string(from: deadline)
+        let path = "api/override/must-charge?target_soc=\(targetSoc)&deadline=\(date)"
+        return try await get(path, as: Response.self).preview
+    }
+
     public func fetchBatteryPlan() async throws -> BatteryPlanSnapshot {
         try await get("api/battery-plan", as: BatteryPlanSnapshot.self)
     }

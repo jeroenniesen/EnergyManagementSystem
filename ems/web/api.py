@@ -12,6 +12,7 @@ import secrets
 import signal
 import sqlite3
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from datetime import date as date_cls
 from pathlib import Path
@@ -229,6 +230,7 @@ from ems.storage.settings import SettingsStore
 from ems.tariff_validation import validate_tariff_policy
 from ems.tariffs import policy_from_settings, policy_to_dict
 from ems.weather import cloud_cover_pct
+from ems.web import goal_progress as progress
 from ems.web.authz import (
     OPERATE_PATHS,
     Tier,
@@ -1395,6 +1397,8 @@ def create_app(
     control_ctx = ControlContext()
     override_box = control_ctx.override_box
     must_charge_box = control_ctx.must_charge_box
+    goal_lock = asyncio.Lock()
+    goal_tasks: set[asyncio.Task] = set()
     _OV_INTENT, _OV_EXP = "override.intent", "override.expires_at"
     # Kept here only for the lifespan's boot-time seed of the hysteresis state (§8.4 / B-15); the
     # read-modify-write + persist now lives in ControlService.commit_hysteresis (B-46 stage 2).
@@ -1933,6 +1937,10 @@ def create_app(
                 stored.get(_OV_INTENT), stored.get(_OV_EXP)
             )
             must_charge_box["rec"] = must_charge_from_stored(stored)
+            saved = progress.restore(stored.get(progress.KEY), must_charge_box["rec"], _now_utc())
+            must_charge_box["progress"] = saved
+            if saved and must_charge_box["rec"]:
+                must_charge_box["rate_w"] = saved.get("rate_w")
             _saldering_box["switched_at"] = stored.get(saldering.SWITCHED_AT_KEY)
             _saldering_box["switched_from"] = stored.get(saldering.SWITCHED_FROM_KEY)
             # In-app go-live: start (or clear) the live-watch clock for this boot.
@@ -2011,6 +2019,7 @@ def create_app(
             task.add_done_callback(_recorder_died)
         # The control loop (battery writes) runs ONLY in operational mode (not dry_run). In dry-run
         # it is never started, so the dashboard previews but the battery is never touched.
+        goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
         control_task = None
         if not dry_run and controller is not None:
             # Operational: applies AND audits the CONFIRMED mode change each cycle.
@@ -2097,7 +2106,7 @@ def create_app(
             # graceful stop (upgrade, reboot, launchd restart) must not leave it in a forced
             # charge/hold/discharge. Bounded + best-effort: never block shutdown on the device.
             await _shutdown_restore()
-            for t in (task, control_task, audit_task, validate_task, maintenance_task,
+            for t in (task, goal_task, control_task, audit_task, validate_task, maintenance_task,
                       rollup_task, notify_task, saldering_task):
                 if t is not None:
                     await t
@@ -4038,15 +4047,153 @@ def create_app(
                 reason = "Handmatige bediening heeft voorrang op het laaddoel"
             elif not _must_charge_watch_only() and _data_quality(now) == "unsafe":
                 reason = "Laden gepauzeerd — actuele meetgegevens ontbreken"
-        return public_view(
+        body = public_view(
             rec, now, site_tz,
             watch_only=_must_charge_watch_only(),
             unreachable_reason=reason,
             active=active,
             target_met=target_met,
         )
+        saved = must_charge_box.get("progress")
+        if saved and body["scheduled"] and rec.keep_until_deadline:
+            body.update(notify_risk=saved["notify_risk"], notify_success=saved["notify_success"])
+        return body
+
+    def _goal_graph(now):
+        saved = must_charge_box.get("progress")
+        if not saved or not saved.get("state"):
+            return {}
+        if saved["state"] in progress.FINAL:
+            if now - datetime.fromisoformat(saved["updated"]) >= timedelta(days=1):
+                return {}
+        elif now >= datetime.fromisoformat(saved["deadline"]):
+            return {}
+        internal = {"rate_w", "watts", "zero_since", "warned", "notify_risk", "notify_success"}
+        return {"goal_progress": {k: v for k, v in saved.items() if k not in internal}}
+
+    def _goal_model(rate=None):
+        model = _battery_model()
+        cap = control_ctx.capability
+        maximum = min(model.max_charge_w, cap.max_charge_w) if cap else model.max_charge_w
+        return replace(model, max_charge_w=min(maximum, rate or maximum))
+
+    def _estimate(rec, now, soc, preview=False):
+        blocked = None
+        if _must_charge_watch_only():
+            blocked = "watch"
+        elif override_box["ov"].active(now):
+            blocked = "manual"
+        elif soc is None or not _must_charge_steering_ok(now) or _data_quality(now) == "unsafe":
+            blocked = "data"
+        goal = warning = watts = None
+        if not blocked:
+            built = (control.build_plan_now(now, preview=rec) if preview
+                     else control.current_plan(now))
+            if built:
+                _, prices, plan = built
+                if preview:
+                    from ems.planner.must_charge import explain_resident_override
+                    cfg = replace(
+                        control.adaptive_cfg(), resident_must_charge_target_soc=rec.target_soc,
+                        resident_must_charge_deadline=rec.deadline, resident_timed_goal=True,
+                        resident_rate_w=None,
+                    )
+                    warning = explain_resident_override(
+                        plan, prices, now, soc_pct=soc, adaptive_cfg=cfg,
+                    )
+                else:
+                    warning = must_charge_box.get("warning")
+                projected = control._project_plan(plan, now, soc, allow_no_solar=True)
+                if projected:
+                    goal = charge_goal(
+                        rec, dict(now=now, current_soc=soc, plan=plan, projected=projected),
+                        _goal_model(None if preview else must_charge_box.get("rate_w")),
+                        watch_only=False, paused=False, warning=None,
+                    )
+                slot = plan.intent_at(now)
+                if (not preview and slot and slot.intent is BatteryIntent.GRID_CHARGE_TO_TARGET
+                        and slot.deadline == rec.deadline and soc < rec.target_soc):
+                    sample = _current_sample(now)
+                    measured = control_ctx.sample_cache.get("power_at")
+                    if sample and measured and 0 <= (now - measured).total_seconds() < 30:
+                        watts = max(0, -sample.battery_power_w)
+        return progress.evaluate(
+            rec, now, soc, goal, blocked=blocked, warning=warning,
+            minimum=max(_effective_floor_soc() + 5, getattr(control_ctx.capability,
+                                                           "min_target_soc", 0) or 0),
+        ), watts
+
+    def _goal_notice(rec, saved):
+        if notifier is None or _must_charge_watch_only():
+            return
+        target = f"{rec.target_soc:g}%"
+        at = rec.deadline.astimezone(site_tz).strftime("%H:%M")
+        if saved["state"] == "reached" and saved["notify_success"]:
+            key, title = "charge_goal_reached", "Laaddoel gehaald"
+            body = f"Je batterij stond op {saved['soc_pct']:g}%. Je doel was {target}."
+        elif (saved["state"] in ("risk", "pending", "paused") and saved["notify_risk"]
+              and not saved.get("warned")):
+            key, title = "charge_goal_risk", "Laaddoel in gevaar"
+            why = {
+                "stalled": "De batterij laadt niet volgens plan.",
+                "price": "Er zijn te weinig goedkope momenten.",
+                "budget": "De daglimiet is bereikt.",
+                "manual": "Je handmatige bediening gaat voor.",
+                "data": "EMS mist metingen of prijzen.",
+                "time": "Er is te weinig laadtijd.",
+            }.get(saved["reason"], "Bekijk je laadplan.")
+            body = f"{target} om {at} is onzeker. {why}"
+            saved["warned"] = True
+        else:
+            return
+        _spawn_tracked(notifier.send(key, title, body, dedupe_key=key + rec.created.isoformat()),
+                       "Charge goal notification", goal_tasks)
+
+    async def _track_goal(now):
+        rec = must_charge_box.get("rec")
+        if rec is None or not rec.keep_until_deadline or now >= rec.deadline:
+            return
+        prev = must_charge_box.get("progress") or progress.begin(rec)
+        soc = _current_soc(now)
+        result, watts = _estimate(rec, now, soc)
+        rate = progress.measured_rate(
+            prev, now, watts, _goal_model().max_charge_w, control_cycle_seconds,
+        )
+        if rate != must_charge_box.get("rate_w"):
+            must_charge_box["rate_w"] = rate
+            control.invalidate_plan_cache()
+            result, watts = _estimate(rec, now, soc)
+        saved = progress.record(prev, result, watts=watts, rate=rate)
+        _goal_notice(rec, saved)
+        must_charge_box["progress"] = saved
+        await override_store.set_many({progress.KEY: saved})
+        if (audit_store is not None and prev.get("state")
+                and saved["events"] != prev["events"]
+                and saved["state"] in ("risk", "adjusted", "on_track")):
+            await audit_store.append(
+                now.isoformat(), progress.AUDIT_CHANGE, "Charge plan updated",
+                {**saved["events"][-1], "target_soc": rec.target_soc,
+                 "deadline": rec.deadline.isoformat(), "previous_eta": prev.get("ready_at")},
+            )
+
+    async def _goal_loop(stop):
+        # Independent of dashboard polling and the five-minute device write cycle.
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=60)
+                return
+            except TimeoutError:
+                pass
+            try:
+                await _check_goal(_now_utc())
+            except Exception:
+                _log.exception("Could not update charge goal")
 
     async def _settle_must_charge(now: datetime) -> None:
+        async with goal_lock:
+            await _settle_locked(now)
+
+    async def _settle_locked(now: datetime) -> None:
         rec = must_charge_box.get("rec")
         if rec is None:
             return
@@ -4054,10 +4201,27 @@ def create_app(
         if cause is None:
             return
         must_warning = must_charge_box.get("warning")
+        final_soc = _current_soc(now)
+        if rec.keep_until_deadline:
+            saved = progress.finish(
+                must_charge_box.get("progress") or progress.begin(rec), rec, now, final_soc,
+                control_ctx.sample_cache.get("soc_at"),
+            )
+            # The first poll may reuse a sample from just before the deadline.
+            # The expired request can no longer steer. Allow the next fresh reading
+            # within the evidence window before finalising an unknown outcome.
+            if saved["state"] == "unknown" and now < rec.deadline + timedelta(seconds=120):
+                return
+            final_soc = saved["soc_pct"]
+            if override_store is not None:
+                await override_store.set_many({progress.KEY: saved}, remove=MUST_CHARGE_KEYS)
+            must_charge_box["progress"] = saved
+            _goal_notice(rec, saved)
+        elif override_store is not None:
+            await override_store.delete(*MUST_CHARGE_KEYS)
+        must_charge_box["rate_w"] = None
         must_charge_box["rec"] = None
         must_charge_box["warning"] = None
-        if override_store is not None:
-            await override_store.delete(*MUST_CHARGE_KEYS)
         control.invalidate_plan_cache()
         if audit_store is not None:
             await audit_store.append(
@@ -4066,24 +4230,76 @@ def create_app(
                 {
                     "action": "end",
                     "cause": cause,
-                    "soc_pct": _current_soc(now),
+                    "soc_pct": final_soc,
                     "warning": must_warning,
                     "target_soc": rec.target_soc,
                     "deadline": rec.deadline.isoformat(),
                 },
             )
 
-    control.settle_resident_override = _settle_must_charge
+    async def _check_goal(now):
+        async with goal_lock:
+            if not must_charge_box.get("rec"):
+                return
+            await _settle_locked(now)
+            last = (must_charge_box.get("progress") or {}).get("updated")
+            if last and (now - datetime.fromisoformat(last)).total_seconds() < 45:
+                return
+            try:
+                await _track_goal(now)
+            except Exception:
+                _log.exception("Could not update charge goal")
+
+    control.settle_resident_override = _check_goal
+
+    def _preview_options(rec, now):
+        soc = _current_soc(now)
+        result, _ = _estimate(rec, now, soc, preview=True)
+        lower = result["suggested_pct"]
+        if lower is not None:
+            check, _ = _estimate(replace(rec, target_soc=lower), now, soc, preview=True)
+            if check["state"] != "on_track":
+                result["suggested_pct"] = None
+        if result["state"] == "risk" and result["reason"] != "data":
+            # Bound preview work. Each alternative must independently pass the planner.
+            for hours in (1, 2, 4):
+                later = rec.deadline + timedelta(hours=hours)
+                if later - now > timedelta(hours=24):
+                    break
+                check, _ = _estimate(
+                    replace(rec, deadline=later, expires=later), now, soc, preview=True,
+                )
+                if check["state"] == "on_track":
+                    result["suggested_deadline"] = later.isoformat()
+                    result["suggested_hhmm"] = later.astimezone(site_tz).strftime("%H:%M")
+                    break
+        return {"preview": {**result, "deadline": rec.deadline.isoformat()}}
+
+    preview_lock = asyncio.Lock()
 
     @app.get("/api/override/must-charge")
-    async def get_must_charge(request: Request) -> dict:
+    async def get_must_charge(
+        request: Request, target_soc: float | None = None, deadline: str | None = None,
+    ) -> dict:
         now = _now_utc()
+        if target_soc is not None or deadline is not None:
+            target, _ = validate_target_soc(target_soc, _effective_floor_soc())
+            due, _ = parse_deadline(deadline, now, site_tz)
+            if target is None or due is None:
+                return {"preview": None}
+            rec = MustChargeOverride(target, due, now, due, True)
+            async with preview_lock:
+                return await asyncio.to_thread(_preview_options, rec, now)
         if not request.scope.get("ems_remote"):  # remote reads change nothing; the loop settles
             await _settle_must_charge(now)
         return _must_charge_body(now)
 
     @app.post("/api/override/must-charge")
     async def set_must_charge(request: Request, body: dict | None = None) -> JSONResponse:
+        async with goal_lock:
+            return await _save_goal(request, body)
+
+    async def _save_goal(request, body):
         if override_store is None:
             return JSONResponse({"detail": "override store not configured"}, status_code=503)
         now = _now_utc()
@@ -4098,6 +4314,9 @@ def create_app(
         if deadline_err:
             errors["deadline"] = deadline_err
         keep = body.get("keep_until_deadline", False)
+        for key in ("notify_risk", "notify_success"):
+            if key in body and not isinstance(body[key], bool):
+                errors[key] = "must be a boolean"
         if not isinstance(keep, bool):
             errors["keep_until_deadline"] = "must be a boolean"
         if errors or target is None or deadline is None:
@@ -4108,14 +4327,20 @@ def create_app(
             target_soc=target, deadline=deadline, created=now, expires=deadline,
             keep_until_deadline=keep,
         )
+        initial = progress.begin(
+            rec, body.get("notify_risk", True), body.get("notify_success", False),
+        ) if keep else None
         await override_store.set_many({
             "override.must_charge.target_soc": rec.target_soc,
             "override.must_charge.deadline": rec.deadline.isoformat(),
             "override.must_charge.created": rec.created.isoformat(),
             "override.must_charge.expires": rec.expires.isoformat(),
             KEY_KEEP: keep,
+            progress.KEY: initial,
         })
         must_charge_box["rec"] = rec
+        must_charge_box["rate_w"] = None
+        must_charge_box["progress"] = initial
         must_charge_box["warning"] = None
         control.invalidate_plan_cache()
         if audit_store is not None:
@@ -4133,15 +4358,25 @@ def create_app(
                 },
             )
         control.plan_with_recovery(now)
+        try:
+            await _track_goal(now)
+        except Exception:
+            _log.exception("Initial charge estimate unavailable")
         return JSONResponse(_must_charge_body(now))
 
     @app.delete("/api/override/must-charge")
     async def cancel_must_charge(request: Request) -> JSONResponse:
+        async with goal_lock:
+            return await _cancel_goal(request)
+
+    async def _cancel_goal(request):
         if override_store is None:
             return JSONResponse({"detail": "override store not configured"}, status_code=503)
         now = _now_utc()
         rec = must_charge_box.get("rec")
-        await override_store.delete(*MUST_CHARGE_KEYS)
+        await override_store.delete(*MUST_CHARGE_KEYS, progress.KEY)
+        must_charge_box["progress"] = None
+        must_charge_box["rate_w"] = None
         must_charge_box["rec"] = None
         must_charge_box["warning"] = None
         control.invalidate_plan_cache()
@@ -5452,7 +5687,7 @@ def create_app(
         This deliberately reuses the same projection/story helpers as /api/energy-forecast and
         /api/energy-story so the plan sentence, graph and diagnostics cannot drift apart.
         """
-        now = datetime.now(UTC)
+        now = _now_utc()
         reserve_pct = _effective_floor_soc()
         quality = _data_quality(now)
         # Plan confidence (B-68): pure synthesis over signals already gathered elsewhere — the
@@ -5474,6 +5709,7 @@ def create_app(
             )
             empty_graph = {
                 **({"charge_goal": pending} if pending else {}),
+                **_goal_graph(now),
                 "forecast_soc": [], "actual_soc": [], "reserve_line": [],
                 "target_line": [], "planned_actions": [], "price_windows": [], "solar": [],
             }
@@ -5671,7 +5907,7 @@ def create_app(
         reserve = round(reserve_pct, 1)
         peak_coverage = await _evening_peak_coverage_for_plan(fp, grid_charge_kwh)
         goal = charge_goal(
-            must_charge_box.get("rec"), fp, _battery_model(),
+            must_charge_box.get("rec"), fp, _goal_model(must_charge_box.get("rate_w")),
             watch_only=_must_charge_watch_only(),
             paused=_override_active or status in ("paused_safely", "data_stale"),
             warning=must_charge_box.get("warning"),
@@ -5692,6 +5928,7 @@ def create_app(
             "warnings": warnings,
             "graph": {
                 **({"charge_goal": goal} if goal else {}),
+                **_goal_graph(now),
                 "forecast_soc": [{"ts": s["start"], "soc_pct": s["soc_pct"]} for s in slots],
                 "actual_soc": [{"ts": s["start"], "soc_pct": s.get("soc_pct")} for s in recent
                                if s.get("soc_pct") is not None],
@@ -5781,7 +6018,8 @@ def create_app(
             # deadline and discards all events outside the requested local day.
             audits = await audit_store.between(
                 a, min(now, end + timedelta(minutes=2)).isoformat(),
-                categories=(AUDIT_START, AUDIT_END, AUDIT_CANCEL, "battery_decision"),
+                categories=(AUDIT_START, AUDIT_END, AUDIT_CANCEL, progress.AUDIT_CHANGE,
+                            "battery_decision"),
             )
         plan = await battery_plan() if day == "today" else None
         return await asyncio.to_thread(

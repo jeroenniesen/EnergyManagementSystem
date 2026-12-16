@@ -1422,7 +1422,38 @@ public struct ChargeGoal: Codable, Equatable, Sendable {
     }
 }
 
+public struct GoalUpdate: Codable, Equatable, Sendable {
+    public let chargeStart: String?
+    public let state: String
+    public let reason: String?
+    public let readyAt: String?
+    public let projectedPct: Double?
+    public let socPct: Double?
+    public let suggestedPct: Int?
+    public let suggestedDeadline: String?
+    public let powerW: Double?
+    public let ts: String?
+    public let deadline: String?
+}
+
+public struct GoalProgress: Codable, Equatable, Sendable {
+    public let state: String
+    public let deadline: String
+    public let created: String
+    public let updated: String
+    public let targetSocPct: Double
+    public let socPct: Double?
+    public let projectedPct: Double?
+    public let expectedPct: Double?
+    public let readyAt: String?
+    public let actual: [BatteryPlanPoint]
+    public let original: [BatteryPlanPoint]
+    public let forecast: [BatteryPlanPoint]
+    public let events: [GoalUpdate]
+}
+
 public struct BatteryPlanGraph: Codable, Equatable, Sendable {
+    public let goalProgress: GoalProgress?
     public let chargeGoal: ChargeGoal?
     public let forecastSoc: [BatteryPlanPoint]
     public let actualSoc: [BatteryPlanPoint]
@@ -1433,6 +1464,7 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
     public let solar: [BatteryPlanSolarPoint]
 
     public init(
+        goalProgress: GoalProgress? = nil,
         forecastSoc: [BatteryPlanPoint],
         actualSoc: [BatteryPlanPoint],
         reserveLine: [BatteryPlanPoint],
@@ -1441,6 +1473,7 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
         priceWindows: [BatteryPlanPriceWindow],
         solar: [BatteryPlanSolarPoint]
     ) {
+        self.goalProgress = goalProgress
         self.chargeGoal = nil
         self.forecastSoc = forecastSoc
         self.actualSoc = actualSoc
@@ -1457,6 +1490,7 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // A missing or malformed optional overlay cannot hide the underlying plan.
+        goalProgress = try? c.decode(GoalProgress.self, forKey: .goalProgress)
         if let goal = try? c.decode(ChargeGoal.self, forKey: .chargeGoal),
            (0...100).contains(goal.targetSocPct), goal.due != nil {
             chargeGoal = goal
@@ -1529,7 +1563,14 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
             return BatteryPlanActionBlock(start: usedStamps[index], end: usedStamps[index + 1], action: action)
         }
 
+        var sampleGoal: GoalProgress?
+        #if DEBUG && targetEnvironment(simulator)
+        if let json = ProcessInfo.processInfo.environment["EMS_UI_GOAL"] {
+            sampleGoal = try? JSONDecoder.ems.decode(GoalProgress.self, from: Data(json.utf8))
+        }
+        #endif
         return BatteryPlanGraph(
+            goalProgress: sampleGoal,
             forecastSoc: zip(usedStamps, forecastSoc).map { BatteryPlanPoint(ts: $0.0, socPct: $0.1) },
             actualSoc: zip(usedStamps, actualSoc).map { BatteryPlanPoint(ts: $0.0, socPct: $0.1) },
             reserveLine: reserve,

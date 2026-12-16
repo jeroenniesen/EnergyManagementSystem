@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { Icon } from "./icons";
-import { localized } from "./i18n";
+import { GoalPreview } from "./GoalProgress";
+import { localized, tr } from "./i18n";
 
 const MAX_HOLD_HOURS = 8;
 
@@ -75,6 +76,8 @@ export type ControlState = {
   chargeTarget: number | null;
   deadline?: string | null;
   targetMet?: boolean;
+  notifyRisk?: boolean;
+  notifySuccess?: boolean;
   warning?: string | null;
 };
 
@@ -107,6 +110,8 @@ export function BatteryControlSheet({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [hours, setHours] = useState(4);
+  const [risk, setRisk] = useState(true);
+  const [success, setSuccess] = useState(false);
   const [target, setTarget] = useState(80);
   const [readyAt, setReadyAt] = useState("07:00");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -117,12 +122,16 @@ export function BatteryControlSheet({
     if (!d) return;
     if (open && !d.open) {
       setPhase("idle");
+      setRisk(state.notifyRisk ?? true);
+      setSuccess(state.notifySuccess ?? false);
+      if (state.chargeTarget != null) setTarget(state.chargeTarget);
+      if (state.deadline) setReadyAt(state.deadline);
       d.showModal?.();
       if (!d.showModal) d.setAttribute("open", "");
     } else if (!open && d.open) {
       d.close?.();
     }
-  }, [open]);
+  }, [open, state.chargeTarget, state.deadline, state.notifyRisk, state.notifySuccess]);
 
   async function run(steps: Array<[string, string, unknown?]>) {
     setPhase("sending");
@@ -162,7 +171,8 @@ export function BatteryControlSheet({
   const manual = state.overrideActive || state.chargeActive;
   // The server refuses a charge target below the floor + 5 %, so do not offer one.
   const minTarget = Math.min(100, Math.ceil(((reservePct ?? 0) + 5) / 10) * 10);
-  const targets = [50, 60, 70, 80, 90, 100].filter((p) => p >= minTarget);
+  const targets = Array.from(new Set([50, 60, 70, 80, 90, 100, target]))
+    .filter(p => p >= (p === target ? (reservePct ?? 0) + 5 : minTarget)).sort((a,b)=>a-b);
   const effectiveTarget = targets.includes(target) ? target : (targets[0] ?? 100);
   const busy = phase === "sending";
   const disabled = busy || !canOperate;
@@ -242,17 +252,28 @@ export function BatteryControlSheet({
             {/* A select, not <input type="time">: that follows the browser locale ("07:00 AM"). */}
             <select value={readyAt} onChange={(e) => setReadyAt(e.target.value)}
               data-testid="control-charge-ready" disabled={disabled}>
+              {!/:(00|30)$/.test(readyAt) && <option value={readyAt}>{readyAt}</option>}
               {Array.from({ length: 48 }, (_, i) =>
                 `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`).map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>
           </label>
+        </div>
+        {open && canOperate && <GoalPreview target={effectiveTarget} deadline={readyAt} choose={setTarget} later={setReadyAt}/>}
+        {!watchOnly && canOperate && <>
+          <label className="goal-notice"><input type="checkbox" checked={risk} onChange={e=>setRisk(e.target.checked)}/>
+            {tr("Waarschuw als het doel in gevaar is", "Warn if the target is at risk")}</label>
+          <label className="goal-notice"><input type="checkbox" checked={success} onChange={e=>setSuccess(e.target.checked)}/>
+            {tr("Meld als het doel gehaald is", "Notify when the target is reached")}</label>
+        </>}
+        <div className="control-row">
           <button type="button" className="btn-secondary" disabled={disabled || !readyAt}
             data-testid="control-charge-go"
             // A bare HH:MM: the server reads it in the home's time zone, whatever the browser's.
             onClick={() => run([["/api/override/must-charge", "POST",
-              { target_soc: effectiveTarget, deadline: readyAt, keep_until_deadline: true }]])}>
+              { target_soc: effectiveTarget, deadline: readyAt, keep_until_deadline: true,
+                ...(!risk && {notify_risk:false}), ...(success && {notify_success:true}) }]])}>
             {T.chargeGo(effectiveTarget, readyAt)}
           </button>
         </div>
@@ -301,6 +322,8 @@ export function useControlState(enabled: boolean, refreshKey: number): ControlSt
           // older servers only send target_soc while it engages.
           next.chargeTarget = typeof b.target_soc === "number" ? b.target_soc : null;
           next.deadline = b.deadline_hhmm ?? null;
+          next.notifyRisk = b.notify_risk;
+          next.notifySuccess = b.notify_success;
           next.targetMet = b.target_met === true && b.keep_until_deadline === true;
           next.warning = b.unreachable_reason || b.warning || null;
           next.chargeActive = !!b.active || !!b.scheduled || next.chargeTarget != null;

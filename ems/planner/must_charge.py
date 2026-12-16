@@ -61,6 +61,7 @@ class MustChargeConfig:
     device_min_target_soc_pct: float | None = None
     site_tz: ZoneInfo = ZoneInfo("Europe/Amsterdam")
     timed_goal: bool = False
+    estimated_rate_w: float | None = None
 
 
 def clamp_must_charge_target_soc(
@@ -264,7 +265,10 @@ def select_resident_charge(
     if need_dc <= 1e-9:
         return ResidentSelection(frozenset(), None, target_soc, deadline)
 
-    per_slot_kwh = stored_kwh_per_slot(cfg.max_charge_w, cfg.round_trip_efficiency)
+    # A sustained lower measured rate buys time, never a higher device setpoint.
+    # Budget checks below still account for the full permitted AC draw per slot.
+    rate = min(cfg.max_charge_w, cfg.estimated_rate_w or cfg.max_charge_w)
+    per_slot_kwh = stored_kwh_per_slot(rate, cfg.round_trip_efficiency)
     if per_slot_kwh <= 1e-9:
         return empty
     # Allow two minutes for the control loop and telemetry. Without slack, a replan
@@ -328,6 +332,7 @@ def _resident_cfg(adaptive: AdaptiveConfig, target_soc: float) -> MustChargeConf
         device_min_target_soc_pct=adaptive.must_charge_device_min_target_soc,
         site_tz=adaptive.site_tz,
         timed_goal=adaptive.resident_timed_goal,
+        estimated_rate_w=adaptive.resident_rate_w,
     )
 
 

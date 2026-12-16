@@ -181,6 +181,7 @@ struct EnergyHomeView: View {
     let frames: [EnergyFlow.Frame]
     @Binding var selected: Date?
     @Binding var detail: EnergyFlow.Channel?
+    var editGoal: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("energy.motion") private var motion = true
     @State private var playing = false
@@ -238,8 +239,12 @@ struct EnergyHomeView: View {
 
     @ViewBuilder private func timelineReadings(_ power: EnergyFlow) -> some View {
         // Keep the scrubber still when time-specific labels appear or wrap.
+        if let progress = snapshot.batteryPlan.graph.goalProgress {
+            GoalSummary(progress: progress, theme: theme, edit: editGoal)
+        } else if let goal = snapshot.batteryPlan.graph.chargeGoal {
+            GoalCaption(goal: goal)
+        }
         if frames.count > 1 {
-            if let goal = snapshot.batteryPlan.graph.chargeGoal { GoalCaption(goal: goal) }
             FlowTimeBar(frames: frames, goal: snapshot.batteryPlan.graph.chargeGoal, selected: selected, pick: { playing = false; selected = $0 })
         }
         if let detail {

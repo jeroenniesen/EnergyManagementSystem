@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { GoalProgress, type Progress } from "./GoalProgress";
 import { GoalCaption, GoalMarks } from "./ChargeGoal";
 import type { ChargeGoal, EnergyStoryData } from "./EnergyStory";
 import { currentFlows, flowFrames, type Channel, type Frame, type Meter } from "./energyFlow";
@@ -203,7 +204,7 @@ export function EnergyHome({
   meter,
   freshness,
   story,
-  goal,
+  goal, progress, editGoal,
   simulated,
   onExplore,
 }: {
@@ -212,6 +213,8 @@ export function EnergyHome({
   freshness: Record<string, string> | null;
   story: EnergyStoryData | null;
   goal?: ChargeGoal | null;
+  progress?: Progress | null;
+  editGoal?: () => void;
   simulated: boolean;
 }) {
   const frames = useMemo(() => {
@@ -357,7 +360,7 @@ export function EnergyHome({
             .join(" · ")}
         </small>
       )}
-      {goal && <GoalCaption goal={goal} />}
+      {progress && editGoal ? <GoalProgress p={progress} edit={editGoal}/> : goal && <GoalCaption goal={goal} />}
       {enough && (
         <FlowChart
           goal={goal}

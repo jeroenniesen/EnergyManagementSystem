@@ -41,7 +41,9 @@ URGENT_KEYS = frozenset({
     "battery_not_following", "battery_following_again", "ev_plug_in", "charge_blocked_by_cap",
 })  # recoveries too: an outage push at night must not wait for its all-clear until morning
 # Only true while it happens: in quiet hours these are skipped (the in-app copy stays), not held.
-SKIP_IN_QUIET_KEYS = frozenset({"ev_charging_expensive"})
+SKIP_IN_QUIET_KEYS = frozenset({
+    "ev_charging_expensive", "charge_goal_risk", "charge_goal_reached",
+})
 _EXTRA_COLUMNS = (("car", "INTEGER"), ("weekly", "INTEGER"), ("quiet_start", "TEXT"),
                   ("quiet_end", "TEXT"))
 _DEFERRED_DDL = (

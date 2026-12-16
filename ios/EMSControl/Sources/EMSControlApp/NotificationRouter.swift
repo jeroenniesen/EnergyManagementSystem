@@ -28,6 +28,9 @@ final class NotificationRouter {
         case "ev_charging_expensive":
             // The car charging in a dear hour: Insights shows the expensive moments.
             selectedTab = .insights
+        case "charge_goal_risk", "charge_goal_reached":
+            selectedTab = .dashboard
+            dashboardDestination = .home
         case "price_opportunity", "push_test":
             selectedTab = .dashboard
         case let key where key == "store_unhealthy" || key == "backup_failed"
