@@ -93,6 +93,9 @@ targets:
           APS_ENVIRONMENT: sandbox
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: $(EMS_APP_BUNDLE_IDENTIFIER)
+          # Match the Duo's usable main stack in Release simulator tests (1008 KiB).
+          # The simulator's default 8 MiB masked a dashboard crash on real devices.
+          "OTHER_LDFLAGS[sdk=iphonesimulator*]": "$(inherited) -Wl,-stack_size,0xfc000"
           APS_SIGNING_ENVIRONMENT: production
           APS_ENVIRONMENT: production
   # WidgetKit home-screen widget (BACKLOG B-59). App extension bundled inside the app; it links

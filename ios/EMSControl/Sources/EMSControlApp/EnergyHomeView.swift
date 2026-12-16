@@ -79,7 +79,7 @@ private extension Channel {
     }
 }
 
-private func flowPower(_ value: Double?) -> String {
+func flowPower(_ value: Double?) -> String {
     guard let value else { return "—" }
     let watts = abs(value)
     if watts < 1000 { return watts.formatted(.number.precision(.fractionLength(0))) + " W" }
@@ -186,6 +186,27 @@ struct EnergyDetail: View {
     }
 }
 
+/// A small, non-animating copy of the same scene for a vertically stacked plan.
+struct TimelineHouse: View {
+    let date: Date
+    let sky: SkyTimes?
+    let power: EnergyFlow
+    let theme: EMSTheme
+
+    var body: some View {
+        Group {
+            if let art = EnergyHomeView.illustration(at: date, sky: sky) {
+                Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+                    .overlay { EnergyWires(power: power, motion: false, theme: theme) }
+            } else {
+                Image(systemName: "house.fill").font(.title)
+            }
+        }
+        .frame(width: 76, height: 52)
+        .accessibilityHidden(true)
+    }
+}
+
 struct EnergyHomeView: View {
     enum Part { case all, illustration, timeline }
     var part: Part = .all
@@ -193,6 +214,7 @@ struct EnergyHomeView: View {
     let snapshot: MobileDashboardSnapshot
     let sky: SkyTimes?
     let simulated: Bool
+    let demo: Bool
     let theme: EMSTheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -203,7 +225,7 @@ struct EnergyHomeView: View {
     var editGoal: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("energy.motion") private var motion = true
-    @State private var playing = false
+    @Binding var playing: Bool
     @State private var narrowScene = false
 
     private static let illustrations = ["day", "dusk", "night"].reduce(into: [String: UIImage]()) { images, name in
@@ -212,7 +234,7 @@ struct EnergyHomeView: View {
         }
     }
 
-    private func illustration(at date: Date) -> UIImage? {
+    static func illustration(at date: Date, sky: SkyTimes?) -> UIImage? {
         let sunrise = sky?.sunrise.flatMap(ISOTimestamp.parse)
             .flatMap { Calendar.current.isDate($0, inSameDayAs: date) ? $0 : nil }
         let phase = SkyPhase.at(date, sunrise: sunrise, sunset: sky?.sunset.flatMap(ISOTimestamp.parse))
@@ -227,7 +249,7 @@ struct EnergyHomeView: View {
             if part == .all && !separateDetail { controls }
             if part != .timeline {
                 TimelineView(.everyMinute) { tick in
-                    scene(power, at: selected ?? tick.date)
+                    scene(power, at: selected ?? (demo ? snapshot.generatedAt : tick.date))
                 }
                 .frame(maxWidth: illustrationLimit)
                 .frame(maxWidth: .infinity)
@@ -244,9 +266,10 @@ struct EnergyHomeView: View {
         .onChange(of: scenePhase) { if scenePhase != .active { playing = false } }
         .onDisappear { playing = false }
         .task(id: playing) {
-            while playing && !Task.isCancelled {
+            while part != .illustration && playing && !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
-                guard let next = frames.first(where: { $0.time > (selected ?? .distantFuture) }) else {
+                guard !Task.isCancelled, playing, let selectedTime = selected,
+                      let next = frames.first(where: { $0.time > selectedTime }) else {
                     playing = false
                     return
                 }
@@ -270,18 +293,23 @@ struct EnergyHomeView: View {
             if !separateDetail {
                 EnergyDetail(channel: detail, power: power, theme: theme)
             }
-        } else if frame != nil {
-            Text("Home and car combined").font(.caption)
-        } else if Channel.allCases.contains(where: { power[$0] == nil }) {
-            Text("Some readings are outdated or unavailable.").font(.caption)
         }
-        if let frame {
-            let batteryLabel = frame.measured ? String(localized: "Recorded battery level") : String(localized: "Forecast battery level")
-            let estimate = frame.measured ? nil : snapshot.batteryPlan.graph.chargeGoal?.points
-                .first(where: { ISOTimestamp.parse($0.ts) == frame.time })?.socPct
-            let soc = (estimate ?? frame.soc).map { batteryLabel + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
-            let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
-            Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
+        if frames.count > 1 || frame != nil || detail == nil && Channel.allCases.contains(where: { power[$0] == nil }) {
+            let price = frame == nil ? snapshot.energyStory.currentPriceEurPerKwh : frame?.price
+            HStack(spacing: 6) {
+                if frame != nil {
+                    Text("Home and car combined")
+                } else if detail == nil && Channel.allCases.contains(where: { power[$0] == nil }) {
+                    Text("Some readings are outdated or unavailable.")
+                } else {
+                    Text("Now")
+                }
+                Spacer(minLength: 0)
+                if let price {
+                    Text(price.formatted(.currency(code: "EUR")) + "/kWh").monospacedDigit()
+                }
+            }
+            .font(.caption)
         }
     }
 
@@ -289,34 +317,35 @@ struct EnergyHomeView: View {
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
-                    timeLabel
+                    timeLabel()
                     playbackButtons(compact: false)
                 }
                 .buttonStyle(.bordered)
-            } else if !reduceMotion || frames.count > 1 {
+            } else if !reduceMotion || frames.count > 1 || selected != nil {
                 // Measure the full, localized row before sharing space. A selected
                 // time adds both a longer timestamp and a return-to-now button.
                 ViewThatFits(in: .horizontal) {
                     playbackRow(compact: false)
                     playbackRow(compact: true)
+                    playbackRow(compact: true, splitTime: true)
                     VStack(alignment: .leading, spacing: 4) {
-                        timeLabel
+                        timeLabel()
                         playbackTools(compact: true)
                     }
                 }
             } else {
-                timeLabel
+                timeLabel()
             }
         }
         .font(.caption.weight(.semibold))
         .tint(themeColor(theme.accent))
     }
 
-    private var timeLabel: some View {
+    private func timeLabel(split: Bool = false) -> some View {
         Group {
             if let frame {
                 let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
-                Text(kind + " · " + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                Text(kind + (split ? "\n" : " · ") + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
             } else {
                 Text(simulated ? "Simulation" : "Now")
             }
@@ -325,9 +354,9 @@ struct EnergyHomeView: View {
         .accessibilityIdentifier("energy.timestamp")
     }
 
-    private func playbackRow(compact: Bool) -> some View {
+    private func playbackRow(compact: Bool, splitTime: Bool = false) -> some View {
         HStack(spacing: 0) {
-            timeLabel.fixedSize()
+            timeLabel(split: splitTime).fixedSize()
             Spacer(minLength: 8)
             playbackTools(compact: compact)
         }
@@ -362,16 +391,18 @@ struct EnergyHomeView: View {
                 .contentShape(Rectangle())
             }
             .accessibilityIdentifier("energy.play")
-            if selected != nil {
-                Button { playing = false; selected = nil } label: {
-                    Text("Now").frame(minWidth: 44, minHeight: 44)
-                }.accessibilityIdentifier("energy.now")
+        }
+        if selected != nil {
+            Button { playing = false; selected = nil } label: {
+                Text(compact ? "Now" : "Back to now").frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel("Back to now")
+            .accessibilityIdentifier("energy.now")
         }
     }
 
     @ViewBuilder private func scene(_ power: EnergyFlow, at date: Date) -> some View {
-        let art = illustration(at: date)
+        let art = Self.illustration(at: date, sky: sky)
         let showPins = !narrowScene && typeSize <= .xLarge
         if let art {
             illustrated(art, power: power, showPins: showPins)

@@ -20,6 +20,20 @@ public struct DemoDataStore {
         return snapshot
     }
 
+    // The sample plan graph and the sample house use different dates. Drive
+    // the demo timeline from the house's own slots, never from a nearby date.
+    public static func houseActions(_ story: EnergyStorySnapshot) -> [BatteryPlanActionBlock] {
+        let slots = story.slots
+        var blocks: [BatteryPlanActionBlock] = []
+        guard var first = slots.first else { return [] }
+        for slot in slots.dropFirst() where slot.action != first.action {
+            blocks.append(.init(start: first.start, end: slot.start, action: first.action))
+            first = slot
+            if blocks.count == 3 { break }
+        }
+        return blocks
+    }
+
     public func faq() throws -> FAQResponse {
         try decode(FAQResponse.self, resource: "demo-faq")
     }

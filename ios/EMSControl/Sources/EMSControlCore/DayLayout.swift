@@ -10,6 +10,8 @@ public struct DayLayout: Equatable, Sendable {
     public private(set) var hidden: Set<Card> = []
 
     public init(_ stored: String = "") {
+        // A saved order wins. New dashboards place the decisions with the house.
+        if stored.isEmpty { order = [.decisions] }
         for token in stored.split(separator: ",") {
             let off = token.hasPrefix("-")
             guard let card = Card(rawValue: String(token.dropFirst(off ? 1 : 0))),
@@ -18,6 +20,10 @@ public struct DayLayout: Equatable, Sendable {
             if off { hidden.insert(card) }
         }
         for card in Card.allCases where !order.contains(card) { order.append(card) }
+    }
+
+    public var decisionsAtHome: Bool {
+        order.first == .decisions && !hidden.contains(.decisions)
     }
 
     public var stored: String {

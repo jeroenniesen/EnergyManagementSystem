@@ -1103,6 +1103,7 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(EMS_APP_BUNDLE_IDENTIFIER)";
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -Wl,-stack_size,0xfc000";
 				PRODUCT_NAME = EMSControl;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

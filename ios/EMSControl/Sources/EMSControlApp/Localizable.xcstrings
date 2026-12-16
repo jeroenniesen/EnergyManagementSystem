@@ -1,6 +1,105 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Tap a time to see how power flows through your home.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tik op een tijdstip om te zien hoe de stroom door je huis loopt."
+          }
+        }
+      }
+    },
+    "Show this time in the house": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toon dit tijdstip in het huis"
+          }
+        }
+      }
+    },
+    "View house": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk huis"
+          }
+        }
+      }
+    },
+    "Your home uses its own power first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je huis gebruikt eerst je eigen stroom."
+          }
+        }
+      }
+    },
+    "Home energy": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energie in huis"
+          }
+        }
+      }
+    },
+    "Show less": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minder tonen"
+          }
+        }
+      }
+    },
+    "More details": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer uitleg"
+          }
+        }
+      }
+    },
+    "No charging or discharging is planned.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er staat geen laad- of ontlaadmoment gepland."
+          }
+        }
+      }
+    },
+    "Back to now": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terug naar nu"
+          }
+        }
+      }
+    },
     "What changed?": {
       "extractionState": "manual",
       "localizations": {

@@ -88,10 +88,15 @@ struct DuoViewport<Content: View>: View {
     #if compiler(>=6.4.1)
     @available(iOS 27.1, *)
     private func layout(in proxy: GeometryProxy) -> DuoLayout {
-        #if DEBUG && targetEnvironment(simulator)
+        #if targetEnvironment(simulator)
         // Exercise the same layout decisions when the simulator has no controllable hinge.
         let simulate = ProcessInfo.processInfo.environment["EMS_UI_DEMO"] == "1"
             && ProcessInfo.processInfo.arguments.contains("-UITestDivision")
+        if simulate, ProcessInfo.processInfo.arguments.contains("-UITestNarrowPane") {
+            // Exercise the compact dashboard at a narrow width without a physical hinge.
+            let inset = max(0, (proxy.size.width - 320) / 2)
+            return .singlePane(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
+        }
         if simulate, ProcessInfo.processInfo.arguments.contains("-UITestHorizontal") {
             let fold = CGRect(x: 0, y: proxy.size.height / 2 - 12, width: proxy.size.width, height: 24)
             return layout(size: proxy.size, fold: fold, active: !ProcessInfo.processInfo.arguments.contains("-UITestFlat"))

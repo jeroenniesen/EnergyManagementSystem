@@ -54,4 +54,48 @@ final class EnergyFlowTests: XCTestCase {
         }
         XCTAssertEqual(EnergyFlow.frames(.empty), [])
     }
+
+    func testPlanStepsRequireExactTimeSourceAndAction() throws {
+        let story = try DemoDataStore().dashboardSnapshot().energyStory
+        let frames = EnergyFlow.frames(story)
+        let measured = try XCTUnwrap(frames.first(where: { $0.measured }))
+        let forecast = try XCTUnwrap(frames.first(where: { !$0.measured }))
+        XCTAssertTrue(EnergyFlow.Step.recorded(measured.time).matches(measured))
+        XCTAssertFalse(EnergyFlow.Step.recorded(forecast.time).matches(forecast))
+        XCTAssertFalse(EnergyFlow.Step.target(measured.time).matches(measured))
+        XCTAssertTrue(EnergyFlow.Step.target(forecast.time).matches(forecast))
+        XCTAssertFalse(EnergyFlow.Step.planned(forecast.time..<forecast.time.addingTimeInterval(60), action: "wrong").matches(forecast))
+        let start = forecast.time.addingTimeInterval(-60)
+        let interval = start..<forecast.time.addingTimeInterval(60)
+        let ongoing = EnergyFlow.Step.planned(interval, action: forecast.action)
+        XCTAssertFalse(ongoing.matches(forecast))
+        XCTAssertTrue(ongoing.contains(forecast))
+        XCTAssertFalse(EnergyFlow.Step.planned(start..<forecast.time, action: forecast.action).contains(forecast))
+        XCTAssertFalse(EnergyFlow.Step.planned(measured.time..<measured.time.addingTimeInterval(60), action: measured.action).matches(measured))
+        let blocks = DemoDataStore.houseActions(story)
+        XCTAssertEqual(blocks.count, 3)
+        for block in blocks {
+            let time = try XCTUnwrap(ISOTimestamp.parse(block.start))
+            let end = try XCTUnwrap(ISOTimestamp.parse(block.end))
+            XCTAssertTrue(frames.contains(where: EnergyFlow.Step.planned(time..<end, action: block.action).matches))
+        }
+        for frame in frames {
+            XCTAssertEqual(EnergyFlow.Step.charging(frame.time).matches(frame),
+                           !frame.measured && (frame.flow.battery ?? 0) > 0)
+        }
+    }
+
+    func testPreviewRingUsesGoalCurveOnlyForMatchingForecast() throws {
+        let frames = EnergyFlow.frames(try DemoDataStore().dashboardSnapshot().energyStory)
+        let forecast = try XCTUnwrap(frames.first(where: { !$0.measured }))
+        let recorded = try XCTUnwrap(frames.first(where: { $0.measured }))
+        let stamp = ISO8601DateFormatter()
+        let deadline = stamp.string(from: forecast.time)
+        let goal = ChargeGoal(targetSocPct: 91, deadline: deadline, chargeStart: nil, readyAt: nil,
+                              state: "planned", points: [.init(ts: deadline, socPct: 91),
+                                                        .init(ts: stamp.string(from: recorded.time), socPct: 90)])
+        XCTAssertEqual(forecast.batteryLevel(goal: goal), 91)
+        XCTAssertEqual(recorded.batteryLevel(goal: goal), recorded.soc)
+        XCTAssertEqual(forecast.batteryLevel(goal: nil), forecast.soc)
+    }
 }
