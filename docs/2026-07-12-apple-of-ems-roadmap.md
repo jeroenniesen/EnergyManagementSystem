@@ -81,3 +81,57 @@ day-2 return shows a personalised insight, not an empty chart.
 P0 ships now; P1 is the highest-leverage next step (it compounds: every future user passes through
 it); P2 and P3 interleave by season (digest lands before winter, self-configuration before the
 2027 pivot); P4 rides along continuously; P5 stays gated on its specs, never on enthusiasm.
+
+## Web and iOS design roadmap · December 2026
+
+### Phase 18 — A personal energy day
+
+Design phases 18 and 19 together. **Selected navigation — Persoonlijk** for web and iOS.
+Keep the five destinations in this order on every screen. Adapt placement to the
+available space and preserve the active screen, selected time and unsaved edits.
+
+| Area | Design focus |
+| --- | --- |
+| 18.1 · Navigation | Persoonlijk selected. Vandaag, Mijn dag, Auto, Inzichten, Assistent. |
+| 18.2 · Dashboard | Give a personal briefing with the most relevant next action. |
+| 18.3 · House | Match the house to daylight, weather and measured energy flows. |
+| 18.4 · Timeline | Connect actual readings and forecasts to decisions, reasons and deadlines. |
+| 18.5 · Advice | Explain useful actions and the household patterns behind them. |
+| 18.6 · What if | Preview the effects of a choice separately from applying it. |
+| 18.7 · Evening review | Compare the plan with what happened and explain the savings. |
+
+### Phase 19 — Chief Detail Officer review
+
+Apply these checks to each phase 18 design. Keep the house and animated energy flows.
+Use Liquid Glass for navigation and controls, with a consistent identity across web and iOS.
+
+**Five-second test.** Can a resident tell whether everything is OK, what EMS will
+do next and whether they need to act?
+
+| Area | Question for the design review |
+| --- | --- |
+| 19.1 · Live status | Do the house, headline, timeline and history agree on charging, idle and missing readings? Can residents distinguish a plan from a measured result? |
+| 19.2 · Charge targets | Can residents distinguish the expected finish, their deadline and the time margin, including when a goal is at risk? |
+| 19.3 · Language | Are actions, errors and technical states clear and consistent in Dutch and English, including in Car and Settings? |
+| 19.4 · Visual detail | Do typography, spacing, contrast, motion and Liquid Glass make the most important action easy to find? |
+| 19.5 · Daily journeys | Can residents trace a saving, decision or notification to its cause and reach the relevant control without losing context? |
+| 19.6 · Screen transitions | Do selection, time and progress survive resizing and rotation on the web, iPhone 16 Pro Max and every iPhone Duo posture? |
+| 19.7 · Microinteractions | Do value changes, transitions, loading and confirmations feel clear with reduced motion or haptics disabled? Where does subtle iOS haptic feedback help? |
+| 19.8 · Context | Does an exception surface in time with a clear next step? Does the dashboard settle again when the issue clears? |
+| 19.9 · Final review | Check every screen in light and dark mode for alignment, icons, typography, large text, contrast, screen reader order and empty, error or offline states. |
+
+### Persoonlijk — destination map
+
+| Destination | Resident question | What belongs here |
+| --- | --- | --- |
+| Vandaag | Is everything OK right now? | Live house, current charge, next action, urgent exceptions and a short daily briefing. |
+| Mijn dag | What will happen and why? | Interactive battery forecast, decision timeline, goals, advice, comparisons and Activiteit. |
+| Auto | Will my car be ready? | Charge level, next departure, schedule and cost preview. |
+| Inzichten | What did it save me? | Savings breakdown, evening review, patterns and a second route to Activiteit. |
+| Assistent | Can you explain this? | Existing chat and contextual questions with links back to the relevant screen. |
+
+Keep notifications and installation settings in the header. Check each alert
+from the notification to its cause and proposed action, then back to the day plan.
+Keep the original target visible when previewing a change. Check the same path
+with missing readings and after the goal is met. Use simulated actions during
+design review. The navigation decision is separate from implementation and release.

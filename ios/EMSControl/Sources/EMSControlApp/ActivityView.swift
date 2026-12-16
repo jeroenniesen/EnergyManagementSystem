@@ -2,6 +2,7 @@ import SwiftUI
 import EMSControlCore
 
 struct ActivityView: View {
+    @Environment(\.dismiss) private var dismiss
     let store: ActivityStore
     let recoveryItems: [NotificationItem]
     @State private var search = ""
@@ -68,6 +69,11 @@ struct ActivityView: View {
             }
             .emsDemoBanner()
             .navigationTitle("Activity")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.accessibilityIdentifier("activity.close")
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: typeSize.isAccessibilitySize ? Text("Search") : Text("Search activity"))

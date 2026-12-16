@@ -18,7 +18,7 @@ const pct = (n?: number | null) => n == null ? "—" : Math.floor(n) + "%";
 function label(state: string) {
   switch (state) {
     case "on_track": return tr("Op schema", "On track");
-    case "met": return tr("Op doel", "At target");
+    case "met": return tr("Doel bereikt", "Target reached");
     case "adjusted": return tr("Bijgestuurd", "Adjusted");
     case "paused": return tr("Gepauzeerd", "Paused");
     case "risk": return tr("In gevaar", "At risk");
@@ -109,7 +109,7 @@ export function GoalProgress({ p, edit }: {p: Progress; edit: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [day, showDay] = useState(false);
   const title = tr("Laaddoel", "Charge target") + " · " + pct(p.target_soc_pct) + " · " + goalTime(p.deadline);
-  const slack = p.ready_at && Math.floor((Date.parse(p.deadline)-Date.parse(p.ready_at))/60000);
+  const slack = p.ready_at && Math.trunc((Date.parse(p.deadline)-Date.parse(p.ready_at))/60000);
   return <>
     <button className="gp-summary" type="button" aria-haspopup="dialog" data-state={p.state}
       onClick={()=>dialog.current?.showModal()}>
@@ -121,8 +121,9 @@ export function GoalProgress({ p, edit }: {p: Progress; edit: () => void}) {
       <div className="gp-hero">
         <div className="gp-meter" style={{background:"conic-gradient(var(--accent-text) "+(p.soc_pct ?? 0)+"%,var(--border) 0)"}}><strong>{pct(p.soc_pct)}</strong></div>
         <div><strong>{label(p.state)}</strong><br/>{p.ready_at || p.state==="risk" ? estimate(p) : goalTime(p.updated)}
-          {typeof slack === "number" && <> · {slack} min {tr("over","to spare")}</>}
-          {p.expected_pct != null && <div>{tr("Eerste plan", "Original plan")} · {pct(p.expected_pct)}</div>}
+          {typeof slack === "number" && Number.isFinite(slack) && <> · {slack === 0 ? tr("Rond je eindtijd","Around your deadline") :
+            Math.abs(slack)+" min "+(slack < 0 ? tr("na je eindtijd","after your deadline") : tr("vóór je eindtijd","before your deadline"))}</>}
+          {p.expected_pct != null && <div>{tr("Nu verwacht volgens het eerste plan", "Expected now in the original plan")} · {pct(p.expected_pct)}</div>}
         </div>
       </div>
       <Curves p={p}/>

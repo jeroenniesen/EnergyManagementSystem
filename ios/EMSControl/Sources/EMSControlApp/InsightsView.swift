@@ -3,12 +3,14 @@ import EMSControlCore
 
 /// The first pane pairs savings with next steps. Detailed reports remain available below.
 struct InsightsView: View {
+    @Environment(NotificationRouter.self) private var router
     @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var store: InsightsStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.requestEMSHelp) private var requestHelp
     let notificationsStore: NotificationsStore
     let savingsRequest: Int
+    let openActivity: () -> Void
     @State private var showsOpportunities = false
     @State private var showsDetail = false
     @State private var lastSavingsRequest = 0
@@ -76,6 +78,15 @@ struct InsightsView: View {
             }
             .emsDemoBanner()
             .navigationTitle(L("Inzichten", "Insights"))
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { router.openDay() } label: { Label("My day", systemImage: "calendar") }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: openActivity) { Label("Activity", systemImage: "clock.arrow.circlepath") }
+                        .accessibilityIdentifier("personal.activity")
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showsOpportunities) {
                 if let client = store.client {

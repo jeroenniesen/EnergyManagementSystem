@@ -3,6 +3,29 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testSampleDayChargingAndTariffComparisonAgreeWithChart() throws {
+        let day = BatteryDay.demo(yesterday: false, dutch: true)
+        let event = try XCTUnwrap(day.events.first { $0.icon == "grid_charge" })
+        let shift = try XCTUnwrap(day.shift)
+        XCTAssertEqual(event.time, shift.later)
+        XCTAssertEqual(day.nearest(event.minute)?.price, shift.laterRate)
+        XCTAssertEqual(day.nearest(event.minute)?.soc, 5)
+        XCTAssertGreaterThan(try XCTUnwrap(day.nearest(event.minute + 15)?.soc), 5)
+    }
+
+    func testPersonalDayTariffsAndObservations() async throws {
+        let json = """
+        {"date":"2026-12-15","duration":1440,"points":[],"events":[],
+         "pattern":{"days":3,"higher":2,"midday_kwh":1.1,"evening_kwh":1.2},
+         "shift":{"first":"10:15","later":"14:00","first_rate":0.23,"later_rate":-0.01}}
+        """
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!,
+                               transport: RecordingTransport(data: Data(json.utf8)))
+        let day = try await client.fetchBatteryDay(yesterday: false, dutch: false)
+        XCTAssertEqual(day.pattern?.eveningKwh, 1.2)
+        XCTAssertEqual(day.shift?.laterRate, -0.01)
+    }
+
     func testBatteryDayKeepsMissingReadingsAndDistinctGoalEvents() async throws {
         let json = """
         {"date":"2026-12-15","duration":1440,"now":null,
@@ -15,6 +38,8 @@ final class APIClientTests: XCTestCase {
         let transport = RecordingTransport(data: Data(json.utf8))
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
         let day = try await client.fetchBatteryDay(yesterday: true, dutch: true)
+        XCTAssertNil(day.pattern)
+        XCTAssertNil(day.shift)
         XCTAssertEqual(day.initial, 270)
         XCTAssertEqual(day.nearest(268)?.soc, 44)
         XCTAssertNil(day.nearest(256)?.soc)

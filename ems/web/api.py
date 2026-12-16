@@ -6022,8 +6022,16 @@ def create_app(
                             "battery_decision"),
             )
         plan = await battery_plan() if day == "today" else None
+        observations = []
+        if store is not None and hasattr(store, "observations_between"):
+            try:
+                since = (local - timedelta(days=28)).astimezone(UTC).isoformat()
+                observations = await store.observations_between(since, a)
+            except Exception:
+                _log.warning("Optional household history unavailable", exc_info=True)
         return await asyncio.to_thread(
             build_day,
+            observations=observations,
             start=start, end=end, zone=site_tz, now=now, language=language, actual=actual,
             prices=prices, plan=plan, audits=audits, history=history, forecasts=forecasts,
             manual=override_box["ov"].active(now), advice=_must_charge_watch_only(),

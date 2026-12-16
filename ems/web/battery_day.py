@@ -46,6 +46,64 @@ def solar_revision(rows, start, until):
     return None
 
 
+def evening_pattern(rows, start, zone):
+    """Compare like hours on the previous four matching local weekdays.
+
+    Only complete, well-covered intervals count. Never substitute total load
+    (which can include an EV) or the planner's forecast for an observation.
+    """
+    today = start.astimezone(zone).date()
+    days = {}
+    for row in rows:
+        at = instant(row.get("slot_start"))
+        watts = number(row.get("mean_non_ev_load_w"))
+        if at is None or watts is None or watts < 0 or row.get("flags"):
+            continue
+        local = at.astimezone(zone)
+        if (today - local.date()).days not in (7, 14, 21, 28):
+            continue
+        if (number(row.get("coverage")) or 0) < 0.75 or local.minute % 15:
+            continue
+        days.setdefault(local.date(), {})[local.hour * 4 + local.minute // 15] = watts
+    pairs = []
+    for buckets in days.values():
+        midday = [buckets[k] for k in range(48, 60) if k in buckets]
+        evening = [buckets[k] for k in range(68, 80) if k in buckets]
+        if len(midday) == len(evening) == 12:
+            pairs.append((sum(midday), sum(evening)))
+    if len(pairs) < 2:
+        return None
+    return {
+        "days": len(pairs),
+        "higher": sum(pm > noon for noon, pm in pairs),
+        "midday_kwh": round(sum(a for a, _ in pairs) / (4000 * len(pairs)), 2),
+        "evening_kwh": round(sum(b for _, b in pairs) / (4000 * len(pairs)), 2),
+    }
+
+
+def shift_example(slots, first_minute):
+    """One hour of constant grid demand, starting at or after the next quarter."""
+    starts = {}
+    for minute in slots:
+        if minute < first_minute:
+            continue
+        prices = [slots.get(minute + offset, {}).get("price") for offset in range(0, 60, 15)]
+        if None not in prices:
+            starts[minute] = sum(prices) / 4
+    # No forward fill across missing prices or a site's midnight.
+    first = min(starts, default=None)
+    if first is None or first - first_minute >= 15:
+        return None
+    later = [m for m in starts if m >= first + 60]
+    if not later:
+        return None
+    best = min(later, key=starts.get)
+    return {
+        "first": slots[first]["time"], "later": slots[best]["time"],
+        "first_rate": starts[first], "later_rate": starts[best],
+    }
+
+
 def build_day(
     *,
     start,
@@ -59,6 +117,7 @@ def build_day(
     audits,
     history,
     forecasts,
+    observations=(),
     manual=False,
     advice=False,
 ):
@@ -108,6 +167,9 @@ def build_day(
             "kind": "missing",
             "action": None,
         }
+
+    first_minute = (now - start).total_seconds() / 60 if current else 0
+    shift = shift_example(slots, first_minute)
 
     def event(at, kind, icon, title, why, detail="", target=None, measured=None):
         if at is None or not start <= at < end:
@@ -580,6 +642,8 @@ def build_day(
         point(now, None, "missing", None)
     return {
         "date": start.astimezone(zone).date().isoformat(),
+        "pattern": evening_pattern(observations, start, zone),
+        "shift": shift,
         "duration": duration,
         "now": minutes(now) if current else None,
         "points": [slots[k] for k in sorted(slots)],

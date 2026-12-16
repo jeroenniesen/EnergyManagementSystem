@@ -2,6 +2,7 @@ import SwiftUI
 import EMSControlCore
 
 struct ChatView: View {
+    @Environment(NotificationRouter.self) private var router
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
 
@@ -69,7 +70,7 @@ struct ChatView: View {
                 }
             }
             .emsDemoBanner()
-            .navigationTitle("Chat")
+            .navigationTitle(goalText("Assistent", "Assistant"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if composing {
@@ -216,6 +217,10 @@ struct ChatView: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("What would you like to know?").font(.title2.bold())
+                Button { router.openDay() } label: {
+                    Label(goalText("Waarom kiest EMS hiervoor?", "Why did EMS choose this?"), systemImage: "calendar")
+                        .multilineTextAlignment(.leading).frame(minHeight: 44)
+                }.accessibilityIdentifier("assistant.openDay")
                 if store.isDemoMode {
                     Text("Demo chat stays in memory for this session only.")
                         .font(.footnote).foregroundStyle(themeColor(theme.muted))

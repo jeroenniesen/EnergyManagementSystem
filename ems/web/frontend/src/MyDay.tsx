@@ -78,9 +78,28 @@ type DayData = {
 // Signed as in the house diagram: positive towards the battery.
 export function measuredTitle(watts?: number | null) {
   if (watts == null) return tr("Wachten op een meting", "Waiting for a reading");
-  if (watts > 0) return tr("De batterij laadt op", "The battery is charging");
-  if (watts < 0) return tr("De batterij levert stroom", "The battery is supplying power");
+  if (watts > 50) return tr("De batterij laadt op", "The battery is charging");
+  if (watts < -50) return tr("De batterij levert stroom", "The battery is supplying power");
   return tr("De batterij is in rust", "The battery is idle");
+}
+
+function Briefing({plan, goal, battery, manual, dryRun, story}: DayData) {
+  const soc = plan?.current_soc_pct;
+  if (!plan || battery == null || plan.status === "data_stale") {
+    return <p>{tr("We wachten op actuele batterijgegevens.", "Waiting for a fresh battery reading.")}</p>;
+  }
+  const progress = plan.graph?.goal_progress;
+  const live = (soc == null ? "" : Math.round(soc)+"% · ")+measuredTitle(battery);
+  const next = upcoming(plan, Date.now())[0];
+  const note = plan.status === "paused_safely" || plan.current_action === "paused"
+    ? tr("De sturing is gepauzeerd.", "Control is paused.")
+    : dryRun ? tr("EMS geeft alleen advies.", "EMS is advising only.")
+    : progress?.state === "risk" ? tr("Je laaddoel is in gevaar. Bekijk je opties.", "Your charge target is at risk. Review your options.")
+    : goal ? goalStatus(goal)
+    : manual ? tr("Je handmatige keuze gaat voor.", "Your manual setting takes priority.")
+    : next ? time(next.start)+" · "+actionCopy(next.action)[0]
+    : story?.recent_review?.matched_solar ? tr("Bekijk hoeveel zon er werkelijk was.", "See how much solar energy you generated.") : null;
+  return <p className="personal-briefing">{live}{note && <><br/>{note}</>}</p>;
 }
 
 function actionCopy(action: string): [string, string] {
@@ -112,8 +131,8 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: D
   const reason = (plan?.current_reason ?? "").toLowerCase();
   const benefit = plan?.reason?.expected_benefit?.eur;
   const previous = story?.recent?.at(-1);
-  const fromGrid = battery === 0 && grid != null && grid < 0 && solar != null && solar < 0;
-  const reserve = battery === 0 && plan?.current_soc_pct != null && plan.current_soc_pct <= plan.reserve_soc_pct;
+  const fromGrid = battery != null && Math.abs(battery) <= 50 && grid != null && grid < 0 && solar != null && solar < 0;
+  const reserve = battery != null && Math.abs(battery) <= 50 && plan?.current_soc_pct != null && plan.current_soc_pct <= plan.reserve_soc_pct;
   const waits = goal?.state === "planned" && goal.charge_start && Date.parse(goal.charge_start) > now;
   const why = !plan ? tr("Het plan wordt opgehaald.", "Waiting for the plan.")
     : paused ? tr("EMS wacht tot het weer veilig kan sturen.", "EMS is waiting until it can safely take control.")
@@ -177,7 +196,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal }: D
   </section>;
 }
 
-export function MyDay(props: DayData & { advice: ReactNode; savings: ReactNode }) {
+export function MyDay(props: DayData & { openDay: () => void; advice: ReactNode; savings: ReactNode }) {
   const [prefs, setPrefs] = useState(() => {
     try { return preferences(localStorage.getItem(storageKey)); } catch { return defaults; }
   });
@@ -198,18 +217,20 @@ export function MyDay(props: DayData & { advice: ReactNode; savings: ReactNode }
     advice: props.advice, savings: props.savings, decisions: <Timeline {...props} />,
     summary: <div className="day-panel day-summary">
       <b>{morning ? tr("Goedemorgen", "Good morning") : evening ? tr("Goedenavond", "Good evening") : tr("Goedemiddag", "Good afternoon")}</b>
+      <Briefing {...props} />
       <div className="day-values">
         <div>{tr("Bespaard tot nu toe", "Saved so far")}<strong>{amount(props.measured)}</strong></div>
         <div>{tr("Verwacht vandaag", "Expected today")}<strong>{amount(canForecast ? props.expected : null)}</strong></div>
       </div>
       {props.goal ? <p>{tr("Laaddoel", "Charge target")} · {props.goal.target_soc_pct}% · {time(props.goal.deadline)}</p>
-        : evening && solar ? <p>{tr("Recente zonnestroom", "Recent solar")} · {solar.actual_kwh.toLocaleString(locale())} kWh</p>
+        : evening && solar ? <p>{tr("Zon · dezelfde kwartieren", "Solar · matching intervals")}<br/>
+          {tr("Verwacht", "Forecast")} {solar.forecast_kwh.toLocaleString(locale())} kWh · {tr("Gemeten", "Measured")} {solar.actual_kwh.toLocaleString(locale())} kWh</p>
         : canForecast && props.plan?.target_deadline && Date.parse(props.plan.target_deadline) > Date.now() && props.plan.target_soc_pct != null &&
           <p>{tr("Doel van EMS", "EMS target")} · {Math.round(props.plan.target_soc_pct)}% · {time(props.plan.target_deadline)}</p>}
     </div>,
   };
   return <div className="my-day" data-testid="my-day">
-    <div className="day-heading"><strong>{tr("Mijn dag", "My day")}</strong>
+    <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
       <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>
         {editing ? tr("Gereed", "Done") : tr("Pas aan", "Customize")}</button></div>
     {editing && <div className="day-panel day-editor">

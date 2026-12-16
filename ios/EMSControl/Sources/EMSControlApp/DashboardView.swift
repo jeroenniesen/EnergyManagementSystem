@@ -72,16 +72,13 @@ struct DashboardView: View {
                 if newSlot {
                     moment = try? await client.fetchMoment()
                     momentFetchedAt = Date()
-                }
-                // Sun times are for one day: fetch again once they are from an earlier day.
-                if let sunrise = skyTimes?.sunrise.flatMap(ISOTimestamp.parse),
-                   !Calendar.current.isDateInToday(sunrise) {
+                    // Current cloud cover belongs to the live house only.
                     skyTimes = try? await client.fetchSky()
                 }
             }
             .background(themeColor(theme.background).ignoresSafeArea())
             .emsDemoBanner()
-            .navigationTitle("Dashboard")
+            .navigationTitle("Today")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -3016,7 +3013,7 @@ private func price(_ value: Double?) -> String {
 
 /// Homeowner review gap 2: hold full, charge now, back to automatic. At home with a LAN login;
 /// away only when the admin allowed this phone (the server checks, the app explains a refusal).
-private struct BatteryControlSheet: View {
+struct BatteryControlSheet: View {
     let client: APIClient
     let watchOnly: Bool
     let onChange: () -> Void

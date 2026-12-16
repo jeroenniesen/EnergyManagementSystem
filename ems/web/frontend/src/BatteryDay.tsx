@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
+import { GoalProgress, type Progress } from "./GoalProgress";
 import "./batteryDay.css";
 
 type Moment = { minute: number; time: string; kind: string };
@@ -12,6 +13,8 @@ type Choice = Moment & {
   target: number | null;
 };
 type Day = {
+  pattern?: {days:number; higher:number; midday_kwh:number; evening_kwh:number} | null;
+  shift?: {first:string; later:string; first_rate:number; later_rate:number} | null;
   date: string; duration: number; now: number | null; points: Point[]; events: Choice[];
   goal: { minute: number; target: number; due: string; next_day: boolean; status: string } | null;
 };
@@ -122,14 +125,15 @@ function DayChart({ day, selected, pick }: {day: Day; selected: Point; pick: (mi
 function Story({day, today, live}: {day: Day; today:()=>void; live:string}) {
   const {events, points, goal}=day;
   const initial = day.now ?? events.find(e=>e.kind==="outcome")?.minute ?? events.at(-1)?.minute ?? 0;
-  const [minute,setMinute]=useState(initial);
+  const [pinned,setMinute]=useState<number|null>(null);
+  const minute=pinned ?? initial;
   const outcome = events.findIndex(e=>e.kind==="outcome");
   const [specific,setSpecific]=useState<number|null>(day.now==null&&outcome>=0?outcome:null);
-  const point=points.find(p=>p.minute===minute)??points[0];
+  const point=points.reduce((best,p)=>Math.abs(p.minute-minute)<Math.abs(best.minute-minute)?p:best);
   const last = events.reduce((n,e,i)=>e.minute<=minute?i:n,-1);
-  const index=specific??last;
+  const index=specific!=null&&events[specific]?.minute===minute?specific:last;
   const event=events[index];
-  function pick(m:number,n:number|null=null){setMinute(m);setSpecific(n);}
+  function pick(m:number,n:number|null=null){setMinute(m===day.now&&n==null?null:m);setSpecific(n);}
   function choose(n:number){if(events[n])pick(events[n].minute,n);}
   const before=event&&minute>event.minute?index:index-1;
   return <div className="bd-layout">
@@ -174,7 +178,54 @@ function Story({day, today, live}: {day: Day; today:()=>void; live:string}) {
   </div>;
 }
 
-export default function BatteryDay({close,live}:{close:()=>void;live:string}) {
+type Solar = {actual_kwh: number; forecast_kwh: number} | null;
+function DayInsights({day,solar}:{day: Day; solar?: Solar}) {
+  const {pattern,shift}=day;
+  const [kwh,setKwh]=useState(1);
+  const cost=(n:number)=>n.toLocaleString(locale(), {style:"currency",currency:"EUR"});
+  const energy=(n:number)=>n.toLocaleString(locale(), {maximumFractionDigits:2})+" kWh";
+  const delta=shift ? kwh*(shift.first_rate-shift.later_rate) : 0;
+  return <div className="bd-layout personal-extras">
+    <section>
+      <h3>{tr("Wat als ik mijn verbruik verplaats?", "What if I shift my energy use?")}</h3>
+      {shift ? <>
+        <div className="bd-switch" role="group" aria-label={tr("Verbruik in één uur","Energy used in one hour")}>
+          {[0.5,1,2].map(n=><button key={n} aria-pressed={n===kwh} onClick={()=>setKwh(n)}>{energy(n)}</button>)}
+        </div>
+        <div aria-live="polite">
+          <div className="bd-between"><span>{shift.first} · {cost(shift.first_rate*kwh)}</span>
+            <span>{shift.later} · {cost(shift.later_rate*kwh)}</span></div>
+          <strong>{Math.abs(delta)<.005 ? tr("Vrijwel dezelfde kosten","Almost the same cost")
+            : cost(Math.abs(delta))+" "+(delta>0 ? tr("goedkoper bij de latere start","less with the later start") : tr("duurder bij de latere start","more with the later start"))}</strong>
+        </div>
+        <p>{tr("Rekenvoorbeeld voor één uur gelijkmatig netverbruik. We vergelijken met het goedkoopste latere uur met bekende prijzen. Je planning blijft gelijk.",
+          "One hour of steady grid use compared with the cheapest later hour with known prices. Your plan stays unchanged.")}</p>
+      </> : <p>{tr("Nog geen twee volledige uren met bekende prijzen.","Two complete hours of prices are unavailable.")}</p>}
+    </section>
+    <section>
+      {solar && <>
+        <h3>{tr("Zon · dezelfde kwartieren","Solar · matching intervals")}</h3>
+        <div className="bd-between"><span>{tr("Verwacht","Forecast")}</span><b>{energy(solar.forecast_kwh)}</b></div>
+        <div className="bd-between"><span>{tr("Gemeten","Measured")}</span><b>{energy(solar.actual_kwh)}</b></div>
+      </>}
+      <h3>{tr("Jouw avondverbruik","Your evening usage")}</h3>
+      {pattern ? <>
+        <strong>{tr("Op "+pattern.higher+" van "+pattern.days+" vergelijkbare dagen gebruikte je ’s avonds meer stroom.",
+          "You used more power in the evening on "+pattern.higher+" of "+pattern.days+" comparable days.")}</strong>
+        <div className="bd-between"><span>12:00–15:00</span><b>{energy(pattern.midday_kwh)}</b></div>
+        <div className="bd-between"><span>17:00–20:00</span><b>{energy(pattern.evening_kwh)}</b></div>
+        <p>{tr("Gemiddeld op dezelfde weekdag in de afgelopen vier weken, zonder de auto.",
+          "Average for the same weekday over the previous four weeks, excluding the car.")}</p>
+      </> : <p>{tr("Dit patroon verschijnt na twee vergelijkbare dagen met voldoende metingen.",
+        "This pattern appears after two comparable days with sufficient readings.")}</p>}
+    </section>
+  </div>;
+}
+
+export default function BatteryDay({close,live,progress,edit,solar,revision=0}:{
+  solar?:Solar;
+  close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
+}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [yesterday,setYesterday]=useState(false);
   const [day,setDay]=useState<Day|null>(null);
@@ -182,23 +233,29 @@ export default function BatteryDay({close,live}:{close:()=>void;live:string}) {
   const [error,setError]=useState(false);
   const lang=locale().startsWith("nl")?"nl":"en";
   useEffect(()=>{
-    const node=dialog.current!;
+    const node=dialog.current;
+    if (!node) return;
     node.showModal();
     return ()=>node.close();
   },[]);
   useEffect(()=>{
     const abort=new AbortController();
     setError(false);setDay(null);
-    apiFetch("/api/battery-day?day="+(yesterday?"yesterday":"today")+"&language="+lang,{signal:abort.signal})
+    let timer: number | undefined;
+    function load() {
+      apiFetch("/api/battery-day?day="+(yesterday?"yesterday":"today")+"&language="+lang,{signal:abort.signal})
       .then(async r=>{if(!r.ok)throw Error();return await r.json();})
       .then((result:Day)=>{
         if(!result.points?.length||!Array.isArray(result.events))throw Error();
-        if(!abort.signal.aborted)setDay(result);
+        if(abort.signal.aborted)return;
+        setDay(result);
+        if(!close && !yesterday) timer=window.setTimeout(load,300_000);
       }).catch(()=>{if(!abort.signal.aborted)setError(true);});
-    return ()=>abort.abort();
-  },[lang,yesterday,attempt]);
-  return createPortal(<dialog className="battery-day" ref={dialog} onCancel={close}
-    aria-labelledby="bd-title" data-testid="battery-day">
+    }
+    load();
+    return ()=>{abort.abort();window.clearTimeout(timer);};
+  },[lang,yesterday,attempt,revision,!!close]);
+  const content=<>
     <header className="bd-between">
       <h2 id="bd-title">{tr("Batterij door de dag","Battery through the day")}</h2>
       <div className="bd-switch">
@@ -206,9 +263,17 @@ export default function BatteryDay({close,live}:{close:()=>void;live:string}) {
         <button aria-pressed={!yesterday} onClick={()=>setYesterday(false)}>{tr("Vandaag","Today")}</button>
       </div>
       <button onClick={()=>retry(n=>n+1)} aria-label={tr("Vernieuwen","Refresh")}>↻</button>
-      <button onClick={close} aria-label={tr("Sluiten","Close")}><Icon name="cross"/></button>
+      {close && <button onClick={close} aria-label={tr("Sluiten","Close")}><Icon name="cross"/></button>}
     </header>
+    {!close && !yesterday && edit && <div className="personal-links">
+      {progress && <GoalProgress p={progress} edit={edit}/>}
+      <button onClick={edit}>{tr("Batterij bedienen","Control battery")}</button>
+    </div>}
     {error?<p role="alert">{tr("Dagverloop niet beschikbaar. Controleer je verbinding en de versie van EMS.","Day unavailable. Check your connection and EMS version.")}</p>:
-      day?<Story day={day} live={live} today={()=>setYesterday(false)}/>:<p role="status">{tr("Laden…","Loading…")}</p>}
-  </dialog>,document.body);
+      day?<Story key={day.date} day={day} live={live} today={()=>setYesterday(false)}/>:<p role="status">{tr("Laden…","Loading…")}</p>}
+    {!close && !error && day && <DayInsights day={day} solar={yesterday ? null : solar}/>}
+  </>;
+  if (!close) return <div className="battery-day personal-day" data-testid="personal-day">{content}</div>;
+  return createPortal(<dialog className="battery-day" ref={dialog} onCancel={close}
+    aria-labelledby="bd-title" data-testid="battery-day">{content}</dialog>,document.body);
 }

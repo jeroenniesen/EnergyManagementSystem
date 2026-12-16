@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 test("the day opens on demand, links decisions to the chart, and returns to now", async ({page})=>{
@@ -18,6 +19,8 @@ test("the day opens on demand, links decisions to the chart, and returns to now"
     return route.fulfill({ json:{
       date:yesterday?"2026-12-15":"2026-12-16",duration:1440,now:yesterday?null:615,
       goal:null, events,
+      pattern:{higher:3,days:4,midday_kwh:1.2,evening_kwh:2.1},
+      shift:{first:"10:15",later:"12:00",first_rate:0.33,later_rate:0.18},
       points:Array.from({length:96},(_,i)=>({
         minute:i*15,time:time(i*15),kind:yesterday||i*15<=615?"actual":"planned",
         soc:events.find(e=>e.minute===i*15)?.measured??null, price:i<10?-0.02:0.18,
@@ -49,6 +52,23 @@ test("the day opens on demand, links decisions to the chart, and returns to now"
   }
   await page.keyboard.press("Escape");
   await expect(day).toHaveCount(0);
+  await page.getByTestId("nav-day").click();
+  const personal = page.getByTestId("personal-day");
+  await personal.getByRole("button", {name: "2 kWh"}).click();
+  await expect(personal.getByText(/0,30 goedkoper/)).toBeVisible();
+  await expect(personal.getByText(/3 van 4 vergelijkbare/)).toBeVisible();
+  await personal.getByRole("button",{name:/Goedkoop bijladen/}).click();
+  for (const width of [320, 780, 1440]) {
+    await page.setViewportSize({width, height: 860});
+    await expect(personal.getByRole("slider")).toHaveValue("765");
+    expect(await personal.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(personal.getByRole("button", {name:"2 kWh"})).toHaveAttribute("aria-pressed","true");
+    if (process.env.EMS_SCREENSHOTS) await page.screenshot({path: process.env.EMS_SCREENSHOTS+"/day-"+width+".png",fullPage:true});
+  }
+  for (const theme of ["dark","light"]) {
+    await page.evaluate(t => document.documentElement.setAttribute("data-theme",t),theme);
+    expect((await new AxeBuilder({page}).include(".personal-day").analyze()).violations).toEqual([]);
+  }
 });
 
 test("older EMS hosts leave the original timeline usable", async ({page})=>{
