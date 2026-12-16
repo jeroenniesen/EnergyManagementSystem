@@ -193,6 +193,7 @@ struct EnergyHomeView: View {
     let snapshot: MobileDashboardSnapshot
     let sky: SkyTimes?
     let simulated: Bool
+    let demo: Bool
     let theme: EMSTheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -203,7 +204,7 @@ struct EnergyHomeView: View {
     var editGoal: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("energy.motion") private var motion = true
-    @State private var playing = false
+    @Binding var playing: Bool
     @State private var narrowScene = false
 
     private static let illustrations = ["day", "dusk", "night"].reduce(into: [String: UIImage]()) { images, name in
@@ -227,7 +228,7 @@ struct EnergyHomeView: View {
             if part == .all && !separateDetail { controls }
             if part != .timeline {
                 TimelineView(.everyMinute) { tick in
-                    scene(power, at: selected ?? tick.date)
+                    scene(power, at: selected ?? (demo ? snapshot.generatedAt : tick.date))
                 }
                 .frame(maxWidth: illustrationLimit)
                 .frame(maxWidth: .infinity)
@@ -244,9 +245,10 @@ struct EnergyHomeView: View {
         .onChange(of: scenePhase) { if scenePhase != .active { playing = false } }
         .onDisappear { playing = false }
         .task(id: playing) {
-            while playing && !Task.isCancelled {
+            while part != .illustration && playing && !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
-                guard let next = frames.first(where: { $0.time > (selected ?? .distantFuture) }) else {
+                guard !Task.isCancelled, playing, let selectedTime = selected,
+                      let next = frames.first(where: { $0.time > selectedTime }) else {
                     playing = false
                     return
                 }
@@ -275,13 +277,8 @@ struct EnergyHomeView: View {
         } else if Channel.allCases.contains(where: { power[$0] == nil }) {
             Text("Some readings are outdated or unavailable.").font(.caption)
         }
-        if let frame {
-            let batteryLabel = frame.measured ? String(localized: "Recorded battery level") : String(localized: "Forecast battery level")
-            let estimate = frame.measured ? nil : snapshot.batteryPlan.graph.chargeGoal?.points
-                .first(where: { ISOTimestamp.parse($0.ts) == frame.time })?.socPct
-            let soc = (estimate ?? frame.soc).map { batteryLabel + " " + $0.formatted(.number.precision(.fractionLength(0))) + "%" }
-            let price = frame.price.map { $0.formatted(.currency(code: "EUR")) + "/kWh" }
-            Text([soc, price].compactMap { $0 }.joined(separator: " · ")).font(.caption)
+        if let price = frame?.price {
+            Text(price.formatted(.currency(code: "EUR")) + "/kWh").font(.caption)
         }
     }
 
@@ -293,7 +290,7 @@ struct EnergyHomeView: View {
                     playbackButtons(compact: false)
                 }
                 .buttonStyle(.bordered)
-            } else if !reduceMotion || frames.count > 1 {
+            } else if !reduceMotion || frames.count > 1 || selected != nil {
                 // Measure the full, localized row before sharing space. A selected
                 // time adds both a longer timestamp and a return-to-now button.
                 ViewThatFits(in: .horizontal) {
@@ -362,11 +359,13 @@ struct EnergyHomeView: View {
                 .contentShape(Rectangle())
             }
             .accessibilityIdentifier("energy.play")
-            if selected != nil {
-                Button { playing = false; selected = nil } label: {
-                    Text("Now").frame(minWidth: 44, minHeight: 44)
-                }.accessibilityIdentifier("energy.now")
+        }
+        if selected != nil {
+            Button { playing = false; selected = nil } label: {
+                Text(compact ? "Now" : "Back to now").frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel("Back to now")
+            .accessibilityIdentifier("energy.now")
         }
     }
 

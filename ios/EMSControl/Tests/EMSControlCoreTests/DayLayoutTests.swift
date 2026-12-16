@@ -15,6 +15,17 @@ final class DayLayoutTests: XCTestCase {
         XCTAssertTrue(layout.hidden.isEmpty)
     }
 
+    func testTimelinePlacementHonorsHiddenAndReorderedCards() {
+        var layout = DayLayout()
+        XCTAssertTrue(layout.decisionsAtHome)
+        layout.move(.decisions, by: 1)
+        XCTAssertFalse(DayLayout(layout.stored).decisionsAtHome)
+        layout.move(.decisions, by: -1)
+        layout.setVisible(.decisions, visible: false)
+        XCTAssertFalse(DayLayout(layout.stored).decisionsAtHome)
+        XCTAssertFalse(DayLayout("summary,decisions,advice,savings").decisionsAtHome)
+    }
+
     func testSolarComparisonHandlesRealZeroAndOlderServers() throws {
         let data = Data(#"{"matched_solar":{"samples":3,"actual_kwh":0,"forecast_kwh":0.45}}"#.utf8)
         let result = try JSONDecoder.ems.decode(StoryRecentReview.self, from: data)

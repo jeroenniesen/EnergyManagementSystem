@@ -77,6 +77,39 @@ public struct EnergyFlow: Sendable, Equatable {
         public let measured: Bool
         public let flow: EnergyFlow
         public let soc, price: Double?
+        public let action: String
+
+        public func batteryLevel(goal: ChargeGoal?) -> Double? {
+            guard !measured, let goal, let due = goal.due, time <= due else { return soc }
+            return goal.points.first { ISOTimestamp.parse($0.ts) == time }?.socPct ?? soc
+        }
+    }
+
+    /// A step can only point to the exact reading or forecast it describes.
+    public enum Step: Equatable, Sendable {
+        case recorded(Date), planned(Range<Date>, action: String), charging(Date), target(Date)
+
+        /// Scrubbing or playing the day can reach the middle of a planned block.
+        /// Tapping the row still requires a frame at the exact start.
+        public func contains(_ frame: Frame) -> Bool {
+            if case let .planned(interval, action) = self {
+                return !frame.measured && interval.contains(frame.time) && frame.action == action
+            }
+            return matches(frame)
+        }
+
+        public func matches(_ frame: Frame) -> Bool {
+            switch self {
+            case .recorded(let date):
+                return frame.measured && frame.time == date
+            case .planned(let interval, let action):
+                return !frame.measured && frame.time == interval.lowerBound && frame.action == action
+            case .charging(let date):
+                return !frame.measured && frame.time == date && (frame.flow.battery ?? 0) > 0
+            case .target(let date):
+                return !frame.measured && frame.time == date
+            }
+        }
     }
 
     public static func frames(_ story: EnergyStorySnapshot) -> [Frame] {
@@ -86,7 +119,7 @@ public struct EnergyFlow: Sendable, Equatable {
             for slot in slots {
                 guard let time = ISOTimestamp.parse(slot.start) else { continue }
                 unique[time] = Frame(time: time, measured: measured, flow: EnergyFlow(slot: slot),
-                                     soc: slot.socPct, price: slot.eurPerKwh)
+                                     soc: slot.socPct, price: slot.eurPerKwh, action: slot.action)
             }
         }
         return unique.values.sorted { $0.time < $1.time }

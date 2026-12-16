@@ -129,9 +129,9 @@ final class DemoModeUITests: XCTestCase {
         edit.tap()
         let history = app.buttons["myDay.history"]
         XCTAssertTrue(history.waitForExistence(timeout: 4))
-        for _ in 0..<4 where !history.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !history.isHittable { app.swipeDown() }
         XCTAssertTrue(history.isHittable)
-        XCTAssertTrue(app.staticTexts["myDay.now"].exists)
+        XCTAssertTrue(app.buttons["myDay.now"].exists)
         capturePage(app, name: "Tijdlijn")
         let explore = app.buttons["myDay.explore"]
         XCTAssertTrue(explore.waitForExistence(timeout: 4))
@@ -450,6 +450,55 @@ final class DemoModeUITests: XCTestCase {
         capture.name = name
         capture.lifetime = .keepAlways
         add(capture)
+    }
+
+    @MainActor
+    func testHouseFollowsBatterySteps() {
+        checkHouseSteps(narrow: false)
+    }
+
+    @MainActor
+    func testHouseInNarrowPane() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        checkHouseSteps(narrow: true)
+    }
+
+    @MainActor
+    private func checkHouseSteps(narrow: Bool) {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if narrow { app.launchArguments += ["-UITestDivision", "-UITestNarrowPane"] }
+        app.launch()
+        let solar = app.buttons["energy.solar"]
+        XCTAssertTrue(solar.waitForExistence(timeout: 10))
+        let stamp = app.staticTexts["energy.timestamp"]
+        let live = stamp.label
+        let ring = app.descendants(matching: .any)["dashboard.metric.battery"].firstMatch
+        let initialLevel = ring.value as? String
+        let back = app.buttons["energy.now"]
+        let measured = app.buttons["myDay.measured"]
+        let planned = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'myDay.plan.'")).firstMatch
+        for (row, kind) in [(measured, "Recorded"), (planned, "Forecast")] {
+            XCTAssertTrue(row.waitForExistence(timeout: 4))
+            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.isHittable)
+            row.tap()
+            XCTAssertTrue(back.waitForExistence(timeout: 4))
+            XCTAssertTrue(stamp.label.contains(kind))
+            XCTAssertTrue(solar.isHittable)
+            XCTAssertTrue(row.isSelected)
+            XCTAssertNotEqual(ring.value as? String, initialLevel)
+            if narrow {
+                XCTAssertLessThanOrEqual(row.frame.width, 320)
+                XCTAssertFalse(stamp.frame.intersects(back.frame))
+            }
+            capturePage(app, name: (narrow ? "Narrow-" : "House-") + kind)
+            back.tap()
+            XCTAssertTrue(back.waitForNonExistence(timeout: 3))
+            XCTAssertEqual(stamp.label, live)
+            XCTAssertEqual(ring.value as? String, initialLevel)
+        }
     }
 
     @MainActor
@@ -842,6 +891,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(element("dashboard.duo.tabletop").exists)
         let time = element("energy.time")
         XCTAssertTrue(time.exists)
+        XCTAssertGreaterThan(app.buttons["myDay.measured"].frame.minY, time.frame.maxY)
         for name in ["solar", "grid", "battery", "home", "car"] {
             let pin = app.buttons["energy." + name]
             XCTAssertTrue(pin.isHittable, "The upper pane should show " + name + " without scrolling.")
@@ -886,6 +936,50 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testOpenDuoHouseAndDayShareOneCard() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UITestDivision", "-UITestFlat"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let solar = app.buttons["energy.solar"]
+        XCTAssertTrue(solar.waitForExistence(timeout: 10))
+        let card = app.descendants(matching: .any)["dashboard.duo.housePlan"].firstMatch
+        guard app.frame.width >= 800 else { throw XCTSkip("Requires a wide landscape phone.") }
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let plan = card.buttons["myDay.now"]
+        XCTAssertTrue(plan.exists)
+        XCTAssertLessThan(solar.frame.maxX, plan.frame.minX)
+        XCTAssertTrue(card.buttons["personal.openDay"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "myDay.customize").count, 1)
+        do {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Duo-Vandaag"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let more = card.buttons["myDay.more"]
+        more.tap()
+        XCTAssertEqual(more.label, "Minder tonen")
+        more.tap()
+        let next = card.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'myDay.plan.'")).firstMatch
+        XCTAssertTrue(next.exists)
+        next.tap()
+        XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 4))
+        XCTAssertTrue(next.isSelected)
+        XCTAssertTrue(solar.isHittable)
+        do {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Duo-Plan"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
+    @MainActor
     func testWideFlatHorizontalDivisionUsesPortraitDashboard() throws {
         guard #available(iOS 27.1, *),
               ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] != "iPhone19,4" else {
@@ -904,6 +998,9 @@ final class DemoModeUITests: XCTestCase {
         let advice = app.buttons["dashboard.washTip"]
         let car = app.buttons["dashboard.car"]
         XCTAssertTrue(advice.exists && car.exists)
+        let measured = app.buttons["myDay.measured"]
+        XCTAssertGreaterThan(measured.frame.minY, app.buttons["energy.home"].frame.maxY)
+        XCTAssertLessThan(measured.frame.maxY, advice.frame.minY)
         XCTAssertGreaterThan(advice.frame.minY, app.buttons["energy.home"].frame.maxY)
         XCTAssertLessThan(advice.frame.maxX, car.frame.minX)
         XCTAssertEqual(advice.frame.minY, car.frame.minY, accuracy: 3)
@@ -928,6 +1025,8 @@ final class DemoModeUITests: XCTestCase {
             guard app.frame.width >= 940 else { throw XCTSkip("Requires a wide landscape phone.") }
             let columns = app.descendants(matching: .any)["dashboard.duo.columns"].firstMatch
             XCTAssertTrue(columns.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any)["dashboard.duo.housePlan"].firstMatch.exists)
+            XCTAssertTrue(app.buttons["myDay.more"].exists)
             let left = app.buttons["dashboard.system"].frame
             let right = app.buttons["dashboard.savings"].frame
             let advice = app.buttons["dashboard.washTip"].frame
@@ -944,6 +1043,13 @@ final class DemoModeUITests: XCTestCase {
             } else {
                 XCTAssertGreaterThan(left.width, right.width)
             }
+            let measured = app.buttons["myDay.measured"]
+            XCTAssertTrue(measured.isHittable)
+            XCTAssertGreaterThan(measured.frame.minX, app.buttons["energy.grid"].frame.maxX)
+            XCTAssertEqual(app.buttons.matching(identifier: "myDay.measured").count, 1)
+            measured.tap()
+            XCTAssertTrue(app.buttons["energy.now"].waitForExistence(timeout: 4))
+            XCTAssertTrue(app.staticTexts["energy.timestamp"].label.contains("Recorded"))
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = flat ? "Flat" : "Folded"
             capture.lifetime = .keepAlways

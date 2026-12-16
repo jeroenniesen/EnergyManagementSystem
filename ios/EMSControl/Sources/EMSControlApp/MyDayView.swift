@@ -1,61 +1,84 @@
 import EMSControlCore
 import SwiftUI
 
-struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
+enum DaySection { case all, overview, remaining }
+
+struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: View, DayPresentation {
     let snapshot: MobileDashboardSnapshot
     let manual: Bool
     let theme: EMSTheme
     let paired: Bool
+    var section: DaySection = .all
+    @Binding var editing: Bool
+    @ViewBuilder let timeline: () -> Timeline
     @ViewBuilder let advice: () -> Advice
     @ViewBuilder let savings: () -> Savings
     @ViewBuilder let schedule: () -> Schedule
     @Environment(NotificationRouter.self) private var router
-    @Environment(DashboardStore.self) private var store
+    @Environment(DashboardStore.self) var store
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("ems.dashboard.myDay.v1") private var stored = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var editing = false
-    @State private var history = false
-    @State private var showDay = false
 
     private var layout: DayLayout { DayLayout(stored) }
+    private var summaryInOverview: Bool {
+        layout.order.first(where: { $0 != .decisions && !layout.hidden.contains($0) }) == .summary
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button { router.openDay() } label: {
-                    HStack { Text("My day"); Image(systemName: "chevron.right").font(.caption) }
-                        .font(.headline).frame(minHeight: 44)
-                }.accessibilityIdentifier("personal.openDay")
-                Spacer()
-                Button {
-                    withAnimation(EMSMotion.disclosure(reduceMotion)) { editing.toggle() }
-                } label: {
-                    Text(editing ? "Done" : "Customize")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .emsControlSurface(theme, interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("myDay.customize")
+            if section != .remaining {
+                heading
+                if editing { editor.transition(.opacity) }
             }
-            if editing { editor.transition(.opacity) }
-            ForEach(layout.order, id: \.self) { card in
-                if !layout.hidden.contains(card) {
-                    switch card {
-                    case .summary: summary
-                    case .decisions: decisions
-                    case .advice:
-                        if paired { pairedAdvice } else { advice() }
-                    case .savings: savings()
-                    }
-                } else if card == .advice {
-                    // Hiding advice never hides the battery and car controls.
-                    schedule()
-                }
+            if section == .overview {
+                if summaryInOverview { summary }
+            } else {
+                remainingCards
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var heading: some View {
+        HStack {
+            Button { router.openDay() } label: {
+                HStack(spacing: 5) { Text("My day"); Image(systemName: "chevron.right").font(.caption) }
+                    .font(.headline).frame(minHeight: 44)
+            }.accessibilityIdentifier("personal.openDay")
+            Spacer()
+            Button {
+                withAnimation(EMSMotion.disclosure(reduceMotion)) { editing.toggle() }
+            } label: {
+                Text(editing ? "Done" : "Customize")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .emsControlSurface(theme, interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("myDay.customize")
+        }
+    }
+
+    private var remainingCards: some View {
+        ForEach(layout.order, id: \.self) { card in
+            if !layout.hidden.contains(card) {
+                switch card {
+                case .summary:
+                    if section == .all || !summaryInOverview {
+                        summary.dashboardCard(theme, tint: themeColor(theme.accent).opacity(0.09))
+                    }
+                case .decisions:
+                    if !layout.decisionsAtHome { timeline() }
+                case .advice:
+                    if paired { pairedAdvice } else { advice() }
+                case .savings: savings()
+                }
+            } else if card == .advice {
+                // Hiding advice never hides the battery and car controls.
+                schedule()
+            }
+        }
     }
 
     private var pairedAdvice: some View {
@@ -138,11 +161,17 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
             Text(greeting).font(.headline)
             if !store.isStale {
                 let watts = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness).battery
-                Text(meterHeadline(watts)).font(.title3.bold())
+                if section == .overview {
+                    let level = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+                    Text(String(localized: "Now") + " · " + percent(level) + " · " + meterHeadline(watts))
+                        .font(.subheadline)
+                } else if !layout.decisionsAtHome {
+                    Text(meterHeadline(watts)).font(.title3.bold())
+                }
                 if let progress = plan.graph.goalProgress, progress.state == "risk" {
                     Text(goalText("Je laaddoel is in gevaar. Bekijk je opties.", "Your charge target is at risk. Review your options."))
                         .font(.subheadline.bold()).foregroundStyle(themeColor(theme.warningText))
-                } else if watts != nil {
+                } else if watts != nil && !layout.decisionsAtHome {
                     Text(explanation(watts)).font(.subheadline)
                 }
                 if let goal {
@@ -152,7 +181,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                             Image(systemName: "chevron.right").font(.caption)
                         }.font(.subheadline.bold()).frame(minHeight: 44)
                     }
-                } else if !manual, !paused, let block = plan.nextActions(after: snapshot.generatedAt).first,
+                } else if section == .all && !layout.decisionsAtHome, !manual, !paused, let block = upcoming.first,
                           let start = ISOTimestamp.parse(block.start) {
                     Text(clock(start) + " · " + timelineCopy(block.action).0).font(.subheadline.bold())
                 }
@@ -173,32 +202,44 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                 LabeledContent("Battery target", value: "\(Int(goal.rounded()))% · \(clock(deadline))").font(.footnote)
             }
         }
-        .dashboardCard(theme, tint: themeColor(theme.accent).opacity(0.09))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("myDay.summary")
     }
+}
 
-    private var paused: Bool {
+@MainActor private protocol DayPresentation {
+    var snapshot: MobileDashboardSnapshot { get }
+    var manual: Bool { get }
+    var store: DashboardStore { get }
+}
+
+private extension DayPresentation {
+    var upcoming: [BatteryPlanActionBlock] {
+        store.demoSessionActive ? DemoDataStore.houseActions(snapshot.energyStory)
+            : snapshot.batteryPlan.nextActions(after: snapshot.generatedAt)
+    }
+
+    var paused: Bool {
         let plan = snapshot.batteryPlan
         return plan.currentAction == "paused" || ["data_stale", "paused_safely"].contains(plan.status)
     }
 
-    private func clock(_ date: Date) -> String {
+    func clock(_ date: Date) -> String {
         date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
-    private func kWh(_ value: Double) -> String {
+    func kWh(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...2))) + " kWh"
     }
 
-    private var goal: ChargeGoal? { snapshot.batteryPlan.graph.chargeGoal }
+    var goal: ChargeGoal? { snapshot.batteryPlan.graph.chargeGoal }
 
-    private func percent(_ value: Double?) -> String {
+    func percent(_ value: Double?) -> String {
         guard let value else { return "—" }
         return value.formatted(.number.precision(.fractionLength(0...1))) + "%"
     }
 
-    private func explanation(_ watts: Double?) -> String {
+    func explanation(_ watts: Double?) -> String {
         let plan = snapshot.batteryPlan
         if paused { return String(localized: "EMS is waiting until it can safely take control.") }
         if manual && (goal == nil || goal?.state == "paused") { return String(localized: "Manual control takes priority.") }
@@ -227,25 +268,100 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
         return timelineCopy(plan.currentAction).1
     }
 
-    private func row(_ time: String, _ title: String, _ why: String, live: Bool = false,
-                     detail: String? = nil) -> some View {
-        let color = themeColor(live ? theme.accent : theme.muted)
-        return HStack(alignment: .top, spacing: 10) {
-            VStack(spacing: 4) {
-                Circle().fill(live ? color : .clear).stroke(color, lineWidth: 1.5)
-                    .frame(width: 9, height: 9)
-                    .background { if live { Circle().fill(color.opacity(0.16)).padding(-5) } }
-                Rectangle().fill(themeColor(theme.muted).opacity(0.32)).frame(width: 1.5)
-            }.padding(.top, 5)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(time).font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
-                Text(title).font(.subheadline.bold()).foregroundStyle(live ? color : themeColor(theme.text))
-                Text(why).foregroundStyle(.secondary)
-                if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
-            }.padding(.bottom, 15).frame(maxWidth: .infinity, alignment: .leading)
+}
+
+/// Reused inside the house, across the fold, or in a resident's custom card order.
+struct BatteryTimeline: View, DayPresentation {
+    let snapshot: MobileDashboardSnapshot
+    let manual: Bool
+    let theme: EMSTheme
+    let frames: [EnergyFlow.Frame]
+    let selected: EnergyFlow.Frame?
+    var wide = false
+    let pick: (EnergyFlow.Frame?) -> Void
+    @Environment(DashboardStore.self) var store
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
+    @State private var history = false
+    @State private var showDay = false
+
+    private func stepTime(_ time: Date) -> String {
+        if Calendar.current.isDate(time, inSameDayAs: snapshot.generatedAt) {
+            return time.formatted(date: .omitted, time: .shortened)
         }
+        return clock(time)
+    }
+
+    @ViewBuilder private func row(_ time: String, _ title: String, _ why: String,
+                                  step: EnergyFlow.Step? = nil, detail: String? = nil,
+                                  id: String, symbol: String) -> some View {
+        let target = step.flatMap { candidate -> EnergyFlow.Frame? in
+            if case .target = candidate, goal?.state != "planned" && goal?.state != "shortfall" { return nil }
+            if case .recorded = candidate { return frames.first(where: candidate.matches) }
+            guard !paused else { return nil }
+            return frames.first(where: candidate.matches)
+        }
+        let enabled = step == nil || target != nil
+        let active = step.map { candidate in selected.map(candidate.contains) ?? false } ?? (selected == nil)
+        let tint = themeColor(active ? theme.accent : theme.muted)
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        let content = layout {
+            Text(time).font(.caption.weight(.semibold)).foregroundStyle(tint).monospacedDigit()
+                .frame(width: wide ? 55 : nil, alignment: .leading)
+                .frame(minWidth: 42, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if wide {
+                    Circle().fill(active ? tint : themeColor(theme.panel))
+                        .frame(width: 8, height: 8)
+                        .overlay { Circle().stroke(tint, lineWidth: 1) }
+                        .background { if active { Circle().fill(tint.opacity(0.22)).padding(-4) } }
+                        .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: symbol).frame(width: 18).foregroundStyle(tint).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(title).font(.subheadline.weight(.semibold))
+                            .foregroundStyle(active ? tint : themeColor(theme.text))
+                        if enabled {
+                            Image(systemName: active ? "checkmark.circle.fill" : "chevron.right")
+                                .font(.caption).foregroundStyle(tint).accessibilityHidden(true)
+                        }
+                    }
+                    if active || !enabled || (wide && expanded) {
+                        Text(why).foregroundStyle(.secondary)
+                        if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(alignment: .leading) {
+            if wide {
+                Rectangle().fill(themeColor(theme.line)).frame(width: 1).offset(x: 66.5)
+            }
+        }
+        .padding(.horizontal, 7)
+        .background(tint.opacity(active ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 13))
+        .animation(EMSMotion.feedback(reduceMotion), value: active)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        if enabled {
+            Button { pick(target) } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier(id)
+        } else {
+            content
+        }
     }
 
     private func sources(_ flow: EnergyFlow) -> String? {
@@ -253,29 +369,52 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
         return String(localized: "Solar \(Int(-solar.rounded())) W · From grid \(Int(-grid.rounded())) W")
     }
 
-    private var decisions: some View {
+    var body: some View {
         let plan = snapshot.batteryPlan
         let flow = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Your battery today").font(.headline).accessibilityAddTraits(.isHeader).padding(.bottom, 14)
+            if wide {
+                HStack {
+                    Text("Your battery today").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 4)
+                    if !store.isStale {
+                        Button {
+                            withAnimation(EMSMotion.disclosure(reduceMotion)) { expanded.toggle() }
+                        } label: {
+                            Text(expanded ? "Show less" : "More details")
+                                .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("myDay.more")
+                    }
+                }
+            } else {
+                Text("Battery plan").font(.headline).accessibilityAddTraits(.isHeader).padding(.bottom, 8)
+            }
             if store.isStale {
                 Text("Waiting for fresh data.")
             } else {
-                if let previous = snapshot.energyStory.recent.last, let start = ISOTimestamp.parse(previous.start) {
-                    let title = previous.batteryW < -50 ? String(localized: "The battery was charging.")
-                        : previous.batteryW > 50 ? String(localized: "The battery supplied power.")
-                        : String(localized: "The battery was idle.")
-                    row(clock(start), title, String(localized: "Measured") + " · " + percent(previous.socPct))
+                if let previous = snapshot.energyStory.recent.last(where: {
+                    guard let time = ISOTimestamp.parse($0.start) else { return false }
+                    return time < snapshot.generatedAt
+                }), let start = ISOTimestamp.parse(previous.start) {
+                    let title = recordedHeadline(-previous.batteryW)
+                    row(stepTime(start), title, String(localized: "Measured") + " · " + percent(previous.socPct),
+                        step: .recorded(start), id: "myDay.measured", symbol: "clock")
                 }
-                row(String(localized: "Now"), meterHeadline(flow.battery), explanation(flow.battery), live: true, detail: sources(flow))
-                    .accessibilityIdentifier("myDay.now")
+                row(String(localized: "Now"), meterHeadline(flow.battery), explanation(flow.battery),
+                    detail: sources(flow), id: "myDay.now", symbol: "waveform.path.ecg")
                 if let goal, let due = goal.due {
                     if let start = goal.begins, start > snapshot.generatedAt, goal.state == "planned" {
-                        row(clock(start), String(localized: "Planned charging"),
-                            String(localized: "EMS chose this time to reach your target within your price limit."))
+                        row(stepTime(start), String(localized: "Planned charging"),
+                            String(localized: "EMS chose this time to reach your target within your price limit."),
+                            step: .charging(start), id: "myDay.charge", symbol: "bolt")
                     }
-                    row(clock(due), String(localized: "Your charge target") + " · " + percent(goal.targetSocPct),
-                        goal.statusText)
+                    if let ready = goal.expected, ready > snapshot.generatedAt, ready != goal.begins, ready < due {
+                        row(stepTime(ready), String(localized: "Forecast") + " · " + percent(goal.targetSocPct),
+                            goal.statusText, step: .target(ready), id: "myDay.ready", symbol: "battery.100percent")
+                    }
+                    row(stepTime(due), String(localized: "Your charge target") + " · " + percent(goal.targetSocPct),
+                        goal.statusText, step: .target(due), id: "myDay.deadline", symbol: "flag")
                 } else if !manual && !paused {
                     future
                 }
@@ -285,22 +424,12 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
                     }.padding(.bottom, 6)
                 }
             }
-            Button { showDay = true } label: {
-                Label("Explore the day", systemImage: "chart.xyaxis.line")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .emsControlSurface(theme, interactive: true)
+            Divider().padding(.vertical, 8)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { links }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) { links }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("myDay.explore")
             .sheet(isPresented: $showDay) { BatteryDaySheet(theme: theme) }
-            .padding(.bottom, 8)
-            Button { withAnimation(EMSMotion.disclosure(reduceMotion)) { history.toggle() } } label: {
-                Label(history ? "Close history" : "Earlier decisions", systemImage: "clock.arrow.circlepath")
-                    .frame(minHeight: 34)
-            }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .accessibilityIdentifier("myDay.history")
             if history {
                 if let solar = snapshot.energyStory.recentReview?.matchedSolar {
                     Text("Solar · matching intervals").bold().padding(.top, 10)
@@ -311,38 +440,57 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View>: View {
             }
         }
         .font(.subheadline)
-        .dashboardCard(theme)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("myDay.timeline")
     }
 
-    private func plannedReason(action: String, price: Double?, fallback: String) -> String {
-        guard let price, let now = snapshot.energyStory.currentPriceEurPerKwh else { return fallback }
-        if action == "grid_charge", price < now - 0.005 {
-            return String(localized: "Power costs less here than it does now. EMS plans to store it for later.")
+    @ViewBuilder private var links: some View {
+        Button { showDay = true } label: {
+            Label("Explore the day", systemImage: "chart.xyaxis.line")
+                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
         }
-        if action == "discharge", price > now + 0.005 {
-            return String(localized: "Power costs more here than it does now. Stored energy reduces what you buy.")
+        .accessibilityIdentifier("myDay.explore")
+        Button { withAnimation(EMSMotion.disclosure(reduceMotion)) { history.toggle() } } label: {
+            Label(history ? "Close history" : "Earlier decisions", systemImage: "clock.arrow.circlepath")
+                .frame(minHeight: 44)
         }
-        return fallback
+        .accessibilityIdentifier("myDay.history")
     }
 
     @ViewBuilder private var future: some View {
-        let blocks = snapshot.batteryPlan.nextActions(after: snapshot.generatedAt)
-        ForEach(blocks) { block in
+        ForEach(upcoming) { block in
             if let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) {
                 let copy = timelineCopy(block.action)
-                let price = snapshot.energyStory.slots.first {
-                    $0.action == block.action && ISOTimestamp.parse($0.start) == start
-                }?.eurPerKwh
+                let step = EnergyFlow.Step.planned(start..<end, action: block.action)
+                let price = frames.first(where: step.matches)?.price
                 let tariff = price.map { " · " + $0.formatted(.currency(code: "EUR")) + "/kWh" } ?? ""
                 let prefix = snapshot.status.writingState == .live ? String(localized: "Planned") : String(localized: "Advice")
-                let why = plannedReason(action: block.action, price: price, fallback: copy.1)
-                row(clock(start), prefix + " · " + copy.0, why,
-                    detail: String(localized: "Planned until") + " " + clock(end) + tariff)
+                let why = plannedReason(action: block.action, price: price, now: snapshot.energyStory.currentPriceEurPerKwh)
+                row(stepTime(start), prefix + " · " + copy.0, why,
+                    step: step,
+                    detail: String(localized: "Planned until") + " " + clock(end) + tariff,
+                    id: "myDay.plan." + block.start, symbol: block.action == "solar_charge" ? "sun.max" : "bolt")
             }
         }
     }
+}
+
+func recordedHeadline(_ flow: Double) -> String {
+    if flow > 50 { return String(localized: "The battery was charging.") }
+    if flow < -50 { return String(localized: "The battery supplied power.") }
+    return String(localized: "The battery was idle.")
+}
+
+func plannedReason(action: String, price: Double?, now: Double?) -> String {
+    let fallback = timelineCopy(action).1
+    guard let price, let now else { return fallback }
+    if action == "grid_charge", price < now - 0.005 {
+        return String(localized: "Power costs less here than it does now. EMS plans to store it for later.")
+    }
+    if action == "discharge", price > now + 0.005 {
+        return String(localized: "Power costs more here than it does now. Stored energy reduces what you buy.")
+    }
+    return fallback
 }
 
 func meterHeadline(_ flow: Double?) -> String {
@@ -354,12 +502,13 @@ func meterHeadline(_ flow: Double?) -> String {
 
 private func timelineCopy(_ action: String) -> (String, String) {
     switch action {
+    case "idle": (String(localized: "The battery is idle"), String(localized: "No charging or discharging is planned."))
     case "solar_charge": (String(localized: "Charge from solar"), String(localized: "Extra solar power goes into the battery for later."))
     case "grid_charge": (String(localized: "Charge from the grid"), String(localized: "This stores electricity for later."))
     case "hold": (String(localized: "Save stored energy"), String(localized: "Your home can use the stored energy later."))
     case "full_speed_discharge": (String(localized: "Export electricity"), String(localized: "The grid receives what your home does not use."))
     case "discharge": (String(localized: "Use stored energy"), String(localized: "Your home needs to buy less electricity."))
-    default: (String(localized: "Use home power first"), String(localized: "Your home uses available power first. The grid covers the rest."))
+    default: (String(localized: "Use home power first"), String(localized: "Your home uses its own power first."))
     }
 }
 
