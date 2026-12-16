@@ -139,7 +139,8 @@ struct InsightsView: View {
 
     private var bill: some View {
         BillHeroPanel(finance: store.finance, previous: store.previousFinance,
-                      period: store.period, provisional: store.report?.provisional == true, theme: theme)
+                      period: store.period, provisional: store.report?.provisional == true,
+                      tibber: store.tibberBill, theme: theme)
             .id("savings")
     }
 
@@ -445,6 +446,7 @@ private struct BillHeroPanel: View {
     let previous: FinanceSnapshot?
     let period: InsightsPeriod
     let provisional: Bool
+    let tibber: TibberBillSnapshot?
     let theme: EMSTheme
 
     var body: some View {
@@ -476,6 +478,9 @@ private struct BillHeroPanel: View {
                 if let wear = totals.batteryCostEur {
                     LabeledContent(L("Batterijslijtage", "Battery wear"), value: euro(wear))
                 }
+                if let tibber, tibber.hasBilledDays {
+                    tibberBlock(tibber)
+                }
                 if totals.savedEur != nil {
                     Divider()
                     DisclosureGroup(L("Hoe is dit berekend?", "How is this calculated?")) {
@@ -502,6 +507,32 @@ private struct BillHeroPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .residentPanel(theme, prominent: true)
         }
+    }
+
+    /// Tibber's own billed figures for the same period (same words as the web's TibberBillLine).
+    @ViewBuilder private func tibberBlock(_ bill: TibberBillSnapshot) -> some View {
+        Divider()
+        LabeledContent(L("Volgens Tibber", "According to Tibber"),
+                       value: L("\(euro(bill.netEur)) netto", "\(euro(bill.netEur)) net"))
+            .accessibilityIdentifier("insights.bill.tibber")
+        let n = bill.daysWithData ?? 0
+        let of = bill.daysInWindow ?? n
+        let through = Self.shortDay(bill.through ?? "") ?? (bill.through ?? "")
+        Text(L("\(n) van \(of) \(of == 1 ? "dag" : "dagen"), t/m \(through)",
+               "\(n) of \(of) \(of == 1 ? "day" : "days"), through \(through)"))
+            .font(.footnote).foregroundStyle(.secondary)
+        Text(L("Verbruik \(kwh(bill.importKwh)) (\(euro(bill.costEur))) · teruglevering \(kwh(bill.exportKwh)) (−\(euro(bill.profitEur))). Tibbers eigen cijfers, zonder vaste kosten. Ze lopen ongeveer een dag achter.",
+               "Used \(kwh(bill.importKwh)) (\(euro(bill.costEur))) · fed in \(kwh(bill.exportKwh)) (−\(euro(bill.profitEur))). Tibber's own figures, without fixed fees. They run about a day behind."))
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private static func shortDay(_ iso: String) -> String? {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: iso) else { return nil }
+        return d.formatted(.dateTime.day().month(.abbreviated))
     }
 
     private func compareLine(paid: Double, partial: Bool) -> String? {

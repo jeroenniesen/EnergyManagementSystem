@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- With Tibber, Insights shows what Tibber itself billed for the period (usage, feed-in and the
+  net amount, without fixed fees) under "Je rekening", in the app and on the web. Tibber's
+  figures run about a day behind.
+
 ## [0.11.0] - 2026-12-16
 
 - Customize My day on the web or iPhone. Choose which cards to show and in what order.

@@ -3616,6 +3616,8 @@ body {
 .bill-label { font-size: 0.85rem; color: var(--muted); }
 .bill-big { font-size: 1.9rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
 .bill-note { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
+.bill-tibber { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.bill-mid { font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0 2px; }
 .w-card {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 14px;

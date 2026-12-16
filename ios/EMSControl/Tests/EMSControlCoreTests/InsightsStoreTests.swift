@@ -27,6 +27,8 @@ final class InsightsStoreTests: XCTestCase {
             "/api/finance?period=week&date=2026-06-24",
             // Saved since install (homeowner review gap 5), best effort like the previous period.
             "/api/savings/since-install",
+            // Tibber's billed totals for the same window, best effort (nil when not on Tibber).
+            "/api/tibber/bill?period=week&date=2026-07-01",
         ])
         XCTAssertNotNil(store.previousReport)
         XCTAssertNotNil(store.previousFinance)
