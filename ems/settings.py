@@ -1600,6 +1600,41 @@ def settings_migration_writes(stored: Any) -> dict[str, Any]:
     return out
 
 
+def _url_origin(url: Any) -> tuple[str, str, int | None] | None:
+    """(scheme, host, port) of an http(s) URL, or None when it has none. Port defaults per scheme
+    so ``https://x`` and ``https://x:443`` are the same origin."""
+    from urllib.parse import urlparse
+
+    text = str(url or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = urlparse(text)
+        port = parsed.port
+    except ValueError:
+        return ("", text.lower(), None)
+    scheme = (parsed.scheme or "").lower()
+    if port is None:
+        port = {"http": 80, "https": 443}.get(scheme)
+    return (scheme, (parsed.hostname or "").lower(), port)
+
+
+def explainer_key_must_clear(current: dict[str, Any], clean: dict[str, Any]) -> bool:
+    """True when a settings save points the AI endpoint at another server without a new API key.
+
+    Same class as #263 (HA token): the stored key is sent as a Bearer token to
+    ``explainer.base_url``, so letting a save change that server while keeping the key would hand
+    the key to whoever runs the new one. A save that brings its own key, or only changes the path
+    on the same origin, keeps it. ``current`` is the effective settings before the save, ``clean``
+    the validated payload."""
+    if "explainer.base_url" not in clean or clean.get("explainer.api_key"):
+        return False
+    if not current.get("explainer.api_key"):
+        return False
+    old, new = current.get("explainer.base_url"), clean["explainer.base_url"]
+    return _url_origin(old) != _url_origin(new)
+
+
 def effective_settings(stored: Any) -> dict[str, Any]:
     """Defaults overlaid by the valid subset of `stored`. Invalid/unknown stored values are
     silently dropped on read (tolerant) — a bad persisted row must never break the dashboard.

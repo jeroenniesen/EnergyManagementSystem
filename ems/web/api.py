@@ -194,6 +194,7 @@ from ems.settings import (
     SETUP_FORBIDDEN_KEY_MSG,
     apply_setup_private_ipv4_rules,
     effective_settings,
+    explainer_key_must_clear,
     public_values,
     schema_json,
     settings_migration_writes,
@@ -6592,12 +6593,18 @@ def create_app(
         if clear_ha_token:
             # Disable the adapter until the homeowner re-saves URL+token together.
             clean = {**clean, "consumers.ha.enabled": False}
+        # Same for the AI endpoint: the stored API key goes out as a Bearer token to
+        # explainer.base_url, so pointing it at another server without a new key drops the key
+        # (the explainer then falls back to the offline template until a key is saved again).
+        clear_explainer_key = explainer_key_must_clear(settings_cache, clean)
         await settings_store.set_many(clean)
         if go_live_lift and override_store is not None:
             # Stamp the confirmed go-live; boot requires it (enforce_go_live_stamp).
             await override_store.set_many({go_live.GO_LIVE_STAMP_KEY: _now_utc().isoformat()})
         if clear_ha_token:
             await settings_store.delete("consumers.ha.token")
+        if clear_explainer_key:
+            await settings_store.delete("explainer.api_key")
         # In-place update ONLY (never clear()+update): the effective set is always the full keyset,
         # so a concurrent threadpool GET never observes a missing key (the KeyError/500 race).
         settings_cache.update(effective_settings(await settings_store.all()))
@@ -6617,7 +6624,8 @@ def create_app(
                 datetime.now(UTC).isoformat(), "config_change",
                 f"Changed {len(keys)} setting(s): {', '.join(keys)}",
                 {"keys": keys, "secrets": sorted(k for k in keys if k in SECRET_KEYS),
-                 "actor": getattr(principal, "username", None)},
+                 "actor": getattr(principal, "username", None),
+                 **({"cleared": ["explainer.api_key"]} if clear_explainer_key else {})},
             )
             if go_live_lift:
                 await audit_store.append(

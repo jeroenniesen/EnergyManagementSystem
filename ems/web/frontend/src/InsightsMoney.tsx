@@ -10,6 +10,8 @@
 //                           are rendered by Insights itself, below these).
 // The iOS app renders the same blocks with the same words (InsightsView.swift).
 // Read-only: nothing here writes settings or touches the battery.
+import { useEffect, useState } from "react";
+import { apiFetch } from "./auth";
 import { useFinance, type FinResp } from "./FinanceSection";
 import { SavingsExplorer } from "./ResidentViews";
 import { eur, eurPerKwh, eurWhole } from "./format";
@@ -75,6 +77,13 @@ export const MONEY_T = localized({
     tipBaseHint: (v: string) => `Elke 10 W minder scheelt ${v} per jaar.`,
     tipCarHint: "Geschat uit de dure laadmomenten van deze periode.",
     perYear: (v: string) => `≈ ${v} per jaar`,
+    tibberTitle: "Volgens Tibber",
+    tibberNet: (v: string) => `${v} netto`,
+    tibberDays: (n: number, of: number, through: string) =>
+      `${n} van ${of} ${of === 1 ? "dag" : "dagen"}, t/m ${through}`,
+    tibberLines: (impKwh: string, cost: string, expKwh: string, profit: string) =>
+      `Verbruik ${impKwh} (${cost}) · teruglevering ${expKwh} (−${profit}).`,
+    tibberNote: "Tibbers eigen cijfers, zonder vaste kosten. Ze lopen ongeveer een dag achter.",
   },
   en: {
     billTitle: "Your bill",
@@ -104,6 +113,13 @@ export const MONEY_T = localized({
     tipBaseHint: (v: string) => `Every 10 W less saves ${v} a year.`,
     tipCarHint: "Estimated from this period's expensive charging moments.",
     perYear: (v: string) => `≈ ${v} a year`,
+    tibberTitle: "According to Tibber",
+    tibberNet: (v: string) => `${v} net`,
+    tibberDays: (n: number, of: number, through: string) =>
+      `${n} of ${of} ${of === 1 ? "day" : "days"}, through ${through}`,
+    tibberLines: (impKwh: string, cost: string, expKwh: string, profit: string) =>
+      `Used ${impKwh} (${cost}) · fed in ${expKwh} (−${profit}).`,
+    tibberNote: "Tibber's own figures, without fixed fees. They run about a day behind.",
   },
 });
 
@@ -150,9 +166,67 @@ export function shiftAnchor(anchor: string, period: Period): string {
   return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
 }
 
+export type TibberBill = {
+  available: boolean;
+  days_in_window?: number;
+  days_with_data?: number;
+  through?: string | null;
+  import_kwh?: number | null;
+  cost_eur?: number | null;
+  export_kwh?: number | null;
+  profit_eur?: number | null;
+  net_eur?: number | null;
+};
+
+/** Tibber's billed figures for the same period (GET /api/tibber/bill); null when not on Tibber. */
+export function useTibberBill(period: Period, anchor: string): TibberBill | null {
+  const [bill, setBill] = useState<TibberBill | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setBill(null);
+    apiFetch(`/api/tibber/bill?period=${period}&date=${encodeURIComponent(anchor)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => {
+        if (alive && b?.available) setBill(b as TibberBill);
+      })
+      .catch(() => {
+        /* EMS's own numbers stay; the Tibber line stays hidden */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [period, anchor]);
+  return bill;
+}
+
+function shortDate(day: string): string {
+  return new Date(`${day}T12:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" });
+}
+
+export function TibberBillLine({ bill }: { bill: TibberBill | null }) {
+  if (!bill || !bill.days_with_data || bill.net_eur == null || !bill.through) return null;
+  return (
+    <div className="bill-tibber" data-testid="bill-tibber">
+      <div className="bill-label">{MONEY_T.tibberTitle}</div>
+      <div className="bill-mid" data-testid="bill-tibber-net">{MONEY_T.tibberNet(eur(bill.net_eur))}</div>
+      <p className="bill-note">
+        {MONEY_T.tibberDays(bill.days_with_data, bill.days_in_window ?? bill.days_with_data, shortDate(bill.through))}
+      </p>
+      <p className="bill-note">
+        {MONEY_T.tibberLines(
+          kwh(bill.import_kwh ?? 0), eur(bill.cost_eur ?? 0),
+          kwh(bill.export_kwh ?? 0), eur(bill.profit_eur ?? 0),
+        )}{" "}
+        {MONEY_T.tibberNote}
+      </p>
+    </div>
+  );
+}
+
 /** Block 1 — what you paid, how it compares, what solar + battery saved. */
 export function BillHero({ period, anchor, cur }: { period: Period; anchor: string; cur: FinResp | null }) {
   const { fin: prev } = useFinance(period, shiftAnchor(anchor, period), true);
+  const tibber = useTibberBill(period, anchor);
 
   if (!cur || cur.totals.days_with_data === 0) return null;
   const paid = cur.totals.grid_cost_eur;
@@ -198,6 +272,7 @@ export function BillHero({ period, anchor, cur }: { period: Period; anchor: stri
           )}
         </div>
       )}
+      <TibberBillLine bill={tibber} />
       {saved != null && cur.outlook && cur.days && (
         <SavingsExplorer key={period + anchor} days={cur.days} period={period} outlook={cur.outlook} />
       )}

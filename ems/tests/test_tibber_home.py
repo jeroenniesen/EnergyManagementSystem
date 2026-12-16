@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -104,7 +105,8 @@ def test_reader_reports_an_account_without_homes():
 
 def _client(token: str, post) -> TestClient:
     app = FastAPI()
-    ctx = SimpleNamespace(settings_cache={"prices.tibber_token": token})
+    ctx = SimpleNamespace(settings_cache={"prices.tibber_token": token},
+                          site_tz=ZoneInfo("Europe/Amsterdam"), cache_store=None)
     app.include_router(build_router(ctx, TibberHomeReader(http_post=post)))
     return TestClient(app)
 

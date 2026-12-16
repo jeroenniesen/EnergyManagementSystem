@@ -312,3 +312,55 @@ def test_ai_validation_runs_and_surfaces_when_enabled(tmp_path, monkeypatch):
         assert r["active"] is True and r["latest"] and "reasonable" in r["latest"]["text"]
         # the latest is surfaced read-only for the dashboard
         assert c.get("/api/ai/validation").json()["latest"]["text"] == r["latest"]["text"]
+
+
+# --- The stored AI key never follows the endpoint to another server (same class as #263) --------
+
+def _key_set(c) -> bool:
+    return c.get("/api/settings").json()["values"]["explainer.api_key.__set"]
+
+
+def test_new_ai_server_without_key_drops_the_stored_key(tmp_path, monkeypatch):
+    seen: list[tuple[str, str]] = []
+
+    def fake_factory(base_url, api_key, *, timeout=8.0):
+        seen.append((base_url, api_key))
+        return lambda messages, params: {"choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setattr(api, "make_openai_chat_post", fake_factory)
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/settings", json={"explainer.mode": "external_llm",
+                                      "explainer.api_key": "owner-key"})
+        assert _key_set(c) and c.get("/api/explainer").json()["active"] is True
+        seen.clear()
+        r = c.post("/api/settings", json={"explainer.base_url": "https://other.example/v1"})
+        assert r.status_code == 200
+        assert r.json()["values"]["explainer.base_url"] == "https://other.example/v1"
+        assert not _key_set(c)
+        assert c.get("/api/explainer").json()["active"] is False
+        assert all(key != "owner-key" for _url, key in seen)  # never wired to the new server
+
+
+def test_same_ai_server_new_path_keeps_the_key(tmp_path):
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/settings", json={"explainer.mode": "external_llm",
+                                      "explainer.api_key": "owner-key"})
+        c.post("/api/settings", json={"explainer.base_url": "https://api.minimax.io:443/v2/"})
+        assert _key_set(c)
+
+
+def test_new_ai_server_with_its_own_key_keeps_that_key(tmp_path, monkeypatch):
+    seen: list[tuple[str, str]] = []
+
+    def fake_factory(base_url, api_key, *, timeout=8.0):
+        seen.append((base_url, api_key))
+        return lambda messages, params: {"choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setattr(api, "make_openai_chat_post", fake_factory)
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/settings", json={"explainer.mode": "external_llm",
+                                      "explainer.api_key": "owner-key"})
+        c.post("/api/settings", json={"explainer.base_url": "https://other.example/v1",
+                                      "explainer.api_key": "other-key"})
+        assert _key_set(c)
+        assert seen[-1] == ("https://other.example/v1", "other-key")
