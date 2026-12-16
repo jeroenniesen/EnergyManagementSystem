@@ -858,8 +858,13 @@ export function Settings({
   isAdmin = false,
   identityAuth = false,
   onOpenSetup,
+  revision = 0,
 }: {
   strategy?: ReactNode;
+  // Bumped by App after the strategy card above saves: re-read the settings in place. A remount
+  // (the old `key`) showed "Loading settings…" and took the card with it, so keyboard focus fell
+  // to <body> and the next arrow key in the card went nowhere.
+  revision?: number;
   onSaved?: (values: Values) => void;
   // #295: "Run setup again" — opens the guided setup on its first step that is not green.
   onOpenSetup?: () => void;
@@ -1154,6 +1159,30 @@ export function Settings({
       alive = false;
     };
   }, []);
+
+  const firstRevision = useRef(revision);
+  useEffect(() => {
+    if (revision === firstRevision.current) return;
+    let alive = true;
+    (async () => {
+      try {
+        const r = await apiFetch("/api/settings");
+        if (!r.ok) return;
+        const b: SettingsResp = await r.json();
+        if (!alive) return;
+        // Same values a remount would load (unsaved edits are dropped, as before).
+        setSchema(b.schema);
+        setValues(b.values);
+        setEdited(b.values);
+      } catch {
+        /* keep what is shown; the next save or visit reads again */
+      }
+    })();
+    refreshStrategyActive();
+    return () => {
+      alive = false;
+    };
+  }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function refreshStrategyActive() {
     try {
