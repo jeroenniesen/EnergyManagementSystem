@@ -31,6 +31,7 @@ export function currentFlows(m: Meter, freshness: Record<string, string> | null)
 export type Frame = {
   time: number;
   kind: "measured" | "forecast";
+  action?: string;
   flows: Flows;
   soc: number | null;
   price: number | null;
@@ -46,6 +47,7 @@ export function flowFrames(story: EnergyStoryData | null): Frame[] {
       byTime.set(time, {
         time,
         kind,
+        action: slot.action,
         soc: finite(slot.soc_pct),
         price: finite(slot.eur_per_kwh),
         flows: {

@@ -1,7 +1,4 @@
 /* Shared with the native dashboard. Keep business-specific status colours intact. */
-.energy-dashboard {
-  max-width: 1180px;
-}
 .energy-layout {
   display: grid;
   align-items: start;
@@ -9,30 +6,78 @@
   margin-bottom: 16px;
   grid-template-columns: minmax(0, 1fr);
 }
-.energy-side {
+.energy-pair, .energy-brief, .day-extras > *, .my-day {
   min-width: 0;
 }
-.energy-layout .energy-side > :last-child {
-  margin-bottom: 0;
+.energy-layout .my-day, .day-extras, .energy-facts, .energy-notices {
+  display: grid;
+  gap: 16px;
+  margin: 0;
 }
-.energy-side .money-card-facts li {
-  white-space: normal;
-}
-.energy-side .money-card {
+.energy-pair {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
 }
-.energy-side .money-card-facts {
-  text-align: left;
+.energy-pair .energy-hero {
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: none;
+  border-color: transparent;
 }
-.energy-layout .energy-side > :is(.price-now, .usage-today, .todays-move, .money-card) {
+.energy-pair .energy-hero.band-fault { border-color: var(--amber); }
+.energy-brief {
+  padding: clamp(14px, 2vw, 24px);
+  border-top: 1px solid var(--line);
+}
+.energy-brief .day-panel:not(.day-editor) {
+  padding: 0;
+  box-shadow: none;
+  background: none;
+  border-radius: 0;
+}
+.energy-brief [data-day]:not(:empty) ~ [data-day]:not(:empty) {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.energy-brief [data-day]:last-child > *, .day-extras > * > * { margin-bottom: 0; }
+.day-extras { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.day-extras > :empty, .day-extras:not(:has(> :not(:empty))),
+.energy-facts:empty, .energy-notices:empty, .my-day .money-card-facts:empty { display: none; }
+.day-extras > [data-day] > * { height: 100%; margin: 0; }
+.my-day .money-card-facts { text-align: left; }
+.my-day .money-card-facts li { white-space: normal; }
+.my-day .money-card { grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); }
+.energy-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  container-type: inline-size;
+}
+@container (width < 722px) {
+  .energy-facts > :nth-child(3) { grid-column: 1 / -1; }
+}
+.energy-layout .energy-facts > *, .energy-layout .energy-notices > * {
+  min-width: 0;
+  margin: 0;
+}
+.energy-facts > :is(.price-now, .usage-today) {
   box-shadow: var(--shadow);
   border: 0;
 }
-@media (min-width: 920px) {
-  .energy-layout {
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  }
+.flow-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-radius: 12px;
+  gap: 4px 8px;
+  background: var(--panel);
+  color: var(--accent-text);
+  font-size: .9rem;
 }
+.flow-preview span { color: var(--text); }
 .energy-hero {
   --tint: #86ccf1;
   min-width: 0;
