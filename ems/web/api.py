@@ -41,6 +41,7 @@ from ems.application.services import (
     ReportService,
     VerificationService,
 )
+from ems.battery_limits import can_plan_must_charge
 from ems.battery_profile import BatteryTopology, normalize_tower_ips
 from ems.calibration import attach_solar
 from ems.cars import by_id as car_by_id
@@ -1388,21 +1389,17 @@ def create_app(
     # In-memory effective-settings cache (defaults until the store loads in lifespan). Sync
     # endpoints read this; POST /api/settings refreshes it. Mutated in place (never rebound).
     settings_cache: dict[str, Any] = effective_settings({})
-    # The control cycle's mutable state (B-46): one typed home for the ~10 `*_box` dicts + locks the
-    # brain owns. Local aliases below keep the read/settings/strategy closures using their original
-    # names — the SAME shared objects the ControlService (constructed later) mutates in place, the
-    # `settings_cache` convention. Boxes touched ONLY by the control cycle (car session, held dedup,
-    # car-obs, control lock) live purely in `ctx` now; those still read by the endpoints / strategy
-    # closures are aliased here. B-46 stage 2 migrates the remaining closures to read ctx.*.
-    ctx = ControlContext()
-    override_box = ctx.override_box
-    must_charge_box = ctx.must_charge_box
+    # Keep the shared control state distinct from the AppContext created below so
+    # all closures and ControlService read the same probe result.
+    control_ctx = ControlContext()
+    override_box = control_ctx.override_box
+    must_charge_box = control_ctx.must_charge_box
     _OV_INTENT, _OV_EXP = "override.intent", "override.expires_at"
     # Kept here only for the lifespan's boot-time seed of the hysteresis state (§8.4 / B-15); the
     # read-modify-write + persist now lives in ControlService.commit_hysteresis (B-46 stage 2).
-    _hysteresis_box = ctx.hysteresis_box
-    _drift_box = ctx.drift_box  # cluster-drift dedup — also read by /api/diagnostics
-    _override_tasks = ctx.override_tasks  # strong refs to override-triggered control cycles
+    _hysteresis_box = control_ctx.hysteresis_box
+    _drift_box = control_ctx.drift_box  # cluster-drift dedup — also read by /api/diagnostics
+    _override_tasks = control_ctx.override_tasks  # strong refs to override-triggered control cycles
     # Sky cloud-cover cache: Open-Meteo is polled at most every 15 min (best-effort) for the sky.
     _sky_box: dict[str, Any] = {"cc": None, "at": None}
     # Last scheduled-backup outcome (SPEC §11 durability), surfaced in /api/diagnostics so a
@@ -1542,22 +1539,18 @@ def create_app(
     if notifier is not None:
         notifier.tz = site_tz  # per-phone quiet hours are local times
         notifier._now = _now_utc
-    # Last good battery CapabilityReport (probed off the hot path — at startup + opportunistically),
-    # so the §8.11 validator can check requested power vs the battery's rating without a networked
-    # probe on every decision. None until first probed (the validator simply skips that warn-check).
-    _capability_box: dict[str, Any] = {"cap": None}
 
     def _effective_floor_soc() -> float:
         from ems.battery_limits import effective_floor_from_settings
 
         return effective_floor_from_settings(
-            settings_cache, capability=_capability_box["cap"],
+            settings_cache, capability=control_ctx.capability,
         )
 
     def _battery_floor_payload() -> dict[str, float]:
         from ems.battery_limits import device_min_target_soc, effective_floor_from_settings
 
-        cap = _capability_box["cap"]
+        cap = control_ctx.capability
         reserve = float(settings_cache["battery.min_reserve_soc"])
         return {
             "effective_floor_soc": effective_floor_from_settings(
@@ -1584,10 +1577,10 @@ def create_app(
             max_discharge_w=settings_cache["battery.max_discharge_w"],
         )
         try:
-            _capability_box["cap"] = await asyncio.to_thread(controller.driver.probe)
+            control_ctx.capability = await asyncio.to_thread(controller.driver.probe)
         except Exception:
             _log.debug("battery capability probe failed (non-fatal)", exc_info=True)
-            _capability_box["cap"] = None
+            control_ctx.capability = None
 
     # B-46 stage 2: the coalesced live reads (_current_sample/_soc/_towers/_mode/_battery_reachable/
     # _car_charging), the config builders (_planner_cfg[_from]/_night_target_soc/_summer_cfg/
@@ -1596,11 +1589,9 @@ def create_app(
     # as methods (their primary caller is the control cycle). They are aliased back to these names
     # just after the service is constructed, so every endpoint keeps calling them unchanged.
 
-    # Cached expected-load profile (learned async in _forward_projection) so the sync plan path can
-    # feed the adaptive charger without its own DB read. None until the first projection runs. Lives
-    # on `ctx` (B-46) — shared with the ControlService plan path + car-load prediction; also written
-    # by the projection endpoint below.
-    _load_profile_box = ctx.load_profile_box
+    # The async projection shares its learned load profile with the planner and car
+    # prediction so neither needs a separate database read.
+    _load_profile_box = control_ctx.load_profile_box
 
     def _ensure_load_profile(now: datetime) -> object:
         """Seed an enhanced load profile before cold `_current_plan` calls (diagnostics / reason).
@@ -1998,9 +1989,9 @@ def create_app(
         # If no settings store exists, still probe once so the §8.11 validator can sanity-check
         # requested power without a networked probe per decision. Normal startup already probes via
         # _apply_battery_power_settings(), after applying battery.* power settings to the driver.
-        if controller is not None and _capability_box["cap"] is None:
+        if controller is not None and control_ctx.capability is None:
             try:
-                _capability_box["cap"] = await asyncio.to_thread(controller.driver.probe)
+                control_ctx.capability = await asyncio.to_thread(controller.driver.probe)
             except Exception:
                 _log.debug("battery capability probe at startup failed (non-fatal)", exc_info=True)
                 pass  # unreachable battery → leave None; the validator just skips that warn-check
@@ -2570,7 +2561,7 @@ def create_app(
         sized at the cluster settings total is not rejected solely because CapabilityReport
         under-reported (settings 4800 vs capability 2400). Divergence stays visible as a warn.
         """
-        cap = _capability_box["cap"]
+        cap = control_ctx.capability
         settings_charge = float(settings_cache["battery.max_charge_w"])
         settings_discharge = float(settings_cache["battery.max_discharge_w"])
         aligned, clamp_findings = clamp_plan_power(
@@ -2630,7 +2621,7 @@ def create_app(
         return _meter_stale_hysteresis.stale_signals(snap)
 
     control = ControlService(
-        ctx=ctx, settings=settings_cache, controller=controller, store=store,
+        ctx=control_ctx, settings=settings_cache, controller=controller, store=store,
         audit_store=audit_store, price_source=price_source, solar_forecast=solar_forecast,
         site_tz=site_tz, dry_run=dry_run, control_cycle_seconds=control_cycle_seconds,
         source=source, cache_store=cache_store,
@@ -3334,7 +3325,7 @@ def create_app(
             data_quality=dq,
             plan_valid=plan_valid,
             operational=not dry_run,
-            capability_ok=_capability_box["cap"] is not None,
+            capability_ok=control_ctx.capability is not None,
         )
 
     @app.get("/health/ready")
@@ -3408,7 +3399,7 @@ def create_app(
         if driver is None and controller is not None:
             driver = getattr(controller, "driver", None)
         # Cached CapabilityReport (startup / settings apply) — no battery probe on GET (#290).
-        cap = _capability_box.get("cap")
+        cap = control_ctx.capability
         p1_paired = cap.p1_paired if cap is not None else False
         battery_present = driver is not None
         battery_ok = cap is not None
@@ -3452,7 +3443,7 @@ def create_app(
                 data_quality=dq,
                 plan_valid=plan_valid,
                 operational=not dry_run,
-                capability_ok=_capability_box["cap"] is not None,
+                capability_ok=control_ctx.capability is not None,
                 freshness=snap,
                 battery_ok=battery_ok,
                 battery_present=battery_present,
@@ -4031,12 +4022,7 @@ def create_app(
         horizon = validate_price_horizon(price_source.slots(), now=now, site_tz=site_tz)
         if not horizon.ok:
             return False
-        cap = _capability_box["cap"]
-        if cap is None or not cap.supports_grid_charge or cap.max_charge_w <= 0:
-            return False
-        if cap.min_target_soc <= 0:
-            return False
-        return True
+        return can_plan_must_charge(control_ctx.capability)
 
     def _must_charge_body(now: datetime) -> dict:
         rec = must_charge_box.get("rec")
@@ -4908,17 +4894,15 @@ def create_app(
         """
         now_wall = _now_utc()
         key = control.quantize_now(now_wall)
-        # ControlService's ControlContext — create_app later rebinds `ctx` to AppContext.
-        cctx = control._ctx
-        cache = cctx.forward_cache
+        cache = control_ctx.forward_cache
         if cache["key"] == key:  # fast path
             return cache["result"]
-        async with cctx.forward_lock:  # single-flight across concurrent async callers
+        async with control_ctx.forward_lock:  # single-flight across concurrent async callers
             if cache["key"] == key:
                 return cache["result"]
             # Capture generation under clear-lock so a settings invalidate mid-flight is visible
             # when we decide whether to publish.
-            with cctx.forward_clear_lock:
+            with control_ctx.forward_clear_lock:
                 generation = int(cache.get("generation") or 0)
             # Learn the expected load from ~7 days of derived history (async DB read off the loop).
             drows = await store.recent_derived(2016) if store is not None else []
@@ -4996,7 +4980,7 @@ def create_app(
                         "plan": plan}
 
             result = await asyncio.to_thread(_compute)
-            with cctx.forward_clear_lock:
+            with control_ctx.forward_clear_lock:
                 cache["builds"] = int(cache.get("builds") or 0) + 1
                 # Discard if settings (or another clear) bumped generation during this flight —
                 # otherwise the UI would keep a pre-change plan until the coalesce window rolls.
@@ -6846,7 +6830,7 @@ def create_app(
         if not dry_run and lc_state == "controlling":
             try:
                 horizon = control.price_horizon_status if control is not None else None
-                cap = _capability_box["cap"]
+                cap = control_ctx.capability
                 safety_ready = bool(
                     dev_mode == "live"
                     and horizon is not None and horizon.ok
@@ -7082,7 +7066,7 @@ def create_app(
         car_charging=_car_charging,
         data_quality=_data_quality,
         sample_cadence_seconds=_sample_cadence_seconds,
-        capability_present=lambda: _capability_box["cap"] is not None,
+        capability_present=lambda: control_ctx.capability is not None,
         ensure_day_finance=_ensure_day_finance,
         solar_forecast_skill=_solar_forecast_skill,
         solar_confidence_advice=_solar_confidence_advice,
@@ -7150,7 +7134,7 @@ def create_app(
     # #246 / B-35 slice 1: controller lifecycle + cached CapabilityReport only (no probe-on-GET).
     app.include_router(build_automation_bounds_router(
         ctx, controller=controller, config_dry_run=config_dry_run,
-        capability_getter=lambda: _capability_box.get("cap"),
+        capability_getter=lambda: control_ctx.capability,
     ))
     # #224 / #263 / #333: appliances insight + start-window advice (read plan/forecast only).
     def _consumer_start_advice_inputs(now: datetime) -> dict[str, Any]:

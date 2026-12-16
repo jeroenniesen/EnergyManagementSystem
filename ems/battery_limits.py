@@ -19,6 +19,16 @@ from ems.domain import CapabilityReport
 DEFAULT_MIN_TARGET_SOC_PCT = 5.0
 
 
+def can_plan_must_charge(capability: CapabilityReport | None) -> bool:
+    """A default SoC floor alone is not evidence that the battery can grid-charge."""
+    return (
+        capability is not None
+        and capability.supports_grid_charge
+        and capability.max_charge_w > 0
+        and capability.min_target_soc > 0
+    )
+
+
 def device_min_target_soc(capability: CapabilityReport | None) -> float:
     """Probed device floor, else the Indevolt default (never below that default)."""
     if capability is not None and capability.min_target_soc > 0:
