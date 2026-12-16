@@ -92,3 +92,22 @@ def test_discover_endpoint_admin_only_and_writes_nothing(tmp_path, monkeypatch):
         assert body["subnets"] == ["192.168.1.0/24"]
         assert body["devices"][0]["kind"] == "p1"
         assert c.get("/api/settings", headers=h).json()["values"] == before
+
+
+def test_discover_ha_endpoint_admin_only(tmp_path, monkeypatch):
+    from ems import mdns
+
+    def fake_browse(service, **_kw):
+        assert service == discovery.HA_MDNS
+        return [mdns.ServiceInstance(name="h", service=service, ipv4="192.168.1.30", port=8123,
+                                     txt={"location_name": "Thuis"})]
+
+    monkeypatch.setattr(mdns, "browse", fake_browse)
+    app, db = _app(tmp_path)
+    _seed_admin(db)
+    with TestClient(app) as c:
+        assert c.post("/api/setup/discover-ha").status_code == 401
+        r = c.post("/api/setup/discover-ha", headers=_admin_headers(c))
+        assert r.status_code == 200
+        assert r.json() == {"servers": [
+            {"name": "Thuis", "url": "http://192.168.1.30:8123", "version": ""}]}

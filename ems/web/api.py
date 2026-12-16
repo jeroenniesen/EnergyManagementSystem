@@ -6820,6 +6820,22 @@ def create_app(
             )
             return JSONResponse(result)
 
+    @app.post("/api/setup/discover-ha")
+    async def post_setup_discover_ha() -> JSONResponse:
+        """Suggest Home Assistant addresses for the HA wizard. ADMIN, session only.
+
+        One mDNS question for ``_home-assistant._tcp`` (sent only when the admin presses the
+        button). Returns ``{"servers": [{"name", "url", "version"}]}``; writes nothing."""
+        from ems import discovery, mdns
+
+        if _discover_lock.locked():
+            return JSONResponse({"detail": "discovery already running"}, status_code=409)
+        async with _discover_lock:
+            instances = await asyncio.to_thread(mdns.browse, discovery.HA_MDNS)
+            servers = discovery.home_assistant_from_mdns(instances)
+            _log.info("setup HA discovery: %d server(s)", len(servers))
+            return JSONResponse({"servers": servers})
+
     @app.get("/api/status", response_model=StatusResponse, response_model_exclude_unset=True)
     def status() -> dict:
         # Coalesced read (shared 30 s window) so the 5–10 s dashboard poll doesn't read the battery

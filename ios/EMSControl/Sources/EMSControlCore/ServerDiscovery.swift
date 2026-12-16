@@ -137,3 +137,24 @@ private extension String {
         isEmpty ? nil : self
     }
 }
+
+/// EMS announces itself on the home network as a DNS-SD service (server: `ems/advertise.py`).
+/// The app browses for it only when the user taps "Find on home network".
+public enum LanServerAddress {
+    public static let serviceType = "_hems._tcp"
+
+    /// Base URL for a resolved service, or nil when it isn't a usable LAN address.
+    /// `host` is the resolved endpoint's description; an interface scope ("%en0") is dropped.
+    /// Only IPv4 addresses and host names are accepted (the app's address rules allow no IPv6
+    /// link-local), and the result passes the same validation as a typed address.
+    public static func baseURL(host rawHost: String, port: UInt16) -> URL? {
+        var host = rawHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let scope = host.firstIndex(of: "%") {
+            host = String(host[..<scope])
+        }
+        guard port > 0, !host.isEmpty, !host.contains(":"), !host.contains("/") else {
+            return nil
+        }
+        return try? ServerDiscovery().normalizedManualURL("http://\(host):\(port)")
+    }
+}

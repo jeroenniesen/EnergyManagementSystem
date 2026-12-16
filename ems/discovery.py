@@ -170,6 +170,47 @@ def homewizard_from_mdns(v1: list, v2: list) -> list[FoundDevice]:
     return list(found.values())
 
 
+HA_MDNS = "_home-assistant._tcp.local"
+
+
+def home_assistant_from_mdns(instances: list) -> list[dict]:
+    """Home Assistant servers seen over mDNS, as ``{"name", "url", "version"}`` suggestions for
+    the HA wizard. HA's TXT record carries ``location_name``, ``version``, ``uuid`` and the URLs
+    the owner configured; we prefer ``internal_url`` (a LAN address), then ``base_url``, then
+    ``http://<ip>:<port>``. Anything that doesn't normalise to a plain http(s) host URL is skipped.
+    Only a suggestion: the wizard still tests the address with the user's token before saving."""
+    from ems.ha_url import normalize_ha_url
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for inst in instances:
+        txt = getattr(inst, "txt", {}) or {}
+        ip = getattr(inst, "ipv4", "")
+        port = int(getattr(inst, "port", 0) or 0)
+        candidates = [str(txt.get("internal_url") or ""), str(txt.get("base_url") or "")]
+        if ip and 0 < port < 65536:
+            candidates.append(f"http://{ip}:{port}")
+        url = ""
+        for raw in candidates:
+            if not raw:
+                continue
+            try:
+                url = normalize_ha_url(raw)
+                break
+            except ValueError:
+                continue
+        key = str(txt.get("uuid") or url)
+        if not url or key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "name": str(txt.get("location_name") or "Home Assistant")[:80],
+            "url": url,
+            "version": str(txt.get("version") or "")[:32],
+        })
+    return out
+
+
 # (ip, port) -> JSON body or None. Injected in tests.
 Probe = Callable[[str, int], Awaitable[object | None]]
 PortCheck = Callable[[str, int], Awaitable[bool]]
