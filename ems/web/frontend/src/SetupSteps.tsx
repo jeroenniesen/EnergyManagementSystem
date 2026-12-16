@@ -156,7 +156,11 @@ export function SetupDiscoveryPanel({
                   </span>
                 </span>
                 <span className="setup-discovery-actions">
-                  {Object.values(inUse).includes(d.ip) ? (
+                  {d.needs_local_api ? (
+                    <span className="setup-wizard-hint" data-testid={`setup-needs-local-api-${d.ip}`}>
+                      {SETUP_DISCOVERY.needsLocalApi}
+                    </span>
+                  ) : Object.values(inUse).includes(d.ip) ? (
                     <span className="setup-checklist-status setup-status-ok">{SETUP_DISCOVERY.inUse}</span>
                   ) : (
                     roles(d.kind).map(({ role, label }) => (

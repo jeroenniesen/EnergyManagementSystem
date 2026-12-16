@@ -41,6 +41,9 @@ export const SETUP_DISCOVERY = localized({
     useSolar: "Gebruik als zonnemeter",
     useCar: "Gebruik als laadpaalmeter",
     inUse: "In gebruik",
+    needsLocalApi:
+      "Gevonden, maar 'Lokale API' staat uit. Zet die aan in de HomeWizard-app (Instellingen → " +
+      "Meters → deze meter) en zoek opnieuw.",
   },
   en: {
     title: "Find devices",
@@ -63,6 +66,9 @@ export const SETUP_DISCOVERY = localized({
     useSolar: "Use as solar meter",
     useCar: "Use as charger meter",
     inUse: "In use",
+    needsLocalApi:
+      "Found, but 'Local API' is off. Turn it on in the HomeWizard app (Settings → Meters → " +
+      "this meter) and search again.",
   },
 });
 

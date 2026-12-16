@@ -6795,7 +6795,8 @@ def create_app(
         """Look for supported devices on the home network (onboarding). ADMIN, session only.
 
         Read-only: HomeWizard ``GET /api`` and Indevolt ``GetData`` on private /24 addresses this
-        host derived itself. Writes no settings and never touches control state.
+        host derived itself, plus one mDNS question per HomeWizard service type. Writes no
+        settings and never touches control state.
         """
         from ems import discovery
 
@@ -6810,7 +6811,9 @@ def create_app(
             subnets = discovery.candidate_subnets(local, hints)
             if not subnets:
                 return JSONResponse({"devices": [], "subnets": [], "duration_ms": 0})
-            result = await discovery.discover(subnets)
+            from ems import mdns
+
+            result = await discovery.discover(subnets, browse=mdns.browse)
             _log.info(
                 "setup discovery: %d device(s) on %s in %d ms",
                 len(result["devices"]), ",".join(subnets), result["duration_ms"],

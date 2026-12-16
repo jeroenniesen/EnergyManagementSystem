@@ -530,7 +530,10 @@ def _seed_year_contradiction(db: str) -> None:
             day = date(2025, 1, 1)
             for _ in range(200):
                 await raw_db.execute(
-                    "INSERT OR REPLACE INTO daily_energy VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT OR REPLACE INTO daily_energy (date, solar_kwh, load_kwh, "
+                    "non_ev_load_kwh, ev_kwh, grid_import_kwh, grid_export_kwh, "
+                    "battery_charge_kwh, battery_discharge_kwh, coverage) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (day.isoformat(), 10.0, 8.0, 8.0, 0.0, 2.0, 1.0, 0.0, 0.0, 1.0))
                 day += timedelta(days=1)
             await raw_db.commit()

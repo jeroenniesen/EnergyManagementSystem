@@ -98,6 +98,24 @@ class CapabilityReport:
 
 
 @dataclass(frozen=True)
+class MeterCounter:
+    """One meter's cumulative energy registers (kWh, monotonic) as read this cycle.
+
+    ``meter`` is the role the meter plays: ``"p1"`` (grid), ``"solar"`` or ``"car"``. The tariff
+    split (t1 = low/dal, t2 = normal) is only present on the P1; any field the device does not
+    report is None. Counters make day and slot totals exact, where integrating one power snapshot
+    per cycle misses short loads."""
+
+    meter: str
+    import_kwh: float | None = None
+    export_kwh: float | None = None
+    import_t1_kwh: float | None = None
+    import_t2_kwh: float | None = None
+    export_t1_kwh: float | None = None
+    export_t2_kwh: float | None = None
+
+
+@dataclass(frozen=True)
 class RawSample:
     """Sign-normalised instantaneous readings (SPEC §4.1)."""
 
@@ -108,3 +126,5 @@ class RawSample:
     soc_pct: float  # 0..100
     # Cumulative gas meter reading (m³, monotonic); None when no gas meter is paired.
     total_gas_m3: float | None = None
+    # Cumulative kWh registers of the meters read fresh this cycle (empty when none report them).
+    meter_counters: tuple[MeterCounter, ...] = ()

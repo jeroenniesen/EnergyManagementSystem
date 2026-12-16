@@ -13,7 +13,8 @@ from datetime import UTC, datetime, timedelta
 
 import aiosqlite
 
-from ems.domain import RawSample
+from ems import meter_counters
+from ems.domain import MeterCounter, RawSample
 from ems.load_model import DerivedSample
 from ems.perf import atimed
 from ems.storage.migrations import Migration, has_table, run_migrations
@@ -64,6 +65,52 @@ _DAILY_ENERGY_DDL = (
     "grid_import_kwh REAL, grid_export_kwh REAL, battery_charge_kwh REAL, "
     "battery_discharge_kwh REAL, coverage REAL)"
 )
+
+# Nullable columns added to daily_energy after v2: which path produced the grid numbers
+# ("counters" | "power"; NULL = rows from before counters existed) and the P1 tariff split.
+_DAILY_ENERGY_EXTRA_COLUMNS = {
+    "energy_source": "TEXT",
+    "grid_import_t1_kwh": "REAL", "grid_import_t2_kwh": "REAL",
+    "grid_export_t1_kwh": "REAL", "grid_export_t2_kwh": "REAL",
+}
+_METER_COUNTERS_DDL = (
+    "CREATE TABLE IF NOT EXISTS meter_counters "
+    "(ts TEXT NOT NULL, meter TEXT NOT NULL, import_kwh REAL, export_kwh REAL, "
+    "import_t1_kwh REAL, import_t2_kwh REAL, export_t1_kwh REAL, export_t2_kwh REAL, "
+    "PRIMARY KEY (ts, meter))"
+)
+
+
+async def _ensure_daily_energy_columns(db: aiosqlite.Connection) -> None:
+    """Idempotently add the post-v2 nullable daily_energy columns (cheap PRAGMA when present).
+    Called by the baseline AND by the materializer, because migration v2's backfill can run on
+    an old DB before the baseline has had a chance to add them."""
+    cur = await db.execute("PRAGMA table_info(daily_energy)")
+    existing = {row[1] for row in await cur.fetchall()}
+    for name, col_type in _DAILY_ENERGY_EXTRA_COLUMNS.items():
+        if name not in existing:
+            await db.execute(f"ALTER TABLE daily_energy ADD COLUMN {name} {col_type}")
+
+
+async def _counter_rows_by_meter(
+    db: aiosqlite.Connection, start: datetime, end: datetime
+) -> dict[str, list[dict]]:
+    """Stored counter readings around [start, end) grouped by meter role; empty when the table
+    does not exist yet (migration backfill on an old DB runs before the baseline creates it)."""
+    if not await has_table(db, "meter_counters"):
+        return {}
+    lo = (start.astimezone(UTC) - meter_counters.LOOKAROUND).isoformat()
+    hi = (end.astimezone(UTC) + meter_counters.LOOKAROUND).isoformat()
+    cols = ("ts", "meter", *meter_counters.COUNTER_FIELDS)
+    cur = await db.execute(
+        f"SELECT {', '.join(cols)} FROM meter_counters WHERE ts >= ? AND ts <= ? "
+        "ORDER BY ts ASC", (lo, hi))
+    out: dict[str, list[dict]] = defaultdict(list)
+    for row in await cur.fetchall():
+        rec = dict(zip(cols, row, strict=True))
+        out[str(rec["meter"])].append(rec)
+    return dict(out)
+
 
 # --- Prediction ledger (design §4.2 / §4.3) -----------------------------------------------------
 # Every forecast is persisted BEFORE its outcome is known, with its EXACT `issued_at` — this is the
@@ -344,14 +391,22 @@ async def _materialize_daily_energy(
     # Match the observation path: infer the day's real cadence for the coverage denominator (F4).
     cadence = _infer_cadence_seconds(raw_rows, cadence_seconds)
     d = aggregate_daily_energy(obs_rows, raw_rows, day_start, day_end, cadence)
+    # Exact meter registers win over the power-snapshot estimate where they can answer.
+    counters = meter_counters.window_energy(
+        await _counter_rows_by_meter(db, day_start, day_end), day_start, day_end)
+    d = meter_counters.overlay_daily_energy(d, counters)
+    await _ensure_daily_energy_columns(db)
     await db.execute(
         "INSERT OR REPLACE INTO daily_energy "
         "(date, solar_kwh, load_kwh, non_ev_load_kwh, ev_kwh, grid_import_kwh, grid_export_kwh, "
-        "battery_charge_kwh, battery_discharge_kwh, coverage) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "battery_charge_kwh, battery_discharge_kwh, coverage, energy_source, "
+        "grid_import_t1_kwh, grid_import_t2_kwh, grid_export_t1_kwh, grid_export_t2_kwh) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (d["date"], d["solar_kwh"], d["load_kwh"], d["non_ev_load_kwh"], d["ev_kwh"],
          d["grid_import_kwh"], d["grid_export_kwh"], d["battery_charge_kwh"],
-         d["battery_discharge_kwh"], d["coverage"]),
+         d["battery_discharge_kwh"], d["coverage"], d["energy_source"],
+         _r3(counters.get("grid_import_t1_kwh")), _r3(counters.get("grid_import_t2_kwh")),
+         _r3(counters.get("grid_export_t1_kwh")), _r3(counters.get("grid_export_t2_kwh"))),
     )
 
 
@@ -367,6 +422,10 @@ async def materialize_observations(
             db, start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat(), cadence_seconds)
         await db.commit()
         return n
+
+
+def _r3(value: float | None) -> float | None:
+    return None if value is None else round(value, 3) + 0.0
 
 
 async def materialize_daily_energy(
@@ -810,6 +869,11 @@ class HistoryStore:
                 "CREATE TABLE IF NOT EXISTS gas_readings "
                 "(ts TEXT PRIMARY KEY, total_gas_m3 REAL NOT NULL)"
             )
+            # Cumulative kWh registers per meter (HomeWizard counters): one row per meter per
+            # cycle. Daily rollups take "register at day end − register at day start" from here,
+            # exact where integrating one power snapshot per cycle is not. Purged with samples
+            # (the nightly rollup reads them well within the raw retention window).
+            await db.execute(_METER_COUNTERS_DDL)
             # Time-varying grid CO2 intensity (roadmap F3, reporting-only): one row per 15-min
             # slot, mirroring price_slots. Upserted by the recorder from an optional carbon
             # source (live ElectricityMaps signal or the flat factor), purged with the samples.
@@ -858,6 +922,7 @@ class HistoryStore:
             # migrations above already created (and backfilled) them, so these are no-ops.
             await db.execute(_OBSERVATIONS_DDL)
             await db.execute(_DAILY_ENERGY_DDL)
+            await _ensure_daily_energy_columns(db)
             # Prediction ledger (design §4.2/§4.3): baseline for a FRESH DB; migration v3 already
             # created + backfilled it on an EXISTING DB, so these are no-ops there.
             await db.execute(_FORECAST_LEDGER_DDL)
@@ -902,6 +967,8 @@ class HistoryStore:
             cur = await db.execute("DELETE FROM plan_history WHERE ts < ?", (cutoff_iso,))
             deleted += cur.rowcount or 0
             cur = await db.execute("DELETE FROM gas_readings WHERE ts < ?", (cutoff_iso,))
+            deleted += cur.rowcount or 0
+            cur = await db.execute("DELETE FROM meter_counters WHERE ts < ?", (cutoff_iso,))
             deleted += cur.rowcount or 0
             cur = await db.execute(
                 "DELETE FROM carbon_intensity WHERE start_ts < ?", (cutoff_iso,))
@@ -1248,6 +1315,36 @@ class HistoryStore:
 
         await run_async_write(self.db_path, "history", "gas", _body)
 
+    async def record_meter_counters(self, ts: str, counters: tuple[MeterCounter, ...]) -> None:
+        """Upsert this cycle's cumulative kWh registers, one row per meter (INSERT OR REPLACE on
+        (ts, meter), so a retried cycle overwrites). Non-critical (F-45): lock exhaustion is
+        skipped, not raised — a missed row only widens the gap the interpolation bridges."""
+        if not counters:
+            return
+        cols = ("ts", "meter", *meter_counters.COUNTER_FIELDS)
+        rows = [(ts, c.meter, *(getattr(c, f) for f in meter_counters.COUNTER_FIELDS))
+                for c in counters]
+
+        async def _body() -> None:
+            async with atimed("store.history.write"):
+                async with self._write_conn() as db:
+                    await db.executemany(
+                        f"INSERT OR REPLACE INTO meter_counters ({', '.join(cols)}) "
+                        f"VALUES ({', '.join('?' for _ in cols)})", rows)
+                    await db.commit()
+
+        await run_async_write(self.db_path, "history", "meter_counters", _body)
+
+    async def meter_counters_between(self, start_iso: str, end_iso: str) -> list[dict]:
+        """Counter readings with `ts` in [start, end), oldest-first, all meters."""
+        cols = ("ts", "meter", *meter_counters.COUNTER_FIELDS)
+        async with atimed("store.history.read"):
+            async with self._conn() as db:
+                cur = await db.execute(
+                    f"SELECT {', '.join(cols)} FROM meter_counters WHERE ts >= ? AND ts < ? "
+                    "ORDER BY ts ASC", (start_iso, end_iso))
+                return [dict(zip(cols, r, strict=True)) for r in await cur.fetchall()]
+
     async def gas_between(self, start_iso: str, end_iso: str) -> list[dict]:
         """Gas meter readings with `ts` in [start, end), oldest-first (UTC-ISO ⇒
         lexicographic = time) — window consumption is the last reading minus the first."""
@@ -1330,7 +1427,8 @@ class HistoryStore:
         """Daily kWh rollups (B-13) for local dates in [start, end) as dicts, oldest-first. Never
         purged, so this is the year-over-year record that survives the raw retention purge."""
         cols = ("date", "solar_kwh", "load_kwh", "non_ev_load_kwh", "ev_kwh", "grid_import_kwh",
-                "grid_export_kwh", "battery_charge_kwh", "battery_discharge_kwh", "coverage")
+                "grid_export_kwh", "battery_charge_kwh", "battery_discharge_kwh", "coverage",
+                "energy_source")
         async with atimed("store.history.read"):
             async with self._conn() as db:
                 db.row_factory = aiosqlite.Row

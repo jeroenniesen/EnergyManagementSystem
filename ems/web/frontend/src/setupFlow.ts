@@ -352,4 +352,6 @@ export type DiscoveredDevice = {
   brand: string;
   model: string;
   detail?: string;
+  /** HomeWizard seen on the network whose "Local API" is off: EMS can't read it yet. */
+  needs_local_api?: boolean;
 };

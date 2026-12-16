@@ -9,8 +9,13 @@ the user already entered) and asks each address that answers on a known port wha
   the same OpenData read ``ems/sources/indevolt.py`` uses. It never writes to the battery.
 
 Only RFC1918 IPv4 addresses are ever probed, and only addresses this module derived itself — no
-user-supplied host reaches the network from here. mDNS (``_hwenergy._tcp``) would find HomeWizard
-devices without a sweep, but needs an extra dependency; the sweep covers both brands without one.
+user-supplied host reaches the network from here.
+
+HomeWizard meters are also looked up with one mDNS question per service type (``ems.mdns``, no
+extra dependency): ``_hwenergy._tcp`` (API v1) and ``_homewizard._tcp`` (API v2). That finds
+meters the /24 sweep can't reach (a bigger subnet) and, more usefully, meters whose *Local API* is
+switched off in the HomeWizard app — the sweep can't see those at all. They are listed with
+``needs_local_api`` so setup can say which switch to flip instead of "nothing found".
 """
 from __future__ import annotations
 
@@ -49,6 +54,9 @@ class FoundDevice:
     brand: str  # "Indevolt" | "HomeWizard"
     model: str
     detail: str = ""
+    # HomeWizard found via mDNS whose local API v1 is off: EMS can't read it until the user
+    # enables "Local API" in the HomeWizard app. Setup shows that hint instead of "use" buttons.
+    needs_local_api: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -131,9 +139,42 @@ def classify_indevolt(ip: str, body: object) -> FoundDevice | None:
     return FoundDevice("battery", ip, "Indevolt", "SolidFlex / PowerFlex", " · ".join(detail_parts))
 
 
+HW_MDNS_V1 = "_hwenergy._tcp.local"
+HW_MDNS_V2 = "_homewizard._tcp.local"
+
+
+def homewizard_from_mdns(v1: list, v2: list) -> list[FoundDevice]:
+    """HomeWizard meters seen over mDNS (``ems.mdns.ServiceInstance`` lists per service type).
+
+    v1 TXT ``api_enabled=1`` ⇒ readable today. ``api_enabled=0``, or a meter that only answers
+    as v2, ⇒ ``needs_local_api`` (EMS reads the v1 API). Sockets, water meters and other product
+    types EMS does not use are dropped, as in the sweep."""
+    found: dict[str, FoundDevice] = {}
+    for inst, version in [(i, 1) for i in v1] + [(i, 2) for i in v2]:
+        ip = getattr(inst, "ipv4", "")
+        txt = getattr(inst, "txt", {}) or {}
+        ptype = str(txt.get("product_type") or "")
+        name = str(txt.get("product_name") or ptype)
+        if ptype in _HW_P1:
+            kind = "p1"
+        elif ptype in _HW_KWH:
+            kind = "kwh"
+        else:
+            continue
+        enabled = version == 1 and str(txt.get("api_enabled", "1")) == "1"
+        prev = found.get(ip)
+        if prev is not None and not prev.needs_local_api:
+            continue  # already known as readable
+        found[ip] = FoundDevice(kind, ip, "HomeWizard", name or ptype,
+                                needs_local_api=not enabled)
+    return list(found.values())
+
+
 # (ip, port) -> JSON body or None. Injected in tests.
 Probe = Callable[[str, int], Awaitable[object | None]]
 PortCheck = Callable[[str, int], Awaitable[bool]]
+# service type -> instances (ems.mdns.ServiceInstance). Blocking; run in a thread. None = no mDNS.
+Browse = Callable[[str], list]
 
 
 async def _port_open(ip: str, port: int) -> bool:
@@ -174,8 +215,11 @@ async def discover(
     port_open: PortCheck = _port_open,
     probe: Probe = _http_probe,
     concurrency: int = CONCURRENCY,
+    browse: Browse | None = None,
 ) -> dict:
-    """Sweep ``subnets`` and return ``{"devices": [...], "subnets": [...], "duration_ms": n}``."""
+    """Sweep ``subnets`` (plus, when ``browse`` is given, ask mDNS for HomeWizard meters) and
+    return ``{"devices": [...], "subnets": [...], "duration_ms": n}``. A meter the sweep could
+    read always wins over its mDNS entry."""
     started = time.monotonic()
     sem = asyncio.Semaphore(concurrency)
     hosts: list[str] = []
@@ -194,9 +238,23 @@ async def discover(
             return classify_homewizard(ip, body)
         return classify_indevolt(ip, body)
 
+    async def mdns() -> list[FoundDevice]:
+        if browse is None:
+            return []
+        try:
+            v1, v2 = await asyncio.gather(
+                asyncio.to_thread(browse, HW_MDNS_V1), asyncio.to_thread(browse, HW_MDNS_V2))
+        except Exception as exc:
+            _log.info("mDNS lookup failed (sweep results only): %s", exc)
+            return []
+        return homewizard_from_mdns(v1, v2)
+
     tasks = [check(ip, port) for ip in hosts for port in (HOMEWIZARD_PORT, INDEVOLT_PORT)]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    results, mdns_devices = await asyncio.gather(
+        asyncio.gather(*tasks, return_exceptions=True), mdns())
     devices = [r for r in results if isinstance(r, FoundDevice)]
+    seen = {d.ip for d in devices}
+    devices.extend(d for d in mdns_devices if d.ip not in seen)
     order = {"battery": 0, "p1": 1, "kwh": 2}
     devices.sort(key=lambda d: (order.get(d.kind, 9), ipaddress.IPv4Address(d.ip)))
     return {

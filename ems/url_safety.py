@@ -367,8 +367,10 @@ _PRIVATE_IPV4_MSG = (
 )
 
 
-def _is_rfc1918_v4(ip: ipaddress.IPv4Address) -> bool:
+def is_rfc1918_v4(ip: ipaddress.IPv4Address) -> bool:
+    """True for 10/8, 172.16/12 and 192.168/16 only (not loopback, link-local or 0/8)."""
     return any(ip in net for net in _RFC1918_V4)
+
 
 
 def normalize_private_ipv4(raw: str) -> str:
@@ -391,7 +393,7 @@ def normalize_private_ipv4(raw: str) -> str:
         raise ValueError(_PRIVATE_IPV4_MSG)
     if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_V4:
         raise ValueError(_PRIVATE_IPV4_MSG)
-    if not _is_rfc1918_v4(ip):
+    if not is_rfc1918_v4(ip):
         raise ValueError(_PRIVATE_IPV4_MSG)
     return str(ip)
 

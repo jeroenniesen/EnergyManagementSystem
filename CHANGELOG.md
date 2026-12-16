@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- **Exact daily kWh from the meters' own counters.** EMS now stores the cumulative kWh
+  registers your HomeWizard P1, solar and car meters already report, and builds each day's grid
+  import/export, solar and car kWh from "counter at midnight minus counter at the previous
+  midnight". Short loads between two 5-minute samples no longer go missing, and the P1's
+  low/normal tariff split is kept. Days without usable counters (gaps over two hours, a meter
+  reset) keep the old estimate; `energy_source` on each day says which was used. Starts from
+  the day you update; older days are not rewritten. Money figures still use the power samples
+  for now.
+- **Setup finds HomeWizard meters with "Local API" switched off.** Find devices also asks the
+  network (mDNS) for HomeWizard meters, and shows which meter needs "Local API" switched on in
+  the HomeWizard app instead of saying nothing was found. The question is sent only when you
+  press Find devices.
+
 - **Behaviour change — roles.** Only an **admin** can change settings now. A **user** can
   still use everything day to day: the dashboard, insights, chat, overrides, and the car tab
   (charging mode, car and schedule), vacation, season choice and heating-advice ticks. Everything
