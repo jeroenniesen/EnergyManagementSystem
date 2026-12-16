@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
+- **Follow energy flows more easily.** On the web and iPhone, the moving
+  dashes in the house diagram keep their place when power readings change.
+  On the web, the house stays in place as you switch between live readings
+  and your forecast.
+- **Move smoothly between views.** The web navigation highlights your
+  selected tab as you switch screens. On iPhone, short transitions help you
+  follow changes when you customize My day or expand a quick answer. The
+  interface respects your device’s reduced motion preference.
+- Update the EMS host for the web dashboard and install the new TestFlight
+  build for iPhone. Your settings and battery schedule stay the same.
+
 ## [0.16.0] - 2026-12-16
 
 - **Preview a battery plan in your house diagram.** On the web dashboard,
