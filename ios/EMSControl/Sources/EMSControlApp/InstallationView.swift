@@ -299,7 +299,7 @@ struct InstallationView: View {
                     Text("Example data. Changes last until you close Settings.")
                 } else if store.installationReadClient?.usesDeviceAuthentication == true {
                     Text("This paired phone can view settings. To make changes, sign in to EMS in your browser.")
-                } else if model.access == .readOnly {
+                } else if model.access != .admin {
                     Text("Read only")
                 }
             }

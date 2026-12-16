@@ -66,17 +66,12 @@ test.describe("reader read-only mode", () => {
     await expect(aiCheck).toBeDisabled();
     await expect(page.getByTestId("ai-check-readonly-hint")).toBeVisible();
 
-    // Settings: fields disabled, no save bar (a reader can never dirty a field to begin with), and
-    // the admin-only Access & security panel is absent.
+    // Two-role model: a non-admin (reader or user) has no Manage tab at all — the gear opens their
+    // own account. No Settings, no strategy switch, no save bar, no admin panels.
     await page.getByTestId("nav-manage").click();
-    // Strategy (top of Beheer since the dashboard redesign): season switch + grid-topup toggle
-    // are disabled (not removed — the current choice stays visible), with a hint explaining why.
-    const summerBtn = page.getByTestId("strategy-summer");
-    await expect(summerBtn).toBeVisible();
-    await expect(summerBtn).toBeDisabled();
-    await expect(page.getByTestId("strategy-readonly-hint")).toBeVisible();
-    await page.getByTestId("group-ui").click();
-    await expect(page.locator("#set-ui\\.theme")).toBeDisabled();
+    await expect(page.getByTestId("user-account")).toBeVisible();
+    await expect(page.getByTestId("manage-tab-settings")).toHaveCount(0);
+    await expect(page.getByTestId("strategy-summer")).toHaveCount(0);
     await expect(page.getByTestId("settings-savebar")).toHaveCount(0);
     await expect(page.getByTestId("admin-users")).toHaveCount(0);
     await expect(page.getByTestId("admin-invites")).toHaveCount(0);

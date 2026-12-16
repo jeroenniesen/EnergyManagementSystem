@@ -32,6 +32,8 @@ OPERATE_PATHS = frozenset({
     "/api/car/next-trip",
     "/api/ev/skip-today",
     "/api/notifications/read",
+    # Also in ADMIN_PATHS (two-role model) — listed here too so the legacy shared-token gate,
+    # which only knows this set, keeps token-gating them.
     "/api/trading/test-battery",
     "/api/trading/dry-run-reviewed",
     # #263: HA wizard probe/disconnect carry a long-lived token in the body.
@@ -39,6 +41,45 @@ OPERATE_PATHS = frozenset({
     "/api/consumers/ha/disconnect",
     "/api/consumers/advice/accept",
 })
+# Two-role model (S1, 2026-12): an admin may do everything, including all configuration; a user
+# may only USE the app (dashboard, insights, car, chat, overrides) and never anything behind the
+# Manage tab. POST /api/settings stays OPERATE at the gate because a few everyday controls outside
+# Manage write a setting; the handler (ems/web/api.py `post_settings`) then refuses, below ADMIN,
+# any key that is not in this fixed list. Everything else — secrets, endpoints, device addresses,
+# planner tuning, control/go-live, trading — needs ADMIN. Keep this list short: it is the whole
+# "user may change" surface for settings.
+USER_SETTINGS_KEYS = frozenset({
+    # Dashboard season switch (StrategyCard).
+    "strategy.mode",
+    "strategy.summer_grid_topup",
+    # Vacation card (web + iOS).
+    "away.start",
+    "away.end",
+    "away.pause_car_advice",
+    # Heating-advice "done" ticks (Insights).
+    "heating.done",
+    # Car tab (web + iOS): what the battery does while the car charges, the car and its schedule.
+    "control.hold_battery_when_car_charging",
+    "control.car_charging_battery_mode",
+    "control.car_discharge_w",
+    "ev.car_id",
+    "ev.battery_kwh",
+    "ev.schedule",
+})
+
+
+# The safe direction of the control floors stays open to anyone who may operate: back to Watch
+# only, or operational control off. Never worse than "no EMS" (CLAUDE.md fail safe).
+_SAFE_DIRECTION = {"control.dry_run": True, "control.operational": False}
+
+
+def settings_keys_need_admin(body: dict) -> list[str]:
+    """The keys of a settings write that only an admin may change (sorted; empty = user may)."""
+    return sorted(
+        str(k) for k, v in body.items()
+        if k not in USER_SETTINGS_KEYS
+        and not (k in _SAFE_DIRECTION and v is _SAFE_DIRECTION[k])
+    )
 # Mutating HTTP verbs — only these can require OPERATE on an OPERATE_PATHS member; reads (GET/
 # HEAD/OPTIONS) of the same path are VIEW (mirrors api.py's own _WRITE_METHODS).
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -59,6 +100,11 @@ _ADMIN_PREFIXES = ("/api/users", "/api/invites", "/api/remote")
 # access token may ever trigger a restart, only an interactive admin.
 ADMIN_PATHS = frozenset({
     "/api/export/package",
+    # Two-role model: these sit behind Manage (HA wizard) or arm trading — configuration, so ADMIN.
+    "/api/consumers/ha/test-connection",
+    "/api/consumers/ha/disconnect",
+    "/api/trading/test-battery",
+    "/api/trading/dry-run-reviewed",
     "/api/system/restart",
     "/api/setup/settings",
     # Onboarding LAN sweep: read-only, but it probes the home network — owner only.

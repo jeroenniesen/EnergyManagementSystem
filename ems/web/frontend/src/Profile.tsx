@@ -9,9 +9,13 @@ import { LANGS, useI18n, type Lang } from "./i18n";
 export function Profile({
   user,
   identityAuth,
+  canManage = true,
 }: {
   user: { username: string; role: string } | null;
   identityAuth: boolean;
+  // Two-role model: a non-admin has no Settings, so the links into it are left out (the phone
+  // pairing is shown right below this panel instead — see UserAccount in Manage.tsx).
+  canManage?: boolean;
 }) {
   const { s, lang, setLang } = useI18n();
   const [failed, setFailed] = useState(false);
@@ -73,6 +77,8 @@ export function Profile({
           </p>
         )}
       </fieldset>
+      {canManage && (
+        <>
       <section className="profile-lang" aria-labelledby="profile-appearance-title">
         <h3 id="profile-appearance-title" className="settings-group-title">
           {lang === "nl" ? "Weergave" : "Appearance"}
@@ -88,6 +94,8 @@ export function Profile({
           {pairing.link}
         </a>
       </section>
+        </>
+      )}
     </section>
   );
 }

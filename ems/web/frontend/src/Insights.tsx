@@ -428,12 +428,15 @@ function GasPanel({ gas, partial }: { gas: GasSummary; partial: boolean }) {
 
 export function Insights({
   canOperate = true,
+  canManage = true,
   initialPeriod = "day",
   openOpportunities = false,
   onOpenSettings,
   onOpenTrading,
 }: {
   canOperate?: boolean;
+  // Two-role model: applying a tweak to live settings (week digest, what-if) is admin-only.
+  canManage?: boolean;
   initialPeriod?: Period;
   // #opportunities (the former Kansen tab) lands here with the full list open.
   openOpportunities?: boolean;
@@ -619,7 +622,7 @@ export function Insights({
             <h3 className="card-title flow-title">{MONEY_T.actTitle}</h3>
             {report && !error && <CostTips costs={report.costs} />}
             {/* The weekly digest keeps its own week stepper and its one-tap tweak (#337). */}
-            <WeekDigest canOperate={canOperate} />
+            <WeekDigest canOperate={canManage} />
             {report && !error && hasData && report.gas && (
               <HeatingAdvice
                 gas={report.gas}
@@ -642,8 +645,8 @@ export function Insights({
               </summary>
               {oppsOpen && (
                 <Opportunities
-                  canOperate={canOperate}
-                  onOpenSettings={onOpenSettings ?? (() => undefined)}
+                  canOperate={canManage}
+                  onOpenSettings={onOpenSettings}
                   onOpenTrading={onOpenTrading}
                 />
               )}
