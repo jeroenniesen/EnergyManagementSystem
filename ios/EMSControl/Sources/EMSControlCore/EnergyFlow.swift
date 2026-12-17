@@ -43,6 +43,14 @@ public struct EnergyFlow: Sendable, Equatable {
         }
     }
 
+    public init(example: GoalPriceExample.Moment) {
+        solar = -example.solarW
+        grid = -example.gridW
+        battery = -example.batteryW
+        home = example.loadW
+        car = nil
+    }
+
     private init(slot: StorySlot) {
         solar = slot.solarW >= 0 ? -slot.solarW : nil
         grid = -slot.gridW
@@ -115,11 +123,19 @@ public struct EnergyFlow: Sendable, Equatable {
     public static func frames(_ story: EnergyStorySnapshot) -> [Frame] {
         guard story.window == "next" else { return [] }
         var unique = [Date: Frame]()
+        // Forecast levels belong to the end of each quarter. Show the level
+        // at the selected start time without bridging gaps in the plan.
+        var ends = [Date: Double]()
+        let now = story.now.flatMap(ISOTimestamp.parse)
         for (slots, measured) in [(story.slots, false), (story.recent, true)] {
             for slot in slots {
                 guard let time = ISOTimestamp.parse(slot.start) else { continue }
+                let end = time.addingTimeInterval(15 * 60)
+                if !measured { ends[end] = slot.socPct }
+                let initial = now.map { time <= $0 && $0 < end } == true ? story.currentSocPct : nil
                 unique[time] = Frame(time: time, measured: measured, flow: EnergyFlow(slot: slot),
-                                     soc: slot.socPct, price: slot.eurPerKwh, action: slot.action)
+                                     soc: measured ? slot.socPct : (ends[time] ?? initial),
+                                     price: slot.eurPerKwh, action: slot.action)
             }
         }
         return unique.values.sorted { $0.time < $1.time }

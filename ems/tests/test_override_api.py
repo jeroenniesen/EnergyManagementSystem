@@ -791,3 +791,35 @@ def test_timed_goal_waits_for_evidence_without_extending_control(tmp_path):
         assert not c.get(path).json()["scheduled"]
         assert svc._ctx.must_charge_box["rec"] is None
         assert svc._ctx.must_charge_box["progress"]["state"] == "missed"
+
+
+def test_price_example_keeps_original_limit_and_live_plan(tmp_path):
+    app, clock, reader, fresh = _indevolt_goal_app(tmp_path, operational=True)
+    with TestClient(app) as client:
+        svc = app.state.control_service
+        svc._settings["control.operational"] = True
+        key = "planner.must_charge_max_price_eur_per_kwh"
+        svc._settings[key] = 0.30
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        assert client.post("/api/override/must-charge", json={
+            "target_soc": 50, "deadline": "16:00", "keep_until_deadline": True,
+        }).status_code == 200
+        # Only the startup probe. The comparison itself does not query the driver.
+        assert reader.read_keys.call_count == 1
+        goal = client.get("/api/battery-plan").json()["graph"]["goal_progress"]
+        assert goal["state"] == "risk" and goal["reason"] == "price", goal
+        example = goal["price_example"]
+        assert example["current_limit"] == 0.30 and example["example_limit"] == 0.35
+        assert example["moment"]["grid_w"] > 0
+        assert example["moment"]["battery_w"] < 0
+        assert example["ready_at"] < goal["deadline"]
+        assert example["forecast"][-1]["soc_pct"] >= 50
+        assert example["import_delta_kwh"] > 0 and example["cost_delta_eur"] > 0
+        assert svc._settings[key] == 0.30
+        deadline = datetime.fromisoformat(goal["deadline"])
+        assert not any(s.intent == BatteryIntent.GRID_CHARGE_TO_TARGET
+                       for s in svc.current_plan(clock.instant)[2].slots if s.start < deadline)
+        assert client.get("/api/battery-plan").json()["graph"]["goal_progress"] == goal
+        assert client.delete("/api/override/must-charge").status_code == 200
+        assert not client.get("/api/battery-plan").json()["graph"].get("goal_progress")

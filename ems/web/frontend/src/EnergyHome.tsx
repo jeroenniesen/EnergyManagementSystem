@@ -3,21 +3,11 @@ import { GoalProgress, type Progress } from "./GoalProgress";
 import { GoalCaption, GoalMarks } from "./ChargeGoal";
 import type { ChargeGoal, EnergyStoryData } from "./EnergyStory";
 import { currentFlows, flowFrames, type Channel, type Frame, type Meter } from "./energyFlow";
-import { Icon, type IconName } from "./icons";
+import { Icon } from "./icons";
 import { locale } from "./i18n";
-import { useSky } from "./SkyBackdrop";
-import day from "./assets/home/day.webp";
-import dusk from "./assets/home/dusk.webp";
-import night from "./assets/home/night.webp";
+import { channels, HouseDrawing } from "./HouseDrawing";
 
 const tr = (nl: string, en: string) => (locale().startsWith("nl") ? nl : en);
-const channels: { key: Channel; icon: IconName; x: number; y: number; arrow: number; color: string }[] = [
-  { key: "solar", icon: "solar", x: 89, y: 43, arrow: 103, color: "#e5a029" },
-  { key: "grid", icon: "grid", x: 311, y: 43, arrow: 103, color: "#5596d7" },
-  { key: "battery", icon: "battery-level", x: 64, y: 202, arrow: 43, color: "#12a387" },
-  { key: "car", icon: "car", x: 336, y: 202, arrow: 43, color: "#ce7498" },
-  { key: "home", icon: "home", x: 200, y: 219, arrow: 24, color: "#008974" },
-];
 const clock = (t: number) =>
   new Date(t).toLocaleString(locale(), {
     weekday: "short",
@@ -74,58 +64,6 @@ function description(key: Channel, w: number | null, combined: boolean) {
           ? tr("De batterij slaat energie op.", "The battery is storing energy.")
           : tr("De batterij levert energie.", "The battery is supplying power.");
   }
-}
-
-function Wire({ channel, watts }: { channel: (typeof channels)[number]; watts: number | null }) {
-  const pulse = useRef<SVGLineElement>(null);
-  const speed = 1 + Math.min(Math.abs(watts ?? 0), 9000) * 0.00035;
-  // Changing CSS duration would rescale all elapsed time, making each new
-  // measurement jump. Change just the rate of the existing dash animation.
-  function syncSpeed() {
-    pulse.current?.getAnimations?.()[0]?.updatePlaybackRate?.(speed);
-  }
-  useEffect(syncSpeed, [speed]);
-  const { x, y, arrow, color } = channel;
-  const dx = x - 200,
-    dy = y - 154;
-  const width = watts ? 2.1 + Math.min(Math.abs(watts) / 1000, 6) * 0.32 : 1.2;
-  const line = { x1: 0, y1: 0, x2: Math.hypot(dx, dy), y2: 0 };
-  return (
-    <g
-      transform={`translate(200 154) rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`}
-      strokeLinecap="round"
-      fill="none"
-    >
-      <line {...line} stroke="var(--panel)" strokeWidth={width + 2.6} opacity=".78" />
-      <line
-        {...line}
-        stroke={watts ? color : "var(--muted)"}
-        opacity={watts ? 1 : 0.55}
-        strokeWidth={width}
-        strokeDasharray={watts ? undefined : "3 5"}
-      />
-      {!!watts && (
-        <>
-          <line
-            {...line}
-            ref={pulse}
-            className="flow-pulse"
-            onAnimationStart={syncSpeed}
-            stroke="#fff"
-            strokeWidth={width - 0.7}
-            strokeDasharray="2 14"
-            style={{
-              animationDirection: watts > 0 ? "normal" : "reverse",
-            }}
-          />
-          <g transform={`translate(${arrow} 0) rotate(${watts < 0 ? 180 : 0})`} strokeLinejoin="round">
-            <path d="M-3 -4L3 0L-3 4" stroke="var(--panel)" strokeWidth="4" />
-            <path d="M-3 -4L3 0L-3 4" stroke="var(--text)" strokeWidth="2.1" />
-          </g>
-        </>
-      )}
-    </g>
-  );
 }
 
 function FlowChart({ frames, index, pick, goal }: { goal?: ChargeGoal | null; frames: Frame[]; index: number; pick: (i: number) => void }) {
@@ -245,7 +183,9 @@ export function useEnergyPreview(story: EnergyStoryData | null, goal?: ChargeGoa
       const el = scene.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+      // A visible illustration is enough. Never recenter because a footer extends below the fold.
+      const house = el.querySelector(".flow-scene")?.getBoundingClientRect() ?? rect;
+      if (house.bottom < 64 || house.top >= window.innerHeight) {
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         el.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
       }
@@ -255,6 +195,28 @@ export function useEnergyPreview(story: EnergyStoryData | null, goal?: ChargeGoa
 }
 
 export type EnergyPreview = ReturnType<typeof useEnergyPreview>;
+
+function FlowComparison({ live, meter, preview }: {
+  live: ReturnType<typeof currentFlows>; meter: Meter; preview: EnergyPreview;
+}) {
+  const other = preview.frame ?? preview.frames.find(f => f.kind === "forecast" && f.time > Date.now());
+  if (!other) return null;
+  const level = (n?: number | null) => n == null ? "—" : Math.floor(n) + "%";
+  const price = (n?: number | null) => n == null ? "—" : "€ " + number(n, 2);
+  const grid = (n: number | null) => n == null || n === 0 ? power(n) : label("grid", n) + " " + power(n);
+  return <table className="flow-compare" data-testid="flow-compare">
+    <thead><tr>
+      <th scope="col">{preview.frame ? tr("Vergelijk met nu", "Compare with now") : tr("Straks", "Next")}</th>
+      <th scope="col">{tr("Nu", "Now")}</th>
+      <th scope="col">{clock(other.time)}</th>
+    </tr></thead>
+    <tbody>
+      <tr><th scope="row">{tr("Batterij", "Battery")}</th><td>{level(live.battery == null ? null : meter.soc_pct)}</td><td>{level(other.soc)}</td></tr>
+      <tr><th scope="row">{tr("Net", "Grid")}</th><td>{grid(live.grid)}</td><td>{grid(other.flows.grid)}</td></tr>
+      <tr><th scope="row">{tr("Prijs/kWh", "Price/kWh")}</th><td>{price(preview.livePrice)}</td><td>{price(other.price)}</td></tr>
+    </tbody>
+  </table>;
+}
 
 export function EnergyHome({
   meter,
@@ -276,8 +238,8 @@ export function EnergyHome({
   const { frames, frame, index, start, enough, playing, setPlaying, setPicked, scene } = preview;
   const [detail, setDetail] = useState<Channel>();
   const [motion, setMotion] = useState(true);
-  const { phase, cloudFraction } = useSky(frame ? new Date(frame.time) : undefined);
-  const flows = frame?.flows ?? currentFlows(meter, freshness);
+  const live = currentFlows(meter, freshness);
+  const flows = frame?.flows ?? live;
   const now = simulated ? tr("Simulatie", "Simulation") : tr("Nu", "Now");
   const title = frame ? frameTitle(frame) : now;
   const soc = frame ? frame.soc : flows.battery == null ? null : meter.soc_pct;
@@ -293,14 +255,7 @@ export function EnergyHome({
         ].filter(Boolean).join(" · ")}</span>
       </div>
       <div className="flow-scene">
-        <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
-          style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />
-        <svg viewBox="0 0 400 252" aria-hidden="true">
-          {channels.map((c) => (
-            <Wire key={c.key} channel={c} watts={c.key === "battery" && Math.abs(flows.battery ?? Infinity) <= 50 ? 0 : flows[c.key]} />
-          ))}
-          <circle cx="200" cy="154" r="6" fill="#077b6b" stroke="#f8ffff" strokeWidth="2.5" />
-        </svg>
+        <HouseDrawing flows={flows} time={frame?.time} />
         {channels.map(({ key, icon, color }) => (
           <button
             type="button"
@@ -323,6 +278,7 @@ export function EnergyHome({
           </button>
         ))}
       </div>
+      <FlowComparison live={live} meter={meter} preview={preview} />
       <div className="flow-tools">
         <div className="flow-actions glass-bar">
           <button

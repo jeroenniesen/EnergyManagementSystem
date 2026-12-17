@@ -9,6 +9,7 @@ from ems.planner.projection import BatteryModel, project_energy
 def charge_goal(
     rec: MustChargeOverride | None, fp: dict, model: BatteryModel, *,
     watch_only: bool, paused: bool, warning: str | None,
+    import_samples: dict | None = None,
 ) -> dict | None:
     now = fp["now"]
     if rec is None or now >= min(rec.deadline, rec.expires):
@@ -40,10 +41,15 @@ def charge_goal(
         if slot.start > cursor or sample.start != slot.start or slot.slot_end <= cursor:
             return goal
         end = min(slot.slot_end, deadline)
-        next_level = project_energy(
+        projected = project_energy(
             [slot], start_soc_pct=level, solar_w_by={slot.start: sample.solar_w},
             load_w_by={slot.start: sample.load_w}, model=model, slot=end - cursor,
-        )[0].soc_pct
+        )[0]
+        if import_samples is not None:
+            # Account only for the remaining part of this quarter through the deadline.
+            hours = (end - cursor).total_seconds() / 3600
+            import_samples[slot.start] = (max(0, projected.grid_w) * hours / 1000, projected)
+        next_level = projected.soc_pct
         # The timed request keeps a reached target protected on later replans.
         if rec.keep_until_deadline and level >= target:
             next_level = max(target, next_level)
@@ -83,3 +89,43 @@ def charge_goal(
             points=points,
         )
     return goal
+
+
+def price_comparison(rec, now, soc, model, base, trial, cap, higher):
+    """Compare gross imports to the same deadline. Omit incomplete or unequal inputs."""
+    runs = []
+    for plan, samples, prices in (base, trial):
+        if not samples:
+            return None
+        imports = {}
+        graph = charge_goal(
+            rec, dict(now=now, current_soc=soc, plan=plan, projected=samples),
+            model, watch_only=False, paused=False, warning=None, import_samples=imports,
+        )
+        if not graph or graph["state"] != ("planned" if runs else "shortfall"):
+            return None
+        tariffs = {p.start: p.eur_per_kwh for p in prices}
+        if not imports.keys() <= tariffs.keys():
+            return None
+        inputs = {s.start: (tariffs[s.start], s.load_w, s.solar_w)
+                  for s in samples if s.start in imports}
+        runs.append((imports, inputs, graph))
+    (before, inputs, _), (after, other, example) = runs
+    if inputs != other:
+        return None
+    diff = {t: after[t][0] - before[t][0] for t in before}
+    start = next((t for t, kwh in diff.items()
+                  if kwh > 0 and after[t][1].battery_w < 0 and cap < inputs[t][0] <= higher), None)
+    if start is None:
+        return None
+    sample = after[start][1]
+    return {
+        "moment": {
+            "ts": max(start, now).isoformat(), "battery_w": sample.battery_w,
+            "grid_w": sample.grid_w, "solar_w": sample.solar_w, "load_w": sample.load_w,
+        },
+        "current_limit": cap, "example_limit": higher, "ready_at": example["ready_at"],
+        "import_delta_kwh": round(sum(diff.values()), 3),
+        "cost_delta_eur": round(sum(diff[t] * inputs[t][0] for t in diff), 2),
+        "forecast": example["points"],
+    }

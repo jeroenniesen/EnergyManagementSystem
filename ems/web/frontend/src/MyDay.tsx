@@ -120,14 +120,17 @@ function Step({ when, title, why, live, children, preview, target, active, compa
   preview?: EnergyPreview; target?: Frame | null; active?: boolean; compact?: boolean;
 }) {
   const selected = live ? !preview?.frame : active ?? (!!target && preview?.frame === target);
+  const level = target?.soc != null && !title.includes("%") ? Math.floor(target.soc) + "%" : "";
   return <li className={selected ? "is-current" : compact ? "is-compact" : ""}>
     <span>{when}</span>
     <div>
       {preview && target !== undefined ? (
         <button type="button" className="step-preview" aria-controls="energy-home"
-          aria-pressed={selected} aria-label={when + " · " + title}
+          aria-pressed={selected}
           onClick={() => preview.reveal(target)}>
-          <b>{title}</b><span aria-hidden="true"> ›</span>
+          <span className="sr-only">{when} · </span><b>{title}</b>
+          {level && <span className="step-level"> {level}</span>}
+          <span aria-hidden="true"> ›</span>
         </button>
       ) : <b>{title}</b>}
       {why && <p>{why}</p>}{children}
@@ -156,6 +159,9 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
   const charge = waits && goal.charge_start ? at(goal.charge_start) : undefined;
   const deadline = goal && !paused && !locked && ["planned", "shortfall"].includes(goal.state)
     ? at(goal.deadline) : undefined;
+  const ready = goal?.state === "planned" && goal.ready_at && !locked && !paused
+    && Date.parse(goal.ready_at) > now && Date.parse(goal.ready_at) < Date.parse(goal.deadline)
+    && goal.ready_at !== goal.charge_start ? goal.ready_at : null;
   const why = !plan ? tr("Het plan wordt opgehaald.", "Waiting for the plan.")
     : paused ? tr("EMS wacht tot het weer veilig kan sturen.", "EMS is waiting until it can safely take control.")
     : locked ? tr("Je handmatige keuze gaat voor op het automatische plan.", "Your manual choice overrides the automatic plan.")
@@ -195,6 +201,9 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
       </Step>
       {waits && goal?.charge_start && <Step when={time(goal.charge_start)} preview={preview} target={charge && (charge.flows.battery ?? 0) > 0 ? charge : undefined} title={tr("Gepland laden", "Planned charging")}
         why={tr("EMS koos dit moment om je doel te halen binnen je prijsgrens.", "EMS chose this time to reach your target within your price limit.")} />}
+      {ready && goal && <Step when={time(ready)} preview={preview} target={at(ready)}
+        title={tr("Verwacht", "Forecast") + " · " + goal.target_soc_pct + "%"}
+        why={tr("Je doel is dan naar verwachting bereikt.", "Your battery is expected to reach your target then.")} />}
       {goal && <Step when={time(goal.deadline)} preview={preview} target={deadline} title={tr("Jouw laaddoel", "Your charge target") + " · " + goal.target_soc_pct + "%"}
         why={goalStatus(goal)} />}
       {!goal && next.map((block, i) => {

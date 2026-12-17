@@ -1436,7 +1436,20 @@ public struct GoalUpdate: Codable, Equatable, Sendable {
     public let deadline: String?
 }
 
+public struct GoalPriceExample: Codable, Equatable, Sendable {
+    public struct Moment: Codable, Equatable, Sendable {
+        public let ts: String
+        public let batteryW, gridW, solarW, loadW: Double
+    }
+    public let moment: Moment?
+    public let currentLimit, exampleLimit, importDeltaKwh, costDeltaEur: Double
+    public let readyAt: String
+    public let forecast: [BatteryPlanPoint]
+}
+
 public struct GoalProgress: Codable, Equatable, Sendable {
+    public let priceExample: GoalPriceExample?
+    public let reason: String?
     public let state: String
     public let deadline: String
     public let created: String

@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { HouseDrawing } from "./HouseDrawing";
 import { apiFetch } from "./auth";
 import { goalTime } from "./ChargeGoal";
-import { tr } from "./i18n";
+import { locale, tr } from "./i18n";
 import "./goalProgress.css";
 
 const BatteryDay = lazy(() => import("./BatteryDay"));
@@ -10,7 +11,12 @@ type Point = { ts: string; soc_pct: number };
 type Update = { power_w?: number | null; charge_start?: string | null; state: string; reason?: string | null; ready_at?: string | null;
   soc_pct?: number | null; projected_pct?: number | null };
 type Preview = Update & { suggested_hhmm?: string; suggested_pct?: number | null; deadline: string };
+type PriceExample = {
+  moment?: { ts: string; battery_w: number; grid_w: number; solar_w: number; load_w: number };
+  current_limit: number; example_limit: number; cost_delta_eur: number;
+  import_delta_kwh: number; ready_at: string; forecast: Point[] };
 export type Progress = Preview & { target_soc_pct: number; expected_pct?: number | null;
+  price_example?: PriceExample | null;
   created: string; updated: string; actual: Point[]; original: Point[]; forecast: Point[];
   events: (Update & {ts: string})[] };
 
@@ -85,7 +91,38 @@ export function GoalPreview({ target, deadline, choose, later }: {
   </div>;
 }
 
-function Curves({ p }: {p: Progress}) {
+const money = (v: number) => v.toLocaleString(locale(), { style: "currency", currency: "EUR" });
+function PriceComparison({ example, target }: { example: PriceExample; target: number }) {
+  const [open, setOpen] = useState(false);
+  const moment = example.moment;
+  const watts = (v: number) => Math.round(v).toLocaleString(locale()) + " W";
+  return <section className="gp-example" data-testid="goal-example">
+    <strong>{tr("Voorbeeld met hogere prijsgrens", "Higher price limit example")}</strong>
+    <div>{money(example.current_limit)} → {money(example.example_limit)}/kWh</div>
+    <div className="gp-row"><span>{tr("Verwacht", "Forecast")}</span><b>{pct(target)} · {goalTime(example.ready_at)}</b></div>
+    <div className="gp-row"><span>{tr("Verschil in inkoop", "Import change")}</span>
+      <b>{example.import_delta_kwh.toLocaleString(locale(), {maximumFractionDigits: 2})} kWh</b></div>
+    <div className="gp-row"><span>{tr("Verschil in kosten", "Cost change")}</span><b>{money(example.cost_delta_eur)}</b></div>
+    {moment && <>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? tr("Sluit voorbeeld", "Close example") : tr("Bekijk voorbeeld in huis", "Preview in the house")}
+      </button>
+      {open && <div className="gp-sample">
+        <div className="flow-scene">
+          <HouseDrawing time={Date.parse(moment.ts)} flows={{ battery: -moment.battery_w, grid: -moment.grid_w,
+            solar: -moment.solar_w, home: moment.load_w, car: null }} />
+        </div>
+        <div><b>{goalTime(moment.ts)}</b><br/>
+          {tr("Uit het net ", "From grid ")}{watts(moment.grid_w)}<br/>
+          {tr("Laden ", "Charging ")}{watts(-moment.battery_w)}</div>
+      </div>}
+    </>}
+    <small>{tr("De oranje lijn is een schatting tot je eindtijd. Je instellingen blijven gelijk.",
+      "The orange line is an estimate up to your deadline. Your settings stay the same.")}</small>
+  </section>;
+}
+
+function Curves({ p, example }: {p: Progress; example?: PriceExample | null}) {
   const start = Date.parse(p.created), end = Date.parse(p.deadline);
   const x = (ts: string) => Math.min(314, 6 + 308 * (Date.parse(ts)-start) / Math.max(1,end-start));
   const y = (v: number) => 126 - v * 1.18;
@@ -93,6 +130,8 @@ function Curves({ p }: {p: Progress}) {
     <svg viewBox="0 0 320 134" width="100%" role="img" aria-label={tr("Laadverloop", "Charge progress")}>
       {[0,25,50,75,100].map(v=><path key={v} d={"M6 "+y(v)+"h308"} stroke="currentColor" opacity=".14"/>)}
       <path d={"M6 "+y(p.target_soc_pct)+"H314V126"} stroke="currentColor" opacity=".55" fill="none" strokeDasharray="2 4"/>
+      {example && <polyline strokeWidth="2" fill="none" stroke="#dc912e" strokeDasharray="3 3"
+        points={example.forecast.map(v=>x(v.ts)+","+y(v.soc_pct)).join(" ")} />}
       {[p.original,p.forecast,p.actual].map((line,i)=><g key={i} fill="none" stroke={["var(--muted)","#519fee","var(--accent-text)"][i]}>
         <polyline strokeWidth={i===2?3:2} strokeDasharray={["3 4","7 3","none"][i]}
           points={line.map(v=>x(v.ts)+","+y(v.soc_pct)).join(" ")} />
@@ -100,8 +139,12 @@ function Curves({ p }: {p: Progress}) {
       </g>)}
     </svg>
     <div className="gp-row"><span>{goalTime(p.created)}</span><span>{pct(p.target_soc_pct)} · {goalTime(p.deadline)}</span></div>
-    <small>{tr("··· Eerste plan", "··· Original plan")}　<b>{tr("━━ Gemeten", "━━ Measured")}</b>
-      {!!p.forecast.length && <span>　{tr("– – Verwacht", "– – Forecast")}</span>}</small>
+    <small>
+      {!!p.original.length && <span>{tr("··· Eerste plan", "··· Original plan")}　</span>}
+      {!!p.actual.length && <b>{tr("━━ Gemeten", "━━ Measured")}　</b>}
+      {!!p.forecast.length && <span>{tr("– – Verwacht", "– – Forecast")}　</span>}
+      {example && <span>{tr("· · Voorbeeld", "· · Example")}</span>}
+    </small>
   </>;
 }
 
@@ -109,12 +152,23 @@ export function GoalProgress({ p, edit }: {p: Progress; edit: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [day, showDay] = useState(false);
   const title = tr("Laaddoel", "Charge target") + " · " + pct(p.target_soc_pct) + " · " + goalTime(p.deadline);
+  const example = p.state === "risk" && p.reason === "price" ? p.price_example : null;
+  const first = p.events[0]?.ready_at;
+  const last = p.events.at(-1);
+  const cause = p.reason ?? (last?.state === p.state ? last.reason : null);
+  const context = cause && (["risk","adjusted","paused"].includes(p.state) || cause === "recovered")
+    ? explain({ ...p, reason: cause }) : null;
   const slack = p.ready_at && Math.trunc((Date.parse(p.deadline)-Date.parse(p.ready_at))/60000);
   return <>
     <button className="gp-summary" type="button" aria-haspopup="dialog" data-state={p.state}
       onClick={()=>dialog.current?.showModal()}>
-      <span><strong>{title}</strong><br/>{estimate(p)}</span>
+      <span><strong>{title}</strong><br/>{estimate(p)}
+        {typeof slack === "number" && slack > 0 && ["on_track","adjusted"].includes(p.state) &&
+          <> · {slack}{tr(" min speling", " min to spare")}</>}
+      </span>
       <span>{(p.ready_at || (p.state==="risk" && p.projected_pct!=null)) && label(p.state)} ›</span>
+      {context && <span className="gp-context">{context}</span>}
+      {example && <strong>{tr("Vergelijk een hogere prijsgrens", "Compare a higher price limit")} ›</strong>}
     </button>
     {createPortal(<dialog className="gp-dialog" ref={dialog} aria-label={title}>
       <div className="gp-row"><h2>{title}</h2><button type="button" onClick={()=>dialog.current?.close()}>{tr("Sluit","Close")}</button></div>
@@ -126,7 +180,11 @@ export function GoalProgress({ p, edit }: {p: Progress; edit: () => void}) {
           {p.expected_pct != null && <div>{tr("Nu verwacht volgens het eerste plan", "Expected now in the original plan")} · {pct(p.expected_pct)}</div>}
         </div>
       </div>
-      <Curves p={p}/>
+      {context && <p>{context}</p>}
+      {first && p.ready_at && goalTime(first) !== goalTime(p.ready_at) &&
+        <div className="gp-row">{tr("Verwachte eindtijd", "Estimated finish")}<b>{goalTime(first)} → {goalTime(p.ready_at)}</b></div>}
+      {example && <PriceComparison example={example} target={p.target_soc_pct}/>}
+      <Curves p={p} example={example}/>
       <h3>{tr("Wat doet EMS?", "What is EMS doing?")}</h3>
       <ol>{p.events.map((e,i)=><li key={i}><strong>{goalTime(e.ts)} · {label(e.state)}</strong>
         {!!e.power_w && <div>{tr("Laden met ", "Charging at ")}{Math.round(e.power_w)} W</div>}

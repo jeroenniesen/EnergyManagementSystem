@@ -40,16 +40,24 @@ export type Frame = {
 export function flowFrames(story: EnergyStoryData | null): Frame[] {
   if (story?.window !== "next") return [];
   const byTime = new Map<number, Frame>();
+  // A projection stores the level at quarter end. The house shows the start
+  // of the selected quarter. Never carry the level across a missing interval.
+  const ends = new Map<number, number | null>();
+  const quarter = 15 * 60_000;
+  const now = Date.parse(story.now);
   // The recorded part wins at the join. Never infer an EV split from combined load.
   for (const kind of ["forecast", "measured"] as const) {
     for (const slot of (kind === "forecast" ? story.slots : story.recent) ?? []) {
       const time = Date.parse(slot.start);
       if (!Number.isFinite(time)) continue;
+      const measured = kind === "measured";
+      if (!measured) ends.set(time + quarter, finite(slot.soc_pct));
+      const initial = time <= now && now < time + quarter ? finite(story.current_soc_pct) : null;
       byTime.set(time, {
         time,
         kind,
         action: slot.action,
-        soc: finite(slot.soc_pct),
+        soc: measured ? finite(slot.soc_pct) : (ends.get(time) ?? initial),
         price: finite(slot.eur_per_kwh),
         flows: {
           solar: source(demand(slot.solar_w)),

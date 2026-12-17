@@ -333,7 +333,52 @@ struct BatteryTimeline: View, DayPresentation {
         if let detail = entry.detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
     }
 
-    @ViewBuilder private func row(_ entry: Entry) -> some View {
+    private func level(for entry: Entry, live: EnergyFlow) -> Double? {
+        if entry.step == nil {
+            return live.battery == nil ? nil : snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+        }
+        // Never substitute the requested percentage for a missing forecast.
+        return target(for: entry)?.batteryLevel(goal: goal)
+    }
+
+    private func compactTimes(_ entries: [Entry], live: EnergyFlow) -> some View {
+        HStack(alignment: .top, spacing: 3) {
+            ForEach(entries) { entry in
+                let active = entry.isActive(selected)
+                let level = level(for: entry, live: live)
+                Button { pick(target(for: entry)) } label: {
+                    VStack(spacing: 3) {
+                        Text(entry.time).font(.caption).foregroundStyle(active ? themeColor(theme.accent) : .secondary)
+                        Text(level.map { $0.rounded(.down).formatted(.number) + "%" } ?? "—")
+                            .font(.subheadline.bold())
+                    }
+                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(themeColor(theme.accent).opacity(active ? 0.13 : 0),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        if active {
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(themeColor(theme.accent).opacity(0.55), lineWidth: 1)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(entry.time + " · " + entry.title)
+                .accessibilityValue(percent(level))
+                .accessibilityHint(Text("Show this time in the house"))
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier(entry.id)
+            }
+        }
+        .animation(EMSMotion.feedback(reduceMotion), value: selected?.time)
+    }
+
+    @ViewBuilder private func row(_ entry: Entry, live: EnergyFlow) -> some View {
         let target = target(for: entry)
         let enabled = entry.step == nil || target != nil
         let active = entry.isActive(selected)
@@ -360,6 +405,11 @@ struct BatteryTimeline: View, DayPresentation {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(entry.title).font(.subheadline.weight(.semibold))
                             .foregroundStyle(active ? tint : themeColor(theme.text))
+                        if wide, !size.isAccessibilitySize, let value = level(for: entry, live: live),
+                           entry.id != "myDay.ready", entry.id != "myDay.deadline" {
+                            Spacer(minLength: 0)
+                            Text(percent(value)).font(.caption.bold()).monospacedDigit().foregroundStyle(tint)
+                        }
                         if enabled {
                             Image(systemName: active ? "checkmark.circle.fill" : "chevron.right")
                                 .font(.caption).frame(width: 14).foregroundStyle(tint).accessibilityHidden(true)
@@ -404,9 +454,9 @@ struct BatteryTimeline: View, DayPresentation {
         let plan = snapshot.batteryPlan
         let flow = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
         return VStack(alignment: .leading, spacing: 0) {
-            if wide {
+            if wide || !size.isAccessibilitySize {
                 HStack {
-                    Text("Your battery today").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(wide ? "Your battery today" : "Battery plan").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 4)
                     if !store.isStale {
                         Button {
@@ -431,7 +481,13 @@ struct BatteryTimeline: View, DayPresentation {
                             proxy.frame(in: .scrollView).maxY < 44
                         } action: { previewAboveViewport = $0 }
                 }
-                ForEach(entries) { entry in row(entry) }
+                // Keep all non-interactive explanations and large text in the full list.
+                if !wide, !expanded, size <= .xLarge, entries.count > 1,
+                   entries.allSatisfy({ $0.step == nil || target(for: $0) != nil }) {
+                    compactTimes(entries, live: flow)
+                } else {
+                    ForEach(entries) { entry in row(entry, live: flow) }
+                }
                 // A changing explanation below the list never displaces the next tap.
                 if !expanded, let active = entries.first(where: { $0.isActive(selected) }) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -555,11 +611,15 @@ struct BatteryTimeline: View, DayPresentation {
                         HStack(spacing: 4) {
                             Image(systemName: "battery.75percent")
                                 .accessibilityLabel("Battery")
-                            Text(percent(level) + " · " + flowPower(flow.battery))
+                            let current = live.battery == nil ? nil : snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+                            let comparison = selected == nil ? "" : percent(current) + " → "
+                            Text(comparison + percent(selected == nil ? current : level))
                                 .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.78)
                         }
                         .font(.subheadline.bold()).monospacedDigit()
-                        Text("View house").font(.footnote.bold()).foregroundStyle(themeColor(theme.accent))
+                        Text(String(localized: "View house") + " · " + flowPower(flow.battery))
+                            .font(.footnote.bold()).foregroundStyle(themeColor(theme.accent))
+                            .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.75)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if !size.isAccessibilitySize {

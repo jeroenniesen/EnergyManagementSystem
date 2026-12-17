@@ -76,6 +76,43 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testChargePriceExampleIsReadOnly() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_GOAL"] = #"""
+        {"created":"2026-12-16T13:00:00Z","updated":"2026-12-16T14:00:00Z",
+         "deadline":"2026-12-16T17:00:00Z","target_soc_pct":80,"state":"risk","reason":"price",
+         "soc_pct":42,"projected_pct":68,"actual":[],"original":[],
+         "events":[{"ts":"2026-12-16T14:00:00Z","state":"risk","reason":"price","soc_pct":42}],
+         "forecast":[{"ts":"2026-12-16T14:00:00Z","soc_pct":42},{"ts":"2026-12-16T17:00:00Z","soc_pct":68}],
+         "price_example":{"current_limit":0.30,"example_limit":0.35,"cost_delta_eur":0.46,
+         "import_delta_kwh":1.35,"ready_at":"2026-12-16T16:30:00Z",
+         "moment":{"ts":"2026-12-16T15:30:00Z","battery_w":-1350,"grid_w":1650,"load_w":300,"solar_w":0},
+         "forecast":[{"ts":"2026-12-16T14:00:00Z","soc_pct":42},{"ts":"2026-12-16T16:30:00Z","soc_pct":80},
+         {"ts":"2026-12-16T17:00:00Z","soc_pct":80}]}}
+        """#
+        app.launch()
+        let summary = app.buttons["dashboard.chargeProgress"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("68%"))
+        summary.tap()
+        let action = app.descendants(matching: .any)["goal.exampleHouse"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        action.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Uit het net'")).firstMatch
+            .waitForExistence(timeout: 4))
+        let legend = app.staticTexts["goal.curvesLegend"]
+        XCTAssertTrue(legend.waitForExistence(timeout: 4))
+        XCTAssertTrue(legend.label.contains("Voorbeeld"))
+        XCTAssertFalse(legend.label.contains("Gemeten"))
+        capturePage(app, name: "Prijsvergelijking")
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.label.contains("68%"))
+    }
+
+    @MainActor
     func testPersonalDay() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL", "-UITestDivision"]
@@ -494,6 +531,8 @@ final class DemoModeUITests: XCTestCase {
             XCTAssertTrue(back.waitForExistence(timeout: 4))
             XCTAssertTrue(stamp.label.contains(kind))
             XCTAssertTrue(house.label.contains(kind), house.label)
+            XCTAssertTrue(house.label.contains("→"), house.label)
+            XCTAssertTrue(app.descendants(matching: .any)["energy.compare"].firstMatch.exists)
             capturePage(app, name: (narrow ? "Narrow-Plan-" : "House-Plan-") + kind)
             XCTAssertEqual(row.frame.midY, before, accuracy: 2, "Selecting a time must keep your place")
             XCTAssertTrue(house.isHittable)

@@ -105,6 +105,10 @@ test("Today balances the house and a multi-step plan without losing controls", a
   await charge.click();
   await expect(home).toBeInViewport();
   await expect(home).toContainText("Verwacht");
+  const comparison = home.getByTestId("flow-compare");
+  await expect(comparison.locator("tbody tr").nth(1)).toContainText("Van net 2,9 kW");
+  await expect(comparison.locator("tbody tr").nth(1)).toContainText("Van net 1,5 kW");
+  await expect(comparison.locator("tbody tr").last()).toContainText("0,34");
   await expect(charge).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("flow-battery")).toContainText("Laden");
   await expect(page.getByTestId("flow-grid")).toContainText("1,5 kW");

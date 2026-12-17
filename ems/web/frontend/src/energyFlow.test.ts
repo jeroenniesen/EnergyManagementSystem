@@ -45,3 +45,17 @@ test("a recorded reading wins at a join, distinct DST instants remain distinct",
   expect(frames.map((f) => f.kind)).toEqual(["measured", "forecast"]);
   expect(frames[0].flows.car).toBeNull();
 });
+
+
+test("the house shows the level before charging and never bridges a missing quarter", () => {
+  const slot = { grid_w: 4000, solar_w: 0, battery_w: -3500, load_w: 500, action: "grid_charge" };
+  const frames = flowFrames({
+    window: "next", now: "2026-12-17T14:02:00Z", current_soc_pct: 42,
+    slots: [
+      { ...slot, start: "2026-12-17T14:00:00Z", soc_pct: 49 },
+      { ...slot, start: "2026-12-17T14:15:00Z", soc_pct: 57 },
+      { ...slot, start: "2026-12-17T14:45:00Z", soc_pct: 70 },
+    ],
+  } as EnergyStoryData);
+  expect(frames.map(f => f.soc)).toEqual([42, 49, null]);
+});

@@ -55,6 +55,18 @@ final class EnergyFlowTests: XCTestCase {
         XCTAssertEqual(EnergyFlow.frames(.empty), [])
     }
 
+    func testHouseUsesStartOfQuarterCharge() throws {
+        let data = Data(#"""
+        {"window":"next","now":"2026-12-17T14:02:00Z","currentSocPct":42,"recent":[],"slots":[
+          {"start":"2026-12-17T14:00:00Z","socPct":49,"gridW":4000,"solarW":0,"batteryW":-3500,"loadW":500,"action":"grid_charge"},
+          {"start":"2026-12-17T14:15:00Z","socPct":57,"gridW":4000,"solarW":0,"batteryW":-3500,"loadW":500,"action":"grid_charge"},
+          {"start":"2026-12-17T14:45:00Z","socPct":70,"gridW":4000,"solarW":0,"batteryW":-3500,"loadW":500,"action":"grid_charge"}
+        ]}
+        """#.utf8)
+        let story = try JSONDecoder().decode(EnergyStorySnapshot.self, from: data)
+        XCTAssertEqual(EnergyFlow.frames(story).map { $0.soc }, [42, 49, nil])
+    }
+
     func testPlanStepsRequireExactTimeSourceAndAction() throws {
         let story = try DemoDataStore().dashboardSnapshot().energyStory
         let frames = EnergyFlow.frames(story)

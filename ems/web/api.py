@@ -4069,7 +4069,12 @@ def create_app(
         elif now >= datetime.fromisoformat(saved["deadline"]):
             return {}
         internal = {"rate_w", "watts", "zero_since", "warned", "notify_risk", "notify_success"}
-        return {"goal_progress": {k: v for k, v in saved.items() if k not in internal}}
+        body = {k: v for k, v in saved.items() if k not in internal}
+        example = must_charge_box.get("price_example")
+        if (example and saved["state"] == "risk" and saved["reason"] == "price"
+                and example[0] == (saved["created"], saved["updated"])):
+            body["price_example"] = example[1]
+        return {"goal_progress": body}
 
     def _goal_model(rate=None):
         model = _battery_model()
@@ -4149,6 +4154,39 @@ def create_app(
         _spawn_tracked(notifier.send(key, title, body, dedupe_key=key + rec.created.isoformat()),
                        "Charge goal notification", goal_tasks)
 
+    def _price_example(rec, now, soc, rate):
+        from ems.planner.must_charge import explain_resident_override
+        from ems.web.charge_goal import price_comparison
+
+        cfg = control.adaptive_cfg()
+        cap = cfg.must_charge_max_price_eur_per_kwh
+        higher = min(2.0, round(cap + 0.05, 4))
+        if higher <= cap or soc is None:
+            return None
+        # The comparison must respect measured charge rates and the same daily limits.
+        trial = replace(
+            cfg, resident_must_charge_target_soc=rec.target_soc,
+            resident_must_charge_deadline=rec.deadline, resident_timed_goal=True,
+            resident_rate_w=rate, must_charge_max_price_eur_per_kwh=higher,
+        )
+        built = control.build_plan_now(now, preview=rec, preview_config=trial)
+        if not built:
+            return None
+        _, prices, plan = built
+        if explain_resident_override(plan, prices, now, soc_pct=soc, adaptive_cfg=trial):
+            return None
+        baseline = control.current_plan(now)
+        if not baseline:
+            return None
+        _, original_prices, original = baseline
+        return price_comparison(
+            rec, now, soc, _goal_model(rate),
+            (original, control._project_plan(original, now, soc, allow_no_solar=True),
+             original_prices),
+            (plan, control._project_plan(plan, now, soc, allow_no_solar=True), prices),
+            cap, higher,
+        )
+
     async def _track_goal(now):
         rec = must_charge_box.get("rec")
         if rec is None or not rec.keep_until_deadline or now >= rec.deadline:
@@ -4165,6 +4203,15 @@ def create_app(
             result, watts = _estimate(rec, now, soc)
         saved = progress.record(prev, result, watts=watts, rate=rate)
         _goal_notice(rec, saved)
+        must_charge_box.pop("price_example", None)
+        if saved["state"] == "risk" and saved["reason"] == "price":
+            try:
+                example = _price_example(rec, now, soc, rate)
+                if example:
+                    revision = (saved["created"], saved["updated"])
+                    must_charge_box["price_example"] = (revision, example)
+            except Exception:
+                _log.exception("Could not compare charge price limits")
         must_charge_box["progress"] = saved
         await override_store.set_many({progress.KEY: saved})
         if (audit_store is not None and prev.get("state")

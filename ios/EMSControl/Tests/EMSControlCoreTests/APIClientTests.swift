@@ -100,6 +100,26 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(json["notify_success"] as? Bool, true)
     }
 
+    func testGoalPriceExampleKeepsCurrentForecastSeparate() throws {
+        let json = #"""
+        {"created":"2026-12-16T13:00:00Z","updated":"2026-12-16T14:00:00Z",
+         "deadline":"2026-12-16T18:00:00Z","target_soc_pct":80,"state":"risk","reason":"price",
+         "actual":[],"original":[],"events":[],"forecast":[{"ts":"2026-12-16T18:00:00Z","soc_pct":68}],
+         "price_example":{"current_limit":0.30,"example_limit":0.35,"cost_delta_eur":0.46,
+         "import_delta_kwh":1.35,"ready_at":"2026-12-16T17:30:00Z",
+         "moment":{"ts":"2026-12-16T16:30:00Z","battery_w":-1350,"grid_w":1650,"load_w":300,"solar_w":0},
+         "forecast":[{"ts":"2026-12-16T18:00:00Z","soc_pct":80}]}}
+        """#
+        let goal = try JSONDecoder.ems.decode(GoalProgress.self, from: Data(json.utf8))
+        XCTAssertEqual(goal.forecast.last?.socPct, 68)
+        XCTAssertEqual(goal.priceExample?.forecast.last?.socPct, 80)
+        XCTAssertEqual(goal.priceExample?.costDeltaEur, 0.46)
+        let flow = EnergyFlow(example: try XCTUnwrap(goal.priceExample?.moment))
+        XCTAssertEqual(flow.grid, -1650)
+        XCTAssertEqual(flow.battery, 1350)
+        XCTAssertNil(flow.car)
+    }
+
     func testGoalProgressCanBeMissingOrMalformedOnOlderHosts() throws {
         let graph = try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: Data(
             #"{"goal_progress":{"state":"risk"},"actual_soc":[{"ts":"2026-12-16T13:00:00Z","soc_pct":25}]}"#.utf8))
