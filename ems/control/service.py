@@ -971,6 +971,8 @@ class ControlService:
         target_soc = float(s.get("planner.must_charge_target_soc", 30.0))
         floor = effective_floor_from_settings(s, capability=cap)
         resident_target, resident_deadline, timed = self._resident_must_charge_inputs()
+        base_limit = float(s.get("planner.must_charge_max_price_eur_per_kwh", 0.40))
+        rec = self._ctx.must_charge_box.get("rec")
         if device_min is not None:
             target_soc = max(floor, device_min, min(100.0, target_soc))
         else:
@@ -989,9 +991,8 @@ class ControlService:
             site_tz=self._site_tz,
             must_charge_enabled=bool(s.get("planner.must_charge_enabled", False)),
             must_charge_target_soc=target_soc,
-            must_charge_max_price_eur_per_kwh=float(
-                s.get("planner.must_charge_max_price_eur_per_kwh", 0.40),
-            ),
+            must_charge_max_price_eur_per_kwh=base_limit,
+            resident_price_limit=rec.effective_limit(base_limit) if rec and timed else None,
             must_charge_buffer_pp=float(s.get("planner.must_charge_buffer_pp", 10.0)),
             must_charge_capability_ready=can_plan_must_charge(cap),
             must_charge_device_min_target_soc=device_min,
@@ -1249,7 +1250,7 @@ class ControlService:
             adaptive = preview_config if preview_config is not None else replace(
                 adaptive, resident_must_charge_target_soc=preview.target_soc,
                 resident_must_charge_deadline=preview.deadline,
-                resident_timed_goal=True, resident_rate_w=None,
+                resident_timed_goal=True, resident_rate_w=None, resident_price_limit=None,
             )
         request = PlannerRequest(
             now=now,

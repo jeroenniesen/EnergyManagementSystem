@@ -271,10 +271,10 @@ struct NotificationsListView: View {
                 Label("Recent notifications", systemImage: "bell")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(messages) { item in
-                    if ["charge_goal_risk", "charge_goal_reached", "ev_plug_in", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
+                    if ["appliance_tip", "weekly_digest", "charge_goal_risk", "charge_goal_reached", "ev_plug_in", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
                         Button {
                             dismiss()
-                            router.openNotification(key: item.key)
+                            router.openNotification(key: item.key, body: item.body)
                         } label: {
                             HStack {
                                 NotificationRow(item: item, theme: theme, demo: store.isDemo)

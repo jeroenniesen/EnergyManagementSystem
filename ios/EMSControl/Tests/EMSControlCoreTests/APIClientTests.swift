@@ -100,6 +100,25 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(json["notify_success"] as? Bool, true)
     }
 
+    func testSelectedGoalKeepsServerDeadlineAndRevision() async throws {
+        let data = Data(#"""
+        {"active":true,"preview":{"state":"risk","revision":"active-1","options":[
+          {"kind":"higher","deadline":"2027-01-15T08:00:00Z","limit":0.35,"cost_eur":0.46,
+           "import_kwh":1.35,"forecast":[],"moments":[]}]}}
+        """#.utf8)
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc", transport: transport)
+        let preview = try await client.previewCharge(targetSoc: 80, deadline: Date())
+        let option = try XCTUnwrap(preview?.options?.first)
+        _ = try await client.chargeNow(targetSoc: 80, deadline: Date(), option: option, revision: preview?.revision)
+        let body = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["price_limit"] as? Double, 0.35)
+        XCTAssertEqual(json["choice"] as? String, "higher")
+        XCTAssertEqual(json["deadline"] as? String, option.deadline)
+        XCTAssertEqual(json["revision"] as? String, "active-1")
+    }
+
     func testGoalPriceExampleKeepsCurrentForecastSeparate() throws {
         let json = #"""
         {"created":"2026-12-16T13:00:00Z","updated":"2026-12-16T14:00:00Z",

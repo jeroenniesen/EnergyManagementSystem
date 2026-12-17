@@ -46,6 +46,17 @@ a change in battery mode.
   battery energy costs what it cost to store. Display only. Push key `ev_charging_expensive`
   (settings `notify.ev_expensive`, default on; `notify.ev_expensive_min_eur`, default €1).
 - **Resident must-charge override (#322 / F-41):** `GET/POST /api/override/must-charge` and `DELETE /api/override/must-charge`. POST body `{target_soc, deadline}`. `deadline` is either an ISO-8601 timestamp with a timezone offset, or `HH:MM` (the next occurrence strictly after now in the site timezone), at most 24 h ahead. `target_soc` is between the effective floor + 5 and 100. Missing or invalid prices, or an unknown battery capability, return **422** `{"detail": "geen sturing"}` and store nothing. While scheduled, `GET /api/battery-plan` can include `graph.charge_goal` with the requested percentage, deadline, estimated first rise and completion, and time-stamped charge levels. These are projections, not measured power. A missing estimate is expected during pauses, watch-only operation or an incomplete plan. The optional boolean `keep_until_deadline` defaults to false (one-shot). When true, the target remains scheduled after it is reached. EMS protects the last percentage point above the target and replans if the level falls below it, subject to all price, budget and device limits. The flag persists with the override across restarts. `scheduled` indicates a stored request, `target_met` reports a reached target, and `active` means the planner is asked to charge. None of these is a measurement of current flow. The response includes `unreachable_reason` when the price cap, daily ceiling, cycle budget or battery power cannot reach the target, and `execution: "alleen kijken — niet uitgevoerd"` when watch-only or dry-run is on. POST and DELETE require operate; GET is view. Audit categories: `must_charge_override_start`, `must_charge_override_end`, `must_charge_override_cancel`.
+- **Charge comparison (0.19)**. Supply `target_soc` and `deadline` on GET to read
+  `preview.options` and `preview.revision`. Each option carries a deadline, forecast,
+  power samples, charge-only import estimate and total estimated charging cost
+  until that deadline. The comparison excludes unrelated house imports.
+  To apply an option send the exact absolute deadline, target, `keep_until_deadline: true`,
+  `choice` (base, later or higher), `price_limit` (option limit) and `revision`.
+  A changed goal or lost feasibility returns 409. Invalid limits return 422.
+  Ordinary POSTs still use the configured price. The higher limit only affects
+  the resident overlay, never the automatic precautionary charge.
+- **Recent week**. `GET /api/finance?period=week&rolling=true` ends on the
+  requested site-local date (today by default) and includes six preceding dates.
 - **Buy-pool explainability (#315):** `/api/plan` and `/api/decision` (and `decision_reason` on
   `/api/battery-plan`) may include optional `buy_pool` — `state`, `max_buy_eur_per_kwh`,
   `cheapest_slot`, `shortfall_kwh`, `next_chance`, `pool_size` — when the planner sized a grid

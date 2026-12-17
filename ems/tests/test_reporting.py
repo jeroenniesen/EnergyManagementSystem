@@ -598,6 +598,15 @@ def test_finance_endpoint_computes_and_persists_rollup(tmp_path):
     assert len(rows) == 1 and rows[0]["data"]["saved_eur"] == -0.03  # completed day persisted
 
 
+def test_recent_week_crosses_month_boundary(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    _seed(db)
+    with TestClient(_app(db)) as c:
+        b = c.get("/api/finance?period=week&rolling=true&date=2026-07-02").json()
+    assert len(b["days"]) == 7
+    assert (b["days"][0]["day"], b["days"][-1]["day"]) == ("2026-06-26", "2026-07-02")
+
+
 def test_finance_endpoint_week_totals_and_empty_days(tmp_path):
     db = str(tmp_path / "ems.sqlite")
     _seed(db)

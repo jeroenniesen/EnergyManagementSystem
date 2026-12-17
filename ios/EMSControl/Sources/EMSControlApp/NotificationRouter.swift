@@ -1,4 +1,5 @@
 import SwiftUI
+import EMSControlCore
 
 enum DashboardDestination: Equatable {
     case home
@@ -9,7 +10,10 @@ enum DashboardDestination: Equatable {
 @MainActor
 @Observable
 final class NotificationRouter {
-    var selectedTab: AppTab = .dashboard
+    var selectedTab: AppTab = .dashboard {
+        didSet { if selectedTab != .chat { assistantDay = nil } }
+    }
+    private(set) var assistantDay: FinanceDay?
     private(set) var navigationRevision = 0
     private(set) var dashboardDestination: DashboardDestination?
     private(set) var washNotificationText: String?
@@ -28,7 +32,7 @@ final class NotificationRouter {
         case "ev_charging_expensive":
             // The car charging in a dear hour: Insights shows the expensive moments.
             selectedTab = .insights
-        case "charge_goal_risk", "charge_goal_reached":
+        case "charge_goal_risk", "charge_goal_reached", "weekly_digest":
             selectedTab = .day
         case "price_opportunity", "push_test":
             selectedTab = .dashboard
@@ -40,6 +44,14 @@ final class NotificationRouter {
             return
         }
         // Bumped on every tap, so a repeat tap on the same tab is still seen.
+        navigationRevision += 1
+    }
+
+    func openAssistant(day: FinanceDay) {
+        assistantDay = day
+        dashboardDestination = nil
+        washNotificationText = nil
+        selectedTab = .chat
         navigationRevision += 1
     }
 

@@ -544,6 +544,8 @@ class GoalPriceExample(APIResponseModel):
 
 
 class GoalProgress(APIResponseModel):
+    estimated_cost_eur: float | None = None
+    observed_cost_eur: float | None = None
     price_example: GoalPriceExample | None = None
     charge_start: str | None = None
     created: str

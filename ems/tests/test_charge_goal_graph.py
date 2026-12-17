@@ -15,6 +15,21 @@ MODEL = BatteryModel(usable_kwh=10, max_charge_w=4000, max_discharge_w=4000,
                      round_trip_efficiency=1, reserve_soc_pct=5)
 
 
+def test_observed_charge_excludes_house_use_and_rejects_gaps():
+    from ems.web.charge_goal import observed_charge_cost
+
+    rec = MustChargeOverride(80, END, START, END, True)
+    prices = [PriceSlot(START, .20), PriceSlot(START + SLOT, .40)]
+    rows = [{"ts": (START + n * SLOT).isoformat(), "grid_power_w": grid,
+             "battery_power_w": -2000} for n, grid in enumerate((3000, 1000))]
+    assert observed_charge_cost(rec, rows, prices, 900) == .20
+    # A tap halfway through a sample must only count the remaining part of it.
+    partial = MustChargeOverride(80, END, START + timedelta(seconds=450), END, True)
+    assert observed_charge_cost(partial, rows, prices, 900) == .15
+    assert observed_charge_cost(rec, rows, prices[:1], 900) is None
+    assert observed_charge_cost(rec, rows[1:], prices, 900) is None
+
+
 def _graph(level=45, deadline=END, *, paused=False, watch=False, warning=None, missing=False):
     rec = MustChargeOverride(50, deadline, NOW, deadline, True)
     slots = [PlanSlot(START, BatteryIntent.HOLD_RESERVE, "hold"),

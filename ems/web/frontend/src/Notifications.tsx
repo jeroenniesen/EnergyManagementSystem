@@ -39,7 +39,8 @@ function relativeTime(iso: string): string {
 
 function destination(key: string) {
   switch (key) {
-    case "charge_goal_risk":
+    case "weekly_digest": return {view:"day", label:tr("Bekijk mijn week","View my week")} as const;
+    case "charge_goal_risk": return {view:"day", label:tr("Vergelijk laadopties","Compare charge options")} as const;
     case "charge_goal_reached": return {view:"day", label:tr("Bekijk mijn dag","View my day")} as const;
     case "ev_plug_in":
     case "charge_blocked_by_cap": return {view:"car", label:tr("Bekijk laadplan auto","View car plan")} as const;

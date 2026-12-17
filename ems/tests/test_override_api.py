@@ -793,6 +793,43 @@ def test_timed_goal_waits_for_evidence_without_extending_control(tmp_path):
         assert svc._ctx.must_charge_box["progress"]["state"] == "missed"
 
 
+def test_goal_options_are_read_only_bounded_and_scoped(tmp_path):
+    app, clock, reader, fresh = _indevolt_goal_app(tmp_path, operational=True)
+    path = "/api/override/must-charge"
+    with TestClient(app) as client:
+        svc = app.state.control_service
+        svc._settings["control.operational"] = True
+        key = "planner.must_charge_max_price_eur_per_kwh"
+        svc._settings[key] = 0.30
+        for signal in SIGNALS:
+            fresh.mark(signal, clock.instant)
+        preview = client.get(path, params={"target_soc": 50, "deadline": "16:00"}).json()["preview"]
+        options = {o["kind"]: o for o in preview["options"]}
+        assert options["base"]["ready_at"] is None
+        trial = options["higher"]
+        assert trial["limit"] == .35 and trial["ready_at"]
+        assert trial["forecast"][-1]["soc_pct"] >= 50
+        assert trial["cost_eur"] > 0 and any(m["battery_w"] < 0 for m in trial["moments"])
+        assert not client.get(path).json()["scheduled"]
+        assert reader.read_keys.call_count == 1
+        body = {"target_soc": 50, "deadline": trial["deadline"], "keep_until_deadline": True,
+                "choice": "higher", "revision": preview["revision"], "price_limit": .35}
+        for change in ({"price_limit": .36}, {"keep_until_deadline": False}, {"price_limit": True}):
+            assert client.post(path, json={**body, **change}).status_code == 422
+        assert client.post(path, json=body).status_code == 200
+        assert client.post(path, json=body).status_code == 409
+        assert svc.adaptive_cfg().resident_price_limit == .35
+        assert svc.adaptive_cfg().must_charge_max_price_eur_per_kwh == .30
+        assert svc._settings[key] == .30
+        progress = client.get("/api/battery-plan").json()["graph"]["goal_progress"]
+        assert progress["state"] == "on_track"
+        assert progress["estimated_cost_eur"] == trial["cost_eur"]
+        assert client.get(path, params={"target_soc": 50, "deadline": "16:00"}).json()[
+            "preview"]["state"] == "risk"
+        assert client.delete(path).status_code == 200
+        assert svc.adaptive_cfg().resident_price_limit is None
+
+
 def test_price_example_keeps_original_limit_and_live_plan(tmp_path):
     app, clock, reader, fresh = _indevolt_goal_app(tmp_path, operational=True)
     with TestClient(app) as client:

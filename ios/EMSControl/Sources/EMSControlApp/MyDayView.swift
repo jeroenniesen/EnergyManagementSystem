@@ -159,6 +159,25 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
         let plan = snapshot.batteryPlan
         return VStack(alignment: .leading, spacing: 10) {
             Text(greeting).font(.headline)
+            if !store.isStale, !store.demoSessionActive, (5..<12).contains(hour),
+               !layout.hidden.contains(.advice),
+               case let .wait(start, _, saving)? = store.washAdvice(at: Date()).advice {
+                Button {
+                    router.openNotification(key: "appliance_tip")
+                } label: {
+                    Label(goalText("Wasmoment", "Laundry") + " · " +
+                          start.formatted(.dateTime.weekday().hour().minute()) + " · ≈ " +
+                          saving.formatted(.currency(code: "EUR")), systemImage: "washer")
+                        .font(.subheadline.bold()).frame(minHeight: 44)
+                }.buttonStyle(.borderless)
+            }
+            if !store.isStale, let p = plan.graph.goalProgress {
+                GoalReceipt(progress: p)
+            }
+            if evening {
+                Button(goalText("Bekijk mijn dag en week", "Review my day and week")) { router.openDay() }
+                    .buttonStyle(.borderless).font(.subheadline.bold()).frame(minHeight: 44)
+            }
             if !store.isStale {
                 let watts = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness).battery
                 if section == .overview {
