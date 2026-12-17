@@ -17,3 +17,8 @@
 .goal-preview button{margin:6px}
 .goal-notice{display:flex;align-items:center;gap:8px;min-height:38px;font-size:.92rem}
 .goal-notice input{accent-color:var(--accent-text)}
+
+.gp-context { flex-basis:100%; color:var(--text); font-size:.92em }
+.gp-example { display:grid; gap:6px; background:color-mix(in srgb,#dc912e 10%,transparent); border-radius:14px; padding:14px; margin-block:12px }
+.gp-sample { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.gp-sample .flow-scene { width:132px; margin:0 }

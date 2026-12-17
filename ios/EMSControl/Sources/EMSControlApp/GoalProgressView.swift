@@ -79,6 +79,28 @@ private extension GoalProgress {
         return clockText(updated)
     }
 
+    var context: String? {
+        // Only state a cause that the planner recorded for this revision.
+        guard let last = events.last, last.state == state else { return nil }
+        if ["risk", "adjusted", "paused"].contains(state) || last.reason == "recovered" {
+            return last.explanation
+        }
+        return nil
+    }
+
+    var margin: String? {
+        guard ["on_track", "adjusted"].contains(state),
+              let due = ISOTimestamp.parse(deadline), let eta = readyAt.flatMap(ISOTimestamp.parse) else { return nil }
+        let minutes = Int(due.timeIntervalSince(eta) / 60)
+        if minutes == 0 { return goalText("Rond je eindtijd", "Around your deadline") }
+        return String(abs(minutes)) + (minutes > 0 ? goalText(" min speling", " min to spare")
+                                                   : goalText(" min te laat", " min late"))
+    }
+
+    var example: GoalPriceExample? {
+        state == "risk" && reason == "price" ? priceExample : nil
+    }
+
     func color(_ theme: EMSTheme) -> Color {
         themeColor(["risk", "missed", "paused"].contains(state) ? theme.warningText : theme.accent)
     }
@@ -98,8 +120,16 @@ struct GoalSummary: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(progress.title).font(.subheadline.bold())
-                    Text(goalLabel(progress.state) + " · " + progress.headline)
+                    Text([goalLabel(progress.state), progress.headline, progress.margin]
+                        .compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(progress.color(theme))
+                    if let context = progress.context {
+                        Text(context).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if progress.example != nil {
+                        Text(goalText("Vergelijk een hogere prijsgrens", "Compare a higher price limit"))
+                            .font(.footnote.bold()).foregroundStyle(themeColor(theme.accent))
+                    }
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote.bold())
@@ -182,10 +212,20 @@ struct GoalDetails: View {
                     }
                 }.font(.subheadline)
             }
-            if !progress.original.isEmpty || !progress.actual.isEmpty {
+            if let context = progress.context { Text(context).font(.subheadline) }
+            if let first = progress.events.first?.readyAt, let latest = progress.readyAt,
+               clockText(first) != clockText(latest) {
+                LabeledContent(goalText("Verwachte eindtijd", "Estimated finish"),
+                               value: clockText(first) + " → " + clockText(latest))
+                    .font(.subheadline)
+            }
+            if let example = progress.example {
+                PriceExampleView(example: example, target: progress.targetSocPct, theme: theme)
+            }
+            if !legend.isEmpty {
                 curves
-                Text(goalText("··· Eerste plan   ━ Gemeten   – – Verwacht", "··· Original plan   ━ Actual   – – Forecast"))
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(legend).font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("goal.curvesLegend")
             }
             Text(goalText("Wat doet EMS?", "What is EMS doing?")).font(.headline)
             ForEach(Array(progress.events.enumerated()), id: \.offset) { _, event in
@@ -213,6 +253,15 @@ struct GoalDetails: View {
         .sheet(isPresented: $showDay) { BatteryDaySheet(theme: theme) }
     }
 
+    private var legend: String {
+        var items: [String] = []
+        if !progress.original.isEmpty { items.append(goalText("··· Eerste plan", "··· Original plan")) }
+        if !progress.actual.isEmpty { items.append(goalText("━ Gemeten", "━ Actual")) }
+        if !progress.forecast.isEmpty { items.append(goalText("– – Verwacht", "– – Forecast")) }
+        if progress.example != nil { items.append(goalText("· · Voorbeeld", "· · Example")) }
+        return items.joined(separator: "   ")
+    }
+
     private var curves: some View {
         Chart {
             if let due = ISOTimestamp.parse(progress.deadline) {
@@ -222,6 +271,9 @@ struct GoalDetails: View {
             }
             curve(progress.original, "Original", .secondary, [2, 4])
             curve(progress.forecast, "Forecast", .blue, [7, 3])
+            if let example = progress.example {
+                curve(example.forecast, "Example", .orange, [3, 3])
+            }
             curve(progress.actual, "Actual", themeColor(theme.accent), [])
         }
         .chartYScale(domain: 0...100)
@@ -240,5 +292,48 @@ struct GoalDetails: View {
                 }
             }
         }
+    }
+}
+
+
+private struct PriceExampleView: View {
+    let example: GoalPriceExample
+    let target: Double
+    let theme: EMSTheme
+
+    private func money(_ value: Double) -> String {
+        value.formatted(.currency(code: "EUR"))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(goalText("Voorbeeld met hogere prijsgrens", "Higher price limit example"), systemImage: "chart.xyaxis.line")
+                .font(.subheadline.bold()).foregroundStyle(themeColor(theme.warningText))
+            Text(money(example.currentLimit) + " → " + money(example.exampleLimit) + "/kWh")
+            LabeledContent(goalText("Verwacht", "Forecast"),
+                           value: percentage(target) + " · " + clockText(example.readyAt))
+            LabeledContent(goalText("Verschil in inkoop", "Import change"),
+                           value: example.importDeltaKwh.formatted(.number.precision(.fractionLength(2))) + " kWh")
+            LabeledContent(goalText("Verschil in kosten", "Cost change"), value: money(example.costDeltaEur))
+            if let moment = example.moment, let date = ISOTimestamp.parse(moment.ts) {
+                DisclosureGroup(goalText("Bekijk voorbeeld in huis", "Preview in the house")) {
+                    HStack {
+                        TimelineHouse(date: date, sky: nil, power: EnergyFlow(example: moment), theme: theme)
+                        VStack(alignment: .leading) {
+                            Text(date.formatted(.dateTime.weekday().hour().minute())).bold()
+                            Text(goalText("Uit het net ", "From grid ") + flowPower(moment.gridW))
+                            Text(goalText("Laden ", "Charging ") + flowPower(moment.batteryW))
+                        }
+                    }
+                }
+                .accessibilityIdentifier("goal.exampleHouse")
+            }
+            Text(goalText("De oranje lijn is een schatting tot je eindtijd. Je instellingen blijven gelijk.",
+                          "The orange line is an estimate up to your deadline. Your settings stay the same."))
+                .foregroundStyle(themeColor(theme.text))
+        }
+        .font(.footnote)
+        .padding(12)
+        .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
     }
 }

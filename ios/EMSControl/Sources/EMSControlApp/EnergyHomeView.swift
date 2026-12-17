@@ -256,6 +256,9 @@ struct EnergyHomeView: View {
             }
             if part != .illustration {
                 if separateDetail { controls }
+                if !frames.isEmpty {
+                    HouseComparison(snapshot: snapshot, frames: frames, selected: frame, theme: theme)
+                }
                 timelineReadings(power)
             }
         }
@@ -602,5 +605,66 @@ private struct FlowScrubber: UIViewRepresentable {
             guard bounds.width > 0 else { return }
             pick?(min(1, max(0, gesture.location(in: self).x / bounds.width)))
         }
+    }
+}
+
+
+/// The two columns never change meaning when a forecast is selected.
+/// Keep this view independent of the playback and battery control bindings.
+private struct HouseComparison: View {
+    let snapshot: MobileDashboardSnapshot
+    let frames: [EnergyFlow.Frame]
+    let selected: EnergyFlow.Frame?
+    let theme: EMSTheme
+    private func grid(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        guard value != 0 else { return flowPower(value) }
+        return (value > 0 ? "Export " : "Import ") + flowPower(value)
+    }
+
+    private func price(_ value: Double?) -> String {
+        value?.formatted(.currency(code: "EUR")) ?? "—"
+    }
+
+    private func level(_ value: Double?) -> String {
+        guard let value, (0...100).contains(value) else { return "—" }
+        return String(Int(value)) + "%"
+    }
+
+    var body: some View {
+        let live = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
+        let next = frames.first { !$0.measured && $0.time > snapshot.generatedAt }
+        if let frame = selected ?? next {
+            let when = frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+            let current = live.battery == nil ? nil : snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+            let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
+            Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 4) {
+                GridRow {
+                    Text(kind).gridColumnAlignment(.leading)
+                    Text("Now")
+                    Text(when)
+                }.foregroundStyle(.secondary)
+                comparisonRow(String(localized: "Battery"), level(current),
+                              level(frame.batteryLevel(goal: snapshot.batteryPlan.graph.chargeGoal)))
+                comparisonRow(goalText("Net", "Grid"), grid(live.grid), grid(frame.flow.grid))
+                comparisonRow(goalText("Prijs/kWh", "Price/kWh"),
+                              price(snapshot.energyStory.currentPriceEurPerKwh), price(frame.price))
+            }
+            .font(.caption).monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("energy.compare")
+        }
+    }
+
+    private func comparisonRow(_ title: String, _ current: String, _ other: String) -> some View {
+        GridRow {
+            Text(title)
+            Text(current)
+            Text(other).fontWeight(.semibold).foregroundStyle(themeColor(theme.accent))
+        }
+        .accessibilityElement(children: .combine)
     }
 }

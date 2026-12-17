@@ -353,3 +353,25 @@
     padding-inline: 6px;
   }
 }
+
+.flow-compare {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px solid var(--line);
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
+.flow-compare :is(th,td) {
+  background: transparent;
+  text-align: end;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.flow-compare th:first-child { text-align: start; color: var(--text); width: 31% }
+.flow-compare thead th { padding-top: 9px }
+.flow-compare tr > :last-child { color: var(--accent-text); font-weight: 650 }
+.decision-line .step-preview { width: 100%; align-items: baseline }
+.step-preview .step-level { margin-inline-start: auto; font-size: .9em; font-variant-numeric: tabular-nums }

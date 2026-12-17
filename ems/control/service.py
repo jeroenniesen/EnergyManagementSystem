@@ -1187,7 +1187,10 @@ class ControlService:
             return
         await hook(self._clock.now_utc())
 
-    def build_plan_now(self, now: datetime | None = None, *, preview=None):
+    def build_plan_now(
+        self, now: datetime | None = None, *, preview=None,
+        preview_config: AdaptiveConfig | None = None,
+    ):
         """The fresh plan the active strategy builds THIS instant, BEFORE any missed-window
         recovery. Goes through the Planner port (B-47): registry selects the producer by
         `planner.mode` (default rule_based); seasonal summer/winter dispatch stays inside the
@@ -1243,7 +1246,7 @@ class ControlService:
         adaptive = self._adaptive_cfg()
         if preview is not None:
             # Preview uses a private planner request, never swap the live override or plan.
-            adaptive = replace(
+            adaptive = preview_config if preview_config is not None else replace(
                 adaptive, resident_must_charge_target_soc=preview.target_soc,
                 resident_must_charge_deadline=preview.deadline,
                 resident_timed_goal=True, resident_rate_w=None,

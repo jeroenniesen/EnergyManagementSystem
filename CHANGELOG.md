@@ -5,6 +5,21 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-17
+
+- **Compare a moment in your plan with now.** On the web and iPhone, select
+  a time to see the house, battery level, grid use and electricity price
+  together. Smaller screens show compact time buttons. On an open iPhone
+  Duo, the house and plan share a card.
+- **See when your battery should be ready.** Check how much time you have
+  before your deadline and why the expected finish changed.
+- **Explore a higher price limit.** If the price limit puts your charge
+  target at risk and raising it by €0.05/kWh would make the target
+  achievable, EMS can show the estimated finish, change in grid use and
+  cost. Viewing this example leaves your settings and live plan unchanged.
+- Update the EMS host and install the new TestFlight build to see the
+  price comparison on iPhone. Existing settings and targets carry over.
+
 ## [0.17.0] - 2026-12-16
 
 - **Follow energy flows more easily.** On the web and iPhone, the moving

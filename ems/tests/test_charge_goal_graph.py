@@ -5,7 +5,8 @@ from ems.control.override_must_charge import MustChargeOverride
 from ems.domain import BatteryIntent
 from ems.planner.projection import BatteryModel, project_energy
 from ems.planner.schedule import SLOT, Plan, PlanSlot
-from ems.web.charge_goal import charge_goal
+from ems.sources.prices import PriceSlot
+from ems.web.charge_goal import charge_goal, price_comparison
 
 START = datetime(2026, 12, 16, 3, 0, tzinfo=UTC)
 NOW = START + timedelta(minutes=10)
@@ -46,3 +47,31 @@ def test_no_fictitious_finish_when_paused_incomplete_or_unreachable():
     ]:
         assert goal["state"] == state
         assert goal["ready_at"] is None
+
+
+def test_price_comparison_counts_only_remaining_import_and_requires_matching_inputs():
+    rec = MustChargeOverride(50, END, NOW, END, True)
+    prices = [PriceSlot(START, 0.34), PriceSlot(START + SLOT, 0.34)]
+
+    def run(intent):
+        slots = tuple(PlanSlot(p.start, intent, "test", target_soc=50, power_w=4000)
+                      for p in prices)
+        samples = project_energy(slots, start_soc_pct=40, solar_w_by={},
+                                 load_w_by={s.start: 300 for s in slots}, model=MODEL)
+        return Plan(created_at=NOW, slots=slots), samples, prices
+
+    base = run(BatteryIntent.HOLD_RESERVE)
+    trial = run(BatteryIntent.GRID_CHARGE_TO_TARGET)
+
+    def compare(other):
+        return price_comparison(rec, NOW, 40, MODEL, base, other, 0.30, 0.35)
+
+    result = compare(trial)
+    assert result["moment"]["ts"] == NOW.isoformat()
+    assert result["moment"]["grid_w"] == 4300
+    assert result["ready_at"] == (NOW + timedelta(minutes=15)).isoformat()
+    assert result["import_delta_kwh"] == 1
+    assert result["cost_delta_eur"] == 0.34
+    assert compare(base) is None
+    assert compare((*trial[:2], prices[1:])) is None
+    assert compare((*trial[:2], [PriceSlot(START, 0.33), prices[1]])) is None

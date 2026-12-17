@@ -525,7 +525,26 @@ class GoalEvent(APIResponseModel):
     ready_at: str | None
 
 
+class GoalExampleMoment(APIResponseModel):
+    ts: str
+    battery_w: float
+    grid_w: float
+    solar_w: float
+    load_w: float
+
+
+class GoalPriceExample(APIResponseModel):
+    moment: GoalExampleMoment
+    current_limit: float
+    example_limit: float
+    ready_at: str
+    import_delta_kwh: float
+    cost_delta_eur: float
+    forecast: list[BatteryPlanGraphPoint]
+
+
 class GoalProgress(APIResponseModel):
+    price_example: GoalPriceExample | None = None
     charge_start: str | None = None
     created: str
     updated: str

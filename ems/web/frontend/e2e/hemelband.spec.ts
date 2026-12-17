@@ -258,6 +258,7 @@ test("charge progress keeps the house and shows both plans and the reason", asyn
   await page.goto("/");
   const summary = page.locator(".gp-summary");
   await expect(summary).toContainText("Bijgestuurd");
+  await expect(summary).toContainText("20 min speling");
   await summary.click();
   const dialog = page.locator(".gp-dialog");
   await expect(dialog).toContainText("De batterij laadt langzamer");
@@ -265,4 +266,42 @@ test("charge progress keeps the house and shows both plans and the reason", asyn
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await dialog.getByRole("button",{name:"Doel instellen"}).click();
   await expect(page.getByTestId("control-sheet")).toBeVisible();
+});
+
+
+test("a price example remains distinct from the current target and does not change it", async ({ page }) => {
+  await page.setViewportSize({width: 320, height: 760});
+  const now = "2026-12-16T13:00:00Z", deadline = "2026-12-16T17:00:00Z";
+  const current = {ts: now, soc_pct: 42};
+  const writes: string[] = [];
+  page.on("request", r => {
+    if (r.method() !== "GET" && /api\/(settings|override)/.test(r.url())) writes.push(r.url());
+  });
+  await page.route("**/api/battery-plan", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.graph.goal_progress = {
+      created: now, updated: now, deadline, target_soc_pct: 80, state: "risk", reason: "price",
+      projected_pct: 68, soc_pct: 42, events: [], original: [], actual: [current],
+      forecast: [current, {ts: deadline, soc_pct: 68}],
+      price_example: {moment: {ts: "2026-12-16T15:30:00Z", battery_w: -1350, grid_w: 1650, solar_w: 0, load_w: 300},
+        current_limit: 0.30, example_limit: 0.35, ready_at: "2026-12-16T16:30:00Z",
+        cost_delta_eur: 0.46, import_delta_kwh: 1.35, forecast: [current, {ts: deadline, soc_pct: 80}]}
+    };
+    await route.fulfill({response, json:data});
+  });
+  await page.goto("/");
+  const summary = page.locator(".gp-summary");
+  await expect(summary).toContainText("68%");
+  await summary.click();
+  const example = page.getByTestId("goal-example");
+  await expect(example).toContainText("0,46");
+  await expect(example).toContainText("1,35 kWh");
+  await expect(example).toContainText("80%");
+  await example.getByRole("button", {name: "Bekijk voorbeeld in huis"}).click();
+  await expect(example.locator(".flow-scene img")).toBeVisible();
+  await expect(example).toContainText("1.350 W");
+  await page.keyboard.press("Escape");
+  await expect(summary).toContainText("68%");
+  expect(writes).toEqual([]);
 });
