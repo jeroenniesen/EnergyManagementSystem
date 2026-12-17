@@ -166,12 +166,23 @@ final class DemoModeUITests: XCTestCase {
         edit.tap()
         let history = app.buttons["myDay.history"]
         XCTAssertTrue(history.waitForExistence(timeout: 4))
-        for _ in 0..<4 where !history.isHittable { app.swipeDown() }
-        XCTAssertTrue(history.isHittable)
-        XCTAssertTrue(app.buttons["myDay.now"].exists)
-        capturePage(app, name: "Tijdlijn")
         let explore = app.buttons["myDay.explore"]
         XCTAssertTrue(explore.waitForExistence(timeout: 4))
+        // In portrait the Duo can leave the links behind the pinned demo banner.
+        // A full swipe overshoots the timeline on the shorter display.
+        for _ in 0..<6 {
+            let y = explore.frame.midY
+            let height = app.frame.height
+            if y > height * 0.22, y < height * 0.8, explore.isHittable, history.isHittable { break }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            let distance = min(180, max(-180, height * 0.5 - y))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                        withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        XCTAssertTrue(history.isHittable)
+        XCTAssertTrue(explore.isHittable)
+        XCTAssertTrue(app.buttons["myDay.now"].exists)
+        capturePage(app, name: "Tijdlijn")
         explore.tap()
         let chart = app.descendants(matching: .any)["batteryDay.chart"]
         XCTAssertTrue(chart.waitForExistence(timeout: 6))
