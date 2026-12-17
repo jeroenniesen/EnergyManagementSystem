@@ -221,6 +221,28 @@ test.describe("Hemelband sky and daily moment (2026-12-14)", () => {
 });
 
 
+test("comparing charge options requires explicit confirmation", async ({page}) => {
+  const state = await mockOverride(page);
+  const ts = "2026-12-17T15:00:00Z", deadline = "2026-12-17T17:00:00Z";
+  const option = (higher:boolean) => ({
+    kind:higher?"higher":"base", deadline, limit:higher?.35:.30, ready_at:higher?deadline:null,
+    import_kwh:higher?1.35:0,cost_eur:higher?.46:0,
+    moments:[{ts, price:.34, grid_w:2400,battery_w:-1800,load_w:600,solar_w:0}],
+    forecast:[{ts,soc_pct:68},{ts:deadline,soc_pct:higher?80:68}]
+  });
+  await page.route("**/api/override/must-charge?**", route => route.fulfill({json:{preview:{
+    state:"risk",reason:"price", revision:"none", options:[option(false),option(true)]
+  }}}));
+  await page.goto("/");
+  await page.getByTestId("control-pill").click();
+  await page.getByRole("button",{name:/Op tijd klaar/}).click();
+  await page.getByTestId("control-charge-go").click();
+  expect(state.posts).toHaveLength(0);
+  await page.getByRole("button",{name:"Bevestig laaddoel"}).click();
+  await expect.poll(()=>state.posts.length).toBe(1);
+  expect(state.posts[0]).toMatchObject({choice:"higher",deadline,price_limit:.35,revision:"none"});
+});
+
 test("charge preview suggests an achievable alternative without submitting it", async ({page}) => {
   const state = await mockOverride(page);
   await page.route("**/api/override/must-charge?**", route => {

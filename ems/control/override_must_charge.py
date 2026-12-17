@@ -27,7 +27,13 @@ KEY_DEADLINE = "override.must_charge.deadline"
 KEY_CREATED = "override.must_charge.created"
 KEY_EXPIRES = "override.must_charge.expires"
 KEY_KEEP = "override.must_charge.keep_until_deadline"
-MUST_CHARGE_KEYS = (KEY_TARGET, KEY_DEADLINE, KEY_CREATED, KEY_EXPIRES, KEY_KEEP)
+KEY_LIMIT = "override.must_charge.price_limit"
+MUST_CHARGE_KEYS = (KEY_TARGET, KEY_DEADLINE, KEY_CREATED, KEY_EXPIRES, KEY_KEEP, KEY_LIMIT)
+
+
+def raised_limit(base: float) -> float:
+    return min(2.0, round(base + 0.05, 4))
+
 
 AUDIT_START = "must_charge_override_start"
 AUDIT_END = "must_charge_override_end"
@@ -43,6 +49,14 @@ class MustChargeOverride:
     created: datetime
     expires: datetime
     keep_until_deadline: bool = False
+    price_limit: float | None = None
+
+    def effective_limit(self, base: float) -> float | None:
+        # A settings change revokes the exception. Never stack successive increases.
+        if (self.keep_until_deadline and self.price_limit == raised_limit(base)
+                and self.price_limit > base):
+            return self.price_limit
+        return None
 
     def engages(self, now: datetime, soc_pct: float | None) -> bool:
         """True while the planner should still add grid-charge slots."""
@@ -93,7 +107,9 @@ def from_stored(raw: dict | None) -> MustChargeOverride | None:
         return None
     if not (0.0 <= target <= 100.0):
         return None
+    limit = raw.get(KEY_LIMIT)
     return MustChargeOverride(
+        price_limit=limit if type(limit) in (float, int) and 0 < limit <= 2 else None,
         target_soc=target, deadline=deadline, created=created, expires=expires,
         keep_until_deadline=raw.get(KEY_KEEP) is True,
     )

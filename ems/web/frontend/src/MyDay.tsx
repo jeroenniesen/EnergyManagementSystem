@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useEnergyPreview, type EnergyPreview } from "./EnergyHome";
 import type { Frame } from "./energyFlow";
 import { apiFetch } from "./auth";
+import { GoalReceipt } from "./GoalProgress";
+import type { DashboardMove } from "./TodaysMove";
 import { goalStatus } from "./ChargeGoal";
 import type { BatteryPlanData, EnergyStoryData } from "./EnergyStory";
 import { eur } from "./format";
@@ -242,7 +244,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
 }
 
 export function MyDay(props: DayData & {
-  openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
+  move?: DashboardMove|null; openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
   house?: (preview: EnergyPreview) => ReactNode; canPreview: boolean; facts: ReactNode;
 }) {
   const preview = useEnergyPreview(props.story, props.goal);
@@ -268,6 +270,14 @@ export function MyDay(props: DayData & {
     summary: <div className="day-panel day-summary">
       <b>{morning ? tr("Goedemorgen", "Good morning") : evening ? tr("Goedenavond", "Good evening") : tr("Goedemiddag", "Good afternoon")}</b>
       <Briefing {...props} />
+      {morning && props.move?.kind==="shift" && !prefs.hidden.includes("advice") &&
+        <button type="button" className="day-glass" onClick={()=>{
+          const el=document.querySelector<HTMLElement>(".todays-move");
+          el?.scrollIntoView({block:"nearest"});
+          el?.querySelector("button")?.focus({preventScroll:true});
+        }}>{tr("Wasmoment","Laundry")} · {time(props.move.start.toISOString())} · ≈ {eur(props.move.savingEur)} ›</button>}
+      {props.plan?.graph?.goal_progress && <GoalReceipt p={props.plan.graph.goal_progress}/>}
+      {evening && <button className="day-glass" onClick={props.openDay}>{tr("Bekijk mijn dag en week","Review my day and week")} ›</button>}
       <div className="day-values">
         <div>{tr("Bespaard tot nu toe", "Saved so far")}<strong>{amount(props.measured)}</strong></div>
         <div>{tr("Verwacht vandaag", "Expected today")}<strong>{amount(canForecast ? props.expected : null)}</strong></div>

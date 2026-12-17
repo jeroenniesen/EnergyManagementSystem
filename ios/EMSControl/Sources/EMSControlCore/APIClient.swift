@@ -248,6 +248,10 @@ public struct APIClient: Sendable {
         try await get("api/savings/since-install", as: SinceInstallSnapshot.self)
     }
 
+    public func recentWeek() async throws -> FinanceSnapshot {
+        try await get("api/finance?period=week&rolling=true", as: FinanceSnapshot.self)
+    }
+
     public func fetchFinance(period: InsightsPeriod = .day, anchor: String? = nil) async throws -> FinanceSnapshot {
         try await get(insightsPath("api/finance", period: period, anchor: anchor), as: FinanceSnapshot.self)
     }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date as date_cls
+from datetime import timedelta
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
@@ -34,6 +35,7 @@ def build_router(ctx: AppContext, service: ReportService) -> APIRouter:
     async def finance(
         period: str = Query(default="day", pattern="^(day|week|month|year)$"),
         date: str | None = None,
+        rolling: bool = False,
     ) -> FinanceResponse:
         now_local = service.context.clock.now_local(ctx.site_tz)
         if date:
@@ -44,6 +46,12 @@ def build_router(ctx: AppContext, service: ReportService) -> APIRouter:
         else:
             anchor = now_local.date()
         start, end, label, partial = resolve_window(period, anchor, ctx.site_tz, now_local)
+        if rolling and period == "week":
+            # Site midnights, including short and long daylight-saving days.
+            _, end, _, _ = resolve_window("day", anchor, ctx.site_tz, now_local)
+            start = end - timedelta(days=7)
+            label = f"{start.date()} – {anchor}"
+            partial = start <= now_local < end
         return await service.finance(start, end, now_local, period, label, partial)
 
     @router.get("/api/savings", response_model=SavingsResponse, response_model_exclude_unset=True)

@@ -5,6 +5,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-17
+
+- Compare scheduled battery charging options before committing. Explore the
+  house and forecast, check estimated grid charging costs and choose an
+  achievable later deadline or a one-goal price limit when available.
+- A higher limit needs confirmation. It can add up to €0.05/kWh for this
+  goal only. The normal price limit and automatic charging settings stay intact.
+- Review your target against the original forecast and final reading. The
+  cost comparison appears only with sufficient readings and prices.
+- Review seven local days in My day, inspect a day's savings in Assistant,
+  and use the morning appliance tip and optional iPhone reminder.
+- Update the EMS host and the TestFlight app together for all features.
+  Existing targets, controls and notification preferences carry over.
+
 ## [0.18.0] - 2026-12-17
 
 - **Compare a moment in your plan with now.** On the web and iPhone, select

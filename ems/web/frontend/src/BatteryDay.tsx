@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
+import { RecentWeek } from "./RecentWeek";
 import { GoalProgress, type Progress } from "./GoalProgress";
 import "./batteryDay.css";
 
@@ -222,9 +223,9 @@ function DayInsights({day,solar}:{day: Day; solar?: Solar}) {
   </div>;
 }
 
-export default function BatteryDay({close,live,progress,edit,solar,revision=0}:{
+export default function BatteryDay({close,live,progress,edit,solar,revision=0,chat}:{
   solar?:Solar;
-  close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
+  chat?:(answer:string)=>void;close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [yesterday,setYesterday]=useState(false);
@@ -269,6 +270,7 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0}:{
       {progress && <GoalProgress p={progress} edit={edit}/>}
       <button onClick={edit}>{tr("Batterij bedienen","Control battery")}</button>
     </div>}
+    {!close && !yesterday && chat && <RecentWeek pattern={day?.pattern} chat={chat}/>}
     {error?<p role="alert">{tr("Dagverloop niet beschikbaar. Controleer je verbinding en de versie van EMS.","Day unavailable. Check your connection and EMS version.")}</p>:
       day?<Story key={day.date} day={day} live={live} today={()=>setYesterday(false)}/>:<p role="status">{tr("Laden…","Loading…")}</p>}
     {!close && !error && day && <DayInsights day={day} solar={yesterday ? null : solar}/>}

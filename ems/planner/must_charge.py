@@ -322,7 +322,9 @@ def _resident_cfg(adaptive: AdaptiveConfig, target_soc: float) -> MustChargeConf
     return MustChargeConfig(
         enabled=True,
         target_soc_pct=target_soc,
-        max_price_eur_per_kwh=adaptive.must_charge_max_price_eur_per_kwh,
+        max_price_eur_per_kwh=(adaptive.resident_price_limit
+                               if adaptive.resident_price_limit is not None
+                               else adaptive.must_charge_max_price_eur_per_kwh),
         buffer_pp=adaptive.must_charge_buffer_pp,
         usable_kwh=adaptive.usable_kwh,
         effective_floor_soc_pct=adaptive.reserve_soc_pct,

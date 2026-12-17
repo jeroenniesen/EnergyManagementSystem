@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { Icon } from "./icons";
-import { GoalPreview } from "./GoalProgress";
+import { GoalPreview, type ChargeSelection } from "./GoalProgress";
 import { localized, tr } from "./i18n";
 
 const MAX_HOLD_HOURS = 8;
@@ -76,6 +76,7 @@ export type ControlState = {
   chargeTarget: number | null;
   deadline?: string | null;
   targetMet?: boolean;
+  priceLimit?: number;
   notifyRisk?: boolean;
   notifySuccess?: boolean;
   warning?: string | null;
@@ -115,6 +116,9 @@ export function BatteryControlSheet({
   const [target, setTarget] = useState(80);
   const [readyAt, setReadyAt] = useState("07:00");
   const [phase, setPhase] = useState<Phase>("idle");
+  const [selection, select] = useState<ChargeSelection>();
+  const [review, setReview] = useState(false);
+  const [revision, retry] = useState(0);
   const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -133,6 +137,7 @@ export function BatteryControlSheet({
     }
   }, [open, state.chargeTarget, state.deadline, state.notifyRisk, state.notifySuccess]);
 
+  useEffect(()=>{select(undefined);setReview(false);},[open, target, readyAt, revision]);
   async function run(steps: Array<[string, string, unknown?]>) {
     setPhase("sending");
     setDetail(null);
@@ -146,6 +151,10 @@ export function BatteryControlSheet({
           return;
         }
         if (!r.ok) {
+          if(r.status===409) {
+            setDetail(tr("Het plan is gewijzigd. Controleer je opties opnieuw.","The plan changed. Review your options again."));
+            retry(n=>n+1);
+          }
           // A refusal (422) names why; show that rather than a bare "failed".
           if (r.status === 422) {
             const b = await r.json().catch(() => null);
@@ -160,6 +169,7 @@ export function BatteryControlSheet({
         done += 1;
       }
       const charging = steps.some(([path, method]) => path.endsWith("/must-charge") && method === "POST");
+      retry(n=>n+1);
       setPhase(watchOnly ? "saved" : charging ? "requested" : "sent");
       onChanged();
     } catch {
@@ -237,6 +247,7 @@ export function BatteryControlSheet({
         {state.chargeActive && state.chargeTarget != null && state.deadline && (
           <p data-testid="control-goal">{T.goal(state.chargeTarget, state.deadline)}</p>
         )}
+        {state.priceLimit!=null && <p>{tr("Prijsgrens voor dit doel","Price limit for this goal")} · € {state.priceLimit}/kWh</p>}
         {state.targetMet && <p>{T.met}</p>}
         {state.warning && <p className="field-err" role="status">{state.warning}</p>}
         <div className="control-row">
@@ -252,29 +263,39 @@ export function BatteryControlSheet({
             {/* A select, not <input type="time">: that follows the browser locale ("07:00 AM"). */}
             <select value={readyAt} onChange={(e) => setReadyAt(e.target.value)}
               data-testid="control-charge-ready" disabled={disabled}>
-              {!/:(00|30)$/.test(readyAt) && <option value={readyAt}>{readyAt}</option>}
-              {Array.from({ length: 48 }, (_, i) =>
-                `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`).map((t) => (
+              {!/:(00|15|30|45)$/.test(readyAt) && <option value={readyAt}>{readyAt}</option>}
+              {Array.from({ length: 96 }, (_, i) =>
+                `${String(Math.floor(i / 4)).padStart(2, "0")}:${String(i % 4 * 15).padStart(2, "0")}`).map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>
           </label>
         </div>
-        {open && canOperate && <GoalPreview target={effectiveTarget} deadline={readyAt} choose={setTarget} later={setReadyAt}/>}
+        {open && canOperate && <GoalPreview key={effectiveTarget+"-"+readyAt+"-"+revision}
+          select={s=>{select(s);setReview(false);}} target={effectiveTarget} deadline={readyAt} choose={setTarget} later={setReadyAt}/>}
         {!watchOnly && canOperate && <>
           <label className="goal-notice"><input type="checkbox" checked={risk} onChange={e=>setRisk(e.target.checked)}/>
             {tr("Waarschuw als het doel in gevaar is", "Warn if the target is at risk")}</label>
           <label className="goal-notice"><input type="checkbox" checked={success} onChange={e=>setSuccess(e.target.checked)}/>
             {tr("Meld als het doel gehaald is", "Notify when the target is reached")}</label>
         </>}
+        {review && selection && <div className="goal-preview" role="status">
+          <strong>{tr("Controleer je nieuwe doel","Review your new goal")}</strong>
+          <div>{effectiveTarget}% · {new Date(selection.option.deadline).toLocaleString()}</div>
+          <div>{tr("Prijsgrens voor dit doel","Price limit for this goal")} · € {selection.option.limit}/kWh</div>
+          <div>{tr("Geschatte laadkosten","Estimated charge cost")} · € {selection.option.cost_eur.toFixed(2)}</div>
+          {!selection.option.ready_at && <b>{tr("Dit plan haalt je doel mogelijk niet.","This plan may miss your target.")}</b>}
+          <button type="button" className="btn-secondary" onClick={()=>setReview(false)}>{tr("Terug","Back")}</button>
+        </div>}
         <div className="control-row">
           <button type="button" className="btn-secondary" disabled={disabled || !readyAt}
             data-testid="control-charge-go"
             // A bare HH:MM: the server reads it in the home's time zone, whatever the browser's.
-            onClick={() => run([["/api/override/must-charge", "POST",
-              { target_soc: effectiveTarget, deadline: readyAt, keep_until_deadline: true,
+            onClick={() => selection && !review ? setReview(true) : run([["/api/override/must-charge", "POST",
+              { target_soc: effectiveTarget, deadline: selection?.option.deadline ?? readyAt, keep_until_deadline: true,
+                ...(selection && {choice:selection.option.kind,price_limit:selection.option.limit,revision:selection.revision}),
                 ...(!risk && {notify_risk:false}), ...(success && {notify_success:true}) }]])}>
-            {T.chargeGo(effectiveTarget, readyAt)}
+            {selection ? review ? tr("Bevestig laaddoel","Confirm charge target") : tr("Bekijk keuze","Review choice") : T.chargeGo(effectiveTarget, readyAt)}
           </button>
         </div>
       </section>
@@ -322,6 +343,7 @@ export function useControlState(enabled: boolean, refreshKey: number): ControlSt
           // older servers only send target_soc while it engages.
           next.chargeTarget = typeof b.target_soc === "number" ? b.target_soc : null;
           next.deadline = b.deadline_hhmm ?? null;
+          next.priceLimit = b.price_limit;
           next.notifyRisk = b.notify_risk;
           next.notifySuccess = b.notify_success;
           next.targetMet = b.target_met === true && b.keep_until_deadline === true;

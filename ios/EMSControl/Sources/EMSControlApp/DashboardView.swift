@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UserNotifications
 import Accessibility
 import EMSControlCore
 
@@ -2107,6 +2108,59 @@ private struct DetailPanes<Overview: View, Detail: View>: View {
     }
 }
 
+private struct LaundryReminder: View {
+    let start: Date
+    @State private var scheduled = false
+    @State private var busy = false
+    @State private var failure = false
+    private let id = "ems.laundry.reminder"
+    private var fire: Date { start.addingTimeInterval(-600) }
+
+    var body: some View {
+        let center = UNUserNotificationCenter.current()
+        Button {
+            busy = true
+            failure = false
+            Task {
+                defer { busy = false }
+                if scheduled {
+                    center.removePendingNotificationRequests(withIdentifiers: [id])
+                    scheduled = false
+                    return
+                }
+                do {
+                    guard try await center.requestAuthorization(options: [.alert, .sound]),
+                          fire > Date() else { failure = true; return }
+                    let message = UNMutableNotificationContent()
+                    message.title = goalText("Wasmoment", "Laundry window")
+                    message.body = goalText("Je gekozen moment begint over tien minuten.",
+                                            "Your selected time starts in ten minutes.")
+                    message.sound = .default
+                    message.userInfo = ["key": "appliance_tip"]
+                    let date = Calendar.current.dateComponents(
+                        [.timeZone, .year, .month, .day, .hour, .minute], from: fire)
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
+                    try await center.add(UNNotificationRequest(identifier: id, content: message, trigger: trigger))
+                    scheduled = true
+                } catch { failure = true }
+            }
+        } label: {
+            Label(scheduled ? goalText("Herinnering uitzetten", "Cancel reminder") :
+                    goalText("Herinner me ", "Remind me ") + fire.formatted(.dateTime.weekday().hour().minute()),
+                  systemImage: scheduled ? "bell.slash" : "bell")
+        }
+        .buttonStyle(.bordered)
+        .disabled(busy || (!scheduled && fire <= Date()))
+        .task(id: start) {
+            scheduled = await center.pendingNotificationRequests().contains { $0.identifier == id }
+        }
+        if failure {
+            Text(goalText("Controleer het tijdstip en je meldingsinstellingen.",
+                          "Check the time and your notification settings.")).font(.footnote)
+        }
+    }
+}
+
 private struct WashAdviceView: View {
     @Environment(DashboardStore.self) private var store
     @Environment(\.requestEMSHelp) private var requestHelp
@@ -2208,6 +2262,7 @@ private struct WashAdviceView: View {
             let from = start.formatted(time.weekday(.abbreviated))
             let to = end.formatted(sameDay ? time : time.weekday(.abbreviated))
             Text("\(from)–\(to)").font(.title2.bold()).monospacedDigit()
+            LaundryReminder(start: start)
             if fromServer {
                 Text("About \(euro(saving)) cheaper than an average time in the next 24 hours.")
             } else {
@@ -3194,6 +3249,9 @@ struct BatteryControlSheet: View {
     @State private var notifyRisk = true
     @State private var notifySuccess = false
     @State private var preview: GoalUpdate?
+    @State private var selectedOption: ChargeOption?
+    @State private var reviewChoice = false
+    @State private var controlRevision = 0
     @State private var checking = false
     @State private var readyAt = Date().addingTimeInterval(2 * 3600)
     @State private var busy = false
@@ -3210,6 +3268,10 @@ struct BatteryControlSheet: View {
                               systemImage: "lock.fill")
                     }
                     if let goal = mustCharge, goal.hasRequest {
+                        if let cap = goal.priceLimit {
+                            Text(goalText("Prijsgrens voor dit doel", "Price limit for this goal") + " · " +
+                                 cap.formatted(.currency(code: "EUR")) + "/kWh")
+                        }
                         if let target = goal.targetSoc, let deadline = goal.deadline.flatMap(Self.date) {
                             Label("battery.control.goal \(Int(target)) \(deadline.formatted(date: .abbreviated, time: .shortened))",
                                   systemImage: "clock")
@@ -3259,6 +3321,13 @@ struct BatteryControlSheet: View {
                             Label(preview.caption, systemImage: preview.state == "risk"
                                   ? "exclamationmark.triangle" : "clock")
                             Text(preview.explanation).font(.subheadline).foregroundStyle(.secondary)
+                            if let choices = preview.options, choices.count == 1, let first = choices.first {
+                                LabeledContent(goalText("Geschatte netlaadkosten", "Estimated grid charging cost"),
+                                               value: first.costEur.formatted(.currency(code: "EUR")))
+                            }
+                            if let choices = preview.options, choices.count > 1, preview.revision != nil {
+                                ChargeChoices(options: choices, selected: $selectedOption)
+                            }
                             if let later = preview.suggestedDeadline.flatMap(ISOTimestamp.parse) {
                                 Button(goalText("Kies ", "Use ") + later.formatted(date: .abbreviated, time: .shortened)) {
                                     readyAt = later
@@ -3272,9 +3341,11 @@ struct BatteryControlSheet: View {
                             Text(goalLabel("pending")).foregroundStyle(.secondary)
                         }
                     }
-                    .task(id: "\(targetSoc)-\(readyAt.timeIntervalSince1970)-\(loadingControl)") {
+                    .task(id: "\(targetSoc)-\(readyAt.timeIntervalSince1970)-\(loadingControl)-\(controlRevision)") {
                         guard !loadingControl else { return }
                         checking = true
+                        selectedOption = nil
+                        reviewChoice = false
                         preview = nil
                         try? await Task.sleep(for: .milliseconds(300))
                         guard !Task.isCancelled else { return }
@@ -3288,15 +3359,17 @@ struct BatteryControlSheet: View {
                         Toggle(goalText("Waarschuw bij risico", "Warn if at risk"), isOn: $notifyRisk)
                         Toggle(goalText("Meld als het doel gehaald is", "Notify when reached"), isOn: $notifySuccess)
                     }
-                    Button("battery.control.charge") {
-                        let deadline = APIClient.nextOccurrence(of: readyAt)
-                        run(charge: true) {
-                            mustCharge = try await client.chargeNow(
-                                targetSoc: targetSoc, deadline: deadline,
-                                notifyRisk: notifyRisk, notifySuccess: notifySuccess)
-                        }
+                    if let choice = selectedOption {
+                        Button(goalText("Bekijk keuze", "Review choice")) { reviewChoice = true }
+                            .confirmationDialog(goalText("Controleer je doel", "Review target"),
+                                                isPresented: $reviewChoice, titleVisibility: .visible) {
+                                Button(goalText("Bevestig laaddoel", "Confirm charge target")) { submitGoal(choice) }
+                                Button(role: .cancel) { } label: { Text(goalText("Terug", "Back")) }
+                            } message: { Text(choice.review(targetSoc)) }
+                    } else {
+                        Button("battery.control.charge") { submitGoal(nil) }
+                            .accessibilityIdentifier("batteryControl.charge")
                     }
-                    .accessibilityIdentifier("batteryControl.charge")
                 } header: {
                     Text("battery.control.chargeTitle")
                 } footer: {
@@ -3341,6 +3414,17 @@ struct BatteryControlSheet: View {
         mustCharge = try? await client.fetchMustCharge()
     }
 
+    private func submitGoal(_ option: ChargeOption?) {
+        let deadline = APIClient.nextOccurrence(of: readyAt)
+        let revision = preview?.revision
+        let target = targetSoc
+        run(charge: true) {
+            mustCharge = try await client.chargeNow(
+                targetSoc: target, deadline: deadline, notifyRisk: notifyRisk,
+                notifySuccess: notifySuccess, option: option, revision: revision)
+        }
+    }
+
     private func run(charge: Bool = false, _ action: @escaping () async throws -> Void) {
         busy = true
         message = "battery.control.sending"
@@ -3378,6 +3462,7 @@ struct BatteryControlSheet: View {
             }
             if !ok { failed += 1 }
             await load()
+            controlRevision += 1
         }
     }
 

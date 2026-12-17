@@ -23,6 +23,7 @@ public struct MustChargeState: Decodable, Equatable, Sendable {
     public let unreachableReason: String?
     public let targetMet: Bool?
     public let keepUntilDeadline: Bool?
+    public let priceLimit: Double?
     public let notifyRisk: Bool?
     public let notifySuccess: Bool?
 
@@ -64,6 +65,9 @@ private struct MustChargeRequest: Encodable {
     let targetSoc: Int
     let deadline: String
     let keepUntilDeadline = true
+    let choice: String?
+    let priceLimit: Double?
+    let revision: String?
     let notifyRisk: Bool?
     let notifySuccess: Bool?
 
@@ -71,6 +75,8 @@ private struct MustChargeRequest: Encodable {
         case targetSoc = "target_soc"
         case deadline
         case keepUntilDeadline = "keep_until_deadline"
+        case choice, revision
+        case priceLimit = "price_limit"
         case notifyRisk = "notify_risk"
         case notifySuccess = "notify_success"
     }
@@ -105,11 +111,13 @@ extension APIClient {
     /// Charge to `targetSoc` % by `deadline` (at most 24 h ahead). Sent as an ISO-8601 instant,
     /// so a phone in another time zone than the Mini still means the same moment.
     public func chargeNow(targetSoc: Int, deadline: Date, notifyRisk: Bool = true,
-                          notifySuccess: Bool = false) async throws -> MustChargeState {
+                          notifySuccess: Bool = false, option: ChargeOption? = nil,
+                          revision: String? = nil) async throws -> MustChargeState {
         try await controlRequest(
             "api/override/must-charge", method: "POST",
             body: JSONEncoder().encode(MustChargeRequest(
-                targetSoc: targetSoc, deadline: ISO8601DateFormatter().string(from: deadline),
+                targetSoc: targetSoc, deadline: option?.deadline ?? ISO8601DateFormatter().string(from: deadline),
+                choice: option?.kind, priceLimit: option?.limit, revision: option == nil ? nil : revision,
                 notifyRisk: notifyRisk ? nil : false, notifySuccess: notifySuccess ? true : nil)))
     }
 
@@ -125,6 +133,8 @@ extension APIClient {
             return try await sendControl(path, method: method, body: body)
         } catch APIClientError.httpStatus(403) {
             throw isAway ? BatteryControlFailure.notAllowedAway : BatteryControlFailure.forbidden
+        } catch APIClientError.httpStatus(409) {
+            throw BatteryControlFailure.refused
         } catch APIClientError.httpStatus(422) {
             throw BatteryControlFailure.refused
         }

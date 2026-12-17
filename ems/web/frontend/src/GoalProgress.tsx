@@ -10,12 +10,19 @@ const BatteryDay = lazy(() => import("./BatteryDay"));
 type Point = { ts: string; soc_pct: number };
 type Update = { power_w?: number | null; charge_start?: string | null; state: string; reason?: string | null; ready_at?: string | null;
   soc_pct?: number | null; projected_pct?: number | null };
-type Preview = Update & { suggested_hhmm?: string; suggested_pct?: number | null; deadline: string };
+export type ChargeOption = {
+  kind: "base" | "later" | "higher"; deadline: string; limit: number; ready_at: string | null;
+  cost_eur: number; import_kwh: number; forecast: Point[];
+  moments: (NonNullable<PriceExample["moment"]> & {price:number})[];
+};
+export type ChargeSelection = { option: ChargeOption; revision: string };
+type Preview = Update & { options?: ChargeOption[]; revision?: string; suggested_hhmm?: string; suggested_pct?: number | null; deadline: string };
 type PriceExample = {
   moment?: { ts: string; battery_w: number; grid_w: number; solar_w: number; load_w: number };
   current_limit: number; example_limit: number; cost_delta_eur: number;
   import_delta_kwh: number; ready_at: string; forecast: Point[] };
 export type Progress = Preview & { target_soc_pct: number; expected_pct?: number | null;
+  estimated_cost_eur?: number|null; observed_cost_eur?: number|null;
   price_example?: PriceExample | null;
   created: string; updated: string; actual: Point[]; original: Point[]; forecast: Point[];
   events: (Update & {ts: string})[] };
@@ -63,7 +70,61 @@ function estimate(u: Update) {
     : label(u.state);
 }
 
-export function GoalPreview({ target, deadline, choose, later }: {
+const dateTime = (ts:string) => new Date(ts).toLocaleString(locale(), {weekday:"short", hour:"2-digit", minute:"2-digit"});
+const optionTitle = (option:ChargeOption) => option.kind==="later" ? tr("Later klaar","Later deadline")
+  : option.kind==="higher" ? tr("Op tijd klaar","On time") : tr("Huidige prijsgrens","Current price limit");
+
+function ChargeComparison({options,select}:{options:ChargeOption[];select:(o:ChargeOption)=>void}) {
+  const [picked,pick] = useState(0);
+  const [tick,seek] = useState<number>();
+  const [pref,prefer] = useState(() => {
+    try { return localStorage.getItem("ems.charge.preference")==="time"; } catch { return false; }
+  });
+  const active = options[picked] ?? options[0];
+  const best = options.filter(o=>o.ready_at).sort((a,b)=>pref
+    ? Date.parse(a.ready_at!)-Date.parse(b.ready_at!) : a.cost_eur-b.cost_eur)[0];
+  const {moments,forecast} = active;
+  const index = tick ?? Math.max(0,moments.findIndex(m=>m.battery_w<0 && (active.kind!=="higher" || m.price>options[0].limit)));
+  const m = moments[index];
+  const origin = Date.parse(forecast[0].ts);
+  const scale = (ts:string)=>300*(Date.parse(ts)-origin)/Math.max(1,Date.parse(active.deadline)-origin);
+  const line = (points:Point[])=>points.map(v=>scale(v.ts)+","+(70-.66*v.soc_pct)).join(" ");
+  return <section className="charge-choices">
+    <strong>{tr("Vergelijk je opties","Compare options")}</strong>
+    <small>{tr("Geschatte inkoop voor de batterij tot de eindtijd","Estimated grid cost for charging until the deadline")}</small>
+    {options.map((o,i)=><button type="button" key={o.kind} aria-pressed={i===picked}
+      onClick={()=>{pick(i);seek(undefined);select(o);}}>
+      <span>{i===picked?"✓ ":""}{optionTitle(o)}<small>{pct(o.forecast.at(-1)?.soc_pct)} · {dateTime(o.ready_at ?? o.deadline)}</small></span>
+      <b>{money(o.cost_eur)}</b>
+    </button>)}
+    <div className="charge-visual">
+    {m && <div className="gp-sample">
+      <div className="flow-scene"><HouseDrawing time={Date.parse(m.ts)} flows={{battery:-m.battery_w,
+        grid:-m.grid_w,solar:-m.solar_w,home:m.load_w,car:null}}/></div>
+      <div><b>{dateTime(m.ts)}</b><br/>{money(m.price)}/kWh<br/>
+        {m.battery_w<0?tr("Laden ","Charging "):m.battery_w>0?tr("Ontladen ","Discharging "):tr("In rust","Idle")}
+        {m.battery_w!==0 && Math.round(Math.abs(m.battery_w))+" W"}</div>
+    </div>}
+    <svg viewBox="-2 0 304 74" role="img" aria-label={tr("Verwachte batterijlading","Forecast battery level")}>
+      {picked!==0 && <polyline stroke="var(--muted)" strokeDasharray="4 4" fill="none" points={line(options[0].forecast)}/>}
+      <polyline stroke="var(--accent-text)" strokeWidth="2.6" fill="none" points={line(forecast)}/>
+      {m && <path d={"M"+scale(m.ts)+" 0v74"} stroke="currentColor"/>}
+    </svg>
+    <input type="range" min="0" max={moments.length-1} value={index} aria-label={tr("Bekijk tijdstip","Explore time")}
+      aria-valuetext={m && dateTime(m.ts)} onChange={e=>seek(e.currentTarget.valueAsNumber)}/>
+    <small>{pct(forecast[0].soc_pct)} → {pct(forecast.at(-1)?.soc_pct)} · {dateTime(active.deadline)}
+      {picked!==0 && tr(" · Stippellijn is het oorspronkelijke voorstel"," · Dashed line is the original proposal")}</small>
+    </div>
+    {active.kind==="higher" && <strong>{tr("Alleen voor dit doel","For this goal only")} · {money(options[0].limit)} → {money(active.limit)}/kWh</strong>}
+    {best && <label>{tr("Voorkeur","Preference")} <select value={pref?"time":"cost"} onChange={e=>{
+      prefer(e.target.value==="time"); try{localStorage.setItem("ems.charge.preference",e.target.value);}catch{/* session only */}
+    }}><option value="cost">{tr("Lage kosten","Lower cost")}</option><option value="time">{tr("Eerder klaar","Earlier finish")}</option></select>
+      <small>{tr("Advies","Recommendation")} · {optionTitle(best)} · {best.import_kwh.toLocaleString(locale())} kWh</small></label>}
+  </section>;
+}
+
+export function GoalPreview({ target, deadline, choose, later, select }: {
+  select?: (value: ChargeSelection) => void;
   target: number; deadline: string; choose: (value: number) => void; later: (value: string) => void;
 }) {
   const [preview, set] = useState<Preview | null>();
@@ -83,6 +144,11 @@ export function GoalPreview({ target, deadline, choose, later }: {
   return <div className="goal-preview" aria-live="polite">
     {preview ? <>
       <strong>{estimate(preview)}</strong> · {explain(preview)}
+      {select && preview.options?.length===1 && <div>
+        {tr("Geschatte netlaadkosten","Estimated grid charging cost")} · {money(preview.options[0].cost_eur)}
+      </div>}
+      {select && preview.revision && preview.options && preview.options.length>1 &&
+        <ChargeComparison options={preview.options} select={option=>select({option,revision:preview.revision!})}/>}
       {preview.suggested_hhmm && <button type="button" className="btn-secondary"
         onClick={() => later(preview.suggested_hhmm!)}>{tr("Kies ", "Use ")}{preview.suggested_hhmm}</button>}
       {preview.suggested_pct != null && <button type="button" className="btn-secondary"
@@ -148,6 +214,17 @@ function Curves({ p, example }: {p: Progress; example?: PriceExample | null}) {
   </>;
 }
 
+export function GoalReceipt({p}:{p:Progress}) {
+  if(!["reached","missed","unknown"].includes(p.state)) return null;
+  return <section className="goal-preview" data-testid="goal-receipt">
+    <strong>{tr("Terugblik","Review")} · {dateTime(p.deadline)} · {label(p.state)}</strong>
+    <div>{tr("Doel","Target")} {pct(p.target_soc_pct)} · {tr("Verwacht","Forecast")} {pct(p.original.at(-1)?.soc_pct)}
+      {" · "}{tr("Gemeten","Measured")} {pct(p.soc_pct)}</div>
+    {p.estimated_cost_eur!=null && <div>{tr("Netladen","Grid charging")} · {money(p.estimated_cost_eur)} {tr("verwacht","forecast")}
+      {" · "}{p.observed_cost_eur!=null ? money(p.observed_cost_eur)+tr(" gemeten"," measured") : tr("Onvoldoende meetgegevens","Incomplete readings")}</div>}
+  </section>;
+}
+
 export function GoalProgress({ p, edit }: {p: Progress; edit: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [day, showDay] = useState(false);
@@ -180,6 +257,7 @@ export function GoalProgress({ p, edit }: {p: Progress; edit: () => void}) {
           {p.expected_pct != null && <div>{tr("Nu verwacht volgens het eerste plan", "Expected now in the original plan")} · {pct(p.expected_pct)}</div>}
         </div>
       </div>
+      <GoalReceipt p={p}/>
       {context && <p>{context}</p>}
       {first && p.ready_at && goalTime(first) !== goalTime(p.ready_at) &&
         <div className="gp-row">{tr("Verwachte eindtijd", "Estimated finish")}<b>{goalTime(first)} → {goalTime(p.ready_at)}</b></div>}

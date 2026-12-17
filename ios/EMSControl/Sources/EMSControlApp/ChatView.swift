@@ -162,7 +162,20 @@ struct ChatView: View {
                     answer: String(localized: "Check whether your appliance asks for a start or finish time. Set the timer yourself. EMS never starts your appliance."))
         ]
         let keys = Set(store.faqItems.map(\.key))
-        return store.faqItems + local.filter { !keys.contains($0.key) }
+        var contextual: [FAQItem] = []
+        if let day = router.assistantDay, let saved = day.savedEur, let baseline = day.baselineCostEur,
+           let grid = day.gridCostEur, let wear = day.batteryCostEur {
+            func money(_ n: Double) -> String { n.formatted(.currency(code: "EUR")) }
+            let provisional = day.provisional == true ? goalText(" (voorlopig)", " (provisional)") : ""
+            let parts = [goalText("Zonder batterij ", "Without the battery ") + money(baseline),
+                         goalText("netkosten ", "grid costs ") + money(grid),
+                         goalText("slijtage ", "wear ") + money(wear)]
+            let answer = day.day + " · " + money(saved) + provisional + "\n" + parts.joined(separator: " − ")
+            contextual.append(FAQItem(key: "app.week", question: goalText("Waar komt mijn besparing vandaan?",
+                                                                        "Where do my savings come from?"),
+                                      answer: answer))
+        }
+        return contextual + store.faqItems + local.filter { !keys.contains($0.key) }
     }
 
     private var activeQuestion: FAQItem? {

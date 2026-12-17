@@ -2,6 +2,18 @@
 .personal-links > button { color:var(--text); transition:none; display:flex; align-items:center; gap:7px; min-height:44px; border-radius:24px; padding:8px 14px; max-width:100% }
 .personal-links .icon { width:18px; height:18px }
 .day-panel .personal-briefing { color:var(--text); line-height:1.55; font-size:1rem }
+.day-week{display:grid;gap:12px;padding-block:10px;font-variant-numeric:tabular-nums}
+.day-week>button{justify-self:start}
+/* Switch text and background together when the theme changes. */
+.day-week .day-glass{transition-property:scale}
+.week-bars{display:flex;gap:3px}
+.week-bars button{min-width:0;flex:1;padding:4px 0;font-size:.81rem;text-align:center;border-radius:12px}
+.week-bars button[aria-pressed=true]{background:color-mix(in srgb,var(--accent-text) 15%,transparent);box-shadow:inset 0 0 0 1px var(--accent-text)}
+.week-bars span{display:block;position:relative;height:90px}
+.week-bars span:before{content:"";position:absolute;inset:50% 0 auto;height:1px;background:var(--border)}
+.week-bars i{position:absolute;inset-inline:25%;background:var(--accent-text);border-radius:3px}
+.week-bars i.negative{background:var(--amber-text)}
+.day-week summary{cursor:pointer;color:var(--accent-text)}
 .my-day { margin-bottom:16px; overflow-wrap:anywhere; }
 .day-heading, .day-editor > div, .day-values, .my-day-periods {display:flex;align-items:center;gap:8px}
 .day-heading {justify-content:space-between;margin-bottom:8px}

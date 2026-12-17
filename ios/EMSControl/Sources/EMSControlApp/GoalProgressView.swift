@@ -68,6 +68,177 @@ extension GoalUpdate {
     }
 }
 
+extension ChargeOption {
+    var label: String {
+        switch kind {
+        case "higher": goalText("Op tijd klaar", "On time")
+        case "later": goalText("Later klaar", "Later deadline")
+        default: goalText("Huidige prijsgrens", "Current price limit")
+        }
+    }
+    var due: String {
+        ISOTimestamp.parse(deadline)?.formatted(date: .abbreviated, time: .shortened) ?? "—"
+    }
+    func review(_ target: Int) -> String {
+        let cap = limit.formatted(.currency(code: "EUR").precision(.fractionLength(2...4))) + "/kWh"
+        let cost = costEur.formatted(.currency(code: "EUR"))
+        let note = readyAt == nil ? goalText(" Dit plan haalt je doel mogelijk niet.", " This plan may miss the target.") : ""
+        return "\(target)% · " + due + "\n" + goalText("Grens voor dit doel", "Limit for this goal") +
+            " · " + cap + "\n" + goalText("Geschatte laadkosten", "Estimated charge cost") + " · " + cost + note
+    }
+}
+
+struct ChargeChoices: View {
+    let options: [ChargeOption]
+    @Binding var selected: ChargeOption?
+    @AppStorage("ems.charge.preferTime") private var preferTime = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tick: Int?
+    @State private var wide = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var best: ChargeOption? {
+        options.filter { $0.readyAt != nil }.min {
+            preferTime ? ($0.readyAt ?? "") < ($1.readyAt ?? "") : $0.costEur < $1.costEur
+        }
+    }
+
+    var body: some View {
+        let layout = wide && !typeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        layout {
+            optionsPanel
+            if let option = selected ?? options.first {
+                VStack(alignment: .leading, spacing: 8) {
+                    ChargeIllustration(option: option, original: options.first, tick: $tick)
+                }.frame(maxWidth: .infinity)
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 610 } action: { wide = $0 }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var optionsPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(goalText("Vergelijk je opties", "Compare options")).font(.headline)
+            Text(goalText("Geschatte inkoop voor de batterij tot de eindtijd",
+                          "Estimated grid cost for charging until the deadline")).font(.footnote)
+            ForEach(options) { item in
+                let chosen = item.id == (selected ?? options.first)?.id
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                        selected = item
+                        tick = nil
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                        VStack(alignment: .leading) {
+                            Text(item.label).bold()
+                            Text(percentage(item.forecast.last?.socPct) + " · " + item.due).font(.caption)
+                        }
+                        Spacer(minLength: 4)
+                        Text(item.costEur.formatted(.currency(code: "EUR"))).monospacedDigit()
+                    }.padding(10).frame(minHeight: 48)
+                     .background(.tint.opacity(chosen ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.borderless).accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+            if let best {
+                Picker(goalText("Voorkeur", "Preference"), selection: $preferTime) {
+                    Text(goalText("Lage kosten", "Lower cost")).tag(false)
+                    Text(goalText("Eerder klaar", "Earlier finish")).tag(true)
+                }.pickerStyle(.menu)
+                Text(goalText("Advies", "Recommendation") + " · " + best.label + " · " +
+                     best.importKwh.formatted(.number.precision(.fractionLength(2))) + " kWh").font(.footnote)
+            }
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ChargeIllustration: View {
+    let option: ChargeOption
+    let original: ChargeOption?
+    @Binding var tick: Int?
+    @Environment(\.colorScheme) private var scheme
+    private var index: Int {
+        tick ?? option.moments.firstIndex {
+            $0.batteryW < 0 && (option.kind != "higher" || ($0.price ?? 0) > (original?.limit ?? 0))
+        } ?? 0
+    }
+
+    var body: some View {
+        if option.moments.indices.contains(index) {
+            let m = option.moments[index]
+            if let date = ISOTimestamp.parse(m.ts) {
+                TimelineHouse(date: date, sky: nil, power: EnergyFlow(example: m),
+                              theme: scheme == .dark ? .dark : .light)
+                    .frame(maxWidth: .infinity, maxHeight: 168)
+                Text(date.formatted(.dateTime.weekday().hour().minute()) + " · " +
+                     goalText("Net ", "Grid ") + flowPower(m.gridW) + " · " +
+                     (m.batteryW < 0 ? goalText("Laden ", "Charging ") : goalText("Batterij ", "Battery ")) + flowPower(m.batteryW)).font(.footnote)
+                Chart {
+                    if let original, original.id != option.id {
+                        curve(original, "Original", .secondary, [4, 4])
+                    }
+                    curve(option, "Option", .accentColor, [])
+                    RuleMark(x: .value("Time", date)).foregroundStyle(.secondary)
+                }.chartYScale(domain: 0...100).chartLegend(.hidden).frame(height: 106)
+                if option.moments.count > 1 {
+                    Slider(value: Binding(get: { Double(index) }, set: { tick = Int($0) }),
+                           in: 0...Double(option.moments.count-1), step: 1)
+                        .accessibilityLabel(goalText("Bekijk tijdstip", "Explore time"))
+                        .accessibilityValue(date.formatted(date: .omitted, time: .shortened))
+                }
+                if option.kind != "base" {
+                    Text(goalText("Stippellijn is het oorspronkelijke voorstel", "Dashed line is the original proposal"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let ready = option.readyAt {
+                    Text(goalText("Verwacht rond ", "Expected around ") + clockText(ready)).bold()
+                }
+                if option.kind == "higher" {
+                    Text(goalText("Alleen voor dit doel", "For this goal only") + " · " +
+                         option.limit.formatted(.currency(code: "EUR").precision(.fractionLength(2...4))) + "/kWh").font(.subheadline)
+                }
+            }
+        }
+    }
+
+    @ChartContentBuilder private func curve(_ item: ChargeOption, _ key: String, _ color: Color,
+                                            _ dash: [CGFloat]) -> some ChartContent {
+        ForEach(item.forecast) { point in
+            if let x = ISOTimestamp.parse(point.ts), let y = point.socPct {
+                LineMark(x: .value("Time", x), y: .value("Battery", y), series: .value("Plan", key))
+                    .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 2, dash: dash))
+            }
+        }
+    }
+}
+
+struct GoalReceipt: View {
+    let progress: GoalProgress
+
+    var body: some View {
+        if ["reached", "missed", "unknown"].contains(progress.state) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(goalText("Terugblik", "Review") + " · " + goalLabel(progress.state)).bold()
+                LabeledContent(goalText("Doel", "Target"), value: percentage(progress.targetSocPct) +
+                               " · " + clockText(progress.deadline))
+                LabeledContent(goalText("Verwacht", "Forecast"), value: percentage(progress.original.last?.socPct))
+                LabeledContent(goalText("Gemeten", "Measured"), value: percentage(progress.socPct))
+                if let estimate = progress.estimatedCostEur {
+                    LabeledContent(goalText("Netladen verwacht", "Forecast grid charging"),
+                                   value: estimate.formatted(.currency(code: "EUR")))
+                    LabeledContent(goalText("Netladen gemeten", "Measured grid charging"),
+                                   value: progress.observedCostEur?.formatted(.currency(code: "EUR"))
+                                    ?? goalText("Onvoldoende gegevens", "Incomplete data"))
+                }
+            }.font(.subheadline).monospacedDigit()
+        }
+    }
+}
+
 private extension GoalProgress {
     var title: String {
         goalText("Laaddoel ", "Charge target ") + percentage(targetSocPct) + " · " + clockText(deadline)
@@ -212,6 +383,7 @@ struct GoalDetails: View {
                     }
                 }.font(.subheadline)
             }
+            GoalReceipt(progress: progress)
             if let context = progress.context { Text(context).font(.subheadline) }
             if let first = progress.events.first?.readyAt, let latest = progress.readyAt,
                clockText(first) != clockText(latest) {

@@ -91,6 +91,63 @@ def charge_goal(
     return goal
 
 
+def observed_charge_cost(rec, rows, prices, cadence):
+    """Same import attribution as the forecast. Suppress totals for incomplete periods."""
+    from ems.timeseries import observed_segments
+
+    tariffs = {p.start: p.eur_per_kwh for p in prices}
+    seconds = cost = 0.0
+    for segment in observed_segments(
+        rows, start=rec.created - timedelta(seconds=cadence), end=rec.deadline,
+        fields=("grid_power_w", "battery_power_w"), nominal_interval_seconds=cadence,
+        max_hold_seconds=cadence * 1.5,
+    ):
+        t = max(rec.created, segment.start)
+        duration = (segment.end - t).total_seconds()
+        if duration <= 0:
+            continue
+        slot = t.replace(minute=t.minute // 15 * 15, second=0, microsecond=0)
+        if slot not in tariffs:
+            return None
+        watts = max(0, min(segment.values["grid_power_w"], -segment.values["battery_power_w"]))
+        seconds += duration
+        cost += watts * duration * tariffs[slot] / 3_600_000
+    if seconds < (rec.deadline - rec.created).total_seconds() - 0.01:
+        return None
+    return round(cost, 2)
+
+
+def charge_option(rec, now, soc, model, plan, samples, prices, limit, kind):
+    """Price only grid energy attributed to charging, never unrelated loads across horizons."""
+    imports = {}
+    graph = charge_goal(
+        rec, dict(now=now, current_soc=soc, plan=plan, projected=samples),
+        model, watch_only=False, paused=False, warning=None, import_samples=imports,
+    )
+    if not graph or graph["state"] not in ("planned", "shortfall"):
+        return None
+    tariffs = {p.start: p.eur_per_kwh for p in prices}
+    if not imports.keys() <= tariffs.keys():
+        return None
+    cost = energy = 0.0
+    moments = []
+    for t, (kwh, sample) in imports.items():
+        charge = max(0, -sample.battery_w)
+        bought = kwh * min(1, charge / sample.grid_w) if sample.grid_w > 0 else 0
+        cost += bought * tariffs[t]
+        energy += bought
+        moments.append({
+            "ts": max(now, t).isoformat(), "battery_w": sample.battery_w,
+            "grid_w": sample.grid_w, "solar_w": sample.solar_w, "load_w": sample.load_w,
+            "price": tariffs[t],
+        })
+    return {
+        "kind": kind, "deadline": rec.deadline.isoformat(), "limit": limit,
+        "cost_eur": round(cost, 2), "import_kwh": round(energy, 3),
+        "ready_at": graph["ready_at"], "forecast": graph["points"], "moments": moments,
+    }
+
+
 def price_comparison(rec, now, soc, model, base, trial, cap, higher):
     """Compare gross imports to the same deadline. Omit incomplete or unequal inputs."""
     runs = []

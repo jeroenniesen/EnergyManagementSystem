@@ -2,6 +2,22 @@ import { expect, test } from "@playwright/test";
 
 // Five everyday destinations. Management and notifications remain separately accessible.
 test.describe("Five-item navigation", () => {
+  test("weekly breakdown keeps missing and negative savings distinct", async ({page})=>{
+    await page.route("**/api/finance?period=week&rolling=true",r=>r.fulfill({json:{days:[
+      {day:"2026-12-15",saved_eur:null,has_data:false},
+      {day:"2026-12-16",saved_eur:-.32,has_data:true,baseline_cost_eur:1,grid_cost_eur:1.2,battery_cost_eur:.12},
+    ]}}));
+    await page.goto("/#day");
+    await page.getByRole("button",{name:/Mijn week/}).click();
+    const bars = page.locator(".week-bars button");
+    await expect(bars).toHaveCount(2);
+    await bars.first().click();
+    await expect(page.locator(".day-week")).toContainText("Geen metingen");
+    await bars.last().click();
+    await page.locator(".day-week").getByRole("button",{name:/Vraag het de assistent/}).click();
+    await expect(page.getByTestId("chat")).toContainText("0,32");
+  });
+
   test("five everyday destinations keep Assistant selected", async ({ page }) => {
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Weergaven" });

@@ -73,10 +73,12 @@ from ems.control.override_must_charge import (
     AUDIT_START,
     GEEN_STURING,
     KEY_KEEP,
+    KEY_LIMIT,
     MUST_CHARGE_KEYS,
     MustChargeOverride,
     parse_deadline,
     public_view,
+    raised_limit,
     validate_target_soc,
 )
 from ems.control.override_must_charge import (
@@ -4055,6 +4057,9 @@ def create_app(
             target_met=target_met,
         )
         saved = must_charge_box.get("progress")
+        if body["scheduled"] and rec.price_limit is not None:
+            limit = control.adaptive_cfg().must_charge_max_price_eur_per_kwh
+            body["price_limit"] = rec.effective_limit(limit)
         if saved and body["scheduled"] and rec.keep_until_deadline:
             body.update(notify_risk=saved["notify_risk"], notify_success=saved["notify_success"])
         return body
@@ -4082,7 +4087,7 @@ def create_app(
         maximum = min(model.max_charge_w, cap.max_charge_w) if cap else model.max_charge_w
         return replace(model, max_charge_w=min(maximum, rate or maximum))
 
-    def _estimate(rec, now, soc, preview=False):
+    def _estimate(rec, now, soc, preview=False, *, options=None, kind="base"):
         blocked = None
         if _must_charge_watch_only():
             blocked = "watch"
@@ -4092,17 +4097,21 @@ def create_app(
             blocked = "data"
         goal = warning = watts = None
         if not blocked:
-            built = (control.build_plan_now(now, preview=rec) if preview
-                     else control.current_plan(now))
+            if preview:
+                cfg = control.adaptive_cfg()
+                cfg = replace(
+                    cfg, resident_must_charge_target_soc=rec.target_soc,
+                    resident_must_charge_deadline=rec.deadline, resident_timed_goal=True,
+                    resident_rate_w=None,
+                    resident_price_limit=rec.effective_limit(cfg.must_charge_max_price_eur_per_kwh),
+                )
+                built = control.build_plan_now(now, preview=rec, preview_config=cfg)
+            else:
+                built = control.current_plan(now)
             if built:
                 _, prices, plan = built
                 if preview:
                     from ems.planner.must_charge import explain_resident_override
-                    cfg = replace(
-                        control.adaptive_cfg(), resident_must_charge_target_soc=rec.target_soc,
-                        resident_must_charge_deadline=rec.deadline, resident_timed_goal=True,
-                        resident_rate_w=None,
-                    )
                     warning = explain_resident_override(
                         plan, prices, now, soc_pct=soc, adaptive_cfg=cfg,
                     )
@@ -4115,6 +4124,14 @@ def create_app(
                         _goal_model(None if preview else must_charge_box.get("rate_w")),
                         watch_only=False, paused=False, warning=None,
                     )
+                    if preview and options is not None and (not warning or kind == "base"):
+                        from ems.web.charge_goal import charge_option
+                        option = charge_option(
+                            rec, now, soc, _goal_model(), plan, projected, prices,
+                            cfg.resident_price_limit or cfg.must_charge_max_price_eur_per_kwh, kind,
+                        )
+                        if option and (kind == "base" or option["ready_at"]):
+                            options.append(option)
                 slot = plan.intent_at(now)
                 if (not preview and slot and slot.intent is BatteryIntent.GRID_CHARGE_TO_TARGET
                         and slot.deadline == rec.deadline and soc < rec.target_soc):
@@ -4160,14 +4177,16 @@ def create_app(
 
         cfg = control.adaptive_cfg()
         cap = cfg.must_charge_max_price_eur_per_kwh
-        higher = min(2.0, round(cap + 0.05, 4))
+        higher = raised_limit(cap)
+        if cfg.resident_price_limit is not None:
+            return None
         if higher <= cap or soc is None:
             return None
         # The comparison must respect measured charge rates and the same daily limits.
         trial = replace(
             cfg, resident_must_charge_target_soc=rec.target_soc,
             resident_must_charge_deadline=rec.deadline, resident_timed_goal=True,
-            resident_rate_w=rate, must_charge_max_price_eur_per_kwh=higher,
+            resident_rate_w=rate, resident_price_limit=higher,
         )
         built = control.build_plan_now(now, preview=rec, preview_config=trial)
         if not built:
@@ -4260,6 +4279,21 @@ def create_app(
             if saved["state"] == "unknown" and now < rec.deadline + timedelta(seconds=120):
                 return
             final_soc = saved["soc_pct"]
+            if store is not None and saved.get("estimated_cost_eur") is not None:
+                try:
+                    from ems.web.charge_goal import observed_charge_cost
+                    cadence = _sample_cadence_seconds()
+                    start = rec.created - timedelta(seconds=cadence)
+                    limit = history_row_cap((rec.deadline - start).total_seconds(), cadence)
+                    raw = await store.raw_between(
+                        start.isoformat(), rec.deadline.isoformat(), limit=limit,
+                    )
+                    prices = await _window_price_slots(
+                        (start - timedelta(minutes=15)).isoformat(), rec.deadline.isoformat(),
+                    )
+                    saved["observed_cost_eur"] = observed_charge_cost(rec, raw, prices, cadence)
+                except Exception:
+                    _log.exception("Could not price charge history")
             if override_store is not None:
                 await override_store.set_many({progress.KEY: saved}, remove=MUST_CHARGE_KEYS)
             must_charge_box["progress"] = saved
@@ -4299,15 +4333,22 @@ def create_app(
 
     control.settle_resident_override = _check_goal
 
+    def _goal_revision(now):
+        current = must_charge_box.get("rec")
+        return current.created.isoformat() if current and current.deadline > now else "none"
+
     def _preview_options(rec, now):
+        revision = _goal_revision(now)
         soc = _current_soc(now)
-        result, _ = _estimate(rec, now, soc, preview=True)
+        options = []
+        result, _ = _estimate(rec, now, soc, preview=True, options=options)
         lower = result["suggested_pct"]
         if lower is not None:
             check, _ = _estimate(replace(rec, target_soc=lower), now, soc, preview=True)
             if check["state"] != "on_track":
                 result["suggested_pct"] = None
-        if result["state"] == "risk" and result["reason"] != "data":
+        at_risk = result["state"] == "risk" and result["reason"] != "data"
+        if at_risk or (result["state"] == "on_track" and options and options[0]["cost_eur"] > 0):
             # Bound preview work. Each alternative must independently pass the planner.
             for hours in (1, 2, 4):
                 later = rec.deadline + timedelta(hours=hours)
@@ -4315,12 +4356,24 @@ def create_app(
                     break
                 check, _ = _estimate(
                     replace(rec, deadline=later, expires=later), now, soc, preview=True,
+                    options=options, kind="later",
                 )
                 if check["state"] == "on_track":
+                    if not at_risk:
+                        if len(options) > 1 and options[-1]["cost_eur"] < options[0]["cost_eur"]:
+                            break
+                        del options[1:]
+                        continue
                     result["suggested_deadline"] = later.isoformat()
                     result["suggested_hhmm"] = later.astimezone(site_tz).strftime("%H:%M")
                     break
-        return {"preview": {**result, "deadline": rec.deadline.isoformat()}}
+        if options and result["reason"] == "price":
+            base = options[0]["limit"]
+            if raised_limit(base) > base:
+                _estimate(replace(rec, price_limit=raised_limit(base)), now, soc, preview=True,
+                          options=options, kind="higher")
+        return {"preview": {**result, "deadline": rec.deadline.isoformat(),
+                            "options": options, "revision": revision}}
 
     preview_lock = asyncio.Lock()
 
@@ -4374,15 +4427,48 @@ def create_app(
             target_soc=target, deadline=deadline, created=now, expires=deadline,
             keep_until_deadline=keep,
         )
+        selected = []
+        choice = body.get("choice")
+        if "price_limit" in body or "choice" in body:
+            # The server decides the only permitted increase. Never accept arbitrary caps
+            # or silently apply a stale preview to a replacement goal.
+            base = control.adaptive_cfg().must_charge_max_price_eur_per_kwh
+            higher = choice == "higher"
+            limit = raised_limit(base) if higher else base
+            if (not keep or choice not in ("base", "higher", "later")
+                    or type(body.get("price_limit")) not in (int, float)
+                    or body["price_limit"] != limit or (higher and limit <= base)):
+                return JSONResponse({"detail": "invalid charge option"}, status_code=422)
+            if body.get("revision") != _goal_revision(now):
+                return JSONResponse({"detail": "charge target changed"}, status_code=409)
+            soc = _current_soc(now)
+            if higher:
+                original, _ = _estimate(rec, now, soc, preview=True)
+                if original["reason"] != "price":
+                    return JSONResponse({"detail": "recheck charge options"}, status_code=409)
+                rec = replace(rec, price_limit=limit)
+            trial, _ = _estimate(rec, now, soc, preview=True, options=selected, kind=choice)
+            if not selected or (choice != "base" and trial["state"] != "on_track"):
+                return JSONResponse({"detail": "recheck charge options"}, status_code=409)
+        elif keep:
+            # Standard requests (including older clients) remain usable without a quote.
+            try:
+                _estimate(rec, now, _current_soc(now), preview=True, options=selected)
+            except Exception:
+                _log.exception("Could not estimate original charge costs")
         initial = progress.begin(
             rec, body.get("notify_risk", True), body.get("notify_success", False),
         ) if keep else None
+        if initial is not None and selected:
+            initial["estimated_cost_eur"] = selected[0]["cost_eur"]
+            initial["original"] = selected[0]["forecast"]
         await override_store.set_many({
             "override.must_charge.target_soc": rec.target_soc,
             "override.must_charge.deadline": rec.deadline.isoformat(),
             "override.must_charge.created": rec.created.isoformat(),
             "override.must_charge.expires": rec.expires.isoformat(),
             KEY_KEEP: keep,
+            KEY_LIMIT: rec.price_limit,
             progress.KEY: initial,
         })
         must_charge_box["rec"] = rec
@@ -4401,6 +4487,7 @@ def create_app(
                     "created": rec.created.isoformat(),
                     "expires": rec.expires.isoformat(),
                     "keep_until_deadline": keep,
+                    "price_limit": rec.price_limit, "choice": choice,
                     **_remote_via(request),
                 },
             )

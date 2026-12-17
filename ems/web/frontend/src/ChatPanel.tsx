@@ -14,7 +14,7 @@ const SUGGESTIONS = [
   "How much am I saving today?",
 ];
 
-export function ChatPanel({ canOperate = true, openDay }: { canOperate?: boolean; openDay?: () => void } = {}) {
+export function ChatPanel({ canOperate = true, openDay, weekAnswer }: { weekAnswer?: string; canOperate?: boolean; openDay?: () => void } = {}) {
   const nl = useI18n().lang === "nl";
   const suggestions = nl ? [
     "Waarom laadt de batterij nu niet?",
@@ -83,6 +83,12 @@ export function ChatPanel({ canOperate = true, openDay }: { canOperate?: boolean
         )}
       </div>
 
+      {weekAnswer && <div className="day-panel">
+        <b>{nl?"Waar komt mijn besparing vandaan?":"Where do my savings come from?"}</b>
+        <p>{weekAnswer}</p>
+        <p>{nl?"EMS vergelijkt dezelfde woning met en zonder batterij. De kosten van het net en slijtage gaan van de geschatte kosten zonder batterij af.":
+          "EMS compares the same home with and without the battery. Grid costs and wear are subtracted from the estimate without the battery."}</p>
+      </div>}
       {openDay && <div className="personal-links">
         <button type="button" className="btn-ghost" onClick={openDay}>
           {nl ? "Waarom kiest EMS hiervoor?" : "Why did EMS choose this?"} ›

@@ -112,6 +112,99 @@ private func percent(_ value: Double?) -> String {
     return value.formatted(.number.precision(.fractionLength(0...1))) + "%"
 }
 
+private struct RecentWeekView: View {
+    let pattern: BatteryDay.Pattern?
+    @Environment(DashboardStore.self) private var store
+    @Environment(NotificationRouter.self) private var router
+    @State private var expanded = false
+    @State private var days: [FinanceDay] = []
+    @State private var selected: String?
+    @State private var loading = false
+
+    private func money(_ n: Double?) -> String { n?.formatted(.currency(code: "EUR")) ?? "—" }
+    private func energy(_ n: Double?) -> String {
+        n.map { $0.formatted(.number.precision(.fractionLength(2))) + " kWh" } ?? "—"
+    }
+    private var priced: [FinanceDay] { days.filter { $0.hasData && $0.savedEur != nil } }
+    private var picked: FinanceDay? { days.first { $0.day == selected } ?? days.last }
+
+    var body: some View {
+        DisclosureGroup(goalText("Mijn week", "My week"), isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                if loading {
+                    ProgressView()
+                } else if let day = picked {
+                    let total = priced.compactMap(\.savedEur).reduce(0, +)
+                    LabeledContent(goalText("Besparing", "Savings"), value: money(priced.isEmpty ? nil : total))
+                        .font(.headline)
+                    Text("\(priced.count)/\(days.count) " + goalText("dagen met bedragen", "days priced") +
+                         (priced.contains { $0.provisional == true } ? goalText(" · voorlopig", " · provisional") : ""))
+                    bars
+                    details(day)
+                    if let p = pattern, p.days > 0, p.higher * 2 > p.days {
+                        Text(goalText("Op \(p.higher) van \(p.days) vergelijkbare dagen gebruikte je ’s avonds meer stroom. Kijk of je de was kunt verplaatsen.",
+                                      "On \(p.higher) of \(p.days) similar days you used more energy in the evening. Try moving your laundry."))
+                    }
+                    Button(goalText("Vraag het de assistent", "Ask the assistant")) { router.openAssistant(day: day) }
+                        .buttonStyle(.bordered)
+                } else {
+                    Text(goalText("Geen weekgegevens beschikbaar.", "No weekly data available."))
+                }
+            }.font(.subheadline).padding(.vertical, 10)
+        }
+        .task(id: expanded) {
+            guard expanded else { return }
+            loading = true
+            let snapshot = store.demoSessionActive ? store.monthlyFinance : try? await store.client?.recentWeek()
+            guard !Task.isCancelled else { return }
+            days = Array((snapshot?.days ?? []).suffix(7))
+            loading = false
+        }
+    }
+
+    private var bars: some View {
+        let maxValue = max(0.01, priced.compactMap { $0.savedEur.map(abs) }.max() ?? 0)
+        return HStack(spacing: 2) {
+            ForEach(days) { day in
+                let v = day.savedEur ?? 0
+                let height = CGFloat(abs(v) / maxValue * 42)
+                Button { selected = day.day } label: {
+                    VStack {
+                        ZStack {
+                            Rectangle().fill(.secondary.opacity(0.3)).frame(height: 1)
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(v < 0 ? Color.orange : Color.accentColor)
+                                .frame(width: 14, height: height)
+                                .offset(y: v < 0 ? height/2 : -height/2)
+                        }.frame(height: 88)
+                        Text(String(day.day.suffix(2))).font(.caption.monospacedDigit())
+                    }.frame(maxWidth: .infinity).padding(.vertical, 6)
+                     .background(.tint.opacity(picked?.day == day.day ? 0.14 : 0), in: Capsule())
+                }.buttonStyle(.plain)
+                 .accessibilityLabel(day.day + " · " + money(day.savedEur))
+                 .accessibilityAddTraits(picked?.day == day.day ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder private func details(_ day: FinanceDay) -> some View {
+        Text(day.day + " · " + money(day.savedEur)).bold()
+        if day.hasData {
+            LabeledContent(goalText("Teruggeleverd", "Exported"), value: energy(day.gridExportKwh))
+            LabeledContent(goalText("Uit de batterij", "From battery"), value: energy(day.batteryDischargeKwh))
+            if day.savedEur != nil {
+                DisclosureGroup(goalText("Hoe is dit berekend?", "How is this calculated?")) {
+                    LabeledContent(goalText("Zonder batterij", "Without battery"), value: money(day.baselineCostEur))
+                    LabeledContent(goalText("Netkosten", "Grid cost"), value: money(day.gridCostEur))
+                    LabeledContent(goalText("Slijtage", "Wear"), value: money(day.batteryCostEur))
+                }
+            }
+        } else {
+            Text(goalText("Geen metingen", "No readings"))
+        }
+    }
+}
+
 private struct BatteryDayContent: View {
     let day: BatteryDay
     let theme: EMSTheme
@@ -186,6 +279,9 @@ private struct BatteryDayContent: View {
                 GoalSummary(progress: progress, theme: theme) {
                     if store.client != nil && !store.demoSessionActive { showsControl = true }
                 }
+            }
+            if personal && !yesterday {
+                RecentWeekView(pattern: day.pattern)
             }
             if let point = day.nearest(selected) {
                 graph(point).frame(maxWidth: .infinity)

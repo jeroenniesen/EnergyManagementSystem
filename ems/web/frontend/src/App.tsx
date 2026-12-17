@@ -641,6 +641,7 @@ export function App() {
   const [gridCostToday, setGridCostToday] = useState<number | null>(null);
   // "Jouw zet vandaag": cheapest window for a flexible appliance run (advice only).
   const todaysMove = useTodaysMove();
+  const [weekAnswer,setWeekAnswer] = useState("");
   const prices = usePrices();
   const usageToday = useUsageToday();
   const [report, setReport] = useState<Report | null>(null);
@@ -657,6 +658,7 @@ export function App() {
   const [lastReachableAt, setLastReachableAt] = useState<number | null>(null);
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
   const view = route.view;
+  useEffect(()=>{ if(view!=="chat" && view!=="day")setWeekAnswer(""); },[view]);
   // Insights owns its selected period. Do not poll Today's monthly summary in parallel.
   const money = useMoneySummary(view === "dashboard" && !!auth?.authenticated);
   const manageTab = route.tab;
@@ -1330,7 +1332,7 @@ export function App() {
         </div>
       )}
       {view === "day" && <Suspense fallback={<progress/>}>
-        <PersonalDay key={dayVisit} solar={dayStoryStale || error ? null : story?.recent_review?.matched_solar}
+        <PersonalDay chat={answer=>{setWeekAnswer(answer);navigate("chat");}} key={dayVisit} solar={dayStoryStale || error ? null : story?.recent_review?.matched_solar}
           live={measuredTitle(error ? null : batteryFlow)}
           progress={dayPlanStale || error ? null : batteryPlan?.graph?.goal_progress}
           edit={() => setControlOpen(true)} revision={controlRevision}/>
@@ -1352,7 +1354,7 @@ export function App() {
       )}
       {view === "dashboard" && <div ref={todayRef} tabIndex={-1} className={!error && home ? "energy-layout" : undefined}>
       {!error && (
-        <MyDay openDay={() => navigate("day")}
+        <MyDay move={todaysMove.move} openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}
@@ -1591,7 +1593,7 @@ export function App() {
         />
       )}
 
-      {view === "chat" && <ChatPanel canOperate={canOperate} openDay={() => navigate("day")} />}
+      {view === "chat" && <ChatPanel weekAnswer={weekAnswer} canOperate={canOperate} openDay={() => navigate("day")} />}
 
       {view === "trading" && (
         <>
