@@ -741,6 +741,7 @@ class ControlService:
             fresh = set(SIGNALS)
         cache = self._ctx.sample_cache
         cache["sample"] = sample
+        cache["house_observation"] = (sample, now, frozenset(fresh))
         cache["at"] = now
         if "soc" in fresh:
             cache["soc_at"] = now

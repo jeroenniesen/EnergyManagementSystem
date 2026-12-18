@@ -28,6 +28,10 @@ from ems.storage.sqlite_guard import (
 _BUSY_TIMEOUT_MS = 5000  # see ems/storage/history.py for the WAL/synchronous/timeout rationale
 
 
+class SettingsConflict(Exception):
+    """A non-secret row changed after the caller last read it."""
+
+
 @self_healing
 class SettingsStore:
     def __init__(self, db_path: str, *, table: str = "settings") -> None:
@@ -202,6 +206,7 @@ class SettingsStore:
 
     async def set_many(
         self, items: dict[str, Any], *, remove: tuple[str, ...] = (),
+        expected: dict[str, Any] | None = None,
     ) -> None:
         """Upsert the given key→value pairs in a single transaction. No-op for an empty dict.
 
@@ -221,6 +226,19 @@ class SettingsStore:
         async def _body() -> None:
             async with atimed("store.settings.write"):
                 async with self._write_conn() as db:
+                    if expected:
+                        # Compare non-secret JSON rows in the same transaction as the write.
+                        # None denotes an absent row. Existing callers skip this check.
+                        await db.execute("BEGIN IMMEDIATE")
+                        for key, value in expected.items():
+                            async with db.execute(
+                                f"SELECT value FROM {self.table} WHERE key = ?", (key,)
+                            ) as cursor:
+                                row = await cursor.fetchone()
+                            if (row is None) != (value is None) or (
+                                row is not None and json.loads(row[0]) != value
+                            ):
+                                raise SettingsConflict
                     if remove:
                         await db.executemany(
                             f"DELETE FROM {self.table} WHERE key = ?", [(k,) for k in remove]

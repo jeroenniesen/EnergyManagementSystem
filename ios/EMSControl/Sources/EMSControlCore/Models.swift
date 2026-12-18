@@ -2171,7 +2171,9 @@ public struct CarNextTrip: Codable, Equatable, Sendable {
 public struct ChargerReading: Codable, Equatable, Sendable {
     public struct Session: Codable, Equatable, Sendable {
         public let end: String
-        public let peblarWh: Int
+        public let peblarWh: Int?
+        public let chargerWh: Int?
+        public var measuredWh: Int? { chargerWh ?? peblarWh }
         public let homewizardWh: Int?
         public let partial: Bool?
     }
@@ -2179,11 +2181,13 @@ public struct ChargerReading: Codable, Equatable, Sendable {
     public let observedAt: String?
     public let powerW: Int?
     public let sessionWh: Int?
+    public let homeLimit: String?
     public let limitMa: Int?
     public let capacityW: Int?
     public let warning: Bool?
     public let recent: [Session]
 
+    public let label: String?
     public let ageS: Double?
     var receivedAt: Date?
 

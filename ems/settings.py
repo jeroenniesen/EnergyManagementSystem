@@ -119,6 +119,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "meters.car_ip", "EV meter IP", "text", "", "meters",
         help="HomeWizard kWh meter measuring EV charging.", applies="restart",
     ),
+    SettingsField(
+        "house.charger_load_balancing",
+        "Dynamic load balancing at the charger", "bool", False, "meters",
+        help="Turn this on only if your charger already adjusts to your home’s power use. "
+        "EMS uses this for simulations and does not change your charger settings.",
+    ),
     # --- Electricity prices (Tibber) ---
     SettingsField(
         "prices.tibber_token", "Tibber access token", "secret", "", "prices",

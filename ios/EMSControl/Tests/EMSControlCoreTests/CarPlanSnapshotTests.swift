@@ -38,6 +38,13 @@ final class CarPlanSnapshotTests: XCTestCase {
         let reading = try XCTUnwrap(response.charger)
         XCTAssertNil(response.soc)
         XCTAssertEqual(reading.sessionWh, 1200)
+        XCTAssertEqual(reading.recent.first?.measuredWh, 10000)
+        let other = try decode("""
+        {"enabled":false,"charger":{"label":"Example","state":"connected",
+         "recent":[{"end":"2026-07-01T17:00:00Z","charger_wh":5500}]}}
+        """)
+        XCTAssertEqual(other.charger?.label, "Example")
+        XCTAssertEqual(other.charger?.recent.first?.measuredWh, 5500)
         XCTAssertEqual(reading.recent.first?.homewizardWh, 9950)
         XCTAssertEqual(reading.limitMa, 16000)
         XCTAssertEqual(reading.capacityW, 11040)

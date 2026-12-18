@@ -48,7 +48,7 @@ python3 -m ems.peblar_sim
 uv run --extra dev pytest ems/tests/test_peblar.py
 ```
 
-De eerste kolom toont het gesimuleerde scenario. De tweede toont wat EMS uit de meting kan afleiden. De simulator levert dezelfde leesinterface als bedoeld voor fase 26 via [ChargerReader](../ems/sources/peblar.py). De decoder gebruikt de vier gegevensgroepen van WLAC v1.0, health, system, evinterface en meter. Het is een model van meetwaarden. De [REST-lezer](../ems/sources/peblar_rest.py) en [achtergrondtaak](../ems/peblar_monitor.py) voegen de lokale verbinding, tijdstempels en sessiehistorie toe.
+De eerste kolom toont het gesimuleerde scenario. De tweede toont wat EMS uit de meting kan afleiden. De simulator levert dezelfde leesinterface als bedoeld voor fase 26 via [ChargerReader](../ems/sources/charger.py). De decoder gebruikt de vier gegevensgroepen van WLAC v1.0, health, system, evinterface en meter. Het is een model van meetwaarden. De [REST-lezer](../ems/sources/peblar_rest.py) en [achtergrondtaak](../ems/charger_monitor.py) voegen de lokale verbinding, tijdstempels en sessiehistorie toe.
 
 - Vergelijk aangesloten, wachtend op toestemming, gepauzeerd en vol. Bij dezelfde aansluitstatus en 0 W is de oorzaak onbekend. Een blokkade kan wel zichtbaar zijn als effectieve stroomlimiet van 0 mA met een beperkende bron.
 - In het rekenvoorbeeld levert een kwartier op drie fasen bij 230 V en 16 A per fase 2.760 Wh. Een kwartier met een lokale beperking van 8 A voegt 1.380 Wh toe. Dit zijn fictieve waarden.

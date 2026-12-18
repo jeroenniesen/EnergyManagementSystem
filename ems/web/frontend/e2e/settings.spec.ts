@@ -158,6 +158,12 @@ test.describe("EMS settings", () => {
     });
     await page.route("**/api/settings", route => route.fulfill({ json: settings }));
     await page.goto("/#manage/settings/meters");
+    const balancing = page.getByTestId("field-house.charger_load_balancing");
+    await expect(balancing).toContainText("Dynamische load balancing");
+    await expect(balancing.getByRole("switch")).not.toBeChecked();
+    await balancing.getByRole("switch").click();
+    await expect(balancing.getByRole("switch")).toBeChecked();
+    await balancing.getByRole("switch").click();
     const summary = page.getByTestId("settings-setup-link");
     await expect(summary.locator("dd")).toHaveText(["192.0.2.10", "192.0.2.11", "Niet ingesteld"]);
     await page.getByTestId("group-battery").click();

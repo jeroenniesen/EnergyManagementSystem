@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { HouseSettings } from "./HouseSettings";
 import { InstallationStatus, ContractExample } from "./InstallationStatus";
 import { SettingsTrip } from "./SettingsTrip";
 import { AccountTokens } from "./AccountTokens";
@@ -164,7 +165,7 @@ function restartPollConfig(): { intervalMs: number; timeoutMs: number } {
 // and "remote" are chrome-only sections (no schema fields): the live-writing checklist, and the
 // phone app + relay (moved out of Access & security so people can find it).
 const NAV_GROUPS: { id: string; sections: string[] }[] = [
-  { id: "top", sections: ["overview", "strategy", "prices"] },
+  { id: "top", sections: ["overview", "house", "strategy", "prices"] },
   { id: "personal", sections: ["ev", "notify", "away"] },
   { id: "manage", sections: ["diagnostics", "connection", "meters", "battery", "site", "consumers", "planner", "control"] },
   { id: "app", sections: ["ai", "reporting", "remote", "access", "ui"] },
@@ -175,7 +176,7 @@ const NAV_HEADER = localized<Record<string, string>>({
 });
 const GROUP_TITLE = localized<Record<string, string>>({
   nl: {
-    overview: "Installatiestatus", diagnostics: "Diagnose",
+    house: "Mijn huis", overview: "Installatiestatus", diagnostics: "Diagnose",
     strategy: "Batterijstrategie",
     connection: "Verbinding",
     meters: "Energiemeters (HomeWizard)",
@@ -195,7 +196,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     away: "Vakantie",
   },
   en: {
-    overview: "Installation status", diagnostics: "Diagnostics",
+    house: "My home", overview: "Installation status", diagnostics: "Diagnostics",
     strategy: "Battery strategy",
     connection: "Connection",
     meters: "Energy meters (HomeWizard)",
@@ -221,7 +222,7 @@ const GROUP_HINT = localized<Record<string, string>>({
     diagnostics: "Controleer je batterij en de laatste meterstanden.",
     strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
     connection: "Lees je echte apparaten uit, of gebruik de ingebouwde simulator.",
-    meters: "Lokale IP-adressen van je HomeWizard-meters.",
+    meters: "Je HomeWizard-meters en de netaansluiting van je huis.",
     battery: "Adres, capaciteit en reserves van de batterij.",
     prices: "Leverancier, kosten voor afname en vergoeding voor teruglevering.",
     consumers:
@@ -248,7 +249,7 @@ const GROUP_HINT = localized<Record<string, string>>({
     diagnostics: "Check your battery and the latest meter readings.",
     strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
     connection: "Read your real devices, or run the built-in simulator.",
-    meters: "Local IP addresses of your HomeWizard meters.",
+    meters: "Your HomeWizard meters and home grid connection.",
     battery: "Battery address, capacity and reserves.",
     prices: "Supplier, import fees and feed-in payments.",
     consumers:
@@ -887,6 +888,7 @@ export function Settings({
   const [schema, setSchema] = useState<SettingField[] | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveWritingStatus | null>(null);
   const [values, setValues] = useState<Values>({});
+  const [houseDirty,setHouseDirty] = useState(false);
   const [edited, setEdited] = useState<Values>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -1484,6 +1486,7 @@ export function Settings({
   present.add("consumers");
   if (auth?.authenticated) present.add("access");
   present.add("overview");
+  present.add("house");
   present.add("diagnostics");
   present.add("remote");
   present.add("away");
@@ -1638,7 +1641,7 @@ export function Settings({
   const basicFields = sectionFields.filter((f) => !f.advanced);
   const advancedFields = sectionFields.filter((f) => f.advanced);
   const blocks = installationSections(active ?? "", basicFields);
-  const installation = ["battery", "meters", "site", "notify", "strategy", "prices", "ev", "overview", "diagnostics"].includes(active ?? "");
+  const installation = ["battery", "meters", "site", "notify", "strategy", "prices", "ev", "overview", "house", "diagnostics"].includes(active ?? "");
   const advIsOpen = active ? advancedOpen.has(active) : false;
   const showSaveBar = canOperate && (dirty || status === "saved");
 
@@ -1847,6 +1850,12 @@ export function Settings({
                 </div>
               </header>
 
+              {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
+                onBalance={enabled => {
+                  const value = { "house.charger_load_balancing": enabled };
+                  setValues(prev => ({ ...prev, ...value }));
+                  setEdited(prev => ({ ...prev, ...value }));
+                }} /></div>}
               {(active === "overview" || active === "diagnostics") && (
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}
                   open={openSection} onStatus={setLiveStatus} />

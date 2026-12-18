@@ -2022,7 +2022,7 @@ def create_app(
         # The control loop (battery writes) runs ONLY in operational mode (not dry_run). In dry-run
         # it is never started, so the dashboard previews but the battery is never touched.
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
-        from ems.peblar_monitor import configured_monitor
+        from ems.chargers import configured_monitor
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
         charger = configured_monitor(dev_mode, override_store, car_history)
@@ -7588,6 +7588,13 @@ def create_app(
             "grid_charge_starts": grid_charge,
         }
 
+    from ems.web.routes.house import build_router as build_house_router
+
+    app.include_router(build_house_router(
+        settings_cache, settings_store, audit_store, _current_sample,
+        control_ctx.sample_cache, consumer_sources, _now_utc,
+        legacy_authorized=lambda req: auth_store is None and _authorized(req),
+    ))
     app.include_router(build_consumers_router(
         ctx,
         sources=consumer_sources,

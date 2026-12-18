@@ -3,6 +3,68 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testHouseMovesClearDetachedScopesAndDoNotCreateCycles() {
+        var demo = HouseSnapshot.demo
+        var house = demo.layout
+        guard let carIndex = house.nodes.firstIndex(where: { $0.id == "car" }) else { return XCTFail() }
+        house.nodes[carIndex].scope = "garage"
+        let car = house.nodes[carIndex]
+        house.move(car, to: "car")
+        XCTAssertEqual(house.nodes[carIndex].parent, "garage")
+        house.move(car, to: "grid")
+        XCTAssertEqual(house.nodes[carIndex].scope, "")
+        XCTAssertEqual(house.ordered.count, house.nodes.count)
+        demo.demoChange(.preview, to: house)
+        XCTAssertTrue(demo.report.issues.contains { $0.code == "overlap" })
+        XCTAssertNotEqual(demo.active, demo.layout)
+        demo.demoChange(.discard, to: house)
+        XCTAssertEqual(demo.report.total, 7000)
+        XCTAssertEqual(demo.report.residual["garage"], 400)
+    }
+
+    func testHouseDraftRoundTripKeepsRevisionAndLimits() async throws {
+        let response = """
+        {"layout":{"nodes":[{"id":"grid","kind":"grid","name":"P1","location":"",
+          "parent":"","phase":"L123","limits":{"L1":4000},"source":"grid","witness":"",
+          "balancing":false,"scope":"","group":false,"external":false}],
+          "heating":"pump","water":"boiler","comfort":""},
+          "active":null,"draft":false,"revision":7,"editable":true,"fuse":"3x25",
+          "power":{"grid":250},"labels":{},"report":{"issues":[],"residual":{"grid":250},"total":250}}
+        """
+        let transport = RecordingTransport(data: Data(response.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        let home = try await client.houseLayout()
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        var layout = home.layout
+        layout.nodes[0].name = "Meterkast"
+        _ = try await client.houseLayout(.draft, current: home, layout: layout)
+        let request = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/api/settings/house")
+        struct Saved: Decodable {
+            let action: String
+            let revision: Int
+            let layout: HouseLayout
+        }
+        let saved = try JSONDecoder().decode(Saved.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertEqual(saved.action, "draft")
+        XCTAssertEqual(saved.revision, 7)
+        XCTAssertEqual(saved.layout, layout)
+        XCTAssertEqual(saved.layout.nodes.first?.limits["L1"], 4000)
+    }
+
+    func testHousePreservesMeterKeys() async throws {
+        let json = #"{"layout":{"nodes":[],"heating":"unknown","water":"unknown","comfort":""},"draft":false,"revision":0,"editable":false,"fuse":"unset","power":{"device:garage_a":420},"labels":{},"report":{"issues":[],"residual":{}}}"#
+        let client = APIClient(baseURL: URL(string:"http://ems.local:8080")!,
+                               transport:RecordingTransport(data:Data(json.utf8)))
+        let data = try await client.houseLayout()
+        XCTAssertEqual(data.power["device:garage_a"], 420)
+        do {
+            _ = try await client.houseLayout(.activate, current:data, layout:data.layout)
+            XCTFail("Read-only profile accepted")
+        } catch { }
+    }
+
     func testSampleDayChargingAndTariffComparisonAgreeWithChart() throws {
         let day = BatteryDay.demo(yesterday: false, dutch: true)
         let event = try XCTUnwrap(day.events.first { $0.icon == "grid_charge" })

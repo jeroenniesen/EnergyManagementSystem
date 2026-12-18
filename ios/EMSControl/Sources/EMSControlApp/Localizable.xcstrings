@@ -1354,6 +1354,39 @@
         }
       }
     },
+    "Dynamic load balancing at the charger": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dynamische load balancing op de laadpaal"
+          }
+        }
+      }
+    },
+    "Turn this on only if your charger already adjusts to your home’s power use. EMS uses this for simulations and does not change your charger settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zet dit alleen aan als je laadpaal het laden al aanpast aan je stroomverbruik thuis. EMS gebruikt dit voor simulaties en verandert niets aan je laadpaal."
+          }
+        }
+      }
+    },
+    "Home grid connection": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netaansluiting"
+          }
+        }
+      }
+    },
     "Charging advice": {
       "extractionState": "manual",
       "localizations": {

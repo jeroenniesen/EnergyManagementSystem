@@ -24,6 +24,7 @@ OPERATE_PATHS = frozenset({
     "/api/override",
     "/api/override/must-charge",
     "/api/settings",
+    "/api/settings/house",
     "/api/setup/settings",
     "/api/ai/validate",
     "/api/chat",

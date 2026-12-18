@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-18
+
+- Open My home in Settings on the web or iPhone to map meters, appliances,
+  heating, solar, batteries and chargers. Save a draft locally on the Mini and
+  continue on another device. Check readings for overlaps before confirming.
+- Describe which part of the home your charger monitors for load balancing.
+  Charger status distinguishes a reported limit from the homeowner's setting.
+- Compare charging goals, costs and priorities in an offline simulation.
+  EMS leaves live battery control and charger settings unchanged. Manual car
+  advice and home planning continue to work without a connected charger.
+
 ## [0.21.0] - 2026-12-18
 
 - Follow a Peblar Business charger in Car on the web, iPhone and iPhone Duo.

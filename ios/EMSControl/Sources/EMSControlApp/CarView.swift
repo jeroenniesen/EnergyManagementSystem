@@ -219,7 +219,7 @@ private struct ChargerMeterCard: View {
             let live = !stale && reading.fresh(at: context.date)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Peblar Business", systemImage: "bolt.car.fill")
+                    Label(reading.label ?? "Peblar Business", systemImage: "bolt.car.fill")
                     if let stamp = reading.measurementDate, stamp <= context.date {
                         Text(stamp, style: .relative)
                             .accessibilityLabel(goalText("Ouderdom meting", "Reading age"))
@@ -242,6 +242,11 @@ private struct ChargerMeterCard: View {
                             metric(goalText("Bovengrens", "Upper limit"), "≈ " + quantity(limit, "kW"))
                         }
                     }
+                    if reading.homeLimit == "confirmed" || reading.homeLimit == "detected" {
+                        Text(goalText("Je laadpaal laat nu ruimte voor het stroomverbruik in huis.",
+                                      "Your charger is leaving power available for your home."))
+                            .font(.subheadline)
+                    }
                     if reading.warning == true {
                         Text(goalText("De laadpaal meldt een waarschuwing.", "The charger reports a warning."))
                     }
@@ -252,6 +257,10 @@ private struct ChargerMeterCard: View {
                         .font(.subheadline)
                 }
                 DisclosureGroup(goalText("Meting en eerdere sessies", "Meter and recent sessions")) {
+                    if live && reading.homeLimit == "detected" {
+                        Text(goalText("Load balancing is nog niet opgegeven bij Energiemeters.",
+                                      "Load balancing has not been specified under Energy meters."))
+                    }
                     details(live: live)
                 }
                 .tint(themeColor(theme.accent))
@@ -279,7 +288,8 @@ private struct ChargerMeterCard: View {
                 if session.partial == true {
                     Text(goalText("Laatste meting · sessie onvolledig", "Last reading · partial session"))
                 }
-                LabeledContent("Peblar", value: quantity(session.peblarWh, "kWh"))
+                LabeledContent(goalText("Laadpaal", "Charger"),
+                               value: session.measuredWh.map { quantity($0, "kWh") } ?? "—")
                 LabeledContent("HomeWizard", value: session.homewizardWh.map { quantity($0, "kWh") } ?? "—")
             }
         }

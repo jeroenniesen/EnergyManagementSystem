@@ -231,6 +231,18 @@ may only use the app: dashboard, insights, car, chat and overrides. Nothing behi
 - Web: a signed-in non-admin has no Manage tab; the gear opens their own Profile (language, phone
   pairing, own access tokens). iOS: installation settings are read-only for a `user`.
 
+### Home layout
+
+- `GET /api/settings/house` (local VIEW) returns a proposed or saved `layout`, `draft` flag,
+  confirmed `active` layout and `since`, `revision`, `editable`, meter labels, timestamped
+  power in W, and a report of issues, residuals, total and any suggested move.
+- `POST /api/settings/house` (local admin, legacy owner) accepts
+  `{action, revision, layout}`. Actions are `preview`, `draft`, `discard` and `activate`.
+  Preview is read-only. Activation validates again, retains the previous layout, clears the draft
+  and updates the whole-home preference for a single charger. A stale revision gives 409, an
+  invalid tree or incomplete activation gives 422. Signed LAN devices have read access only.
+  Neither route is available over the relay.
+
 ## EMS Trading portal (`GET /api/trading`, #339 / F-30)
 
 | Route | Tier | Notes |

@@ -14,6 +14,9 @@ export function installationSections<T extends { key: string }>(group: string, f
       take(tr("Energie voor de nacht", "Overnight energy"), "battery.night_reserve_kwh", "battery.overnight_load_kwh");
       take(tr("Aanschaf en installatie", "Purchase and installation"), "battery.purchase_eur", "battery.install_date");
       break;
+    case "meters":
+      take(tr("Netaansluiting", "Home grid connection"), "house.charger_load_balancing");
+      break;
     case "site":
       take(tr("Zonnepanelen", "Solar panels"), "site.kwp", "solar.forecast_provider");
       take("Solcast", "solar.solcast_api_key", "solar.solcast_resource_id");
@@ -39,6 +42,7 @@ export function installationSections<T extends { key: string }>(group: string, f
 }
 
 const dutchFields: Record<string, [string, string?]> = {
+  "house.charger_load_balancing": ["Dynamische load balancing op de laadpaal", "Zet dit alleen aan als je laadpaal het laden al aanpast aan je stroomverbruik thuis. EMS gebruikt dit voor simulaties en verandert niets aan je laadpaal."],
   "control.dry_run": ["Alleen meekijken", "EMS registreert beslissingen zonder de batterij aan te sturen. Uitschakelen vereist een beheerder en een geslaagde controle voor ingebruikname. Na een herstart kan het laden tijdelijk stoppen."],
   "control.operational": ["Batterijbediening toestaan", "De bediening werkt alleen als Alleen meekijken uitstaat en de veiligheidscontroles slagen. Inschakelen vereist een beheerder en een herstart."],
   "ev.advice_enabled": ["Laadadvies", "EMS berekent wanneer je voordelig kunt laden. Je bepaalt zelf wanneer de auto laadt."],

@@ -210,7 +210,9 @@ struct InstallationView: View {
                     browserSection()
                 case .battery, .meters, .solar:
                     connections(model)
-                    if !page.primary.isEmpty { controls(model) }
+                    if !page.primary.isEmpty || (page == .meters && model.selection(.loadBalancing)?.bool != nil) {
+                        controls(model)
+                    }
                 case .notifications: EmptyView()
                 }
             } else if session.failed {
@@ -335,6 +337,15 @@ struct InstallationView: View {
             contract(model)
         } else if page == .car {
             car(model)
+        } else if page == .meters {
+            Section {
+                toggle(.loadBalancing, "Dynamic load balancing at the charger", model)
+            } header: {
+                Text("Home grid connection")
+            } footer: {
+                Text("Turn this on only if your charger already adjusts to your home’s power use. EMS uses this for simulations and does not change your charger settings.")
+            }
+            .listRowBackground(themeColor(theme.panel))
         } else {
             Section {
                 ForEach(page.primary, id: \.self) { field in editor(field, model) }

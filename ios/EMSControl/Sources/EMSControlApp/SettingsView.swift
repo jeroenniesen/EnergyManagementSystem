@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var session = InstallationSession()
     @State private var selected: InstallationPage?
     @State private var confirmDiscard = false
+    @State private var showHouse = false
 
     /// When false (connection screen), hide the sign-out action — there is nothing to forget.
     var showsSignOut: Bool = true
@@ -91,6 +92,9 @@ struct SettingsView: View {
                         : "This device will forget the server address and tokens. Your EMS server is not deleted."
                 )
             }
+        }
+        .fullScreenCover(isPresented: $showHouse) {
+            HouseView(session: session)
         }
         .interactiveDismissDisabled(session.dirty || session.saving)
         .task(id: dashboardStore.connectionRevision) {
@@ -180,6 +184,10 @@ struct SettingsView: View {
 
             if showsSignOut {
                 Section("My installation") {
+                    Button { showHouse = true } label: {
+                        Label(goalText("Mijn huis", "My home"), systemImage: "house")
+                    }
+                    .accessibilityIdentifier("settings.house")
                     ForEach([InstallationPage.overview, .battery, .meters, .solar, .contract], id: \.self) { page in
                         installationRow(page, split: split)
                     }

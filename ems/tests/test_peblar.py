@@ -5,7 +5,8 @@ import socket
 import pytest
 
 from ems.peblar_sim import Sample, Scenario, Simulator, main
-from ems.sources.peblar import ChargerReader, Reading, State, decode
+from ems.sources.charger import ChargerReader, Reading, State
+from ems.sources.peblar import decode
 
 
 def test_observation_cannot_identify_the_reason_for_waiting():
@@ -177,3 +178,25 @@ def test_unknown_phase_counts_are_not_simulated(n):
         Simulator(phases=n)
     with pytest.raises(ValueError):
         Simulator(car_phases=n)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Dynamic load balancing",
+        "Group load balancing",
+        "High temperature",
+        "OCPP smart charging",
+        "Current limiter",
+        "Installation limit",
+        "Unknown",
+    ],
+)
+def test_only_explicit_household_limit_can_be_projected(poll, source):
+    poll[1]["ActiveWarningCodes"] = []
+    poll[2]["ChargeCurrentLimitSource"] = source
+    r = decode(*poll)
+    assert r.household_limited is (source == "Dynamic load balancing")
+    assert (
+        r.home_limit({"house.charger_load_balancing": True}) == "confirmed"
+    ) is r.household_limited
