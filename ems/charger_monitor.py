@@ -6,19 +6,16 @@ never credentials or raw payloads. HTTP handlers consume snapshots without touch
 
 import asyncio
 import logging
-import os
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from ems.meter_counters import MAX_BRACKET_GAP, delta
-from ems.sources.peblar import ChargerReader, Reading, State
-from ems.sources.peblar_rest import PeblarRestReader
+from ems.sources.charger import ChargerReader, Reading, State
 from ems.storage.history import HistoryStore
 from ems.storage.settings import SettingsStore
 
 _log = logging.getLogger(__name__)
-_KEY = "peblar.observation.v1"
 POLL_SECONDS = 30
 MAX_AGE = 3 * POLL_SECONDS
 
@@ -56,11 +53,11 @@ class SessionLog:
         for item in log.recent:
             if (
                 not isinstance(item, dict)
-                or item.keys() - {"partial"} != {"start", "end", "peblar_wh", "homewizard_wh"}
+                or item.keys() - {"partial"} != {"start", "end", "charger_wh", "homewizard_wh"}
                 or type(item.get("partial", False)) is not bool
                 or (item["start"] is not None and not timestamp(item["start"]))
                 or not timestamp(item["end"])
-                or not wh(item["peblar_wh"])
+                or not wh(item["charger_wh"])
                 or (item["homewizard_wh"] is not None and not wh(item["homewizard_wh"]))
             ):
                 raise ValueError("Invalid charger session")
@@ -81,7 +78,7 @@ class SessionLog:
                     "start": self.start,
                     "end": stamp,
                     "partial": partial,
-                    "peblar_wh": wh,
+                    "charger_wh": wh,
                     "homewizard_wh": None,
                 },
                 *self.recent[:2],
@@ -138,7 +135,15 @@ class Monitor:
         reader: ChargerReader | None,
         storage: SettingsStore | None,
         history: HistoryStore | None,
+        *,
+        driver: str = "charger",
+        label: str = "Charger",
+        legacy_counter: str | None = None,
     ):
+        self.driver = driver
+        self.label = label
+        self._key = f"{driver}.observation.v1"
+        self._legacy_counter = legacy_counter
         self.reader = reader
         self.storage = storage
         self.history = history
@@ -149,8 +154,13 @@ class Monitor:
 
     async def restore(self) -> None:
         if self.storage is not None:
-            record = (await self.storage.all()).get(_KEY)
+            record = (await self.storage.all()).get(self._key)
             if isinstance(record, dict):
+                if self._legacy_counter:
+                    record = deepcopy(record)
+                    for item in record.get("recent", []):
+                        if self._legacy_counter in item:
+                            item["charger_wh"] = item.pop(self._legacy_counter)
                 self.log = SessionLog.from_record(record)
                 self._saved = record
 
@@ -178,7 +188,13 @@ class Monitor:
                 return
             if self._saved != record:
                 try:
-                    await self.storage.set_many({_KEY: record})
+                    stored = record
+                    if self._legacy_counter:
+                        # Keep the existing on-disk contract readable on downgrade.
+                        stored = deepcopy(record)
+                        for item in stored["recent"]:
+                            item[self._legacy_counter] = item.pop("charger_wh")
+                    await self.storage.set_many({self._key: stored})
                 except Exception:
                     _log.warning("Charger session could not be saved")
                     return
@@ -203,8 +219,9 @@ class Monitor:
                 except TimeoutError:
                     pass
         finally:
-            if isinstance(self.reader, PeblarRestReader):
-                self.reader.close()
+            close = getattr(self.reader, "close", None)
+            if close is not None:
+                close()
 
     def snapshot(self, now: datetime) -> dict:
         r = self.latest
@@ -212,11 +229,17 @@ class Monitor:
         state = r.state
         if age is not None and not 0 <= age < MAX_AGE:
             state = State.OFFLINE
+        recent = [item.copy() for item in self.log.recent]
+        if self._legacy_counter:
+            for item in recent:
+                item[self._legacy_counter] = item["charger_wh"]
         result = {
+            "driver": self.driver,
+            "label": self.label,
             "state": state.value,
             "age_s": age,
             "observed_at": self.at.isoformat() if self.at else None,
-            "recent": self.log.recent,
+            "recent": recent,
         }
         if state not in (State.UNPLUGGED, State.CONNECTED, State.CHARGING):
             return result
@@ -239,17 +262,3 @@ class Monitor:
             "phase_count": r.phase_count,
             "warning": bool(r.warnings),
         }
-
-
-def configured_monitor(
-    mode: str, storage: SettingsStore | None, history: HistoryStore | None
-) -> Monitor | None:
-    ip, token = os.getenv("EMS_PEBLAR_IP"), os.getenv("EMS_PEBLAR_TOKEN")
-    if mode != "live" or not (ip or token):
-        return None
-    try:
-        reader = PeblarRestReader(ip or "", token or "")
-    except ValueError:
-        _log.warning("Invalid Peblar read-only configuration")
-        reader = None
-    return Monitor(reader, storage, history)

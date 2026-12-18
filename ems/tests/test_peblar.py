@@ -5,7 +5,8 @@ import socket
 import pytest
 
 from ems.peblar_sim import Sample, Scenario, Simulator, main
-from ems.sources.peblar import ChargerReader, Reading, State, decode
+from ems.sources.charger import ChargerReader, Reading, State
+from ems.sources.peblar import decode
 
 
 def test_observation_cannot_identify_the_reason_for_waiting():

@@ -7,7 +7,8 @@ The synthetic electrical values below are examples, never installation defaults.
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ems.sources.peblar import Reading, State, decode
+from ems.sources.charger import Reading, State
+from ems.sources.peblar import decode
 
 
 class Scenario(StrEnum):

@@ -5,7 +5,8 @@ import json
 import httpx
 import pytest
 
-from ems.sources.peblar import ChargerReader, Reading, State, decode
+from ems.sources.charger import ChargerReader, Reading, State
+from ems.sources.peblar import decode
 from ems.sources.peblar_rest import PeblarRestReader
 
 IP = "192.168.77.20"

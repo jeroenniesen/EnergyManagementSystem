@@ -5,10 +5,11 @@ from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
-from ems.peblar_monitor import Monitor, SessionLog, configured_monitor
+from ems.charger_monitor import Monitor, SessionLog
+from ems.chargers import configured_monitor
 from ems.peblar_sim import Sample, Scenario, Simulator
+from ems.sources.charger import Reading, State
 from ems.sources.mock import MockSource
-from ems.sources.peblar import Reading, State
 from ems.storage.settings import SettingsStore
 from ems.web.api import create_app
 
@@ -47,7 +48,7 @@ def test_no_double_count_after_restart(tmp_path):
             await recovered.poll()
             await recovered.poll()
             assert len(recovered.log.recent) == 1
-            assert recovered.log.recent[0]["peblar_wh"] == 5520
+            assert recovered.log.recent[0]["charger_wh"] == 5520
             for event in (Scenario.AWAITING_AUTH, Scenario.CONNECTED, Scenario.FULL):
                 sim.advance(Sample(event))
                 await recovered.poll()
@@ -83,7 +84,7 @@ def test_separate_meter_comparison_and_delay():
     ]
     asyncio.run(log.compare(history, t + timedelta(minutes=20)))
     assert log.recent[0]["homewizard_wh"] == 2740
-    assert log.recent[0]["peblar_wh"] == 2760
+    assert log.recent[0]["charger_wh"] == 2760
     assert log.recent[1]["homewizard_wh"] is None
 
 
@@ -134,6 +135,8 @@ def test_read_failure_cannot_leave_live_power():
         "state": "unknown",
         "observed_at": None,
         "age_s": None,
+        "driver": "charger",
+        "label": "Charger",
         "recent": [],
     }
 
@@ -149,7 +152,7 @@ def test_independent_rounding_preserves_comparison_start():
         Reading(State.UNPLUGGED, total_wh=250, session_wh=150), start + timedelta(minutes=2)
     )
     assert log.recent[0]["start"] == start.isoformat()
-    assert log.recent[0]["peblar_wh"] == 150
+    assert log.recent[0]["charger_wh"] == 150
 
 
 def test_storage_failures_do_not_hide_current_power_or_skip_save_retry():
@@ -168,9 +171,9 @@ def test_storage_failures_do_not_hide_current_power_or_skip_save_retry():
         sim.advance(Sample(Scenario.UNPLUGGED))
         await m.poll()
         history.meter_counters_between.assert_awaited_once()
-        saved = storage.set_many.call_args.args[0]["peblar.observation.v1"]
+        saved = storage.set_many.call_args.args[0]["charger.observation.v1"]
         assert saved["recent"][0]["homewizard_wh"] is None
-        assert saved["recent"][0]["peblar_wh"] == 2760
+        assert saved["recent"][0]["charger_wh"] == 2760
 
     asyncio.run(run())
 
@@ -178,7 +181,7 @@ def test_storage_failures_do_not_hide_current_power_or_skip_save_retry():
 def test_bad_history_does_not_reach_plan():
     async def run():
         storage = AsyncMock()
-        storage.all.return_value = {"peblar.observation.v1": {"recent": [{"unexpected": "field"}]}}
+        storage.all.return_value = {"charger.observation.v1": {"recent": [{"unexpected": "field"}]}}
         stop = asyncio.Event()
 
         class Once:
@@ -202,12 +205,12 @@ def test_missed_unplug_and_zeroed_counter_keep_partial_readings():
         sim.advance(Sample(Scenario.CHARGING, 900 * n))
         log.observe(sim.read(), start + timedelta(hours=n))
         sim.advance(Sample(Scenario.UNPLUGGED))
-    assert [r["peblar_wh"] for r in log.recent] == [2760]
+    assert [r["charger_wh"] for r in log.recent] == [2760]
     assert log.base_wh is not None
     zeroed = replace(sim.read(), session_wh=0)
     log.observe(zeroed, start + timedelta(hours=3))
     log.observe(zeroed, start + timedelta(hours=4))
-    assert [r["peblar_wh"] for r in log.recent] == [5520, 2760]
+    assert [r["charger_wh"] for r in log.recent] == [5520, 2760]
     assert all(r["partial"] and r["homewizard_wh"] is None for r in log.recent)
 
 
@@ -246,7 +249,7 @@ def test_restored_comparison_survives_second_restart(tmp_path):
             assert len(third.log.recent) == 1
             record = third.log.recent[0]
             assert record["start"] == t.isoformat() and not record["partial"]
-            assert record["peblar_wh"] == 4508 and record["homewizard_wh"] == 4500
+            assert record["charger_wh"] == 4508 and record["homewizard_wh"] == 4500
             await third.poll()
             assert third.snapshot(third.at + timedelta(seconds=45))["age_s"] == 45
         finally:
@@ -263,7 +266,7 @@ def test_replug_waiting_for_authorization_starts_new_comparison():
     waiting = t + timedelta(seconds=30)
     log.observe(Reading(State.CONNECTED, total_wh=9100, session_wh=0), waiting)
     assert log.base_wh is None and log.recent[0]["partial"]
-    assert log.recent[0]["peblar_wh"] == 2500
+    assert log.recent[0]["charger_wh"] == 2500
     log.observe(Reading(State.CHARGING, total_wh=9200, session_wh=100), t + timedelta(minutes=1))
     end = t + timedelta(minutes=31)
     log.observe(Reading(State.UNPLUGGED, total_wh=11100, session_wh=2000), end)
@@ -275,5 +278,5 @@ def test_replug_waiting_for_authorization_starts_new_comparison():
     asyncio.run(log.compare(history, end))
     assert len(log.recent) == 2
     assert log.recent[0]["start"] == waiting.isoformat()
-    assert log.recent[0]["peblar_wh"] == 2000 and log.recent[0]["homewizard_wh"] == 2020
+    assert log.recent[0]["charger_wh"] == 2000 and log.recent[0]["homewizard_wh"] == 2020
     assert log.recent[1]["homewizard_wh"] is None

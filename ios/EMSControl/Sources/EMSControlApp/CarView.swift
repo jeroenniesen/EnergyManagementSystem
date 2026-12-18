@@ -219,7 +219,7 @@ private struct ChargerMeterCard: View {
             let live = !stale && reading.fresh(at: context.date)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Peblar Business", systemImage: "bolt.car.fill")
+                    Label(reading.label ?? "Peblar Business", systemImage: "bolt.car.fill")
                     if let stamp = reading.measurementDate, stamp <= context.date {
                         Text(stamp, style: .relative)
                             .accessibilityLabel(goalText("Ouderdom meting", "Reading age"))
@@ -279,7 +279,8 @@ private struct ChargerMeterCard: View {
                 if session.partial == true {
                     Text(goalText("Laatste meting · sessie onvolledig", "Last reading · partial session"))
                 }
-                LabeledContent("Peblar", value: quantity(session.peblarWh, "kWh"))
+                LabeledContent(goalText("Laadpaal", "Charger"),
+                               value: session.measuredWh.map { quantity($0, "kWh") } ?? "—")
                 LabeledContent("HomeWizard", value: session.homewizardWh.map { quantity($0, "kWh") } ?? "—")
             }
         }

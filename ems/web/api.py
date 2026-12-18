@@ -2022,7 +2022,7 @@ def create_app(
         # The control loop (battery writes) runs ONLY in operational mode (not dry_run). In dry-run
         # it is never started, so the dashboard previews but the battery is never touched.
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
-        from ems.peblar_monitor import configured_monitor
+        from ems.chargers import configured_monitor
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
         charger = configured_monitor(dev_mode, override_store, car_history)

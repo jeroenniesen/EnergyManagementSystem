@@ -29,3 +29,18 @@ test("Peblar shows only fresh measurements and keeps the two session meters sepa
   await expect(panel).not.toContainText("5,32 kW");
   await expect(panel.locator("button,input")).toHaveCount(0);
 });
+
+test("Car uses the configured charger label and normalized session energy", async ({page}) => {
+  const charger = {
+    label:"Example meter", state:"connected", age_s:2, power_w:0,
+    recent:[{end:new Date().toISOString(), charger_wh:5700, homewizard_wh:null}],
+  };
+  await page.route("**/api/car/plan", r => r.fulfill({ json:{enabled:false, charger} }));
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  const panel = page.getByTestId("charger");
+  await expect(panel).toContainText("Example meter");
+  await panel.locator("summary").click();
+  await expect(panel).toContainText("5,7 kWh");
+  await expect(panel).not.toContainText("Peblar");
+});
