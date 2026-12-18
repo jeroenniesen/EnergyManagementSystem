@@ -868,6 +868,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the cheapest window to plug in the car before it needs to leave. Advisory only — the "
         "EMS never controls the car.",
     ),
+    SettingsField(
+        "ev.soc_source", "Car battery level", "enum", "manual", "ev",
+        options=("manual", "tibber", "home_assistant"),
+        help="Choose one source for this car. Connect it on the EMS server first. "
+        "You can always enter the battery level yourself.",
+    ),
     # Homeowner review gap 3: vacation mode. Local dates, inclusive; both empty = off.
     SettingsField(
         "away.start", "Away from", "text", "", "away",
@@ -936,6 +942,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "(#181 / W-B1). Does not raise house-battery n_charge / target SoC. 0 = auto. "
         "Advice only — no charger writes. Does not unblock B-17 / #105.",
         min=0.0, max=100.0, step=1.0, unit="kWh", advanced=True,
+    ),
+    SettingsField(
+        "ev.circuit_a", "Charger circuit per phase", "int", 0, "ev",
+        help="Rating of the dedicated charger circuit per phase. Leave at 0 if unknown. "
+        "Only limits charging advice. The charger keeps its local load balancing.",
+        min=0, max=80, step=1, unit="A",
     ),
     SettingsField(
         "ev.charger_kw", "Charger power", "number", 11.0, "ev",

@@ -847,8 +847,16 @@ Never apply a suggested connection without the resident choosing it.
 Web and iOS share a revisioned draft, confirmed layout and previous version in the settings store.
 Only administrators may save or confirm. Recheck measurements at confirmation. One charger
 monitoring the entire house maps to the existing home load balancing preference. Local group limits,
-phase limits, heating and comfort information are descriptive. No commands, planner changes or new
-control permissions follow from confirming a layout. Shadow comparison belongs to phase 28.
+phase limits, heating and comfort information describe the installation. Confirmation grants no
+control permissions. Shadow comparison belongs to phase 28.
+
+### 9.4.1 EV charging advice (phase 28)
+
+The [car catalogue and home connection](docs/car-profiles.md) supply static upper bounds to EV
+advice. Only an activated layout can constrain the charging path. A draft cannot change a plan.
+The existing main fuse and custom watt settings remain the source of truth for grid validation.
+The charger circuit rating applies per phase to advice only. Any change to grid protection requires
+a separate admin settings save. Local load balancing stays independent of the advisor.
 
 ## 10. *(reserved — observability merged into §9)*
 

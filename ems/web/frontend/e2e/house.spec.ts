@@ -101,6 +101,15 @@ test("House preview checks a real local admin session without saving", async ({
   await expect(
     editor.getByRole("button", { name: /Add meter|Meter of apparaat/i }),
   ).toBeVisible();
+  const grid = page.getByTestId("house-connection");
+  await grid.locator("summary").click();
+  const fuse = grid.getByTestId("field-control.grid_fuse").locator("select");
+  const original = await fuse.inputValue();
+  await fuse.selectOption("custom");
+  await expect(grid.getByTestId("field-control.grid_limit_w")).toBeVisible();
+  await expect(grid.getByTestId("field-ev.circuit_a")).toBeVisible();
+  await fuse.selectOption(original);
+  await grid.locator("summary").click();
   const result = page.waitForResponse(
     (r) =>
       r.url().endsWith("/api/settings/house") &&

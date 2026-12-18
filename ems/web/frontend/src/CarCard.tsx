@@ -29,6 +29,7 @@ const CAR_AWAY = localized({
 });
 
 type Soc = {
+  source_label?: string;
   soc_pct: number;
   anchor_pct: number;
   anchor_ts: string;
@@ -93,6 +94,10 @@ export type CarPlanResp = {
   soc: Soc | null;
   plan: Plan | null;
   needs_anchor?: boolean;
+  effective_kw?: number;
+  charging_phases?: number | null;
+  minimum_kw?: number | null;
+  vehicle_issue?: "expired" | "unavailable";
   needs_schedule?: boolean;
   /** Vacation mode: no charging advice while away (homeowner review gap 3). */
   paused_for_away?: boolean;
@@ -462,7 +467,13 @@ export function CarCard({
       <section className="car-card" data-testid="car-card" data-density-kind="card">
         <CardHead />
         {skipTodayRow}
-        {data.car_meter_configured === false && (
+        {data.vehicle_issue ? (
+          <p className="advisor-hint" role="status">{data.vehicle_issue === "unavailable"
+            ? tr("De accustand is niet beschikbaar. Controleer de koppeling of vul het percentage in.",
+              "Battery level unavailable. Check the connection or enter the percentage.")
+            : tr("De laatste accustand is verouderd. Vul het huidige percentage in.",
+              "The last battery reading is out of date. Enter the current percentage.")}</p>
+        ) : data.car_meter_configured === false && (
           <p className="advisor-hint" data-testid="car-meter-missing">
             No EV meter is configured, so update this after driving or charging.
           </p>
@@ -484,7 +495,7 @@ export function CarCard({
       <section className="car-card" data-testid="car-card" data-density-kind="card">
         <CardHead />
         {skipTodayRow}
-        {data.car_meter_configured === false && (
+        {!data.soc?.source_label && data.car_meter_configured === false && (
           <p className="advisor-hint" data-testid="car-meter-missing">
             No EV meter is configured, so update the car level after driving or charging.
           </p>
@@ -541,6 +552,16 @@ export function CarCard({
 
       {skipTodayRow}
 
+      {!compact && data.effective_kw != null && data.effective_kw > 0 && (
+        <p className="advisor-hint" data-testid="car-effective-power">
+          {tr("Gepland met maximaal", "Planned at up to")} {Number(data.effective_kw.toFixed(2)).toLocaleString(locale())} kW
+          {data.charging_phases === 1 ? tr(" op 1 fase", " on 1 phase")
+            : data.charging_phases === 3 ? tr(" op 3 fasen", " on 3 phases")
+            : data.charging_phases === null ? tr(" · Controleer de fasen bij Mijn huis", " · Check phases in My home") : ""}
+          {data.minimum_kw != null && <span> · {tr("Zonneladen vanaf", "Solar charging from")} {data.minimum_kw.toLocaleString(locale())} kW</span>}
+        </p>
+      )}
+
       {!compact && (planUnavailable ?
         <button type="button" className="btn-ghost" onClick={()=>refresh(n=>n+1)}>
           {locale().startsWith("nl") ? "Laadplan verouderd · opnieuw laden" : "Plan out of date · retry"}
@@ -551,7 +572,9 @@ export function CarCard({
           {soc.soc_pct.toFixed(1)}%
         </span>
         <span className="car-soc-meta">
-          {tr(`schatting · ${Math.round(soc.age_hours)} uur sinds invoer`, `estimated · anchored ${Math.round(soc.age_hours)}h ago`)}
+          {soc.source_label
+            ? `${soc.source_label} · ${Math.round(soc.age_hours * 60)} min`
+            : tr(`schatting · ${Math.round(soc.age_hours)} uur sinds invoer`, `estimated · anchored ${Math.round(soc.age_hours)}h ago`)}
         </span>
         {soc.stale && (
           <span className="badge badge-amber" data-testid="car-soc-stale">
@@ -588,7 +611,7 @@ export function CarCard({
       )}
       {carError}
 
-      {!compact && data.car_meter_configured === false && (
+      {!compact && !soc.source_label && data.car_meter_configured === false && (
         <p className="advisor-hint" data-testid="car-meter-missing">
           No EV meter is configured, so this estimate only changes when you update it manually.
         </p>
@@ -613,7 +636,10 @@ export function CarCard({
       </div>
 
       <p className="car-advice" data-testid="car-advice">
-        {plan.advice}
+        {data.effective_kw === 0 && plan.deadlines.some(d => !d.already_met)
+          ? tr("Laden past niet binnen de ingestelde grenzen. Controleer de fasen en de laadgroep bij Mijn huis.",
+               "Charging does not fit the configured limits. Check phases and circuit in My home.")
+          : plan.advice}
       </p>
 
       {/* Compact stops here with a link into the full Car view; everything below (the negative-

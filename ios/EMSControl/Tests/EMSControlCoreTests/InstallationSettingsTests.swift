@@ -3,6 +3,47 @@ import XCTest
 @testable import EMSControlCore
 
 final class InstallationSettingsTests: XCTestCase {
+    func testModelAndCapacityAreOneDraftAndOnlyAnAdminCanChangeIt() throws {
+        let json = #"{"id":"leaf","brand":"Nissan","model":"Leaf","battery_net_kwh":36,"max_ac_kw":6.6,"years":"2018","ac_profiles":[{"phases":1,"min_kw":1.38,"max_kw":6.6}]}"#
+        let leaf = try JSONDecoder.ems.decode(CarModel.self, from: Data(json.utf8))
+        XCTAssertEqual(leaf.acProfiles?.first?.minKw, 1.38)
+        for access in [InstallationSettings.Access.readOnly, .operate, .admin] {
+            var model = InstallationSettings(values: ["ev.car_id": .string(""), "ev.battery_kwh": .number(60)],
+                                             defaults: [:], access: access)
+            model.pickCar(leaf)
+            guard access == .admin else { XCTAssertFalse(model.dirty(.car)); continue }
+            let draft = try XCTUnwrap(model.changes(for: .car, winter: true))
+            XCTAssertEqual(draft, ["ev.car_id": .string("leaf"), "ev.battery_kwh": .number(36)])
+            model.accept(draft, for: .car)
+            XCTAssertEqual(model.carCapacity, 36)
+            model.pickCar(nil)
+            XCTAssertEqual(model.changes(for: .car, winter: true), ["ev.car_id": .string("")])
+            model.edit(.carBattery, text: "54,5", winter: true)
+            XCTAssertEqual(model.carCapacity, 54.5)
+            model.discard(.car)
+            XCTAssertEqual(model.carCapacity, 36)
+            XCTAssertEqual(model.selection(.carModel), .string("leaf"))
+        }
+    }
+
+    func testGridAndCircuitLimitsDoNotLeakBetweenDrafts() {
+        var model = InstallationSettings.demo
+        model.select(.gridFuse, .string("custom"))
+        model.edit(.gridLimit, text: "0", winter: false)
+        XCTAssertNil(model.changes(for: .meters, winter: false))
+        model.edit(.gridLimit, text: "7200", winter: false)
+        XCTAssertEqual(model.changes(for: .meters, winter: false)?["control.grid_limit_w"], .number(7200))
+        model.select(.gridFuse, .string("1x25"))
+        model.edit(.circuit, text: "1.5", winter: false)
+        XCTAssertNil(model.changes(for: .meters, winter: false))
+        model.edit(.circuit, text: "20", winter: false)
+        XCTAssertEqual(model.changes(for: .meters, winter: false),
+                       ["control.grid_fuse": .string("1x25"), "ev.circuit_a": .number(20)])
+        XCTAssertFalse(model.dirty(.car))
+        model.discard(.meters)
+        XCTAssertFalse(model.dirty(.meters))
+    }
+
     func testLoadBalancingIsAnOptionalAdminSettingForTheHome() {
         let key = "house.charger_load_balancing"
         let older = InstallationSettings(values: [:], defaults: [:], access: .admin)

@@ -2886,7 +2886,14 @@ struct CarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if carPlan.carMeterConfigured == false {
+            if let issue = carPlan.vehicleIssue {
+                Text(issue == "unavailable"
+                     ? goalText("De accustand is niet beschikbaar. Controleer de koppeling of vul het percentage in.",
+                                "Battery level unavailable. Check the connection or enter the percentage.")
+                     : goalText("De laatste accustand is verouderd. Vul het huidige percentage in.",
+                                "The last battery reading is out of date. Enter the current percentage."))
+                    .font(.footnote).foregroundStyle(themeColor(theme.warningText))
+            } else if carPlan.carMeterConfigured == false && carPlan.soc?.sourceLabel == nil {
                 meterHint
             }
 
@@ -3015,7 +3022,7 @@ struct CarPanel: View {
                 .font(.caption)
                 .foregroundStyle(themeColor(theme.muted))
             if let age = carPlan.soc?.ageHours {
-                Text("· \(carChargeAge(age))")
+                Text("· \(carChargeAge(age, source: carPlan.soc?.sourceLabel))")
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.muted))
             }
@@ -3152,8 +3159,16 @@ struct CarPanel: View {
             let label = [car.brand, car.model].compactMap(\.self).joined(separator: " ")
             if !label.isEmpty { parts.append(label) }
         }
-        if let kw = carPlan.effectiveKw {
-            parts.append("\(kw.formatted(.number.precision(.fractionLength(0 ... 1)))) kW")
+        if let kw = carPlan.effectiveKw, kw == 0 {
+            parts.append(goalText("Controleer de fasen en laadgroep bij Mijn huis", "Check phases and circuit in My home"))
+        } else if let kw = carPlan.effectiveKw {
+            if let phases = carPlan.chargingPhases {
+                parts.append(phases == 1 ? goalText("1 fase", "1 phase") : goalText("3 fasen", "3 phases"))
+            }
+            parts.append("\(kw.formatted(.number.precision(.fractionLength(0 ... 2)))) kW")
+            if let minimum = carPlan.minimumKw {
+                parts.append(goalText("Zonneladen vanaf", "Solar charging from") + " \(minimum.formatted()) kW")
+            }
         }
         let joined = parts.joined(separator: " · ")
         return joined.isEmpty ? nil : joined

@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-18
+
+- Choose a car model on iPhone. On web and iPhone, check the main fuse and
+  charger circuit in My home. Car advice accounts for configured connection
+  limits and confirmed meter branches. Saving the main fuse also changes the
+  grid limit used by the home battery.
+- Choose one source for the car battery level. Manual input remains the default.
+  Home Assistant and Tibber require [server setup](docs/vehicle-sources.md).
+  Plug-in reminders now check charger observations when available.
+- Compare charging plans for one car and the home battery with an offline
+  simulation. No charger commands or automatic phase changes are enabled.
+
 ## [0.22.0] - 2026-12-18
 
 - Open My home in Settings on the web or iPhone to map meters, appliances,

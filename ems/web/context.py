@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ems.house_layout import Layout
 from ems.notify import Notifier
 from ems.sense import Recorder
 from ems.sources.base import Source
@@ -33,6 +34,7 @@ from ems.storage.audit import AuditStore
 from ems.storage.auth import AuthStore
 from ems.storage.cache import CacheStore
 from ems.storage.history import HistoryStore
+from ems.vehicles import VehicleMonitor
 
 
 def history_row_cap(
@@ -103,3 +105,5 @@ class AppContext:
     # for diagnostics export / support package — never raises; empty/paused shape when no plan.
     # Async: warms the load-profile path first so chosen_window matches battery-plan.
     decision_reason: Callable[[datetime | None], Awaitable[dict]]
+    vehicle: VehicleMonitor | None = None
+    house_layout: Layout | None = None

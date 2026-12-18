@@ -162,6 +162,14 @@ struct HouseView: View {
     private var accent: Color { themeColor(theme.accent) }
     private var editable: Bool { model.snapshot?.editable == true }
 
+    private func fuseLabel(_ data: HouseSnapshot) -> String {
+        var saved = session.data
+        saved?.discard(.meters)
+        let key = saved?.selection(.gridFuse)?.string ?? data.fuse
+        if key == "custom", let watts = saved?.value(.gridLimit) { return watts.formatted() + " W" }
+        return homeFuseLabel(key)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -267,7 +275,7 @@ struct HouseView: View {
                 Image(systemName:n.icon).foregroundStyle(accent)
                 VStack(alignment:.leading,spacing:3) {
                     Text(n.title).font(.body.weight(.medium))
-                    Text((n.location.isEmpty ? path.last : n.location) ?? data.fuse)
+                    Text((n.location.isEmpty ? path.last : n.location) ?? fuseLabel(data))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength:4)
@@ -283,6 +291,19 @@ struct HouseView: View {
         .padding(.leading,CGFloat(min(path.count,3))*10)
     }
 
+    @ViewBuilder private func gridConnection(_ data: HouseSnapshot) -> some View {
+        let label = LabeledContent(goalText("Hoofdzekering", "Main fuse"), value: fuseLabel(data))
+        if session.data?.selection(.gridFuse)?.string != nil {
+            NavigationLink {
+                InstallationView(page: .meters, session: session, split: false, navigate: { _ in })
+                    .navigationTitle(goalText("Netaansluiting", "Grid connection"))
+            } label: { label }
+            .accessibilityIdentifier("house.gridFuse")
+        } else {
+            label
+        }
+    }
+
     private func detail(_ data: HouseSnapshot, compact: Bool) -> some View {
         Form {
             if compact {
@@ -294,7 +315,11 @@ struct HouseView: View {
                 review(data)
             } else if let node = model.layout.nodes.first(where:{ $0.id == model.selected }) {
                 Section {
-                    Label(node.title,systemImage:node.icon).font(.headline)
+                    if node.kind == "grid" {
+                        gridConnection(data)
+                    } else {
+                        Label(node.title,systemImage:node.icon).font(.headline)
+                    }
                     if node.kind == "charger" {
                         Picker("",selection: Binding(get:{model.balance},set:{model.balance=$0})) {
                             Text(goalText("Aansluiting","Connection")).tag(false)
@@ -455,9 +480,7 @@ private struct HouseFields: View {
         Section {
             TextField(goalText("Naam","Name"),text:bind(\.name))
             TextField(goalText("Locatie","Location"),text:bind(\.location))
-            if node.kind == "grid" {
-                LabeledContent(goalText("Hoofdzekering","Main fuse"),value:data.fuse)
-            } else {
+            if node.kind != "grid" {
                 Picker(goalText("Aangesloten achter","Connected behind"),selection:Binding(
                     get:{ node.parent }, set:{ model.layout.move(node,to:$0);model.dirty=true;model.message="" })) {
                     ForEach(model.layout.parents(node)) { p in Text(p.title).tag(p.id) }
@@ -472,7 +495,7 @@ private struct HouseFields: View {
     private var phaseLimits: some View {
         Section {
             DisclosureGroup(goalText("Bekende grenzen per fase","Known limits per phase")) {
-                Text(goalText("Alleen ter informatie. Laat onbekende grenzen leeg.","For reference only. Leave unknown limits blank.")).font(.footnote)
+                Text(goalText("Bevestigde grenzen tellen mee voor het laadadvies. Laat onbekende grenzen leeg.","Confirmed limits affect charging advice. Leave unknown limits blank.")).font(.footnote)
                 ForEach(["L1","L2","L3"], id: \.self) { phase in
                     LabeledContent(phase + " (W)") {
                         TextField(caption("unknown"), text: Binding(get: {

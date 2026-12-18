@@ -102,5 +102,5 @@ De bewoner leest **‘Van de 7,0 kW gaat 3,6 kW naar je auto. Je huis gebruikt d
 ## Eerste oplevering
 
 1. **Indeling en controle op web en iOS.** Maak een concept op basis van bestaande apparaten. Laat eerst de getelde stromen en het verschil met de huidige berekening zien. Een cyclus, dubbele primaire bron of verweesde tak verhindert activering. Bewaar een vorige geldige versie, met ingangsdatum, zodat een verhuizing van een meter de historie intact laat.
-2. **Proefdraaien in fase 28.** Vergelijk per huis de meetbalans, prognosefout per kwartier, laadtekorten en afwijkingen van opgegeven grenzen. Test een woning zonder auto, geneste meters, een uitgevallen tussenmeter, een gedeelde laadgroep, zon met teruglevering, een warmtepomp en een gewijzigde fasevolgorde.
+2. **[Proefdraaien in fase 28](joint-shadow.md).** Vergelijk per huis de meetbalans, prognosefout per kwartier, laadtekorten en afwijkingen van opgegeven grenzen. Test een woning zonder auto, geneste meters, een uitgevallen tussenmeter, een gedeelde laadgroep, zon met teruglevering, een warmtepomp en een gewijzigde fasevolgorde.
 3. **Pas na validatie gebruiken in de planning.** Gebruik uitsluitend bevestigde gegevens. Laat bij onvoldoende informatie de bestaande planning en lokale beveiligingen zelfstandig werken. Vraag apart toestemming voor elke vorm van bediening.

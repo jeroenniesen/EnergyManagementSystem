@@ -9,6 +9,8 @@ EMS blijft in adviesmodus. De simulator werkt lokaal, zonder verbinding, zonder 
 | Model en firmware | Peblar Business besteld, uitvoering onbekend | Productnummer en firmware van het geleverde exemplaar |
 | Hoofdaansluiting | Onbekend | Aantal fasen en aansluitwaarde per fase laten bevestigen |
 | Laadgroep | Onbekend | Beveiliging, ingestelde limiet, kabel en fasevolgorde ten opzichte van de hoofdmeter door installateur laten vastleggen |
+| Automatische keuze van laadstrategie | Onbekend | Kijk welke partij de zonnemodus, tijdschema’s en stroomgrens beheert. Verifieer teruglezing, samenloop en herstel bij verbindingsverlies. Zie de [zomerproef](joint-shadow.md) |
+| Eén of drie fasen | Onbekend | Bevestig het laadprofiel van auto en laadpaal, de gebruikte huisfase en onder welke omstandigheden een wijziging is toegestaan |
 | Lokale lastverdeling | Onbekend | Meterbron, koppeling, stroomlimiet per fase en gedrag bij wegvallende meting door installateur laten bevestigen |
 | Voertuig | Onbekend | AC-fasen, minimale stabiele stroom en maximaal AC-vermogen van het voertuig controleren. Vertrektijd en gewenste accustand blijven gebruikerskeuzes |
 | Verrekening en autorisatie | Onbekend | Vaststellen wie de sessie beheert, of een laadpas nodig is en of de beheerder lokale toegang en later begrenzen toestaat |

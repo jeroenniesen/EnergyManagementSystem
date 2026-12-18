@@ -17,6 +17,7 @@ STEP = timedelta(minutes=15)
 UNIT = 4000
 MAX_TRANSITIONS = 3_000_000
 MAX_STATES = 25_000
+WEEK_QUARTERS = 7 * 96 + 4  # Up to seven local days including a fall-back hour.
 
 
 @dataclass(frozen=True)
@@ -300,6 +301,7 @@ def coordinate(
     reserve_wh: int = 0,
     wear: int = 0,
     discharge_efficiency: int = 1000,
+    prefer_surplus: bool = False,
 ) -> Result:
     """Recompute from current stored energy. Never substitute this result for the live plan.
 
@@ -326,7 +328,7 @@ def coordinate(
         raise ValueError("Invalid battery constraints")
     if car.stored_wh >= car.target_wh:
         return Result("independent")
-    if not intervals or len(intervals) > 192:
+    if not intervals or len(intervals) > (WEEK_QUARTERS if prefer_surplus else 192):
         return Result("unavailable")
     first = _utc(intervals[0].start)
     if (
@@ -341,7 +343,15 @@ def coordinate(
     # Keep a feasible plan at the present limit even if waiting for more power
     # could be cheaper. A second scenario is informative only, never a command.
     fixed = _solve(
-        intervals, car, battery, connection, connection, reserve_wh, wear, discharge_efficiency
+        intervals,
+        car,
+        battery,
+        connection,
+        connection,
+        reserve_wh,
+        wear,
+        discharge_efficiency,
+        prefer_surplus,
     )
     limit = connection.recovery_phase_w
     if (
@@ -355,7 +365,15 @@ def coordinate(
         return fixed
     later = replace(connection, max_w=limit * connection.active_phases, per_phase_w=limit)
     projected = _solve(
-        intervals, car, battery, connection, later, reserve_wh, wear, discharge_efficiency
+        intervals,
+        car,
+        battery,
+        connection,
+        later,
+        reserve_wh,
+        wear,
+        discharge_efficiency,
+        prefer_surplus,
     )
     if projected.status != "feasible":
         return fixed
@@ -372,6 +390,7 @@ def _solve(
     reserve_wh: int,
     wear: int,
     discharge_efficiency: int,
+    prefer_surplus: bool,
 ) -> Result:
     first = _utc(intervals[0].start)
     c_goal = car.target_wh * UNIT
@@ -385,7 +404,9 @@ def _solve(
         -1 if battery.running else battery.cooldown,
     )
     horizon = len(intervals)
-    states = {initial: (0, (), horizon)}
+    # Rank by site import first only in the solar-first simulation. The unchanged
+    # cost objective remains the tie breaker. Prefer earlier surplus on equal prices.
+    states = {initial: ((0, 0, 0), (), horizon)}
     remaining = MAX_TRANSITIONS
     menu = [
         list(_choices(q, car, battery, connection if i == 0 else later, wear, discharge_efficiency))
@@ -418,13 +439,21 @@ def _solve(
                     _cooldown(bp, db > 0, battery.pause_quarters),
                 )
                 start = i if latest == horizon and (dc or db > 0) else latest
+                net = sum(step.grid)
+                flexible = step.car_w + max(0, step.battery_w)
+                solar = min(flexible, max(0, flexible - net))
+                rank = (
+                    cost[0] + (max(0, net) if prefer_surplus else 0),
+                    cost[1] + price,
+                    cost[2] + (i * solar if prefer_surplus else 0),
+                )
                 prev = following.get(key)
                 if prev is None:
                     if len(following) >= MAX_STATES:
                         return Result("unavailable")
-                    following[key] = cost + price, path + (step,), start
-                elif cost + price < prev[0]:
-                    following[key] = cost + price, path + (step,), max(prev[2], start)
+                    following[key] = rank, path + (step,), start
+                elif rank < prev[0]:
+                    following[key] = rank, path + (step,), max(prev[2], start)
                 elif start > prev[2]:
                     following[key] = prev[0], prev[1], start
         if not following:
@@ -438,7 +467,7 @@ def _solve(
             return (gaps[::-1] if home_first else gaps, cost, c + b)
 
         (c, b, _, _), (cost, path, _) = min(states.items(), key=score)
-        return Option(_missing(c_goal, c), _missing(b_goal, b), cost / 4e9, path)
+        return Option(_missing(c_goal, c), _missing(b_goal, b), cost[1] / 4e9, path)
 
     best = choose(False)
     if best.car_missing_wh or best.battery_missing_wh:

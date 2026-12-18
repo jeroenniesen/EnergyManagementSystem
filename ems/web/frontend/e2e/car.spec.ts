@@ -61,7 +61,8 @@ const CARS_RESP = {
     { id: "skoda-enyaq-80", brand: "Skoda", model: "Enyaq 80",
       battery_net_kwh: 77, max_ac_kw: 11, years: "2021–present" },
     { id: "tesla-model-y-long-range", brand: "Tesla", model: "Model Y Long Range",
-      battery_net_kwh: 75, max_ac_kw: 11, years: "2020–present" },
+      battery_net_kwh: 75, max_ac_kw: 11, years: "2020–present",
+      ac_profiles: [{phases: 1, min_kw: 1.38, max_kw: 7.4}, {phases: 3, min_kw: 4.14, max_kw: 11}] },
     { id: "tesla-model-y-rwd", brand: "Tesla", model: "Model Y RWD",
       battery_net_kwh: 57.5, max_ac_kw: 11, years: "2022–present" },
   ],
@@ -240,6 +241,8 @@ test.describe("Car view", () => {
     await expect(page.locator("#set-ev\\.battery_kwh")).toHaveValue("75");
     await expect(page.getByTestId("car-picker-specs")).toContainText("75 kWh usable");
     await expect(page.getByTestId("car-config-ac-hint")).toContainText("11 kW");
+    await expect(page.getByTestId("car-config-ac-hint")).toContainText(/1[.,]38/);
+    await expect(page.getByTestId("car-config-ac-hint")).toContainText(/4[.,]14/);
 
     // Picking "Custom" clears the car; the (overridden) capacity value stays.
     await brandSelect.selectOption("");

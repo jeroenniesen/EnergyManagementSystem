@@ -21,7 +21,8 @@ def _reconcile(layout, previous, flag):
 
 
 def build_router(
-    settings, storage, audit, sample, cache, appliances, now_utc, *, legacy_authorized
+    settings, storage, audit, sample, cache, appliances, now_utc, *, legacy_authorized,
+    activated=None,
 ):
     router = APIRouter()
     lock = asyncio.Lock()
@@ -115,6 +116,8 @@ def build_router(
                 except SettingsConflict:
                     raise HTTPException(409, "layout_changed") from None
                 settings.update(updates)
+                if activated and change.action == "activate":
+                    activated(layout)
                 if audit is not None:
                     await audit.append(
                         datetime.now(UTC).isoformat(),

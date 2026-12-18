@@ -659,7 +659,9 @@ function Field({
           // Humanise the raw token for display; the submitted VALUE stays the token.
           // Disabled options stay visible (greyed) so future modes are discoverable.
           <option key={o} value={o} disabled={blocked.has(o)}>
-            {SETTING_OPTION_LABEL[o] ?? humanize(o)}
+            {field.key === "ev.soc_source"
+              ? (o === "manual" ? tr("Zelf invullen", "Manual") : o === "tibber" ? "Tibber" : "Home Assistant")
+              : SETTING_OPTION_LABEL[o] ?? humanize(o)}
           </option>
         ))}
       </select>
@@ -1850,7 +1852,19 @@ export function Settings({
                 </div>
               </header>
 
-              {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
+              {active === "house" && (isAdmin || !identityAuth) && (
+                <details className="install-note" data-testid="house-connection">
+                  <summary>{tr("Netaansluiting en laadgroep", "Grid connection and charger circuit")}</summary>
+                  <p>{tr("Controleer de waarden in de meterkast. Kies Opslaan onder aan het scherm. De hoofdzekering begrenst ook de thuisbatterij.",
+                    "Check the ratings at the meter. Choose Save at the bottom of the screen. The main fuse also limits home battery charging.")}</p>
+                  {schema.filter(f => ["control.grid_fuse", "control.grid_limit_w", "ev.circuit_a"].includes(f.key)
+                    && isFieldVisible(f)).map(renderField)}
+                </details>
+              )}
+              {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings
+                savedFuse={values["control.grid_fuse"] === "custom" ? String(values["control.grid_limit_w"]) + " W"
+                  : values["control.grid_fuse"] === "unset" ? tr("Nog niet bevestigd", "Unconfirmed")
+                  : values["control.grid_fuse"] ? fuseLabel(String(values["control.grid_fuse"])) : undefined} onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
                 onBalance={enabled => {
                   const value = { "house.charger_load_balancing": enabled };
                   setValues(prev => ({ ...prev, ...value }));

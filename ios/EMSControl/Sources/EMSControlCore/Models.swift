@@ -2207,6 +2207,9 @@ public struct ChargerReading: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var chargingPhases: Int?
+    public var minimumKw: Double?
+    public var vehicleIssue: String?
     public var charger: ChargerReading?
     public var timeZone: String?
     public var tripRevision: Int?
@@ -2269,6 +2272,7 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct CarSoc: Codable, Equatable, Sendable {
+    public let sourceLabel: String?
     public let socPct: Double?
     public let anchorPct: Double?
     public let anchorTs: String?

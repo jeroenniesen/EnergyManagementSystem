@@ -294,6 +294,18 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    private func openHomeSettings(_ app: XCUIApplication) {
+        let open = app.buttons["dashboard.settings"]
+        let overflow = app.buttons["BottomOverflowBarButtonItem"].firstMatch
+        if !open.waitForExistence(timeout: 3), overflow.exists {
+            overflow.tap()
+        }
+        let button = open.exists ? open : app.buttons["Settings"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 6))
+        button.tap()
+    }
+
+    @MainActor
     func testHousePostures() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -303,9 +315,7 @@ final class DemoModeUITests: XCTestCase {
             app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UITestDivision", mode]
             XCUIDevice.shared.orientation = .portrait
             app.launch()
-            let open = app.buttons["dashboard.settings"]
-            XCTAssertTrue(open.waitForExistence(timeout: 10))
-            open.tap()
+            openHomeSettings(app)
             let house = app.buttons["settings.house"]
             XCTAssertTrue(house.waitForExistence(timeout: 6))
             house.tap()
@@ -315,6 +325,22 @@ final class DemoModeUITests: XCTestCase {
             let grid = app.buttons["house.node.grid"].firstMatch
             XCTAssertTrue(grid.waitForExistence(timeout: 5))
             grid.tap()
+            // On a short outer display the horizontal fold leaves too little
+            // height for two panes. The fuse and back button share the top pane.
+            let canvas = app.windows.firstMatch.frame
+            if mode == "-UITestHorizontal" && canvas.height < 500 {
+                let back = app.buttons["house.back"].firstMatch
+                let fuse = app.buttons["house.gridFuse"].firstMatch
+                XCTAssertTrue(back.waitForExistence(timeout: 5))
+                XCTAssertTrue(fuse.waitForExistence(timeout: 5))
+                XCTAssertTrue(fuse.isHittable)
+                XCTAssertLessThan(fuse.frame.midY, canvas.midY)
+                capturePage(app, name: "House compact " + mode)
+                back.tap()
+                XCTAssertTrue(grid.waitForExistence(timeout: 5))
+                app.terminate()
+                continue
+            }
             let name = app.textFields["Name"].firstMatch
             XCTAssertTrue(name.waitForExistence(timeout: 5), mode)
             if mode == "-UITestHorizontal" {
@@ -327,6 +353,58 @@ final class DemoModeUITests: XCTestCase {
             capturePage(app, name: "House " + mode)
             app.terminate()
         }
+    }
+
+    @MainActor
+    func testCarPickerAndGridConnection() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        openHomeSettings(app)
+        let car = app.buttons["settings.car"]
+        XCTAssertTrue(app.buttons["settings.house"].waitForExistence(timeout: 6))
+        if !car.exists || !car.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.86))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.25))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        XCTAssertTrue(car.waitForExistence(timeout: 4))
+        car.tap()
+        let picker = app.buttons["installation.ev.car_id"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        picker.tap()
+        let option = app.buttons["car.model.tesla-model-3-rwd"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+        let capacity = app.textFields["installation.ev.battery_kwh"].firstMatch
+        if !capacity.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(capacity.waitForExistence(timeout: 5))
+        XCTAssertEqual(capacity.value as? String, "57.5")
+        let save = app.buttons["installation.save"].firstMatch
+        for _ in 0..<3 {
+            if save.exists && save.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["installation.message"].firstMatch.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        openHomeSettings(app)
+        let house = app.buttons["settings.house"]
+        XCTAssertTrue(house.waitForExistence(timeout: 6))
+        house.tap()
+        let grid = app.buttons["house.node.grid"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout: 6))
+        grid.tap()
+        let fuse = app.buttons["house.gridFuse"].firstMatch
+        XCTAssertTrue(fuse.waitForExistence(timeout: 6))
+        fuse.tap()
+        let circuit = app.textFields["installation.ev.circuit_a"].firstMatch
+        if !circuit.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(circuit.waitForExistence(timeout: 6))
     }
 
     @MainActor
