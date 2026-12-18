@@ -33,7 +33,8 @@ import {
   clampDischargeW,
   showAboveHouseWarning,
 } from "./carBatteryDraft";
-import { CarCard } from "./CarCard";
+import { ChargerCard } from "./ChargerCard";
+import { CarCard, type CarPlanResp } from "./CarCard";
 import {
   CarPicker,
   EvScheduleEditor,
@@ -337,6 +338,7 @@ export function CarView({
   // save bar — is disabled/hidden for a reader. Defaults true so every other caller is unaffected.
   canOperate?: boolean;
 }) {
+  const [summary, setSummary] = useState<CarPlanResp | null>(null);
   const [values, setValues] = useState<Values>({});
   const [edited, setEdited] = useState<Values>({});
   const [cars, setCars] = useState<CarModel[] | null>(null);
@@ -608,7 +610,9 @@ export function CarView({
       {/* (a) The full car-charging card (same component as the dashboard, non-compact). Threads
           the same onOpenSettings this view already has (used below by the config-section link) so
           the feature-off empty state can send you to Manage → Settings → Car too. */}
-      <CarCard onOpenSettings={onOpenSettings} canOperate={canOperate} />
+      {summary?.charger && <ChargerCard reading={summary.charger}
+        needsLevel={summary.enabled && !!(summary.needs_anchor || summary.soc?.stale)} />}
+      <CarCard onSummary={setSummary} onOpenSettings={onOpenSettings} canOperate={canOperate} />
 
       {/* (b) Home-battery behaviour while the car charges. Mode and wattage are a draft in the
           save bar below; the master switch still posts on its own. */}

@@ -34,6 +34,14 @@ Bereken per kwartier een vermogensbalans. Netto afname is het huisverbruik zonde
 
 Voorbeeld voor een regressietest. De auto vraagt 18 kWh aan de laadpaal vóór 07.00 uur. De thuisbatterij vraagt 4 kWh vóór 04.30 uur. Er is van 02.00 tot 04.00 uur 9 kW beschikbaar en van 04.00 tot 05.00 uur nog 6 kW. Test in een vereenvoudigd model zonder verliezen of fasebeperkingen dat samen 22 kWh in 24 kWh past, terwijl de goedkoopste twee uur alleen onvoldoende zijn. Verlaag daarna het laatste uur tot 2 kW. Nu moet EMS vóór het laden minstens 2 kWh tekort melden. Controleer de planner voor kleine gevallen tegen volledige enumeratie.
 
+### Rekenproef vóór koppeling
+
+De [offline rekenproef](../ems/planner/joint_preview.py) verdeelt hele Wh aan de AC-zijde per kwartier. De invoer bevat per apparaat een individuele bovengrens en voor beide samen een gedeelde bovengrens. De aanleverende partij moet deze grenzen vooraf conservatief bepalen aan de hand van de resterende ruimte per fase en het huisverbruik. Verliezen moeten al in de gevraagde energie zitten. De proef kan alleen laden. Verbruik uit de thuisbatterij door de auto is daarmee uitgesloten.
+
+Per kwartier telt zonnestroom eerst mee tegen de gemiste terugleveropbrengst. Vervolgens telt alleen stroom binnen de importprijsgrens mee. De proef verdeelt goedkope energie pas definitief over beide apparaten nadat de benodigde ruimte voor beide deadlines is gereserveerd. Als de doelen botsen geeft de proef het minimale gezamenlijke tekort zonder zelf een doel te laten vallen. Onbekende inkoopprijzen blokkeren netstroom. Gemengde prijsstappen met een hogere terugleverprijs dan inkoopprijs vallen buiten dit model.
+
+De proef geeft een optimistische haalbaarheidsgrens. Minimumstroom, schakelpauzes, werkelijke faseverdeling, toegestane batterijstanden, lokale regels, dynamisch herplannen en communicatie met de bestaande planners volgen pas in de volgende fasen. Toon de uitkomst nog niet als een haalbelofte aan bewoners. [De tests](../ems/tests/test_joint_preview.py) controleren onder meer de nachtdoelen, de wintertijdsovergang en 180 kleine gevallen met volledige enumeratie.
+
 ## 28 · Meedraaien zonder commando’s
 
 Vergelijk EMS met het bestaande laadadvies op dezelfde meetreeksen. Meet per sessie het vertrekresultaat, thuisdoel, netkosten, zonnestroom, piekstroom per fase en aantal schakelingen. Simuleer ook een late aansluiting, ontbrekende tarieven, wegvallende zon, een tweede grote verbruiker, zomer- en wintertijd en een herstart. Eis geen grensoverschrijdingen, geen dubbeltelling en zichtbare waarschuwingen bij onhaalbaarheid.

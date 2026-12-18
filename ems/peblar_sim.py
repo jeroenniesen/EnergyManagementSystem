@@ -100,6 +100,7 @@ class Simulator:
             },
             {
                 "CpState": cp,
+                "Force1Phase": False,
                 "ChargeCurrentLimit": 16000,
                 "ChargeCurrentLimitActual": 0 if blocked else 1000 * self._limit_a,
                 "ChargeCurrentLimitSource": "OCPP smart charging" if blocked else source,

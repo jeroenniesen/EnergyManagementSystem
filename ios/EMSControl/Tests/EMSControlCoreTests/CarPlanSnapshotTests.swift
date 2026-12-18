@@ -28,6 +28,25 @@ final class CarPlanSnapshotTests: XCTestCase {
         XCTAssertNil(plan.nextWindow(at: now, before: now))
     }
 
+    func testChargerCannotBecomeCarPercentageOrStayFresh() throws {
+        let start = try XCTUnwrap(ISOTimestamp.parse("2026-07-01T18:00:00Z"))
+        let response = try decode("""
+        {"enabled":false,"charger":{"state":"charging","observed_at":"2026-07-01T18:00:00Z",
+         "power_w":5520,"session_wh":1200,"capacity_w":11040,"limit_ma":16000,
+         "recent":[{"end":"2026-07-01T17:00:00Z","peblar_wh":10000,"homewizard_wh":9950}]}}
+        """)
+        let reading = try XCTUnwrap(response.charger)
+        XCTAssertNil(response.soc)
+        XCTAssertEqual(reading.sessionWh, 1200)
+        XCTAssertEqual(reading.recent.first?.homewizardWh, 9950)
+        XCTAssertEqual(reading.limitMa, 16000)
+        XCTAssertEqual(reading.capacityW, 11040)
+        XCTAssertTrue(reading.fresh(at: start))
+        XCTAssertFalse(reading.fresh(at: start.addingTimeInterval(90)))
+        XCTAssertFalse(reading.fresh(at: start.addingTimeInterval(-30)))
+        XCTAssertNil(try decode(#"{"enabled":true}"#).charger)
+    }
+
     func testDisabledStateDecodesToEnabledFalse() throws {
         let plan = try decode(#"{"enabled": false, "plan": null, "soc": null}"#)
 

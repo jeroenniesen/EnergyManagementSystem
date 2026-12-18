@@ -27,6 +27,18 @@ EMS blijft in adviesmodus. De simulator werkt lokaal, zonder verbinding, zonder 
 
 [De fabrikant beschrijft beide lokale interfaces](https://support.peblar.com/hc/en-gb/articles/35386010277138-How-do-I-use-the-Modbus-and-REST-API). Beschikbaarheid op het geleverde exemplaar blijft open. Voor fase 26 is alleen uitlezen nodig. Een ondersteunde interface is geen toestemming om te schrijven. Kies hoogstens één schrijfroute na de proeven in de [roadmap](2026-12-18-peblar-business.md). Als een voorwaarde onzeker is, blijft EMS advies geven.
 
+## Fase 26 · alleen meten
+
+Standaard staat de koppeling uit. Bevestig eerst de installatiekaart en toets het gebruik van de lokale interface bij de beheerder. Stel op de laadpaal de lokale REST-interface op **ReadOnly** in. Controleer het gereserveerde privéadres van de paal op het vertrouwde lokale netwerk. De gedocumenteerde API gebruikt HTTP zonder transportversleuteling. Houd deze uitsluitend lokaal.
+
+Geef het EMS-proces op de Mac mini de omgevingsvariabelen `EMS_PEBLAR_IP` en `EMS_PEBLAR_TOKEN` via de lokale, afgeschermde serviceconfiguratie en herstart EMS. Gebruik een privé-IPv4-adres zonder poort en het bij de paal behorende token. De koppeling is alleen actief in live meetmodus, ook als de thuisbatterij uitsluitend meekijkt. Verwijder beide variabelen en herstart om de koppeling uit te schakelen.
+
+Eén achtergrondtaak controleert elke 30 seconden de API-versie en toegang. Alleen bij WLAC 1.0 en bevestigde leestoegang gaat de meting verder. Het openen van een scherm veroorzaakt geen extra verzoeken naar de laadpaal. Bij een fout verdwijnen de actuele waarden. Bij een onderbroken gegevensstroom vervallen ze na 90 seconden. Voor meldingen en storingen blijft de interface van de laadpaal leidend.
+
+Open **Auto → Meting en eerdere sessies**. De kaart toont het gemeten vermogen, de bevestigde sessieteller en een theoretische bovengrens bij 230 V op basis van de gemelde stroomgrens en fasen. Controleer bij de eerste drie sessies het verschil met de HomeWizard-autometer. Bekijk ook de registratie bij de beheerder. De vergelijking gebruikt de cumulatieve registers rond hetzelfde tijdvak en kan door de meetfrequentie afwijken. Een streepje betekent dat er nog geen betrouwbare vergelijking is. Een sessie die helemaal tussen twee metingen valt kan ontbreken. HomeWizard blijft de enige bron voor de huisbalans. Deze controle is geen factuur.
+
+Verifieer na levering aansluiten, wachten op toestemming, laden, pauzeren, uitval, herstart tijdens laden en loskoppelen. Leg per sessie de standen van beide meters en de eventuele zakelijke registratie vast zonder persoonsgegevens. Controleer dat een fout geen oud vermogen toont, dat de teller na hervatten niet verdubbelt en dat de vorige sessie bij opnieuw aansluiten niet als nieuwe lading verschijnt.
+
 ## Offline oefenen
 
 Voer vanaf de projectmap uit met Python 3.12. De simulator gebruikt alleen de standaardbibliotheek.

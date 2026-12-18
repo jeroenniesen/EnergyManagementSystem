@@ -85,6 +85,7 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  charger?: import("./ChargerCard").ChargerReading;
   time_zone?: string;
   departures?: Departure[];
   can_edit_departure?: boolean;
@@ -289,25 +290,29 @@ export function CarCard({
 
   useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let observing = false;
     function load() {
       apiFetch("/api/car/plan")
         .then((r) => (r.ok ? r.json() : null))
         .then((b) => {
           if (!alive) return;
           setPlanUnavailable(!b);
-          if (b) setData(b);
+          if (b) { observing = !!b.charger; setData(b); }
         })
         .catch(() => {
           if (alive) { setPlanUnavailable(true); }
+        })
+        .finally(() => {
+          if (alive) timer = setTimeout(load, !compact && observing ? 30000 : REFRESH_MS);
         });
     }
     load();
-    const id = setInterval(load, REFRESH_MS);
     return () => {
       alive = false;
-      clearInterval(id);
+      clearTimeout(timer);
     };
-  }, [revision]);
+  }, [revision, compact]);
 
   useEffect(() => {
     if (!skipBusy) setSkipTodayPending(null);

@@ -33,6 +33,7 @@ class Reading:
     access_mode: str | None = None
     firmware: str | None = None
     force_single_allowed: bool | None = None
+    forced_single: bool | None = None
     errors: tuple[int, ...] = ()
     warnings: tuple[int, ...] = ()
 
@@ -72,6 +73,7 @@ def decode(
         or not isinstance(firmware, str)
         or not firmware.strip()
         or not isinstance(single, bool)
+        or ("Force1Phase" in interface and type(interface["Force1Phase"]) is not bool)
         or not isinstance(source, str)
         or not source.strip()
     ):
@@ -113,6 +115,7 @@ def decode(
             access_mode=access,
             firmware=firmware,
             force_single_allowed=single,
+            forced_single=interface.get("Force1Phase"),
             errors=errors,
             warnings=_codes(system["ActiveWarningCodes"]),
         )

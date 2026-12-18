@@ -2167,7 +2167,32 @@ public struct CarNextTrip: Codable, Equatable, Sendable {
     }
 }
 
+/// Meter values are deliberately separate from the driver's estimated battery level.
+public struct ChargerReading: Codable, Equatable, Sendable {
+    public struct Session: Codable, Equatable, Sendable {
+        public let end: String
+        public let peblarWh: Int
+        public let homewizardWh: Int?
+    }
+    public let state: String
+    public let observedAt: String?
+    public let powerW: Int?
+    public let sessionWh: Int?
+    public let limitMa: Int?
+    public let capacityW: Int?
+    public let warning: Bool?
+    public let recent: [Session]
+
+    public func fresh(at time: Date) -> Bool {
+        guard let stamp = observedAt.flatMap(ISOTimestamp.parse),
+              ["charging", "connected", "unplugged"].contains(state) else { return false }
+        let age = time.timeIntervalSince(stamp)
+        return age >= -5 && age < 90
+    }
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var charger: ChargerReading?
     public var timeZone: String?
     public var tripRevision: Int?
     public let enabled: Bool
