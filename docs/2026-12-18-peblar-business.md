@@ -52,7 +52,11 @@ De [instelling voor dynamische load balancing](joint-charging.md#dynamische-load
 
 Vergelijk EMS met het bestaande laadadvies op dezelfde meetreeksen. Meet per sessie het vertrekresultaat, thuisdoel, netkosten, zonnestroom, piekstroom per fase en aantal schakelingen. Simuleer ook een late aansluiting, ontbrekende tarieven, wegvallende zon, een tweede grote verbruiker, zomer- en wintertijd en een herstart. Eis geen grensoverschrijdingen, geen dubbeltelling en zichtbare waarschuwingen bij onhaalbaarheid.
 
+Met de [lokale vergelijkingsproef](joint-shadow.md) kan EMS tot een week vooruitkijken naar één vertrek. De bewoner kiest het doel en tijdstip. EMS vergelijkt zelf bevestigde laadprofielen, benut zonnestroom over meerdere dagen en toont het verschil in netkosten. Toets dit na levering aan echte sessies, inclusief de invloed van de lokale zonnemodus, beheerpartij en lastverdeling.
+
 ## 29 · Beperkte proef met toestemming
+
+- Laat EMS de laadstrategie kiezen en controleren zonder handmatige moduswissels per rit. Bevestig eerst de beschikbare interfaces en de voorrang van de bestaande regelingen. Houd het bij advies als EMS de benodigde modus of fase niet kan laten bevestigen. Verander geen installatiegrenzen.
 
 - Werk eerst de specificatie voor bediening uit. Alleen een geautoriseerde actieve sessie mag worden begrensd. Laat RFID, verrekening en sessiebeheer bij de bevoegde partij. Bewaak dubbele sturing door auto, laadpaal, EMS en backoffice.
 - Begin met een tijdelijke stroomlimiet als deze aantoonbaar terugvalt bij uitval. Controleer de teruggelezen limiet en het werkelijke vermogen, voorkom herhaalde commando’s, respecteer wachttijden en log elk besluit. Test communicatieverlies en herstart met toezicht. Houd lokale lastverdeling en installatiebeveiliging actief.
