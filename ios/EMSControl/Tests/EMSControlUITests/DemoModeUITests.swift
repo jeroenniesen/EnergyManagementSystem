@@ -937,6 +937,49 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testChargerReadings() throws {
+        let app = XCUIApplication()
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_CHARGER"] = """
+        {"state":"charging","observed_at":"\(stamp)","power_w":5320,"session_wh":2137,
+         "limit_ma":8000,"capacity_w":5520,
+         "recent":[{"end":"\(stamp)","peblar_wh":16500,"homewizard_wh":16450}]}
+        """
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses = [("Portrait", []), ("Open", ["-UITestDivision", "-UITestFlat"]),
+                     ("Book", ["-UITestDivision"]), ("Tabletop", ["-UITestDivision", "-UITestHorizontal"])]
+        for (pose, flags) in poses {
+            let orientation: UIDeviceOrientation = (pose == "Open" || pose == "Book") ? .landscapeLeft : .portrait
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            let car = tabButton(app, "Car")
+            XCTAssertTrue(car.waitForExistence(timeout: 10))
+            car.tap()
+            let panel = app.descendants(matching: .any)["car.charger"].firstMatch
+            XCTAssertTrue(panel.waitForExistence(timeout: 6))
+            XCTAssertTrue(panel.staticTexts["The car is charging"].exists)
+            XCTAssertTrue(panel.staticTexts.containing(NSPredicate(format: "label CONTAINS '5.32 kW'")).firstMatch.waitForExistence(timeout: 5))
+            if pose == "Tabletop" {
+                XCTAssertGreaterThan(panel.frame.minY, app.descendants(matching: .any)["car.trip"].firstMatch.frame.minY)
+            }
+            if app.frame.width >= 850 && orientation == .landscapeLeft {
+                XCTAssertLessThan(panel.frame.width, app.frame.width * 0.6)
+            }
+            if pose == "Portrait" {
+                panel.descendants(matching: .any)["car.charger.details"].firstMatch.tap()
+                XCTAssertTrue(panel.staticTexts["HomeWizard"].waitForExistence(timeout: 4))
+            }
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Peblar-\(pose)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
+    @MainActor
     func testTabletopKeepsViewsAndControlsAcrossTheFold() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
         let app = XCUIApplication()

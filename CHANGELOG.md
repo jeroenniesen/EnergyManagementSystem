@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-18
+
+- Follow a Peblar Business charger in Car on the web, iPhone and iPhone Duo.
+  This optional read-only connection is off by default. Existing homes keep
+  their current battery and car planning, with no setup changes required.
+- See measured charging power, session energy and an estimated power limit.
+  Check recent sessions against HomeWizard. Missing readings and incomplete
+  sessions are marked separately. The charger does not set the car battery percentage.
+- See [the installation checklist](docs/peblar-commissioning.md) before enabling
+  the integration. This release does not control the charger.
+
 ## [0.20.0] - 2026-12-18
 
 - Home on the web and iPhone puts the house, battery controls and next

@@ -202,7 +202,9 @@ public struct APIClient: Sendable {
     }
 
     public func fetchCarPlan() async throws -> CarPlanSnapshot {
-        try await get("api/car/plan", as: CarPlanSnapshot.self)
+        var plan = try await get("api/car/plan", as: CarPlanSnapshot.self)
+        plan.charger?.receivedAt = Date()
+        return plan
     }
 
     public func fetchEnergyStory(window: String = "next") async throws -> EnergyStorySnapshot {

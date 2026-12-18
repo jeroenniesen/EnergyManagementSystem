@@ -104,6 +104,11 @@ struct CarView: View {
 
     private func chargingPlan(showTrip: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let reading = carPlan.charger {
+                ChargerMeterCard(reading: reading, stale: dashboardStore.isStale,
+                                 needsLevel: carPlan.enabled && (carPlan.needsAnchor == true || carPlan.soc?.stale == true),
+                                 theme: theme)
+            }
             if carPlan.enabled {
                 if showTrip, hasTrip, let plan = carPlan.plan {
                     TripOverview(car: carPlan, plan: plan, theme: theme)
@@ -179,7 +184,111 @@ struct CarView: View {
     }
 }
 
-// Shown as the hero when the EV feature is off — honest, and points at where to enable it.
+private struct ChargerMeterCard: View {
+    let reading: ChargerReading
+    let stale: Bool
+    let needsLevel: Bool
+    let theme: EMSTheme
+    @Environment(\.dynamicTypeSize) private var size
+
+    private func title(live: Bool) -> String {
+        if reading.state == "fault" { return goalText("Controleer de laadpaal", "Check the charger") }
+        guard live else { return goalText("Geen actuele meting", "No current reading") }
+        switch reading.state {
+        case "charging": return goalText("De auto laadt op", "The car is charging")
+        case "unplugged": return goalText("Geen auto aangesloten", "Car unplugged")
+        default: return reading.limitMa == 0
+            ? goalText("Aangesloten · laden begrensd", "Connected · charging limited")
+            : goalText("Aangesloten · laadt niet", "Connected · not charging")
+        }
+    }
+
+    private func quantity(_ value: Int, _ unit: String) -> String {
+        (Double(value) / 1000).formatted(.number.precision(.fractionLength(0...2))) + " " + unit
+    }
+
+    private func metric(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name).foregroundStyle(.secondary).font(.caption)
+            Text(value).font(.headline).monospacedDigit()
+        }.accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+            let live = !stale && reading.fresh(at: context.date)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Peblar Business", systemImage: "bolt.car.fill")
+                    if let stamp = reading.measurementDate, stamp <= context.date {
+                        Text(stamp, style: .relative)
+                            .accessibilityLabel(goalText("Ouderdom meting", "Reading age"))
+                            .accessibilityValue(Text(stamp, style: .relative))
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                Text(title(live: live)).font(.title3.bold())
+                if live {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 175 : 100),
+                                                alignment: .leading)], alignment: .leading, spacing: 10) {
+                        if let power = reading.powerW {
+                            metric(goalText("Nu", "Now"), quantity(power, "kW"))
+                        }
+                        if let session = reading.sessionWh {
+                            metric(goalText("Deze sessie", "This session"), quantity(session, "kWh"))
+                        }
+                        if let limit = reading.capacityW {
+                            metric(goalText("Bovengrens", "Upper limit"), "≈ " + quantity(limit, "kW"))
+                        }
+                    }
+                    if reading.warning == true {
+                        Text(goalText("De laadpaal meldt een waarschuwing.", "The charger reports a warning."))
+                    }
+                }
+                if needsLevel {
+                    Text(goalText("Vul hieronder de accustand van de auto in voor een actueel advies.",
+                                  "Update the car battery level below for current advice."))
+                        .font(.subheadline)
+                }
+                DisclosureGroup(goalText("Meting en eerdere sessies", "Meter and recent sessions")) {
+                    details(live: live)
+                }
+                .tint(themeColor(theme.accent))
+                .accessibilityIdentifier("car.charger.details")
+            }
+            .dashboardCard(theme)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("car.charger")
+        }
+    }
+
+    private func details(live: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(goalText("EMS leest alleen mee. HomeWizard telt het autoverbruik in huis. De laadpaal meet geleverde energie, geen accupercentage.",
+                          "EMS only monitors. HomeWizard counts car usage at home. The charger measures energy delivered, not battery percentage."))
+            if live, let limit = reading.limitMa {
+                Text(quantity(limit, "A") + goalText(" per fase. De bovengrens is een schatting bij 230 V. De auto kan minder afnemen.",
+                                                       " per phase. The upper limit assumes 230 V. The car may draw less."))
+            }
+            ForEach(reading.recent, id: \.end) { session in
+                Divider()
+                if let end = ISOTimestamp.parse(session.end) {
+                    Text(end.formatted(date: .abbreviated, time: .shortened)).bold()
+                }
+                if session.partial == true {
+                    Text(goalText("Laatste meting · sessie onvolledig", "Last reading · partial session"))
+                }
+                LabeledContent("Peblar", value: quantity(session.peblarWh, "kWh"))
+                LabeledContent("HomeWizard", value: session.homewizardWh.map { quantity($0, "kWh") } ?? "—")
+            }
+        }
+        .font(.subheadline)
+        .padding(.top, 8)
+    }
+}
+
+// Shown as the hero when the EV feature is off.
 private struct CarChargingOffCard: View {
     let theme: EMSTheme
 

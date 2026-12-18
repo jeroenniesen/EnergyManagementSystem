@@ -2022,6 +2022,12 @@ def create_app(
         # The control loop (battery writes) runs ONLY in operational mode (not dry_run). In dry-run
         # it is never started, so the dashboard previews but the battery is never touched.
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
+        from ems.peblar_monitor import configured_monitor
+
+        car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
+        charger = configured_monitor(dev_mode, override_store, car_history)
+        _app.state.charger = charger
+        charger_task = asyncio.create_task(charger.run(stop)) if charger else None
         control_task = None
         if not dry_run and controller is not None:
             # Operational: applies AND audits the CONFIRMED mode change each cycle.
@@ -2109,7 +2115,7 @@ def create_app(
             # charge/hold/discharge. Bounded + best-effort: never block shutdown on the device.
             await _shutdown_restore()
             for t in (task, goal_task, control_task, audit_task, validate_task, maintenance_task,
-                      rollup_task, notify_task, saldering_task):
+                      rollup_task, notify_task, saldering_task, charger_task):
                 if t is not None:
                     await t
             # RSS sampler (B-80): the only free-standing background task not driven by the shared

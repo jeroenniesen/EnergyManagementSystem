@@ -1,0 +1,23 @@
+.charger {
+  padding: clamp(16px,2vw,24px);
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel) 75%);
+  box-shadow: var(--card-shadow);
+  grid-column: 1/-1;
+  font-variant-numeric: tabular-nums;
+}
+.charger-top, .charger dl, .charger-source { display:flex; flex-wrap:wrap; align-items:center; gap: 12px 28px }
+.charger-top { justify-content:space-between }
+.charger-source { gap:6px; font-size:.86rem }
+.charger-source, .charger dt, .charger p, .charger th { color:var(--muted) }
+.charger-source svg { color:var(--accent-text); width:18px; height:18px }
+.charger h2 { margin:6px 0 0; font-size:1.26rem; letter-spacing:-.025em }
+.charger dl, .charger dd { margin:0 }
+.charger dt { font-size:.85rem }
+.charger dd { font-size:1.12rem; font-weight:650; margin-top:4px }
+.charger summary { color:var(--accent-text); cursor:pointer; padding:12px 0; margin-bottom:-10px }
+.charger p, .charger details { font-size:.91rem; line-height:1.45 }
+.charger table { width:100%; table-layout:fixed; font-size:.86rem; overflow-wrap:anywhere }
+.charger :is(th,td) { text-align:end; padding:6px 0 }
+.charger :is(th,td):first-child { text-align:start }
+@media (min-width:1040px) { .car-planning > .charger + .car-card { margin-top:0 } }

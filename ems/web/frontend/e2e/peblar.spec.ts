@@ -1,0 +1,31 @@
+import { test, expect } from "@playwright/test";
+
+test("Peblar shows only fresh measurements and keeps the two session meters separate", async ({ page }) => {
+  const now = new Date();
+  await page.clock.install({ time:now });
+  const charger = {
+    state:"charging", observed_at:new Date(+now - 120000).toISOString(), age_s:5, power_w:5320, limit_ma:8000, capacity_w:5520,
+    session_wh:2137, recent:[{ end:now.toISOString(), peblar_wh:16500, homewizard_wh:16450 }],
+  };
+  await page.route("**/api/car/plan", r => r.fulfill({ json:{enabled:true,needs_anchor:true,charger} }));
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  const panel = page.getByTestId("charger");
+  await expect(panel).toContainText("De auto laadt op");
+  await expect(panel).toContainText("5,32 kW");
+  await expect(panel).toContainText("2,14 kWh");
+  await expect(panel).toContainText("5,52 kW");
+  await expect(panel).toContainText("accustand");
+  await panel.locator("summary").click();
+  await expect(panel.locator("table")).toContainText("16,45 kWh");
+  await expect(panel.locator("table")).toContainText("16,5 kWh");
+  for (const width of [320,375,768,1280]) {
+    await page.setViewportSize({width,height:900});
+    expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  charger.age_s = 105;
+  await page.clock.fastForward(100000);
+  await expect(panel).toContainText("Geen actuele meting");
+  await expect(panel).not.toContainText("5,32 kW");
+  await expect(panel.locator("button,input")).toHaveCount(0);
+});

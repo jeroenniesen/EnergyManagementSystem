@@ -447,6 +447,11 @@ public final class DashboardStore {
         authFailed = false
         demoSessionActive = true
         snapshot = try demoData.dashboardSnapshot()
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture = ProcessInfo.processInfo.environment["EMS_UI_CHARGER"] {
+            snapshot?.carPlan.charger = try JSONDecoder.ems.decode(ChargerReading.self, from: Data(fixture.utf8))
+        }
+        #endif
         if let snapshot {
             nextRefreshAt = nil
             publishDemoWidget(from: snapshot)
