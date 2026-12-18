@@ -261,7 +261,8 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage/settings/ev");
     await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("group-ev")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Auto" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Auto en laden", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: "Accustand auto", exact: true })).toBeVisible();
     await expect(page.getByTestId("field-ev.advice_enabled")).toBeVisible();
   });
 
