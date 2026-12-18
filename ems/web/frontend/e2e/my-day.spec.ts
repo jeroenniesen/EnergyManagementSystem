@@ -18,8 +18,10 @@ test("personal cards persist, and history is requested only when opened", async 
   const cards = day.locator("[data-day]");
   const editor = day.locator(".day-heading button[aria-expanded]");
   await editor.click();
-  await day.locator(".day-editor input").first().uncheck();
-  await day.locator(".day-editor > div").nth(2).locator("button").first().click();
+  await day.getByLabel("Dagoverzicht", { exact: true }).uncheck();
+  const advice = day.locator(".day-editor > div").filter({hasText:"Advies"});
+  await advice.locator("button").first().click();
+  await advice.locator("button").first().click();
   await editor.click();
   await page.reload();
   await expect(cards.first()).toHaveAttribute("data-day", "advice");
@@ -39,7 +41,7 @@ test("personal cards persist, and history is requested only when opened", async 
   await expect(day.getByText("Reserve 15%")).toHaveCount(0);
   await editor.click();
   await day.locator(".day-editor > button").click();
-  await expect(cards.first()).toHaveAttribute("data-day","summary");
+  await expect(cards.first()).toHaveAttribute("data-day","decisions");
   await expect(cards).toHaveCount(4);
   expect(await day.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

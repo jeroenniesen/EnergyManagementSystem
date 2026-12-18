@@ -45,13 +45,7 @@
 .decision-heading h3 { font-size:1.04rem; margin:0 }
 .decision-heading button { font-size:.88rem; font-weight:600; background:var(--panel-2) }
 .decision-heading button:hover { box-shadow:inset 0 0 0 1px var(--accent-text) }
-@media (min-width: 1000px) {
-  .decision-heading .compact-only { display:none }
-}
 .day-panel .decision-tip { color:var(--muted); font-size:.86rem; margin:0 0 12px }
-@media (max-width: 999px) {
-  .decision-line .is-compact p, .decision-line .is-compact small { display:none }
-}
 .decision-line .step-preview { display:inline-flex; align-items:baseline; gap:4px; max-width:100%; min-height:0; padding:0; text-align:left; color:inherit; border-radius:6px }
 .step-preview::after { content:""; position:absolute; inset:-5px -7px 4px calc(-4.7em - 8px); min-height:40px; border-radius:10px }
 .step-preview:hover::after, .step-preview:focus-visible::after { box-shadow:inset 0 0 0 1px var(--accent-text) }
@@ -69,3 +63,58 @@
 .decision-line p { margin:3px 0 0 }
 .decision-line small,.decision-line summary { color:var(--muted); display:block; font-size:.86rem; margin-top:5px }
 .decision-line summary { cursor:pointer; display:list-item }
+
+/* The measured and planned times control the existing house and chart. */
+.energy-pair .energy-hero .hero-control-row { min-height:3.75rem; margin:0 0 8px; padding:0; border:0 }
+/* Keep the live headline's space during preview, including font-dependent line breaks. */
+.energy-hero .hero-verdict { display:grid; width:100% }
+.energy-hero .hero-verdict span { grid-area:1/1 }
+.energy-hero .hero-verdict[data-live]::before {
+  content:attr(data-live); visibility:hidden; grid-area:1/1;
+}
+.hero-band-body .confidence-chip { align-self:flex-start }
+.energy-hero .hero-control-row .battery-ring { min-width:0; flex:1 1 66px }
+.energy-hero .hero-control-row .battery-ring svg { flex:none }
+.energy-hero .hero-control-row .battery-ring-caption { overflow-wrap:anywhere }
+.energy-hero .flow-preview { flex-direction:row; align-items:center; background:none; padding:0; font-size:.84rem }
+.energy-hero .flow-preview span { min-height:0 }
+/* Keep the time buttons still when the selected time and price wrap. */
+@container (max-width: 395px) {
+  .energy-hero .flow-preview { min-height:calc(2lh + 4px); align-content:center }
+}
+.energy-hero .flow-preview[data-mode=forecast] { background:var(--selected) }
+.day-panel .flow-chart { margin-bottom:8px; container-type:inline-size }
+.energy-brief > [data-day=decisions]:first-child { margin-bottom:12px; border-bottom:1px solid var(--line) }
+.energy-brief > [data-day=decisions]:first-child ~ .day-heading + [data-day] { padding-top:0; border-top:0 }
+.energy-brief .day-heading { gap:8px }
+@media (max-width:480px) {
+  .hero-control-row .control-pill:not(.control-pill-manual) :is(.control-pill-mode,.control-pill-sep) { display:none }
+}
+.hero-why { margin-top:4px; color:var(--text); font-size:.9rem }
+.hero-why summary { cursor:pointer; color:var(--accent-text); width:fit-content; padding:9px 0 }
+.hero-why .trust-markers { margin-block:8px }
+.decision-line:not(.time-picks) :is(.step-time,.step-level[data-known=false]) {
+  position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;
+}
+.decision-line.time-picks {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(55px,100%),1fr));
+  padding:0; gap:4px;
+}
+.time-picks li { display:block; min-width:0 }
+.time-picks li>div { padding:0; border:0 }
+.time-picks li>div:before,.time-picks li>span,.time-picks li>div>:not(button),.time-picks .step-arrow { display:none }
+.decision-line.time-picks .step-preview {
+  width:100%; min-height:52px; display:flex; flex-direction:column; align-items:center;
+  text-align:center; font-variant-numeric:tabular-nums; justify-content:center;
+  padding:6px 1px; line-height:1.2; border-radius:12px;
+}
+.time-picks .step-preview::after { content:none }
+.time-picks .step-preview span { color:inherit }
+.time-picks .step-preview b { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+.time-picks .step-preview .step-time { font-size:.88em }
+.time-picks .step-preview .step-level { margin-inline-start:0; color:inherit; font-size:1.08em; font-weight:650 }
+.time-picks .step-preview[aria-pressed=true] {
+  background:var(--selected); box-shadow:inset 0 0 0 1px var(--accent-text); color:var(--accent-text)
+}
+.time-picks .step-preview:hover { background:var(--panel-2) }
+.day-panel .day-next { margin:12px 0 6px; color:var(--text); font-size:.95rem }

@@ -1014,6 +1014,10 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         let plan = card.buttons["myDay.now"]
         XCTAssertTrue(plan.exists)
+        let chart = card.descendants(matching: .any)["energy.time"].firstMatch
+        XCTAssertTrue(chart.exists)
+        XCTAssertLessThanOrEqual(chart.frame.maxY, plan.frame.minY)
+        XCTAssertLessThan(solar.frame.maxX, chart.frame.minX)
         XCTAssertLessThan(solar.frame.maxX, plan.frame.minX)
         XCTAssertTrue(card.buttons["personal.openDay"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "myDay.customize").count, 1)
@@ -1024,7 +1028,10 @@ final class DemoModeUITests: XCTestCase {
             add(shot)
         }
         let more = card.buttons["myDay.more"]
+        XCTAssertEqual(more.label, "Waarom?")
+        XCTAssertFalse(card.descendants(matching: .any)["energy.compare"].firstMatch.exists)
         more.tap()
+        XCTAssertTrue(card.descendants(matching: .any)["energy.compare"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertEqual(more.label, "Minder tonen")
         more.tap()
         let next = card.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'myDay.plan.'")).firstMatch

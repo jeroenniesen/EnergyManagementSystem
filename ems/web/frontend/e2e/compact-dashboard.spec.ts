@@ -102,17 +102,25 @@ test("Today balances the house and a multi-step plan without losing controls", a
 
   const home = page.getByTestId("energy-home");
   const charge = line.getByRole("button", { name: /Laden uit het net/ });
+  await expect(page.getByTestId("flow-compare")).toBeHidden();
+  await expect(line.locator(".time-picks .step-preview")).toHaveCount(4);
+  await expect(line.locator(".is-current .step-level")).toHaveText("5%");
+  await expect(line.locator(".time-picks li p").first()).toBeHidden();
+  const rowTop = () => charge.evaluate(el => el.getBoundingClientRect().top + window.scrollY);
+  const liveTop = await rowTop();
   await charge.click();
   await expect(home).toBeInViewport();
   await expect(home).toContainText("Verwacht");
-  const comparison = home.getByTestId("flow-compare");
+  const comparison = line.getByTestId("flow-compare");
+  await expect(page.getByTestId("flow-compare").filter({ visible: true })).toHaveCount(1);
   await expect(comparison.locator("tbody tr").nth(1)).toContainText("Van net 2,9 kW");
   await expect(comparison.locator("tbody tr").nth(1)).toContainText("Van net 1,5 kW");
   await expect(comparison.locator("tbody tr").last()).toContainText("0,34");
   await expect(charge).toHaveAttribute("aria-pressed", "true");
+  expect(Math.abs(await rowTop() - liveTop)).toBeLessThan(2);
   await expect(page.getByTestId("flow-battery")).toContainText("Laden");
   await expect(page.getByTestId("flow-grid")).toContainText("1,5 kW");
-  await home.getByRole("slider").press("End");
+  await line.getByRole("slider").press("End");
   const discharge = line.getByRole("button", { name: /De batterij gebruiken/ });
   await expect(discharge).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("flow-battery")).toContainText("500 W");
@@ -122,6 +130,7 @@ test("Today balances the house and a multi-step plan without losing controls", a
 
   await more.click();
   await expect(stepsList).toHaveCount(5);
+  await expect(line.locator(".is-current p").first()).toBeVisible();
   await expect(stepsList.first()).toContainText("Gemeten");
   await stepsList.first().getByRole("button").click();
   await expect(home).toContainText("Gemeten");
@@ -134,6 +143,13 @@ test("Today balances the house and a multi-step plan without losing controls", a
 
   const editor = page.locator(".day-heading button[aria-expanded]");
   await editor.click();
+  const timeline = page.getByLabel("Besluiten", { exact: true });
+  await timeline.uncheck();
+  await expect(home.getByRole("slider")).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await timeline.check();
+  await expect(line.getByRole("slider")).toBeVisible();
+  await expect(home.getByRole("slider")).toHaveCount(0);
   await page.getByLabel("Dagoverzicht", { exact: true }).uncheck();
   await page.getByLabel("Advies", { exact: true }).uncheck();
   await page.getByLabel("Maandoverzicht", { exact: true }).uncheck();
