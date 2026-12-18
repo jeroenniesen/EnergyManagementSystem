@@ -51,6 +51,9 @@ def test_single_phase_car_on_three_phase_charger_and_unknowns():
     assert limits.kw == pytest.approx(11 / 3)
     assert charging_limits(s, None, None).kw == 11
     assert charging_limits(s, None, None).phases is None
+    # A three-phase main fuse does not prove which lines reach the charger.
+    unknown = charging_limits({**s, "ev.circuit_a": 16}, by_id("tesla-model-3-rwd"), None)
+    assert unknown.phases is None and unknown.kw == 3.68 and unknown.minimum_kw is None
     assert charging_limits({**s, "ev.circuit_a": 5}, None, None).kw == 0
     incompatible = {**s, "control.grid_fuse": "1x25"}
     assert charging_limits(incompatible, None, layout).kw == 0

@@ -65,7 +65,7 @@ def test_bad_vehicle_reports(value, unit, stamp):
         VehicleLevel.parse(value, unit, stamp)
 
 
-def test_tibber_refresh_is_private_and_never_uses_target_or_wrong_car(tmp_path):
+def test_tibber_refresh_is_private_and_never_uses_target_or_wrong_car(tmp_path, monkeypatch):
     grant = tmp_path / "grant"
     save_grant(
         grant,
@@ -87,8 +87,11 @@ def test_tibber_refresh_is_private_and_never_uses_target_or_wrong_car(tmp_path):
         ],
     }
 
+    refreshes = []
+
     def handle(req):
         if req.method == "POST":
+            refreshes.append(req.method)
             assert req.url.host == "thewall.tibber.com"
             return httpx.Response(200, json={"access_token": "new", "refresh_token": "rotated"})
         assert req.url.path == "/v1/homes/home/devices/car"
@@ -100,7 +103,17 @@ def test_tibber_refresh_is_private_and_never_uses_target_or_wrong_car(tmp_path):
     async def scenario():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
             source = TibberVehicle(grant)
+
+            def unavailable(*_):
+                raise OSError("disk full")
+
+            with monkeypatch.context() as patch:
+                patch.setattr("ems.sources.vehicle_tibber.save_grant", unavailable)
+                with pytest.raises(OSError):
+                    await source.fetch(client)
+            assert json.loads(grant.read_text())["refresh_token"] == "refresh"
             assert await source.fetch(client) == VehicleLevel(42.5, NOW)
+            assert refreshes == ["POST"]
             assert json.loads(grant.read_text())["refresh_token"] == "rotated"
             assert grant.stat().st_mode & 0o077 == 0
             device["id"] = "other"

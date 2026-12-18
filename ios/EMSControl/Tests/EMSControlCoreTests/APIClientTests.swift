@@ -4,10 +4,12 @@ import XCTest
 
 final class APIClientTests: XCTestCase {
     func testVehicleBatteryOptionalSourceAndOfflineReading() throws {
-        let reading = Data(#"{"enabled":true,"soc":{"soc_pct":0,"source_label":"Tibber"}}"#.utf8)
+        let reading = Data(#"{"enabled":true,"soc":{"soc_pct":0,"source_label":"Tibber"},"charging_phases":3,"minimum_kw":4.14}"#.utf8)
         let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: reading)
         XCTAssertEqual(car.soc?.sourceLabel, "Tibber")
         XCTAssertEqual(car.soc?.socPct, 0)
+        XCTAssertEqual(car.chargingPhases, 3)
+        XCTAssertEqual(car.minimumKw, 4.14)
         let unavailable = Data(#"{"enabled":true,"vehicle_issue":"unavailable","needs_anchor":true}"#.utf8)
         let unresolved = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: unavailable)
         XCTAssertEqual(unresolved.vehicleIssue, "unavailable")

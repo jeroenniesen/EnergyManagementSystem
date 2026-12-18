@@ -3165,7 +3165,10 @@ struct CarPanel: View {
             if let phases = carPlan.chargingPhases {
                 parts.append(phases == 1 ? goalText("1 fase", "1 phase") : goalText("3 fasen", "3 phases"))
             }
-            parts.append("\(kw.formatted(.number.precision(.fractionLength(0 ... 1)))) kW")
+            parts.append("\(kw.formatted(.number.precision(.fractionLength(0 ... 2)))) kW")
+            if let minimum = carPlan.minimumKw {
+                parts.append(goalText("Zonneladen vanaf", "Solar charging from") + " \(minimum.formatted()) kW")
+            }
         }
         let joined = parts.joined(separator: " · ")
         return joined.isEmpty ? nil : joined

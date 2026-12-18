@@ -556,7 +556,9 @@ export function CarCard({
         <p className="advisor-hint" data-testid="car-effective-power">
           {tr("Gepland met maximaal", "Planned at up to")} {Number(data.effective_kw.toFixed(2)).toLocaleString(locale())} kW
           {data.charging_phases === 1 ? tr(" op 1 fase", " on 1 phase")
-            : data.charging_phases === 3 ? tr(" op 3 fasen", " on 3 phases") : ""}
+            : data.charging_phases === 3 ? tr(" op 3 fasen", " on 3 phases")
+            : data.charging_phases === null ? tr(" · Controleer de fasen bij Mijn huis", " · Check phases in My home") : ""}
+          {data.minimum_kw != null && <span> · {tr("Zonneladen vanaf", "Solar charging from")} {data.minimum_kw.toLocaleString(locale())} kW</span>}
         </p>
       )}
 
