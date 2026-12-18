@@ -280,11 +280,6 @@ struct DashboardView: View {
                     } trailing: {
                         VStack(alignment: .leading, spacing: 14) {
                             if !decisionsAtHome { selection(channel, time, snapshot) }
-                            if let progress = snapshot.batteryPlan.graph.goalProgress {
-                                GoalDetails(progress: progress, theme: theme) {
-                                    showsBatteryControl = true
-                                }.dashboardCard(theme)
-                            }
                             momentCard
                             personalDay(snapshot, wide: true, section: decisionsAtHome ? .remaining : .all)
                             schedule(snapshot)
@@ -322,18 +317,22 @@ struct DashboardView: View {
         columns.arrange {
             VStack(alignment: .leading, spacing: 12) {
                 if let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
-                Label("Home energy", systemImage: "house")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(themeColor(theme.accent))
                 currentState(snapshot, separateDetail: true, limit: 396, splitPlan: true)
             }
             .padding(.leading, 32).padding(.trailing, 16).padding(.vertical, 16)
         } trailing: {
             VStack(alignment: .leading, spacing: 8) {
                 selection(channel, time, snapshot)
-                personalDay(snapshot, wide: true, section: .overview)
-                Divider()
+                if energyFrames.count > 1 {
+                    FlowTimeBar(frames: energyFrames, goal: snapshot.batteryPlan.graph.chargeGoal, selected: energyTime) {
+                        energyPlaying = false
+                        comparingSteps = false
+                        energyTime = $0
+                    }
+                }
                 batteryTimeline(snapshot, wide: true, showsHouse: false)
+                Divider()
+                personalDay(snapshot, wide: true, section: .overview)
             }
             .padding(.leading, 16).padding(.trailing, 32).padding(.vertical, 12)
         }
@@ -379,7 +378,7 @@ struct DashboardView: View {
     private func batteryTimeline(_ snapshot: MobileDashboardSnapshot, wide: Bool = false, showsHouse: Bool = true) -> some View {
         DashboardPanel {
             BatteryTimeline(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet,
-                            theme: theme, frames: energyFrames, selected: preview, wide: wide,
+                            theme: theme, frames: energyFrames, selected: preview, wide: wide, embedded: decisionsAtHome,
                             sky: skyTimes, showHouse: showsHouse ? {
                 comparingSteps = false
                 if typeSize.isAccessibilitySize { energyExpanded = true }
@@ -627,9 +626,9 @@ struct DashboardView: View {
     }
 
     private func energyView(_ snapshot: MobileDashboardSnapshot, separate: Bool,
-                            part: EnergyHomeView.Part, limit: CGFloat?) -> some View {
+                            part: EnergyHomeView.Part, limit: CGFloat?, chartHere: Bool = true) -> some View {
         DashboardPanel {
-            EnergyHomeView(part: part, illustrationLimit: limit, snapshot: snapshot, sky: skyTimes,
+            EnergyHomeView(part: part, illustrationLimit: limit, chartHere: chartHere, snapshot: snapshot, sky: skyTimes,
                            simulated: simulated(snapshot), demo: dashboardStore.demoSessionActive, theme: theme, separateDetail: separate,
                            frames: energyFrames, selected: Binding(get: { energyTime }, set: {
                                comparingSteps = false
@@ -639,17 +638,38 @@ struct DashboardView: View {
         }
     }
 
+    private func batteryControls(_ snapshot: MobileDashboardSnapshot) -> some View {
+        let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
+        let selected = preview
+        let level = selected == nil ? soc : selected?.batteryLevel(goal: snapshot.batteryPlan.graph.chargeGoal)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            // The plan's promise only holds while the plan runs, not during a manual choice.
+            let manual = snapshot.decision.overrideActive || chargeNowSet
+            let liveCaption = manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil)
+            BatteryRingView(soc: level, reserve: snapshot.batteryPlan.reserveSocPct,
+                            caption: selected.map { $0.measured ? String(localized: "Recorded") : String(localized: "Forecast") }
+                                ?? liveCaption, liveCaption: liveCaption, theme: theme)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+                controlPill(manual: manual)
+            }
+        }
+    }
+
     private func currentState(_ snapshot: MobileDashboardSnapshot, separateDetail: Bool,
                               part: EnergyHomeView.Part = .all, limit: CGFloat? = nil, showStatus: Bool = true,
                               splitPlan: Bool = false) -> some View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
         let selected = preview
-        let level = selected == nil ? soc : selected?.batteryLevel(goal: snapshot.batteryPlan.graph.chargeGoal)
         return VStack(alignment: .leading, spacing: 12) {
+            if !splitPlan { batteryControls(snapshot) }
             if showStatus {
                 statusBand(snapshot, soc: soc, simulated: simulated(snapshot), showConnection: separateDetail, splitPlan: splitPlan)
             }
-            let energy = energyView(snapshot, separate: separateDetail, part: part, limit: limit)
+            let energy = energyView(snapshot, separate: separateDetail, part: part, limit: limit, chartHere: !splitPlan)
             if typeSize.isAccessibilitySize {
                 DisclosureGroup("Energy flows", isExpanded: $energyExpanded) { energy }
                     .accessibilityIdentifier("dashboard.energyDisclosure")
@@ -657,26 +677,13 @@ struct DashboardView: View {
                 energy
             }
 
-            // Dashboard redesign phase 2: the ring says how full and what that is enough for; the
-            // control sits beside it as one pill (owner decision 2026-12-13), never loose below.
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-                : AnyLayout(HStackLayout(spacing: 10))
-            layout {
-                // The plan's promise only holds while the plan runs, not during a manual choice.
-                let manual = snapshot.decision.overrideActive || chargeNowSet
-                let liveCaption = manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil)
-                BatteryRingView(soc: level, reserve: snapshot.batteryPlan.reserveSocPct,
-                                caption: selected.map { $0.measured ? String(localized: "Recorded") : String(localized: "Forecast") }
-                                    ?? liveCaption, liveCaption: liveCaption, theme: theme)
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-                    controlPill(manual: manual)
-                }
-            }
+            if splitPlan { batteryControls(snapshot) }
             if decisionsAtHome && !splitPlan && !typeSize.isAccessibilitySize {
                 Divider()
                 batteryTimeline(snapshot, wide: separateDetail, showsHouse: part != .timeline)
+            }
+            if !dashboardStore.isStale && (selected != nil || !decisionsAtHome) {
+                HouseComparison(snapshot: snapshot, frames: energyFrames, selected: selected, theme: theme)
             }
             if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
                let parts = usage.parts {
@@ -767,8 +774,8 @@ struct DashboardView: View {
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            } else if dashboardStore.demoSessionActive || soc == nil {
-                Text(dashboardStore.demoSessionActive ? "The battery is charging for this evening." : "band.waitingForBattery")
+            } else if soc == nil {
+                Text("band.waitingForBattery")
                     .font(.subheadline)
                     .opacity(preview == nil ? 1 : 0)
                     .accessibilityHidden(preview != nil)

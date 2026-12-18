@@ -10,7 +10,7 @@ const DASHBOARD_BUDGET = {
   hero: 1,
   tile: 4,
   chart: 1,
-  badge: 1,
+  badge: 0,
   number: 4,
   disclosure: 1,
 } as const;
@@ -1391,7 +1391,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("decision-reason-summary")).toContainText("self-consumption");
   });
 
-  test("B-68: a high-confidence plan shows a calm chip with no reason sub-line", async ({ page }) => {
+  test("B-68: high confidence is available under Why without a redundant reason", async ({ page }) => {
     await page.route("**/api/battery-plan", (route) =>
       route.fulfill({
         status: 200, contentType: "application/json",
@@ -1403,8 +1403,10 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     const chip = page.getByTestId("confidence-chip");
-    await expect(chip).toBeVisible();
     await expect(chip).toHaveAttribute("data-level", "high");
+    await expect(chip).toBeHidden();
+    await page.locator(".hero-why summary").click();
+    await expect(chip).toBeVisible();
     await expect(chip).toHaveText("Hoog vertrouwen");
     // Calm stays calm: high confidence needs no explanation beyond the chip.
     await expect(page.getByTestId("hero-confidence-reason")).toHaveCount(0);
@@ -1501,7 +1503,8 @@ test.describe("EMS dashboard", () => {
     await page.goto("/");
     const hero = page.getByTestId("home-state");
     await expect(hero).toHaveAttribute("data-tone", "watching");
-    await expect(page.getByTestId("hero-synthesis")).toHaveText(pfMsg);
+    await expect(page.getByTestId("hero-synthesis")).toHaveCount(0);
+    await expect(page.getByTestId("hero-act")).toBeVisible();
     await expect(page.getByTestId("hero-act")).toHaveText(pfMsg);
     await expect(page.getByText("Alles actueel")).toHaveCount(0);
     await expect(page.getByTestId("plan-story-price-fallback")).toHaveText(pfMsg);

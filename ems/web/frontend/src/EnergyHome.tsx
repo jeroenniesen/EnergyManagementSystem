@@ -196,7 +196,23 @@ export function useEnergyPreview(story: EnergyStoryData | null, goal?: ChargeGoa
 
 export type EnergyPreview = ReturnType<typeof useEnergyPreview>;
 
-function FlowComparison({ live, meter, preview }: {
+export function DayCurve({ preview, goal }: {preview: EnergyPreview; goal?: ChargeGoal | null}) {
+  const { frames, index, start, enough, setPlaying, setPicked } = preview;
+  if (!enough) return null;
+  return (
+    <FlowChart
+      goal={goal}
+      frames={frames}
+      index={index < 0 ? (start < 0 ? frames.length - 1 : start) : index}
+      pick={(i) => {
+        setPlaying(false);
+        setPicked(frames[i]);
+      }}
+    />
+  );
+}
+
+export function FlowComparison({ live, meter, preview }: {
   live: ReturnType<typeof currentFlows>; meter: Meter; preview: EnergyPreview;
 }) {
   const other = preview.frame ?? preview.frames.find(f => f.kind === "forecast" && f.time > Date.now());
@@ -222,7 +238,7 @@ export function EnergyHome({
   meter,
   freshness,
   preview,
-  goal, progress, editGoal,
+  goal, progress, editGoal, chartHere,
   simulated,
   onExplore,
 }: {
@@ -233,9 +249,10 @@ export function EnergyHome({
   goal?: ChargeGoal | null;
   progress?: Progress | null;
   editGoal?: () => void;
+  chartHere: boolean;
   simulated: boolean;
 }) {
-  const { frames, frame, index, start, enough, playing, setPlaying, setPicked, scene } = preview;
+  const { frames, frame, index, enough, playing, setPlaying, setPicked, scene } = preview;
   const [detail, setDetail] = useState<Channel>();
   const [motion, setMotion] = useState(true);
   const live = currentFlows(meter, freshness);
@@ -250,7 +267,7 @@ export function EnergyHome({
       <div className="flow-preview" data-mode={frame?.kind ?? "live"} aria-live={playing || !frame ? "off" : "polite"}>
         <strong>{title}</strong>
         <span>{[
-          soc != null ? tr("Batterij ", "Battery ") + number(soc, 0) + "%" : null,
+          frame && soc != null ? tr("Batterij ", "Battery ") + number(soc, 0) + "%" : null,
           price != null ? "€ " + number(price, 2) + "/kWh" : null,
         ].filter(Boolean).join(" · ")}</span>
       </div>
@@ -278,8 +295,18 @@ export function EnergyHome({
           </button>
         ))}
       </div>
-      <FlowComparison live={live} meter={meter} preview={preview} />
+
       <div className="flow-tools">
+        {!detail && disabled && (
+          <small>
+            {flows.home != null && flows.car == null
+              ? tr("Woning en auto samen", "Home and car combined")
+              : tr(
+                  "Niet alle metingen zijn actueel of beschikbaar.",
+                  "Some readings are outdated or unavailable.",
+                )}
+          </small>
+        )}
         <div className="flow-actions glass-bar">
           <button
             className="flow-motion"
@@ -321,22 +348,13 @@ export function EnergyHome({
                 setPicked(null);
               }}
             >
-              {tr("Terug naar nu", "Back to now")}
+              <span className="flow-back-prefix">{tr("Terug naar ", "Back to ")}</span>{tr("nu", "now")}
             </button>
           )}
         </div>
       </div>
-      {enough && (
-        <FlowChart
-          goal={goal}
-          frames={frames}
-          index={index < 0 ? (start < 0 ? frames.length - 1 : start) : index}
-          pick={(i) => {
-            setPlaying(false);
-            setPicked(frames[i]);
-          }}
-        />
-      )}
+      {chartHere && <DayCurve preview={preview} goal={goal} />}
+      {chartHere && frame && <FlowComparison live={live} meter={meter} preview={preview} />}
       {detail && (
         <div className="flow-detail" role="status">
           {label(detail, flows[detail])} · {power(flows[detail])}
@@ -348,16 +366,6 @@ export function EnergyHome({
             <Icon name="next" />
           </button>
         </div>
-      )}
-      {!detail && disabled && (
-        <small>
-          {flows.home != null && flows.car == null
-            ? tr("Woning en auto samen", "Home and car combined")
-            : tr(
-                "Niet alle metingen zijn actueel of beschikbaar.",
-                "Some readings are outdated or unavailable.",
-              )}
-        </small>
       )}
       {progress && editGoal ? <GoalProgress p={progress} edit={editGoal}/> : goal && <GoalCaption goal={goal} />}
     </div>

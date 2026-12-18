@@ -148,6 +148,7 @@
   font-size: 0.82rem;
 }
 .flow-tools { justify-content: flex-end; }
+.flow-tools small { flex: 1 0 4.5rem; }
 .flow-tools button {
   border: none;
   border-radius: 12px;
@@ -346,6 +347,9 @@
   background: var(--accent-text);
 }
 @container (max-width:360px) {
+  /* Leave room for the combined home/car note alongside the playback controls. */
+  .flow-back-prefix { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .flow-actions button:has(.flow-back-prefix) { text-transform:capitalize }
   .flow-chart div {
     font-size: 0.72rem;
   }

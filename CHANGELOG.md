@@ -5,6 +5,15 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
+- Home on the web and iPhone puts the house, battery controls and next
+  planned action together. Open Why or More details for the explanation.
+  Warnings stay visible.
+- Select a time to see the house and compare it with now. The open iPhone
+  Duo places the chart and time buttons beside the house when space allows.
+- Your saved dashboard order and charging settings carry over.
+
 ## [0.19.0] - 2026-12-17
 
 - Compare scheduled battery charging options before committing. Explore the

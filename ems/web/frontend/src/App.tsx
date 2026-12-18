@@ -87,7 +87,7 @@ import { homeSummary } from "./scoreCopy";
 import { MomentCard } from "./MomentCard";
 import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
 import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
-import { EnergyHome } from "./EnergyHome";
+import { EnergyHome, FlowComparison } from "./EnergyHome";
 import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
@@ -1107,6 +1107,8 @@ export function App() {
   const control = useControlState(view === "dashboard" || view === "day", controlRevision);
   const flows = status ? currentFlows(status, freshness) : null;
   const batteryFlow = flows?.battery ?? null;
+  const liveHeadline = home && /running the house/i.test(home.headline) && !home.simulated
+    ? measuredTitle(batteryFlow) : home ? homeHeadlineNl(home.headline) : "";
   const goal = dayPlanStale || !control.chargeActive ? null : batteryPlan?.graph?.charge_goal;
   const controlMode: ControlMode = control.chargeActive
     ? { kind: "charge", targetSoc: control.chargeTarget ?? 0 }
@@ -1176,6 +1178,18 @@ export function App() {
         : topActionable
           ? { text: topActionable.action || topActionable.message, calm: false }
           : { text: HOME_ACT.calm, calm: true };
+
+  const confidenceBadge = confidence && (
+    <span
+      className={`badge confidence-chip confidence-${confidence.level}`}
+      data-testid="confidence-chip"
+      data-density-kind="badge"
+      data-level={confidence.level}
+      title={confidenceTitleNl || undefined}
+    >
+      {CONFIDENCE_CHIP_LABEL[confidence.level]}
+    </span>
+  );
 
   // B-57: on demo/mock data, a persistent friendly nudge into real onboarding (Settings opens on
   // the Connection section by default). Dismissible for the session; back on next visit.
@@ -1368,6 +1382,7 @@ export function App() {
             setInsightsPeriod("month");
           }} />}
           canPreview={!!status}
+          compare={preview => status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
           moment={home && <MomentCard />}
           facts={
             <div className="energy-facts">
@@ -1393,74 +1408,13 @@ export function App() {
               <UsageToday distribution={usageToday} />
             </div>
           }
-          house={home ? preview => (
+          house={home ? (preview, chartHere) => (
             <HeroSkySection tone={heroTone} band={band}>
-              <div className="hero-band">
-              <div className="hero-band-body">
-              <div className="hero-kicker"><Icon name="home" /> {s.nav.energy}{preview.frame && tr(" · Nu", " · Now")}</div>
-              <div className="hero-verdict-row">
-                <p className="hero-verdict" data-testid="hero-verdict">
-                  {/running the house/i.test(home.headline) && !home.simulated
-                    ? measuredTitle(batteryFlow) : homeHeadlineNl(home.headline)}
-                </p>
-                {confidence && (
-                  <span
-                    className={`badge confidence-chip confidence-${confidence.level}`}
-                    data-testid="confidence-chip"
-                    data-density-kind="badge"
-                    data-level={confidence.level}
-                    title={confidenceTitleNl || undefined}
-                  >
-                    {CONFIDENCE_CHIP_LABEL[confidence.level]}
-                  </span>
-                )}
-              </div>
-              {confidence && confidence.level !== "high" && confidenceReasonNl && (
-                <p className="hero-confidence-reason" data-testid="hero-confidence-reason">
-                  {confidenceReasonNl}
-                </p>
-              )}
-              {synthesis && (
-                <p className="hero-synthesis" data-testid="hero-synthesis">
-                  {synthesis}
-                </p>
-              )}
-              {trustMarkers.length > 0 && (
-                <div className="trust-markers" data-testid="trust-markers">
-                  {trustMarkers.map((marker) => (
-                    <span key={marker} className="trust-marker">
-                      <Icon name="check" /> {trustMarkerLabel(marker)}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <p
-                className={`hero-act ${actLine.calm ? "hero-act-calm" : "hero-act-attention"}`}
-                data-testid="hero-act"
-              >
-                {!actLine.calm && <Icon name="alert" className="hero-act-icon" />}
-                {actLine.text}
-              </p>
-              {BAND_COPY.state[band] && (
-                <p className="hero-band-state" data-testid="hero-band-state">{BAND_COPY.state[band]}</p>
-              )}
-              </div>
-              </div>
-              {status && <EnergyHome
-                onExplore={(channel) => {
-                  if (channel === "battery") jumpTo(planRef.current);
-                  else navigate(channel === "car" ? "car" : "insights");
-                }}
-                meter={status} freshness={freshness} preview={preview} goal={goal}
-                progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
-                editGoal={() => setControlOpen(true)}
-                simulated={home.simulated || status.dev_mode !== "live"}/>}
               <div className="hero-control-row">
-                {preview.frame && <strong>{tr("Nu", "Now")}</strong>}
                 <BatteryRing
                   socPct={status?.soc_pct}
                   reservePct={batteryPlan?.reserve_soc_pct}
-                  caption={ringCaption}
+                  caption={preview.frame ? tr("Nu", "Now") : ringCaption}
                 />
                 <button
                   type="button"
@@ -1476,6 +1430,61 @@ export function App() {
                   <span className="control-pill-action">{BAND_COPY.control}</span>
                 </button>
               </div>
+              <div className="hero-band">
+              <div className="hero-band-body">
+              <div className="hero-verdict-row">
+                <p className="hero-verdict" data-testid="hero-verdict"
+                  data-live={preview.frame ? liveHeadline : undefined}>
+                  <span>{preview.frame && band === "ok" && actLine.calm
+                    ? measuredTitle(preview.frame.flows.battery)
+                    : liveHeadline}</span>
+                </p>
+              </div>
+              {confidence && confidence.level !== "high" && (
+                <>
+                  {confidenceBadge}
+                  {confidenceReasonNl && <p className="hero-confidence-reason" data-testid="hero-confidence-reason">
+                    {confidenceReasonNl}
+                  </p>}
+                </>
+              )}
+              {!actLine.calm && <p className="hero-act hero-act-attention" data-testid="hero-act">
+                <Icon name="alert" className="hero-act-icon" />{actLine.text}
+              </p>}
+              {synthesis && synthesis !== actLine.text && (band !== "ok" || !actLine.calm) &&
+                <p className="hero-synthesis" data-testid="hero-synthesis">{synthesis}</p>}
+              {(actLine.calm || confidence?.level === "high" || trustMarkers.length > 0) &&
+                <details className="hero-why">
+                  <summary>{preview.frame ? tr("Waarom nu?", "Why now?") : tr("Waarom?", "Why?")}</summary>
+                  {confidence?.level === "high" && confidenceBadge}
+                  {!preview.frame && status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
+                  {actLine.calm && band === "ok" && synthesis && synthesis !== actLine.text &&
+                    <p className="hero-synthesis" data-testid="hero-synthesis">{synthesis}</p>}
+                  {trustMarkers.length > 0 && (
+                    <div className="trust-markers" data-testid="trust-markers">
+                      {trustMarkers.map((marker) => (
+                        <span key={marker} className="trust-marker">
+                          <Icon name="check" /> {trustMarkerLabel(marker)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {actLine.calm && <p className="hero-act hero-act-calm" data-testid="hero-act">{actLine.text}</p>}
+                </details>}
+              {BAND_COPY.state[band] && (
+                <p className="hero-band-state" data-testid="hero-band-state">{BAND_COPY.state[band]}</p>
+              )}
+              </div>
+              </div>
+              {status && <EnergyHome
+                onExplore={(channel) => {
+                  if (channel === "battery") jumpTo(planRef.current);
+                  else navigate(channel === "car" ? "car" : "insights");
+                }}
+                meter={status} freshness={freshness} preview={preview} goal={goal} chartHere={chartHere}
+                progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
+                editGoal={() => setControlOpen(true)}
+                simulated={home.simulated || status.dev_mode !== "live"}/>}
               {demoActive && (
                 <div className="hero-demo-cta" data-testid="demo-cta">
                   <span>

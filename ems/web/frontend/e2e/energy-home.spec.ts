@@ -22,7 +22,7 @@ test("energy home separates live, recorded and forecast values", async ({ page }
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const scene = page.getByTestId("energy-home");
-  const slider = scene.getByRole("slider");
+  const slider = page.getByTestId("my-day").getByRole("slider");
   await expect(slider).toBeVisible();
   const top = () => scene.locator(".flow-scene").evaluate(el => el.getBoundingClientRect().top + scrollY);
   const position = await top();
