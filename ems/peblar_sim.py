@@ -18,6 +18,7 @@ class Scenario(StrEnum):
     PAUSED = "paused"
     FULL = "full"
     BLOCKED = "blocked"
+    BLOCKED_C = "blocked_c"
     FAULT = "fault"
 
 
@@ -84,9 +85,10 @@ class Simulator:
         cp = {
             Scenario.UNPLUGGED: "State A",
             Scenario.CHARGING: "State C",
+            Scenario.BLOCKED_C: "State C",
             Scenario.FAULT: "State F",
         }.get(mode, "State B")
-        blocked = mode is Scenario.BLOCKED
+        blocked = mode in (Scenario.BLOCKED, Scenario.BLOCKED_C)
         source = "Dynamic load balancing" if self._limit_a < 16 else "Installation limit"
         current_ma = self._limit_a * 1000 if mode is Scenario.CHARGING else 0
         return decode(

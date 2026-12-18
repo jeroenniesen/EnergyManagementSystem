@@ -43,7 +43,7 @@ class ChargerReader(Protocol):
 
 
 def _integer(value: object) -> int:
-    if type(value) is not int or value < 0:
+    if type(value) is not int or not 0 <= value < 2**63:
         raise ValueError("Expected a non-negative integer")
     return value
 
@@ -94,7 +94,7 @@ def decode(
             state = State.FAULT
         elif cp == "State A" and power == 0 and not any(currents):
             state = State.UNPLUGGED
-        elif cp == "State B" and power == 0:
+        elif cp in ("State B", "State C") and power == 0 and not any(currents):
             # Authorization, a pause and completion can all look like this.
             state = State.CONNECTED
         elif cp == "State C" and power > 0 and any(currents):

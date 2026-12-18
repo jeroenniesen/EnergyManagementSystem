@@ -2173,6 +2173,7 @@ public struct ChargerReading: Codable, Equatable, Sendable {
         public let end: String
         public let peblarWh: Int
         public let homewizardWh: Int?
+        public let partial: Bool?
     }
     public let state: String
     public let observedAt: String?
@@ -2183,8 +2184,18 @@ public struct ChargerReading: Codable, Equatable, Sendable {
     public let warning: Bool?
     public let recent: [Session]
 
+    public let ageS: Double?
+    var receivedAt: Date?
+
+    public var measurementDate: Date? {
+        if let ageS, ageS >= 0, let receivedAt {
+            return receivedAt.addingTimeInterval(-ageS)
+        }
+        return observedAt.flatMap(ISOTimestamp.parse)
+    }
+
     public func fresh(at time: Date) -> Bool {
-        guard let stamp = observedAt.flatMap(ISOTimestamp.parse),
+        guard let stamp = measurementDate,
               ["charging", "connected", "unplugged"].contains(state) else { return false }
         let age = time.timeIntervalSince(stamp)
         return age >= -5 && age < 90

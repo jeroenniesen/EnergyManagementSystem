@@ -1,12 +1,13 @@
 """Optional, read-only charger observation. Never contributes to the house load or SoC.
 
-The charger owns its counters. Persist only session boundaries and matched comparisons,
+The charger owns its counters. Persist only session counters, boundaries and comparisons,
 never credentials or raw payloads. HTTP handlers consume snapshots without touching the LAN.
 """
 
 import asyncio
 import logging
 import os
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -27,9 +28,65 @@ class SessionLog:
     # Only a plugged-in charging observation proves this counter belongs to this car.
     base_wh: int | None = None
     start: str | None = None
+    last_wh: int | None = None
+    last_time: str | None = None
     idle_wh: int | None = None
     idle_time: str | None = None
     recent: list[dict] = field(default_factory=list)
+
+    @classmethod
+    def from_record(cls, record: dict) -> "SessionLog":
+        # Persisted data must never inject arbitrary fields into /car/plan or break its decoder.
+        log = cls(**deepcopy(record))
+
+        def wh(value):
+            return type(value) is int and 0 <= value < 2**63
+
+        def timestamp(value):
+            return isinstance(value, str) and datetime.fromisoformat(value).utcoffset() is not None
+
+        for value in (log.base_wh, log.idle_wh, log.last_wh):
+            if value is not None and not wh(value):
+                raise ValueError("Invalid charger counter")
+        for value in (log.start, log.idle_time, log.last_time):
+            if value is not None and not timestamp(value):
+                raise ValueError("Invalid charger timestamp")
+        if not isinstance(log.recent, list) or len(log.recent) > 3:
+            raise ValueError("Invalid charger history")
+        for item in log.recent:
+            if (
+                not isinstance(item, dict)
+                or item.keys() - {"partial"} != {"start", "end", "peblar_wh", "homewizard_wh"}
+                or type(item.get("partial", False)) is not bool
+                or (item["start"] is not None and not timestamp(item["start"]))
+                or not timestamp(item["end"])
+                or not wh(item["peblar_wh"])
+                or (item["homewizard_wh"] is not None and not wh(item["homewizard_wh"]))
+            ):
+                raise ValueError("Invalid charger session")
+        return log
+
+    def matches(self, base: int) -> bool:
+        # The two registers report whole Wh and may round independently.
+        return self.base_wh is not None and base >= 0 and abs(self.base_wh - base) <= 1
+
+    def _finish(self, end: datetime, confirmed_wh: int | None = None) -> None:
+        # Never invent a final total or a comparison window across a missed unplug.
+        partial = confirmed_wh is None
+        wh = self.last_wh if partial else confirmed_wh
+        stamp = self.last_time if partial else end.isoformat()
+        if wh and stamp:
+            self.recent = [
+                {
+                    "start": self.start,
+                    "end": stamp,
+                    "partial": partial,
+                    "peblar_wh": wh,
+                    "homewizard_wh": None,
+                },
+                *self.recent[:2],
+            ]
+        self.base_wh = self.start = self.last_wh = self.last_time = None
 
     def observe(self, sample: Reading, now: datetime) -> None:
         total, session = sample.total_wh, sample.session_wh
@@ -37,22 +94,13 @@ class SessionLog:
             return
         base = total - session
         if sample.state == State.UNPLUGGED:
-            if self.base_wh == base and session > 0:
-                self.recent = [
-                    {
-                        "start": self.start,
-                        "end": now.isoformat(),
-                        "peblar_wh": session,
-                        "homewizard_wh": None,
-                    },
-                    *self.recent[:2],
-                ]
-            self.base_wh = self.start = None
+            final = session if self.matches(base) and session > 0 else None
+            self._finish(now, final)
             self.idle_wh, self.idle_time = total, now.isoformat()
         elif sample.state == State.CHARGING:
-            if self.base_wh != base:
-                self.start = None
-                if self.idle_wh == base and self.idle_time:
+            if not self.matches(base):
+                self._finish(now)
+                if self.idle_wh is not None and abs(self.idle_wh - base) <= 1 and self.idle_time:
                     gap = (now - datetime.fromisoformat(self.idle_time)).total_seconds()
                     if 0 < gap <= MAX_AGE:
                         self.start = self.idle_time
@@ -62,9 +110,13 @@ class SessionLog:
             # Waiting for authorization, with no energy yet. Never reuse the previous session.
             self.idle_wh, self.idle_time = total, now.isoformat()
 
+        if sample.state in (State.CHARGING, State.CONNECTED) and self.matches(base):
+            if session != self.last_wh:
+                self.last_wh, self.last_time = session, now.isoformat()
+
     async def compare(self, history: HistoryStore, now: datetime) -> None:
         for record in self.recent:
-            if not record["start"] or record["homewizard_wh"] is not None:
+            if record.get("partial") or not record["start"] or record["homewizard_wh"] is not None:
                 continue
             start = datetime.fromisoformat(record["start"])
             end = datetime.fromisoformat(record["end"])
@@ -98,7 +150,7 @@ class Monitor:
         if self.storage is not None:
             record = (await self.storage.all()).get(_KEY)
             if isinstance(record, dict):
-                self.log = SessionLog(**record)
+                self.log = SessionLog.from_record(record)
                 self._saved = record
 
     async def poll(self) -> None:
@@ -112,7 +164,10 @@ class Monitor:
         self.at = now
         self.log.observe(sample, now)
         if self.history is not None:
-            await self.log.compare(self.history, now)
+            try:
+                await self.log.compare(self.history, now)
+            except Exception:
+                _log.warning("Charger meter comparison unavailable")
         if self.storage is not None:
             record = asdict(self.log)
             # Keep the latest idle boundary in RAM without writing a timestamp every 30 s.
@@ -121,7 +176,11 @@ class Monitor:
             ):
                 return
             if self._saved != record:
-                await self.storage.set_many({_KEY: record})
+                try:
+                    await self.storage.set_many({_KEY: record})
+                except Exception:
+                    _log.warning("Charger session could not be saved")
+                    return
                 self._saved = record
 
     async def run(self, stop: asyncio.Event) -> None:
@@ -154,6 +213,7 @@ class Monitor:
             state = State.OFFLINE
         result = {
             "state": state.value,
+            "age_s": age,
             "observed_at": self.at.isoformat() if self.at else None,
             "recent": self.log.recent,
         }
@@ -163,7 +223,7 @@ class Monitor:
             state != State.UNPLUGGED
             and r.total_wh is not None
             and r.session_wh is not None
-            and self.log.base_wh == r.total_wh - r.session_wh
+            and self.log.matches(r.total_wh - r.session_wh)
         )
         return {
             **result,

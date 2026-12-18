@@ -130,4 +130,126 @@ def test_read_failure_cannot_leave_live_power():
     stop = asyncio.Event()
     m = Monitor(Broken(), None, None)
     asyncio.run(m.run(stop))
-    assert m.snapshot(datetime.now(UTC)) == {"state": "unknown", "observed_at": None, "recent": []}
+    assert m.snapshot(datetime.now(UTC)) == {
+        "state": "unknown",
+        "observed_at": None,
+        "age_s": None,
+        "recent": [],
+    }
+
+
+def test_independent_rounding_preserves_comparison_start():
+    log = SessionLog()
+    start = datetime.now(UTC)
+    log.observe(Reading(State.CONNECTED, total_wh=100, session_wh=40), start)
+    for seconds, total in [(30, 151), (60, 200)]:
+        reading = Reading(State.CHARGING, total_wh=total, session_wh=seconds * 5 // 3)
+        log.observe(reading, start + timedelta(seconds=seconds))
+    log.observe(
+        Reading(State.UNPLUGGED, total_wh=250, session_wh=150), start + timedelta(minutes=2)
+    )
+    assert log.recent[0]["start"] == start.isoformat()
+    assert log.recent[0]["peblar_wh"] == 150
+
+
+def test_storage_failures_do_not_hide_current_power_or_skip_save_retry():
+    async def run():
+        sim = Simulator()
+        storage = AsyncMock()
+        history = AsyncMock()
+        history.meter_counters_between.side_effect = OSError
+        m = Monitor(sim, storage, history)
+        await m.poll()
+        storage.set_many.side_effect = OSError
+        sim.advance(Sample(Scenario.CHARGING, 900))
+        await m.poll()
+        assert m.snapshot(m.at)["power_w"] == 11040
+        storage.set_many.side_effect = None
+        sim.advance(Sample(Scenario.UNPLUGGED))
+        await m.poll()
+        history.meter_counters_between.assert_awaited_once()
+        saved = storage.set_many.call_args.args[0]["peblar.observation.v1"]
+        assert saved["recent"][0]["homewizard_wh"] is None
+        assert saved["recent"][0]["peblar_wh"] == 2760
+
+    asyncio.run(run())
+
+
+def test_bad_history_does_not_reach_plan():
+    async def run():
+        storage = AsyncMock()
+        storage.all.return_value = {"peblar.observation.v1": {"recent": [{"unexpected": "field"}]}}
+        stop = asyncio.Event()
+
+        class Once:
+            def read(self):
+                stop.set()
+                return Simulator().read()
+
+        m = Monitor(Once(), storage, None)
+        await m.run(stop)
+        assert m.snapshot(m.at)["recent"] == []
+        assert m.latest.state == State.UNPLUGGED
+
+    asyncio.run(run())
+
+
+def test_missed_unplug_and_zeroed_counter_keep_partial_readings():
+    sim = Simulator()
+    log = SessionLog()
+    start = datetime.now(UTC)
+    for n in (1, 2):
+        sim.advance(Sample(Scenario.CHARGING, 900 * n))
+        log.observe(sim.read(), start + timedelta(hours=n))
+        sim.advance(Sample(Scenario.UNPLUGGED))
+    assert [r["peblar_wh"] for r in log.recent] == [2760]
+    assert log.base_wh is not None
+    zeroed = replace(sim.read(), session_wh=0)
+    log.observe(zeroed, start + timedelta(hours=3))
+    log.observe(zeroed, start + timedelta(hours=4))
+    assert [r["peblar_wh"] for r in log.recent] == [5520, 2760]
+    assert all(r["partial"] and r["homewizard_wh"] is None for r in log.recent)
+
+
+def test_restored_comparison_survives_second_restart(tmp_path):
+    async def run():
+        storage = SettingsStore(str(tmp_path / "restart.db"), table="runtime_state")
+        await storage.init()
+        try:
+            t = datetime.now(UTC) - timedelta(minutes=16)
+            sim = Simulator()
+            first = Monitor(sim, storage, None)
+            first.log.observe(sim.read(), t)
+            sim.advance(Sample(Scenario.CHARGING, 900))
+            first.log.observe(sim.read(), t + timedelta(seconds=30))
+            sim.advance(Sample(Scenario.BLOCKED_C))
+            paused = sim.read()
+            assert paused.state == State.CONNECTED and paused.effective_ma == 0
+            first.log.observe(paused, t + timedelta(minutes=5))
+            sim.advance(Sample(Scenario.CHARGING, 450))
+            first.log.observe(sim.read(), t + timedelta(minutes=10))
+            sim.advance(Sample(Scenario.CHARGING, 120, online=False))
+            await first.poll()
+            sim.advance(Sample(Scenario.UNPLUGGED))
+            first.log.observe(sim.read(), t + timedelta(minutes=15))
+            await first.poll()
+            history = AsyncMock()
+            history.meter_counters_between.return_value = [
+                {"meter": "car", "ts": t.isoformat(), "import_kwh": 10},
+                {"meter": "car", "ts": (t + timedelta(minutes=15)).isoformat(), "import_kwh": 14.5},
+            ]
+            second = Monitor(sim, storage, history)
+            await second.restore()
+            await second.poll()
+            third = Monitor(sim, storage, None)
+            await third.restore()
+            assert len(third.log.recent) == 1
+            record = third.log.recent[0]
+            assert record["start"] == t.isoformat() and not record["partial"]
+            assert record["peblar_wh"] == 4508 and record["homewizard_wh"] == 4500
+            await third.poll()
+            assert third.snapshot(third.at + timedelta(seconds=45))["age_s"] == 45
+        finally:
+            await storage.close()
+
+    asyncio.run(run())

@@ -1,17 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { locale, tr } from "./i18n";
 import { Icon } from "./icons";
 import "./charger.css";
 
 export type ChargerReading = {
   state: string;
+  age_s?: number | null;
   observed_at: string | null;
   power_w?: number;
   session_wh?: number | null;
   limit_ma?: number;
   capacity_w?: number;
   warning?: boolean;
-  recent: { end: string; peblar_wh: number; homewizard_wh: number | null }[];
+  recent: { end: string; partial?: boolean; peblar_wh: number; homewizard_wh: number | null }[];
 };
 
 function quantity(value: number, unit: string) {
@@ -19,13 +20,15 @@ function quantity(value: number, unit: string) {
 }
 
 export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; needsLevel: boolean }) {
+  const measured = useMemo(() => typeof reading.age_s === "number" && reading.age_s >= 0
+    ? Date.now() - reading.age_s * 1000 : Date.parse(reading.observed_at ?? ""), [reading]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 10000);
     return () => clearInterval(timer);
   }, [reading]);
-  const age = reading.observed_at ? (now - Date.parse(reading.observed_at)) / 1000 : NaN;
+  const age = (Math.max(now, Date.now()) - measured) / 1000;
   const fresh = age >= -5 && age < 90;
   const live = fresh && ["charging", "unplugged", "connected"].includes(reading.state);
   const title = reading.state === "fault" ? tr("Controleer de laadpaal", "Check the charger")
@@ -36,7 +39,7 @@ export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; 
     : tr("Aangesloten · laadt niet", "Connected · not charging");
   const stamp = age >= -5 ? age < 60 ? tr("zojuist", "just now")
     : age < 3600 ? tr(Math.floor(age / 60) + " min geleden", Math.floor(age / 60) + " min ago")
-    : new Date(reading.observed_at!).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
+    : new Date(measured).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
   return <section className="charger" data-testid="charger" aria-label="Peblar Business">
     <div className="charger-top">
       <div>
@@ -58,10 +61,10 @@ export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; 
       {live && reading.limit_ma != null && <p>{quantity(reading.limit_ma,"A")} {tr("per fase. De bovengrens is een schatting bij 230 V. De auto kan minder afnemen.",
         "per phase. The upper limit assumes 230 V. The car may draw less.")}</p>}
       {reading.recent.length > 0 && <table>
-        <thead><tr><th>{tr("Einde", "End")}</th><th>Peblar</th><th>HomeWizard</th></tr></thead>
+        <thead><tr><th>{tr("Laatste meting", "Last reading")}</th><th>Peblar</th><th>HomeWizard</th></tr></thead>
         <tbody>{reading.recent.map(r => <tr key={r.end}>
           <td>{new Date(r.end).toLocaleString(locale(), { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" })}</td>
-          <td>{quantity(r.peblar_wh,"kWh")}</td>
+          <td>{quantity(r.peblar_wh,"kWh")}{r.partial && <div>{tr("Onvolledig","Partial")}</div>}</td>
           <td>{r.homewizard_wh == null ? "—" : quantity(r.homewizard_wh,"kWh")}</td>
         </tr>)}</tbody>
       </table>}

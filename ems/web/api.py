@@ -2024,7 +2024,8 @@ def create_app(
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
         from ems.peblar_monitor import configured_monitor
 
-        charger = configured_monitor(dev_mode, override_store, store)
+        car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
+        charger = configured_monitor(dev_mode, override_store, car_history)
         _app.state.charger = charger
         charger_task = asyncio.create_task(charger.run(stop)) if charger else None
         control_task = None

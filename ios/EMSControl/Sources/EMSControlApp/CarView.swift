@@ -184,7 +184,6 @@ struct CarView: View {
     }
 }
 
-// Shown as the hero when the EV feature is off — honest, and points at where to enable it.
 private struct ChargerMeterCard: View {
     let reading: ChargerReading
     let stale: Bool
@@ -221,7 +220,7 @@ private struct ChargerMeterCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("Peblar Business", systemImage: "bolt.car.fill")
-                    if let stamp = reading.observedAt.flatMap(ISOTimestamp.parse), stamp <= context.date {
+                    if let stamp = reading.measurementDate, stamp <= context.date {
                         Text(stamp, style: .relative)
                             .accessibilityLabel(goalText("Ouderdom meting", "Reading age"))
                             .accessibilityValue(Text(stamp, style: .relative))
@@ -277,6 +276,9 @@ private struct ChargerMeterCard: View {
                 if let end = ISOTimestamp.parse(session.end) {
                     Text(end.formatted(date: .abbreviated, time: .shortened)).bold()
                 }
+                if session.partial == true {
+                    Text(goalText("Laatste meting · sessie onvolledig", "Last reading · partial session"))
+                }
                 LabeledContent("Peblar", value: quantity(session.peblarWh, "kWh"))
                 LabeledContent("HomeWizard", value: session.homewizardWh.map { quantity($0, "kWh") } ?? "—")
             }
@@ -286,6 +288,7 @@ private struct ChargerMeterCard: View {
     }
 }
 
+// Shown as the hero when the EV feature is off.
 private struct CarChargingOffCard: View {
     let theme: EMSTheme
 

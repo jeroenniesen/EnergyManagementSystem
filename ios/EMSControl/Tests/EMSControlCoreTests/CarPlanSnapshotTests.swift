@@ -32,7 +32,7 @@ final class CarPlanSnapshotTests: XCTestCase {
         let start = try XCTUnwrap(ISOTimestamp.parse("2026-07-01T18:00:00Z"))
         let response = try decode("""
         {"enabled":false,"charger":{"state":"charging","observed_at":"2026-07-01T18:00:00Z",
-         "power_w":5520,"session_wh":1200,"capacity_w":11040,"limit_ma":16000,
+         "age_s":10,"power_w":5520,"session_wh":1200,"capacity_w":11040,"limit_ma":16000,
          "recent":[{"end":"2026-07-01T17:00:00Z","peblar_wh":10000,"homewizard_wh":9950}]}}
         """)
         let reading = try XCTUnwrap(response.charger)
@@ -44,6 +44,11 @@ final class CarPlanSnapshotTests: XCTestCase {
         XCTAssertTrue(reading.fresh(at: start))
         XCTAssertFalse(reading.fresh(at: start.addingTimeInterval(90)))
         XCTAssertFalse(reading.fresh(at: start.addingTimeInterval(-30)))
+        var skewed = reading
+        let arrival = start.addingTimeInterval(120)
+        skewed.receivedAt = arrival
+        XCTAssertTrue(skewed.fresh(at: arrival))
+        XCTAssertFalse(skewed.fresh(at: arrival.addingTimeInterval(80)))
         XCTAssertNil(try decode(#"{"enabled":true}"#).charger)
     }
 

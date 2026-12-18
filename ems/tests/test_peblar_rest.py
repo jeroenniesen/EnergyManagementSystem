@@ -130,6 +130,7 @@ def test_unreachable_is_offline_without_retry(payloads, index, error):
         ("system", "PhaseCount", 2),
         ("evinterface", "ChargeCurrentLimit", -1),
         ("meter", "PowerTotal", 0),
+        ("meter", "EnergyTotal", 2**63),
         ("meter", "EnergySession", "1380"),
         ("meter", "CurrentPhase1", 1.5),
     ],
