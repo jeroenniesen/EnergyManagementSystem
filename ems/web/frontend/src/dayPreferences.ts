@@ -1,6 +1,6 @@
 import type { BatteryPlanData } from "./EnergyStory";
 
-export const sections = ["summary", "decisions", "advice", "savings"] as const;
+export const sections = ["decisions", "summary", "advice", "savings"] as const;
 export type DaySection = typeof sections[number];
 export type Preferences = { order: DaySection[]; hidden: DaySection[] };
 export const defaults: Preferences = { order: [...sections], hidden: [] };

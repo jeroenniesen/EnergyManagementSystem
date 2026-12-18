@@ -180,20 +180,16 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
             }
             if !store.isStale {
                 let watts = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness).battery
-                if section == .overview {
-                    let level = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
-                    Text(String(localized: "Now") + " · " + percent(level) + " · " + meterHeadline(watts))
-                        .font(.subheadline)
-                } else if !layout.decisionsAtHome {
+                if !layout.decisionsAtHome {
                     Text(meterHeadline(watts)).font(.title3.bold())
                 }
-                if let progress = plan.graph.goalProgress, progress.state == "risk" {
+                if (!layout.decisionsAtHome || size.isAccessibilitySize), let progress = plan.graph.goalProgress, progress.state == "risk" {
                     Text(goalText("Je laaddoel is in gevaar. Bekijk je opties.", "Your charge target is at risk. Review your options."))
                         .font(.subheadline.bold()).foregroundStyle(themeColor(theme.warningText))
                 } else if watts != nil && !layout.decisionsAtHome {
                     Text(explanation(watts)).font(.subheadline)
                 }
-                if let goal {
+                if let goal, !layout.decisionsAtHome || size.isAccessibilitySize {
                     Button { router.openDay() } label: {
                         HStack {
                             Text(goal.titleText).multilineTextAlignment(.leading)
@@ -297,6 +293,7 @@ struct BatteryTimeline: View, DayPresentation {
     let frames: [EnergyFlow.Frame]
     let selected: EnergyFlow.Frame?
     var wide = false
+    var embedded = true
     let sky: SkyTimes?
     let showHouse: (() -> Void)?
     let pick: (EnergyFlow.Frame?) -> Void
@@ -473,22 +470,18 @@ struct BatteryTimeline: View, DayPresentation {
         let plan = snapshot.batteryPlan
         let flow = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
         return VStack(alignment: .leading, spacing: 0) {
-            if wide || !size.isAccessibilitySize {
-                HStack {
-                    Text(wide ? "Your battery today" : "Battery plan").font(.headline).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 4)
-                    if !store.isStale {
-                        Button {
-                            withAnimation(EMSMotion.disclosure(reduceMotion)) { expanded.toggle() }
-                        } label: {
-                            Text(expanded ? "Show less" : "More details")
-                                .font(.footnote.weight(.semibold)).frame(minHeight: 44)
-                        }
-                        .accessibilityIdentifier("myDay.more")
+            HStack {
+                Text("Battery").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if !store.isStale {
+                    Button {
+                        withAnimation(EMSMotion.disclosure(reduceMotion)) { expanded.toggle() }
+                    } label: {
+                        Text(expanded ? String(localized: "Show less") : goalText("Waarom?", "Why?"))
+                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                     }
+                    .accessibilityIdentifier("myDay.more")
                 }
-            } else {
-                Text("Battery plan").font(.headline).accessibilityAddTraits(.isHeader).padding(.bottom, 8)
             }
             if store.isStale {
                 Text("Waiting for fresh data.")
@@ -501,35 +494,38 @@ struct BatteryTimeline: View, DayPresentation {
                         } action: { previewAboveViewport = $0 }
                 }
                 // Keep all non-interactive explanations and large text in the full list.
-                if !wide, !expanded, size <= .xLarge, entries.count > 1,
-                   entries.allSatisfy({ $0.step == nil || target(for: $0) != nil }) {
+                let compact = !expanded && size <= .xLarge && entries.count > 1
+                    && entries.allSatisfy { $0.step == nil || target(for: $0) != nil }
+                if compact {
                     compactTimes(entries, live: flow)
                 } else {
                     ForEach(entries) { entry in row(entry, live: flow) }
                 }
-                // A changing explanation below the list never displaces the next tap.
-                if !expanded, let active = entries.first(where: { $0.isActive(selected) }) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let showHouse, selected != nil, previewAboveViewport {
-                            Button(action: showHouse) {
-                                Label(String(localized: "View house") + " · " + active.time, systemImage: "house")
-                                    .font(.subheadline.bold()).frame(minHeight: 44)
-                            }
-                            .accessibilityIdentifier("myDay.revealHouse")
-                        } else {
-                            Text(active.time + " · " + active.title).font(.footnote.bold())
+                // Put changing text below the controls to keep tap targets in place.
+                if !expanded {
+                    let active = entries.first { $0.isActive(selected) }
+                    let next = entries.drop(while: { $0.step != nil }).dropFirst().first
+                    if let showHouse, selected != nil, previewAboveViewport {
+                        Button(action: showHouse) {
+                            Label(String(localized: "View house"), systemImage: "house")
+                                .font(.subheadline.bold()).frame(minHeight: 44)
                         }
-                        explanation(for: active)
+                        .accessibilityIdentifier("myDay.revealHouse")
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 10)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("myDay.reason")
-                }
-                if !manual, !paused, let amount = plan.reason?.expectedBenefit?.eur {
+                    if compact, let entry = selected == nil ? next : active {
+                        Text(entry.time + " · " + entry.title)
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
+                            .accessibilityIdentifier("myDay.reason")
+                    }
+                } else if !manual, !paused, let amount = plan.reason?.expectedBenefit?.eur {
                     DisclosureGroup("What could this plan save?") {
                         Text(amount.formatted(.currency(code: "EUR"))).frame(maxWidth: .infinity, alignment: .leading)
                     }.padding(.bottom, 6)
                 }
+            }
+            if expanded, embedded, !store.isStale, selected == nil, !frames.isEmpty {
+                HouseComparison(snapshot: snapshot, frames: frames, selected: nil, theme: theme)
             }
             Divider().padding(.vertical, 8)
             ViewThatFits(in: .horizontal) {
@@ -619,8 +615,6 @@ struct BatteryTimeline: View, DayPresentation {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Tap a time to see how power flows through your home.")
-                .font(.footnote).foregroundStyle(.secondary)
             Button(action: action) {
                 layout {
                     TimelineHouse(date: date, sky: sky, power: flow, theme: theme)

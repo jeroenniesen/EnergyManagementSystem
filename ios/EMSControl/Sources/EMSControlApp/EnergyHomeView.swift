@@ -211,6 +211,7 @@ struct EnergyHomeView: View {
     enum Part { case all, illustration, timeline }
     var part: Part = .all
     var illustrationLimit: CGFloat? = nil
+    var chartHere = true
     let snapshot: MobileDashboardSnapshot
     let sky: SkyTimes?
     let simulated: Bool
@@ -256,9 +257,6 @@ struct EnergyHomeView: View {
             }
             if part != .illustration {
                 if separateDetail { controls }
-                if !frames.isEmpty {
-                    HouseComparison(snapshot: snapshot, frames: frames, selected: frame, theme: theme)
-                }
                 timelineReadings(power)
             }
         }
@@ -289,7 +287,7 @@ struct EnergyHomeView: View {
         } else if let goal = snapshot.batteryPlan.graph.chargeGoal {
             GoalCaption(goal: goal)
         }
-        if frames.count > 1 {
+        if chartHere, frames.count > 1 {
             FlowTimeBar(frames: frames, goal: snapshot.batteryPlan.graph.chargeGoal, selected: selected, pick: { playing = false; selected = $0 })
         }
         if let detail {
@@ -479,8 +477,8 @@ struct EnergyHomeView: View {
     }
 }
 
-private struct FlowTimeBar: View {
-    let frames: [Frame]
+struct FlowTimeBar: View {
+    let frames: [EnergyFlow.Frame]
     let goal: ChargeGoal?
     let selected: Date?
     let pick: (Date) -> Void
@@ -611,7 +609,7 @@ private struct FlowScrubber: UIViewRepresentable {
 
 /// The two columns never change meaning when a forecast is selected.
 /// Keep this view independent of the playback and battery control bindings.
-private struct HouseComparison: View {
+struct HouseComparison: View {
     let snapshot: MobileDashboardSnapshot
     let frames: [EnergyFlow.Frame]
     let selected: EnergyFlow.Frame?

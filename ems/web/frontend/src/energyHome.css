@@ -148,6 +148,7 @@
   font-size: 0.82rem;
 }
 .flow-tools { justify-content: flex-end; }
+.flow-tools small { flex: 1 0 4.5rem; }
 .flow-tools button {
   border: none;
   border-radius: 12px;

@@ -6,14 +6,16 @@ describe("personal dashboard", () => {
   it("recovers corrupt preferences and preserves new cards", () => {
     expect(preferences("not json")).toEqual(defaults);
     expect(preferences('{"order":["advice","advice","other"],"hidden":["other","summary"]}')).toEqual({
-      order: ["advice","summary","decisions","savings"], hidden: ["summary"],
+      order: ["advice","decisions","summary","savings"], hidden: ["summary"],
     });
   });
   it("only moves an existing section within the list", () => {
-    const order = moveSection(defaults.order,"decisions",-1);
-    expect(order[0]).toBe("decisions");
-    expect(moveSection(order,"decisions",-1)).toBe(order);
-    expect(defaults.order[0]).toBe("summary");
+    const order = moveSection(defaults.order,"summary",-1);
+    expect(order[0]).toBe("summary");
+    expect(moveSection(order,"summary",-1)).toBe(order);
+    expect(defaults.order[0]).toBe("decisions");
+    const saved = ["summary", "decisions", "advice", "savings"];
+    expect(preferences(JSON.stringify({order: saved})).order).toEqual(saved);
   });
   it("excludes elapsed, invalid and paused forecasts", () => {
     const step = (hour: string) => ({ start: "2026-06-05T" + hour + ":00:00Z", end: "2026-06-05T14:00:00Z", action: "hold" });
