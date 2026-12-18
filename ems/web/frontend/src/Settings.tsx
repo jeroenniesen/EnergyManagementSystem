@@ -221,7 +221,7 @@ const GROUP_HINT = localized<Record<string, string>>({
     diagnostics: "Controleer je batterij en de laatste meterstanden.",
     strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
     connection: "Lees je echte apparaten uit, of gebruik de ingebouwde simulator.",
-    meters: "Lokale IP-adressen van je HomeWizard-meters.",
+    meters: "Je HomeWizard-meters en de netaansluiting van je huis.",
     battery: "Adres, capaciteit en reserves van de batterij.",
     prices: "Leverancier, kosten voor afname en vergoeding voor teruglevering.",
     consumers:
@@ -248,7 +248,7 @@ const GROUP_HINT = localized<Record<string, string>>({
     diagnostics: "Check your battery and the latest meter readings.",
     strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
     connection: "Read your real devices, or run the built-in simulator.",
-    meters: "Local IP addresses of your HomeWizard meters.",
+    meters: "Your HomeWizard meters and home grid connection.",
     battery: "Battery address, capacity and reserves.",
     prices: "Supplier, import fees and feed-in payments.",
     consumers:

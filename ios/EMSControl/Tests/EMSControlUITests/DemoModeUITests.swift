@@ -325,6 +325,8 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings.meters"].waitForExistence(timeout: 3))
         app.buttons["settings.meters"].tap()
         XCTAssertTrue(app.staticTexts["192.0.2.10"].firstMatch.waitForExistence(timeout: 4))
+        let balancing = app.switches["installation.house.charger_load_balancing"].firstMatch
+        XCTAssertTrue(balancing.waitForExistence(timeout: 4))
         capturePage(app, name: "Energiemeters")
         if !app.buttons["settings.solar"].exists { app.buttons["BackButton"].firstMatch.tap() }
         XCTAssertTrue(app.buttons["settings.solar"].waitForExistence(timeout: 3))

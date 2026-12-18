@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ems.planner.joint import STEP, ZERO, Connection, Demand, Interval, Result, coordinate
-from ems.sources.charger import State
+from ems.sources.charger import Reading, State
 
 ZONE = ZoneInfo("Europe/Amsterdam")
 
@@ -46,6 +46,34 @@ def night(available_kw: int, *, vehicle: bool = True, charger: bool = True) -> R
     )
 
 
+def balanced(*, enabled: bool, vehicle: bool = True, charger: bool = True) -> Result:
+    """Synthetic 3-phase case. At first the house battery needs L1. It then stops."""
+    now = datetime(2026, 12, 18, 2, tzinfo=ZONE)
+    car = Demand(0, 4140, 60000, now + 2 * STEP, ((1840,) * 3, (3680,) * 3), 5520, 11040, 1000)
+    home = Demand(0, 500, 10000, now + STEP, ((2000, 0, 0),), 2000, 2000, 1000, running=True)
+    reading = Reading(
+        State.CHARGING, effective_ma=8000, requested_ma=16000, phase_count=3, household_limited=True
+    )
+    plug = Connection.from_meter(
+        reading,
+        now,
+        authorized=True,
+        verified=True,
+        active_phases=3,
+        conservative_voltage=230,
+        verified_phase_ma=16000,
+        balancer_limits_w=(4000,) * 3,
+        settings={"house.charger_load_balancing": enabled},
+    )
+    slots = [
+        Interval(now + i * STEP, (160, 0, 0), ZERO, (6000,) * 3, 11040, 2000, 200000, 50000)
+        for i in range(2)
+    ]
+    return coordinate(
+        now, slots, battery=home, car=car if vehicle else None, connection=plug if charger else None
+    )
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Simuleer een nacht. Er worden geen apparaten bediend.")
     p.add_argument(
@@ -57,13 +85,21 @@ def main() -> None:
     )
     p.add_argument("--zonder", choices=("auto", "laadpaal"))
     p.add_argument("--voorrang", choices=("auto", "thuis"))
+    p.add_argument("--load-balancing", choices=("aan", "uit"), help="Proef met drie fasen")
     args = p.parse_args()
-    result = night(args.kw, vehicle=args.zonder != "auto", charger=args.zonder != "laadpaal")
+    devices = dict(vehicle=args.zonder != "auto", charger=args.zonder != "laadpaal")
+    result = (
+        balanced(enabled=args.load_balancing == "aan", **devices)
+        if args.load_balancing
+        else night(args.kw, **devices)
+    )
     if result.status == "independent":
         print("Geen gezamenlijk schema. De bestaande thuisplanning blijft gelden.")
         return
     chosen = result.plan
-    if chosen:
+    if result.status == "conditional":
+        print("Beide doelen lukken alleen als de laadpaal straks meer stroom kan vrijgeven.")
+    elif chosen:
         print(
             "Beide doelen haalbaar. Uiterlijk beginnen om",
             result.latest_start.astimezone(ZONE).strftime("%H:%M"),

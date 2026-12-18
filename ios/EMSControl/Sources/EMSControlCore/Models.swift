@@ -2181,6 +2181,7 @@ public struct ChargerReading: Codable, Equatable, Sendable {
     public let observedAt: String?
     public let powerW: Int?
     public let sessionWh: Int?
+    public let homeLimit: String?
     public let limitMa: Int?
     public let capacityW: Int?
     public let warning: Bool?

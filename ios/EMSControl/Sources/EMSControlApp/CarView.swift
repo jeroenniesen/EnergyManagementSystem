@@ -242,6 +242,11 @@ private struct ChargerMeterCard: View {
                             metric(goalText("Bovengrens", "Upper limit"), "≈ " + quantity(limit, "kW"))
                         }
                     }
+                    if reading.homeLimit == "confirmed" || reading.homeLimit == "detected" {
+                        Text(goalText("Je laadpaal laat nu ruimte voor het stroomverbruik in huis.",
+                                      "Your charger is leaving power available for your home."))
+                            .font(.subheadline)
+                    }
                     if reading.warning == true {
                         Text(goalText("De laadpaal meldt een waarschuwing.", "The charger reports a warning."))
                     }
@@ -252,6 +257,10 @@ private struct ChargerMeterCard: View {
                         .font(.subheadline)
                 }
                 DisclosureGroup(goalText("Meting en eerdere sessies", "Meter and recent sessions")) {
+                    if live && reading.homeLimit == "detected" {
+                        Text(goalText("Load balancing is nog niet opgegeven bij Energiemeters.",
+                                      "Load balancing has not been specified under Energy meters."))
+                    }
                     details(live: live)
                 }
                 .tint(themeColor(theme.accent))

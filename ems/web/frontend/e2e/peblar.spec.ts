@@ -5,7 +5,7 @@ test("Peblar shows only fresh measurements and keeps the two session meters sepa
   await page.clock.install({ time:now });
   const charger = {
     state:"charging", observed_at:new Date(+now - 120000).toISOString(), age_s:5, power_w:5320, limit_ma:8000, capacity_w:5520,
-    session_wh:2137, recent:[{ end:now.toISOString(), peblar_wh:16500, homewizard_wh:16450 }],
+    home_limit:"confirmed", session_wh:2137, recent:[{ end:now.toISOString(), peblar_wh:16500, homewizard_wh:16450 }],
   };
   await page.route("**/api/car/plan", r => r.fulfill({ json:{enabled:true,needs_anchor:true,charger} }));
   await page.goto("/");
@@ -13,6 +13,7 @@ test("Peblar shows only fresh measurements and keeps the two session meters sepa
   const panel = page.getByTestId("charger");
   await expect(panel).toContainText("De auto laadt op");
   await expect(panel).toContainText("5,32 kW");
+  await expect(panel).toContainText("ruimte voor het stroomverbruik");
   await expect(panel).toContainText("2,14 kWh");
   await expect(panel).toContainText("5,52 kW");
   await expect(panel).toContainText("accustand");
@@ -27,6 +28,7 @@ test("Peblar shows only fresh measurements and keeps the two session meters sepa
   await page.clock.fastForward(100000);
   await expect(panel).toContainText("Geen actuele meting");
   await expect(panel).not.toContainText("5,32 kW");
+  await expect(panel).not.toContainText("ruimte voor het stroomverbruik");
   await expect(panel.locator("button,input")).toHaveCount(0);
 });
 

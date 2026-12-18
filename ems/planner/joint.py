@@ -5,10 +5,11 @@ between quarters. Costs use integer micro-euros/kWh times W, relative to the sam
 without discretionary charging. All clock arithmetic runs on the UTC timeline.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-from ems.sources.charger import Reading, State
+from ems.sources.charger import Reading, State, has_home_balancer
 
 Phases = tuple[int, int, int]  # W in site phase order
 ZERO: Phases = (0, 0, 0)
@@ -44,6 +45,9 @@ class Connection:
 
     per_phase_w: int | None = None
     active_phases: int | None = None
+    recovery_phase_w: int | None = None  # conditional scenario, never an immediate setpoint
+    has_balancer: bool = False
+    balancer_limits_w: Phases | None = None  # verified whole-home import limits per phase
 
     @classmethod
     def from_meter(
@@ -55,6 +59,9 @@ class Connection:
         verified: bool,
         active_phases: int,
         conservative_voltage: int,
+        settings: Mapping[str, object] | None = None,
+        balancer_limits_w: Phases | None = None,
+        verified_phase_ma: int | None = None,  # independently confirmed hard ceiling per phase
     ) -> "Connection | None":
         """The observed current limit may reduce an independently verified vehicle limit.
 
@@ -67,7 +74,11 @@ class Connection:
             or reading.errors
             or reading.warnings
             or type(reading.effective_ma) is not int
-            or reading.effective_ma <= 0
+            or reading.effective_ma < 0
+            or (
+                verified_phase_ma is not None
+                and (type(verified_phase_ma) is not int or verified_phase_ma <= 0)
+            )
             or type(active_phases) is not int
             or active_phases not in (1, 2, 3)
             or type(reading.phase_count) is not int
@@ -82,14 +93,33 @@ class Connection:
             )
         ):
             return None
+        if balancer_limits_w is not None:
+            _phases(balancer_limits_w)
+        current = reading.effective_ma
+        if reading.requested_ma is not None and (
+            type(reading.requested_ma) is not int or current > reading.requested_ma
+        ):
+            return None  # inconsistent snapshot
+        recovery = None
+        if verified_phase_ma is not None:
+            current = min(current, verified_phase_ma)
+            if balancer_limits_w is not None and reading.home_limit(settings) == "confirmed":
+                ceiling = min(verified_phase_ma, reading.requested_ma)
+                if ceiling > current:
+                    recovery = ceiling * conservative_voltage // 1000
+        if not current and not recovery:
+            return None
         return cls(
             reading.state,
             observed_at,
             authorized,
             verified,
-            reading.effective_ma * conservative_voltage * active_phases // 1000,
-            reading.effective_ma * conservative_voltage // 1000,
+            current * conservative_voltage * active_phases // 1000,
+            current * conservative_voltage // 1000,
             active_phases,
+            recovery,
+            reading.household_limited or has_home_balancer(settings),
+            balancer_limits_w,
         )
 
 
@@ -219,6 +249,16 @@ def _choices(
             grid = tuple(x + y + z for x, y, z in zip(base, a, b, strict=True))
             if any(abs(x) > limit for x, limit in zip(grid, q.phase_limits, strict=True)):
                 continue
+            # The charger can apply a tighter whole-home import threshold than the
+            # installation. Check the net load including the proposed battery once.
+            # When its threshold is unknown, never assume simultaneous headroom.
+            if aw and connection.balancer_limits_w is not None:
+                if any(
+                    load > cap for load, cap in zip(grid, connection.balancer_limits_w, strict=True)
+                ):
+                    continue
+            elif aw and bw and connection.has_balancer:
+                continue
             # Allocate surplus once, first to loads whose import caps rule out grid power.
             blocked = sum(
                 w
@@ -275,7 +315,8 @@ def coordinate(
         or connection.state not in (State.CONNECTED, State.CHARGING)
         or not timedelta(0) <= now - _utc(connection.observed_at) < timedelta(seconds=90)
         or type(connection.max_w) is not int
-        or connection.max_w <= 0
+        or connection.max_w < 0
+        or (not connection.max_w and not connection.recovery_phase_w)
     ):
         return Result("independent")
     _validate(car)
@@ -297,6 +338,42 @@ def coordinate(
     ):
         raise ValueError("Expected consecutive UTC quarters starting at the next boundary")
 
+    # Keep a feasible plan at the present limit even if waiting for more power
+    # could be cheaper. A second scenario is informative only, never a command.
+    fixed = _solve(
+        intervals, car, battery, connection, connection, reserve_wh, wear, discharge_efficiency
+    )
+    limit = connection.recovery_phase_w
+    if (
+        fixed.status not in ("conflict", "incomplete")
+        or not limit
+        or not connection.active_phases
+        or not connection.has_balancer
+        or connection.balancer_limits_w is None
+        or len(intervals) < 2
+    ):
+        return fixed
+    later = replace(connection, max_w=limit * connection.active_phases, per_phase_w=limit)
+    projected = _solve(
+        intervals, car, battery, connection, later, reserve_wh, wear, discharge_efficiency
+    )
+    if projected.status != "feasible":
+        return fixed
+    # Do not advertise a latest safe start that depends on unobserved relief.
+    return Result("conditional", plan=projected.plan)
+
+
+def _solve(
+    intervals: list[Interval],
+    car: Demand,
+    battery: Demand,
+    connection: Connection,
+    later: Connection,
+    reserve_wh: int,
+    wear: int,
+    discharge_efficiency: int,
+) -> Result:
+    first = _utc(intervals[0].start)
     c_goal = car.target_wh * UNIT
     b_goal = max(reserve_wh, battery.target_wh) * UNIT
     # Keep one cheapest path per reachable state, plus the latest possible first
@@ -311,7 +388,8 @@ def coordinate(
     states = {initial: (0, (), horizon)}
     remaining = MAX_TRANSITIONS
     menu = [
-        list(_choices(q, car, battery, connection, wear, discharge_efficiency)) for q in intervals
+        list(_choices(q, car, battery, connection if i == 0 else later, wear, discharge_efficiency))
+        for i, q in enumerate(intervals)
     ]
     if not all(menu):
         return Result("unavailable")

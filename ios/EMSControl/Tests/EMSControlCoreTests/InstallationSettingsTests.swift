@@ -3,6 +3,24 @@ import XCTest
 @testable import EMSControlCore
 
 final class InstallationSettingsTests: XCTestCase {
+    func testLoadBalancingIsAnOptionalAdminSettingForTheHome() {
+        let key = "house.charger_load_balancing"
+        let older = InstallationSettings(values: [:], defaults: [:], access: .admin)
+        XCTAssertNil(older.selection(.loadBalancing))
+        for role in [InstallationSettings.Access.readOnly, .operate, .admin] {
+            var data = InstallationSettings(values: [key: .bool(false)], defaults: [:], access: role)
+            data.select(.loadBalancing, .bool(true))
+            XCTAssertEqual(data.dirty(.meters), role == .admin)
+            XCTAssertFalse(data.dirty(.car))
+            XCTAssertFalse(data.controlChanged)
+            if role == .admin {
+                XCTAssertEqual(data.changes(for: .meters, winter: true)?[key]?.bool, true)
+            }
+            data.discard(.meters)
+            XCTAssertEqual(data.selection(.loadBalancing)?.bool, false)
+        }
+    }
+
     func testTowerHealthAndMissingReadingsAreIndependent() throws {
         let json = #"{"signals":{"grid":{"state":"fresh"},"ev":{"state":"stale"}},"towers":[{"ip":"192.0.2.21","online":false,"soc_pct":22},{"ip":"192.0.2.20","online":true,"soc_pct":60}]}"#
         let diagnostics = try JSONDecoder.ems.decode(InstallationDiagnostics.self, from: Data(json.utf8))

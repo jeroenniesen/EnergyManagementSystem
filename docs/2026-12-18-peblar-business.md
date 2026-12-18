@@ -46,6 +46,8 @@ De proef geeft een optimistische haalbaarheidsgrens. Minimumstroom, schakelpauze
 
 De [simulatie met concrete laadstanden](joint-charging.md) bouwt voort op deze rekenproef. Ze verwerkt gemeten voortgang, vaste faseprofielen, rendement, rusttijd, een eventuele vaste levering aan huis en beide prioriteiten. Ze geeft geen opdrachten. Voor de oorspronkelijke, vereenvoudigde nachttest gebruiken we nog steeds de verliesvrije variant. Zonder auto of geschikte laadpaal blijft de bestaande planning leidend.
 
+De [instelling voor dynamische load balancing](joint-charging.md#dynamische-load-balancing) beschrijft de bestaande regeling van de laadpaal. Het [ontwerpvoorstel voor Mijn huis](huisconfigurator.md) breidt dit uit naar geneste meters, meerdere laadpalen en verwarming. Controleer eerst de meetbalans en het bereik van elke regelaar voordat de gezamenlijke planning woninggegevens gebruikt.
+
 ## 28 · Meedraaien zonder commando’s
 
 Vergelijk EMS met het bestaande laadadvies op dezelfde meetreeksen. Meet per sessie het vertrekresultaat, thuisdoel, netkosten, zonnestroom, piekstroom per fase en aantal schakelingen. Simuleer ook een late aansluiting, ontbrekende tarieven, wegvallende zon, een tweede grote verbruiker, zomer- en wintertijd en een herstart. Eis geen grensoverschrijdingen, geen dubbeltelling en zichtbare waarschuwingen bij onhaalbaarheid.

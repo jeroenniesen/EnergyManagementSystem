@@ -6,6 +6,7 @@ never credentials or raw payloads. HTTP handlers consume snapshots without touch
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -226,7 +227,7 @@ class Monitor:
                 except Exception:
                     _log.warning("Charger reader could not be closed")
 
-    def snapshot(self, now: datetime) -> dict:
+    def snapshot(self, now: datetime, settings: Mapping[str, object] | None = None) -> dict:
         r = self.latest
         age = (now - self.at).total_seconds() if self.at else None
         state = r.state
@@ -246,6 +247,8 @@ class Monitor:
         }
         if state not in (State.UNPLUGGED, State.CONNECTED, State.CHARGING):
             return result
+        if age is not None and (limit := r.home_limit(settings)):
+            result["home_limit"] = limit
         confirmed = (
             state != State.UNPLUGGED
             and r.total_wh is not None

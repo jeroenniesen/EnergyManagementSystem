@@ -11,6 +11,7 @@ export type ChargerReading = {
   power_w?: number;
   session_wh?: number | null;
   limit_ma?: number;
+  home_limit?: "detected" | "confirmed";
   capacity_w?: number;
   warning?: boolean;
   recent: { end: string; partial?: boolean; charger_wh?: number; peblar_wh?: number; homewizard_wh: number | null }[];
@@ -54,12 +55,16 @@ export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; 
         {reading.capacity_w != null && <div><dt>{tr("Bovengrens","Upper limit")}</dt><dd>≈ {quantity(reading.capacity_w,"kW")}</dd></div>}
       </dl>}
     </div>
+    {live && (reading.home_limit === "confirmed" || reading.home_limit === "detected") &&
+      <p>{tr("Je laadpaal laat nu ruimte voor het stroomverbruik in huis.", "Your charger is leaving power available for your home.")}</p>}
     {live && reading.warning && <p>{tr("De laadpaal meldt een waarschuwing.", "The charger reports a warning.")}</p>}
     {needsLevel && <p>{tr("Vul hieronder de accustand van de auto in voor een actueel advies.", "Update the car battery level below for current advice.")}</p>}
     <details>
       <summary>{tr("Meting en eerdere sessies", "Meter and recent sessions")}</summary>
       <p>{tr("EMS leest alleen mee. HomeWizard telt het autoverbruik in huis. De laadpaal meet geleverde energie, geen accupercentage.",
         "EMS only monitors. HomeWizard counts car usage at home. The charger measures energy delivered, not battery percentage.")}</p>
+      {live && reading.home_limit === "detected" &&
+        <p>{tr("Load balancing is nog niet opgegeven bij Energiemeters.", "Load balancing has not been specified under Energy meters.")}</p>}
       {live && reading.limit_ma != null && <p>{quantity(reading.limit_ma,"A")} {tr("per fase. De bovengrens is een schatting bij 230 V. De auto kan minder afnemen.",
         "per phase. The upper limit assumes 230 V. The car may draw less.")}</p>}
       {reading.recent.length > 0 && <table>

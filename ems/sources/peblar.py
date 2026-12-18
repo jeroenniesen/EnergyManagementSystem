@@ -78,6 +78,7 @@ def decode(
             requested_ma=_integer(interface["ChargeCurrentLimit"]),
             effective_ma=_integer(interface["ChargeCurrentLimitActual"]),
             limit_source=source,
+            household_limited=source == "Dynamic load balancing",
             phase_count=phases,
             access_mode=access,
             firmware=firmware,

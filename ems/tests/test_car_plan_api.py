@@ -385,3 +385,29 @@ def test_car_advice_survives_absent_or_offline_charger(tmp_path):
             assert result["effective_kw"] == 7.0
             assert result["plan"]["soc"] == 30
             assert result["plan"]["deadlines"][0]["required_kwh"] == 30
+
+
+def test_home_load_balancing_is_persisted_without_changing_live_limits(tmp_path):
+    from ems.charger_monitor import Monitor
+    from ems.peblar_sim import Sample, Scenario, Simulator
+
+    key = "house.charger_load_balancing"
+    sim = Simulator()
+    sim.advance(Sample(Scenario.CHARGING, 900, available_a=8))
+    monitor = Monitor(None, None, None)
+    app = _app(tmp_path)
+    with TestClient(app) as c:
+        monitor.latest = sim.read()
+        monitor.at = datetime.now(UTC)
+        app.state.charger = monitor
+        assert c.get("/api/settings").json()["values"][key] is False
+        assert c.get("/api/car/plan").json()["charger"]["home_limit"] == "detected"
+        assert c.post("/api/settings", json={key: True}).status_code == 200
+        current = c.get("/api/car/plan").json()["charger"]
+        assert current["home_limit"] == "confirmed"
+        assert current["capacity_w"] == 5520 and current["limit_ma"] == 8000
+        monitor.at -= timedelta(seconds=90)
+        assert "home_limit" not in c.get("/api/car/plan").json()["charger"]
+    with TestClient(_app(tmp_path)) as c:
+        assert c.get("/api/settings").json()["values"][key] is True
+        assert "charger" not in c.get("/api/car/plan").json()

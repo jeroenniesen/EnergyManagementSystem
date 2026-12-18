@@ -51,6 +51,7 @@ public enum InstallationField: String, CaseIterable, Sendable {
 public enum InstallationChoice: String, CaseIterable, Sendable {
     case watch = "control.dry_run"
     case operate = "control.operational"
+    case loadBalancing = "house.charger_load_balancing"
     case advice = "ev.advice_enabled"
     case export = "prices.export_price_model"
 }
@@ -63,6 +64,7 @@ public enum InstallationPage: String, CaseIterable, Sendable {
         case .battery: [.watch, .operate]
         case .contract: [.export]
         case .car: [.advice]
+        case .meters: [.loadBalancing]
         default: []
         }
     }
@@ -153,7 +155,7 @@ public struct InstallationSettings: Sendable {
         guard access == .admin, choices[key] != nil else { return false }
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
-        case .advice: return choices[key]?.bool != nil
+        case .advice, .loadBalancing: return choices[key]?.bool != nil
         case .export: return choices[key]?.string != nil
         }
     }
@@ -256,6 +258,7 @@ public struct InstallationSettings: Sendable {
         "battery.indevolt_ip": .string("192.0.2.20"), "battery.indevolt_ips_extra": .string("192.0.2.21"),
         "battery.indevolt_port": .number(8080), "battery.usable_kwh": .number(10.8),
         "battery.min_reserve_soc": .number(10), "battery.night_reserve_kwh": .number(2),
+        "house.charger_load_balancing": .bool(false),
         "meters.p1_ip": .string("192.0.2.10"), "meters.solar_ip": .string("192.0.2.11"),
         "meters.car_ip": .string("192.0.2.12"), "site.lat": .number(52.37), "site.lon": .number(4.89),
         "site.kwp": .number(3.9), "site.tilt": .number(35), "site.azimuth": .number(5),

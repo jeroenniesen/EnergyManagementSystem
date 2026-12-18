@@ -232,3 +232,139 @@ def test_complexity_limits_never_publish_half_a_schedule(monkeypatch):
     monkeypatch.setattr(joint, "MAX_STATES", 1)
     result = plan()
     assert result.status == "unavailable" and result.plan is None
+
+
+def test_load_balancing_only_projects_recovery_after_first_quarter():
+    from ems.joint_sim import balanced
+
+    fixed = balanced(enabled=False)
+    assert fixed.status == "conflict" and fixed.car_first.car_missing_wh == 1380
+    result = balanced(enabled=True)
+    assert result.status == "conditional" and result.latest_start is None
+    assert [(s.car_w, s.battery_w, s.grid[0]) for s in result.plan.steps] == [
+        (5520, 2000, 4000),
+        (11040, 0, 3840),
+    ]
+    assert balanced(enabled=True, vehicle=False).status == "independent"
+    assert balanced(enabled=True, charger=False).status == "independent"
+
+
+def test_recovery_requires_verified_profile_and_keeps_all_other_limits():
+    from ems.sources.charger import Reading
+
+    measured = Reading(
+        State.CONNECTED, effective_ma=0, phase_count=1, requested_ma=16000, household_limited=True
+    )
+
+    def meter(r=measured, setting=True, verified_ma=16000):
+        return Connection.from_meter(
+            r,
+            T,
+            authorized=True,
+            verified=True,
+            active_phases=1,
+            conservative_voltage=230,
+            verified_phase_ma=verified_ma,
+            balancer_limits_w=(4000,) * 3,
+            settings={"house.charger_load_balancing": setting},
+        )
+
+    for setting in (False, None, "true", 1):
+        assert meter(setting=setting) is None
+    for changes in (
+        dict(warnings=(1,)),
+        dict(errors=(1,)),
+        dict(household_limited=False),
+        dict(requested_ma=None),
+        dict(requested_ma=0),
+    ):
+        assert meter(replace(measured, **changes)) is None
+    assert meter(verified_ma=None) is None
+    assert meter(verified_ma=0) is None
+    plug = meter()
+    assert plug.max_w == 0
+    assert plan(plug=replace(plug, observed_at=T - 6 * Q)).status == "independent"
+    car = replace(CAR, levels=((3680, 0, 0),), min_w=3680, target_wh=920, deadline=T + 2 * Q)
+    later = replace(SLOT, start=T + Q)
+
+    def run(second=later, p=plug, d=car):
+        return plan([SLOT, second], plug=p, car=d)
+
+    assert [s.car_w for s in run().plan.steps] == [0, 3680]
+    assert run(p=meter(verified_ma=15000)).status == "conflict"
+    assert run(p=meter(replace(measured, requested_ma=15000))).status == "conflict"
+    assert run(d=replace(car, price_cap=100000)).status == "conflict"
+    assert run(replace(later, car_limit_w=0)).status == "conflict"
+    assert run(replace(later, phase_limits=(3600, 8000, 8000))).status == "conflict"
+    assert run(replace(later, house=(5000, 0, 0))).status == "conflict"
+    # Fits the fuse at 8 kW but exceeds the balancer limit by 80 W.
+    assert run(replace(later, house=(400, 0, 0))).status == "conflict"
+    assert run(d=replace(car, deadline=T + Q)).status == "conflict"
+
+
+def test_existing_limit_wins_over_cheaper_hypothetical_recovery():
+    from ems.peblar_sim import Sample, Scenario, Simulator
+
+    sim = Simulator()
+    sim.advance(Sample(Scenario.CHARGING, 900, available_a=8))
+    plug = Connection.from_meter(
+        sim.read(),
+        T,
+        authorized=True,
+        verified=True,
+        active_phases=3,
+        conservative_voltage=230,
+        verified_phase_ma=16000,
+        balancer_limits_w=(6000,) * 3,
+        settings={"house.charger_load_balancing": True},
+    )
+    assert plug.max_w == 5520 and plug.recovery_phase_w == 3680
+    car = replace(
+        CAR, levels=((1840,) * 3, (3680,) * 3), target_wh=2760, max_w=11040, deadline=T + 2 * Q
+    )
+    result = plan(
+        [SLOT, replace(SLOT, start=T + Q, buy=0, phase_limits=(8000,) * 3)], car=car, plug=plug
+    )
+    assert result.status == "feasible"
+    assert [s.car_w for s in result.plan.steps] == [5520, 5520]
+    assert result.latest_start == T
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_battery_start_cannot_claim_the_same_headroom_as_the_car(enabled):
+    from ems.peblar_sim import Sample, Scenario, Simulator
+
+    sim = Simulator()
+    sim.advance(Sample(Scenario.CHARGING, 900, available_a=8))
+
+    def meter(limits, reading=None):
+        return Connection.from_meter(
+            reading or sim.read(),
+            T,
+            authorized=True,
+            verified=True,
+            active_phases=3,
+            conservative_voltage=230,
+            verified_phase_ma=16000,
+            balancer_limits_w=limits,
+            settings={"house.charger_load_balancing": enabled},
+        )
+
+    car = replace(CAR, levels=((1840,) * 3,), target_wh=1380)
+    # Before starting the home battery, L1 has exactly 1840 W left at the
+    # balancer. The installation itself would allow another 4 kW there.
+    slot = replace(SLOT, house=(2160, 0, 0))
+    unknown = meter(None)
+    assert unknown.recovery_phase_w is None
+    ordinary = meter(None, replace(sim.read(), household_limited=False))
+    assert ordinary.recovery_phase_w is None
+    assert (plan([slot], car=car, plug=ordinary).status == "conflict") is enabled
+    assert meter(None, replace(sim.read(), requested_ma=7000)) is None
+    for plug in (unknown, meter((4000,) * 3)):
+        result = plan([slot], car=car, plug=plug)
+        assert result.status == "conflict"
+        assert result.car_first.steps[0].battery_w == 0
+        assert result.battery_first.steps[0].car_w == 0
+    # The battery can charge simultaneously on a phase with sufficient room.
+    elsewhere = replace(HOME, levels=((0, 2000, 0),), min_w=2000, target_wh=500)
+    assert plan([slot], car=car, home=elsewhere, plug=meter((4000,) * 3)).status == "feasible"
