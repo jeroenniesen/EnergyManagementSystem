@@ -1107,6 +1107,8 @@ export function App() {
   const control = useControlState(view === "dashboard" || view === "day", controlRevision);
   const flows = status ? currentFlows(status, freshness) : null;
   const batteryFlow = flows?.battery ?? null;
+  const liveHeadline = home && /running the house/i.test(home.headline) && !home.simulated
+    ? measuredTitle(batteryFlow) : home ? homeHeadlineNl(home.headline) : "";
   const goal = dayPlanStale || !control.chargeActive ? null : batteryPlan?.graph?.charge_goal;
   const controlMode: ControlMode = control.chargeActive
     ? { kind: "charge", targetSoc: control.chargeTarget ?? 0 }
@@ -1431,11 +1433,11 @@ export function App() {
               <div className="hero-band">
               <div className="hero-band-body">
               <div className="hero-verdict-row">
-                <p className="hero-verdict" data-testid="hero-verdict">
-                  {preview.frame && band === "ok" && actLine.calm
+                <p className="hero-verdict" data-testid="hero-verdict"
+                  data-live={preview.frame ? liveHeadline : undefined}>
+                  <span>{preview.frame && band === "ok" && actLine.calm
                     ? measuredTitle(preview.frame.flows.battery)
-                    : /running the house/i.test(home.headline) && !home.simulated
-                      ? measuredTitle(batteryFlow) : homeHeadlineNl(home.headline)}
+                    : liveHeadline}</span>
                 </p>
               </div>
               {confidence && confidence.level !== "high" && (

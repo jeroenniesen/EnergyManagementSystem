@@ -348,7 +348,7 @@ export function EnergyHome({
                 setPicked(null);
               }}
             >
-              {tr("Terug naar nu", "Back to now")}
+              <span className="flow-back-prefix">{tr("Terug naar ", "Back to ")}</span>{tr("nu", "now")}
             </button>
           )}
         </div>

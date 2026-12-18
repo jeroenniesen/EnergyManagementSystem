@@ -66,6 +66,12 @@
 
 /* The measured and planned times control the existing house and chart. */
 .energy-pair .energy-hero .hero-control-row { min-height:3.75rem; margin:0 0 8px; padding:0; border:0 }
+/* Keep the live headline's space during preview, including font-dependent line breaks. */
+.energy-hero .hero-verdict { display:grid; width:100% }
+.energy-hero .hero-verdict span { grid-area:1/1 }
+.energy-hero .hero-verdict[data-live]::before {
+  content:attr(data-live); visibility:hidden; grid-area:1/1;
+}
 .hero-band-body .confidence-chip { align-self:flex-start }
 .energy-hero .hero-control-row .battery-ring { min-width:0; flex:1 1 66px }
 .energy-hero .hero-control-row .battery-ring svg { flex:none }
@@ -73,7 +79,7 @@
 .energy-hero .flow-preview { flex-direction:row; align-items:center; background:none; padding:0; font-size:.84rem }
 .energy-hero .flow-preview span { min-height:0 }
 /* Keep the time buttons still when the selected time and price wrap. */
-@container (max-width: 316px) {
+@container (max-width: 395px) {
   .energy-hero .flow-preview { min-height:calc(2lh + 4px); align-content:center }
 }
 .energy-hero .flow-preview[data-mode=forecast] { background:var(--selected) }
