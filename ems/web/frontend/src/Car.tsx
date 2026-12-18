@@ -34,6 +34,7 @@ import {
   showAboveHouseWarning,
 } from "./carBatteryDraft";
 import { ChargerCard } from "./ChargerCard";
+import { Journey } from "./Journey";
 import { CarCard, type CarPlanResp } from "./CarCard";
 import {
   CarPicker,
@@ -338,6 +339,7 @@ export function CarView({
   // save bar — is disabled/hidden for a reader. Defaults true so every other caller is unaffected.
   canOperate?: boolean;
 }) {
+  const [tripChange, tripChanged] = useState(0);
   const [summary, setSummary] = useState<CarPlanResp | null>(null);
   const [values, setValues] = useState<Values>({});
   const [edited, setEdited] = useState<Values>({});
@@ -606,13 +608,16 @@ export function CarView({
 
   return (
     <section className="car-workspace" data-testid="car-view" data-density-surface="car">
+      {summary?.journey && summary.soc && !summary.soc.stale && !summary.skip_today?.active &&
+        <Journey key={summary.journey.recommended.ready_by} plan={summary.journey} data={summary}
+          canEdit={canOperate && summary.can_edit_departure !== false} refresh={()=>tripChanged(n=>n+1)}/>}
       <div className="car-planning">
       {/* (a) The full car-charging card (same component as the dashboard, non-compact). Threads
           the same onOpenSettings this view already has (used below by the config-section link) so
           the feature-off empty state can send you to Manage → Settings → Car too. */}
       {summary?.charger && <ChargerCard reading={summary.charger}
         needsLevel={summary.enabled && !!(summary.needs_anchor || summary.soc?.stale)} />}
-      <CarCard onSummary={setSummary} onOpenSettings={onOpenSettings} canOperate={canOperate} />
+      <CarCard tripChange={tripChange} onSummary={setSummary} onOpenSettings={onOpenSettings} canOperate={canOperate} />
 
       {/* (b) Home-battery behaviour while the car charges. Mode and wattage are a draft in the
           save bar below; the master switch still posts on its own. */}

@@ -1,0 +1,117 @@
+"""One departure, with the established home plan as a binding reservation.
+
+The car can use only residual PV and headroom. It cannot change the active
+battery plan, earn credit for discharging it or issue a charger command.
+"""
+
+from datetime import UTC
+from hashlib import sha256
+from math import ceil
+
+from ems.charger_monitor import MAX_AGE
+from ems.ev_planner import SLOT, _slot_fields
+from ems.planner.car_journey import journey
+from ems.planner.economics import export_value
+from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX
+from ems.settings import GRID_FUSE_PRESET_W
+
+
+def advice(
+    *,
+    now,
+    deadline,
+    settings,
+    soc,
+    limits,
+    prices,
+    solar,
+    projection,
+    load_by,
+    reading,
+    provisional=False,
+):
+    ready = deadline["ready_by"].astimezone(UTC)
+    now = now.astimezone(UTC)
+    first = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    count = ceil((ready - first) / SLOT)
+    if not 0 < count <= 7 * 96 + 5:
+        return None
+    starts = [first + i * SLOT for i in range(count)]
+    home = {p.start.astimezone(UTC): p for p in (projection or {}).get("projected", [])}
+    loads = load_by(starts)
+    rates = {t.astimezone(UTC): p for t, p in map(_slot_fields, prices)}
+    fuse = settings.get("control.grid_fuse")
+    grid = (
+        settings.get("control.grid_limit_w") if fuse == "custom" else GRID_FUSE_PRESET_W.get(fuse)
+    )
+    if limits.phases == 1 and fuse in GRID_FUSE_PRESET_W and fuse.startswith("3x"):
+        # No per-line forecast. Budget the whole base load against one line.
+        grid /= 3
+    watts = int(1000 * limits.kw)
+    reading = reading or {}
+    age = reading.get("age_s")
+    active = (
+        reading.get("state") in {"connected", "charging"}
+        and not reading.get("warning")
+        and type(age) in (int, float)
+        and 0 <= age < MAX_AGE
+    )
+    # Keep the observed cap until a *new* reading indicates recovery.
+    cap = reading.get("capacity_w") if active else None
+    if active and reading.get("limit_ma") is not None:
+        per_line = 230 * reading["limit_ma"] // 1000
+        cap = min(cap if cap is not None else watts, per_line * (limits.phases or 1))
+    limited = cap is not None and cap < watts
+    quarters = []
+    for t in starts:
+        p = home.get(t)
+        buy = rates.get(t) if not provisional else None
+        sell = (
+            export_value(
+                buy,
+                model=settings.get("prices.export_price_model", "spot_minus_tax"),
+                energy_tax_eur_per_kwh=settings.get("prices.energy_tax_eur_per_kwh", ETAX),
+                fixed_feed_in_eur_per_kwh=settings.get("prices.fixed_feed_in_eur_per_kwh", 0.01),
+            )
+            if buy is not None
+            else None
+        )
+        quarters.append(
+            dict(
+                start=t,
+                buy=buy,
+                sell=sell,
+                solar_w=max(0, solar.get(t, 0)),
+                house_w=max(0, p.load_w if p else loads[t]),
+                battery_w=max(0, -p.battery_w) if p else 0,
+            )
+        )
+    inputs = dict(
+        now=now,
+        deadline=ready,
+        soc_pct=soc["soc_pct"],
+        target_pct=deadline["min_pct"],
+        capacity_kwh=float(settings["ev.battery_kwh"]),
+        efficiency=float(settings["ev.charge_efficiency"]),
+        max_w=cap if limited else watts,
+        phases=limits.phases,
+        grid_limit_w=int(grid) if grid else None,
+        quarters=quarters,
+    )
+    plan = journey(**inputs)
+    return {
+        "recommended": plan,
+        "immediate": journey(**inputs, immediate=True),
+        "version": sha256(repr(inputs | {"now": first}).encode()).hexdigest()[:16],
+        "battery_may_supply_car": (
+            not settings.get("control.hold_battery_when_car_charging", True)
+            or settings.get("control.car_charging_battery_mode") == "static_discharge"
+            or not str(settings.get("meters.car_ip") or "").strip()
+            or settings.get("control.dry_run", False)
+        ),
+        "limited": limited,
+        "advisory_only": True,
+        "home_complete": all(t in home for t in starts),
+        "prices_complete": all(q["buy"] is not None for q in quarters),
+        "solar_complete": all(t in solar for t in starts),
+    }

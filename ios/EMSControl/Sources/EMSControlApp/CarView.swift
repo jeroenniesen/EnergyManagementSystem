@@ -21,6 +21,8 @@ struct CarView: View {
     let store: CarStore
     @Binding var dashboardDestination: CarDashboardDestination?
     @State private var editBatteryOnArrival = false
+    @State private var rideSelection = "now"
+    @State private var compareNow = false
     @State private var editsNextTrip = false
     @State private var showSchedule = false
 
@@ -44,6 +46,15 @@ struct CarView: View {
         dashboardStore.snapshot?.status.nonEvLoadW
     }
 
+    private var ride: RideCard? {
+        guard hasTrip, !dashboardStore.isStale, carPlan.soc?.stale == false,
+              let journey = carPlan.journey, let soc = carPlan.soc?.socPct else { return nil }
+        return RideCard(journey: journey, car: carPlan, soc: soc, theme: theme,
+                        editable: carPlan.nextTripSupported == true && carPlan.canOperate != false
+                            && dashboardStore.client != nil && dashboardStore.connectionRoute != .away,
+                        selection: $rideSelection, compare: $compareNow, edit: $editsNextTrip)
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -53,7 +64,11 @@ struct CarView: View {
                     VStack(spacing: table?.gap ?? 0) {
                         if let table, let plan = carPlan.plan {
                             ScrollView {
-                                TripOverview(car: carPlan, plan: plan, theme: theme).padding(16)
+                                if let ride {
+                                    ride.hero.padding(16)
+                                } else {
+                                    TripOverview(car: carPlan, plan: plan, theme: theme).padding(16)
+                                }
                             }
                             .frame(height: table.top)
                             .clipped()
@@ -65,6 +80,16 @@ struct CarView: View {
                                 let columns = layout.columns
                                 let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
                                     ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                                if let ride {
+                                    if table != nil {
+                                        ride.timeline.padding(16)
+                                    } else if let columns {
+                                        columns.arrange(leading: { ride.hero.padding(12) },
+                                                        trailing: { ride.timeline.padding(12) })
+                                    } else {
+                                        ride.padding(16)
+                                    }
+                                }
                                 panes {
                                     chargingPlan(showTrip: table == nil)
                                         .frame(width: columns?.leading)
@@ -84,6 +109,10 @@ struct CarView: View {
                         .frame(height: table?.bottom)
                     }
                 }
+            }
+            .onChange(of: carPlan.journey?.recommended.readyBy) { _, _ in
+                rideSelection = "now"
+                compareNow = false
             }
             .emsDemoBanner()
             .navigationTitle("Car")
@@ -110,8 +139,12 @@ struct CarView: View {
                                  theme: theme)
             }
             if carPlan.enabled {
-                if showTrip, hasTrip, let plan = carPlan.plan {
+                if showTrip, ride == nil, hasTrip, let plan = carPlan.plan {
                     TripOverview(car: carPlan, plan: plan, theme: theme)
+                } else if ride != nil, let plan = carPlan.plan {
+                    DisclosureGroup("Weekly schedule without household use") {
+                        TripOverview(car: carPlan, plan: plan, theme: theme)
+                    }
                 }
                 CarPanel(
                     carPlan: carPlan, theme: theme,
@@ -119,7 +152,7 @@ struct CarView: View {
                 )
                     .accessibilityIdentifier("car.tab.content")
                     .id(CarDashboardDestination.battery)
-                if carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
+                if ride == nil, carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
                    dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
                     Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
                         editsNextTrip = true
@@ -721,6 +754,12 @@ struct CarNextTripEditor: View {
         CarNextTrip(readyBy: readyBy.ISO8601Format(), minPct: target)
     }
 
+    private var projection: CarJourney.Option? {
+        guard let option = preview?.journey?.recommended,
+              ISOTimestamp.parse(option.readyBy) == ISOTimestamp.parse(trip.readyBy) else { return nil }
+        return option
+    }
+
     private var deadline: CarDeadline? {
         let rounded = ISOTimestamp.parse(trip.readyBy)
         return preview?.plan?.deadlines.first { $0.readyBy.flatMap(ISOTimestamp.parse) == rounded }
@@ -755,9 +794,15 @@ struct CarNextTripEditor: View {
 
                     if let deadline {
                         Section("Expected result") {
-                            DepartureEstimate(goal: deadline, theme: colorScheme == .dark ? .dark : .light, showRisk: false)
+                            if let projection {
+                                LabeledContent("Projected at departure", value: projection.endPct.formatted() + "%")
+                            } else {
+                                DepartureEstimate(goal: deadline, theme: colorScheme == .dark ? .dark : .light, showRisk: false)
+                            }
                             if deadline.feasible == false {
                                 Label("This target is out of reach. Choose a later departure or a lower target.", systemImage: "exclamationmark.triangle")
+                            } else if projection?.status == "shortfall" {
+                                Label("At the current limit you may miss your target.", systemImage: "exclamationmark.triangle")
                             } else if deadline.alreadyMet == true {
                                 Label("The estimated charge already meets the target.", systemImage: "checkmark.circle")
                             } else if (deadline.pendingKwh ?? 0) > 0.05 || preview?.provisionalPrices == true {
@@ -1005,5 +1050,280 @@ private struct DepartureEstimate: View {
         if let share = goal.solarOverlapPct {
             Text("\(share)% of charging intervals overlap expected surplus solar.").font(.footnote)
         }
+    }
+}
+
+// Keep interaction state above DuoViewport so a fold or rotation preserves the preview.
+private struct RideCard: View {
+    let journey: CarJourney
+    let car: CarPlanSnapshot
+    let soc: Double
+    let theme: EMSTheme
+    let editable: Bool
+    @Binding var selection: String
+    @Binding var compare: Bool
+    @Binding var edit: Bool
+
+    private var option: CarJourney.Option { compare ? journey.immediate : journey.recommended }
+    private var selected: CarJourney.Window? { option.windows.first { $0.start == selection } }
+    private var preview: Bool { selected != nil || selection == "departure" }
+    private var level: Double { selected?.endPct ?? (preview ? option.endPct : soc) }
+    private var zone: TimeZone { car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current }
+
+    private func time(_ stamp: String) -> String {
+        guard let date = ISOTimestamp.parse(stamp) else { return "—" }
+        return date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).hour().minute())
+    }
+
+    private func pct(_ value: Double) -> String { "\(Int(value.rounded(.down)))%" }
+    private func money(_ value: Double?) -> String { value?.formatted(.currency(code: "EUR")) ?? "—" }
+
+    private var title: String {
+        if journey.limited == true && option.status == "shortfall" {
+            return String(localized: "Charging is currently limited")
+        }
+        switch option.status {
+        case "met": return String(localized: "Ready to leave")
+        case "shortfall": return String(localized: "You may miss your target")
+        case "incomplete": return String(localized: "Your plan is incomplete")
+        default: return String(localized: "Your charging plan")
+        }
+    }
+
+    private var subtitle: String {
+        if journey.limited == true && option.status == "shortfall" {
+            return String(localized: "At this limit you can reach") + " " + pct(option.endPct)
+        }
+        if let finish = option.finishAt { return String(localized: "Estimated ready") + " · " + time(finish) }
+        switch option.status {
+        case "met": return String(localized: "No charging needed.")
+        case "shortfall": return String(localized: "Set a lower target or leave later.")
+        default: return String(localized: "Some information is missing.")
+        }
+    }
+
+    private func source(_ w: CarJourney.Window) -> String {
+        if w.source == "solar" { return String(localized: "Solar charging") }
+        if w.source == "mixed" { return String(localized: "Solar and grid") }
+        if (w.costEur ?? 0) < 0 { return String(localized: "Negative price") }
+        return String(localized: "Grid charging")
+    }
+
+    private var state: String? {
+        guard let r = car.charger, r.fresh(at: Date()), r.warning != true else { return nil }
+        return r.state
+    }
+
+    private var connection: String {
+        switch state {
+        case "charging": return String(localized: "Charging")
+        case "connected": return String(localized: "Connected")
+        case "unplugged": return String(localized: "Unplugged")
+        default: return String(localized: "Plug status unknown")
+        }
+    }
+
+    private var guidance: String {
+        if compare { return String(localized: "Preview only. Start charging yourself at the charger.") }
+        if journey.limited == true { return String(localized: "The charger is limiting power. We use that lower limit.") }
+        if let first = option.windows.first, state == "unplugged" {
+            return String(localized: "Plug in before") + " " + time(first.start)
+        }
+        return String(localized: "Advice only. You control the charger.")
+    }
+
+    var body: some View {
+        VStack(spacing: 12) { hero; timeline }
+    }
+
+    var hero: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(connection + " · " + String(localized: "Advice only"), systemImage: "bolt.car")
+                .font(.subheadline)
+            Text(title).font(.title2.bold()).accessibilityIdentifier("car.trip")
+            Text(subtitle).font(.subheadline)
+            illustration
+            levelBar
+            actions
+            Text(guidance).font(.footnote)
+            costs
+            if journey.batteryMaySupplyCar == true {
+                Text("Grid cost assumes no power from the home battery.").font(.caption)
+            }
+        }
+        .padding(16)
+        .residentPanel(theme, prominent: true)
+    }
+
+    private var illustration: some View {
+        let stamp = selected?.start ?? (preview ? option.readyBy : "")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let hour = calendar.component(.hour, from: ISOTimestamp.parse(stamp) ?? Date())
+        return VStack {
+            RideScene(night: selected?.source != "solar" && !(7..<19).contains(hour),
+                      connected: preview || state == "charging" || state == "connected",
+                      running: selected != nil || (!preview && state == "charging"))
+                .frame(maxWidth: 620)
+            Group {
+                if preview {
+                    Button { selection = "now" } label: {
+                        Text(String(localized: "Back to now") + " · " + time(selected?.end ?? option.readyBy))
+                    }
+                    .buttonStyle(.bordered)
+                } else if let first = option.windows.first {
+                    Text(String(localized: "Suggested start") + " · " + time(first.start))
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var levelBar: some View {
+        VStack {
+            HStack {
+                Text((preview ? String(localized: "Expected") : String(localized: "Now")) + " " + pct(level)).bold()
+                Spacer()
+                Text(String(localized: "Target") + " " + pct(option.targetPct))
+            }
+            .font(.subheadline.monospacedDigit())
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.secondary.opacity(0.2))
+                    Capsule().fill(themeColor(theme.accent)).frame(width: proxy.size.width * level / 100)
+                    Capsule().frame(width: 3, height: 14)
+                        .offset(x: (proxy.size.width - 3) * option.targetPct / 100)
+                }
+            }
+            .frame(height: 10)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var actions: some View {
+        HStack {
+            if editable {
+                Button { edit = true } label: {
+                    Label("Edit departure", systemImage: "calendar").frame(maxWidth: .infinity, minHeight: 34)
+                }
+            }
+            if journey.recommended.status != "met" {
+                Button {
+                    compare.toggle()
+                    selection = "now"
+                } label: {
+                    Label(compare ? "Back to plan" : "Preview charging now", systemImage: "bolt")
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .accessibilityIdentifier("car.journey.compare")
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.bordered)
+    }
+
+    private var costs: some View {
+        let total = option.gridKwh + option.solarKwh
+        return DisclosureGroup {
+            if let latest = option.latestStart { Text(String(localized: "Latest start") + " · " + time(latest)) }
+            Text("Grid costs exclude forgone export earnings.")
+            if journey.solarComplete != true { Text("Missing solar forecasts are excluded.") }
+            if journey.homeComplete != true { Text("Home battery forecast incomplete.") }
+        } label: {
+            HStack {
+                Label(money(option.costEur), systemImage: "eurosign.circle")
+                    .accessibilityLabel(String(localized: "Grid cost") + " " + money(option.costEur))
+                Spacer()
+                Label(total > 0 ? pct(100 * option.solarKwh / total) : "—", systemImage: "sun.max")
+                    .accessibilityLabel(String(localized: "Own solar") + " " + (total > 0 ? pct(100 * option.solarKwh / total) : "—"))
+            }
+            .font(.headline)
+        }
+        .font(.footnote)
+    }
+
+    var timeline: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Until departure").font(.headline).accessibilityIdentifier("car.journey.timeline")
+            if journey.pricesComplete != true { Text("Some prices are still unknown.").font(.footnote) }
+            row("now", String(localized: "Now"), connection, soc, "clock")
+            ForEach(option.windows) { window in
+                row(window.id, source(window), time(window.start) + " – " + time(window.end),
+                    window.endPct, window.source == "solar" ? "sun.max" : "bolt")
+            }
+            row("departure", String(localized: "Departure"), time(option.readyBy), option.endPct, "flag")
+            Divider()
+            if let w = selected {
+                Text(source(w) + " · " + (w.powerW / 1000).formatted(.number.precision(.fractionLength(1))) + " kW · " + money(w.costEur))
+                    .font(.subheadline.bold())
+            } else if compare {
+                Text("This shows the earliest charging within your home limits.").font(.footnote)
+            } else {
+                Text("We reserve power for your home and battery first, then compare charging costs with export earnings.")
+                    .font(.footnote)
+            }
+        }
+        .padding(16)
+        .carCardBackground(theme)
+    }
+
+    private func row(_ key: String, _ label: String, _ detail: String, _ value: Double, _ icon: String) -> some View {
+        let active = key == (preview ? selection : "now")
+        return Button {
+            selection = key
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).frame(width: 32, height: 32)
+                    .background(themeColor(theme.accent).opacity(0.1), in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).font(.subheadline.bold())
+                    Text(detail).font(.caption).foregroundStyle(themeColor(theme.muted))
+                }
+                Spacer(minLength: 0)
+                Text(pct(value)).font(.subheadline.bold().monospacedDigit())
+            }
+            .padding(10)
+            .frame(minHeight: 52)
+            .background(themeColor(theme.accent).opacity(active ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+private struct RideScene: View {
+    let night, connected, running: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(night ? "Ridenight" : "Rideday")
+            .resizable().aspectRatio(640.0 / 277, contentMode: .fit)
+            .overlay {
+                if connected {
+                    RideCable().stroke(Color(red: 0.08, green: 0.17, blue: 0.21), lineWidth: 6)
+                    RideCable().stroke(.mint.opacity(0.65), lineWidth: 2)
+                    if running && !reduceMotion {
+                        TimelineView(.animation(minimumInterval: 1.0 / 24)) { tick in
+                            let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4)
+                            RideCable().stroke(.mint, style: StrokeStyle(lineWidth: 3, lineCap: .round,
+                                                                        dash: [8, 34], dashPhase: -phase * 35))
+                        }
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct RideCable: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 111, y: 99))
+        path.addCurve(to: CGPoint(x: 121, y: 221), control1: CGPoint(x: 126, y: 135), control2: CGPoint(x: 73, y: 217))
+        path.addCurve(to: CGPoint(x: 158, y: 135), control1: CGPoint(x: 169, y: 225), control2: CGPoint(x: 126, y: 147))
+        return path.applying(CGAffineTransform(scaleX: rect.width / 640, y: rect.height / 277))
     }
 }

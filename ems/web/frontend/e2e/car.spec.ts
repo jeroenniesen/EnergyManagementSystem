@@ -626,3 +626,90 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await expect(hold).toHaveAttribute("aria-checked", "true");
   });
 });
+
+test("journey preview shows the selected charge and never sends commands", async ({ page }) => {
+  const writes: string[] = [];
+  page.on("request", r => {
+    if (r.method() !== "GET" && r.url().includes("/api/car/")) writes.push(r.url());
+  });
+  const body = fullPlanBody();
+  body.soc.stale = false;
+  const journey = {
+    "recommended": {
+      "ready_by": "2026-06-30T07:30:00+02:00",
+      "status": "planned",
+      "target_pct": 80,
+      "end_pct": 80,
+      "solar_kwh": 4,
+      "grid_kwh": 20.83,
+      "cost_eur": 2.1,
+      "finish_at": "2026-06-30T04:15:00+02:00",
+      "windows": [
+        {
+          "start": "2026-06-29T14:00:00+02:00",
+          "end": "2026-06-29T15:00:00+02:00",
+          "power_w": 4000,
+          "source": "solar",
+          "end_pct": 60,
+          "cost_eur": 0
+        },
+        {
+          "start": "2026-06-30T02:00:00+02:00",
+          "end": "2026-06-30T04:15:00+02:00",
+          "power_w": 9259,
+          "source": "grid",
+          "end_pct": 80,
+          "cost_eur": 2.1
+        }
+      ]
+    },
+    "immediate": {
+      "ready_by": "2026-06-30T07:30:00+02:00",
+      "status": "planned",
+      "target_pct": 80,
+      "end_pct": 80,
+      "solar_kwh": 0,
+      "grid_kwh": 20.83,
+      "cost_eur": 5.2,
+      "finish_at": "2026-06-29T14:54:00+02:00",
+      "windows": [
+        {
+          "start": "2026-06-29T13:00:00+02:00",
+          "end": "2026-06-29T14:54:00+02:00",
+          "power_w": 10964,
+          "source": "grid",
+          "end_pct": 80,
+          "cost_eur": 5.2
+        }
+      ]
+    },
+    "prices_complete": true,
+    "solar_complete": true,
+    "home_complete": true,
+    "limited": false,
+    "advisory_only": true
+  };
+  await page.route("**/api/car/plan", route => route.fulfill({ json: {
+    ...body, journey, time_zone: "Europe/Amsterdam", next_trip_supported: true,
+  }}));
+  await mockCars(page);
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  const ride = page.getByTestId("journey");
+  await expect(ride).toBeVisible();
+  for (const width of [1150, 360, 730]) {
+    await page.setViewportSize({width,height:900});
+    await ride.locator(".ride-list button").nth(1).click();
+    await expect(ride.locator(".ride-hero strong").first()).toContainText("60%");
+    await expect(ride.locator(".scene")).toHaveAttribute("data-sky", "day");
+    await ride.locator(".ride-list button").nth(2).click();
+    await expect(ride.locator(".scene")).toHaveAttribute("data-sky", "night");
+    await ride.locator(".ride-readout button").click();
+    await expect(ride.locator(".ride-hero strong").first()).toContainText("42%");
+    expect(await ride.evaluate(e => e.scrollWidth <= e.clientWidth+1)).toBe(true);
+    if (process.env.EMS_RIDE_SHOTS) await ride.screenshot({path: process.env.EMS_RIDE_SHOTS + width + ".png"});
+  }
+  await ride.locator(".ride-actions button[aria-pressed]").click();
+  await expect(ride.locator(".ride-list button")).toHaveCount(3);
+  expect(writes).toEqual([]);
+});

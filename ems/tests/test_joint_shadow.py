@@ -257,3 +257,20 @@ def test_two_fully_priced_plans_cannot_save_money_by_missing_a_goal():
     report = compare(change(example(), 3, advice_home_w=0))
     assert report["existing"]["home_missing_wh"] == 1000
     assert report["net_difference_eur"] is None
+
+
+def test_verified_pause_allows_economic_phase_choice_only_between_sessions():
+    s = summer_trip(sunny_days=2).model_copy(update={"economic": True})
+    fixed = compare(s)
+    assert fixed["planned_phases"] in (1, 3)
+    mixed = compare(s.model_copy(update={"verified_switch_pause": 2}))
+    blocks = mixed["forecast_strategy"]
+    assert {q["phases"] for q in blocks} == {None, 1, 3}
+    assert mixed["joint"]["status"] == "met"
+    assert mixed["joint"]["net_eur"] < fixed["joint"]["net_eur"]
+    last = None
+    for i, block in enumerate(blocks):
+        if block["phases"]:
+            if last is not None and block["phases"] != blocks[last]["phases"]:
+                assert i - last > 2
+            last = i

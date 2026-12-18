@@ -27,6 +27,10 @@ final class DemoDataStoreTests: XCTestCase {
         let snapshot = try store.dashboardSnapshot()
 
         XCTAssertTrue(snapshot.carPlan.enabled)
+        let journey = try XCTUnwrap(snapshot.carPlan.journey)
+        XCTAssertEqual(journey.recommended.windows.first?.powerW, 9259)
+        XCTAssertEqual(journey.immediate.costEur, 5.2)
+        XCTAssertEqual(journey.recommended.targetPct, 80)
         XCTAssertEqual(snapshot.carPlan.car?.id, "tesla-model-y-long-range")
         XCTAssertEqual(snapshot.carPlan.plan?.deadlines.first?.minPct, 80)
         XCTAssertFalse(snapshot.carPlan.plan?.windows.isEmpty ?? true)

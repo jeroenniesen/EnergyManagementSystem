@@ -21,10 +21,9 @@ function quantity(value: number, unit: string) {
   return (value / 1000).toLocaleString(locale(), { maximumFractionDigits: 2 }) + " " + unit;
 }
 
-export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; needsLevel: boolean }) {
-  const source = reading.label ?? "Peblar Business";
-  const measured = useMemo(() => typeof reading.age_s === "number" && reading.age_s >= 0
-    ? Date.now() - reading.age_s * 1000 : Date.parse(reading.observed_at ?? ""), [reading]);
+export function useReadingAge(reading?: ChargerReading) {
+  const measured = useMemo(() => typeof reading?.age_s === "number" && reading.age_s >= 0
+    ? Date.now() - reading.age_s * 1000 : Date.parse(reading?.observed_at ?? ""), [reading]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
@@ -32,7 +31,12 @@ export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; 
     return () => clearInterval(timer);
   }, [reading]);
   const age = (Math.max(now, Date.now()) - measured) / 1000;
-  const fresh = age >= -5 && age < 90;
+  return { age, measured, fresh: age >= -5 && age < 90 };
+}
+
+export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; needsLevel: boolean }) {
+  const source = reading.label ?? "Peblar Business";
+  const { age, measured, fresh } = useReadingAge(reading);
   const live = fresh && ["charging", "unplugged", "connected"].includes(reading.state);
   const title = reading.state === "fault" ? tr("Controleer de laadpaal", "Check the charger")
     : !live ? tr("Geen actuele meting", "No current reading")

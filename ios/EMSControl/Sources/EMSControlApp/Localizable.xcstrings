@@ -1,6 +1,402 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Charging is currently limited": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden is nu beperkt"
+          }
+        }
+      }
+    },
+    "At this limit you can reach": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bij deze grens haal je"
+          }
+        }
+      }
+    },
+    "Grid cost assumes no power from the home battery.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netkosten zijn berekend zonder stroom uit de thuisbatterij."
+          }
+        }
+      }
+    },
+    "At the current limit you may miss your target.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Met de huidige grens haal je je doel mogelijk niet."
+          }
+        }
+      }
+    },
+    "Latest start": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uiterlijk starten"
+          }
+        }
+      }
+    },
+    "Weekly schedule without household use": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekschema zonder huisverbruik"
+          }
+        }
+      }
+    },
+    "Ready to leave": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je hebt genoeg voor vertrek"
+          }
+        }
+      }
+    },
+    "You may miss your target": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je doel komt in gevaar"
+          }
+        }
+      }
+    },
+    "Your plan is incomplete": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je plan is nog niet compleet"
+          }
+        }
+      }
+    },
+    "Your charging plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je laadplan tot vertrek"
+          }
+        }
+      }
+    },
+    "Estimated ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwacht klaar"
+          }
+        }
+      }
+    },
+    "No charging needed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden is niet nodig."
+          }
+        }
+      }
+    },
+    "Set a lower target or leave later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een lager doel of vertrek later."
+          }
+        }
+      }
+    },
+    "Some information is missing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er ontbreken nog gegevens."
+          }
+        }
+      }
+    },
+    "Solar and grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zon en netstroom"
+          }
+        }
+      }
+    },
+    "Negative price": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negatieve stroomprijs"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aangesloten"
+          }
+        }
+      }
+    },
+    "Unplugged": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet aangesloten"
+          }
+        }
+      }
+    },
+    "Plug status unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aansluiting onbekend"
+          }
+        }
+      }
+    },
+    "Preview only. Start charging yourself at the charger.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergelijking. Start het laden zelf bij de laadpaal."
+          }
+        }
+      }
+    },
+    "The charger is limiting power. We use that lower limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We rekenen met de lagere grens die de laadpaal nu aangeeft."
+          }
+        }
+      }
+    },
+    "Plug in before": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sluit de auto aan vóór"
+          }
+        }
+      }
+    },
+    "Advice only. You control the charger.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS geeft advies. Je bedient zelf de laadpaal."
+          }
+        }
+      }
+    },
+    "Advice only": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen advies"
+          }
+        }
+      }
+    },
+    "Suggested start": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startadvies"
+          }
+        }
+      }
+    },
+    "Edit departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertrek aanpassen"
+          }
+        }
+      }
+    },
+    "Back to plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terug naar plan"
+          }
+        }
+      }
+    },
+    "Preview charging now": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu laden bekijken"
+          }
+        }
+      }
+    },
+    "Grid costs exclude forgone export earnings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netkosten zijn exclusief gemiste terugleververgoeding."
+          }
+        }
+      }
+    },
+    "Missing solar forecasts are excluded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ontbrekende zon telt niet mee."
+          }
+        }
+      }
+    },
+    "Home battery forecast incomplete.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De verwachting voor de thuisbatterij is onvolledig."
+          }
+        }
+      }
+    },
+    "Own solar": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigen zon"
+          }
+        }
+      }
+    },
+    "Until departure": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot je vertrek"
+          }
+        }
+      }
+    },
+    "Some prices are still unknown.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog niet alle tarieven zijn bekend."
+          }
+        }
+      }
+    },
+    "This shows the earliest charging within your home limits.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je ziet het vroegste laadmoment binnen de grenzen van je huis."
+          }
+        }
+      }
+    },
+    "We reserve power for your home and battery first, then compare charging costs with export earnings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eerst reserveren we stroom voor je huis en thuisbatterij. Daarna vergelijken we wat laden kost met wat terugleveren oplevert."
+          }
+        }
+      }
+    },
     "Tap a time to see how power flows through your home.": {
       "extractionState": "manual",
       "localizations": {

@@ -93,6 +93,9 @@ def test_full_plan_happy_path_and_effective_kw(tmp_path):
 
     assert body["enabled"] is True
     # Effective power = min(charger 22 kW, car AC 11 kW) → 11 kW.
+    assert body["journey"]["advisory_only"] is True
+    assert body["journey"]["recommended"]["target_pct"] == 80
+    assert body["journey"]["immediate"]["ready_by"] == body["journey"]["recommended"]["ready_by"]
     assert body["effective_kw"] == 11.0
     assert body["car"]["id"] == "tesla-model-y-long-range"
     assert body["car"]["max_ac_kw"] == by_id("tesla-model-y-long-range").max_ac_kw == 11.0

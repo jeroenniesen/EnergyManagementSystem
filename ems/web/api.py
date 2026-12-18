@@ -2037,6 +2037,7 @@ def create_app(
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
         charger = configured_monitor(dev_mode, override_store, car_history)
         _app.state.charger = charger
+        ctx.charger_snapshot = charger.snapshot if charger else None
         charger_task = asyncio.create_task(charger.run(stop)) if charger else None
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
         vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
@@ -7512,6 +7513,8 @@ def create_app(
         is_supervised=_is_supervised,
         restart_pending=_restart_pending,
         decision_reason=_canonical_decision_reason,
+        car_projection=_forward_projection,
+        car_load=control.load_by,
     )
     async def _application_finance_window(start, end, now_local):
         return await _finance_window(start, end, now_local) if store is not None else []
