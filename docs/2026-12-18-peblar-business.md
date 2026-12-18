@@ -42,6 +42,10 @@ Per kwartier telt zonnestroom eerst mee tegen de gemiste terugleveropbrengst. Ve
 
 De proef geeft een optimistische haalbaarheidsgrens. Minimumstroom, schakelpauzes, werkelijke faseverdeling, toegestane batterijstanden, lokale regels, dynamisch herplannen en communicatie met de bestaande planners volgen pas in de volgende fasen. Toon de uitkomst nog niet als een haalbelofte aan bewoners. [De tests](../ems/tests/test_joint_preview.py) controleren onder meer de nachtdoelen, de wintertijdsovergang en 180 kleine gevallen met volledige enumeratie.
 
+### Gezamenlijke planning in fase 27
+
+De [simulatie met concrete laadstanden](joint-charging.md) bouwt voort op deze rekenproef. Ze verwerkt gemeten voortgang, vaste faseprofielen, rendement, rusttijd, een eventuele vaste levering aan huis en beide prioriteiten. Ze geeft geen opdrachten. Voor de oorspronkelijke, vereenvoudigde nachttest gebruiken we nog steeds de verliesvrije variant. Zonder auto of geschikte laadpaal blijft de bestaande planning leidend.
+
 ## 28 · Meedraaien zonder commando’s
 
 Vergelijk EMS met het bestaande laadadvies op dezelfde meetreeksen. Meet per sessie het vertrekresultaat, thuisdoel, netkosten, zonnestroom, piekstroom per fase en aantal schakelingen. Simuleer ook een late aansluiting, ontbrekende tarieven, wegvallende zon, een tweede grote verbruiker, zomer- en wintertijd en een herstart. Eis geen grensoverschrijdingen, geen dubbeltelling en zichtbare waarschuwingen bij onhaalbaarheid.
