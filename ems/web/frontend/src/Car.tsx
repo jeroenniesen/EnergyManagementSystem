@@ -19,7 +19,7 @@
 //       recorded meter history, with an honest empty state.
 import { useEffect, useRef, useState } from "react";
 
-import { tr } from "./i18n";
+import { locale, tr } from "./i18n";
 import { apiFetch } from "./auth";
 import {
   type CarBatteryDraft,
@@ -668,9 +668,17 @@ export function CarView({
           />
           {selectedCar && (
             <p className="advisor-hint" data-testid="car-config-ac-hint">
-              {selectedCar.model}&apos;s onboard AC charger tops out at{" "}
-              <strong>{selectedCar.max_ac_kw} kW</strong> — the car, not the wallbox, caps the
-              charge speed above that.
+              {selectedCar.ac_profiles?.length ? <>
+                {selectedCar.ac_profiles.map((p, index) => <span key={p.phases}>
+                  {index > 0 && <br />}
+                  {p.phases === 1 ? tr("1 fase", "1 phase") : tr("3 fasen", "3 phases")} · {" "}
+                  <strong>{p.min_kw.toLocaleString(locale())} – {p.max_kw.toLocaleString(locale())} kW</strong>
+                </span>)}
+                <br />{tr("Rekenwaarden vanaf 6 A per fase. De auto kan meer nodig hebben om te starten.",
+                  "Estimates from 6 A per phase. The car may need more to start.")}
+              </> : <>
+                {tr("Maximaal via AC", "AC limit")} <strong>{selectedCar.max_ac_kw} kW</strong> · {tr("Fasen onbekend", "Phases unknown")}
+              </>}
             </p>
           )}
         </div>

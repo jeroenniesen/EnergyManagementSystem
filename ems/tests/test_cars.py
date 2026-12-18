@@ -109,6 +109,7 @@ def test_to_dict_roundtrips_fields() -> None:
         "battery_net_kwh": car.battery_net_kwh,
         "max_ac_kw": car.max_ac_kw,
         "years": car.years,
+        "ac_profiles": car.ac_profiles,
     }
 
 

@@ -3,6 +3,10 @@ import Foundation
 /// Numeric controls supported by the installation pages.
 /// Network addresses, coordinates and provider credentials belong to Setup.
 public enum InstallationField: String, CaseIterable, Sendable {
+    case carBattery = "ev.battery_kwh"
+    case chargerPower = "ev.charger_kw"
+    case circuit = "ev.circuit_a"
+    case gridLimit = "control.grid_limit_w"
     case capacity = "battery.usable_kwh"
     case minimum = "battery.min_reserve_soc"
     case night = "battery.night_reserve_kwh"
@@ -17,7 +21,10 @@ public enum InstallationField: String, CaseIterable, Sendable {
 
     public var unit: String {
         switch self {
-        case .capacity, .night, .gridCap: "kWh"
+        case .circuit: "A"
+        case .gridLimit: "W"
+        case .chargerPower: "kW"
+        case .capacity, .carBattery, .night, .gridCap: "kWh"
         case .markup, .importFee, .exportFee, .feedIn: "€/kWh"
         case .minimum: "%"
         case .peak: "kWp"
@@ -27,6 +34,10 @@ public enum InstallationField: String, CaseIterable, Sendable {
 
     public var limits: ClosedRange<Double> {
         switch self {
+        case .carBattery: 10...150
+        case .chargerPower: 1...22
+        case .circuit: 0...80
+        case .gridLimit: 1...50000
         case .capacity: 1...50
         case .minimum: 5...50
         case .night: 0...20
@@ -44,6 +55,7 @@ public enum InstallationField: String, CaseIterable, Sendable {
             .replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")
         guard input.allSatisfy({ "-0123456789.".contains($0) }),
               let value = Double(input), limits.contains(value) else { return nil }
+        if self == .circuit && value.rounded() != value { return nil }
         return value
     }
 }
@@ -53,6 +65,8 @@ public enum InstallationChoice: String, CaseIterable, Sendable {
     case operate = "control.operational"
     case loadBalancing = "house.charger_load_balancing"
     case advice = "ev.advice_enabled"
+    case carModel = "ev.car_id"
+    case gridFuse = "control.grid_fuse"
     case carSource = "ev.soc_source"
     case export = "prices.export_price_model"
 }
@@ -64,8 +78,8 @@ public enum InstallationPage: String, CaseIterable, Sendable {
         switch self {
         case .battery: [.watch, .operate]
         case .contract: [.export]
-        case .car: [.advice, .carSource]
-        case .meters: [.loadBalancing]
+        case .car: [.advice, .carSource, .carModel]
+        case .meters: [.loadBalancing, .gridFuse]
         default: []
         }
     }
@@ -75,6 +89,8 @@ public enum InstallationPage: String, CaseIterable, Sendable {
         case .battery: [.capacity, .minimum, .gridCap]
         case .contract: [.markup, .importFee, .exportFee, .feedIn]
         case .solar: [.peak]
+        case .car: [.carBattery, .chargerPower]
+        case .meters: [.gridLimit, .circuit]
         default: []
         }
     }
@@ -104,7 +120,8 @@ public struct InstallationSettings: Sendable {
     public let supplier: String
     public let includesImportFee: Bool
     public let tax: Double?
-    public let carCapacity: Double?
+    public var carCapacity: Double? { value(.carBattery) }
+    public static let fuseOptions = ["unset", "1x25", "1x35", "3x25", "3x35", "custom"]
     public let exportOptions: [String]
     private var choices: [InstallationChoice: JSONValue]
     private var selections: [InstallationChoice: JSONValue] = [:]
@@ -114,7 +131,6 @@ public struct InstallationSettings: Sendable {
         supplier = values["prices.supplier"]?.string ?? ""
         includesImportFee = values["grid_fees.price_includes_all_fees"]?.bool == true
         tax = values["prices.energy_tax_eur_per_kwh"]?.number
-        carCapacity = values["ev.battery_kwh"]?.number
         exportOptions = ["spot_minus_tax", "fixed", "net_metering"].filter { !disabledExports.contains($0) }
         choices = Dictionary(uniqueKeysWithValues: InstallationChoice.allCases.compactMap { choice in
             values[choice.rawValue].map { (choice, $0) }
@@ -157,18 +173,33 @@ public struct InstallationSettings: Sendable {
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
         case .advice, .loadBalancing: return choices[key]?.bool != nil
-        case .carSource, .export: return choices[key]?.string != nil
+        case .gridFuse, .carModel, .carSource, .export: return choices[key]?.string != nil
         }
     }
 
     public mutating func select(_ key: InstallationChoice, _ value: JSONValue) {
         guard editable(key) else { return }
-        if key == .export {
+        if key == .carModel { return } // Only pickCar changes the model and capacity together.
+        if key == .gridFuse {
+            guard let fuse = value.string, Self.fuseOptions.contains(fuse) else { return }
+            if fuse != "custom" { edits[.gridLimit] = nil }
+        } else if key == .export {
             guard let option = value.string, exportOptions.contains(option) else { return }
         } else if key == .carSource {
             guard let source = value.string, ["manual", "tibber", "home_assistant"].contains(source) else { return }
         } else if value.bool == nil { return }
         selections[key] = value == choices[key] ? nil : value
+    }
+
+    public mutating func pickCar(_ car: CarModel?) {
+        guard editable(.carModel), canEdit(.carBattery, winter: false) else { return }
+        let id = car?.id ?? ""
+        if let car {
+            guard !id.isEmpty, InstallationField.carBattery.limits.contains(car.batteryNetKwh) else { return }
+            edits[.carBattery] = String(car.batteryNetKwh)
+        }
+        let next = JSONValue.string(id)
+        selections[.carModel] = next == choices[.carModel] ? nil : next
     }
 
     public var controlChanged: Bool { selections[.watch] != nil || selections[.operate] != nil }
@@ -197,6 +228,7 @@ public struct InstallationSettings: Sendable {
     public func canEdit(_ field: InstallationField, winter: Bool) -> Bool {
         guard access == .admin, numbers[field] != nil else { return false }
         switch field {
+        case .gridLimit: return selection(.gridFuse)?.string == "custom"
         case .night: return !winter
         case .markup: return supplier == "other"
         case .importFee: return !includesImportFee
@@ -228,6 +260,10 @@ public struct InstallationSettings: Sendable {
     /// nil means a field is invalid or has become locked since editing began.
     public func changes(for page: InstallationPage, winter: Bool) -> [String: JSONValue]? {
         var result = [String: JSONValue]()
+        if page == .meters, selections[.gridFuse]?.string == "custom" {
+            guard let limit = value(.gridLimit), InstallationField.gridLimit.limits.contains(limit) else { return nil }
+            result[InstallationField.gridLimit.rawValue] = .number(limit)
+        }
         for field in page.primary + page.advanced {
             guard let input = edits[field] else { continue }
             guard let number = field.parse(input) else { return nil }
@@ -270,6 +306,8 @@ public struct InstallationSettings: Sendable {
         "prices.export_price_model": .string("spot_minus_tax"), "prices.energy_tax_eur_per_kwh": .number(0.1065),
         "grid_fees.import_fee_eur_per_kwh": .number(0), "grid_fees.export_fee_eur_per_kwh": .number(0.03),
         "prices.fixed_feed_in_eur_per_kwh": .number(0.09), "ev.advice_enabled": .bool(true), "ev.soc_source": .string("manual"),
+        "ev.car_id": .string(""), "ev.charger_kw": .number(11),
+        "ev.circuit_a": .number(16), "control.grid_fuse": .string("3x25"), "control.grid_limit_w": .number(17250),
         "ev.battery_kwh": .number(60), "control.dry_run": .bool(true), "control.operational": .bool(false)
     ], defaults: [:], access: .admin)
 }

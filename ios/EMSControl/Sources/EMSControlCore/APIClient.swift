@@ -479,7 +479,10 @@ public struct APIClient: Sendable {
         let data = try await sendSettings(changes)
         let values = try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
         guard changes.allSatisfy({ values[$0.key] == $0.value }) else { throw APIClientError.invalidResponse }
-        return values.filter { changes[$0.key] != nil }
+        // A fuse preset also changes the server's watt limit.
+        return values.filter { changes[$0.key] != nil ||
+            ($0.key == InstallationField.gridLimit.rawValue && changes[InstallationChoice.gridFuse.rawValue] != nil)
+        }
     }
 
     // Save only the changed setting keys (POST /api/settings) — the app's first settings write,

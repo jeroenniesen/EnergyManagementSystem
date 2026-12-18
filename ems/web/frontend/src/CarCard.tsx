@@ -94,6 +94,9 @@ export type CarPlanResp = {
   soc: Soc | null;
   plan: Plan | null;
   needs_anchor?: boolean;
+  effective_kw?: number;
+  charging_phases?: number | null;
+  minimum_kw?: number | null;
   vehicle_issue?: "expired" | "unavailable";
   needs_schedule?: boolean;
   /** Vacation mode: no charging advice while away (homeowner review gap 3). */
@@ -549,6 +552,14 @@ export function CarCard({
 
       {skipTodayRow}
 
+      {!compact && data.effective_kw != null && data.effective_kw > 0 && (
+        <p className="advisor-hint" data-testid="car-effective-power">
+          {tr("Gepland met maximaal", "Planned at up to")} {Number(data.effective_kw.toFixed(2)).toLocaleString(locale())} kW
+          {data.charging_phases === 1 ? tr(" op 1 fase", " on 1 phase")
+            : data.charging_phases === 3 ? tr(" op 3 fasen", " on 3 phases") : ""}
+        </p>
+      )}
+
       {!compact && (planUnavailable ?
         <button type="button" className="btn-ghost" onClick={()=>refresh(n=>n+1)}>
           {locale().startsWith("nl") ? "Laadplan verouderd · opnieuw laden" : "Plan out of date · retry"}
@@ -623,7 +634,10 @@ export function CarCard({
       </div>
 
       <p className="car-advice" data-testid="car-advice">
-        {plan.advice}
+        {data.effective_kw === 0 && plan.deadlines.some(d => !d.already_met)
+          ? tr("Laden past niet binnen de ingestelde grenzen. Controleer de fasen en de laadgroep bij Mijn huis.",
+               "Charging does not fit the configured limits. Check phases and circuit in My home.")
+          : plan.advice}
       </p>
 
       {/* Compact stops here with a link into the full Car view; everything below (the negative-

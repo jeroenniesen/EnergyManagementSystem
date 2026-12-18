@@ -1,4 +1,4 @@
-"""Descriptive household topology. Never generates device commands or planner inputs."""
+"""Household topology. Confirmed limits can constrain EV advice. Never generates commands."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ class Node(Record):
     location: str = Field(max_length=60, pattern=r"^[^\x00-\x1f]*$", default="")
     parent: str = Field(default="", max_length=48)
     phase: Literal["unknown", "L1", "L2", "L3", "L123"] = "unknown"
-    # Optional descriptive limits in W. Never used as controller settings.
+    # Optional limits in W for advisory calculations. Never used as controller settings.
     limits: dict[Literal["L1", "L2", "L3"], int] = Field(default_factory=dict)
     source: str = Field(default="", max_length=180)
     witness: str = Field(default="", max_length=180)

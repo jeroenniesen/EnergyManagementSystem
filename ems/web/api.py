@@ -1915,6 +1915,14 @@ def create_app(
                 await settings_store.set_many(migration_writes)
                 stored_settings = await settings_store.all()
             settings_cache.update(effective_settings(stored_settings))
+            from ems.house_layout import KEY as house_key
+            from ems.house_layout import Layout
+
+            try:
+                active = stored_settings.get(house_key, {}).get("active")
+                ctx.house_layout = Layout.model_validate(active) if active else None
+            except (ValueError, AttributeError):
+                _log.warning("Invalid home layout. Ignoring optional car circuit details.")
             _raw_dry_run_reviewed = stored_settings.get("trading.dry_run_reviewed_at")
             if _raw_dry_run_reviewed is not None:
                 settings_cache["trading.dry_run_reviewed_at"] = _raw_dry_run_reviewed
@@ -7606,6 +7614,7 @@ def create_app(
     app.include_router(build_house_router(
         settings_cache, settings_store, audit_store, _current_sample,
         control_ctx.sample_cache, consumer_sources, _now_utc,
+        activated=lambda layout: setattr(ctx, "house_layout", layout),
         legacy_authorized=lambda req: auth_store is None and _authorized(req),
     ))
     app.include_router(build_consumers_router(

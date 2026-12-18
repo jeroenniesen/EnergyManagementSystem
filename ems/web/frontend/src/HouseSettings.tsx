@@ -209,6 +209,7 @@ function reviewText(k: string) {
 }
 function Household({
   snapshot: s,
+  savedFuse,
   canEdit,
   onBalance,
   reload,
@@ -216,6 +217,7 @@ function Household({
 }: {
   snapshot: Snapshot;
   canEdit: boolean;
+  savedFuse?: string;
   onBalance: (v: boolean) => void;
   reload: () => void;
   onDirty: (v: boolean) => void;
@@ -403,7 +405,7 @@ function Household({
                 (level > 2
                   ? path
                   : n.kind === "grid"
-                    ? report.fuse
+                    ? savedFuse ?? report.fuse
                     : sourceName(n))}
             </small>
           </span>
@@ -752,7 +754,7 @@ function Household({
                           toOptions(groups),
                           (parent) => patch({ parent }),
                         )
-                      : line(tr("Hoofdzekering", "Main fuse"), report.fuse)}
+                      : line(tr("Hoofdzekering", "Main fuse"), savedFuse ?? report.fuse)}
                     {picker(
                       tr("Fasen", "Phases"),
                       item.phase,
@@ -774,8 +776,8 @@ function Household({
                         </summary>
                         {note(
                           tr(
-                            "Alleen ter informatie. Laat onbekende grenzen leeg.",
-                            "For reference only. Leave unknown limits blank.",
+                            "Bevestigde grenzen tellen mee voor het laadadvies. Laat onbekende grenzen leeg.",
+                            "Confirmed limits affect charging advice. Leave unknown limits blank.",
                           ),
                         )}
                         {["L1", "L2", "L3"].map((phase) => (
@@ -876,6 +878,7 @@ function Household({
 export function HouseSettings(props: {
   onDirty: (value: boolean) => void;
   canEdit: boolean;
+  savedFuse?: string;
   onBalance: (v: boolean) => void;
 }) {
   const [data, set] = useState<Snapshot>(),

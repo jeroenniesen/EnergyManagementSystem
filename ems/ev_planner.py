@@ -251,6 +251,8 @@ def plan_car_charging(
     windows = _windows(allocated, charge_efficiency, min_pct_by_ready)
     any_required = any(r["required_kwh"] > _TOL for r in records)
     advice = _advice(windows, allocated, deadlines, min_pct_by_ready, any_required)
+    if any_required and power_kw == 0:
+        advice = "Check your charger circuit and phase limits in My home before planning a charge."
     negative_price_hint = _negative_price_hint(states)
 
     return {

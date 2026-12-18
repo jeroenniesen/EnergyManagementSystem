@@ -259,10 +259,17 @@ public struct CarModel: Codable, Equatable, Identifiable, Sendable {
     public let batteryNetKwh: Double
     public let maxAcKw: Double
     public let years: String
+    public let acProfiles: [ACProfile]?
+
+    public struct ACProfile: Codable, Equatable, Sendable {
+        public let phases: Int
+        public let minKw: Double
+        public let maxKw: Double
+    }
 
     public init(
         id: String, brand: String, model: String,
-        batteryNetKwh: Double, maxAcKw: Double, years: String
+        batteryNetKwh: Double, maxAcKw: Double, years: String, acProfiles: [ACProfile]? = nil
     ) {
         self.id = id
         self.brand = brand
@@ -270,6 +277,7 @@ public struct CarModel: Codable, Equatable, Identifiable, Sendable {
         self.batteryNetKwh = batteryNetKwh
         self.maxAcKw = maxAcKw
         self.years = years
+        self.acProfiles = acProfiles
     }
 }
 

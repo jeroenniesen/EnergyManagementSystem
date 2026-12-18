@@ -42,6 +42,10 @@ extension InstallationPage {
 private extension InstallationField {
     var title: LocalizedStringKey {
         switch self {
+        case .carBattery: "Usable car battery"
+        case .chargerPower: "Charger power"
+        case .circuit: "Charger circuit per phase"
+        case .gridLimit: "Grid limit"
         case .capacity: "Usable capacity"
         case .minimum: "Minimum reserve"
         case .night: "Night reserve"
@@ -154,7 +158,7 @@ final class InstallationSession {
             guard current == store.connectionRevision, revision == current else { return }
             data?.accept(response, for: page)
             messages[page] = requiresRestart ? "Saved. Restart EMS in the web interface to apply this change." : "Settings saved."
-            if page == .car { await store.refresh() }
+            if page == .car || page == .meters { await store.refresh() }
         } catch {
             guard current == store.connectionRevision, revision == current else { return }
             switch error {
@@ -164,6 +168,131 @@ final class InstallationSession {
             default: messages[page] = "Could not save your settings. Try again."
             }
         }
+    }
+}
+
+private struct InstallationCarPicker: View {
+    @Environment(DashboardStore.self) private var store
+    let session: InstallationSession
+    let model: InstallationSettings
+    @State private var cars: [CarModel]?
+    @State private var retry = 0
+    @State private var failed = false
+    @State private var showing = false
+    @State private var query = ""
+
+    private var currentID: String { model.selection(.carModel)?.string ?? "" }
+    private var selected: CarModel? { cars?.first { $0.id == currentID } }
+    private var title: String {
+        if let car = selected { return car.brand + " " + car.model }
+        return currentID.isEmpty ? goalText("Zelf invullen", "Custom") : currentID
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                query = ""
+                showing = true
+            } label: {
+                LabeledContent(goalText("Automodel", "Car model")) {
+                    HStack {
+                        Text(verbatim: title).multilineTextAlignment(.trailing)
+                        if model.editable(.carModel) { Image(systemName: "chevron.right").font(.caption) }
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.editable(.carModel) || session.saving || cars == nil)
+            .accessibilityIdentifier("installation.ev.car_id")
+            if failed {
+                Button(goalText("Modellen opnieuw laden", "Reload car models")) { retry += 1 }
+            } else if cars == nil {
+                ProgressView()
+            } else if let car = selected {
+                details(car)
+            } else if !currentID.isEmpty {
+                Text(goalText("Dit model staat niet meer in de lijst.", "This model is no longer listed."))
+                    .font(.footnote)
+            }
+        }
+        .task(id: retry) {
+            failed = false
+            let revision = store.connectionRevision
+            if store.demoSessionActive {
+                cars = [CarModel(id: "tesla-model-3-rwd", brand: "Tesla", model: "Model 3 RWD",
+                                 batteryNetKwh: 57.5, maxAcKw: 11, years: "2021–")]
+                return
+            }
+            guard let client = store.installationReadClient else { failed = true; return }
+            let catalog = try? await client.fetchCars()
+            guard !Task.isCancelled, store.connectionRevision == revision else { return }
+            cars = catalog?.cars
+            failed = cars == nil
+        }
+        .sheet(isPresented: $showing) { picker }
+    }
+
+    @ViewBuilder private func details(_ car: CarModel) -> some View {
+        if let profiles = car.acProfiles, !profiles.isEmpty {
+            ForEach(profiles, id: \.phases) { profile in
+                LabeledContent(profile.phases == 1 ? goalText("1 fase", "1 phase") : goalText("3 fasen", "3 phases"),
+                               value: "\(profile.minKw.formatted()) – \(profile.maxKw.formatted()) kW")
+            }
+            Text(goalText("Rekenwaarden vanaf 6 A per fase. De auto kan meer nodig hebben om te starten.",
+                          "Estimates from 6 A per phase. The car may need more to start."))
+                .font(.footnote).foregroundStyle(.secondary)
+        } else {
+            LabeledContent(goalText("Maximaal via AC", "AC limit"), value: "\(car.maxAcKw.formatted()) kW")
+        }
+    }
+
+    private func choose(_ car: CarModel?) {
+        guard session.revision == store.connectionRevision, !session.saving else { return }
+        if car?.id != currentID { session.data?.pickCar(car) }
+        session.messages[.car] = nil
+        showing = false
+    }
+
+    private var picker: some View {
+        NavigationStack {
+            List {
+                Button(goalText("Zelf invullen", "Custom")) { choose(nil) }
+                ForEach((cars ?? []).filter {
+                    query.isEmpty || ($0.brand + " " + $0.model).localizedStandardContains(query)
+                }) { car in
+                    Button { choose(car) } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(verbatim: car.brand + " " + car.model)
+                                Text(verbatim: "\(car.batteryNetKwh.formatted()) kWh · \(car.maxAcKw.formatted()) kW AC · \(car.years)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if car.id == currentID { Image(systemName: "checkmark") }
+                        }
+                    }
+                    .accessibilityIdentifier("car.model." + car.id)
+                }
+            }
+            .searchable(text: $query, prompt: Text(goalText("Merk of model", "Brand or model")))
+            .navigationTitle(goalText("Kies je auto", "Choose your car"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(goalText("Annuleren", "Cancel")) { showing = false }
+                }
+            }
+        }
+    }
+}
+
+func homeFuseLabel(_ key: String) -> String {
+    switch key {
+    case "unset": goalText("Nog niet bevestigd", "Unconfirmed")
+    case "custom": goalText("Eigen limiet", "Custom limit")
+    default: key.replacingOccurrences(of: "x", with: " × ") + " A"
     }
 }
 
@@ -339,6 +468,28 @@ struct InstallationView: View {
             car(model)
         } else if page == .meters {
             Section {
+                if let fuse = model.selection(.gridFuse)?.string {
+                    Picker(goalText("Hoofdzekering", "Main fuse"), selection: Binding(
+                        get: { fuse }, set: { value in
+                            session.data?.select(.gridFuse, .string(value))
+                            session.messages[page] = nil
+                        }
+                    )) {
+                        ForEach(InstallationSettings.fuseOptions, id: \.self) { Text(homeFuseLabel($0)).tag($0) }
+                    }
+                    .disabled(!model.editable(.gridFuse) || session.saving)
+                    .accessibilityIdentifier("installation.control.grid_fuse")
+                    if fuse == "custom" { editor(.gridLimit, model) }
+                    Text(goalText("Controleer de aansluiting in de meterkast. Opslaan wijzigt ook de netlimiet voor de thuisbatterij.",
+                                  "Check the connection at the meter. Saving also changes the grid limit for the home battery."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if model.numbers[.circuit] != nil {
+                    editor(.circuit, model)
+                    Text(goalText("Vul de stroomsterkte van de laadgroep per fase in. Laat op 0 als je die niet weet.",
+                                  "Enter the circuit rating per phase. Leave at 0 if unknown."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 toggle(.loadBalancing, "Dynamic load balancing at the charger", model)
             } header: {
                 Text("Home grid connection")
@@ -664,7 +815,14 @@ private extension InstallationView {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if let capacity = model.carCapacity { LabeledContent("Capacity", value: capacity.formatted() + " kWh") }
+            if model.selection(.carModel)?.string != nil {
+                InstallationCarPicker(session: session, model: model).id(session.revision)
+            }
+            editor(.carBattery, model)
+            editor(.chargerPower, model)
+        } header: { Text(goalText("Auto en laadpaal", "Car and charger")) }
+            .listRowBackground(themeColor(theme.panel))
+        Section {
             if let plan = store.snapshot?.carPlan, let soc = plan.soc, soc.stale == false, let level = soc.socPct {
                 LabeledContent("Charge level", value: level.formatted() + "%")
                 let deadline = plan.plan?.deadlines.first

@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ems.house_layout import Layout
 from ems.notify import Notifier
 from ems.sense import Recorder
 from ems.sources.base import Source
@@ -105,3 +106,4 @@ class AppContext:
     # Async: warms the load-profile path first so chosen_window matches battery-plan.
     decision_reason: Callable[[datetime | None], Awaitable[dict]]
     vehicle: VehicleMonitor | None = None
+    house_layout: Layout | None = None

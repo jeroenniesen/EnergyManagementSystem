@@ -1852,7 +1852,19 @@ export function Settings({
                 </div>
               </header>
 
-              {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
+              {active === "house" && (isAdmin || !identityAuth) && (
+                <details className="install-note" data-testid="house-connection">
+                  <summary>{tr("Netaansluiting en laadgroep", "Grid connection and charger circuit")}</summary>
+                  <p>{tr("Controleer de waarden in de meterkast. Kies Opslaan onder aan het scherm. De hoofdzekering begrenst ook de thuisbatterij.",
+                    "Check the ratings at the meter. Choose Save at the bottom of the screen. The main fuse also limits home battery charging.")}</p>
+                  {schema.filter(f => ["control.grid_fuse", "control.grid_limit_w", "ev.circuit_a"].includes(f.key)
+                    && isFieldVisible(f)).map(renderField)}
+                </details>
+              )}
+              {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings
+                savedFuse={values["control.grid_fuse"] === "custom" ? String(values["control.grid_limit_w"]) + " W"
+                  : values["control.grid_fuse"] === "unset" ? tr("Nog niet bevestigd", "Unconfirmed")
+                  : values["control.grid_fuse"] ? fuseLabel(String(values["control.grid_fuse"])) : undefined} onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
                 onBalance={enabled => {
                   const value = { "house.charger_load_balancing": enabled };
                   setValues(prev => ({ ...prev, ...value }));

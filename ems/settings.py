@@ -944,6 +944,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         min=0.0, max=100.0, step=1.0, unit="kWh", advanced=True,
     ),
     SettingsField(
+        "ev.circuit_a", "Charger circuit per phase", "int", 0, "ev",
+        help="Rating of the dedicated charger circuit per phase. Leave at 0 if unknown. "
+        "Only limits charging advice. The charger keeps its local load balancing.",
+        min=0, max=80, step=1, unit="A",
+    ),
+    SettingsField(
         "ev.charger_kw", "Charger power", "number", 11.0, "ev",
         help="The car charger's power — sets how long a charge takes.",
         min=1.0, max=22.0, step=0.5, unit="kW",

@@ -21,6 +21,7 @@ from ems.cars import brands as car_brands
 from ems.cars import by_id as car_by_id
 from ems.cars import to_dict as car_to_dict
 from ems.departure import after_departure, local_departure, preview_id
+from ems.ev_limits import charging_limits
 from ems.ev_planner import plan_car_charging
 from ems.ev_schedule import DAYS, materialize_deadlines, parse_schedule
 from ems.ev_session import detect_sessions, estimate_soc
@@ -167,10 +168,10 @@ async def gather_car_plan(
             "next_trip_supported": ctx.store is not None,
         }
 
-    # --- effective charge power = min(charger, car AC limit) (charger alone if no car) ---
+    # Static charging advice. Dynamic headroom remains the responsibility of the charger.
     car = car_by_id(str(s.get("ev.car_id") or ""))
-    charger_kw = float(s["ev.charger_kw"])
-    effective_kw = min(charger_kw, car.max_ac_kw) if car is not None else charger_kw
+    limits = charging_limits(s, car, getattr(ctx, "house_layout", None))
+    effective_kw = limits.kw
 
     # --- prices + solar P50, gathered exactly like /api/advisor/ev-charge ---
     prices = ctx.price_source.slots() if ctx.price_source is not None else []
@@ -179,8 +180,8 @@ async def gather_car_plan(
     forecast = ctx.solar_forecast.slots() if ctx.solar_forecast is not None else []
     p50_map = {f.start: f.p50_w for f in forecast}
 
-    # surplus_threshold_w is left at plan_car_charging's default (1000 W) — the same surplus
-    # threshold the advisor uses, so both price a sunny slot the same way.
+    # Only treat a slot as solar when it reaches the nominal start threshold for
+    # the configured phases. Preserve the legacy 1 kW heuristic for unknown wiring.
     plan = plan_car_charging(
         now,
         deadlines,
@@ -190,6 +191,7 @@ async def gather_car_plan(
         battery_net_kwh=float(s["ev.battery_kwh"]),
         charge_efficiency=float(s["ev.charge_efficiency"]),
         power_kw=effective_kw,
+        surplus_threshold_w=1000 * (limits.minimum_kw or 1.0),
         export_model=str(s.get("prices.export_price_model", "spot_minus_tax")),
         energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
         fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
@@ -206,6 +208,8 @@ async def gather_car_plan(
         "plan": plan,
         "schedule": schedule,
         "effective_kw": effective_kw,
+        "charging_phases": limits.phases,
+        "minimum_kw": limits.minimum_kw,
         "provisional_prices": provisional_prices,
         "next_trip_supported": ctx.store is not None,
         "next_trip": trip.model_dump(mode="json", exclude={"revision"}) if trip else None,

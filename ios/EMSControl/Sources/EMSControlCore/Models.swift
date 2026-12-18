@@ -2207,6 +2207,8 @@ public struct ChargerReading: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var chargingPhases: Int?
+    public var minimumKw: Double?
     public var vehicleIssue: String?
     public var charger: ChargerReading?
     public var timeZone: String?

@@ -1,6 +1,7 @@
 """Tests for GET /api/cars (ems/web/api.py) — static, cacheable, read-only car-picker data that
 wires ems/cars.py (CARS, brands, to_dict) into the API for the Settings "Car" group. No settings
 or store dependency: the dataset is static, so a bare MockSource app is enough."""
+
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
@@ -38,7 +39,15 @@ def test_cars_endpoint_brands_sorted_and_matches_dataset():
 def test_cars_endpoint_car_dict_shape():
     body = _client().get("/api/cars").json()
     car = body["cars"][0]
-    assert set(car) == {"id", "brand", "model", "battery_net_kwh", "max_ac_kw", "years"}
+    assert set(car) == {
+        "id",
+        "brand",
+        "model",
+        "battery_net_kwh",
+        "max_ac_kw",
+        "years",
+        "ac_profiles",
+    }
 
 
 def test_cars_endpoint_matches_source_dataset():

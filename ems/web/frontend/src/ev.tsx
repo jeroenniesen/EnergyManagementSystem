@@ -14,6 +14,7 @@ export type CarModel = {
   model: string;
   battery_net_kwh: number;
   max_ac_kw: number;
+  ac_profiles?: { phases: number; min_kw: number; max_kw: number }[];
   years: string;
 };
 export type CarsResp = { brands: string[]; cars: CarModel[] };
@@ -209,7 +210,7 @@ export function CarPicker({
       </div>
       {selected && (
         <p className="car-picker-specs" data-testid="car-picker-specs">
-          {selected.battery_net_kwh} kWh usable · {selected.max_ac_kw} kW AC max
+          {selected.battery_net_kwh} kWh usable · {selected.years}
         </p>
       )}
     </div>

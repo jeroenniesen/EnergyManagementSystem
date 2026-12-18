@@ -2,7 +2,7 @@
 
 ## De auto instellen
 
-Kies in de webinterface **Auto → Auto en weekschema** het merk en de uitvoering. Controleer de bruikbare accucapaciteit voor jouw uitvoering. Vul die zelf in als je auto ontbreekt. Bij een bekend model gebruikt EMS het laagste van de ingestelde laadsnelheid en de AC-limiet van de auto. De modelkeuze geeft EMS geen toegang tot de auto.
+Kies in de webinterface **Auto → Auto en weekschema** of in iOS **Instellingen → Auto en laden** het merk en de uitvoering. Controleer ook de [laadgroep en hoofdzekering](car-profiles.md). Controleer de bruikbare accucapaciteit voor jouw uitvoering. Vul die zelf in als je auto ontbreekt. Bij een bekend model gebruikt EMS het laagste van de ingestelde laadsnelheid en de AC-limiet van de auto. De modelkeuze geeft EMS geen toegang tot de auto.
 
 Kies onder **Instellingen → Auto** op web of iOS één bron voor het percentage. Zelf invullen is de standaard. Voor automatisch uitlezen zijn laadadvies, de live omgeving en een eenmalige koppeling op de EMS-server nodig. Herstart de EMS-service na het wijzigen van de omgevingsvariabelen. Houd tokens, wachtwoorden en toestemmingsbestanden buiten de projectmap.
 
