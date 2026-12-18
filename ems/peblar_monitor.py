@@ -106,8 +106,9 @@ class SessionLog:
                         self.start = self.idle_time
                 self.base_wh = base
             self.idle_wh = self.idle_time = None
-        elif sample.state == State.CONNECTED and self.base_wh is None:
-            # Waiting for authorization, with no energy yet. Never reuse the previous session.
+        elif sample.state == State.CONNECTED and not self.matches(base):
+            # A reset before authorization can be the first evidence of a quick replug.
+            self._finish(now)
             self.idle_wh, self.idle_time = total, now.isoformat()
 
         if sample.state in (State.CHARGING, State.CONNECTED) and self.matches(base):

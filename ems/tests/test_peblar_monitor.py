@@ -253,3 +253,27 @@ def test_restored_comparison_survives_second_restart(tmp_path):
             await storage.close()
 
     asyncio.run(run())
+
+
+def test_replug_waiting_for_authorization_starts_new_comparison():
+    t = datetime.now(UTC)
+    log = SessionLog()
+    log.observe(Reading(State.CHARGING, total_wh=9000, session_wh=2500), t)
+    # No unplug was observed. The next poll sees the new car waiting with a reset counter.
+    waiting = t + timedelta(seconds=30)
+    log.observe(Reading(State.CONNECTED, total_wh=9100, session_wh=0), waiting)
+    assert log.base_wh is None and log.recent[0]["partial"]
+    assert log.recent[0]["peblar_wh"] == 2500
+    log.observe(Reading(State.CHARGING, total_wh=9200, session_wh=100), t + timedelta(minutes=1))
+    end = t + timedelta(minutes=31)
+    log.observe(Reading(State.UNPLUGGED, total_wh=11100, session_wh=2000), end)
+    history = AsyncMock()
+    history.meter_counters_between.return_value = [
+        {"meter": "car", "ts": waiting.isoformat(), "import_kwh": 12},
+        {"meter": "car", "ts": end.isoformat(), "import_kwh": 14.02},
+    ]
+    asyncio.run(log.compare(history, end))
+    assert len(log.recent) == 2
+    assert log.recent[0]["start"] == waiting.isoformat()
+    assert log.recent[0]["peblar_wh"] == 2000 and log.recent[0]["homewizard_wh"] == 2020
+    assert log.recent[1]["homewizard_wh"] is None
