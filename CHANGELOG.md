@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-18
+
+- See a charging timeline for your next departure on web and iPhone. Tap a
+  charging period to preview the car battery level, or compare starting now.
+  You still start charging yourself.
+- The estimate reserves power for your home and planned battery charging,
+  considers remaining solar and current charger limits and marks missing
+  prices. Plug-in reminders follow this advice.
+- Compare verified one- and three-phase profiles in offline simulations.
+  No live charger writes or changes to home battery control.
+
 ## [0.23.0] - 2026-12-18
 
 - Choose a car model on iPhone. On web and iPhone, check the main fuse and

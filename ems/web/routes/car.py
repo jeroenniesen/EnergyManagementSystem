@@ -10,12 +10,14 @@ NOT change its path, so the middleware still guards it — keep the path in that
 """
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from ems.car_advice import advice
 from ems.cars import CARS
 from ems.cars import brands as car_brands
 from ems.cars import by_id as car_by_id
@@ -91,7 +93,7 @@ async def gather_car_plan(
     Extracted from the GET /api/car/plan handler (`now` is the only thing that varies) so
     `_run_detector_cycle` (B-75 `ev_plug_in_reminder`) reuses the EXACT same gathering instead
     of duplicating it."""
-    s = ctx.settings_cache
+    s = dict(ctx.settings_cache)
     if not s.get("ev.advice_enabled"):
         return {
             "enabled": False, "plan": None, "soc": None,
@@ -168,6 +170,26 @@ async def gather_car_plan(
             "next_trip_supported": ctx.store is not None,
         }
 
+    skip = _skip_today_payload(ctx, now)
+    projection = None
+    use_journey = bool(
+        getattr(ctx, "car_load", None) and not soc.get("stale") and not skip["active"]
+    )
+    if use_journey and ctx.car_projection:
+        # The same cached projection as the battery dashboard. Never lose the
+        # weekly view or prevent a departure edit on a missing home forecast.
+        try:
+            projection = await ctx.car_projection()
+        except Exception:
+            logging.getLogger(__name__).warning("Home projection unavailable", exc_info=True)
+        if ctx.store and (
+            (await ctx.store.car_trip_state())[1] != revision
+            or await ctx.store.get_car_soc_anchor() != anchor
+        ):
+            use_journey = False
+        if s != ctx.settings_cache:
+            use_journey = False
+
     # Static charging advice. Dynamic headroom remains the responsibility of the charger.
     car = car_by_id(str(s.get("ev.car_id") or ""))
     limits = charging_limits(s, car, getattr(ctx, "house_layout", None))
@@ -199,7 +221,19 @@ async def gather_car_plan(
     if getattr(ctx.price_source, "serving_fixed_backup", False):
         for goal in plan["deadlines"]:
             goal["cost_eur"] = None
+    extra = {}
+    if use_journey:
+        try:
+            reading = ctx.charger_snapshot(now, s) if ctx.charger_snapshot else None
+            extra["journey"] = advice(
+                now=now, deadline=deadlines[0], settings=s, soc=soc, limits=limits,
+                prices=prices, solar=p50_map, projection=projection, load_by=ctx.car_load,
+                reading=reading, provisional=provisional_prices,
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("Car journey unavailable")
     return {
+        **extra,
         "enabled": True,
         "time_zone": str(ctx.site_tz),
         "departures": options,

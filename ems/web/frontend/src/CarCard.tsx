@@ -86,6 +86,8 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  journey?: import("./Journey").JourneyData;
+  next_trip_supported?: boolean;
   charger?: import("./ChargerCard").ChargerReading;
   time_zone?: string;
   departures?: Departure[];
@@ -260,12 +262,14 @@ function CardHead() {
 
 export function CarCard({
   compact = false,
+  tripChange,
   onSummary,
   onOpenCar,
   onOpenSettings,
   canOperate = true,
 }: {
   compact?: boolean;
+  tripChange?: number;
   onSummary?: (plan: CarPlanResp | null) => void;
   onOpenCar?: () => void;
   // Only used by the FULL (non-compact) variant, when the feature is off (see the `!data.enabled`
@@ -317,7 +321,7 @@ export function CarCard({
       alive = false;
       clearTimeout(timer);
     };
-  }, [revision, compact]);
+  }, [revision, compact, tripChange]);
 
   useEffect(() => {
     if (!skipBusy) setSkipTodayPending(null);
@@ -526,7 +530,11 @@ export function CarCard({
   if (!plan || !soc || plan.deadlines.length === 0) return null; // defensive: contract guarantees this
 
   const nextDeadline = plan.deadlines[0];
-  const status = deadlineStatus(nextDeadline);
+  const hasJourney = !!data.journey && !soc.stale && !planUnavailable && !data.skip_today?.active;
+  const Schedule = hasJourney && !compact ? "details" : "div";
+  const status = compact && hasJourney && data.journey?.recommended.status === "shortfall"
+    ? {cls:"car-tick-bad", badge:"badge-danger", label:tr("Doel in gevaar","Target at risk")}
+    : deadlineStatus(nextDeadline);
   const { cells, startMs } = buildCells(Date.now(), plan.slots);
   const midnightTicks = midnightsIn(startMs, data.time_zone);
   const deadlineMarkers = plan.deadlines
@@ -562,7 +570,7 @@ export function CarCard({
         </p>
       )}
 
-      {!compact && (planUnavailable ?
+      {!compact && !hasJourney && (planUnavailable ?
         <button type="button" className="btn-ghost" onClick={()=>refresh(n=>n+1)}>
           {locale().startsWith("nl") ? "Laadplan verouderd · opnieuw laden" : "Plan out of date · retry"}
         </button> :
@@ -622,6 +630,9 @@ export function CarCard({
         </p>
       )}
 
+      <Schedule>
+      {hasJourney && !compact && <summary>{tr("Weekschema zonder huisverbruik", "Weekly schedule without household use")}</summary>}
+      {hasJourney && !compact && <TripOverview data={data} canOperate={canOperate} refresh={()=>refresh(n=>n+1)}/>}
       <div className="car-deadline-chip" data-testid="car-next-deadline">
         <Icon
           name={status.cls === "car-tick-bad" ? "alert" : "check"}
@@ -639,7 +650,7 @@ export function CarCard({
         {data.effective_kw === 0 && plan.deadlines.some(d => !d.already_met)
           ? tr("Laden past niet binnen de ingestelde grenzen. Controleer de fasen en de laadgroep bij Mijn huis.",
                "Charging does not fit the configured limits. Check phases and circuit in My home.")
-          : plan.advice}
+          : hasJourney && compact ? tr("Bekijk je laadadvies bij Auto.", "See Car for your charging advice.") : plan.advice}
       </p>
 
       {/* Compact stops here with a link into the full Car view; everything below (the negative-
@@ -724,6 +735,7 @@ export function CarCard({
           </div>
         </>
       )}
+      </Schedule>
     </section>
   );
 }

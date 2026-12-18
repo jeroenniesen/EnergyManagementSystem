@@ -124,6 +124,18 @@ def plug_in_plan(response, charger):
             or charger.get("warning")
         ):
             return None
+    trip = (response.get("journey") or {}).get("recommended")
+    if trip:
+        if trip["status"] == "met" or not trip["windows"]:
+            return None
+        first = trip["windows"][0]
+        plan = {
+            "windows": [{
+                "start": first["start"], "battery_kwh": first["grid_kwh"] + first["solar_kwh"]
+            }],
+            "deadlines": [{"ready_by": trip["ready_by"], "min_pct": int(trip["target_pct"])}],
+            "active_until": first["end"],
+        }
     return {**plan, "plug_confirmed_empty": charger is not None}
 
 
@@ -148,6 +160,10 @@ def ev_plug_in_reminder(
     w = windows[0]
     start = datetime.fromisoformat(w["start"]).astimezone(now.tzinfo)
     delta = start.astimezone(UTC) - now.astimezone(UTC)
+    if car_plan.get("active_until") and now.astimezone(UTC) < datetime.fromisoformat(
+        car_plan["active_until"]
+    ).astimezone(UTC):
+        delta = max(delta, timedelta(0))
     if delta < timedelta(0) or delta > timedelta(hours=3):
         return None
 
@@ -181,10 +197,10 @@ def ev_plug_in_reminder(
         return {
             "key": "ev_plug_in",
             "title": title,
-            "body": f"Het laden begint volgens plan {when}. "
+            "body": f"Het laadadvies geldt {when}. "
             f"Doel {goal['min_pct']}% voor vertrek op {end:%d-%m om %H:%M}.",
             "confidence": "high" if empty else "medium",
-            "dedupe_key": f"ev_plug_in:{goal['ready_by']}:{start.date()}",
+            "dedupe_key": f"ev_plug_in:{goal['ready_by']}",
         }
     return {
         "key": "ev_plug_in",

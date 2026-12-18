@@ -302,6 +302,7 @@ def coordinate(
     wear: int = 0,
     discharge_efficiency: int = 1000,
     prefer_surplus: bool = False,
+    week_ahead: bool = False,
 ) -> Result:
     """Recompute from current stored energy. Never substitute this result for the live plan.
 
@@ -328,7 +329,7 @@ def coordinate(
         raise ValueError("Invalid battery constraints")
     if car.stored_wh >= car.target_wh:
         return Result("independent")
-    if not intervals or len(intervals) > (WEEK_QUARTERS if prefer_surplus else 192):
+    if not intervals or len(intervals) > (WEEK_QUARTERS if prefer_surplus or week_ahead else 192):
         return Result("unavailable")
     first = _utc(intervals[0].start)
     if (
@@ -391,6 +392,7 @@ def _solve(
     wear: int,
     discharge_efficiency: int,
     prefer_surplus: bool,
+    switch_profile: bool = False,
 ) -> Result:
     first = _utc(intervals[0].start)
     c_goal = car.target_wh * UNIT
@@ -406,7 +408,10 @@ def _solve(
     horizon = len(intervals)
     # Rank by site import first only in the solar-first simulation. The unchanged
     # cost objective remains the tie breaker. Prefer earlier surplus on equal prices.
-    states = {initial: ((0, 0, 0), (), horizon)}
+    # For separately verified switchable profiles cp encodes -1 or -3 while
+    # charging. Returning to zero requires the verified full idle interval.
+    phase_count = {sum(p): sum(w > 0 for w in p) for p in car.levels}
+    states = {initial: ((0, 0, 0, 0), (), horizon)}
     remaining = MAX_TRANSITIONS
     menu = [
         list(_choices(q, car, battery, connection if i == 0 else later, wear, discharge_efficiency))
@@ -428,6 +433,11 @@ def _solve(
             for step, price, dc, db in choices:
                 if dc and (cp > 0 or c >= c_goal or c + dc > car.capacity_wh * UNIT):
                     continue
+                next_cp = _cooldown(-1 if cp < 0 else cp, dc > 0, car.pause_quarters)
+                if dc and switch_profile:
+                    next_cp = -phase_count[step.car_w]
+                    if cp < 0 and cp != next_cp:
+                        continue
                 if db > 0 and (bp > 0 or b >= needed[i] or b + db > battery.capacity_wh * UNIT):
                     continue
                 if db < 0 and b + db < reserve_wh * UNIT:
@@ -435,7 +445,7 @@ def _solve(
                 key = (
                     c + dc,
                     b + db,
-                    _cooldown(cp, dc > 0, car.pause_quarters),
+                    next_cp,
                     _cooldown(bp, db > 0, battery.pause_quarters),
                 )
                 start = i if latest == horizon and (dc or db > 0) else latest
@@ -446,6 +456,7 @@ def _solve(
                     cost[0] + (max(0, net) if prefer_surplus else 0),
                     cost[1] + price,
                     cost[2] + (i * solar if prefer_surplus else 0),
+                    cost[3] + int(dc > 0 and cp >= 0) + int(db > 0 and bp >= 0),
                 )
                 prev = following.get(key)
                 if prev is None:

@@ -1089,6 +1089,40 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testJourneyPreview() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses = [("Portrait", []), ("Open", ["-UITestDivision", "-UITestFlat"]),
+                     ("Book", ["-UITestDivision"]), ("Tabletop", ["-UITestDivision", "-UITestHorizontal"])]
+        for (pose, flags) in poses {
+            let orientation: UIDeviceOrientation = pose == "Open" || pose == "Book" ? .landscapeLeft : .portrait
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            let car = tabButton(app, "Car")
+            XCTAssertTrue(car.waitForExistence(timeout: 10))
+            car.tap()
+            let preview = app.buttons["car.journey.compare"].firstMatch
+            XCTAssertTrue(preview.waitForExistence(timeout: 6))
+            let timeline = app.staticTexts["car.journey.timeline"].firstMatch
+            XCTAssertTrue(timeline.exists)
+            if orientation == .landscapeLeft && app.frame.width >= 850 {
+                XCTAssertLessThan(preview.frame.maxX, timeline.frame.minX)
+            }
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Journey-\(pose)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            preview.tap()
+            XCTAssertTrue(app.staticTexts["Preview only. Start charging yourself at the charger."].waitForExistence(timeout: 4))
+            preview.tap()
+            XCTAssertTrue(app.staticTexts["Advice only. You control the charger."].waitForExistence(timeout: 4))
+        }
+    }
+
+    @MainActor
     func testChargerReadings() throws {
         let app = XCUIApplication()
         let stamp = ISO8601DateFormatter().string(from: Date())

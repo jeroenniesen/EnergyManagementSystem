@@ -2206,7 +2206,28 @@ public struct ChargerReading: Codable, Equatable, Sendable {
     }
 }
 
+public struct CarJourney: Codable, Equatable, Sendable {
+    public struct Window: Codable, Equatable, Sendable, Identifiable {
+        public var id: String { start }
+        public let start, end, source: String
+        public let powerW, endPct: Double
+        public let costEur: Double?
+    }
+
+    public struct Option: Codable, Equatable, Sendable {
+        public let status, readyBy: String
+        public let finishAt, latestStart: String?
+        public let endPct, targetPct, solarKwh, gridKwh: Double
+        public let costEur: Double?
+        public let windows: [Window]
+    }
+
+    public let recommended, immediate: Option
+    public let limited, pricesComplete, homeComplete, solarComplete, batteryMaySupplyCar: Bool?
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var journey: CarJourney?
     public var chargingPhases: Int?
     public var minimumKw: Double?
     public var vehicleIssue: String?

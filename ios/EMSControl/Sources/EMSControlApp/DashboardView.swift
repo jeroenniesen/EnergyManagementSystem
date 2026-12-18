@@ -2976,7 +2976,7 @@ struct CarPanel: View {
                     .font(.footnote)
             }
 
-            if let advice = plan.advice, !advice.isEmpty, carPlan.soc?.stale != true {
+            if carPlan.journey == nil, let advice = plan.advice, !advice.isEmpty, carPlan.soc?.stale != true {
                 Text(dashboardStore.demoSessionActive ? String(localized: "Demo charging advice") : advice)
                     .font(.footnote)
                     .foregroundStyle(themeColor(theme.text))
@@ -3004,7 +3004,7 @@ struct CarPanel: View {
                     }
                     .padding(.top, 8)
                 } label: {
-                    Label("Charge windows", systemImage: "clock.arrow.circlepath")
+                    Label(carPlan.journey == nil ? "Charge windows" : "Weekly schedule without household use", systemImage: "clock.arrow.circlepath")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(themeColor(theme.text))
                 }

@@ -1,12 +1,70 @@
-# EV charge control — v2 specification (placeholder)
+# One car, one charger and the home battery
 
-> **Status: control not started — still a placeholder.** This is a deliberate stub so references
-> from `../SPEC.md` (§2, §6.4, §16, §18) resolve. EV charge *control* remains **out of scope until
-> this document is written**. What **has** shipped is a v1 **advisory/visual** layer (below) — the
-> Tesla is still a **read-only, planned-around load**, measured by the HomeWizard car meter
-> (`../SPEC.md §6.4`); nothing in v1 commands a charger or the car.
+## Release boundary
 
-The [Peblar Business roadmap](2026-12-18-peblar-business.md) describes the proposed validation and commissioning phases. It does not enable EV control.
+Version 0.24.0 ships advice and offline scheduling. The Mini does not send
+commands to a charger or car. Editing a departure writes a goal to EMS.
+Comparing an immediate start changes only the display. The installed battery
+controller, its overrides and its validation remain authoritative.
+
+## Live advice
+
+With EV advice enabled, a recent car charge level and a departure, the existing
+`GET /api/car/plan` response can include `journey`. Clients retain the weekly
+schedule and manual controls when the optional field is absent. A one-time
+departure replaces only the weekly occurrence on that date. Earlier trips
+remain first because the energy used while driving is unknown.
+
+- Recompute on read from the latest car level, settings, prices, forecasts,
+  effective charger cap and the same home projection used on the dashboard.
+  Each result carries an input fingerprint. It is not a write authorization.
+- Reserve projected home consumption and battery charging once. Ignore home
+  battery discharge as a source of car energy. Never compensate for a reduced
+  current limit. Replan when the observed limit changes. Site ceilings are
+  aggregate estimates and cannot establish instantaneous per-phase headroom.
+- Split time into real UTC quarters including partial boundaries. Estimate AC
+  energy including charging losses. Rank the known blocks by incremental
+  cost including forgone export. Use unknown rates only as provisional
+  coverage. Show grid purchases separately from opportunity cost. A missing
+  price for an import produces a null cost.
+- `recommended` and `immediate` share constraints. `latest_start` is a
+  forecast at the available cap. Neither readiness nor charging is guaranteed.
+  With missing home projection, use the expected load profile and flag the
+  missing battery forecast. Unknown solar contributes no power.
+- Use the existing plug reminder settings, three-hour lead and deduplication.
+  A configured reader must confirm unplugged with recent, warning-free data.
+  Without one, ask the driver to check the cable. Pause advice when away,
+  skipped or operating from stale charge data.
+
+## Verified profiles in offline simulation
+
+Run `python -m ems.shadow_sim --scenarios` and
+`python -m pytest ems/tests/test_joint_shadow.py ems/tests/test_car_advice.py`.
+The simulation optimizes both batteries together under their deadlines, the
+home reserve, phase and branch limits and the local balancer. Compare the
+existing solar-first profile with `Session.economic=True`. A separately
+verified single-phase profile permits a fixed alternative before charging.
+Changing phase count between charging blocks also requires an explicit
+`verified_switch_pause` in quarters, a verified idle connection and a
+validated power profile. The simulation enforces at least that many complete
+idle quarters. Its solar, mixed, grid and wait labels describe energy sources,
+not specific Peblar firmware commands. No profile is inferred from a model name.
+
+## Commissioning before future control
+
+Follow the [Peblar Business roadmap](2026-12-18-peblar-business.md).
+Verify firmware, installation limits, meter balance, management contract,
+authorization, session identity and existing schedules on site. Record a
+read-only baseline first. The charger owns local load balancing, RFID and
+business accounting. Keep the vehicle charge source separate.
+
+A future, separate write adapter requires explicit approval for a supervised
+trial and independent proof of temporary limits, read-back, safe expiry and
+each supported mode or phase transition. Reject stale or changed plans,
+warnings, mismatched sessions, unknown limits and unconfirmed writes. Never
+replay an old command after restart. Require an idle dwell before switching
+and test refusal, disconnection, duplicate requests and loss of the Mini.
+Require a further explicit approval before automatic operation.
 
 ## v1 advisory layer (exists today)
 
@@ -32,27 +90,3 @@ house-battery buy sizing stays on peak house load only). It:
 - **does not** inflate winter shortfall / `n_charge` / `target_soc`,
 - **does not** unblock B-17 / #105 (charger control) or B-71 / #106 (peak-protect EV optimizer),
 - **does not** change the car-guard or the single battery writer.
-
-Until this v2 control spec is written, do not implement EV control — #181 stays on the advisory side of the seam.
-
-### The v2 seam this leaves
-
-The planner's `slots` output (`start`, `kw`, `ac_kwh`, `for_deadline`, …) **is** the future control schedule: a charger driver would consume it behind the same intent→confirm pattern as the battery (single writer, dry-run first) once this spec exists (design doc, "v2 seam"). Everything below still needs to be worked out first — this stub is not yet that spec.
-
-## Why this is its own spec
-
-Controlling charging carries its own auth, safety, rate-limit, and UX complexity that would bloat the core HEMS spec. It is intentionally **not** a milestone of the main build plan (`../SPEC.md §15`).
-
-## Scope to specify here (when written)
-
-- **Access path** (pick one; see `../docs/api-reference.md` "Tesla Model Y"):
-  - **Tesla BLE** (ESP32 + `yoziru/esphome-tesla-ble`) — local, no fees, best for solar-surplus tracking; car must be in BLE range.
-  - **Tessie** (~$13/mo, HA core integration, handles signing) — zero hardware, remote reach.
-  - **Teslemetry** / **Tesla Fleet API** (official, command signing + self-hosted HTTP proxy).
-- **Commands & bounds:** `charge_start` / `charge_stop` / `set_charging_amps` / `set_charge_limit`; amp/limit min–max are **undocumented — read at runtime**, never hardcode.
-- **Safety / hygiene (mirror the battery contract):** coarse, **debounced** start/stop + amp steps with a **minimum dwell time**; never a fast loop — frequent amp changes wake the car, burn cloud credits, and hit rate limits (~30 cmd/min).
-- **Integration with the planner:** EV charging becomes a *controllable* load/intent (soak cheap/solar windows) rather than only a planned-around load; define how it interacts with the `BatteryIntent` plan, the §8.11 validator, and the dry-run gate.
-- **Fail-safe:** on any uncertainty, **stop commanding the car** and fall back to letting it charge on its own schedule — never worse than "no EMS".
-- **UX:** its own controls, explainability ("charging the car now because…"), and failure modes.
-
-*Until this is written, do not implement EV control.*

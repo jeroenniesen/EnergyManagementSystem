@@ -19,6 +19,7 @@ from ems.planner.joint import (
     _cooldown,
     _missing,
     _phases,
+    _solve,
     _utc,
     coordinate,
 )
@@ -51,6 +52,9 @@ class Session(Input):
     # Optional second verified profile for the same car and installation, before start.
     # This never follows from the cable state or the number of phases alone.
     verified_single_phase: tuple[Phases, ...] = ()
+    # Separate evidence is required for changing between two verified profiles.
+    verified_switch_pause: int | None = Field(default=None, ge=1, le=96)
+    economic: bool = False
     layout: Layout | None = None
     reserve_wh: int = Field(default=0, ge=0)
     discharge_efficiency: int = Field(default=1000, ge=1, le=1000)
@@ -293,12 +297,16 @@ def _auto_plan(s: Session, forecast):
             connection=profile.connection,
             reserve_wh=s.reserve_wh,
             discharge_efficiency=s.discharge_efficiency,
-            prefer_surplus=True,
+            prefer_surplus=not s.economic,
+            week_ahead=True,
         )
 
     def rank(result):
         steps = result.plan.steps
-        return sum(max(0, sum(x.grid)) for x in steps), result.plan.cost_eur
+        imported = sum(max(0, sum(x.grid)) for x in steps)
+        if s.economic:
+            return result.plan.cost_eur, imported
+        return imported, result.plan.cost_eur
 
     default = plan(s)
     link = s.connection
@@ -335,8 +343,35 @@ def _auto_plan(s: Session, forecast):
     if single.status == "feasible" and (
         default.status != "feasible" or rank(single) < rank(default)
     ):
-        return alt, single
-    return s, default
+        best = alt, single
+    else:
+        best = s, default
+    if (
+        not s.verified_switch_pause
+        or not s.economic
+        or single.status not in ("feasible", "conflict")
+        or len(s.car.levels) + len(levels) > 16
+        or any(sum(w > 0 for w in p) != 3 for p in s.car.levels)
+        or set(map(sum, levels)) & set(map(sum, s.car.levels))
+    ):
+        return best
+    # Both profiles were separately validated above. No hypothetical recovery,
+    # no change while charging and no power outside the measured per-phase cap.
+    car = replace(
+        s.car, levels=s.car.levels + levels,
+        min_w=min(s.car.min_w, alt.car.min_w),
+        pause_quarters=max(s.car.pause_quarters, s.verified_switch_pause),
+    )
+    mixed_link = replace(link, active_phases=None, recovery_phase_w=None)
+    mixed = _solve(
+        forecast, car, s.battery, mixed_link, mixed_link,
+        s.reserve_wh, 0, s.discharge_efficiency, False, switch_profile=True,
+    )
+    if mixed.status == "feasible" and (
+        best[1].status != "feasible" or rank(mixed) < rank(best[1])
+    ):
+        return s.model_copy(update={"car": car, "connection": mixed_link}), mixed
+    return best
 
 
 def _intent(result, forecast):
@@ -393,6 +428,9 @@ def compare(s: Session) -> dict:
         return out
     out["planned_phases"] = profile.connection.active_phases
     out["forecast_strategy"] = list(_intent(result, forecast))
+    phases = {sum(p): sum(w > 0 for w in p) for p in profile.car.levels}
+    for block, step in zip(out["forecast_strategy"], result.plan.steps, strict=True):
+        block["phases"] = phases.get(step.car_w)
     candidate = _score(profile, [(x.car_w, x.battery_w) for x in result.plan.steps])
     out["joint"] = candidate
     out["forecast_status"] = result.status

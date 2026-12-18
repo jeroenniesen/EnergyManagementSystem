@@ -5,6 +5,7 @@ import { locale, tr } from "./i18n";
 type Trip = { ready_by: string; min_pct: number };
 type Plan = {
   enabled: boolean; can_operate: boolean; next_trip_supported: boolean; trip_revision?: number;
+  journey?: import("./Journey").JourneyData;
   soc?: { soc_pct?: number; stale?: boolean }; next_trip?: Trip;
   plan?: { deadlines: (Trip & { feasible: boolean })[] };
 };
@@ -13,7 +14,7 @@ function localTime(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function SettingsTrip({ capacity, canEdit }: { capacity: number; canEdit: boolean }) {
+export function SettingsTrip({ capacity, canEdit, onSave }: { capacity: number; canEdit: boolean; onSave?: () => void }) {
   const [plan, setPlan] = useState<Plan>();
   const [time, setTime] = useState("");
   const [target, setTarget] = useState(80);
@@ -66,10 +67,15 @@ export function SettingsTrip({ capacity, canEdit }: { capacity: number; canEdit:
         const revision = plan.trip_revision ?? p.trip_revision;
         if (ok && !Number.isInteger(revision)) throw Error();
         if (ok) verify(revision);
-        show(ok ? tr("Dit doel is haalbaar.", "This target is feasible.")
+        const trip = p.journey?.recommended;
+        const risk = trip && Date.parse(trip.ready_by) === Date.parse(ready) && trip.status === "shortfall";
+        show(ok && risk ? tr("Met de huidige grens verwachten we " + trip.end_pct + "%. Je kunt het doel wel bewaren.",
+          "At the current limit we expect " + trip.end_pct + "%. You can still save the target.")
+          : ok ? tr("Dit doel is haalbaar.", "This target is feasible.")
           : tr("Kies een lager doel of vertrek later.", "Lower the target or leave later."));
       } else {
         show(method === "PUT" ? tr("Rit opgeslagen.", "Trip saved.") : tr("Weekschema hersteld.", "Schedule restored."));
+        onSave?.();
         refresh(n => n + 1);
       }
     } catch { show(tr("Controleer de vertrektijd en probeer opnieuw.", "Check the departure time and try again.")); }

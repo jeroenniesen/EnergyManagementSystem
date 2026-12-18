@@ -1,0 +1,135 @@
+import { useState } from "react";
+import { locale, tr } from "./i18n";
+import { Icon } from "./icons";
+import type { CarPlanResp } from "./CarCard";
+import { useReadingAge } from "./ChargerCard";
+import { SettingsTrip } from "./SettingsTrip";
+import vehicle from "./vehicle.svg?raw";
+import "./vehicle.css";
+
+type Energy = { grid_kwh: number; solar_kwh: number; cost_eur: number | null };
+type Window = Energy & {
+  start: string; end: string; end_pct: number; source: "solar" | "grid" | "mixed"; power_w: number;
+};
+type Option = Energy & {
+  status: "met" | "planned" | "incomplete" | "shortfall";
+  ready_by: string; latest_start?: string | null; finish_at: string | null; end_pct: number; target_pct: number; windows: Window[];
+};
+export type JourneyData = {
+  recommended: Option;
+  battery_may_supply_car?: boolean;
+  immediate: Option; limited: boolean; home_complete: boolean; prices_complete: boolean; solar_complete: boolean;
+};
+
+const pct = (n: number) => Math.floor(n + .00001) + "%";
+const amount = (n: number | null) => n == null ? "—" :
+  n.toLocaleString(locale(), { style: "currency", currency: "EUR" });
+function source(w: Window) {
+  if (w.source === "solar") return tr("Laden met de zon", "Solar charging");
+  if (w.source === "mixed") return tr("Zon en netstroom", "Solar and grid");
+  if ((w.cost_eur ?? 0) < 0) return tr("Negatieve stroomprijs", "Negative price");
+  return tr("Laden via het net", "Grid charging");
+}
+
+export function Journey({ data, plan, canEdit, refresh }: {
+  data: CarPlanResp; plan: JourneyData; canEdit: boolean; refresh: () => void;
+}) {
+  const [selected, select] = useState("now");
+  const [immediate, compare] = useState(false);
+  const [editing, edit] = useState(false);
+  const option = immediate ? plan.immediate : plan.recommended;
+  const timeZone = data.time_zone;
+  const when = (t: string) => new Date(t).toLocaleString(locale(), {
+    timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  const w = option.windows.find(x => x.start === selected);
+  const departure = selected === "departure";
+  const preview = !!w || departure;
+  const stamp = w?.start ?? (departure ? option.ready_by : new Date().toISOString());
+  const hour = Number(new Date(stamp).toLocaleString("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }));
+  const soc = data.soc!.soc_pct;
+  const current = w?.end_pct ?? (departure ? option.end_pct : soc);
+  const state = data.charger?.state;
+  const { fresh } = useReadingAge(data.charger);
+  const live = fresh && !data.charger?.warning && ["charging","connected","unplugged"].includes(state ?? "");
+  const connected = live && state !== "unplugged";
+  const charging = connected && state === "charging";
+  const first = option.windows[0];
+  const total = option.solar_kwh + option.grid_kwh;
+  const status = !live ? tr("Aansluiting onbekend", "Plug status unknown")
+    : !connected ? tr("Niet aangesloten", "Unplugged")
+    : charging ? tr("De auto laadt", "Charging") : tr("Aangesloten", "Connected");
+  const constrained = plan.limited && option.status === "shortfall";
+  const title = constrained ? tr("Laden is tijdelijk beperkt", "Charging is currently limited")
+    : option.status === "met" ? tr("Je hebt genoeg voor vertrek", "Ready to leave")
+    : option.status === "shortfall" ? tr("Je doel komt in gevaar", "You may miss your target")
+    : option.status === "incomplete" ? tr("Je plan is nog niet compleet", "Your plan is incomplete")
+    : tr("Je laadplan tot vertrek", "Your charging plan");
+  const detail = constrained ? tr("Bij deze grens haal je ", "At this limit you can reach ") + pct(option.end_pct)
+    : option.status === "met" ? tr("Laden is niet nodig.", "No charging needed.")
+    : option.status === "shortfall" ? tr("Kies een lager doel of vertrek later.", "Set a lower target or leave later.")
+    : option.status === "incomplete" ? tr("We rekenen opnieuw zodra er meer gegevens zijn.", "We’ll update as more data arrives.")
+    : option.finish_at ? tr("Verwacht klaar", "Estimated ready") + " · " + when(option.finish_at) : "";
+  const solar = w?.source === "solar";
+  const activity = charging && !preview || !!w;
+  const guidance = immediate ? tr("Vergelijking. Start het laden zelf bij de laadpaal.", "Preview only. Start charging yourself at the charger.")
+    : plan.limited && fresh ? tr("De laadpaal begrenst nu het vermogen. We rekenen met die lagere grens.", "Your charger is limiting power. The estimate uses that lower limit.")
+    : first && live && !connected ? tr("Sluit de auto aan vóór ", "Plug in before ") + when(first.start)
+    : tr("EMS geeft advies. Je bedient zelf de laadpaal.", "Advice only. You control the charger.");
+  return <section className="ride" data-testid="journey">
+    <div className="ride-hero">
+      <small><Icon name="car"/> {status} · {tr("Alleen advies", "Advice only")}</small>
+      <h2>{title}</h2>
+      <div>{detail}</div>
+      {/* Only the bundled, static illustration is injected. */}
+      <div className={"scene" + (activity ? " running" : connected || departure ? "" : " off")}
+        data-sky={!solar && (hour < 7 || hour >= 19) ? "night" : w?.source === "grid" ? "cloud" : "day"}
+        dangerouslySetInnerHTML={{ __html: vehicle }}/>
+      <div className="ride-readout" aria-live="polite">
+        {preview ? <button onClick={()=>select("now")}>{tr("Terug naar nu", "Back to now")} · {when(w?.end ?? option.ready_by)}</button>
+          : first ? <span>{tr("Startadvies", "Suggested start")} · {when(first.start)}</span> : status}
+      </div>
+      <div className="ride-between"><strong>{preview ? tr("Verwacht", "Expected") : tr("Nu", "Now")} {pct(current)}</strong>
+        <span>{tr("Doel","Target")} {pct(option.target_pct)}</span></div>
+      <div className="ride-level"><i style={{width:pct(current)}}/><b style={{left:pct(option.target_pct)}}/></div>
+      <div className="ride-actions">
+        {canEdit && data.next_trip_supported && <button aria-expanded={editing} onClick={()=>edit(!editing)}>
+          <Icon name="planner"/>{tr("Vertrek aanpassen","Edit departure")}</button>}
+        {plan.recommended.status !== "met" && <button aria-pressed={immediate} onClick={()=>{compare(!immediate);select("now");}}>
+          <Icon name="bolt"/>{immediate ? tr("Terug naar plan", "Back to plan") : tr("Nu laden bekijken","Preview charging now")}</button>}
+      </div>
+      {editing && <SettingsTrip canEdit={canEdit} capacity={0} onSave={()=>{edit(false); refresh();}}/>}
+      <p role="status">{guidance}</p>
+      <div className="ride-between"><span>{plan.battery_may_supply_car ? tr("Netkosten zonder thuisbatterij", "Grid cost without battery support") : tr("Netkosten", "Grid cost")} <strong>{amount(option.cost_eur)}</strong></span>
+        <span>{tr("Eigen zon","Own solar")} <strong>{total ? pct(100*option.solar_kwh/total) : "—"}</strong></span></div>
+      <details><summary>{tr("Bekijk berekening","View estimate")}</summary>
+        {option.latest_start && <p>{tr("Uiterlijk starten","Latest start")} · {when(option.latest_start)}</p>}
+        {option.grid_kwh.toFixed(2)} kWh {tr("net","grid")} + {option.solar_kwh.toFixed(2)} kWh {tr("zon","solar")}.
+        {" "}{tr("Netkosten zijn exclusief gemiste terugleververgoeding.", "Grid costs exclude forgone export earnings.")}
+        {!plan.solar_complete && tr(" Ontbrekende zon telt niet mee.", " Missing solar forecasts are excluded.")}
+        {!plan.home_complete && tr(" De thuisbatterij is deels onbekend.", " Home battery forecast incomplete.")}
+      </details>
+    </div>
+    <div className="ride-track">
+      <div className="ride-between"><h3>{tr("Tot je vertrek","Until departure")}</h3>{when(option.ready_by)}</div>
+      {!plan.prices_complete && <p>{tr("Nog niet alle tarieven zijn bekend.", "Some prices are still unknown.")}</p>}
+      <div className="ride-list">
+        <button aria-pressed={!preview} onClick={()=>select("now")}><Icon name="activity"/>
+          <span>{tr("Nu","Now")}<small>{status}</small></span>{pct(soc)}</button>
+        {option.windows.map(x=><button key={x.start} aria-pressed={w===x} onClick={()=>select(x.start)}>
+          <Icon name={x.source === "solar" ? "solar" : "bolt"}/>
+          <span>{source(x)}<small>{when(x.start)} – {when(x.end)}</small></span>{pct(x.end_pct)}
+        </button>)}
+        <button aria-pressed={departure} onClick={()=>select("departure")}><Icon name="flag"/>
+          <span>{tr("Vertrek", "Departure")}<small>{when(option.ready_by)}</small></span>{pct(option.end_pct)}</button>
+      </div>
+      <div className="ride-why" aria-live="polite">{w ? <>
+        <strong>{source(w)} · {(w.power_w/1000).toFixed(1)} kW</strong>
+        <p>{when(w.end)} · {pct(w.end_pct)} · {amount(w.cost_eur)}</p>
+      </> : <><strong>{tr("Waarom dit plan?", "Why this plan?")}</strong>
+        <p>{immediate ? tr("Je ziet het vroegste laadmoment binnen de grenzen van je huis.", "This shows the earliest charging within your home limits.")
+        : tr("Eerst reserveren we stroom voor je huis en thuisbatterij. Daarna vergelijken we wat laden kost met wat terugleveren oplevert.",
+          "We reserve power for your home and battery first, then compare charging costs with export earnings.")}</p></>}</div>
+    </div>
+  </section>;
+}
