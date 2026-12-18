@@ -1,0 +1,50 @@
+# Fasen 25–30 voor de Peblar Business
+
+Voorstel van 18 december 2026. De Home-wijziging staat hier los van. Deze planning activeert geen aansturing. De bestaande [EV-specificatie](v2-ev-control.md) en de bevoegdheden voor schrijven blijven gelden totdat we de interface en uitvalproeven hebben vastgelegd.
+
+## Uitgangspunt
+
+[De EV-planner](../ems/ev_planner.py) kiest nu betaalbare kwartieren met een vast laadvermogen. [Het weekschema](../ems/ev_schedule.py) levert vertrektijden en minimale percentages. [De sessieberekening](../ems/ev_session.py) gebruikt een handmatig ingevoerde accustand en gemeten energie. [De batterijregeling](../ems/control/service.py) reageert op gemeten autoverbruik. Behoud dit als adviesmodus voor iedere installatie zonder een bestuurbare laadpaal.
+
+[De Business](https://peblar.com/chargers/business) ondersteunt dynamische lastverdeling, MID-meting en een OCPP-backoffice. Peblar beschrijft [lokale toegang met REST en Modbus TCP](https://support.peblar.com/hc/en-gb/articles/35386010277138-How-do-I-use-the-Modbus-and-REST-API). Verifieer de precieze mogelijkheden en beperkingen voor het geleverde model, de firmware en het beheercontract. Zie ook de [documentatie voor ontwikkelaars](https://developer.peblar.com/) en [firmwarewijzigingen](https://peblar.com/downloads).
+
+## 25 · Inventarisatie en simulatie vóór levering
+
+De [installatiekaart en protocolvergelijking](peblar-commissioning.md) en de [offline simulator](../ems/peblar_sim.py) zijn beschikbaar. Bevestiging van de installatiegegevens volgt bij levering.
+
+- Leg de geïnstalleerde aansluitwaarden per fase, laadgroep, fasevolgorde, meetbron, lokale begrenzing, voertuiglimieten en eventuele backoffice vast. Laat installatiegrenzen door de installateur bevestigen.
+- Breng per interface in kaart wat leesbaar en schrijfbaar is. Controleer autorisatie, actuele aansluitstatus, stroom per fase, sessie-energie, ingestelde en effectieve limiet, tijdelijke begrenzing, terugvalgedrag en conflicten met andere schema’s. Kies na verificatie één lokaal schrijfpad.
+- Bouw een simulator met dezelfde interface voor losgekoppeld, aangesloten, wachtend op autorisatie, laden, gepauzeerd, vol, geblokkeerd en communicatiefout. Een nulmeting bewijst geen van die toestanden.
+- Klaar wanneer onbekende mogelijkheden standaard tot alleen advies leiden en simulaties geen productiecommando kunnen versturen.
+
+## 26 · Alleen uitlezen na installatie
+
+- Toon op web en iOS het beschikbare laadvermogen, de sessie en de herkomst en ouderdom van de metingen. Controleer over meerdere sessies de kWh van Peblar tegen de bestaande HomeWizard-meter. Kies één primaire meetbron, gebruik de andere ter controle. Tel het autoverbruik precies één keer in de huisbalans.
+- Houd de accustand van de auto apart van de kWh op de laadpaal. Toon bron en onzekerheid. Vraag bij een verouderde schatting om een nieuw startpercentage of een doel in toe te voegen kWh.
+- Klaar wanneer aansluiten, autoriseren, onderbreken, hervatten, uitpluggen en een herstart tot dezelfde sessietotalen leiden. Controleer eventuele zakelijke registratie.
+
+## 27 · Eén plan voor huis, batterij en auto
+
+Bereken per kwartier een vermogensbalans. Netto afname is het huisverbruik zonder auto en batterij, plus de auto en het laden van de thuisbatterij, min zon en ontlading. Houd de limieten per fase apart van de kostenberekening in kWh. Eén kWh zonnestroom kan maar één bestemming krijgen.
+
+1. Respecteer lokale beveiligingen, beschikbare fasen, voertuig- en laadpaallimieten, de thuisreserve, autorisatie, handmatige keuzes en expliciete prijsgrenzen. Modelleer minimaal stabiel laadvermogen, laadverlies en schakelpauzes. Plan alleen geverifieerde mogelijkheden.
+2. Reserveer genoeg haalbare kwartieren voor het vertrekdoel én het ingestelde thuisdoel. Reken terug vanaf beide deadlines. Bereken de laatst haalbare start op basis van resterende capaciteit per tijdvak. Toon een conflict direct met de verwachte tekorten en laat de gebruiker kiezen bij onverenigbare doelen.
+3. Minimaliseer vervolgens de totale kosten van import, misgelopen terugleveropbrengst en batterijgebruik. Behoud de bescherming tegen onbedoeld ontladen van de thuisbatterij naar de auto. Geef de auto geen toegang tot opgeslagen energie op basis van alleen een gunstige prijs.
+4. Herplan op basis van gemeten voortgang, gewijzigde vertrektijd, nieuw tarief, fasebeperking of uitval. Compenseren voor een tekort mag nooit een expliciete grens verruimen. Laat de snelle lokale lastverdeling onafhankelijk van deze kwartierplanning werken.
+
+Voorbeeld voor een regressietest. De auto vraagt 18 kWh aan de laadpaal vóór 07.00 uur. De thuisbatterij vraagt 4 kWh vóór 04.30 uur. Er is van 02.00 tot 04.00 uur 9 kW beschikbaar en van 04.00 tot 05.00 uur nog 6 kW. Test in een vereenvoudigd model zonder verliezen of fasebeperkingen dat samen 22 kWh in 24 kWh past, terwijl de goedkoopste twee uur alleen onvoldoende zijn. Verlaag daarna het laatste uur tot 2 kW. Nu moet EMS vóór het laden minstens 2 kWh tekort melden. Controleer de planner voor kleine gevallen tegen volledige enumeratie.
+
+## 28 · Meedraaien zonder commando’s
+
+Vergelijk EMS met het bestaande laadadvies op dezelfde meetreeksen. Meet per sessie het vertrekresultaat, thuisdoel, netkosten, zonnestroom, piekstroom per fase en aantal schakelingen. Simuleer ook een late aansluiting, ontbrekende tarieven, wegvallende zon, een tweede grote verbruiker, zomer- en wintertijd en een herstart. Eis geen grensoverschrijdingen, geen dubbeltelling en zichtbare waarschuwingen bij onhaalbaarheid.
+
+## 29 · Beperkte proef met toestemming
+
+- Werk eerst de specificatie voor bediening uit. Alleen een geautoriseerde actieve sessie mag worden begrensd. Laat RFID, verrekening en sessiebeheer bij de bevoegde partij. Bewaak dubbele sturing door auto, laadpaal, EMS en backoffice.
+- Begin met een tijdelijke stroomlimiet als deze aantoonbaar terugvalt bij uitval. Controleer de teruggelezen limiet en het werkelijke vermogen, voorkom herhaalde commando’s, respecteer wachttijden en log elk besluit. Test communicatieverlies en herstart met toezicht. Houd lokale lastverdeling en installatiebeveiliging actief.
+- Geen automatische bediening bij onduidelijk eigenaarschap, ontbrekende actuele data of onbewezen herstelgedrag. Een gestopte EMS mag de auto niet ongemerkt geblokkeerd laten. Verifieer het verlopen van oude limieten ook bij een uitgeschakelde Mac mini.
+- Alleen na geslaagde proeven en expliciete keuze van de gebruiker automatische bediening toelaten. Adviesmodus en lokale bediening blijven beschikbaar.
+
+## 30 · Dagelijks gebruik op web, iPhone en Duo
+
+Op Home blijft de auto één meetpunt. Toon alleen een waarschuwing als ingrijpen zin heeft. In Auto kiest de gebruiker vertrektijd, doel en eventueel direct laden binnen de toegestane grenzen. Laat in Mijn dag zien wanneer en waarom de auto laadt of wacht, met dezelfde tijdselectie als het huis. Maak duidelijk onderscheid tussen verwacht, gemeten en door de laadpaal bevestigd. Splits de eigen energiekosten en eventuele zakelijke vergoeding. Controleer meldingen, toegankelijkheid, schermrotatie en terugkeer naar adviesmodus vóór brede uitrol.

@@ -6,6 +6,8 @@
 > Tesla is still a **read-only, planned-around load**, measured by the HomeWizard car meter
 > (`../SPEC.md §6.4`); nothing in v1 commands a charger or the car.
 
+The [Peblar Business roadmap](2026-12-18-peblar-business.md) describes the proposed validation and commissioning phases. It does not enable EV control.
+
 ## v1 advisory layer (exists today)
 
 Design: [`../docs/superpowers/specs/2026-07-12-ev-charging-design.md`](superpowers/specs/2026-07-12-ev-charging-design.md); spec summary: `../SPEC.md` §16 "EV charging advice (v1: visual only)". Modules:
