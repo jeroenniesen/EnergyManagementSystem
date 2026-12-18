@@ -221,7 +221,10 @@ class Monitor:
         finally:
             close = getattr(self.reader, "close", None)
             if close is not None:
-                close()
+                try:
+                    close()
+                except Exception:
+                    _log.warning("Charger reader could not be closed")
 
     def snapshot(self, now: datetime) -> dict:
         r = self.latest

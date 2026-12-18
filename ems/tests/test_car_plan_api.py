@@ -360,3 +360,28 @@ def test_one_time_trip_rejects_bad_dates_and_an_unreachable_save(tmp_path):
         assert not preview.json()["plan"]["deadlines"][0]["feasible"]
         assert c.put("/api/car/next-trip", json=draft).status_code == 409
         assert c.get("/api/car/plan").json()["needs_schedule"] is True
+
+
+def test_car_advice_survives_absent_or_offline_charger(tmp_path):
+    from ems.charger_monitor import Monitor
+    from ems.sources.charger import Reading, State
+
+    app = _app(tmp_path)
+    with TestClient(app) as c:
+        c.post("/api/settings", json={
+            "ev.advice_enabled": True, "ev.schedule": json.dumps(_all_days_enabled()),
+            "ev.battery_kwh": 60.0, "ev.charger_kw": 7.0,
+        })
+        c.post("/api/car/soc", json={"pct": 30})
+        before = c.get("/api/car/plan").json()
+        assert "charger" not in before
+        monitor = Monitor(None, None, None, driver="example", label="Example")
+        monitor.latest = Reading(State.OFFLINE)
+        app.state.charger = monitor
+        after = c.get("/api/car/plan").json()
+        assert after["charger"]["state"] == "offline"
+        assert "power_w" not in after["charger"]
+        for result in (before, after):
+            assert result["effective_kw"] == 7.0
+            assert result["plan"]["soc"] == 30
+            assert result["plan"]["deadlines"][0]["required_kwh"] == 30

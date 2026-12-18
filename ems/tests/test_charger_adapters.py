@@ -66,3 +66,14 @@ def test_no_charger_returns_original_advice_even_for_legacy_configuration(monkey
         response = client.get("/api/car/plan")
         assert response.status_code == 200 and "charger" not in response.json()
         assert response.json()["enabled"] is False
+
+
+def test_optional_adapter_failure_is_isolated(monkeypatch, caplog):
+    def broken(env):
+        raise RuntimeError("sensitive-placeholder")
+
+    monkeypatch.setitem(ADAPTERS, "broken", Adapter("Other meter", broken))
+    m = configured_monitor("live", None, None, env={"EMS_CHARGER_DRIVER": "broken"})
+    assert m.reader is None
+    assert m.snapshot(datetime.now(UTC))["state"] == "unknown"
+    assert "sensitive-placeholder" not in caplog.text

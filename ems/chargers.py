@@ -50,8 +50,9 @@ def configured_monitor(
         return None
     try:
         reader = adapter.connect(env)
-    except ValueError:
-        _log.warning("Invalid read-only charger configuration")
+    except Exception:
+        # A failing optional adapter must not block startup or log its configuration.
+        _log.warning("Read-only charger could not be initialized")
         reader = None
     return Monitor(
         reader,
