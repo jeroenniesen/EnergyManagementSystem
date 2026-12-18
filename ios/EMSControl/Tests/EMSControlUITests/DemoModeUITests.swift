@@ -294,6 +294,78 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testHousePostures() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for mode in ["-UITestOffset", "-UITestHorizontal", "-UITestNarrowPane", "-UITestFlat"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["EMS_UI_DEMO"] = "1"
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UITestDivision", mode]
+            XCUIDevice.shared.orientation = .portrait
+            app.launch()
+            let open = app.buttons["dashboard.settings"]
+            XCTAssertTrue(open.waitForExistence(timeout: 10))
+            open.tap()
+            let house = app.buttons["settings.house"]
+            XCTAssertTrue(house.waitForExistence(timeout: 6))
+            house.tap()
+            if mode == "-UITestOffset" || mode == "-UITestFlat" {
+                XCUIDevice.shared.orientation = .landscapeLeft
+            }
+            let grid = app.buttons["house.node.grid"].firstMatch
+            XCTAssertTrue(grid.waitForExistence(timeout: 5))
+            grid.tap()
+            let name = app.textFields["Name"].firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 5), mode)
+            if mode == "-UITestHorizontal" {
+                XCTAssertLessThan(grid.frame.maxY, name.frame.minY)
+            } else if mode == "-UITestNarrowPane" {
+                XCTAssertTrue(app.buttons["house.back"].exists)
+            } else if app.frame.width > 760 {
+                XCTAssertLessThan(grid.frame.maxX, name.frame.minX)
+            }
+            capturePage(app, name: "House " + mode)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testHouseSettings() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let settings = app.buttons["dashboard.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let house = app.buttons["settings.house"]
+        XCTAssertTrue(house.waitForExistence(timeout: 5))
+        house.tap()
+        let car = app.buttons["house.node.car"].firstMatch
+        XCTAssertTrue(car.waitForExistence(timeout: 6))
+        capturePage(app, name: "Mijn huis")
+        car.tap()
+        let tab = app.buttons["Load balancing"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 4))
+        tab.tap()
+        let balance = app.switches["house.balance"].firstMatch
+        XCTAssertTrue(balance.waitForExistence(timeout: 4))
+        balance.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.5)).tap()
+        XCTAssertEqual(balance.value as? String, "0")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(balance.waitForExistence(timeout: 5))
+        capturePage(app, name: "Huis liggend")
+        XCUIDevice.shared.orientation = .portrait
+        let save = app.buttons["house.save"].firstMatch
+        if !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(save.waitForExistence(timeout: 4))
+        save.tap()
+        XCTAssertTrue(car.waitForExistence(timeout: 4))
+    }
+
+    @MainActor
     func testInstallationSettingsInDutch() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -315,7 +387,7 @@ final class DemoModeUITests: XCTestCase {
         let done = app.buttons["Klaar"].firstMatch
         if done.isHittable { done.tap() }
         let save = app.buttons["installation.save"]
-        if !save.exists || !save.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !save.exists || !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.waitForExistence(timeout: 3))
         save.tap()
         XCTAssertTrue(app.staticTexts["installation.message"].firstMatch.waitForExistence(timeout: 3))

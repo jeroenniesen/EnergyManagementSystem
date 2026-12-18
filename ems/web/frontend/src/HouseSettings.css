@@ -1,0 +1,276 @@
+.hh-wrap,
+.hh-wrap fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.hh-wrap {
+  container-type: inline-size;
+  width: 100%;
+  font-size: 15px;
+}
+.hh-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 16px;
+  align-items: start;
+}
+.hh-panel {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  min-width: 0;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.hh-state,
+.hh-line,
+.hh-actions,
+.hh-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hh-state {
+  color: var(--muted);
+  font-size: 14px;
+}
+.hh-wrap button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.hh-wrap button:hover {
+  background: var(--panel-2);
+}
+.hh-wrap button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.hh-wrap .hh-link {
+  color: var(--accent-text);
+  font-size: 14px;
+}
+.hh-tree {
+  padding: 0 10px 12px;
+  overflow: hidden;
+  text-align: center;
+}
+.hh-hero {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0 10px 18px;
+  margin: 0 -10px 10px;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--accent) 10%, var(--panel)),
+    color-mix(in srgb, var(--winter) 16%, var(--panel))
+  );
+}
+.hh-hero img {
+  width: 58%;
+  max-height: 144px;
+  object-fit: contain;
+}
+.hh-hero strong {
+  display: block;
+  font-size: clamp(20px, 4cqw, 30px);
+  letter-spacing: -0.04em;
+}
+.hh-wrap ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.hh-wrap li {
+  position: relative;
+}
+.hh-wrap ul ul {
+  padding-left: 22px;
+}
+.hh-wrap ul ul.hh-flat {
+  padding-left: 0;
+}
+.hh-wrap ul ul:not(.hh-flat) > li:before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -12px;
+  height: 40px;
+  width: 10px;
+  border-bottom: 1px solid var(--muted);
+  border-left: 1px solid var(--muted);
+  border-radius: 0 0 0 6px;
+}
+.hh-wrap ul ul:not(.hh-flat) > li:not(:last-child):after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 24px;
+  bottom: 0;
+  border-left: 1px solid var(--muted);
+}
+.hh-wrap .hh-node {
+  width: 100%;
+  min-height: 58px;
+  padding: 8px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.hh-wrap svg {
+  color: var(--accent-text);
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.hh-wrap .hh-node[data-current="true"],
+.hh-note {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+.hh-wrap .hh-node[data-current="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.hh-node span {
+  min-width: 0;
+  flex: 1;
+}
+.hh-node small,
+.hh-hero small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.hh-node strong {
+  white-space: nowrap;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.hh-wrap h3 {
+  display: flex;
+  gap: 10px;
+  font-size: 21px;
+  align-items: center;
+  margin: 0 0 14px;
+}
+.hh-tabs {
+  background: var(--bg);
+  border-radius: 24px;
+  gap: 2px;
+  padding: 3px;
+}
+.hh-tabs button {
+  flex: 1;
+  font-size: 14px;
+  border-radius: 22px;
+}
+.hh-tabs button[aria-pressed="true"] {
+  background: var(--panel-2);
+  font-weight: 600;
+}
+.hh-line {
+  min-height: 54px;
+  padding: 7px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.hh-line > span {
+  color: var(--muted);
+}
+.hh-line input[type="text"],
+.hh-line select {
+  margin-left: auto;
+  max-width: 60%;
+  padding: 7px;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel-2);
+  font: inherit;
+}
+.hh-note,
+.hh-warning {
+  padding: 14px;
+  border-radius: 14px;
+  margin: 14px 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.hh-warning {
+  background: var(--summer-tint);
+  color: var(--amber-text);
+}
+.hh-actions {
+  margin-top: 14px;
+}
+.hh-wrap .hh-primary {
+  background: var(--accent);
+  color: #082c28;
+  font-weight: 650;
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: 28px;
+}
+.hh-wrap .hh-primary:hover {
+  background: var(--accent);
+  filter: brightness(1.06);
+}
+.hh-bar {
+  background: var(--line);
+  border-radius: 5px;
+  height: 8px;
+  overflow: hidden;
+}
+.hh-bar i {
+  display: block;
+  background: var(--accent);
+  height: 100%;
+}
+.hh-wrap .hh-compact {
+  display: none;
+}
+@container (max-width:670px) {
+  .hh-grid {
+    display: block;
+  }
+  .hh-grid[data-deep="false"] .hh-editor,
+  .hh-grid[data-deep="true"] .hh-tree {
+    display: none;
+  }
+  .hh-wrap .hh-compact {
+    display: flex;
+    justify-content: center;
+  }
+  .hh-compact .hh-actions {
+    justify-content: center;
+  }
+  .hh-wrap ul ul {
+    padding-left: 15px;
+  }
+  .hh-wrap .hh-node {
+    font-size: 14px;
+  }
+  .hh-wrap .hh-line input[type="text"],
+  .hh-wrap .hh-line select {
+    font-size: 16px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .hh-panel.hh-editor {
+    padding: 12px;
+  }
+}

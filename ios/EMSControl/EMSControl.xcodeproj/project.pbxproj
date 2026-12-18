@@ -78,6 +78,7 @@
 		CD16B10097A0B8BFE39572F4 /* RemoteAccessSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0764BBE9AAE8A80903D3E5C /* RemoteAccessSession.swift */; };
 		CE05537D943C4DEF4E95F80E /* demo-chat.json in Resources */ = {isa = PBXBuildFile; fileRef = 994E14FBDEF1C0F89AC9E28C /* demo-chat.json */; };
 		CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */; };
+		AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8C844305CCE0EEA69787FC /* HouseView.swift */; };
 		E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0AC2E7317FE30511BC284A /* InstallationView.swift */; };
 		D26583CB40FD4B9525AF4F6A /* CarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE8E5DCF24A00DA770185CB /* CarStore.swift */; };
 		E005E8BEA27D7DC28E23E898 /* HomeAwayRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */; };
@@ -85,6 +86,7 @@
 		E4324AC3E37934CFA4C5AE74 /* CarTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666215802737C6356279F9E7 /* CarTab.swift */; };
 		EDDA8DBD9BE38004CAF9859F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */; };
 		EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720F711D71B00AC0F6976700 /* APIClient.swift */; };
+		1D68E7E37A81A7AAA8368CC3 /* HouseLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */; };
 		B222E451A3E6A4EA04488E39 /* InstallationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */; };
 		EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CB1980979D24B5EA49FBE4 /* AppShellView.swift */; };
 		EFA5ACD0736F79C893952204 /* RelayPushStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28B8670ED00B514825EF50B /* RelayPushStore.swift */; };
@@ -206,6 +208,7 @@
 		6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushAppDelegate.swift; sourceTree = "<group>"; };
 		6DB935CCB5A775854090C566 /* DashboardFailureState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardFailureState.swift; sourceTree = "<group>"; };
 		720F711D71B00AC0F6976700 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseLayout.swift; sourceTree = "<group>"; };
 		AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationSettings.swift; sourceTree = "<group>"; };
 		78E410739D2A3710496D0625 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		90A941161F704741AAA5292F /* MyDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
@@ -246,6 +249,7 @@
 		D67C23D760E95D0FF0683E03 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		9D8C844305CCE0EEA69787FC /* HouseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseView.swift; sourceTree = "<group>"; };
 		2C0AC2E7317FE30511BC284A /* InstallationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationView.swift; sourceTree = "<group>"; };
 		D934C791ABD074D7BA3D403E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
@@ -337,6 +341,7 @@
 			children = (
 				00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */,
 				720F711D71B00AC0F6976700 /* APIClient.swift */,
+				A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */,
 				AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */,
 				1D3B16B76FC1CFD5E7268D3F /* AppLinks.swift */,
 				7AE8E5DCF24A00DA770185CB /* CarStore.swift */,
@@ -417,6 +422,7 @@
 				DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */,
 				66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */,
 				D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */,
+				9D8C844305CCE0EEA69787FC /* HouseView.swift */,
 				2C0AC2E7317FE30511BC284A /* InstallationView.swift */,
 				3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */,
 				8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */,
@@ -680,6 +686,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */,
+				1D68E7E37A81A7AAA8368CC3 /* HouseLayout.swift in Sources */,
 				B222E451A3E6A4EA04488E39 /* InstallationSettings.swift in Sources */,
 				4E695D73A60245B409F24E62 /* ActivityStore.swift in Sources */,
 				4B351738F06D0BB6B022CC2D /* AppLinks.swift in Sources */,
@@ -745,6 +752,7 @@
 				09F6ED871C4835B8457D1C3A /* PushRegistration.swift in Sources */,
 				93CC80AA8A26D6C53AD09D0E /* PushSettingsSection.swift in Sources */,
 				CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */,
+				AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */,
 				E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */,
 				F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */,
 				3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */,

@@ -836,6 +836,20 @@ First-class alerts (UI badges + optional HA binary_sensors): **prices stale**, *
 
 ---
 
+## 9.4 Home layout (phase 27.5)
+
+The local [home configurator](docs/huisconfigurator.md) models one P1 root, nested meters and
+appliances. Each flow has one primary reading. A charger can have a second reading for comparison.
+Apply §4 signs, subtract only immediate children, and exclude stale or missing inputs.
+Unmetered heating remains part of general demand. Unknown phase limits stay unknown.
+Never apply a suggested connection without the resident choosing it.
+
+Web and iOS share a revisioned draft, confirmed layout and previous version in the settings store.
+Only administrators may save or confirm. Recheck measurements at confirmation. One charger
+monitoring the entire house maps to the existing home load balancing preference. Local group limits,
+phase limits, heating and comfort information are descriptive. No commands, planner changes or new
+control permissions follow from confirming a layout. Shadow comparison belongs to phase 28.
+
 ## 10. *(reserved — observability merged into §9)*
 
 ---

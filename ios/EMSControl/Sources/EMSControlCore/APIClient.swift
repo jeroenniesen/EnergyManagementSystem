@@ -408,6 +408,28 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
     }
 
+    public func houseLayout(_ action: HouseAction? = nil, current: HouseSnapshot? = nil,
+                            layout: HouseLayout? = nil) async throws -> HouseSnapshot {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        var request = URLRequest(url: url("api/settings/house"))
+        if let action {
+            guard !usesDeviceAuthentication, let current, current.editable, let layout else {
+                throw RemoteAccessFailure.homeLoginRequired
+            }
+            struct Change: Encodable {
+                let action: HouseAction
+                let revision: Int
+                let layout: HouseLayout
+            }
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(Change(action: action, revision: current.revision, layout: layout))
+        }
+        let bytes = try await send(request)
+        // Meter IDs are opaque and may contain underscores.
+        return try JSONDecoder().decode(HouseSnapshot.self, from: bytes)
+    }
+
     public func fetchInstallation() async throws -> InstallationSettings {
         guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
         let access: InstallationSettings.Access

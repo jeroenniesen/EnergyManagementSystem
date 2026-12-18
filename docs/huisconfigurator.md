@@ -1,8 +1,64 @@
-# Mijn huis · ontwerpvoorstel vóór fase 28
+# Mijn huis · fase 27.5
+
+## Beschikbaar in Instellingen
+
+Open **Mijn huis** op het lokale netwerk. Geef de meters namen en kies per apparaat achter welke meter het zit. Kies **Concept bewaren** om op het andere apparaat verder te gaan. Tijdens bewerken blijft de bevestigde versie bewaard. **Controleer indeling** ververst de metingen. **Indeling bevestigen** controleert opnieuw en bewaart de vorige versie met ingangsdatum.
+
+De configurator gebruikt bestaande meetbronnen en gekoppelde apparaten met een vermogensmeting. Een naam toevoegen maakt geen nieuwe hardwareverbinding. Een meting mag minder dan 90 seconden oud zijn. Voor externe metingen geldt bovendien maximaal 30 seconden verschil met de meetronde. Een onderliggende som die meer dan 50 W boven het gemeten totaal ligt, vraagt om controle. Ook een sluitende momentopname bewijst de bedrading niet.
+
+De illustraties hieronder tonen het ontwerp. Fasegrenzen zijn handmatig vastgelegde gegevens. Het laadvoorbeeld gebruikt fictieve waarden. De huidige regeling, het leerprofiel en de apparaatinstellingen blijven onafhankelijk van de indeling. Bij één laadpaal geeft de bestaande optie bij Energiemeters aan of die de hele woning bewaakt. Een deelgroep telt daarvoor niet mee.
 
 ## Doel
 
 Een bewoner kan laten zien wat een meter omvat, waar een apparaat zit en wie het regelt. EMS laat vóór opslaan zien wat het daardoor anders begrijpt. Begin met een controle van de metingen. De bestaande planning blijft werken zolang de indeling onvolledig is.
+
+## Schermontwerp voor fase 27.5
+
+Onderstaande schermen komen uit een interactief prototype met een fictieve woning. De indeling bestaat alleen in het voorbeeld. Bewaren verandert de actieve EMS-installatie niet.
+
+![Mijn huis op het web met de laadpaal onder de garagemeter en de belasting per fase](design/mijn-huis/01-overzicht.png)
+
+### Van eerste bezoek tot wijziging
+
+1. **Open Mijn huis.** Toon bekende meters en apparaten. Bied een nieuwe bewoner zonder metingen eerst ‘Hoofdmeter toevoegen’ en ‘Later aanvullen’ aan. Een bewoner zonder laadpaal hoeft geen autovragen te beantwoorden.
+2. **Kies een apparaat.** De lijn naar de bovenliggende meter laat zien welke meting het verbruik al bevat. Bij een eigen apparaatmeter naast een tussenmeter kiest de bewoner de bron voor het verbruik en de bron voor de controle.
+3. **Controleer de indeling.** Vergelijk dezelfde tijdvakken. Waarschuw bij een mogelijke dubbeltelling en leg uit voor welke aansluiting bevestiging nodig is. Verplaats een apparaat pas na die bevestiging.
+4. **Bewaar het concept.** Wijzigingen kunnen onvolledig zijn. Laat de actieve indeling en het concept in de uiteindelijke app apart zien. Activeer pas na een sluitende controle en een aparte bevestiging van een beheerder.
+
+| iPhone · Indeling | Aansluiting | Controle |
+| --- | --- | --- |
+| ![De garagemeter met de laadpaal eronder](design/mijn-huis/07-iphone.png) | ![Primaire meter en controlemeting kiezen](design/mijn-huis/08-aansluiting.png) | ![Uitsplitsing van het totale verbruik](design/mijn-huis/10-check.png) |
+
+### Voorbeeld van een herstelactie
+
+Kies **Peblar Business → Aansluiting → Direct achter P1** en daarna **Controleer indeling**. De voorbeeldmetingen komen op 9,6 kW uit, terwijl de P1 7,0 kW meet. Dit is een aanwijzing voor een mogelijke dubbeltelling. Bevestig **Plaats laadpaal onder Garage** om het verschil te verklaren. Bij oude of ongelijktijdige metingen moet de echte app eerst om nieuwe meetgegevens vragen.
+
+| Voor de correctie | Na bevestiging |
+| --- | --- |
+| ![EMS vraagt of de auto dubbel meetelt](design/mijn-huis/03-controle.png) | ![Het totaal sluit nadat de auto onder de garage staat](design/mijn-huis/04-verdeling.png) |
+
+### Invloed op de laadplanning
+
+**Load balancing → Bekijk een laadvoorbeeld** vergelijkt twee momenten op dezelfde fase. De grens van 4,0 kW is fictief. Het huis vraagt op deze fase 0,4 kW. Start de thuisbatterij met 2,0 kW, dan daalt de beschikbare ruimte voor de auto van 3,6 naar 1,6 kW. De werkelijke afname hangt ook af van de auto en laadpaal. De bewoner geeft aan wat de laadpaal al doet.
+
+![Vergelijking met een stilstaande en een ladende batterij](design/mijn-huis/24-samen.png)
+
+Bij **Alleen garage** ziet de bewoner de waarden van de garagemeter. EMS moet daarnaast de hoofdaansluiting blijven controleren. Bij **Onbekend** is er geen onderbouwde aanname over extra capaciteit. In de eerste versie kan de bewoner dit als concept bewaren.
+
+### Schermstanden en bediening
+
+- **Web en open liggende Duo** tonen de indeling naast het detail. Een andere selectie verandert alleen het detail.
+- **iPhone, gesloten Duo en open staande Duo** tonen één niveau tegelijk. Terug brengt de bewoner naar de gekozen rij. Leg ook bij rotatie de selectie, bewerkingen en het geopende tabblad vast.
+- **Boekstand** houdt indeling en detail aan weerszijden van de vouw. **Tafelstand** zet de apparaatkeuze boven en de bediening onder de vouw. Controleer de indeling op de echte vouw en met grote tekst vóór implementatie.
+- **Bediening zonder slepen** gebruikt een keuzelijst voor de bovenliggende meter. In de app moet VoiceOver het pad, de meetbron en de waarde benoemen. Een waarschuwing bevat naast kleur altijd tekst en een herstelactie.
+
+| Duo · Boekstand | Duo · Tafelstand |
+| --- | --- |
+| ![Indeling en garagemeter naast elkaar](design/mijn-huis/13-boek.png) | ![Apparaten boven en laadpaalinstellingen onder de vouw](design/mijn-huis/14-tafel.png) |
+
+### Verwarming en nog onbekende apparaten
+
+[Verwarming en warm water](design/mijn-huis/06-verwarming.png) hebben elk een eigen bron. Zonder eigen stroommeter valt het verbruik onder het algemene huisprofiel. Bij [een ontbrekende meting](design/mijn-huis/20-onvolledig.png) blijft het apparaat zichtbaar met de reden waarom het nog niet apart meetelt. Het prototype biedt ruimte voor één extra voorbeeldapparaat. Meerdere laadpalen en willekeurig diepe meetstructuren horen bij de uiteindelijke configurator.
 
 ## Wat ziet de bewoner?
 

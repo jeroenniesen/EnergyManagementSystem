@@ -7588,6 +7588,13 @@ def create_app(
             "grid_charge_starts": grid_charge,
         }
 
+    from ems.web.routes.house import build_router as build_house_router
+
+    app.include_router(build_house_router(
+        settings_cache, settings_store, audit_store, _current_sample,
+        control_ctx.sample_cache, consumer_sources, _now_utc,
+        legacy_authorized=lambda req: auth_store is None and _authorized(req),
+    ))
     app.include_router(build_consumers_router(
         ctx,
         sources=consumer_sources,
