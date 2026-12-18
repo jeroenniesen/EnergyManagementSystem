@@ -3,6 +3,25 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testVehicleBatteryOptionalSourceAndOfflineReading() throws {
+        let reading = Data(#"{"enabled":true,"soc":{"soc_pct":0,"source_label":"Tibber"}}"#.utf8)
+        let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: reading)
+        XCTAssertEqual(car.soc?.sourceLabel, "Tibber")
+        XCTAssertEqual(car.soc?.socPct, 0)
+        let unavailable = Data(#"{"enabled":true,"vehicle_issue":"unavailable","needs_anchor":true}"#.utf8)
+        let unresolved = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: unavailable)
+        XCTAssertEqual(unresolved.vehicleIssue, "unavailable")
+        XCTAssertNil(unresolved.soc)
+    }
+
+    func testCarAllowsExactlyOneSource() {
+        var settings = InstallationSettings(values: ["ev.soc_source": .string("manual")], defaults: [:], access: .admin)
+        settings.select(.carSource, .string("tibber"))
+        settings.select(.carSource, .string("home_assistant"))
+        settings.select(.carSource, .string("tibber,home_assistant"))
+        XCTAssertEqual(settings.changes(for: .car, winter: true), ["ev.soc_source": .string("home_assistant")])
+    }
+
     func testHouseMovesClearDetachedScopesAndDoNotCreateCycles() {
         var demo = HouseSnapshot.demo
         var house = demo.layout

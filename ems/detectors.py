@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -103,6 +103,30 @@ def low_solar_tomorrow(
     }
 
 
+def plug_in_plan(response, charger):
+    """Match the current car plan to fresh physical plug evidence when available."""
+    from ems.charger_monitor import MAX_AGE
+
+    plan = response.get("plan")
+    if (
+        not plan
+        or response.get("paused_for_away")
+        or (response.get("soc") or {}).get("stale")
+        or response.get("skip_today", {}).get("active")
+    ):
+        return None
+    if charger is not None:
+        age = charger.get("age_s")
+        if (
+            charger.get("state") != "unplugged"
+            or type(age) not in (int, float)
+            or not 0 <= age < MAX_AGE
+            or charger.get("warning")
+        ):
+            return None
+    return {**plan, "plug_confirmed_empty": charger is not None}
+
+
 def ev_plug_in_reminder(
     car_plan: dict[str, Any] | None,
     car_charging_now: bool,
@@ -122,12 +146,46 @@ def ev_plug_in_reminder(
         return None
 
     w = windows[0]
-    start = datetime.fromisoformat(w["start"])
-    delta = start - now
+    start = datetime.fromisoformat(w["start"]).astimezone(now.tzinfo)
+    delta = start.astimezone(UTC) - now.astimezone(UTC)
     if delta < timedelta(0) or delta > timedelta(hours=3):
         return None
 
     kwh = float(w.get("battery_kwh", 0.0))
+    if "plug_confirmed_empty" in car_plan:
+        # A previous departure can still have a shortfall even when this slot was
+        # allocated to another trip. Use the planner's actual assignment.
+        slots = car_plan.get("slots") or []
+        assigned = next(
+            (s["for_deadline"] for s in slots if s["start"] == w["start"]), None
+        )
+        if slots and not assigned:
+            return None
+        goal = next(
+            (
+                d
+                for d in car_plan.get("deadlines", [])
+                if not d.get("already_met")
+                and (not assigned or d["ready_by"] == assigned)
+                and datetime.fromisoformat(d["ready_by"]).astimezone(UTC) > start.astimezone(UTC)
+            ),
+            None,
+        )
+        if not goal or kwh <= 0:
+            return None
+        end = datetime.fromisoformat(goal["ready_by"]).astimezone(now.tzinfo)
+        empty = car_plan["plug_confirmed_empty"]
+        title = "Sluit de auto aan" if empty else "Controleer de laadkabel"
+        day = "morgen " if start.date() != now.date() else ""
+        when = f"{day}om {start:%H:%M}" if delta > timedelta(0) else "nu"
+        return {
+            "key": "ev_plug_in",
+            "title": title,
+            "body": f"Het laden begint volgens plan {when}. "
+            f"Doel {goal['min_pct']}% voor vertrek op {end:%d-%m om %H:%M}.",
+            "confidence": "high" if empty else "medium",
+            "dedupe_key": f"ev_plug_in:{goal['ready_by']}:{start.date()}",
+        }
     return {
         "key": "ev_plug_in",
         "title": f"Steek de auto vóór {start:%H:%M} in",

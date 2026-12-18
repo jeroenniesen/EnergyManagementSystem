@@ -659,7 +659,9 @@ function Field({
           // Humanise the raw token for display; the submitted VALUE stays the token.
           // Disabled options stay visible (greyed) so future modes are discoverable.
           <option key={o} value={o} disabled={blocked.has(o)}>
-            {SETTING_OPTION_LABEL[o] ?? humanize(o)}
+            {field.key === "ev.soc_source"
+              ? (o === "manual" ? tr("Zelf invullen", "Manual") : o === "tibber" ? "Tibber" : "Home Assistant")
+              : SETTING_OPTION_LABEL[o] ?? humanize(o)}
           </option>
         ))}
       </select>

@@ -2886,7 +2886,14 @@ struct CarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if carPlan.carMeterConfigured == false {
+            if let issue = carPlan.vehicleIssue {
+                Text(issue == "unavailable"
+                     ? goalText("De accustand is niet beschikbaar. Controleer de koppeling of vul het percentage in.",
+                                "Battery level unavailable. Check the connection or enter the percentage.")
+                     : goalText("De laatste accustand is verouderd. Vul het huidige percentage in.",
+                                "The last battery reading is out of date. Enter the current percentage."))
+                    .font(.footnote).foregroundStyle(themeColor(theme.warningText))
+            } else if carPlan.carMeterConfigured == false && carPlan.soc?.sourceLabel == nil {
                 meterHint
             }
 
@@ -3015,7 +3022,7 @@ struct CarPanel: View {
                 .font(.caption)
                 .foregroundStyle(themeColor(theme.muted))
             if let age = carPlan.soc?.ageHours {
-                Text("· \(carChargeAge(age))")
+                Text("· \(carChargeAge(age, source: carPlan.soc?.sourceLabel))")
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.muted))
             }

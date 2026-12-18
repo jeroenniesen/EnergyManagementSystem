@@ -29,6 +29,7 @@ const CAR_AWAY = localized({
 });
 
 type Soc = {
+  source_label?: string;
   soc_pct: number;
   anchor_pct: number;
   anchor_ts: string;
@@ -93,6 +94,7 @@ export type CarPlanResp = {
   soc: Soc | null;
   plan: Plan | null;
   needs_anchor?: boolean;
+  vehicle_issue?: "expired" | "unavailable";
   needs_schedule?: boolean;
   /** Vacation mode: no charging advice while away (homeowner review gap 3). */
   paused_for_away?: boolean;
@@ -462,7 +464,13 @@ export function CarCard({
       <section className="car-card" data-testid="car-card" data-density-kind="card">
         <CardHead />
         {skipTodayRow}
-        {data.car_meter_configured === false && (
+        {data.vehicle_issue ? (
+          <p className="advisor-hint" role="status">{data.vehicle_issue === "unavailable"
+            ? tr("De accustand is niet beschikbaar. Controleer de koppeling of vul het percentage in.",
+              "Battery level unavailable. Check the connection or enter the percentage.")
+            : tr("De laatste accustand is verouderd. Vul het huidige percentage in.",
+              "The last battery reading is out of date. Enter the current percentage.")}</p>
+        ) : data.car_meter_configured === false && (
           <p className="advisor-hint" data-testid="car-meter-missing">
             No EV meter is configured, so update this after driving or charging.
           </p>
@@ -484,7 +492,7 @@ export function CarCard({
       <section className="car-card" data-testid="car-card" data-density-kind="card">
         <CardHead />
         {skipTodayRow}
-        {data.car_meter_configured === false && (
+        {!data.soc?.source_label && data.car_meter_configured === false && (
           <p className="advisor-hint" data-testid="car-meter-missing">
             No EV meter is configured, so update the car level after driving or charging.
           </p>
@@ -551,7 +559,9 @@ export function CarCard({
           {soc.soc_pct.toFixed(1)}%
         </span>
         <span className="car-soc-meta">
-          {tr(`schatting · ${Math.round(soc.age_hours)} uur sinds invoer`, `estimated · anchored ${Math.round(soc.age_hours)}h ago`)}
+          {soc.source_label
+            ? `${soc.source_label} · ${Math.round(soc.age_hours * 60)} min`
+            : tr(`schatting · ${Math.round(soc.age_hours)} uur sinds invoer`, `estimated · anchored ${Math.round(soc.age_hours)}h ago`)}
         </span>
         {soc.stale && (
           <span className="badge badge-amber" data-testid="car-soc-stale">
@@ -588,7 +598,7 @@ export function CarCard({
       )}
       {carError}
 
-      {!compact && data.car_meter_configured === false && (
+      {!compact && !soc.source_label && data.car_meter_configured === false && (
         <p className="advisor-hint" data-testid="car-meter-missing">
           No EV meter is configured, so this estimate only changes when you update it manually.
         </p>

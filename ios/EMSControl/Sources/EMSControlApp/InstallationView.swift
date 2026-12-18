@@ -649,6 +649,21 @@ private extension InstallationView {
     @ViewBuilder func car(_ model: InstallationSettings) -> some View {
         Section {
             if model.selection(.advice)?.bool != nil { toggle(.advice, "Charging advice", model) }
+            if let current = model.selection(.carSource)?.string {
+                Picker(goalText("Bron van de accustand", "Car battery source"), selection: Binding(
+                    get: { current },
+                    set: { session.data?.select(.carSource, .string($0)); session.messages[page] = nil }
+                )) {
+                    Text(goalText("Zelf invullen", "Manual")).tag("manual")
+                    Text(verbatim: "Tibber").tag("tibber")
+                    Text(verbatim: "Home Assistant").tag("home_assistant")
+                }.disabled(!model.editable(.carSource) || session.saving)
+                if current != "manual" {
+                    Text(goalText("Koppel de dienst eerst op de EMS-server. Zelf invullen blijft mogelijk.",
+                                  "Connect the service on the EMS server first. Manual entry remains available."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if let capacity = model.carCapacity { LabeledContent("Capacity", value: capacity.formatted() + " kWh") }
             if let plan = store.snapshot?.carPlan, let soc = plan.soc, soc.stale == false, let level = soc.socPct {
                 LabeledContent("Charge level", value: level.formatted() + "%")

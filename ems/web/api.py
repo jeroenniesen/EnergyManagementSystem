@@ -111,6 +111,7 @@ from ems.detectors import (
     evening_peak_risk,
     low_solar_tomorrow,
     open_incidents_from_notifications,
+    plug_in_plan,
     price_opportunity,
     typical_daily_solar_kwh,
 )
@@ -2023,11 +2024,14 @@ def create_app(
         # it is never started, so the dashboard previews but the battery is never touched.
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
         from ems.chargers import configured_monitor
+        from ems.vehicles import configured_vehicle
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
         charger = configured_monitor(dev_mode, override_store, car_history)
         _app.state.charger = charger
         charger_task = asyncio.create_task(charger.run(stop)) if charger else None
+        ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
+        vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
         control_task = None
         if not dry_run and controller is not None:
             # Operational: applies AND audits the CONFIRMED mode change each cycle.
@@ -2105,6 +2109,8 @@ def create_app(
             yield
         finally:
             stop.set()
+            if ctx.vehicle:
+                ctx.vehicle.changed.set()
             if app.state.remote_manager is not None:
                 with suppress(Exception):
                     await app.state.remote_manager.stop()
@@ -2115,7 +2121,7 @@ def create_app(
             # charge/hold/discharge. Bounded + best-effort: never block shutdown on the device.
             await _shutdown_restore()
             for t in (task, goal_task, control_task, audit_task, validate_task, maintenance_task,
-                      rollup_task, notify_task, saldering_task, charger_task):
+                      rollup_task, notify_task, saldering_task, charger_task, vehicle_task):
                 if t is not None:
                     await t
             # RSS sampler (B-80): the only free-standing background task not driven by the shared
@@ -3006,6 +3012,10 @@ def create_app(
 
         car_plan_resp = await gather_car_plan(ctx, now)
         car_charging_now = _car_charging(now)
+        monitor = getattr(app.state, "charger", None)
+        reminder = plug_in_plan(
+            car_plan_resp, monitor.snapshot(now, settings_cache) if monitor else None,
+        )
 
         projected_soc_at_peak: float | None = None
         needed_soc: float | None = None
@@ -3114,7 +3124,7 @@ def create_app(
         await _run_detectors(
             store, notifier, now_local,
             p50_by_slot_tomorrow=p50_tomorrow, typical_daily_kwh=typical_daily_kwh,
-            car_plan=car_plan_resp.get("plan"), car_charging_now=car_charging_now,
+            car_plan=reminder, car_charging_now=car_charging_now,
             projected_soc_at_peak=projected_soc_at_peak, needed_soc=needed_soc,
             confidence_level=confidence_level, price_slots_tomorrow=price_slots_tomorrow,
             device_states=_device_unreachable_state,
@@ -7026,6 +7036,9 @@ def create_app(
         # In-place update ONLY (never clear()+update): the effective set is always the full keyset,
         # so a concurrent threadpool GET never observes a missing key (the KeyError/500 race).
         settings_cache.update(effective_settings(await settings_store.all()))
+        if ctx.vehicle:
+            ctx.vehicle.configure(refresh_ha=clear_ha_token or any(
+                k.startswith("consumers.ha.") for k in clean))
         _apply_control_settings()
         _apply_site_settings()
         _apply_explainer_settings()

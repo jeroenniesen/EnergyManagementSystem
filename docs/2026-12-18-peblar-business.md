@@ -2,6 +2,19 @@
 
 Voorstel van 18 december 2026. De Home-wijziging staat hier los van. Deze planning activeert geen aansturing. De bestaande [EV-specificatie](v2-ev-control.md) en de bevoegdheden voor schrijven blijven gelden totdat we de interface en uitvalproeven hebben vastgelegd.
 
+## Prioriteit voor de eerste installatie
+
+Eén auto en één Peblar Business. De bewoner kiest een vertrek en een minimumpercentage. De eerste vraag is of de auto op tijd klaar is. Daarna tellen de netkosten van het hele huis, de benutting van eigen zon en de energieverliezen. Toon de afweging wanneer meer eigen zon duurder uitvalt. De bestaande thuisbatterijplanning blijft zelfstandig werken zonder auto of laadpaal.
+
+| Fase | Wat de bewoner merkt | Wanneer we verder kunnen |
+| --- | --- | --- |
+| 25–27.5 | De laadpaal uitlezen en het huis indelen, inclusief lokale lastverdeling. | Uitgangspunt voor de proef. Controleer de werkelijke installatie na levering. |
+| 28 | Eén accubron, een stekkerherinnering en een meerdaags plan in proefberekeningen. | Dezelfde ritten met dezelfde gegevens vergelijken en daarna toetsen aan echte metingen. |
+| 29 | De auto op tijd laden met zon en zo nodig netstroom. EMS kiest de strategie binnen de bevestigde mogelijkheden van de paal. | Alleen na toestemming, gecontroleerde proeven en bewezen herstel bij uitval. |
+| 30 | Een rustig dagoverzicht op web, iPhone en Duo met één duidelijke volgende stap. | Het dagelijkse gebruik, de uitleg en de meldingen zijn op echte ritten getoetst. |
+
+Meerdere auto’s, gastgebruik, voertuigherkenning en het delen van een aansluiting komen later. Ze zijn geen voorwaarde voor de eerste praktijktest.
+
 ## Uitgangspunt
 
 [De EV-planner](../ems/ev_planner.py) kiest nu betaalbare kwartieren met een vast laadvermogen. [Het weekschema](../ems/ev_schedule.py) levert vertrektijden en minimale percentages. [De sessieberekening](../ems/ev_session.py) gebruikt een handmatig ingevoerde accustand en gemeten energie. [De batterijregeling](../ems/control/service.py) reageert op gemeten autoverbruik. Behoud dit als adviesmodus voor iedere installatie zonder een bestuurbare laadpaal.
@@ -48,13 +61,19 @@ De [simulatie met concrete laadstanden](joint-charging.md) bouwt voort op deze r
 
 De [instelling voor dynamische load balancing](joint-charging.md#dynamische-load-balancing) beschrijft de bestaande regeling van de laadpaal. Het [ontwerpvoorstel voor Mijn huis](huisconfigurator.md) breidt dit uit naar geneste meters, meerdere laadpalen en verwarming. Controleer eerst de meetbalans en het bereik van elke regelaar voordat de gezamenlijke planning woninggegevens gebruikt.
 
-## 28 · Meedraaien zonder commando’s
+## 28 · Eén auto efficiënt plannen zonder commando’s
+
+1. **Accustand en stekker.** Kies [één accubron](vehicle-sources.md). Laat zien hoe oud de waarde is. Meld wanneer de auto voor een gepland laadmoment moet worden aangesloten. Een ingeplugde auto die op zon wacht, heeft geen herinnering nodig.
+2. **Planning tot vertrek.** Vergelijk voor dezelfde rit het huidige advies met meerdaags laden op eigen zon, goedkoop netladen en een combinatie. Bereken het laatste haalbare begin van bijladen met de beschikbare tijd, laadverliezen, het gemeten vermogen en ruimte naast het thuisdoel. Toon een verwacht tekort zodra het doel onhaalbaar wordt.
+3. **Praktijkcontrole.** Herbereken bij minder zon, een later aangesloten auto, een gewijzigd doel en een lagere laadsnelheid. Meet per rit het percentage bij vertrek, eventuele tekorten, ingekochte en teruggeleverde kWh, totale nettokosten, laadverliezen en het resultaat voor de thuisbatterij. Houd onbekende waarden herkenbaar. Controleer dat een daling van de teruglevering ook werkelijk financieel voordeel oplevert.
 
 Vergelijk EMS met het bestaande laadadvies op dezelfde meetreeksen. Meet per sessie het vertrekresultaat, thuisdoel, netkosten, zonnestroom, piekstroom per fase en aantal schakelingen. Simuleer ook een late aansluiting, ontbrekende tarieven, wegvallende zon, een tweede grote verbruiker, zomer- en wintertijd en een herstart. Eis geen grensoverschrijdingen, geen dubbeltelling en zichtbare waarschuwingen bij onhaalbaarheid.
 
 Met de [lokale vergelijkingsproef](joint-shadow.md) kan EMS tot een week vooruitkijken naar één vertrek. De bewoner kiest het doel en tijdstip. EMS vergelijkt zelf bevestigde laadprofielen, benut zonnestroom over meerdere dagen en toont het verschil in netkosten. Toets dit na levering aan echte sessies, inclusief de invloed van de lokale zonnemodus, beheerpartij en lastverdeling.
 
 ## 29 · Beperkte proef met toestemming
+
+Proefrit voor de eerste installatie. Op maandag is de auto halfvol. Zaterdag om 07.00 uur is 80% nodig. Gebruik overdag het overschot op één fase als dat haalbaar en efficiënt is. Valt de zon weg of beperkt de lokale lastverdeling het laden, reserveer dan tijdig geschikte neturen. Toon de bewoner wanneer het doel naar verwachting wordt bereikt en waarom het plan verandert.
 
 - Laat EMS de laadstrategie kiezen en controleren zonder handmatige moduswissels per rit. Bevestig eerst de beschikbare interfaces en de voorrang van de bestaande regelingen. Houd het bij advies als EMS de benodigde modus of fase niet kan laten bevestigen. Verander geen installatiegrenzen.
 

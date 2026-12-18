@@ -28,6 +28,7 @@ export function installationSections<T extends { key: string }>(group: string, f
       take(tr("Stroomtarief", "Electricity tariff"), "prices.export_price_model", "prices.tibber_token");
       break;
     case "ev":
+      take(tr("Accustand auto", "Car battery"), "ev.soc_source");
       take(tr("Laadadvies", "Charging advice"), "ev.advice_enabled", "ev.charger_kw", "ev.charge_efficiency");
       break;
     case "notify":
@@ -45,6 +46,7 @@ const dutchFields: Record<string, [string, string?]> = {
   "house.charger_load_balancing": ["Dynamische load balancing op de laadpaal", "Zet dit alleen aan als je laadpaal het laden al aanpast aan je stroomverbruik thuis. EMS gebruikt dit voor simulaties en verandert niets aan je laadpaal."],
   "control.dry_run": ["Alleen meekijken", "EMS registreert beslissingen zonder de batterij aan te sturen. Uitschakelen vereist een beheerder en een geslaagde controle voor ingebruikname. Na een herstart kan het laden tijdelijk stoppen."],
   "control.operational": ["Batterijbediening toestaan", "De bediening werkt alleen als Alleen meekijken uitstaat en de veiligheidscontroles slagen. Inschakelen vereist een beheerder en een herstart."],
+  "ev.soc_source": ["Bron van de accustand", "Kies één bron voor deze auto. Koppel de dienst eerst op de EMS-server. Zelf invullen blijft mogelijk."],
   "ev.advice_enabled": ["Laadadvies", "EMS berekent wanneer je voordelig kunt laden. Je bepaalt zelf wanneer de auto laadt."],
   "ev.charger_kw": ["Laadvermogen", "Het vermogen van de laadpaal. Het laadvermogen van je auto kan lager zijn."],
   "ev.charge_efficiency": ["Laadrendement"],

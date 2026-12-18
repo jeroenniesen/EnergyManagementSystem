@@ -113,15 +113,16 @@ async def gather_car_plan(
             "next_trip_supported": ctx.store is not None,
         }
 
-    # --- car SoC estimate from the manual anchor (no anchor ⇒ prompt to set one) ---
-    soc = None
-    if ctx.store is not None:
-        anchor = await ctx.store.get_car_soc_anchor()
-        if anchor is not None:
-            soc = await car_soc_estimate(ctx, now, anchor_pct=anchor[0], anchor_ts=anchor[1])
+    # Provider percentages already include charging. Only extend manual anchors with meter Wh.
+    anchor = await ctx.store.get_car_soc_anchor() if ctx.store is not None else None
+    vehicle = getattr(ctx, "vehicle", None)
+    soc, issue = vehicle.snapshot(now, anchor) if vehicle else (None, None)
+    if soc is None and anchor is not None and not issue:
+        soc = await car_soc_estimate(ctx, now, anchor_pct=anchor[0], anchor_ts=anchor[1])
     if soc is None:
         return {
             "enabled": True, "plan": None, "soc": None, "needs_anchor": True,
+            **({"vehicle_issue": issue} if issue else {}),
             "car_meter_configured": car_meter_configured,
             "skip_today": _skip_today_payload(ctx, now),
             "next_trip_supported": ctx.store is not None,

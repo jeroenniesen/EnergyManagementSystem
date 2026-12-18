@@ -499,6 +499,8 @@ def build_router(
         })
         # Full keyset overlay (never clear()+update — concurrent readers).
         ctx.settings_cache.update(effective_settings(await settings_store.all()))
+        if getattr(ctx, "vehicle", None):
+            ctx.vehicle.configure(refresh_ha=True)
         return JSONResponse({
             "ok": True,
             "restart_required": True,

@@ -840,7 +840,8 @@ struct CarNextTripEditor: View {
     }
 }
 
-func carChargeAge(_ hours: Double) -> String {
+func carChargeAge(_ hours: Double, source: String? = nil) -> String {
+    if let source { return "\(source) · \((hours * 60).formatted(.number.precision(.fractionLength(0)))) min" }
     if hours < 1 { return String(localized: "anchored just now") }
     if hours < 48 { return String(localized: "anchored \(Int(hours.rounded()))h ago") }
     return String(localized: "anchored \(Int((hours / 24).rounded()))d ago")
@@ -871,7 +872,8 @@ private struct TripOverview: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Current charge")
                                 if let hours = car.soc?.ageHours {
-                                    Text(carChargeAge(hours)).font(.footnote).foregroundStyle(themeColor(theme.muted))
+                                    Text(carChargeAge(hours, source: car.soc?.sourceLabel))
+                                        .font(.footnote).foregroundStyle(themeColor(theme.muted))
                                 }
                             }
                             Spacer()

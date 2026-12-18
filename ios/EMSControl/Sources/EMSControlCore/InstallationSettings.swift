@@ -53,6 +53,7 @@ public enum InstallationChoice: String, CaseIterable, Sendable {
     case operate = "control.operational"
     case loadBalancing = "house.charger_load_balancing"
     case advice = "ev.advice_enabled"
+    case carSource = "ev.soc_source"
     case export = "prices.export_price_model"
 }
 
@@ -63,7 +64,7 @@ public enum InstallationPage: String, CaseIterable, Sendable {
         switch self {
         case .battery: [.watch, .operate]
         case .contract: [.export]
-        case .car: [.advice]
+        case .car: [.advice, .carSource]
         case .meters: [.loadBalancing]
         default: []
         }
@@ -156,7 +157,7 @@ public struct InstallationSettings: Sendable {
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
         case .advice, .loadBalancing: return choices[key]?.bool != nil
-        case .export: return choices[key]?.string != nil
+        case .carSource, .export: return choices[key]?.string != nil
         }
     }
 
@@ -164,6 +165,8 @@ public struct InstallationSettings: Sendable {
         guard editable(key) else { return }
         if key == .export {
             guard let option = value.string, exportOptions.contains(option) else { return }
+        } else if key == .carSource {
+            guard let source = value.string, ["manual", "tibber", "home_assistant"].contains(source) else { return }
         } else if value.bool == nil { return }
         selections[key] = value == choices[key] ? nil : value
     }
@@ -266,7 +269,7 @@ public struct InstallationSettings: Sendable {
         "prices.supplier": .string("other"), "prices.supplier_markup_eur_per_kwh": .number(0.02),
         "prices.export_price_model": .string("spot_minus_tax"), "prices.energy_tax_eur_per_kwh": .number(0.1065),
         "grid_fees.import_fee_eur_per_kwh": .number(0), "grid_fees.export_fee_eur_per_kwh": .number(0.03),
-        "prices.fixed_feed_in_eur_per_kwh": .number(0.09), "ev.advice_enabled": .bool(true),
+        "prices.fixed_feed_in_eur_per_kwh": .number(0.09), "ev.advice_enabled": .bool(true), "ev.soc_source": .string("manual"),
         "ev.battery_kwh": .number(60), "control.dry_run": .bool(true), "control.operational": .bool(false)
     ], defaults: [:], access: .admin)
 }

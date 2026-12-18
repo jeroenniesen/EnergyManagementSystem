@@ -868,6 +868,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "the cheapest window to plug in the car before it needs to leave. Advisory only — the "
         "EMS never controls the car.",
     ),
+    SettingsField(
+        "ev.soc_source", "Car battery level", "enum", "manual", "ev",
+        options=("manual", "tibber", "home_assistant"),
+        help="Choose one source for this car. Connect it on the EMS server first. "
+        "You can always enter the battery level yourself.",
+    ),
     # Homeowner review gap 3: vacation mode. Local dates, inclusive; both empty = off.
     SettingsField(
         "away.start", "Away from", "text", "", "away",
