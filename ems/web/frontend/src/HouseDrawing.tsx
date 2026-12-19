@@ -66,13 +66,13 @@ function Wire({ channel, watts }: { channel: (typeof channels)[number]; watts: n
   );
 }
 
-export function HouseDrawing({ flows, time }: { flows: Flows; time?: number }) {
+export function HouseDrawing({ flows, time, includeCar=true }: { flows: Flows; time?: number; includeCar?: boolean }) {
   const { phase, cloudFraction } = useSky(time == null ? undefined : new Date(time));
   return <>
         <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
           style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />
         <svg viewBox="0 0 400 252" aria-hidden="true">
-          {channels.map((c) => (
+          {channels.filter(c=>includeCar || c.key!=="car").map((c) => (
             <Wire key={c.key} channel={c} watts={c.key === "battery" && Math.abs(flows.battery ?? Infinity) <= 50 ? 0 : flows[c.key]} />
           ))}
           <circle cx="200" cy="154" r="6" fill="#077b6b" stroke="#f8ffff" strokeWidth="2.5" />

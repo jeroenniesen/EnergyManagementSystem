@@ -3,6 +3,13 @@ import Foundation
 /// All five powers use the same sign: positive values flow away from the junction.
 /// A missing measurement must never be shown as an idle device.
 public struct EnergyFlow: Sendable, Equatable {
+    /// Keep a fractional reading consistent across the house, timeline and goal receipt.
+    /// Never round a value just below a target up to the target.
+    public static func batteryPercent(_ value: Double?, locale: Locale = .current) -> String {
+        guard let value, (0...100).contains(value) else { return "—" }
+        return value.formatted(.number.locale(locale).precision(.fractionLength(0...1)).rounded(rule: .down)) + "%"
+    }
+
     public enum Channel: String, CaseIterable, Sendable {
         case solar, grid, battery, car, home
     }

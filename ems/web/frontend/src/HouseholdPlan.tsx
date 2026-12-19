@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { batteryPercent as pct } from "./format";
+import { useEffect, useState, type ReactNode } from "react";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { channels, HouseDrawing } from "./HouseDrawing";
@@ -7,7 +8,7 @@ import type { Channel, Flows } from "./energyFlow";
 import "./householdPlan.css";
 
 type Moment = {
-  at: string; date: string; time: string; end: string; day: string;
+  at: string; until?: string; date: string; time: string; end: string; day: string;
   title: string; why: string; action: string;
   house_w: number; solar_w: number; battery_w: number|null; car_w: number;
   car_pct: number|null; home_pct: number|null; car_end: number|null; home_end: number|null;
@@ -27,7 +28,7 @@ export function projectedFlow(m: Moment): Flows {
     car: m.car_pct == null ? null : m.car_w,
     grid: m.battery_w == null ? null : m.solar_w - m.house_w - m.battery_w - m.car_w};
 }
-const pct = (v:number|null)=>v==null?"—":Math.round(v)+"%";
+
 const money = (v:number|null)=>v==null?tr("Onbekend","Unknown"):v.toLocaleString(locale(),{style:"currency",currency:"EUR"});
 const icons:Record<string,IconName>={home_supply:"home",home_solar:"solar",home_charge:"battery-level",
   export:"grid",car_solar:"car",car_grid:"car",car_mixed:"car",hold:"battery-level",unknown:"activity"};
@@ -39,7 +40,18 @@ function Level({name,value,target}:{name:string;value:number|null;target:number|
     </div></div>;
 }
 
-export function HouseholdPlan({trial}:{trial:Trial}){
+function periods(events: Moment[]) {
+  const groups: Moment[][] = [];
+  for (const event of events) {
+    const group = groups.at(-1), previous = group?.at(-1);
+    if (group && previous && previous.until === event.at && previous.action === event.action &&
+        previous.title === event.title && previous.why === event.why) group.push(event);
+    else groups.push([event]);
+  }
+  return groups;
+}
+
+export function HouseholdPlan({trial,unavailable}:{trial:Trial; unavailable:ReactNode}){
   const [mode,choose]=useState("economic");
   const [instant,pick]=useState("");
   const [detail,show]=useState<"cost"|"why"|Channel|null>(null);
@@ -53,7 +65,8 @@ export function HouseholdPlan({trial}:{trial:Trial}){
     const timer=window.setTimeout(()=>expire(trial.as_of),remaining);
     return ()=>window.clearTimeout(timer);
   },[trial.as_of]);
-  if(!trial.as_of || expired===trial.as_of) return null;
+  const age=Date.now()-Date.parse(trial.as_of);
+  if(!Number.isFinite(age) || age < -60_000 || age >= 600_000 || expired===trial.as_of) return unavailable;
   const plan=trial.plans.find(p=>p.mode===mode)??trial.plans[0];
   const events=plan.events;
   const selected=events.find(e=>e.at===instant)??events[0];
@@ -67,8 +80,7 @@ export function HouseholdPlan({trial}:{trial:Trial}){
     trial.home_target!=null?tr("Thuis","Home")+" · "+pct(trial.home_target)+" · "+(trial.battery_due??""):tr("Thuisbatterij","Home battery");
   return <section className="hp" data-testid="household-plan">
     <div className="bd-between">
-      <div><h2>{tr("Je energieplan","Your energy plan")}</h2>
-        <small>{tr("Proefplan · geen aansturing","Trial · no control")}</small></div>
+      <small>{tr("Proefplan · Dit verandert de aansturing niet","Preview · This does not change live control")}</small>
       {trial.plans.length>1&&<button aria-expanded={detail==="cost"} onClick={()=>show(detail==="cost"?null:"cost")}>{tr("Vergelijk","Compare")}</button>}
     </div>
     <div className="hp-days" role="group" aria-label={tr("Dag kiezen","Select day")}>
@@ -93,7 +105,7 @@ export function HouseholdPlan({trial}:{trial:Trial}){
         </div>
         <div aria-live="polite" className="hp-choice"><h3>{selected.title}</h3><p>{selected.why}</p></div>
         <div className="flow-scene">
-          <HouseDrawing flows={flows} time={Date.parse(selected.at)}/>
+          <HouseDrawing flows={flows} time={Date.parse(selected.at)} includeCar={trial.target!=null}/>
           {channels.filter(c=>c.key!=="car"||trial.target!=null).map(({key,icon,color})=>
             <button key={key} className={"flow-pin flow-"+key} aria-pressed={detail===key}
               onClick={()=>show(detail===key?null:key)}>
@@ -119,15 +131,18 @@ export function HouseholdPlan({trial}:{trial:Trial}){
           {plan.low_cost!=null&&<p>{tr("Opnieuw gepland met minder zon","Replanned with less sun")} · {money(plan.low_cost)}</p>}
           {plan.low_risk&&<p>{tr("Bij minder zon komt het vertrekdoel in gevaar.","Less solar puts departure at risk.")}</p>}
         </div>}
-        {page.map(e=>{
+        {periods(page).map(group=><div key={group[0].at}>
+          {group.length>1&&<h4>{group[0].title}</h4>}
+          {group.map(e=>{
           const car=e.car_w>0;
           const start=car?e.car_pct:e.home_pct, end=car?e.car_end:e.home_end;
-          return <button key={e.at} className="hp-step" aria-pressed={e===selected} onClick={()=>select(e)}>
+          return <button key={e.at} className="hp-step" data-grouped={group.length>1} aria-pressed={e===selected} onClick={()=>select(e)}>
             <time>{e.time}</time><Icon name={icons[e.action]??"activity"}/>
-            <span>{e.title}<small>{start!=null&&end!=null&&pct(start)!==pct(end)?
+            <span><span className={group.length>1?"sr-only":undefined}>{e.title}</span><small>{start!=null&&end!=null&&pct(start)!==pct(end)?
               pct(start)+" → "+pct(end):tr("Tot ","Until ")+e.end}</small></span>
           </button>
-        })}
+          })}
+        </div>)}
         <div className="hp-goal"><Icon name="flag"/><span><b>{title}</b><small>{plan.detail}</small></span></div>
       </div>
     </div>

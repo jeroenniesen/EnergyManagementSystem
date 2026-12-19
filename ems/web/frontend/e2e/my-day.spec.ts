@@ -129,3 +129,29 @@ test("zero battery power and a small price spread explain the idle state in plai
   await expect(live).toContainText("Zon 169 W · Uit het net 589 W");
   await expect(live).not.toContainText("no-trade");
 });
+
+
+test("day separates extra cost from a plan estimate and preserves unknown data", async ({page}) => {
+  await page.route("**/api/finance?period=day&**", route =>
+    route.fulfill({ json: { totals: { saved_eur: -1.90 } } }));
+  await page.goto("/");
+  const summary=page.locator(".day-summary");
+  await expect(summary.locator(".day-values").first()).toContainText("Extra kosten tot nu toe");
+  await expect(summary.locator(".day-values strong").first()).toHaveText(/€\s*1,90/);
+  await expect(summary).toContainText("Geschat prijsvoordeel");
+  await summary.locator(".day-money summary").click();
+  await expect(summary.getByText(/hetzelfde huis zonder batterij/)).toBeVisible();
+  await page.getByTestId("nav-day").click();
+  const day=page.getByTestId("personal-day");
+  await page.route("**/api/battery-day?**", route => route.fulfill({json:{
+    date:"2026-12-19",duration:1440,now:660,events:[],points:[
+      {minute:660,time:"11:00",kind:"actual",soc:79.99,price:0.25}],
+  }}));
+  await day.getByRole("button",{name:"Energieplan"}).click();
+  await day.getByRole("button",{name:"Vernieuwen"}).click();
+  await expect(day.getByText("Nog geen actueel energieplan")).toBeVisible();
+  await day.getByRole("button",{name:"Opnieuw proberen"}).click();
+  await expect(day.getByRole("button",{name:"Energieplan"})).toHaveAttribute("aria-pressed","true");
+  await day.getByRole("button",{name:"Vandaag",exact:true}).click();
+  await expect(day.locator(".bd-soc")).toHaveText("79,9%");
+});

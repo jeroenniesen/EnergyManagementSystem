@@ -214,6 +214,7 @@ def grid_charge_stalled(
     now: datetime,
     battery_power_w: float | None,
     power_magnitude_w: float | None = None,
+    reason: str | None = None,
 ) -> bool:
     """True when an open GRID_CHARGE commitment is not actually charging.
 
@@ -226,7 +227,10 @@ def grid_charge_stalled(
     """
     if soc_pct is None or target_soc is None or deadline is None:
         return False
-    if now >= deadline or charge_target_met(soc_pct, float(target_soc)):
+    # Use the same threshold as completion and restart. A resident target of
+    # 80% is still open at 79%, even when the vendor reports CHARGE at 0 W.
+    tolerance = charge_tolerance_pp(target_soc, reason)
+    if now >= deadline or charge_target_met(soc_pct, float(target_soc), tolerance_pp=tolerance):
         return False
     if power_magnitude_w is not None:
         try:

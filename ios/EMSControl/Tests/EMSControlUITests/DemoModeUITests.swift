@@ -33,6 +33,111 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testUnavailableTrialKeepsTheDayPicker() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_HOUSEHOLD"] = "{}"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tabButton(app, "My day").tap()
+        let pages = app.segmentedControls["batteryDay.pages"]
+        XCTAssertTrue(pages.waitForExistence(timeout: 5))
+        pages.buttons["Energy plan"].tap()
+        XCTAssertTrue(app.staticTexts["No current energy plan"].waitForExistence(timeout: 5))
+        app.buttons["Try again"].firstMatch.tap()
+        XCTAssertTrue(pages.buttons["Energy plan"].isSelected)
+        pages.buttons["Yesterday"].tap()
+        XCTAssertTrue(app.buttons["dayReview.details"].waitForExistence(timeout: 5))
+        XCTAssertEqual(pages.buttons.count, 3)
+    }
+
+    @MainActor
+    func testDuoBatteryReadingAndGroupedPlan() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_GOAL"] = #"""
+        {"created":"2026-12-18T21:00:00Z","deadline":"2026-12-19T06:00:00Z","updated":"2026-12-19T06:00:32Z",
+         "target_soc_pct":80,"state":"missed","soc_pct":79.4,"original":[{"ts":"2026-12-19T06:00:00Z","soc_pct":80}],
+         "actual":[],"forecast":[],"events":[]}
+        """#
+        let intervals = [("12:29","16:15",78,78,0), ("16:15","17:00",78,69,-1200),
+                         ("17:00","21:00",69,15,-1450), ("21:00","21:45",15,7,-1150),
+                         ("21:45","22:00",7,5,-840), ("22:00","00:00",5,5,0)]
+        let events = intervals.map { start,end,from,to,watts in
+            """
+            {"at":"2026-12-19T\(start):00Z","until":"2026-12-\(end == "00:00" ? "20" : "19")T\(end):00Z",
+             "date":"2026-12-19","time":"\(start)","day":"Sat 19","end":"\(end)",
+             "title":"\(watts == 0 ? "No charging" : "Your battery helps at home")",
+             "why":"\(watts == 0 ? "The battery is waiting." : "Your home uses stored energy.")",
+             "action":"\(watts == 0 ? "hold" : "home_supply")","house_w":1600,"solar_w":160,"car_w":0,
+             "battery_w":\(watts),"home_pct":\(from),"home_end":\(to)}
+            """
+        }.joined(separator: ",")
+        app.launchEnvironment["EMS_UI_HOUSEHOLD"] = """
+        {"provisional":false,"home_target":78,"battery_due":"Sat 19 · 16:15",
+         "plans":[{"mode":"home","title":"Home","detail":"Your home battery follows its own plan.",
+         "low_risk":false,"events":[\(events)]}]}
+        """
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
+                               "-UITestDivision", "-UITestFlat", "-UITestControlLabel"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let goal = app.buttons["dashboard.chargeProgress"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        XCTAssertTrue(goal.label.contains("79.4%"), goal.label)
+        let control = app.buttons["dashboard.batteryControl"].firstMatch
+        XCTAssertTrue(control.exists)
+        XCTAssertFalse(control.isEnabled)
+        XCTAssertLessThan(control.frame.height, 55)
+        capturePage(app, name: "Duo-Battery")
+        tabButton(app, "My day").tap()
+        app.buttons["Energy plan"].firstMatch.tap()
+        let choice = app.buttons["household.event.2026-12-19T17:00:00Z"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Your battery helps at home").count, 1)
+        XCTAssertFalse(app.buttons["energy.car"].exists)
+        for _ in 0..<6 where !choice.isHittable && choice.frame.midY > app.frame.midY {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.76))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -120)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(choice.isHittable)
+        choice.tap()
+        XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 3))
+        capturePage(app, name: "Duo-Grouped")
+    }
+
+    @MainActor
+    func testDayPagesRemainAvailableDuringNavigationAndRefresh() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UITestDivision", "-UITestFlat"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let day = tabButton(app, "My day")
+        XCTAssertTrue(day.waitForExistence(timeout: 10))
+        day.tap()
+        let pages = app.segmentedControls["batteryDay.pages"]
+        XCTAssertTrue(pages.waitForExistence(timeout: 5))
+        XCTAssertTrue(pages.buttons["Today"].isSelected)
+        pages.buttons["Yesterday"].tap()
+        XCTAssertTrue(app.buttons["dayReview.details"].waitForExistence(timeout: 5))
+        XCTAssertEqual(pages.buttons.count, 3)
+        pages.buttons["Energy plan"].tap()
+        let compare = app.buttons["household.compare"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 5))
+        app.buttons["batteryDay.refresh"].tap()
+        XCTAssertTrue(compare.waitForExistence(timeout: 5))
+        XCTAssertTrue(pages.buttons["Energy plan"].isSelected)
+        pages.buttons["Today"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["batteryDay.chart"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(pages.buttons.count, 3)
+    }
+
+    @MainActor
     func testHouseholdTrialAcrossPoses() throws {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
@@ -261,6 +366,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(chart.waitForExistence(timeout: 6))
         capturePage(app, name: "Dagverloop")
         app.buttons["Gisteren"].tap()
+        XCTAssertTrue(app.buttons["Energieplan"].exists)
         XCTAssertTrue(app.buttons["batteryDay.event.0"].waitForExistence(timeout: 4))
         app.buttons["batteryDay.event.0"].tap()
         app.buttons["batteryDay.close"].tap()
@@ -909,6 +1015,23 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testDayPathOpensOnInteractiveChart() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UITestDayPath"]
+        app.launch()
+        let chart = app.buttons["dashboard.dayGlance"].firstMatch
+        for _ in 0..<5 where !chart.isHittable { app.swipeUp() }
+        XCTAssertTrue(chart.isHittable)
+        chart.tap()
+        XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 5))
+        let reading = app.descendants(matching: .any)["dashboard.plan.reading"].firstMatch
+        XCTAssertTrue(reading.isHittable)
+        XCTAssertTrue(app.staticTexts["Battery charge"].firstMatch.isHittable)
+        XCTAssertTrue(app.staticTexts["Solar"].firstMatch.isHittable)
+    }
+
+    @MainActor
     func testDashboardOpensPlanSavingsCarAndNotifications() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -930,6 +1053,7 @@ final class DemoModeUITests: XCTestCase {
         plan.tap()
         XCTAssertTrue(app.navigationBars["Battery plan"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Battery charge"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.plan.reading"].firstMatch.exists)
         capturePage(app, name: "BatteryPlan")
         goBack(app, from: app.navigationBars["Battery plan"])
 

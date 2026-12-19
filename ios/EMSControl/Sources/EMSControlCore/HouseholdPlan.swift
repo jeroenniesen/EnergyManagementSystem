@@ -6,7 +6,14 @@ public struct HouseholdPlan: Decodable, Sendable {
         public let at, date, time, day, end, title, why, action: String
         public let houseW, solarW, carW: Double
         public let batteryW, price, homePct, carPct, carEnd, homeEnd: Double?
+        public private(set) var until: String?
         public var id: String { at }
+    }
+
+    public struct Period: Identifiable, Sendable {
+        public let first: Moment
+        public fileprivate(set) var moments: [Moment]
+        public var id: String { first.at }
     }
 
     public struct Option: Decodable, Sendable, Identifiable {
@@ -22,6 +29,21 @@ public struct HouseholdPlan: Decodable, Sendable {
         }
         public func selection(_ instant: String?) -> Moment? {
             events.first(where: { $0.at == instant }) ?? events.first
+        }
+
+        /// Changes in power still have selectable previews. Only the repeated heading is shared.
+        public func periods(on date: String) -> [Period] {
+            var groups: [Period] = []
+            for event in events where event.date == date {
+                if let previous = groups.last?.moments.last,
+                   previous.until == event.at, previous.action == event.action,
+                   previous.title == event.title, previous.why == event.why {
+                    groups[groups.count - 1].moments.append(event)
+                } else {
+                    groups.append(Period(first: event, moments: [event]))
+                }
+            }
+            return groups
         }
     }
 

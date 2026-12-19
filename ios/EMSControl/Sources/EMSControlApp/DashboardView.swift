@@ -170,7 +170,7 @@ struct DashboardView: View {
                 case .plan:
                     if let snapshot = dashboardStore.snapshot {
                         BatteryPlanDetailView(
-                            snapshot: snapshot, theme: theme,
+                            snapshot: snapshot, prices: dashboardStore.priceOverview, theme: theme,
                             isOffline: dashboardStore.failureState.showUnreachableBanner,
                             lastContact: dashboardStore.lastUpdatedAt, selectedDate: $selectedPlanDate
                         )
@@ -517,10 +517,18 @@ struct DashboardView: View {
         }
     }
 
+    private var showDayPath: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-UITestDayPath") { return true }
+        #endif
+        return !dashboardStore.demoSessionActive
+    }
+
     @ViewBuilder private func dayGlance(_ snapshot: MobileDashboardSnapshot, collapsible: Bool = false) -> some View {
-        if !dashboardStore.demoSessionActive {
+        if showDayPath {
             TimelineView(.everyMinute) { context in
-                if let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: context.date) {
+                let now = dashboardStore.demoSessionActive ? snapshot.generatedAt : context.date
+                if let glance = DayGlance(snapshot: snapshot, prices: dashboardStore.priceOverview, now: now) {
                     let chart = NavigationLink(value: Route.plan) {
                         DayGlanceChart(glance: glance, theme: theme, insideDisclosure: collapsible)
                     }
@@ -642,19 +650,23 @@ struct DashboardView: View {
         let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct
         let selected = preview
         let level = selected == nil ? soc : selected?.batteryLevel(goal: snapshot.batteryPlan.graph.chargeGoal)
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            // The plan's promise only holds while the plan runs, not during a manual choice.
-            let manual = snapshot.decision.overrideActive || chargeNowSet
-            let liveCaption = manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil)
-            BatteryRingView(soc: level, reserve: snapshot.batteryPlan.reserveSocPct,
-                            caption: selected.map { $0.measured ? String(localized: "Recorded") : String(localized: "Forecast") }
-                                ?? liveCaption, liveCaption: liveCaption, theme: theme)
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
-                controlPill(manual: manual)
+        // The plan's promise only holds while the plan runs, not during a manual choice.
+        let manual = snapshot.decision.overrideActive || chargeNowSet
+        let liveCaption = manual ? nil : enoughCaption(snapshot.batteryPlan.enoughUntil)
+        let ring = BatteryRingView(soc: level, reserve: snapshot.batteryPlan.reserveSocPct,
+                                   caption: selected.map { $0.measured ? String(localized: "Recorded") : String(localized: "Forecast") }
+                                       ?? liveCaption, liveCaption: liveCaption, theme: theme)
+        return ViewThatFits(in: .horizontal) {
+            if !typeSize.isAccessibilitySize {
+                HStack(spacing: 10) {
+                    ring
+                    Spacer(minLength: 0)
+                    availableControl(manual: manual)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                ring
+                availableControl(manual: manual)
             }
         }
     }
@@ -787,20 +799,35 @@ struct DashboardView: View {
         .accessibilityIdentifier("dashboard.statusBand")
     }
 
+    @ViewBuilder private func availableControl(manual: Bool) -> some View {
+        if !dashboardStore.demoSessionActive, dashboardStore.client != nil {
+            controlPill(manual: manual)
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if dashboardStore.demoSessionActive, ProcessInfo.processInfo.arguments.contains("-UITestControlLabel") {
+            controlPill(manual: manual).disabled(true)
+        }
+        #endif
+    }
+
     private func controlPill(manual: Bool) -> some View {
         Button {
             showsBatteryControl = true
         } label: {
-            HStack(spacing: 6) {
-                BatteryTowerGlyph()
-                    .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
-                    .frame(width: 10, height: 16)
-                    .accessibilityHidden(true)
-                Text(manual ? "control.pill.manual" : "control.pill.auto")
-                    .foregroundStyle(themeColor(theme.text))
-                Text(verbatim: "·").foregroundStyle(themeColor(theme.muted)).accessibilityHidden(true)
-                Text("control.pill.action")
-                    .foregroundStyle(themeColor(theme.accent))
+            let mode = Text(manual ? "control.pill.manual" : "control.pill.auto")
+                .foregroundStyle(themeColor(theme.text))
+            let action = Text("control.pill.action").foregroundStyle(themeColor(theme.accent))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    BatteryTowerGlyph()
+                        .stroke(themeColor(theme.text), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                        .frame(width: 10, height: 16)
+                        .accessibilityHidden(true)
+                    mode
+                    Text(verbatim: "·").foregroundStyle(themeColor(theme.muted)).accessibilityHidden(true)
+                    action
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 3) { mode; action }.padding(.vertical, 8)
             }
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 16)
@@ -854,11 +881,11 @@ struct DashboardView: View {
                     Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: symbol)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer()
-                    Text(percent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
+                    Text(EnergyFlow.batteryPercent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Label(lastKnown ? "Last known battery level" : "Home battery", systemImage: symbol)
-                    Text(percent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
+                    Text(EnergyFlow.batteryPercent(soc)).font(.title2.weight(.semibold)).monospacedDigit()
                 }
             }
             if let soc, !lastKnown {
@@ -869,7 +896,7 @@ struct DashboardView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(lastKnown ? "Last known battery level" : "Home battery")
-        .accessibilityValue(soc.map { percent($0) } ?? String(localized: "Unavailable"))
+        .accessibilityValue(soc.map { EnergyFlow.batteryPercent($0) } ?? String(localized: "Unavailable"))
         .accessibilityIdentifier("dashboard.metric.battery")
     }
 
@@ -1182,8 +1209,8 @@ struct DayGlance {
     let reserve: Double?
     let now: Date
 
-    init?(snapshot: MobileDashboardSnapshot, prices: PriceOverview?, now: Date) {
-        let range = now.addingTimeInterval(-Self.lookBack)...now.addingTimeInterval(Self.lookAhead)
+    init?(snapshot: MobileDashboardSnapshot, prices: PriceOverview?, now: Date, window: ClosedRange<Date>? = nil) {
+        let range = window ?? (now.addingTimeInterval(-Self.lookBack)...now.addingTimeInterval(Self.lookAhead))
         let story = snapshot.energyStory
         let bands = prices?.bandWindows(in: range) ?? []
         func points(_ slots: [StorySlot], recorded: Bool) -> [Point] {
@@ -1205,23 +1232,41 @@ struct DayGlance {
             forecast = curve + forecast.filter { $0.date > due }
         }
         let soc = points(story.recent, recorded: true) + forecast
-        let peak = story.slots.map(\.solarW).max() ?? 0
-        let solar: [Solar] = peak > 50 ? story.slots.compactMap { slot in
-            guard let date = ISOTimestamp.parse(slot.start), range.contains(date) else { return nil }
-            return Solar(date: date, share: max(slot.solarW, 0) / peak)
+        let graph = snapshot.batteryPlan.graph
+        // The detailed plan can cover more hours than the home preview.
+        let sun = window != nil && !graph.solar.isEmpty
+            ? graph.solar.map { ($0.ts, $0.forecastW) }
+            : story.slots.map { ($0.start, $0.solarW) }
+        let peak = sun.map { $0.1 }.max() ?? 0
+        let solar: [Solar] = peak > 50 ? sun.compactMap { stamp, watts in
+            guard let date = ISOTimestamp.parse(stamp), range.contains(date) else { return nil }
+            return Solar(date: date, share: max(watts, 0) / peak)
         } : []
         var runs: [Run] = []
-        for slot in story.slots {
-            guard let start = ISOTimestamp.parse(slot.start), range.contains(start) else { continue }
-            let action = Self.canonical(slot.action)
-            let end = min(start.addingTimeInterval(Self.slot), range.upperBound)
+        func append(_ actionKey: String, from begin: Date, to finish: Date) {
+            let start = max(begin, range.lowerBound)
+            let end = min(finish, range.upperBound)
+            guard end > start else { return }
+            let action = Self.canonical(actionKey)
             if let last = runs.last, last.action == action, abs(last.end.timeIntervalSince(start)) < 1 {
                 runs[runs.count - 1] = Run(start: last.start, end: end, action: action)
             } else {
                 runs.append(Run(start: start, end: end, action: action))
             }
         }
-        guard !bands.isEmpty || soc.count > 1 else { return nil }
+        if window != nil && !graph.plannedActions.isEmpty {
+            for block in graph.plannedActions {
+                if let start = ISOTimestamp.parse(block.start), let end = ISOTimestamp.parse(block.end) {
+                    append(block.action, from: start, to: end)
+                }
+            }
+        } else {
+            for slot in story.slots {
+                guard let start = ISOTimestamp.parse(slot.start) else { continue }
+                append(slot.action, from: start, to: start.addingTimeInterval(Self.slot))
+            }
+        }
+        guard !bands.isEmpty || soc.count > 1 || (window != nil && (!runs.isEmpty || !solar.isEmpty)) else { return nil }
         self.range = range
         self.bands = bands
         self.soc = soc
@@ -1257,8 +1302,8 @@ struct DayGlance {
         var parts: [String] = []
         if let goal { parts.append(goal.titleText + ". " + goal.statusText) }
         if let first = soc.first(where: { !$0.recorded }), let last = soc.last {
-            let from = "\(Int(first.soc.rounded()))%"
-            let to = "\(Int(last.soc.rounded()))%"
+            let from = EnergyFlow.batteryPercent(first.soc)
+            let to = EnergyFlow.batteryPercent(last.soc)
             parts.append(String(localized: "Battery from \(from) to \(to)"))
         }
         let ahead = runs.filter { $0.end > now }
@@ -1374,15 +1419,127 @@ private struct GoalMarks: ChartContent {
     }
 }
 
+/// Both charts use the same price windows, solar scale and action strip.
+private struct DayBackdrop: ChartContent {
+    let glance: DayGlance
+    let theme: EMSTheme
+
+    var body: some ChartContent {
+        ForEach(glance.bands) { band in
+            RectangleMark(
+                xStart: .value("Start", band.start),
+                xEnd: .value("End", band.end),
+                yStart: .value("Low", 0),
+                yEnd: .value("High", 100)
+            )
+            .foregroundStyle(color(band.tier).opacity(0.16))
+        }
+        ForEach(glance.solar) { point in
+            AreaMark(x: .value("Time", point.date),
+                     yStart: .value("Base", 0),
+                     yEnd: .value("Solar", point.share * 38))
+                .foregroundStyle(themeColor(theme.amber).opacity(0.22))
+                .interpolationMethod(.monotone)
+        }
+    }
+
+    private func color(_ tier: PriceNowStatus.Tier) -> Color {
+        tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
+    }
+}
+
+private struct DayRibbon: ChartContent {
+    let glance: DayGlance
+    let theme: EMSTheme
+
+    // The plan ribbon lives under the battery scale: y -30...-6 of a -34...100 domain.
+    static let ribbonLow = -30.0
+    private static let ribbonHigh = -6.0
+    private static let labelMinimum: TimeInterval = 3 * 60 * 60
+
+    var body: some ChartContent {
+        ForEach(glance.runs) { run in
+            RectangleMark(
+                xStart: .value("Start", run.start),
+                xEnd: .value("End", run.end),
+                yStart: .value("Low", Self.ribbonLow),
+                yEnd: .value("High", Self.ribbonHigh)
+            )
+            // Idle (nothing planned) is fainter than a deliberate hold, like the web outline.
+            .foregroundStyle(actionColor(run.action).opacity(run.action == "idle" ? 0.12 : 0.28))
+            .annotation(position: .overlay, alignment: .center) {
+                let duration = glance.range.upperBound.timeIntervalSince(glance.range.lowerBound)
+                let span = run.end.timeIntervalSince(run.start)
+                if span >= duration * 0.10 {
+                    ViewThatFits(in: .horizontal) {
+                        if span >= max(Self.labelMinimum, duration * 0.26) {
+                            Text(DayGlance.label(run.action)).fixedSize()
+                        }
+                        Image(systemName: symbol(run.action))
+                    }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(themeColor(theme.text))
+                        .clipped()
+                }
+            }
+        }
+    }
+
+    private func symbol(_ action: String) -> String {
+        switch action {
+        case "solar_charge": return "sun.max.fill"
+        case "grid_charge": return "powerplug.fill"
+        case "self_consume": return "house"
+        case "discharge": return "house.fill"
+        case "hold": return "pause.fill"
+        default: return "minus"
+        }
+    }
+
+    /// Same colours as the web ribbon: solar teal, grid magenta, house slate, hold/idle grey.
+    private func actionColor(_ action: String) -> Color {
+        switch action {
+        case "solar_charge": return themeColor(theme.accent)
+        case "grid_charge": return themeColor(theme.gridCharge)
+        case "self_consume": return themeColor(theme.house)
+        case "discharge": return themeColor(theme.amber)
+        default: return themeColor(theme.muted)
+        }
+    }
+}
+
+private struct DayPriceKey: View {
+    let glance: DayGlance
+    let theme: EMSTheme
+
+    var body: some View {
+        if glance.bands.contains(where: { $0.tier == .cheap }) {
+            legendItem(color(.cheap), String(localized: "Cheap hours"))
+        }
+        if glance.bands.contains(where: { $0.tier == .expensive }) {
+            legendItem(color(.expensive), String(localized: "Expensive hours"))
+        }
+        if !glance.solar.isEmpty {
+            legendItem(themeColor(theme.amber), String(localized: "Solar"))
+        }
+    }
+
+    private func legendItem(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(color.opacity(0.5)).frame(width: 10, height: 10)
+            Text(text)
+        }
+    }
+
+    private func color(_ tier: PriceNowStatus.Tier) -> Color {
+        tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
+    }
+}
+
 private struct DayGlanceChart: View {
     let glance: DayGlance
     let theme: EMSTheme
     let insideDisclosure: Bool
-
-    // The plan ribbon lives under the battery scale: y -30...-6 of a -34...100 domain.
-    private static let ribbonLow = -30.0
-    private static let ribbonHigh = -6.0
-    private static let labelMinimum: TimeInterval = 3 * 60 * 60
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1396,22 +1553,7 @@ private struct DayGlanceChart: View {
                 }
             }
             Chart {
-                ForEach(glance.bands) { band in
-                    RectangleMark(
-                        xStart: .value("Start", band.start),
-                        xEnd: .value("End", band.end),
-                        yStart: .value("Low", 0),
-                        yEnd: .value("High", 100)
-                    )
-                    .foregroundStyle(color(band.tier).opacity(0.16))
-                }
-                ForEach(glance.solar) { point in
-                    AreaMark(x: .value("Time", point.date),
-                             yStart: .value("Base", 0),
-                             yEnd: .value("Solar", point.share * 38))
-                        .foregroundStyle(themeColor(theme.amber).opacity(0.22))
-                        .interpolationMethod(.monotone)
-                }
+                DayBackdrop(glance: glance, theme: theme)
                 if let reserve = glance.reserve {
                     RuleMark(y: .value("Reserve", reserve))
                         .foregroundStyle(themeColor(theme.muted))
@@ -1421,36 +1563,18 @@ private struct DayGlanceChart: View {
                     LineMark(x: .value("Time", point.date), y: .value("Battery", point.soc),
                              series: .value("Kind", point.recorded ? "recorded" : "planned"))
                         .foregroundStyle(themeColor(theme.accent).opacity(point.recorded ? 1 : 0.55))
-                        .lineStyle(StrokeStyle(lineWidth: point.recorded ? 2.5 : 2))
+                        .lineStyle(StrokeStyle(lineWidth: point.recorded ? 2.5 : 2, dash: point.recorded ? [] : [5, 4]))
                         .interpolationMethod(.monotone)
                 }
                 if let goal = glance.goal {
                     GoalMarks(goal: goal, range: glance.range, tint: themeColor(theme.accent))
                 }
-                ForEach(glance.runs) { run in
-                    RectangleMark(
-                        xStart: .value("Start", run.start),
-                        xEnd: .value("End", run.end),
-                        yStart: .value("Low", Self.ribbonLow),
-                        yEnd: .value("High", Self.ribbonHigh)
-                    )
-                    // Idle (nothing planned) is fainter than a deliberate hold, like the web outline.
-                    .foregroundStyle(actionColor(run.action).opacity(run.action == "idle" ? 0.12 : 0.28))
-                    .annotation(position: .overlay, alignment: .leading) {
-                        if run.end.timeIntervalSince(run.start) >= Self.labelMinimum {
-                            Text(DayGlance.label(run.action))
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(themeColor(theme.text))
-                                .lineLimit(1)
-                                .padding(.leading, 4)
-                        }
-                    }
-                }
+                DayRibbon(glance: glance, theme: theme)
                 RuleMark(x: .value("Now", glance.now))
                     .foregroundStyle(themeColor(theme.text).opacity(0.5))
             }
             .chartXScale(domain: glance.range)
-            .chartYScale(domain: (Self.ribbonLow - 4)...100)
+            .chartYScale(domain: (DayRibbon.ribbonLow - 4)...100)
             .chartYAxis(.hidden)
             .chartXAxis {
                 AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
@@ -1459,19 +1583,9 @@ private struct DayGlanceChart: View {
             }
             .frame(height: 150)
             if let goal = glance.goal { GoalCaption(goal: goal) }
-            HStack(spacing: 12) {
-                if glance.bands.contains(where: { $0.tier == .cheap }) {
-                    legendItem(color(.cheap), String(localized: "Cheap hours"))
-                }
-                if glance.bands.contains(where: { $0.tier == .expensive }) {
-                    legendItem(color(.expensive), String(localized: "Expensive hours"))
-                }
-                if !glance.soc.isEmpty {
-                    HStack(spacing: 4) {
-                        Capsule().fill(themeColor(theme.accent)).frame(width: 16, height: 3)
-                        Text("Battery")
-                    }
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { key }
+                VStack(alignment: .leading, spacing: 6) { key }
             }
             .font(.caption)
             .foregroundStyle(themeColor(theme.muted))
@@ -1494,25 +1608,13 @@ private struct DayGlanceChart: View {
         .accessibilityChartDescriptor(DayGlanceAudioGraph(glance: glance))
     }
 
-    private func legendItem(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color.opacity(0.5)).frame(width: 10, height: 10)
-            Text(text)
-        }
-    }
-
-    private func color(_ tier: PriceNowStatus.Tier) -> Color {
-        tier == .cheap ? themeColor(theme.priceCheap) : themeColor(theme.priceExpensive)
-    }
-
-    /// Same colours as the web ribbon: solar teal, grid magenta, house slate, hold/idle grey.
-    private func actionColor(_ action: String) -> Color {
-        switch action {
-        case "solar_charge": return themeColor(theme.accent)
-        case "grid_charge": return themeColor(theme.gridCharge)
-        case "self_consume": return themeColor(theme.house)
-        case "discharge": return themeColor(theme.amber)
-        default: return themeColor(theme.muted)
+    @ViewBuilder private var key: some View {
+        DayPriceKey(glance: glance, theme: theme)
+        if !glance.soc.isEmpty {
+            HStack(spacing: 4) {
+                Capsule().fill(themeColor(theme.accent)).frame(width: 16, height: 3)
+                Text("Battery")
+            }
         }
     }
 }
@@ -1866,6 +1968,7 @@ private struct DecisionReasonDetailsView: View {
 
 private struct BatteryPlanDetailView: View {
     let snapshot: MobileDashboardSnapshot
+    let prices: PriceOverview?
     let theme: EMSTheme
     let isOffline: Bool
     let lastContact: Date?
@@ -1902,8 +2005,9 @@ private struct BatteryPlanDetailView: View {
                     ScrollView {
                         columns.arrange {
                             VStack(alignment: .leading, spacing: 18) {
-                                summary
+                                if !usable { summary }
                                 timeline(.chart)
+                                if usable { summary }
                             }
                             .padding(16)
                         } trailing: {
@@ -1940,12 +2044,13 @@ private struct BatteryPlanDetailView: View {
                         ContentUnavailableView("No plan available yet", systemImage: "calendar.badge.exclamationmark",
                                                description: Text("Waiting for planning data."))
                         if let soc = snapshot.status.socPct ?? snapshot.battery.aggregate?.socPct {
-                            LabeledContent("Home battery now", value: percent(soc))
+                            LabeledContent("Home battery now", value: EnergyFlow.batteryPercent(soc))
                                 .dashboardCard(theme)
                         }
                     } else {
-                        summary
+                        if !usable { summary }
                         timeline(.full)
+                        if usable { summary }
                         planDetails
                     }
                     energyTotals
@@ -1957,9 +2062,10 @@ private struct BatteryPlanDetailView: View {
         }
     }
 
+    private var usable: Bool { plan.status != "data_stale" && plan.status != "paused_safely" }
+
     private var summary: some View {
-        let usable = plan.status != "data_stale" && plan.status != "paused_safely"
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             if let summary = nonEmpty(plan.summary) {
                 Label(NSLocalizedString(summary, comment: "Battery plan"), systemImage: usable ? "battery.75percent" : "pause.circle")
                     .font(.headline)
@@ -1983,7 +2089,7 @@ private struct BatteryPlanDetailView: View {
             }
             let soc = snapshot.status.socPct ?? plan.currentSocPct
             LabeledContent(plan.status == "data_stale" ? String(localized: "Last known charge") : String(localized: "Home battery now"),
-                           value: percent(soc))
+                           value: EnergyFlow.batteryPercent(soc))
             LabeledContent("Reserve", value: percent(plan.reserveSocPct))
             if usable, let topUp = plan.plannedGridTopupKwh {
                 LabeledContent("Planned grid top-up",
@@ -2071,8 +2177,14 @@ private struct BatteryPlanDetailView: View {
         }
     }
 
-    private func timeline(_ section: PlanTimeline.Section, chartHeight: CGFloat = 126) -> some View {
-        PlanTimeline(plan: plan, story: story,
+    private func timeline(_ section: PlanTimeline.Section, chartHeight: CGFloat = 206) -> some View {
+        let context: DayGlance? = {
+            guard section != .controls, plan.status != "data_stale", plan.status != "paused_safely",
+                  let start = ISOTimestamp.parse(plan.windowStart), let end = ISOTimestamp.parse(plan.windowEnd),
+                  end > start else { return nil }
+            return DayGlance(snapshot: snapshot, prices: prices, now: snapshot.generatedAt, window: start...end)
+        }()
+        return PlanTimeline(plan: plan, story: story, context: context,
                      fixedTariff: snapshot.status.pricesKind == "fixed_backup", theme: theme,
                      section: section, referenceDate: snapshot.generatedAt,
                      chartHeight: chartHeight, selectedDate: $selectedDate)
@@ -2401,7 +2513,7 @@ private struct SystemDetailsView: View {
                 Divider()
                 Text(tower.role.map { translated($0.capitalized) } ?? String(localized: "Battery tower"))
                     .font(.headline)
-                LabeledContent("Charge", value: percent(tower.socPct))
+                LabeledContent("Charge", value: EnergyFlow.batteryPercent(tower.socPct))
                 if tower.online, let power = tower.powerW, power.isFinite {
                     let direction = power == 0 ? String(localized: "Power") : EnergyFlow.Channel.battery.label(-power)
                     LabeledContent(direction, value: watts(abs(power)))
@@ -2476,6 +2588,7 @@ private struct PlanTimeline: View {
     @Environment(\.requestEMSHelp) private var requestHelp
     let plan: BatteryPlanSnapshot
     let story: EnergyStorySnapshot
+    let context: DayGlance?
     let fixedTariff: Bool
     let theme: EMSTheme
     let section: Section
@@ -2566,7 +2679,18 @@ private struct PlanTimeline: View {
         if (actual + forecast).contains(where: { point in
             point.socPct != nil && ISOTimestamp.parse(point.ts).map(window.contains) == true
         }) {
-            socChart(window)
+            let cursor = focusedTime.map { time in
+                Cursor(time: time, measured: actual.first { ISOTimestamp.parse($0.ts) == time }?.socPct,
+                       estimate: forecast.first { ISOTimestamp.parse($0.ts) == time }?.socPct)
+            }
+            socChart(window, cursor: cursor)
+            if let cursor { selectionCaption(cursor) }
+            if let context {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { DayPriceKey(glance: context, theme: theme) }
+                    VStack(alignment: .leading) { DayPriceKey(glance: context, theme: theme) }
+                }.font(.caption).foregroundStyle(themeColor(theme.muted))
+            }
             if let goal = plan.graph.chargeGoal { GoalCaption(goal: goal) }
             ViewThatFits(in: .horizontal) {
                 HStack { legend }
@@ -2575,6 +2699,32 @@ private struct PlanTimeline: View {
         } else {
             Text("Battery measurements and forecast unavailable").foregroundStyle(.secondary)
         }
+    }
+
+    private struct Cursor {
+        let time: Date
+        let measured, estimate: Double?
+        var level: Double? { measured ?? estimate }
+    }
+
+    private func selectionCaption(_ cursor: Cursor) -> some View {
+        let time = cursor.time
+        let run = context?.runs.first { $0.start <= time && time < $0.end }
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                if let level = cursor.level {
+                    Text(EnergyFlow.batteryPercent(level)).bold()
+                    Text(cursor.measured == nil ? "Forecast" : "Measured").foregroundStyle(.secondary)
+                }
+            }.monospacedDigit()
+            if let run {
+                Text(String(localized: "Planned") + " · " + DayGlance.label(run.action))
+                    .foregroundStyle(themeColor(theme.accent))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dashboard.plan.reading")
     }
 
     private func tracks(_ window: ClosedRange<Date>) -> some View {
@@ -2592,17 +2742,33 @@ private struct PlanTimeline: View {
 
     @ViewBuilder private var legend: some View {
         if actual.contains(where: { $0.socPct != nil }) {
-            Label("Measured", systemImage: "line.horizontal.3")
+            legendLine(dashed: false, title: "Measured")
         }
         if forecast.contains(where: { $0.socPct != nil }) {
-            Label("Forecast", systemImage: "minus")
+            legendLine(dashed: true, title: "Forecast")
         } else {
             Text("Forecast unavailable")
         }
     }
 
-    private func socChart(_ window: ClosedRange<Date>) -> some View {
+    private func legendLine(dashed: Bool, title: LocalizedStringKey) -> some View {
+        HStack(spacing: 5) {
+            Path { p in
+                p.move(to: CGPoint(x: 0, y: 1))
+                p.addLine(to: CGPoint(x: 22, y: 1))
+            }
+            .stroke(themeColor(theme.accent), style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : []))
+            .frame(width: 22, height: 2)
+            Text(title)
+        }.font(.caption)
+    }
+
+    private func socChart(_ window: ClosedRange<Date>, cursor: Cursor?) -> some View {
         Chart {
+            if let context {
+                DayBackdrop(glance: context, theme: theme)
+                DayRibbon(glance: context, theme: theme)
+            }
             ForEach(Array(socRuns(in: actual, window: window).enumerated()), id: \.offset) { run, points in
                 ForEach(points) { point in
                     if points.count == 1 {
@@ -2624,8 +2790,7 @@ private struct PlanTimeline: View {
                     } else {
                         LineMark(x: .value("Time", point.date), y: .value("Charge", point.value),
                                  series: .value("Series", "forecast-\(run)"))
-                            // Same teal as measured, thinner: full contrast, and the width tells them apart.
-                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
                             .foregroundStyle(themeColor(theme.accent))
                     }
                 }
@@ -2637,12 +2802,17 @@ private struct PlanTimeline: View {
             } else if let target = plan.targetSocPct {
                 RuleMark(y: .value("Target", target)).foregroundStyle(.secondary)
             }
-            if section != .full || selectedDate != nil, let focusedTime {
-                RuleMark(x: .value("Selected time", focusedTime)).foregroundStyle(.secondary)
+            if let cursor {
+                RuleMark(x: .value("Selected time", cursor.time)).foregroundStyle(themeColor(theme.text).opacity(0.65))
+                if let level = cursor.level {
+                    PointMark(x: .value("Time", cursor.time), y: .value("Charge", level))
+                        .symbolSize(48)
+                        .foregroundStyle(themeColor(theme.accent))
+                }
             }
         }
         .chartXScale(domain: window)
-        .chartYScale(domain: 0...100)
+        .chartYScale(domain: (context?.runs.isEmpty == false ? DayRibbon.ribbonLow - 4 : 0)...100)
         .chartYAxis {
             AxisMarks(position: .leading, values: [0, 50, 100]) { value in
                 AxisGridLine()
@@ -2652,7 +2822,7 @@ private struct PlanTimeline: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) {
+            AxisMarks(values: .automatic(desiredCount: 4)) {
                 AxisGridLine()
                 AxisValueLabel(format: .dateTime.hour().minute())
             }
@@ -2807,8 +2977,8 @@ private struct PlanTimeline: View {
 
     private func chargeReadings(at date: Date) -> some View {
         Group {
-            LabeledContent("Measured", value: percent(actual.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
-            LabeledContent("Forecast", value: percent(forecast.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
+            LabeledContent("Measured", value: EnergyFlow.batteryPercent(actual.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
+            LabeledContent("Forecast", value: EnergyFlow.batteryPercent(forecast.first { ISOTimestamp.parse($0.ts) == date }?.socPct))
         }
     }
 
@@ -3526,7 +3696,7 @@ private struct BatteryRingView: View {
             .frame(width: 54, height: 54)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Battery").font(.caption.weight(.semibold))
-                Text(soc.map { "\(Int($0.rounded()))%" } ?? "–")
+                Text(EnergyFlow.batteryPercent(soc))
                     .font(.headline)
                     .monospacedDigit()
                     .foregroundStyle(themeColor(theme.text))
@@ -3542,7 +3712,8 @@ private struct BatteryRingView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Home battery")
         .accessibilityValue(soc.map { value in
-            caption.map { "\(Int(value.rounded()))%, \($0)" } ?? "\(Int(value.rounded()))%"
+            let reading = EnergyFlow.batteryPercent(value)
+            return caption.map { reading + ", " + $0 } ?? reading
         } ?? String(localized: "Unavailable"))
         .accessibilityIdentifier("dashboard.metric.battery")
     }

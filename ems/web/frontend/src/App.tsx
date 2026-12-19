@@ -1,3 +1,4 @@
+import { batteryPercent } from "./format";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { MyDay, measuredTitle } from "./MyDay";
@@ -1390,7 +1391,7 @@ export function App() {
                 <div className="plan-links">
                   <button type="button" data-testid="open-battery-plan" onClick={() => jumpTo(planRef.current)}>
                     <Icon name="battery-level" />
-                    <span>{s.nav.battery}<small>{status?.soc_pct != null ? Math.round(status.soc_pct) + "% · " : ""}{controlModeLabel(controlMode)}</small></span>
+                    <span>{s.nav.battery}<small>{status?.soc_pct != null ? batteryPercent(status.soc_pct) + " · " : ""}{controlModeLabel(controlMode)}</small></span>
                     <Icon name="next" />
                   </button>
                   <button type="button" data-testid="open-car-plan" onClick={() => navigate("car")}>

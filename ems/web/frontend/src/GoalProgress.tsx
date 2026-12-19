@@ -1,3 +1,4 @@
+import { batteryPercent as pct } from "./format";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HouseDrawing } from "./HouseDrawing";
@@ -27,7 +28,7 @@ export type Progress = Preview & { target_soc_pct: number; expected_pct?: number
   created: string; updated: string; actual: Point[]; original: Point[]; forecast: Point[];
   events: (Update & {ts: string})[] };
 
-const pct = (n?: number | null) => n == null ? "—" : Math.floor(n) + "%";
+
 function label(state: string) {
   switch (state) {
     case "on_track": return tr("Op schema", "On track");
@@ -53,6 +54,7 @@ function explain(u: Update) {
     case "manual": return tr("Je handmatige bediening gaat voor.", "Your manual setting takes priority.");
     case "price": return tr("Er zijn te weinig goedkope momenten binnen je prijsgrens.", "Too few periods are within your price limit.");
     case "budget": return tr("De daglimiet voor laden of batterijgebruik is bereikt.", "The daily limit for charging or battery use was reached.");
+    case "tight": return tr("Er is weinig speling. Als het laden later begint, haal je je doel misschien niet.", "There is little time to spare. A late start could put your target at risk.");
     case "time": return tr("Er is te weinig laadtijd. Kies een later tijdstip of een lager doel.", "There is too little time. Try a later time or a lower target.");
     case "data": return tr("EMS mist meetgegevens of prijzen om te kunnen plannen.", "EMS needs current readings and prices to plan.");
     case "watch": return tr("Alleen advies. EMS stuurt de batterij niet aan.", "Advice only. EMS is not controlling the battery.");
@@ -65,6 +67,8 @@ function explain(u: Update) {
 }
 
 function estimate(u: Update) {
+  if ((u.state === "missed" || u.state === "reached") && u.soc_pct != null)
+    return label(u.state) + " · " + tr("Gemeten ", "Measured ") + pct(u.soc_pct);
   return u.ready_at ? tr("Verwacht rond ", "Expected around ") + goalTime(u.ready_at)
     : u.state === "risk" && u.projected_pct != null ? tr("Verwacht ", "Expected ") + pct(u.projected_pct)
     : label(u.state);

@@ -127,6 +127,19 @@ def test_evaluate_resume_when_more_than_tolerance_short():
     assert v.action == "resume"
 
 
+def test_resident_stall_uses_the_same_exact_target_as_completion():
+    from ems.planner.reason import format_resident_must_charge_reason
+
+    goal = dict(target_soc=80, deadline=DEADLINE, now=NOW,
+                reason=format_resident_must_charge_reason(80, "07:00", 0.4))
+    assert grid_charge_stalled(**goal, soc_pct=79, battery_power_w=0)
+    assert not grid_charge_stalled(**goal, soc_pct=80, battery_power_w=0)
+    assert not grid_charge_stalled(**goal, soc_pct=79, battery_power_w=None)
+    assert not grid_charge_stalled(**goal, soc_pct=79, battery_power_w=0, power_magnitude_w=700)
+    assert not grid_charge_stalled(**{**goal, "reason": "automatic"}, soc_pct=79, battery_power_w=0)
+    assert not grid_charge_stalled(**{**goal, "now": DEADLINE}, soc_pct=79, battery_power_w=0)
+
+
 def test_grid_charge_stalled_false_when_near_target():
     """0 W near target is completion, not a #476 stall-resume."""
     assert grid_charge_stalled(

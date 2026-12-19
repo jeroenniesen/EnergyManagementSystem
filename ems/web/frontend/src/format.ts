@@ -37,3 +37,10 @@ export function eurPerKwh(v: number): string {
 export function eurDigits(v: number, digits: number): string {
   return signed(v, digits);
 }
+
+
+// Keep the last tenth below a target distinct from actually reaching it.
+export function batteryPercent(value?: number | null): string {
+  if (value == null || !Number.isFinite(value) || value < 0 || value > 100) return "—";
+  return (Math.floor(value * 10) / 10).toLocaleString(currentLang() === "en" ? "en-GB" : "nl-NL") + "%";
+}

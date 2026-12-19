@@ -23,6 +23,10 @@ test("the trial changes the drawing, preserves the original graph and sends no c
   }}));
   await page.goto("/");
   await page.getByTestId("nav-day").click();
+  const tabs=page.getByTestId("personal-day").locator(".bd-pages button");
+  await expect(tabs).toHaveCount(3);
+  await tabs.nth(1).click();
+  await tabs.nth(2).click();
   const trial=page.getByTestId("household-plan");
   await expect(trial.locator(".flow-car b")).toHaveText("0 W");
   await trial.locator(".hp-step").nth(1).click();
@@ -41,5 +45,8 @@ test("the trial changes the drawing, preserves the original graph and sends no c
   expect((await new AxeBuilder({page}).include(".hp").analyze()).violations).toEqual([]);
   await page.getByTestId("personal-day").getByRole("button",{name:"Gisteren"}).click();
   await expect(trial).toHaveCount(0);
+  await expect(tabs).toHaveCount(3);
+  await tabs.nth(2).click();
+  await expect(trial).toBeVisible();
   expect(writes).toEqual([]);
 });

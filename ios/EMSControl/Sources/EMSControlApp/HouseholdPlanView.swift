@@ -10,6 +10,7 @@ struct HouseholdPlanView: View {
     @State private var compare = false
     @State private var expanded = false
     @AppStorage("energy.motion") private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var size
     private var accent: Color { themeColor(theme.accent) }
     private var plan: HouseholdPlan.Option { trial.plans.first { $0.mode == mode } ?? trial.plans[0] }
@@ -84,7 +85,7 @@ struct HouseholdPlanView: View {
             }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(goalText("Proefplan · geen aansturing", "Trial · no control"))
+                    Text(goalText("Proefplan · Dit verandert de aansturing niet", "Preview · This does not change live control"))
                         .foregroundStyle(.secondary).font(.caption)
                     Text(plan.title).font(.headline)
                 }
@@ -117,9 +118,11 @@ struct HouseholdPlanView: View {
             HStack {
                 Text(current.day + " · " + current.time).monospacedDigit().foregroundStyle(accent)
                 Spacer()
-                Button(goalText("Naar nu", "Back to now")) { pick(plan.events[0]) }
-                    .disabled(current.id == plan.events.first?.id).frame(minHeight: 44)
-            }.font(.subheadline)
+                if current.id != plan.events.first?.id {
+                    Button(goalText("Naar nu", "Back to now")) { pick(plan.events[0]) }
+                        .frame(minHeight: 44)
+                }
+            }.font(.subheadline).frame(minHeight: 44)
             Text(current.title).font(.title3.bold())
             Text(current.why).font(.subheadline).foregroundStyle(.secondary)
                 .frame(minHeight: 48, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
@@ -144,8 +147,7 @@ struct HouseholdPlanView: View {
     }
 
     private func pct(_ value: Double?) -> String {
-        guard let value else { return "—" }
-        return value.formatted(.number.precision(.fractionLength(0))) + "%"
+        EnergyFlow.batteryPercent(value)
     }
 
     private func level(_ name: String, _ value: Double?, _ target: Double?, _ color: Color) -> some View {
@@ -176,8 +178,17 @@ struct HouseholdPlanView: View {
                     Text(goalText("Waarom?", "Why?")).font(.subheadline).foregroundStyle(accent)
                 }.frame(minHeight: 44)
             }
-            ForEach(plan.events.filter { $0.date == current.date }) { event in
-                momentRow(event, current.id == event.id, inlinePreview)
+            ForEach(plan.periods(on: current.date)) { period in
+                let grouped = period.moments.count > 1
+                if grouped {
+                    Text(period.first.title).font(.subheadline.bold()).padding(.top, 6)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                VStack(spacing: 0) {
+                    ForEach(period.moments) { event in
+                        momentRow(event, current.id == event.id, inlinePreview, grouped: grouped)
+                    }
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 if let target = trial.target {
@@ -221,9 +232,10 @@ struct HouseholdPlanView: View {
         }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func momentRow(_ e: HouseholdPlan.Moment, _ selected: Bool, _ inlinePreview: Bool) -> some View {
+    private func momentRow(_ e: HouseholdPlan.Moment, _ selected: Bool, _ inlinePreview: Bool, grouped: Bool) -> some View {
         let start = e.carW > 0 ? e.carPct : e.homePct
         let end = e.carW > 0 ? e.carEnd : e.homeEnd
+        let power = grouped ? (e.carW > 0 ? e.carW : e.batteryW) : nil
         let subtitle = start != nil && end != nil && pct(start) != pct(end)
             ? pct(start) + " → " + pct(end) : goalText("Tot ", "Until ") + e.end
         let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
@@ -232,19 +244,30 @@ struct HouseholdPlanView: View {
                 Text(e.time).monospacedDigit().font(.footnote)
                 if inlinePreview && !size.isAccessibilitySize {
                     TimelineHouse(date: ISOTimestamp.parse(e.at) ?? Date(), sky: nil,
-                                  power: EnergyFlow(trial: e), theme: theme)
+                                  power: EnergyFlow(trial: e), theme: theme, includeCar: trial.target != nil)
                 } else {
                     Image(systemName: e.carW > 0 ? "car" : e.action == "export" ? "sun.max" : "battery.50percent")
                         .foregroundStyle(accent)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(e.title).font(.subheadline.weight(.semibold))
+                    if !grouped { Text(e.title).font(.subheadline.weight(.semibold)) }
                     Text(subtitle).font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-            }.padding(10).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                .background(selected ? accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 15))
+                if let watts = power {
+                    Text(flowPower(watts)).font(.footnote.weight(.medium)).monospacedDigit()
+                }
+            }.padding(.horizontal, 10).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: grouped ? 44 : 60, alignment: .leading)
+                .contentShape(Rectangle())
+                .background {
+                    RoundedRectangle(cornerRadius: 15)
+                        .fill(accent.opacity(selected ? 0.15 : 0))
+                        .animation(EMSMotion.feedback(reduceMotion || !motion), value: selected)
+                }
         }.buttonStyle(EMSPressStyle()).accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityLabel([e.time, e.title, subtitle, power.map { flowPower($0) }]
+                .compactMap { $0 }.joined(separator: ", "))
             .accessibilityIdentifier("household.event." + e.at)
     }
 

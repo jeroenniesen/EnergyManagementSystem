@@ -3,6 +3,27 @@ import XCTest
 @testable import EMSControlCore
 
 final class DayLayoutTests: XCTestCase {
+    func testPlanGroupsOnlyConsecutiveChoicesWithoutLosingTheirPreviews() throws {
+        let intervals = [("16:15", "17:00"), ("17:00", "21:00"), ("21:00", "21:45"),
+                         ("21:45", "22:00"), ("22:15", "22:30"), ("22:30", "23:00")]
+        let events = intervals.map { start, end in
+            """
+            {"at":"2026-12-19T\(start):00Z","until":"2026-12-19T\(end):00Z","date":"2026-12-19",
+             "time":"\(start)","day":"Sat","end":"\(end)","title":"House","why":"Stored energy",
+             "action":"\(start == "22:30" ? "hold" : "home_supply")","house_w":800,"solar_w":0,"car_w":0}
+            """
+        }.joined(separator: ",")
+        let json = """
+        {"mode":"home","title":"Home","detail":"Trial","low_risk":false,"events":[\(events)]}
+        """
+        let plan = try JSONDecoder.ems.decode(HouseholdPlan.Option.self, from: Data(json.utf8))
+        let periods = plan.periods(on: "2026-12-19")
+        XCTAssertEqual(periods.map { $0.moments.count }, [4, 1, 1])
+        XCTAssertEqual(periods.flatMap(\.moments).map(\.at), plan.events.map(\.at))
+        XCTAssertEqual(plan.selection(periods[0].moments[2].id)?.time, "21:00")
+        XCTAssertTrue(plan.periods(on: "2026-12-20").isEmpty)
+    }
+
     func testReviewIsOptionalAndIndependentOfRecordedHistory() throws {
         func decode(_ review: String) throws -> BatteryDay {
             let json = """

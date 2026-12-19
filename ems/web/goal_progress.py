@@ -68,13 +68,14 @@ def measured_rate(prev, now, watts, maximum, cycle_seconds=300):
     return min(maximum, max(MIN_SIZING_W, observed))
 
 
-def evaluate(rec, now, soc, goal, *, blocked=None, warning=None, minimum=0):
+def evaluate(rec, now, soc, goal, *, blocked=None, warning=None, minimum=0, start_margin_seconds=0):
     state = goal["state"] if goal else "pending"
     points = goal["points"] if goal else []
     ready = goal.get("ready_at") if goal else None
     start = goal.get("charge_start") if goal else None
     projected = points[-1]["soc_pct"] if points else None
     reason = blocked
+    latest = rec.deadline - timedelta(seconds=start_margin_seconds)
     if blocked:
         state = "paused"
         projected = ready = start = None
@@ -83,6 +84,10 @@ def evaluate(rec, now, soc, goal, *, blocked=None, warning=None, minimum=0):
         projected = soc
     elif state == "planned":
         state = "on_track"
+        # A theoretical ETA assumes an immediate start. If charging has yet to
+        # start, surface a tight deadline before a full missed tick makes it late.
+        if ready and start_margin_seconds > 0 and datetime.fromisoformat(ready) > latest:
+            state, reason = "risk", "tight"
     elif state == "shortfall" or warning:
         state = "risk"
         if (warning or "").startswith("Prijsplafond"):
@@ -97,7 +102,10 @@ def evaluate(rec, now, soc, goal, *, blocked=None, warning=None, minimum=0):
         state, reason = "pending", "data"
     lower = None
     if state == "risk" and projected is not None and soc is not None:
-        candidate = floor(projected)
+        # A lower suggestion must leave the same start margin. The API still
+        # validates it with a separate plan before offering it to the resident.
+        buffered = expected(points, latest) if start_margin_seconds > 0 else None
+        candidate = floor(min(projected, buffered) if buffered is not None else projected)
         if soc < candidate < rec.target_soc and candidate >= minimum:
             lower = candidate
     return {

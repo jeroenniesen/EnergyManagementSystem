@@ -1,3 +1,4 @@
+import { batteryPercent as pct } from "./format";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { apiFetch } from "./auth";
@@ -23,7 +24,7 @@ type Day = {
   goal: { minute: number; target: number; due: string; next_day: boolean; status: string } | null;
 };
 
-const pct = (n: number | null) => n == null ? "—" : n.toLocaleString(locale(), {maximumFractionDigits: 1}) + "%";
+
 const price = (n: number | null) => n == null ? "—" : n.toLocaleString(locale(), {
   style: "currency", currency: "EUR", maximumFractionDigits: 3,
 }) + "/kWh";
@@ -257,8 +258,10 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
   chat?:(answer:string)=>void;close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
-  const [yesterday,setYesterday]=useState(false);
-  const [day,setDay]=useState<Day|null>(null);
+  const [page,setPage]=useState<"today"|"yesterday"|"plan">("today");
+  const yesterday=page==="yesterday";
+  const [loaded,setLoaded]=useState<{day:Day;yesterday:boolean}|null>(null);
+  const day=loaded?.yesterday===yesterday ? loaded.day : null;
   const [attempt,retry]=useState(0);
   const [error,setError]=useState(false);
   const lang=locale().startsWith("nl")?"nl":"en";
@@ -270,7 +273,7 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
   },[]);
   useEffect(()=>{
     const abort=new AbortController();
-    setError(false);setDay(null);
+    setError(false);setLoaded(null);
     let timer: number | undefined;
     function load() {
       apiFetch("/api/battery-day?day="+(yesterday?"yesterday":"today")+"&language="+lang,{signal:abort.signal})
@@ -278,26 +281,35 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
       .then((result:Day)=>{
         if(!result.points?.length||!Array.isArray(result.events))throw Error();
         if(abort.signal.aborted)return;
-        setDay(result);
-        if(!close && !yesterday) timer=window.setTimeout(load,300_000);
+        setLoaded({day:result,yesterday});
+        if(!yesterday) timer=window.setTimeout(load,300_000);
       }).catch(()=>{if(!abort.signal.aborted)setError(true);});
     }
     load();
     return ()=>{abort.abort();window.clearTimeout(timer);};
   },[lang,yesterday,attempt,revision,!!close]);
+  const unavailable=<div role="status" className="bd-unavailable">
+    <strong>{tr("Nog geen actueel energieplan","No current energy plan")}</strong>
+    <p>{tr("Bekijk je metingen bij Vandaag of probeer het plan opnieuw te laden.",
+      "See your readings in Today or try loading the plan again.")}</p>
+    <button onClick={()=>retry(n=>n+1)}>{tr("Opnieuw proberen","Try again")}</button>
+  </div>;
+  const trial=day?.household;
   const content=<>
-    {!close && !yesterday && !error && Array.isArray(day?.household?.plans)
-      && day.household.plans.length>0 && day.household.plans.every(p=>Array.isArray(p?.events)&&p.events.length)
-      ? <HouseholdPlan trial={day.household}/> : null}
     <header className="bd-between">
-      <h2 id="bd-title">{tr("Batterij door de dag","Battery through the day")}</h2>
-      <div className="bd-switch">
-        <button aria-pressed={yesterday} onClick={()=>setYesterday(true)}>{tr("Gisteren","Yesterday")}</button>
-        <button aria-pressed={!yesterday} onClick={()=>setYesterday(false)}>{tr("Vandaag","Today")}</button>
+      <h2 id="bd-title">{page==="plan"?tr("Energieplan","Energy plan"):tr("Batterij door de dag","Battery through the day")}</h2>
+      <div className="bd-switch bd-pages" role="group" aria-label={tr("Dagweergave","Day view")}>
+        <button aria-pressed={yesterday} onClick={()=>setPage("yesterday")}>{tr("Gisteren","Yesterday")}</button>
+        <button aria-pressed={page==="today"} onClick={()=>setPage("today")}>{tr("Vandaag","Today")}</button>
+        <button aria-pressed={page==="plan"} onClick={()=>setPage("plan")}>{tr("Energieplan","Energy plan")}</button>
       </div>
       <button onClick={()=>retry(n=>n+1)} aria-label={tr("Vernieuwen","Refresh")}>↻</button>
       {close && <button onClick={close} aria-label={tr("Sluiten","Close")}><Icon name="cross"/></button>}
     </header>
+    {page==="plan" ? (!error && !day ? <p role="status">{tr("Laden…","Loading…")}</p> :
+      !error && trial && Array.isArray(trial.plans) && trial.plans.length>0 &&
+      trial.plans.every(p=>Array.isArray(p?.events)&&p.events.length)
+        ? <HouseholdPlan trial={trial} unavailable={unavailable}/> : unavailable) : <>
     {!close && !error && yesterday && day?.review && <YesterdayReview review={day.review}/>}
     {!close && !yesterday && edit && <div className="personal-links">
       {progress && <GoalProgress p={progress} edit={edit}/>}
@@ -305,8 +317,9 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
     </div>}
     {!close && !yesterday && chat && <RecentWeek pattern={day?.pattern} chat={chat}/>}
     {error?<p role="alert">{tr("Dagverloop niet beschikbaar. Controleer je verbinding en de versie van EMS.","Day unavailable. Check your connection and EMS version.")}</p>:
-      day?<Story key={day.date} day={day} live={live} today={()=>setYesterday(false)}/>:<p role="status">{tr("Laden…","Loading…")}</p>}
+      day?<Story key={day.date} day={day} live={live} today={()=>setPage("today")}/>:<p role="status">{tr("Laden…","Loading…")}</p>}
     {!close && !error && day && <DayInsights day={day} solar={yesterday ? null : solar}/>}
+    </>}
   </>;
   if (!close) return <div className="battery-day personal-day" data-testid="personal-day">{content}</div>;
   return createPortal(<dialog className="battery-day" ref={dialog} onCancel={close}
