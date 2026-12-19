@@ -3,6 +3,22 @@ import XCTest
 @testable import EMSControlCore
 
 final class InstallationSettingsTests: XCTestCase {
+    func testNightlyFullIsAnIndependentBatterySetting() {
+        for access in [InstallationSettings.Access.readOnly, .operate, .admin] {
+            var model = InstallationSettings(values: ["strategy.nightly_full": .bool(false)],
+                                             defaults: [:], access: access)
+            model.select(.nightlyFull, .bool(true))
+            XCTAssertFalse(model.controlChanged)
+            guard access == .admin else { XCTAssertFalse(model.dirty(.battery)); continue }
+            XCTAssertEqual(model.changes(for: .battery, winter: true), ["strategy.nightly_full": .bool(true)])
+            model.discard(.battery)
+            XCTAssertEqual(model.selection(.nightlyFull), .bool(false))
+        }
+        let legacy = InstallationSettings(values: [:], defaults: [:], access: .admin)
+        XCTAssertNil(legacy.selection(.nightlyFull))
+        XCTAssertFalse(legacy.editable(.nightlyFull))
+    }
+
     func testModelAndCapacityAreOneDraftAndOnlyAnAdminCanChangeIt() throws {
         let json = #"{"id":"leaf","brand":"Nissan","model":"Leaf","battery_net_kwh":36,"max_ac_kw":6.6,"years":"2018","ac_profiles":[{"phases":1,"min_kw":1.38,"max_kw":6.6}]}"#
         let leaf = try JSONDecoder.ems.decode(CarModel.self, from: Data(json.utf8))

@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent
 from ems.planner.adaptive import AdaptiveConfig, detect_must_charge_signals
 from ems.planner.charge_need import stored_kwh_per_slot
 from ems.planner.reason import (
+    NIGHTLY_CHARGE_SUFFIX,
     format_must_charge_slot_reason,
     format_resident_must_charge_reason,
     is_resident_must_charge_slot,
@@ -63,6 +64,7 @@ class MustChargeConfig:
     timed_goal: bool = False
     cycle_seconds: float = 300.0
     estimated_rate_w: float | None = None
+    continue_window: bool = False
 
 
 def clamp_must_charge_target_soc(
@@ -311,6 +313,17 @@ def select_resident_charge(
             if capacity(charge_set) + 1e-9 >= window_kwh:
                 break
             charge_set.add(p.start)
+    # Once EMS has started the overnight block, do not move it after each
+    # partial quarter. Re-check the whole remaining run against today's ceiling.
+    if cfg.continue_window:
+        run: set[datetime] = set()
+        for p in ordered:
+            if p.eur_per_kwh > cfg.max_price_eur_per_kwh:
+                break
+            run.add(p.start)
+            if capacity(run) + 1e-9 >= need_dc:
+                charge_set = run
+                break
     reason = None
     if capacity(charge_set) + 1e-9 < need_dc:
         if len(pool) < len(ordered):
@@ -377,10 +390,19 @@ def apply_resident_overlay(
                 )
                 return replace(plan, slots=tuple(hold if s is cur else s for s in plan.slots))
         return plan
+    return _apply_selected(plan, selected, cfg)
+
+
+def _apply_selected(plan: Plan, selected: ResidentSelection, cfg: MustChargeConfig) -> Plan:
+    if not selected.starts:
+        return plan
+    deadline = selected.deadline
     hhmm = deadline.astimezone(cfg.site_tz).strftime("%H:%M")
     reason = format_resident_must_charge_reason(
         selected.target_soc, hhmm, cfg.max_price_eur_per_kwh,
     )
+    if plan.nightly_full:
+        reason += NIGHTLY_CHARGE_SUFFIX
     per_slot_kwh = round(
         stored_kwh_per_slot(cfg.max_charge_w, cfg.round_trip_efficiency), 3,
     )
@@ -388,7 +410,8 @@ def apply_resident_overlay(
     out: list[PlanSlot] = []
     changed = False
     for slot in plan.slots:
-        if slot.start not in selected.starts or slot.start >= deadline:
+        start = slot.start.astimezone(UTC) if plan.nightly_full else slot.start
+        if start not in selected.starts or start >= deadline:
             out.append(slot)
             continue
         changed = True
@@ -406,6 +429,77 @@ def apply_resident_overlay(
     if not changed:
         return plan
     return replace(plan, slots=tuple(out))
+
+
+def nightly_deadline(now: datetime, site_tz: ZoneInfo) -> datetime | None:
+    """Current night only. Use local calendar dates across both DST transitions."""
+    local = now.astimezone(site_tz)
+    if 7 <= local.hour < 23:
+        return None
+    morning = local.date() + timedelta(days=int(local.hour >= 23))
+    return datetime.combine(morning, time(7), site_tz).astimezone(UTC)
+
+
+def apply_nightly_full(
+    plan: Plan,
+    prices: list[PriceSlot],
+    now: datetime,
+    *,
+    soc_pct: float,
+    adaptive_cfg: AdaptiveConfig,
+) -> Plan:
+    """Replace seasonal actions only during 23:00–07:00 local time.
+
+    Rebuild from current SoC every cycle. Work in UTC after finding the local
+    morning so both occurrences of a repeated hour are individually priced.
+    """
+    deadline = nightly_deadline(now, adaptive_cfg.site_tz)
+    if deadline is None:
+        return plan
+    limit = adaptive_cfg.must_charge_max_price_eur_per_kwh
+    if adaptive_cfg.max_buy_eur_per_kwh > 0:
+        limit = min(limit, adaptive_cfg.max_buy_eur_per_kwh)
+    power = adaptive_cfg.max_charge_w
+    if adaptive_cfg.nightly_power_limit_w is not None:
+        power = min(power, adaptive_cfg.nightly_power_limit_w)
+    cfg = replace(
+        _resident_cfg(adaptive_cfg, 100), timed_goal=True, max_price_eur_per_kwh=limit,
+        estimated_rate_w=None, max_charge_w=power,
+        continue_window=adaptive_cfg.nightly_commitment_deadline == deadline,
+    )
+    # Do not let a seasonal grid purchase, export or discharge run in a gap.
+    # A missing probe or incomplete price horizon must not cause forced charging.
+    quarters = [
+        replace(p, start=p.start.astimezone(UTC)) for p in prices
+        if p.start < deadline and p.start.astimezone(UTC) + SLOT > now
+        and p.origin != "fixed_backup" and math.isfinite(p.eur_per_kwh)
+    ]
+    selected = select_resident_charge(
+        quarters, now.astimezone(UTC), soc_pct=soc_pct, cfg=cfg, deadline=deadline,
+    )
+    feasible = bool(selected.starts) or (soc_pct == 100 and selected.reason is None)
+    if not feasible:
+        if _price_span_incomplete(_quarter_floor_utc(now), deadline,
+                                  {p.start: p.eur_per_kwh for p in quarters}):
+            why = "niet alle nachtprijzen zijn bekend"
+        else:
+            why = selected.reason or GEEN_STURING
+    elif soc_pct == 100:
+        why = "batterij vol, bewaren tot 07:00"
+    else:
+        why = "energie bewaren tot het goedkoopste laadblok"
+    idle = BatteryIntent.HOLD_RESERVE if feasible else BatteryIntent.ALLOW_SELF_CONSUMPTION
+    slots = tuple(
+        PlanSlot(s.start.astimezone(UTC), idle, f"Nachtladen: {why}", floor_soc=s.floor_soc,
+                 end=s.end.astimezone(UTC) if s.end is not None else None)
+        if s.start.astimezone(UTC) + SLOT > now and s.start < deadline else s
+        for s in plan.slots
+    )
+    night = replace(
+        plan, slots=slots, nightly_full=True, buy_pool=None,
+        target_soc=100.0 if feasible else None, deadline=deadline if feasible else None,
+    )
+    return _apply_selected(night, selected, cfg)
 
 
 def explain_resident_override(

@@ -279,6 +279,39 @@ test.describe("EMS settings", () => {
     await expect(op.locator("#set-control\\.operational")).not.toBeChecked();
   });
 
+  test("nightly full is opt-in and keeps the selected season", async ({ page, request }) => {
+    const key = "strategy.nightly_full";
+    const original = await (await request.get("/api/strategy")).json();
+    expect(original.nightly_full).toBe(false);
+    const login = await request.post("/api/auth/login", {
+      data: { username: "e2e-admin", password: "e2e-password-1234" },
+    });
+    expect(login.ok()).toBeTruthy();
+    const { token } = await login.json();
+    await page.context().setExtraHTTPHeaders({});
+    await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
+    await page.goto("/");
+    await page.getByTestId("nav-manage").click();
+    await page.getByTestId("group-strategy").click();
+    const toggle = page.getByRole("switch", { name: /Elke nacht vol/ });
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    try {
+      await page.getByTestId("settings-save").click();
+      await expect(page.getByTestId("settings-saved")).toBeVisible();
+      const saved = await (await request.get("/api/strategy")).json();
+      expect(saved).toMatchObject({ nightly_full: true, mode: original.mode });
+      await page.reload();
+      await expect(toggle).toBeChecked();
+      await expect(page.getByTestId("strategy-nightly")).toContainText("Elke nacht vol");
+    } finally {
+      const reset = await request.post("/api/settings", {
+        headers: { Authorization: `Bearer ${token}` }, data: { [key]: false },
+      });
+      expect(reset.ok()).toBeTruthy();
+    }
+  });
+
   test("a boolean setting renders as a toggle switch that stays keyboard-togglable", async ({
     page,
   }) => {

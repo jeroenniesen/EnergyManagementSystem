@@ -58,6 +58,7 @@ const dutchFields: Record<string, [string, string?]> = {
   "grid_fees.import_fee_eur_per_kwh": ["Afnamekosten"],
   "grid_fees.export_fee_eur_per_kwh": ["Terugleverkosten"],
   "prices.fixed_feed_in_eur_per_kwh": ["Vaste terugleververgoeding"],
+  "strategy.nightly_full": ["Elke nacht vol", "EMS kiest tussen 23.00 en 07.00 uur het goedkoopste laadblok om 100% te bereiken, ook als dat geen geld bespaart. Je prijs- en laadlimieten blijven gelden. Een eenmalig laaddoel gaat voor."],
   "battery.usable_kwh": ["Bruikbare capaciteit", "Tel de bruikbare energie van alle batterijen bij elkaar op. Een SolidFlex 2000 levert standaard ongeveer 5,4 kWh."],
   "battery.min_reserve_soc": ["Minimumreserve", "Deze lading blijft in de batterij om diepe ontlading te voorkomen. Indevolt vereist minstens 5%."],
   "battery.night_reserve_kwh": ["Nachtreserve", "Extra energie boven op je verwachte nachtverbruik. In de winter gebruikt EMS het piekverbruik en de minimumreserve en is dit veld vergrendeld."],

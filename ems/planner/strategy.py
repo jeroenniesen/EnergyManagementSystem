@@ -25,6 +25,7 @@ from ems.planner.economics import apply_daily_savings_floor
 from ems.planner.must_charge import (
     MustChargeConfig,
     apply_must_charge,
+    apply_nightly_full,
     apply_resident_overlay,
 )
 from ems.planner.rule_based import PlannerConfig, plan_rule_based
@@ -347,6 +348,10 @@ def _maybe_apply_must_charge(
         device_min_target_soc_pct=adaptive_cfg.must_charge_device_min_target_soc,
         site_tz=adaptive_cfg.site_tz,
     )
+    if adaptive_cfg.nightly_full and adaptive_cfg.resident_must_charge_target_soc is None:
+        night = apply_nightly_full(plan, prices, now, soc_pct=soc_pct, adaptive_cfg=adaptive_cfg)
+        if night.nightly_full:
+            return night
     plan = apply_must_charge(plan, prices, now, soc_pct=soc_pct, cfg=cfg)
     return apply_resident_overlay(
         plan, prices, now, soc_pct=soc_pct, adaptive_cfg=adaptive_cfg,

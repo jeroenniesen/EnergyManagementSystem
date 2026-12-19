@@ -860,3 +860,65 @@ def test_price_example_keeps_original_limit_and_live_plan(tmp_path):
         assert client.get("/api/battery-plan").json()["graph"]["goal_progress"] == goal
         assert client.delete("/api/override/must-charge").status_code == 200
         assert not client.get("/api/battery-plan").json()["graph"].get("goal_progress")
+
+
+def test_nightly_full_persists_without_creating_or_replacing_a_once_only_goal(tmp_path):
+    key = "strategy.nightly_full"
+    path = "/api/override/must-charge"
+    with TestClient(_must_app(tmp_path)) as client:
+        body = client.get("/api/settings").json()
+        assert body["values"][key] is False
+        assert any(f["key"] == key and f["group"] == "strategy" for f in body["schema"])
+        assert client.post("/api/settings", json={key: True}).status_code == 200
+        assert client.get("/api/strategy").json()["nightly_full"] is True
+        assert not client.get(path).json()["scheduled"]
+    app = _must_app(tmp_path)
+    with TestClient(app) as client:
+        svc = app.state.control_service
+        assert svc.current_plan(_WHEN)[2].nightly_full
+        assert client.post(path, json={
+            "target_soc": 80, "deadline": "07:00", "keep_until_deadline": True,
+        }).status_code == 200
+        assert not svc.current_plan(_WHEN)[2].nightly_full
+        assert client.get(path).json()["target_soc"] == 80
+        assert client.delete(path).status_code == 200
+        assert svc.current_plan(_WHEN)[2].nightly_full
+        assert client.post("/api/settings", json={key: False}).status_code == 200
+        assert not svc.current_plan(_WHEN)[2].nightly_full
+        assert client.get("/api/strategy").json()["mode"] == "auto"
+
+
+def test_nightly_full_keeps_the_started_block_across_five_minute_updates(tmp_path):
+    clock = _StepClock(_WHEN)
+    fresh = FreshnessTracker()
+    fresh.register(*SIGNALS)
+    app = _must_app(tmp_path, clock=clock, freshness=fresh)
+    with TestClient(app) as client:
+        svc = app.state.control_service
+        assert client.post("/api/settings", json={"strategy.nightly_full": True}).is_success
+        soc = 5.0
+        phases = []
+        watts = 0.0
+        for minute in range(4, 480, 5):
+            clock.instant = now = _WHEN + timedelta(minutes=minute)
+            for signal in SIGNALS:
+                fresh.mark(signal, now)
+            svc.current_sample(now)
+            cache = svc._ctx.sample_cache
+            cache["sample"] = replace(
+                cache["sample"], soc_pct=soc, battery_power_w=-watts,
+                grid_power_w=300 + watts, solar_power_w=0, ev_power_w=0,
+            )
+            cache["soc_at"] = now
+            intent, reason, _, target, power, _, _ = svc.effective_intent(now)
+            if not phases or phases[-1] != intent:
+                phases.append(intent)
+            watts = 0
+            if intent == BatteryIntent.GRID_CHARGE_TO_TARGET:
+                assert target == 100
+                svc._persist_charge_commitment(now, target, power, reason)
+                soc = min(target, soc + power * 0.9**0.5 * min(5, 480 - minute) / 600 / 10.8)
+                watts = power if soc < target else 0
+        assert soc == 100
+        assert phases == [BatteryIntent.HOLD_RESERVE, BatteryIntent.GRID_CHARGE_TO_TARGET,
+                          BatteryIntent.HOLD_RESERVE]

@@ -422,6 +422,7 @@ public struct StrategySnapshot: Codable, Equatable, Sendable {
     public let summary: String
     public let reason: String
     public let auto: Bool
+    public let nightlyFull: Bool?
     public let gridTopup: Bool
     public let maxTopupPrice: Double?
 
@@ -442,6 +443,7 @@ public struct StrategySnapshot: Codable, Equatable, Sendable {
         reason: String,
         auto: Bool,
         gridTopup: Bool,
+        nightlyFull: Bool? = nil,
         maxTopupPrice: Double?
     ) {
         self.mode = mode
@@ -449,6 +451,7 @@ public struct StrategySnapshot: Codable, Equatable, Sendable {
         self.summary = summary
         self.reason = reason
         self.auto = auto
+        self.nightlyFull = nightlyFull
         self.gridTopup = gridTopup
         self.maxTopupPrice = maxTopupPrice
     }

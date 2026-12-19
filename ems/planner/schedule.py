@@ -57,6 +57,9 @@ class Plan:
     buy_pool: BuyPoolInfo | None = None  # #315: why EMS did / did not grid-buy (explain-only)
     solar_basis: str | None = None  # #330: 'p10' real P10, 'p50' explicit, else None
 
+    # The overnight target is re-packed from measured SoC, never by winter catch-up.
+    nightly_full: bool = False
+
     def intent_at(self, now: datetime) -> PlanSlot | None:
         """The slot covering `now`, or None if `now` is outside the plan horizon. Uses each slot's
         own end (`slot_end`) so variable-length slots resolve correctly, not a fixed 15-min step."""

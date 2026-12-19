@@ -61,6 +61,7 @@ public enum InstallationField: String, CaseIterable, Sendable {
 }
 
 public enum InstallationChoice: String, CaseIterable, Sendable {
+    case nightlyFull = "strategy.nightly_full"
     case watch = "control.dry_run"
     case operate = "control.operational"
     case loadBalancing = "house.charger_load_balancing"
@@ -76,7 +77,7 @@ public enum InstallationPage: String, CaseIterable, Sendable {
 
     public var choices: [InstallationChoice] {
         switch self {
-        case .battery: [.watch, .operate]
+        case .battery: [.watch, .operate, .nightlyFull]
         case .contract: [.export]
         case .car: [.advice, .carSource, .carModel]
         case .meters: [.loadBalancing, .gridFuse]
@@ -172,7 +173,7 @@ public struct InstallationSettings: Sendable {
         guard access == .admin, choices[key] != nil else { return false }
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
-        case .advice, .loadBalancing: return choices[key]?.bool != nil
+        case .advice, .loadBalancing, .nightlyFull: return choices[key]?.bool != nil
         case .gridFuse, .carModel, .carSource, .export: return choices[key]?.string != nil
         }
     }
@@ -308,7 +309,8 @@ public struct InstallationSettings: Sendable {
         "prices.fixed_feed_in_eur_per_kwh": .number(0.09), "ev.advice_enabled": .bool(true), "ev.soc_source": .string("manual"),
         "ev.car_id": .string(""), "ev.charger_kw": .number(11),
         "ev.circuit_a": .number(16), "control.grid_fuse": .string("3x25"), "control.grid_limit_w": .number(17250),
-        "ev.battery_kwh": .number(60), "control.dry_run": .bool(true), "control.operational": .bool(false)
+        "ev.battery_kwh": .number(60), "control.dry_run": .bool(true), "control.operational": .bool(false),
+        "strategy.nightly_full": .bool(false)
     ], defaults: [:], access: .admin)
 }
 

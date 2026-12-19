@@ -64,6 +64,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         options=("auto", "summer", "winter"),
     ),
     SettingsField(
+        "strategy.nightly_full", "Full every night", "bool", False, "strategy",
+        help="EMS picks the cheapest charging window between 23:00 and 07:00 to reach 100%, "
+        "even if it saves no money. Price and charging limits still apply. "
+        "A one-time target takes priority.",
+    ),
+    SettingsField(
         "strategy.summer_grid_topup", "Summer: top up from the grid", "bool", True, "strategy",
         help="If the sun won't fill the battery for the night, buy the shortfall in the cheapest "
         "hours. Off = use only solar (the battery may not last the whole night).",

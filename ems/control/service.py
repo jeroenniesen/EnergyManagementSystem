@@ -76,8 +76,9 @@ from ems.planner.budgets import (
 )
 from ems.planner.charge_need import compute_charge_need
 from ems.planner.factory import build_planner
+from ems.planner.must_charge import nightly_deadline
 from ems.planner.projection import BatteryModel, mark_floor_holds, project_energy
-from ems.planner.reason import is_resident_must_charge_reason
+from ems.planner.reason import NIGHTLY_CHARGE_SUFFIX, is_resident_must_charge_reason
 from ems.planner.recovery import (
     NOT_APPLICABLE,
     CompletionStatus,
@@ -978,6 +979,8 @@ class ControlService:
             target_soc = max(floor, device_min, min(100.0, target_soc))
         else:
             target_soc = max(floor, min(100.0, target_soc))
+        nightly = bool(s.get("strategy.nightly_full", False)) and rec is None
+        saved = getattr(self._controller, "charge_commitment", None) if nightly else None
         return AdaptiveConfig(
             usable_kwh=s["battery.usable_kwh"],
             reserve_soc_pct=floor,
@@ -990,6 +993,11 @@ class ControlService:
             max_daily_grid_charge_kwh=float(s.get("planner.max_daily_grid_charge_kwh", 12.0)),
             max_cycles_per_day=float(s.get("planner.max_cycles_per_day", 1.5)),
             site_tz=self._site_tz,
+            nightly_full=nightly,
+            nightly_power_limit_w=cap.max_charge_w if nightly and cap is not None else None,
+            nightly_commitment_deadline=(
+                saved.deadline if saved and saved.reason.endswith(NIGHTLY_CHARGE_SUFFIX) else None
+            ),
             must_charge_enabled=bool(s.get("planner.must_charge_enabled", False)),
             must_charge_target_soc=target_soc,
             must_charge_max_price_eur_per_kwh=base_limit,
@@ -2511,7 +2519,11 @@ class ControlService:
             intent is BatteryIntent.GRID_CHARGE_TO_TARGET
             and is_resident_must_charge_reason(reason)
         )
-        if resident or is_resident_must_charge_reason(saved.reason):
+        # A previous seasonal buy cannot run through a newly selected night hold.
+        night = (self._settings.get("strategy.nightly_full", False)
+                 and self._ctx.must_charge_box.get("rec") is None
+                 and nightly_deadline(now, self._site_tz) is not None)
+        if resident or is_resident_must_charge_reason(saved.reason) or night:
             if (not resident or not is_resident_must_charge_reason(saved.reason)
                     or saved.target_soc != tgt or saved.deadline != self._charge_deadline(now)):
                 self._controller.clear_charge_commitment()

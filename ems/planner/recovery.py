@@ -367,7 +367,7 @@ def honest_partial_from_projection(
     Pure — the caller still runs the §8.11 validator. A residual short-of-target finding is
     severity **warn** (not unsafe). #245: ``min_target_soc`` folds into the commit floor.
     """
-    if (projection is None or plan.strategy != "winter"
+    if (projection is None or plan.nightly_full or plan.strategy != "winter"
             or plan.target_soc is None or plan.deadline is None):
         return plan
     charge = _charge_slots(plan)
@@ -552,6 +552,8 @@ def recover_if_needed(
     exactly the failure the §8.11 B-22 gate also declines to touch for summer plans. Recovery never
     re-picks the season, so the §8.4 hysteresis counter is untouched."""
     status = check_charge_completion(plan, now, soc_pct, margin_pp=margin_pp)
+    if plan.nightly_full:
+        return plan, status, None
     effective_deadline = effective_recovery_deadline(plan)
     if (car_session_catchup and enabled and plan.strategy == "winter"
             and warrant_car_session_catchup(plan, now, soc_pct, margin_pp=margin_pp)

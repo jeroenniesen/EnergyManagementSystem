@@ -2569,6 +2569,9 @@ private struct SystemDetailsView: View {
                 LabeledContent("Active strategy", value: translated(strategy.active))
                 LabeledContent("Strategy mode", value: strategy.auto
                     ? String(localized: "Automatic") : String(localized: "Manual"))
+                if strategy.nightlyFull == true {
+                    LabeledContent("Full every night", value: "23:00–07:00")
+                }
                 LabeledContent("Grid top-up", value: strategy.gridTopup
                     ? String(localized: "Enabled") : String(localized: "Disabled"))
                 if let limit = strategy.maxTopupPrice, strategy.gridTopup {
