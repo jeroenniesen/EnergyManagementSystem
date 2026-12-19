@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-19
+
+- Open My day on the web or iPhone to explore a trial energy plan. Select a
+  time to see how power could flow between your home, battery, car and grid.
+- Compare smart, solar-first and earliest charging for the same departure.
+  Estimates account for lost export revenue and show how less sunshine
+  could affect the plan. Uncertain costs are left out.
+- The trial runs alongside the existing plan every five minutes. It reserves
+  the home battery plan and never commands the charger or battery. Your
+  current controls and plug-in reminders keep working as before.
+
 ## [0.24.0] - 2026-12-18
 
 - See a charging timeline for your next departure on web and iPhone. Tap a
