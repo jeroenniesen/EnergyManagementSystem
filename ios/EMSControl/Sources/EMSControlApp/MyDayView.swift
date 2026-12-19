@@ -250,8 +250,7 @@ private extension DayPresentation {
     var goal: ChargeGoal? { snapshot.batteryPlan.graph.chargeGoal }
 
     func percent(_ value: Double?) -> String {
-        guard let value else { return "—" }
-        return value.formatted(.number.precision(.fractionLength(0...1))) + "%"
+        EnergyFlow.batteryPercent(value)
     }
 
     func explanation(_ watts: Double?) -> String {
@@ -365,8 +364,9 @@ struct BatteryTimeline: View, DayPresentation {
                 Button { pick(target(for: entry)) } label: {
                     VStack(spacing: 3) {
                         Text(entry.time).font(.caption).foregroundStyle(active ? themeColor(theme.accent) : .secondary)
-                        Text(level.map { $0.rounded(.down).formatted(.number) + "%" } ?? "—")
+                        Text(percent(level))
                             .font(.subheadline.bold())
+                            .lineLimit(1).minimumScaleFactor(0.85)
                     }
                     .monospacedDigit()
                     .multilineTextAlignment(.center)

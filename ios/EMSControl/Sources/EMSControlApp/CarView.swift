@@ -81,14 +81,17 @@ struct CarView: View {
                                 let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
                                     ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                                 if let ride {
-                                    if table != nil {
-                                        ride.timeline.padding(16)
-                                    } else if let columns {
-                                        columns.arrange(leading: { ride.hero.padding(12) },
-                                                        trailing: { ride.timeline.padding(12) })
-                                    } else {
-                                        ride.padding(16)
+                                    Group {
+                                        if table != nil {
+                                            ride.timeline.padding(16)
+                                        } else if let columns {
+                                            columns.arrange(leading: { ride.hero.padding(12) },
+                                                            trailing: { ride.timeline.padding(12) })
+                                        } else {
+                                            ride.padding(16)
+                                        }
                                     }
+                                    .id("car.ride")
                                 }
                                 panes {
                                     chargingPlan(showTrip: table == nil)
@@ -102,7 +105,11 @@ struct CarView: View {
                                 guard let destination else { return }
                                 if destination == .battery { editBatteryOnArrival = true }
                                 if destination == .schedule { showSchedule = true }
-                                proxy.scrollTo(destination, anchor: .top)
+                                if destination == .plan, ride != nil {
+                                    proxy.scrollTo("car.ride", anchor: .top)
+                                } else {
+                                    proxy.scrollTo(destination, anchor: .top)
+                                }
                                 dashboardDestination = nil
                             }
                         }
@@ -1173,6 +1180,7 @@ private struct RideCard: View {
                     .buttonStyle(.bordered)
                 } else if let first = option.windows.first {
                     Text(String(localized: "Suggested start") + " · " + time(first.start))
+                        .accessibilityIdentifier("car.nextWindow")
                 }
             }
             .font(.subheadline.weight(.semibold))

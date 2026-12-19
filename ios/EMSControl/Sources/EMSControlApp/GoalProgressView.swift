@@ -25,8 +25,7 @@ private func clockText(_ value: String?) -> String {
 }
 
 private func percentage(_ value: Double?) -> String {
-    guard let value, (0...100).contains(value) else { return "—" }
-    return "\(Int(value))%"
+    EnergyFlow.batteryPercent(value)
 }
 
 extension GoalUpdate {
@@ -244,7 +243,12 @@ private extension GoalProgress {
         goalText("Laaddoel ", "Charge target ") + percentage(targetSocPct) + " · " + clockText(deadline)
     }
 
-    var headline: String {
+    var headline: String? {
+        if state == "unknown" { return nil }
+        if state == "missed" || state == "reached" {
+            guard let socPct else { return nil }
+            return goalText(percentage(socPct) + " gemeten", "Measured " + percentage(socPct))
+        }
         if let readyAt { return goalText("Verwacht rond ", "Expected around ") + clockText(readyAt) }
         if state == "risk", let projectedPct { return goalText("Verwacht ", "Expected ") + percentage(projectedPct) }
         return clockText(updated)
@@ -369,7 +373,7 @@ struct GoalDetails: View {
                 meter
                 VStack(alignment: .leading, spacing: 4) {
                     Text(goalLabel(progress.state)).bold().foregroundStyle(accent)
-                    Text(progress.headline)
+                    if let headline = progress.headline { Text(headline) }
                     if let due = ISOTimestamp.parse(progress.deadline),
                        let ready = progress.readyAt.flatMap(ISOTimestamp.parse) {
                         let minutes = Int(due.timeIntervalSince(ready) / 60)

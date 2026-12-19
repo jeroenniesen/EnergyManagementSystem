@@ -9,8 +9,11 @@ struct BatteryDaySheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var phase
     @Environment(NotificationRouter.self) private var router
-    @State private var yesterday = false
-    @State private var showPlan = true
+    // The energy plan uses today's data. Its presence must never drive the selection.
+    private enum Page: Hashable { case yesterday, today, energyPlan }
+    @State private var page: Page = .today
+    private var yesterday: Bool { page == .yesterday }
+    @State private var loadedYesterday: Bool?
     @State private var expiredStamp: String?
     @State private var day: BatteryDay?
     @State private var failed = false
@@ -19,26 +22,23 @@ struct BatteryDaySheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
-                let available = openActivity != nil && day?.household?.usable == true && !yesterday
-                    && (store.demoSessionActive || (day?.household?.asOf != expiredStamp
-                        && day?.household?.fresh(at: Date()) == true))
-                Picker("Day", selection: Binding(
-                    get: { yesterday ? 0 : (available && showPlan ? 2 : 1) },
-                    set: { value in yesterday = value == 0; showPlan = value == 2 }
-                )) {
-                    Text("Yesterday").tag(0)
-                    Text("Today").tag(1)
-                    if available { Text(goalText("Energieplan", "Energy plan")).tag(2) }
+                Picker("Day", selection: $page) {
+                    Text("Yesterday").tag(Page.yesterday)
+                    Text("Today").tag(Page.today)
+                    Text(goalText("Energieplan", "Energy plan")).tag(Page.energyPlan)
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("batteryDay.pages")
                 .padding(.horizontal)
-                if available, showPlan, let plan = day?.household {
-                    HouseholdPlanView(trial: plan, theme: theme)
-                } else if let day {
-                    BatteryDayContent(day: day, theme: theme, personal: openActivity != nil, yesterday: $yesterday,
-                                      refresh: { revision += 1 })
-                        .id(day.date)
-                } else if failed {
+                if loadedYesterday == yesterday, let day {
+                    if page == .energyPlan {
+                        energyPlan(day.household)
+                    } else {
+                        BatteryDayContent(day: day, theme: theme, personal: openActivity != nil, yesterday: yesterday,
+                                          openToday: { page = .today }, refresh: { revision += 1 })
+                            .id(day.date)
+                    }
+                } else if loadedYesterday == yesterday && failed {
                     ContentUnavailableView {
                         Label("Day unavailable", systemImage: "calendar.badge.exclamationmark")
                     } description: {
@@ -67,6 +67,7 @@ struct BatteryDaySheet: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button { revision += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        .accessibilityIdentifier("batteryDay.refresh")
                 }
             }
         }
@@ -83,23 +84,23 @@ struct BatteryDaySheet: View {
             } catch { return }
         }
         .onChange(of: phase) { _, value in
-            if value == .active && !store.demoSessionActive && !yesterday && openActivity != nil {
+            if value == .active && !store.demoSessionActive && !yesterday && (openActivity != nil || page == .energyPlan) {
                 revision += 1
             }
         }
         .onChange(of: router.navigationRevision) { _, _ in
             if openActivity != nil && router.selectedTab == .day {
-                yesterday = false
-                showPlan = true
+                page = .today
                 revision += 1
             }
         }
-        .task(id: "\(yesterday)-\(revision)-\(locale.identifier)-\(store.client?.baseURL.absoluteString ?? "")-\(store.demoSessionActive)") {
+        .task(id: "\(yesterday)-\(revision)-\(locale.identifier)-\(store.client?.baseURL.absoluteString ?? "")-\(store.demoSessionActive)") { [yesterday] in
+            guard !Task.isCancelled else { return }
+            loadedYesterday = yesterday
             day = nil
             failed = false
             let dutch = locale.language.languageCode?.identifier == "nl"
             if store.demoSessionActive {
-                if day == nil { showPlan = false }
                 day = .demo(yesterday: yesterday, dutch: dutch)
             } else if let client = store.client {
                 do {
@@ -107,7 +108,7 @@ struct BatteryDaySheet: View {
                     guard !Task.isCancelled else { return }
                     guard result.duration > 0 && !result.points.isEmpty else { failed = true; return }
                     day = result
-                    while openActivity != nil && !yesterday {
+                    while !yesterday {
                         try await Task.sleep(for: .seconds(300))
                         let update = try await client.fetchBatteryDay(yesterday: false, dutch: dutch)
                         try Task.checkCancellation()
@@ -120,6 +121,21 @@ struct BatteryDaySheet: View {
                     }
                 } catch { if !Task.isCancelled { day = nil; failed = true } }
             } else { failed = true }
+        }
+    }
+
+    @ViewBuilder private func energyPlan(_ plan: HouseholdPlan?) -> some View {
+        if let plan, plan.usable, store.demoSessionActive || (plan.asOf != expiredStamp && plan.fresh(at: Date())) {
+            HouseholdPlanView(trial: plan, theme: theme)
+        } else {
+            ContentUnavailableView {
+                Label(goalText("Nog geen actueel energieplan", "No current energy plan"), systemImage: "calendar.badge.clock")
+            } description: {
+                Text(goalText("Bekijk je metingen bij Vandaag of probeer het plan opnieuw te laden.",
+                              "See your readings in Today or try loading the plan again."))
+            } actions: {
+                Button("Try again") { revision += 1 }
+            }
         }
     }
 }
@@ -137,8 +153,7 @@ private func phase(_ key: String) -> LocalizedStringKey {
 }
 
 private func percent(_ value: Double?) -> String {
-    guard let value else { return "—" }
-    return value.formatted(.number.precision(.fractionLength(0...1))) + "%"
+    EnergyFlow.batteryPercent(value)
 }
 
 private struct RecentWeekView: View {
@@ -289,7 +304,8 @@ private struct BatteryDayContent: View {
     let day: BatteryDay
     let theme: EMSTheme
     let personal: Bool
-    @Binding var yesterday: Bool
+    let yesterday: Bool
+    let openToday: () -> Void
     let refresh: () -> Void
     @State private var showsControl = false
     @State private var kwh = 1.0
@@ -449,7 +465,7 @@ private struct BatteryDayContent: View {
                 Spacer()
                 if selected != day.now {
                     Button("Now") {
-                        if let now = day.now { pick(now) } else { yesterday = false }
+                        if let now = day.now { pick(now) } else { openToday() }
                     }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                 }
             }.font(.subheadline.bold()).foregroundStyle(accent)

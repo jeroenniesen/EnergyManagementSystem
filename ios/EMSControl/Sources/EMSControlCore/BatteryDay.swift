@@ -89,11 +89,17 @@ public struct BatteryDay: Decodable, Sendable {
                   detail: dutch ? "Later kost stroom 33 cent per kWh." : "Later it costs 33 cents per kWh.",
                   target: nil, measured: nil)
         ]
+        var trial: HouseholdPlan? = yesterday ? nil : .demo(dutch)
+        #if DEBUG && targetEnvironment(simulator)
+        if !yesterday, let fixture = ProcessInfo.processInfo.environment["EMS_UI_HOUSEHOLD"] {
+            trial = try? JSONDecoder.ems.decode(HouseholdPlan.self, from: Data(fixture.utf8))
+        }
+        #endif
         return BatteryDay(date: date, duration: 1440, now: yesterday ? nil : start, points: points,
                           events: choices, goal: nil,
                           pattern: Pattern(days: 4, higher: 3, middayKwh: 1.3, eveningKwh: 2.2),
                           shift: Shift(first: yesterday ? "00:00" : "10:15", later: "12:00", firstRate: 0.33, laterRate: 0.18),
-                          household: yesterday ? nil : .demo(dutch),
+                          household: trial,
                           review: yesterday ? .demo(dutch) : nil)
     }
 }

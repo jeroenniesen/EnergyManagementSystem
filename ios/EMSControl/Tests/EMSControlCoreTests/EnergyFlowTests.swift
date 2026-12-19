@@ -2,6 +2,17 @@ import XCTest
 @testable import EMSControlCore
 
 final class EnergyFlowTests: XCTestCase {
+    func testBatteryReadingsPreserveTenthsWithoutCrossingATarget() {
+        let en = Locale(identifier: "en_US")
+        XCTAssertEqual(EnergyFlow.batteryPercent(77.8, locale: en), "77.8%")
+        XCTAssertEqual(EnergyFlow.batteryPercent(79.99, locale: en), "79.9%")
+        XCTAssertEqual(EnergyFlow.batteryPercent(80, locale: en), "80%")
+        XCTAssertEqual(EnergyFlow.batteryPercent(77.9, locale: Locale(identifier: "nl_NL")), "77,9%")
+        for value: Double? in [nil, .nan, -1, 101] {
+            XCTAssertEqual(EnergyFlow.batteryPercent(value), "—")
+        }
+    }
+
     func testWireKeepsPositionWhenSpeedChangesOrDirectionReverses() {
         var pulse = EnergyFlow.Pulse()
         let t = 813_000_000.0

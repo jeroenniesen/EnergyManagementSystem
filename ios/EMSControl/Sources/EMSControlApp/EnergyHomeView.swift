@@ -90,6 +90,7 @@ private struct EnergyWires: View {
     let power: EnergyFlow
     let motion: Bool
     let theme: EMSTheme
+    var includeCar = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -109,7 +110,7 @@ private struct EnergyWires: View {
             Canvas { context, size in
                 context.scaleBy(x: size.width / 400, y: size.height / 252)
                 context.translateBy(x: 200, y: 154)
-                for channel in Channel.allCases {
+                for channel in Channel.allCases where includeCar || channel != .car {
                     let shift = paused ? 0 : pulses[channel]?.offset(at: tick.date.timeIntervalSinceReferenceDate) ?? 0
                     draw(channel, context: context, shift: shift)
                 }
@@ -192,12 +193,13 @@ struct TimelineHouse: View {
     let sky: SkyTimes?
     let power: EnergyFlow
     let theme: EMSTheme
+    var includeCar = true
 
     var body: some View {
         Group {
             if let art = EnergyHomeView.illustration(at: date, sky: sky) {
                 Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
-                    .overlay { EnergyWires(power: power, motion: false, theme: theme) }
+                    .overlay { EnergyWires(power: power, motion: false, theme: theme, includeCar: includeCar) }
             } else {
                 Image(systemName: "house.fill").font(.title)
             }
@@ -438,7 +440,7 @@ struct HomeScene: View {
             .saturation(1 - clouds * 0.38).brightness(-clouds * 0.08)
             .accessibilityHidden(true)
             .overlay {
-                EnergyWires(power: power, motion: motion, theme: theme)
+                EnergyWires(power: power, motion: motion, theme: theme, includeCar: includeCar)
                 if showPins {
                     GeometryReader { proxy in
                         ForEach(channels, id: \.self) { channel in
@@ -643,8 +645,7 @@ struct HouseComparison: View {
     }
 
     private func level(_ value: Double?) -> String {
-        guard let value, (0...100).contains(value) else { return "—" }
-        return String(Int(value)) + "%"
+        EnergyFlow.batteryPercent(value)
     }
 
     var body: some View {
