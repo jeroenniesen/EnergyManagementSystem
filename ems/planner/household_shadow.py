@@ -21,9 +21,49 @@ from ems.joint_shadow import (
     _score,
     compare,
 )
+from ems.planner.car_journey import journey
 from ems.planner.joint import STEP, UNIT, _utc
 
 SCHEMA = 1
+
+
+def evaluate_reserved(inputs: dict, *, solar_floor_pct: int = 60) -> dict:
+    """Aggregate shadow pass when verified per-phase flex profiles are unavailable.
+
+    Preserve the binding home reservation, limits and tariffs from car_advice. Compare
+    two preferences and an immediate start, never grant control privileges or invent
+    phase mappings. A lower solar forecast must meet the same departure goal.
+    """
+    if type(solar_floor_pct) is not int or not 0 <= solar_floor_pct <= 100:
+        raise ValueError("Invalid solar floor")
+    if not 0 < len(inputs["quarters"]) <= 7 * 96 + 5:
+        raise ValueError("Expected up to one week")
+    low = []
+    for q in inputs["quarters"]:
+        pv = q.get("p10_w")
+        if pv is None:
+            pv = q["solar_w"] * solar_floor_pct / 100
+        pv = max(0, min(pv, q["solar_w"]))
+        # A deficit could activate home discharge, so do not allocate it twice.
+        low.append(
+            q
+            | {
+                "solar_w": pv,
+                "blocked": q.get("blocked", False) or pv < q["house_w"] <= q["solar_w"],
+            }
+        )
+    result = {}
+    for mode, flags in (
+        ("economic", {}),
+        ("solar_first", {"solar_first": True}),
+        ("immediate", {"immediate": True}),
+    ):
+        base = journey(**inputs, **flags, include_export=True)
+        stress = journey(**(inputs | {"quarters": low}), **flags, include_export=True)
+        result[mode] = base | {"low_pv_status": stress["status"], "low_pv_cost": stress["cost_eur"]}
+    return result
+
+
 SITE_TZ = ZoneInfo("Europe/Amsterdam")
 MODES = ("solar_first", "economic")
 KEEP = "keep_existing_plans"
@@ -143,10 +183,10 @@ def _tradeoff(cands: dict) -> dict | None:
     }
 
 
-def _timeline(s: Session, profile: Session, result, stressed: dict) -> list[dict]:
+def _timeline(s: Session, profile: Session, result, stressed: dict, zone: ZoneInfo) -> list[dict]:
     """Merge equal consecutive quarters. Levels stop once delivery depends on uncertain PV."""
     forecast = [r.forecast for r in profile.quarters]
-    first_day = forecast[0].start.astimezone(SITE_TZ).date()
+    first_day = forecast[0].start.astimezone(zone).date()
     phases = {sum(p): sum(w > 0 for w in p) for p in profile.car.levels}
     risky = {a["at"] for a in stressed.get("alerts", ())}
     c, b = s.car.stored_wh * UNIT, s.battery.stored_wh * UNIT
@@ -170,7 +210,7 @@ def _timeline(s: Session, profile: Session, result, stressed: dict) -> list[dict
         if intent["at"] in risky:
             reasons.append("low_pv_risk")
             reliable = False
-        local_day = start.astimezone(SITE_TZ).date()
+        local_day = start.astimezone(zone).date()
         key = (step.car_w, step.battery_w, tuple(reasons or ["wait"]), local_day)
         if not keys or keys[-1] != key:
             keys.append(key)
@@ -211,7 +251,7 @@ def _risks(s: Session, cand: dict) -> list[str]:
     return risks
 
 
-def _advise(s: Session, floor: int) -> dict:
+def _advise(s: Session, floor: int, zone: ZoneInfo) -> dict:
     if s.car is None or s.connection is None:
         # House-only: the home battery plan stays fully independent.
         return _fallback("independent", "no_car" if s.car is None else "no_charger")
@@ -253,7 +293,7 @@ def _advise(s: Session, floor: int) -> dict:
         },
         "candidates": cands,
         "comparison": _tradeoff(cands),
-        "timeline": _timeline(s, profile, result, stressed),
+        "timeline": _timeline(s, profile, result, stressed, zone),
         "risks": _risks(s, cand),
     }
 
@@ -304,11 +344,18 @@ def _hindsight(s: Session) -> dict:
     }
 
 
-def evaluate(session: Session, *, previous: dict | None = None, solar_floor_pct: int = 60) -> dict:
+def evaluate(
+    session: Session,
+    *,
+    previous: dict | None = None,
+    solar_floor_pct: int = 60,
+    zone: ZoneInfo = SITE_TZ,
+) -> dict:
     """JSON-ready advisory comparison of economic versus solar-first. Never a command."""
     if type(solar_floor_pct) is not int or not 0 <= solar_floor_pct <= 100:
         raise ValueError("solar_floor_pct must be a whole percentage")
     inputs = _inputs(session, solar_floor_pct)
+    inputs["settings"] = _digest([inputs["settings"], str(zone)])
     first = _utc(session.quarters[0].forecast.start)
     out = {
         "schema": SCHEMA,
@@ -328,7 +375,7 @@ def evaluate(session: Session, *, previous: dict | None = None, solar_floor_pct:
         "fallback": None,
     }
     try:
-        out |= _advise(session, solar_floor_pct)
+        out |= _advise(session, solar_floor_pct, zone)
     except ValueError:
         out |= _fallback("invalid", "invalid_input")
     out["plan_digest"] = _digest(out["timeline"]) if out["timeline"] else None

@@ -227,7 +227,6 @@ struct EnergyHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("energy.motion") private var motion = true
     @Binding var playing: Bool
-    @State private var narrowScene = false
 
     private static let illustrations = ["day", "dusk", "night"].reduce(into: [String: UIImage]()) { images, name in
         if let file = Bundle.main.path(forResource: name, ofType: "webp", inDirectory: "home") {
@@ -250,7 +249,9 @@ struct EnergyHomeView: View {
             if part == .all && !separateDetail { controls }
             if part != .timeline {
                 TimelineView(.everyMinute) { tick in
-                    scene(power, at: selected ?? (demo ? snapshot.generatedAt : tick.date))
+                    HomeScene(power: power, date: selected ?? (demo ? snapshot.generatedAt : tick.date),
+                              sky: sky, theme: theme, motion: motion, live: selected == nil,
+                              detail: $detail, playing: $playing)
                 }
                 .frame(maxWidth: illustrationLimit)
                 .frame(maxWidth: .infinity)
@@ -402,8 +403,25 @@ struct EnergyHomeView: View {
         }
     }
 
-    @ViewBuilder private func scene(_ power: EnergyFlow, at date: Date) -> some View {
-        let art = Self.illustration(at: date, sky: sky)
+}
+
+struct HomeScene: View {
+    let power: EnergyFlow
+    let date: Date
+    let sky: SkyTimes?
+    let theme: EMSTheme
+    let motion: Bool
+    let live: Bool
+    @Binding var detail: EnergyFlow.Channel?
+    @Binding var playing: Bool
+    var includeCar = true
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var narrowScene = false
+    private var channels: [EnergyFlow.Channel] { Channel.allCases.filter { includeCar || $0 != .car } }
+
+    var body: some View {
+        let art = EnergyHomeView.illustration(at: date, sky: sky)
         let showPins = !narrowScene && typeSize <= .xLarge
         if let art {
             illustrated(art, power: power, showPins: showPins)
@@ -415,7 +433,7 @@ struct EnergyHomeView: View {
     private func illustrated(_ art: UIImage, power: EnergyFlow, showPins: Bool) -> some View {
         let phase = SkyPhase.at(Date(), sunrise: sky?.sunrise.flatMap(ISOTimestamp.parse),
                                 sunset: sky?.sunset.flatMap(ISOTimestamp.parse))
-        let clouds = selected == nil && phase == .day ? min(1, max(0, (sky?.cloudCover ?? 0) / 100)) : 0
+        let clouds = live && phase == .day ? min(1, max(0, (sky?.cloudCover ?? 0) / 100)) : 0
         return Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
             .saturation(1 - clouds * 0.38).brightness(-clouds * 0.08)
             .accessibilityHidden(true)
@@ -423,7 +441,7 @@ struct EnergyHomeView: View {
                 EnergyWires(power: power, motion: motion, theme: theme)
                 if showPins {
                     GeometryReader { proxy in
-                        ForEach(Channel.allCases, id: \.self) { channel in
+                        ForEach(channels, id: \.self) { channel in
                             pin(channel, power)
                                 .frame(width: proxy.size.width * 0.31)
                                 .position(x: proxy.size.width * channel.pin.x / 400,
@@ -436,7 +454,7 @@ struct EnergyHomeView: View {
 
     private func readings(_ power: EnergyFlow) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 135))]) {
-            ForEach(Channel.allCases, id: \.self) { channel in pin(channel, power) }
+            ForEach(channels, id: \.self) { channel in pin(channel, power) }
         }
     }
 

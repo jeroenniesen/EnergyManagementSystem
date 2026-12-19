@@ -3,6 +3,41 @@ import XCTest
 @testable import EMSControlCore
 
 final class DayLayoutTests: XCTestCase {
+    func testOptionalTrialUsesHostKeysAndFailsIndependently() throws {
+        func decode(_ trial: String) throws -> BatteryDay {
+            let json = """
+            {"date":"2026-12-18","duration":1440,"points":[],"events":[],"household":\(trial)}
+            """
+            return try JSONDecoder.ems.decode(BatteryDay.self, from: Data(json.utf8))
+        }
+        let day = try decode("""
+        {"as_of":"2026-12-18T12:00:00+00:00","provisional":false,"home_target":45,
+         "plans":[{"mode":"economic","title":"Slim combineren","detail":"Proef","low_risk":false,
+         "solar_kwh":1,"events":[{"at":"2026-12-18T12:15:00+00:00","day":"vr 18","date":"2026-12-18",
+         "time":"13:15","end":"vr 18 · 13:30","action":"car_solar","title":"Auto op zon","why":"Zon over",
+         "house_w":1000,"solar_w":5000,"battery_w":0,"car_w":4000,"home_pct":40,"car_end":55}]}]}
+        """)
+        let trial = try XCTUnwrap(day.household)
+        XCTAssertEqual(trial.plans.first?.events.first?.carEnd, 55)
+        XCTAssertEqual(trial.plans.first?.solarKwh, 1)
+        let stamp = try XCTUnwrap(ISOTimestamp.parse("2026-12-18T12:00:00Z"))
+        XCTAssertTrue(trial.fresh(at: stamp))
+        XCTAssertFalse(trial.fresh(at: stamp.addingTimeInterval(600)))
+        XCTAssertNil(try decode(#"{"plans":false}"#).household)
+    }
+
+    func testHouseholdTrialDoesNotChangeTheMeasuredDay() throws {
+        let plan = try XCTUnwrap(BatteryDay.demo(yesterday: false, dutch: true).household)
+        XCTAssertTrue(plan.usable)
+        let option = try XCTUnwrap(plan.plans.first)
+        XCTAssertEqual(option.days.count, 1)
+        let initial = try XCTUnwrap(option.selection(nil))
+        let car = try XCTUnwrap(option.selection(option.events.last?.id))
+        XCTAssertEqual(EnergyFlow(trial: initial).battery, 1500)
+        XCTAssertEqual(EnergyFlow(trial: car).car, 1500)
+        XCTAssertEqual(EnergyFlow(trial: car).grid, 0)
+        XCTAssertNil(BatteryDay.demo(yesterday: true, dutch: false).household)
+    }
     func testPreferencesAreRestorableAndTolerateUnknownValues() {
         var layout = DayLayout("-advice,unknown,advice")
         XCTAssertEqual(layout.order, [.advice, .summary, .decisions, .savings])

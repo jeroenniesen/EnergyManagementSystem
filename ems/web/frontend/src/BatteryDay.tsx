@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./icons";
 import { RecentWeek } from "./RecentWeek";
 import { GoalProgress, type Progress } from "./GoalProgress";
 import "./batteryDay.css";
+import { HouseholdPlan, type Trial } from "./HouseholdPlan";
 
 type Moment = { minute: number; time: string; kind: string };
 type Point = Moment & { soc: number | null; price: number | null };
@@ -14,6 +15,7 @@ type Choice = Moment & {
   target: number | null;
 };
 type Day = {
+  household?: Trial;
   pattern?: {days:number; higher:number; midday_kwh:number; evening_kwh:number} | null;
   shift?: {first:string; later:string; first_rate:number; later_rate:number} | null;
   date: string; duration: number; now: number | null; points: Point[]; events: Choice[];
@@ -257,6 +259,9 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
     return ()=>{abort.abort();window.clearTimeout(timer);};
   },[lang,yesterday,attempt,revision,!!close]);
   const content=<>
+    {!close && !yesterday && !error && Array.isArray(day?.household?.plans)
+      && day.household.plans.length>0 && day.household.plans.every(p=>Array.isArray(p?.events)&&p.events.length)
+      ? <HouseholdPlan trial={day.household}/> : null}
     <header className="bd-between">
       <h2 id="bd-title">{tr("Batterij door de dag","Battery through the day")}</h2>
       <div className="bd-switch">

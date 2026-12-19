@@ -42,6 +42,30 @@ Gebruik de JSON uit `--example` als sjabloon. Voer een sessie als JSON in via `-
 - Geef bij een `layout` de bijbehorende gelijktijdige `meters` mee. Import is positief en batterijlading negatief. De balanscontrole trekt de primaire EV-meting precies eenmaal af. De controlemeting telt niet op. Voor begrensde tussenmeters bevat `branch_base_w` per knooppunt de getekende fasevermogens zonder auto en thuisbatterij. Een afwijking van meer dan 50 W in de reconstructie blokkeert de vergelijking. Zonder configuratie blijft de meetbalans ongecontroleerd.
 - `forecast_strategy` beschrijft wachten, eigen zon, gemengd laden of netladen. Zonnestroom wordt voor deze uitsplitsing eerst aan huis en gelijktijdige thuislading toegerekend. `existing` en `joint` geven de gesimuleerde resultaten op de meetreeks. `phase_peak_w` is het hoogste absolute kwartiergemiddelde per fase. Met `voltage` in V is `phase_estimated_a` een indicatie uit W/V. Werkelijke stroompieken vragen afzonderlijke metingen.
 
+## Fase 31 en 32 · Je energieplan in Mijn dag
+
+Bij een draaiende EMS-host met historie rekent de proef elke vijf minuten mee. Bij het openen van Mijn dag kan de host ook direct rekenen. De proef leest de bestaande thuisplanning, het eerstvolgende vertrek, de gekozen accubron, de laadgrens en de prijs- en zonverwachting. De uitkomst blijft in het geheugen. De proef stuurt geen opdrachten, wijzigt geen instellingen en verstuurt geen meldingen. Een herstart wist de eerdere schatting.
+
+Web en iOS gebruiken hetzelfde optionele veld `household` van `GET /api/battery-day?day=today`. Selecteer een dag en een moment om de verwachte stromen in het huis te bekijken. De vermogens en prijs zijn gemiddelden over dat tijdvak. De percentages beginnen bij de start van het tijdvak. De tijdlijn toont ook de verwachte eindstand. De dagweergave en historie blijven toegankelijk als de host dit veld weglaat. Bij handmatige overname, een veiligheidspauze of verouderde thuisgegevens verschijnt geen proefplan.
+
+### Wat de vergelijking betekent
+
+- **Slim combineren**, **Eerst zon** en **Zo snel mogelijk** gebruiken hetzelfde vertrekdoel. Een keuze geldt alleen voor de geopende weergave. Bij hetzelfde resultaat kunnen de bedragen gelijk zijn.
+- De proef telt netafname voor de auto en de misgelopen opbrengst van eigen zonnestroom bij elkaar op. Een negatieve terugleverprijs kan de uitkomst verlagen. Bij onvergelijkbare doelen, een onzekere energiebron of onvolledige gegevens verschijnt geen kostenbelofte.
+- De tweede berekening gebruikt de lage zonverwachting (P10) per kwartier. Als die ontbreekt, gebruikt de proef 60% van de normale verwachting. Dit is een gevoeligheidstest met het bestaande huisplan. Kwartieren waarin minder zon een nieuw tekort kan veroorzaken worden vrijgehouden.
+- De auto wacht tijdens gepland ontladen van de thuisbatterij en buiten de bekende thuisplanning. Dit kan afwijken van het bestaande advies bij Auto. Bij een verschuiving van minstens een kwartier voor dezelfde rit blijft de vorige eindtijd maximaal een half uur zichtbaar.
+- Zonder bruikbare autogegevens blijft het thuisplan zelfstandig beschikbaar. Zonder bevestigde laadpaalmeting is het autodeel een schatting. De proef verandert de laadmodus, het aantal fasen en de lokale vermogensregeling van de laadpaal nooit.
+
+### Afzonderlijke proef met bevestigde fasegegevens
+
+De online proef gebruikt het totale beschikbare vermogen en laat de bestaande thuisplanning vaststaan. De uitgebreidere vergelijking van twee flexibele apparaten vereist een gecontroleerd profiel per fase. Deze offline vergelijking accepteert een sessie met maximaal zeven dagen kwartieren. Alleen de verwachting bepaalt het plan. Gemeten waarden komen pas in de terugblik aan bod.
+
+```sh
+python -m ems.shadow_sim --summer | python -m ems.shadow_sim --household
+```
+
+Controleer bij een praktijktest de voorspelde eindtijd, het werkelijk bereikte percentage, netafname en teruglevering tegenover het bestaande advies. De proef geeft geen toestemming om de aansturing over te nemen.
+
 ## Van proef naar bediening
 
 De lokale [REST-interface](https://developer.peblar.com/local-rest-api/openapi.bundled.yaml) en [Modbus-interface](https://developer.peblar.com/) beschrijven onder meer de effectieve stroomgrens en de bron van een beperking. De melding Solar charging zegt op zichzelf niets over de exacte zonnemodus. [Pure, Smart en Fast Solar](https://support.peblar.com/hc/en-gb/articles/35164992901650-My-Peblar-charger-doesn-t-start-charging-in-smart-solar-mode) gaan verschillend om met overschot en netstroom. [Firmware 1.10](https://peblar.com/blog/firmware-1.10) beschrijft ook Custom Solar en configuratie via OCPP voor de beheerpartij. Beschikbaarheid op de bestelde Business moet nog worden vastgesteld.

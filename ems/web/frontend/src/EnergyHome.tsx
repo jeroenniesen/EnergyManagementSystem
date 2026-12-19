@@ -17,11 +17,11 @@ const clock = (t: number) =>
   });
 const number = (v: number, digits: number) =>
   v.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
-function power(w: number | null) {
+export function power(w: number | null) {
   if (w == null) return "—";
   return Math.abs(w) < 1000 ? number(Math.abs(w), 0) + " W" : number(Math.abs(w) / 1000, 1) + " kW";
 }
-function label(key: Channel, w: number | null) {
+export function label(key: Channel, w: number | null) {
   switch (key) {
     case "solar":
       return tr("Zon", "Solar");

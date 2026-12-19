@@ -79,6 +79,7 @@ def _trip_deadlines(
 async def gather_car_plan(
     ctx: AppContext, now: datetime, trip: NextTrip | None = None,
     *, proposal: tuple[str, str | None] | None = None,
+    trial_inputs: dict | None = None,
 ) -> dict:
     """The EV feature's main read (design 2026-07-12): when to plug in the car to meet the
     weekly minimum-charge schedule as cheaply as possible. Advisory only — never commands
@@ -179,7 +180,8 @@ async def gather_car_plan(
         # The same cached projection as the battery dashboard. Never lose the
         # weekly view or prevent a departure edit on a missing home forecast.
         try:
-            projection = await ctx.car_projection()
+            projection = (trial_inputs["projection"] if trial_inputs is not None
+                          else await ctx.car_projection())
         except Exception:
             logging.getLogger(__name__).warning("Home projection unavailable", exc_info=True)
         if ctx.store and (
@@ -225,10 +227,14 @@ async def gather_car_plan(
     if use_journey:
         try:
             reading = ctx.charger_snapshot(now, s) if ctx.charger_snapshot else None
+            if trial_inputs is not None:
+                trial_inputs["charger"] = reading
+                trial_inputs["p10"] = {f.start: getattr(f, "p10_w", None) for f in forecast}
             extra["journey"] = advice(
                 now=now, deadline=deadlines[0], settings=s, soc=soc, limits=limits,
                 prices=prices, solar=p50_map, projection=projection, load_by=ctx.car_load,
                 reading=reading, provisional=provisional_prices,
+                trial_inputs=trial_inputs,
             )
         except Exception:
             logging.getLogger(__name__).exception("Car journey unavailable")

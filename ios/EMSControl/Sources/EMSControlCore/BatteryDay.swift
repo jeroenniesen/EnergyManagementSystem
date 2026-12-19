@@ -45,6 +45,7 @@ public struct BatteryDay: Decodable, Sendable {
     }
     public let pattern: Pattern?
     public let shift: Shift?
+    public let household: HouseholdPlan?
 
     public var initial: Int {
         now ?? events.first(where: { $0.kind == "outcome" })?.minute ?? events.last?.minute ?? 0
@@ -82,6 +83,14 @@ public struct BatteryDay: Decodable, Sendable {
         return BatteryDay(date: date, duration: 1440, now: yesterday ? nil : start, points: points,
                           events: choices, goal: nil,
                           pattern: Pattern(days: 4, higher: 3, middayKwh: 1.3, eveningKwh: 2.2),
-                          shift: Shift(first: yesterday ? "00:00" : "10:15", later: "12:00", firstRate: 0.33, laterRate: 0.18))
+                          shift: Shift(first: yesterday ? "00:00" : "10:15", later: "12:00", firstRate: 0.33, laterRate: 0.18),
+                          household: yesterday ? nil : .demo(dutch))
+    }
+}
+
+// Keep recorded history usable if a newer host changes the optional trial schema.
+private extension KeyedDecodingContainer {
+    func decodeIfPresent(_ type: HouseholdPlan.Type, forKey key: Key) throws -> HouseholdPlan? {
+        try? decode(type, forKey: key)
     }
 }

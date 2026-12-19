@@ -51,6 +51,14 @@ public struct EnergyFlow: Sendable, Equatable {
         car = nil
     }
 
+    public init(trial: HouseholdPlan.Moment) {
+        solar = -trial.solarW
+        home = trial.houseW
+        battery = trial.batteryW
+        car = trial.carPct == nil ? nil : trial.carW
+        grid = trial.batteryW.map { trial.solarW - trial.houseW - $0 - trial.carW }
+    }
+
     private init(slot: StorySlot) {
         solar = slot.solarW >= 0 ? -slot.solarW : nil
         grid = -slot.gridW

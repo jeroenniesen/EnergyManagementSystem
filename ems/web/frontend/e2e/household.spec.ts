@@ -1,0 +1,45 @@
+import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+test("the trial changes the drawing, preserves the original graph and sends no commands", async ({page})=>{
+  const writes:string[]=[];
+  page.on("request",r=>{
+    if(r.method()!=="GET"&&/\/api\/(car|override|control|settings)/.test(r.url()))writes.push(r.url());
+  });
+  const first={at:"2027-07-05T09:00:00Z",date:"2027-07-05",day:"ma 5",time:"11:00",
+    title:"Zon voor je thuisbatterij",why:"Je thuisbatterij is het eerst aan de beurt.",
+    end:"ma 5 · 12:00",action:"home_solar",house_w:600,solar_w:2100,battery_w:1500,car_w:0,
+    home_pct:20,home_end:35,car_pct:53,car_end:53,price:0.25};
+  const second={...first,at:"2027-07-05T10:00:00Z",time:"12:00",title:"Auto op zon",action:"car_solar",
+    why:"Het overschot gaat naar je auto.",home_pct:35,car_w:1500,battery_w:0,car_end:58};
+  const tomorrow={...second,at:"2027-07-06T10:00:00Z",date:"2027-07-06",day:"di 6",time:"12:00"};
+  const base={mode:"economic",title:"Slim combineren",cost:0.24,low_cost:0.43,solar_kwh:3,
+    message:"Sluit je auto aan.",detail:"Klaar om 14:15",events:[first,second,tomorrow]};
+  const household={as_of:new Date().toISOString(),target:63,due:"di 6 · 14:15",home_target:35,battery_due:"ma 5 · 12:00",
+    plans:[base,{...base,mode:"immediate",title:"Zo snel mogelijk",cost:1.55,events:[second,tomorrow]}]};
+  await page.route("**/api/battery-day?**",route=>route.fulfill({json:{
+    date:"2027-07-05",duration:1440,now:660,events:[],household,
+    points:[{minute:660,time:"11:00",kind:"actual",soc:20,price:0.25}],
+  }}));
+  await page.goto("/");
+  await page.getByTestId("nav-day").click();
+  const trial=page.getByTestId("household-plan");
+  await expect(trial.locator(".flow-car b")).toHaveText("0 W");
+  await trial.locator(".hp-step").nth(1).click();
+  await expect(trial.locator(".flow-car b")).toHaveText("1,5 kW");
+  await expect(trial.locator(".flow-battery b")).toHaveText("0 W");
+  await trial.locator(".hp-days button").last().click();
+  await expect(trial.locator(".hp-days button").last()).toHaveAttribute("aria-pressed","true");
+  await trial.getByRole("button",{name:"Vergelijk"}).click();
+  await trial.getByRole("button",{name:/Zo snel mogelijk/}).click();
+  await expect(trial.locator(".hp-house")).toContainText("Zo snel mogelijk");
+  for (const width of [320,390,635,720,950,1440]){
+    await page.setViewportSize({width,height:900});
+    expect(await trial.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    if(process.env.EMS_SCREENSHOTS) await trial.screenshot({path:process.env.EMS_SCREENSHOTS+"/trial-"+width+".png"});
+  }
+  expect((await new AxeBuilder({page}).include(".hp").analyze()).violations).toEqual([]);
+  await page.getByTestId("personal-day").getByRole("button",{name:"Gisteren"}).click();
+  await expect(trial).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

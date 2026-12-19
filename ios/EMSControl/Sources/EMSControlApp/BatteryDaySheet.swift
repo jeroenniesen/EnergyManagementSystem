@@ -7,8 +7,11 @@ struct BatteryDaySheet: View {
     @Environment(DashboardStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var phase
     @Environment(NotificationRouter.self) private var router
     @State private var yesterday = false
+    @State private var showPlan = true
+    @State private var expiredStamp: String?
     @State private var day: BatteryDay?
     @State private var failed = false
     @State private var revision = 0
@@ -16,13 +19,22 @@ struct BatteryDaySheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
-                Picker("Day", selection: $yesterday) {
-                    Text("Yesterday").tag(true)
-                    Text("Today").tag(false)
+                let available = openActivity != nil && day?.household?.usable == true && !yesterday
+                    && (store.demoSessionActive || (day?.household?.asOf != expiredStamp
+                        && day?.household?.fresh(at: Date()) == true))
+                Picker("Day", selection: Binding(
+                    get: { yesterday ? 0 : (available && showPlan ? 2 : 1) },
+                    set: { value in yesterday = value == 0; showPlan = value == 2 }
+                )) {
+                    Text("Yesterday").tag(0)
+                    Text("Today").tag(1)
+                    if available { Text(goalText("Energieplan", "Energy plan")).tag(2) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
-                if let day {
+                if available, showPlan, let plan = day?.household {
+                    HouseholdPlanView(trial: plan, theme: theme)
+                } else if let day {
                     BatteryDayContent(day: day, theme: theme, personal: openActivity != nil, yesterday: $yesterday,
                                       refresh: { revision += 1 })
                         .id(day.date)
@@ -60,9 +72,25 @@ struct BatteryDaySheet: View {
         }
         .tint(themeColor(theme.accent))
         .presentationDetents([.large])
+        .task(id: day?.household?.asOf) {
+            guard let stamp = day?.household?.asOf, let date = ISOTimestamp.parse(stamp) else { return }
+            let remaining = date.addingTimeInterval(600).timeIntervalSinceNow
+            guard remaining > 0, remaining <= 660 else { expiredStamp = stamp; return }
+            do {
+                try await Task.sleep(for: .seconds(remaining))
+                try Task.checkCancellation()
+                expiredStamp = stamp
+            } catch { return }
+        }
+        .onChange(of: phase) { _, value in
+            if value == .active && !store.demoSessionActive && !yesterday && openActivity != nil {
+                revision += 1
+            }
+        }
         .onChange(of: router.navigationRevision) { _, _ in
             if openActivity != nil && router.selectedTab == .day {
                 yesterday = false
+                showPlan = true
                 revision += 1
             }
         }
@@ -71,6 +99,7 @@ struct BatteryDaySheet: View {
             failed = false
             let dutch = locale.language.languageCode?.identifier == "nl"
             if store.demoSessionActive {
+                if day == nil { showPlan = false }
                 day = .demo(yesterday: yesterday, dutch: dutch)
             } else if let client = store.client {
                 do {

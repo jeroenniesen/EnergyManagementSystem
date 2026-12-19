@@ -325,6 +325,11 @@ def main():
     mode.add_argument("--example", action="store_true", help="Schrijf een fictieve sessie als JSON")
     mode.add_argument("--stdin", action="store_true", help="Lees een sessie als JSON van stdin")
     mode.add_argument(
+        "--household",
+        action="store_true",
+        help="Vergelijk een geverifieerde sessie van stdin met minder zon en beide laadvoorkeuren",
+    )
+    mode.add_argument(
         "--scenarios", action="store_true", help="Toon de resultaten voor de fictieve proeven"
     )
     args = parser.parse_args()
@@ -343,14 +348,19 @@ def main():
         print(example().model_dump_json(indent=2))
         return
     try:
-        if args.stdin:
+        if args.stdin or args.household:
             payload = sys.stdin.buffer.read(4_000_001)
             if len(payload) > 4_000_000:
                 raise ValueError("Oversized session")
             session = Session.model_validate_json(payload)
         else:
             session = example()
-        result = compare(session)
+        if args.household:
+            from ems.planner.household_shadow import evaluate
+
+            result = evaluate(session)
+        else:
+            result = compare(session)
     except ValueError:
         parser.error(
             "Ongeldige sessie. Controleer meetwaarden, grenzen en opeenvolgende kwartieren."
