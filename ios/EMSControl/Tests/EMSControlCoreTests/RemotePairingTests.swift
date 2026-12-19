@@ -1096,3 +1096,57 @@ func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
         try await away.testRelayPush()
     }
 }
+
+@Test @MainActor func signedPlanPreferencesUseOnlyAllowedKeysAtHomeAndAway() async throws {
+    let saved = credentials()
+    let store = InMemoryRemoteCredentialStore()
+    store.save(saved)
+    let keys = TestSigningKeys()
+    let transport = PairingTransport { request in
+        if request.httpMethod == "POST" {
+            return (200, Data(#"{"values":{"strategy.nightly_full":true}}"#.utf8))
+        }
+        return (200, Data(#"""
+        {"values":{"strategy.nightly_full":false,"control.operational":false,"battery.usable_kwh":10.8},
+         "editable":["strategy.nightly_full","control.operational","battery.usable_kwh"]}
+        """#.utf8))
+    }
+    let session = RemoteAccessSession(
+        store: store, keys: keys, lan: transport, probe: PairingTransport { _ in (200, Data()) },
+        remoteTransport: { _, _ in transport }, now: { epoch }
+    )
+    try session.restore()
+    for route in [ConnectionRoute.home, .away] {
+        let client = try session.client(for: route, lanToken: nil)
+        var draft: InstallationSettings
+        if route == .home {
+            draft = try await client.fetchInstallation()
+            #expect(draft.value(.capacity) == 10.8)
+        } else {
+            draft = try await client.fetchPlanPreferences()
+            #expect(draft.value(.capacity) == nil)
+        }
+        #expect(draft.editable(.nightlyFull))
+        #expect(!draft.editable(.operate))
+        #expect(!draft.canEdit(.capacity, winter: false))
+        draft.select(.nightlyFull, .bool(true))
+        let savedValues = try await client.saveInstallation(draft, page: .battery, winter: false)
+        #expect(savedValues == ["strategy.nightly_full": .bool(true)])
+        let request = try #require(await transport.requests.last)
+        #expect(request.url?.path == "/api/plan-preferences")
+        #expect(request.httpMethod == "POST")
+        _ = try assertSigned(request, by: keys.signer, forDevice: saved)
+        if route == .away {
+            // Access can be revoked while the settings page is open.
+            await transport.setReply { _ in (403, Data()) }
+            await #expect(throws: APIClientError.httpStatus(403)) {
+                _ = try await client.saveInstallation(draft, page: .battery, winter: false)
+            }
+            await transport.setReply { _ in (200, Data(#"{"values":{"strategy.nightly_full":false}}"#.utf8)) }
+            await #expect(throws: APIClientError.invalidResponse) {
+                _ = try await client.saveInstallation(draft, page: .battery, winter: false)
+            }
+            #expect(draft.dirty(.battery))
+        }
+    }
+}

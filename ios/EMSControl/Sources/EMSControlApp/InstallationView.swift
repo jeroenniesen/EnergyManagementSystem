@@ -94,12 +94,19 @@ final class InstallationSession {
             return
         }
         checkingHome = false
-        guard let client = store.installationReadClient else {
-            if store.client?.isAway == true { await checkHome(store) }
-            return
+        if store.client?.isAway == true {
+            await checkHome(store)
+            guard !Task.isCancelled, store.connectionRevision == current else { return }
         }
+        guard let client = store.installationReadClient ?? store.client else { return }
         do {
-            let response = try await client.fetchInstallation()
+            let response: InstallationSettings
+            if client.isAway {
+                response = try await client.fetchPlanPreferences()
+            } else {
+                guard store.installationReadClient != nil else { return }
+                response = try await client.fetchInstallation()
+            }
             guard !Task.isCancelled, store.connectionRevision == current else { return }
             data = response
             await diagnose(store)
@@ -149,7 +156,8 @@ final class InstallationSession {
             messages[page] = "Saved for this demo only."
             return
         }
-        guard let client = store.lanClient else { return }
+        guard let client = store.installationReadClient ?? store.client,
+              !client.usesDeviceAuthentication || draft.canChangePlan else { return }
         saving = true
         defer { if revision == current { saving = false } }
         do {
@@ -158,13 +166,16 @@ final class InstallationSession {
             guard current == store.connectionRevision, revision == current else { return }
             data?.accept(response, for: page)
             messages[page] = requiresRestart ? "Saved. Restart EMS in the web interface to apply this change." : "Settings saved."
-            if page == .car || page == .meters { await store.refresh() }
+            if page == .car || page == .meters || page == .battery { await store.refresh() }
         } catch {
             guard current == store.connectionRevision, revision == current else { return }
             switch error {
             case APIClientError.httpStatus(403): messages[page] = "You do not have permission to change these settings."
             case APIClientError.httpStatus(409): messages[page] = "Check the go-live checklist in EMS before enabling control."
             case APIClientError.httpStatus(422): messages[page] = "Check your values and try again."
+            case APIClientError.httpStatus(429):
+                messages[page] = LocalizedStringKey(goalText("Te veel wijzigingen. Probeer het later opnieuw.",
+                                                              "Too many changes. Try again later."))
             default: messages[page] = "Could not save your settings. Try again."
             }
         }
@@ -320,6 +331,19 @@ struct InstallationView: View {
                 PushSettingsSection(hasLANLogin: !store.demoSessionActive && store.lanClient != nil,
                                     isPaired: !store.demoSessionActive && store.isRemotelyPaired)
                     .listRowBackground(themeColor(theme.panel))
+            } else if store.client?.isAway == true, !store.demoSessionActive,
+                      (page == .battery || page == .car), !session.failed {
+                if session.revision == store.connectionRevision, let model = session.data {
+                    controls(model)
+                } else {
+                    ProgressView("Loading settings…").listRowBackground(Color.clear)
+                }
+            } else if store.client?.isAway == true, session.failed, page == .battery || page == .car {
+                Section {
+                    Text(goalText("Plankeuzes niet beschikbaar. Controleer je verbinding en de versie van EMS thuis.",
+                                  "Plan preferences unavailable. Check your connection and EMS version at home."))
+                    Button("Try again") { Task { await session.load(store) } }
+                }.listRowBackground(themeColor(theme.panel))
             } else if !store.demoSessionActive && store.installationReadClient == nil {
                 Section {
                     if session.checkingHome {
@@ -429,7 +453,13 @@ struct InstallationView: View {
                 if store.demoSessionActive {
                     Text("Example data. Changes last until you close Settings.")
                 } else if store.installationReadClient?.usesDeviceAuthentication == true {
-                    Text("This paired phone can view settings. To make changes, sign in to EMS in your browser.")
+                    if model.canChangePlan {
+                        Text(goalText("Je kunt je plan hier aanpassen. Installatiebeheer blijft lokaal.",
+                                      "You can edit your plan here. Installation management stays local."))
+                    } else {
+                        Text(goalText("Alleen lezen. Controleer je beheerdersrol en de toestemming bij Telefoons in EMS.",
+                                      "Read only. Check your admin role and permission under Phones in EMS."))
+                    }
                 } else if model.access != .admin {
                     Text("Read only")
                 }
@@ -462,7 +492,22 @@ struct InstallationView: View {
 
     @ViewBuilder private func controls(_ model: InstallationSettings) -> some View {
         let changes = model.changes(for: page, winter: winter)
-        if page == .contract {
+        if store.client?.isAway == true && !store.demoSessionActive {
+            if page == .battery { nightlySection(model) }
+            Section {
+                if page == .battery {
+                    editor(.night, model)
+                    if winter { Text("Night reserve is inactive during winter.") }
+                } else if model.selection(.advice)?.bool != nil {
+                    toggle(.advice, "Charging advice", model)
+                }
+            } footer: {
+                if !model.canChangePlan {
+                    Text(goalText("Alleen lezen. Voor wijzigen heb je een beheerdersaccount en toestemming voor bediening op deze telefoon nodig.",
+                                  "Read only. Changes require an admin account and control permission for this phone."))
+                }
+            }.listRowBackground(themeColor(theme.panel))
+        } else if page == .contract {
             contract(model)
         } else if page == .car {
             car(model)
@@ -722,6 +767,16 @@ private extension InstallationView {
         .disabled(!model.editable(key) || session.saving)
     }
 
+    @ViewBuilder private func nightlySection(_ model: InstallationSettings) -> some View {
+        if model.selection(.nightlyFull)?.bool != nil {
+            Section {
+                toggle(.nightlyFull, "Full every night", model)
+            } footer: {
+                Text("EMS picks the cheapest charging window between 23:00 and 07:00 to reach 100%, even if it saves no money. Price and charging limits still apply. A one-time target takes priority.")
+            }.listRowBackground(themeColor(theme.panel))
+        }
+    }
+
     @ViewBuilder func strategy(_ model: InstallationSettings) -> some View {
         Section {
             if model.selection(.watch)?.bool != nil { toggle(.watch, "Watch only", model) }
@@ -739,13 +794,7 @@ private extension InstallationView {
         } header: { Text("Battery control") } footer: {
             Text("Changing control requires an administrator and a restart. Watch only always takes precedence.")
         }.listRowBackground(themeColor(theme.panel))
-        if model.selection(.nightlyFull)?.bool != nil {
-            Section {
-                toggle(.nightlyFull, "Full every night", model)
-            } footer: {
-                Text("EMS picks the cheapest charging window between 23:00 and 07:00 to reach 100%, even if it saves no money. Price and charging limits still apply. A one-time target takes priority.")
-            }.listRowBackground(themeColor(theme.panel))
-        }
+        nightlySection(model)
         if let snapshot = store.snapshot {
             Section("Current plan") {
                 if let strategy = snapshot.strategy {
@@ -866,7 +915,8 @@ private extension InstallationView {
                 Link(destination: url) { Label("Open settings in browser", systemImage: "safari") }
             } footer: {
                 if client.usesDeviceAuthentication {
-                    Text("This paired phone can view settings. To make changes, sign in to EMS in your browser.")
+                    Text(goalText("Voor installatiebeheer meld je je lokaal aan als beheerder.",
+                                  "For installation management, sign in locally as an administrator."))
                 }
             }.listRowBackground(themeColor(theme.panel))
         }

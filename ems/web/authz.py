@@ -23,6 +23,7 @@ _LEGACY_ACCESS_CAP = _TIER_RANK["operate"]
 OPERATE_PATHS = frozenset({
     "/api/override",
     "/api/override/must-charge",
+    "/api/plan-preferences",  # handler also requires a control-enabled admin phone
     "/api/settings",
     "/api/settings/house",
     "/api/setup/settings",

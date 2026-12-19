@@ -617,3 +617,54 @@ def test_remote_control_has_a_tight_budget(web, monkeypatch):
              for _ in range(3)]
     assert codes == [200, 200, 429]
     assert gate_mod.CONTROL_LIMIT <= 10 and gate_mod.CONTROL_DAY_LIMIT <= 24
+
+
+def test_paired_plan_preferences_at_home_and_away(web):
+    phone, auth = claim(web)
+    web.app.state.remote_enabled = True
+    away = TestClient(web.app.state.remote_app)
+    path = "/api/plan-preferences"
+    grant = f"/api/remote/devices/{phone['device_id']}/control"
+    key = "strategy.nightly_full"
+    expected = {key, "battery.night_reserve_kwh", "ev.advice_enabled"}
+    assert web.lan.get(path, headers=web.session).status_code == 403
+    assert web.lan.post(path, headers=web.access, json={key: True}).status_code == 403
+    for client in (web.lan, away):
+        prefs = client.get(path, auth=auth).json()
+        assert set(prefs["values"]) == expected and not prefs["editable"]
+        assert client.post(path, json={key: True}, auth=auth).status_code == 403
+    assert web.lan.post(grant, json={"enabled": True}, headers=web.session).is_success
+    assert set(web.lan.get("/api/settings", auth=auth).json()["editable"]) == expected
+    for client, value in ((web.lan, True), (away, False)):
+        assert set(client.get(path, auth=auth).json()["editable"]) == expected
+        r = client.post(path, json={key: value}, auth=auth)
+        assert r.json() == {"values": {key: value}}
+        assert web.lan.get("/api/settings", headers=web.session).json()["values"][key] is value
+        assert client.post(path, json={key: not value, "control.dry_run": False},
+                           auth=auth).status_code == 403
+        assert client.post(path, json={"battery.night_reserve_kwh": -1},
+                           auth=auth).status_code == 422
+        assert client.get(path, auth=auth).json()["values"][key] is value
+    assert away.get("/api/settings", auth=auth).status_code == 404
+    assert web.lan.post(grant, json={"enabled": False}, headers=web.session).is_success
+    for client in (web.lan, away):
+        assert client.post(path, json={key: True}, auth=auth).status_code == 403
+
+
+def test_control_permission_without_admin_never_changes_plan_preferences(web, tmp_path):
+    async def add_user():
+        store = AuthStore(str(tmp_path / "ems.sqlite"))
+        await store.init()
+        await store.create_user("operator", hash_password(PW), "user")
+        await store.close()
+
+    asyncio.run(add_user())
+    login = web.lan.post("/api/auth/login", json={"username": "operator", "password": PW})
+    device, auth = claim(web, headers={"Authorization": f"Bearer {login.json()['token']}"})
+    grant = f"/api/remote/devices/{device['device_id']}/control"
+    assert web.lan.post(grant, json={"enabled": True}, headers=web.session).is_success
+    web.app.state.remote_enabled = True
+    path = "/api/plan-preferences"
+    for client in (web.lan, TestClient(web.app.state.remote_app)):
+        assert client.get(path, auth=auth).json()["editable"] == []
+        assert client.post(path, json={"ev.advice_enabled": True}, auth=auth).status_code == 403

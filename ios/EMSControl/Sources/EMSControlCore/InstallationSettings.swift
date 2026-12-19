@@ -108,6 +108,11 @@ public enum InstallationPage: String, CaseIterable, Sendable {
 public struct InstallationSettings: Sendable {
     public enum Access: Sendable { case readOnly, operate, admin }
     public let access: Access
+    // A device grant never promotes a paired phone to an admin session.
+    static let planKeys: Set<String> = [InstallationChoice.nightlyFull.rawValue,
+                                        InstallationChoice.advice.rawValue, InstallationField.night.rawValue]
+    let editablePlanKeys: Set<String>
+    public var canChangePlan: Bool { !editablePlanKeys.isEmpty }
     public let addresses: [String: String]
     public let extraTowers: [String]
     public let latitude: Double?
@@ -128,7 +133,8 @@ public struct InstallationSettings: Sendable {
     private var selections: [InstallationChoice: JSONValue] = [:]
 
     init(values: [String: JSONValue], defaults: [String: JSONValue], access: Access,
-         disabledExports: [String] = []) {
+         disabledExports: [String] = [], editablePlanKeys: [String] = []) {
+        self.editablePlanKeys = Self.planKeys.intersection(editablePlanKeys)
         supplier = values["prices.supplier"]?.string ?? ""
         includesImportFee = values["grid_fees.price_includes_all_fees"]?.bool == true
         tax = values["prices.energy_tax_eur_per_kwh"]?.number
@@ -170,7 +176,7 @@ public struct InstallationSettings: Sendable {
     // Two-role model (S1): installation settings are configuration, so only an admin edits them.
     // A user (.operate) keeps the everyday actions elsewhere (Car tab, vacation, one-time trip).
     public func editable(_ key: InstallationChoice) -> Bool {
-        guard access == .admin, choices[key] != nil else { return false }
+        guard access == .admin || editablePlanKeys.contains(key.rawValue), choices[key] != nil else { return false }
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
         case .advice, .loadBalancing, .nightlyFull: return choices[key]?.bool != nil
@@ -227,7 +233,7 @@ public struct InstallationSettings: Sendable {
     }
 
     public func canEdit(_ field: InstallationField, winter: Bool) -> Bool {
-        guard access == .admin, numbers[field] != nil else { return false }
+        guard access == .admin || editablePlanKeys.contains(field.rawValue), numbers[field] != nil else { return false }
         switch field {
         case .gridLimit: return selection(.gridFuse)?.string == "custom"
         case .night: return !winter

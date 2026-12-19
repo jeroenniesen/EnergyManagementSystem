@@ -124,7 +124,7 @@ A body on any other device request is refused as `bad_signature`.
 - **At home** it uses `{lan}` (with the existing LAN login if there is one, otherwise the signed
   device token). **Away** it uses `{remote_url}` with the signed device token.
 - The UI shows which one is in use: "Thuis" / "Onderweg" ("Home" / "Away").
-- Away, only the read routes of the dashboard work (VIEW). Anything else answers `404`; the app
+- Away, the dashboard and plan preferences are readable (VIEW). Unlisted paths return `404`. The app
   shows "not available away from home" instead of an error.
 - **Battery control away** (homeowner review gap 2). An admin can allow it per phone:
   `POST /api/remote/devices/{id}/control {"enabled": true}` (admin password session, audited).
@@ -132,7 +132,15 @@ A body on any other device request is refused as `bad_signature`.
   - `POST /api/override` with `{"intent": "hold_reserve", "minutes": 1..480}`, or with
     `{"intent": null}` to clear;
   - `POST /api/override/must-charge`;
-  - `DELETE /api/override/must-charge`.
+  - `DELETE /api/override/must-charge`
+  - `POST /api/plan-preferences` for a phone belonging to a current administrator only.
+
+  On the LAN and away, the last route changes only `strategy.nightly_full`,
+  `battery.night_reserve_kwh` and `ev.advice_enabled`. Existing control grants on
+  administrator phones include these persistent preferences. Revoking the grant
+  stops subsequent writes. The signed GET returns these preferences and which
+  ones the caller may change. The full settings endpoint stays local. No device
+  may use this route to change control status, hardware limits or credentials.
 
   The signature covers the JSON body (at most 2 KiB), as it does for the push registration.
   Any other override intent (`export_for_profit`, `discharge_for_load`, a raw

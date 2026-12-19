@@ -167,7 +167,9 @@ from ems.price_tiers import price_bands, price_now, tier_by_start
 from ems.readiness import Readiness, compute_readiness, home_state
 from ems.remote.devices import (
     DEVICE_BODY_PATHS,
+    DEVICE_KIND,
     MAX_SIGNED_BODY,
+    PREFERENCES_PATH,
     REMOTE_CONTROL_ROUTES,
     REMOTE_INTENTS,
     SIGNATURE_HEADER,
@@ -2356,7 +2358,7 @@ def create_app(
             if scope["type"] == "http":
                 path = scope.get("path", "")
                 is_write_method = scope.get("method", "GET").upper() in _WRITE_METHODS
-                # #502: the one signed device route with a body. Read it here (capped) so the
+                # Signed LAN routes with bodies. Read them here (capped) so the
                 # device signature can cover it, then hand the same bytes on to the route.
                 if (path in DEVICE_BODY_PATHS and scope.get("method", "GET").upper() == "POST"
                         and SIGNATURE_HEADER in Request(scope).headers):
@@ -2422,7 +2424,14 @@ def create_app(
                             scope.get("ems_remote") and scope.get("ems_remote_control")
                             and getattr(principal, "remote_control", False)
                             and (method, path) in REMOTE_CONTROL_ROUTES)
-                        if remote_control:
+                        # The identical, signed preference request also works on the LAN.
+                        # No other LAN write gets this device-specific permission.
+                        local_preference = (
+                            not scope.get("ems_remote") and method == "POST"
+                            and path == PREFERENCES_PATH and principal.kind == DEVICE_KIND
+                            and principal.remote_control and principal.role == "admin"
+                        )
+                        if remote_control or local_preference:
                             rank = min(role_rank(principal.role), int(Tier.OPERATE))
                         if rank < int(required_tier(path, method)):
                             await _forbidden_error()(scope, receive, send)
@@ -7047,15 +7056,56 @@ def create_app(
                         if key in detail},
         }
 
+    # Never infer the paired-device surface from the general settings schema.
+    # No hardware limits, credentials, commissioning or live-control switches.
+    plan_preferences = frozenset({
+        "strategy.nightly_full", "battery.night_reserve_kwh", "ev.advice_enabled",
+    })
+
+    def _phone_preferences(request: Request) -> dict | None:
+        principal = request.scope.get("auth_principal")
+        if not principal or principal.kind != DEVICE_KIND or not principal.device_id:
+            return None
+        enabled = principal.remote_control and principal.role == "admin"
+        return {
+            "values": {k: settings_cache[k] for k in plan_preferences if k in settings_cache},
+            "editable": sorted(plan_preferences) if enabled else [],
+        }
+
+    @app.get(PREFERENCES_PATH)
+    def get_plan_preferences(request: Request):
+        return _phone_preferences(request) or _forbidden_error()
+
+    @app.post(PREFERENCES_PATH)
+    async def set_plan_preferences(request: Request, body: dict):
+        # The device store checks the signature, nonce, revocation and live user role.
+        # Recheck the device grant on both listeners, even for an administrator.
+        preferences = _phone_preferences(request)
+        if not preferences or not preferences["editable"]:
+            return _forbidden_error()
+        if not body or not body.keys() <= plan_preferences:
+            return _forbidden_error()
+        if settings_store is None:
+            return JSONResponse({"detail": "settings unavailable"}, status_code=503)
+        clean, errors = validate_settings(body, dev_mode=dev_mode)
+        if errors or clean.keys() != body.keys():
+            return JSONResponse({"detail": "invalid preferences"}, status_code=422)
+        return await _commit_settings_update(clean, request, preferences_only=True)
+
     @app.get("/api/settings")
-    def get_settings() -> dict:
+    def get_settings(request: Request) -> dict:
         # The UI renders a form from `schema` and fills it from `values` (effective config).
         # Secrets are masked (a parallel "<key>.__set" flag tells the UI whether one is stored).
         schema = saldering.net_metering_disabled(
             schema_json(dev_mode), _now_utc().astimezone(site_tz).date())
-        return {"schema": schema, "values": public_values(settings_cache)}
+        response = {"schema": schema, "values": public_values(settings_cache)}
+        if preferences := _phone_preferences(request):
+            response["editable"] = preferences["editable"]
+        return response
 
-    async def _commit_settings_update(clean: dict, request: Request) -> JSONResponse:
+    async def _commit_settings_update(
+        clean: dict, request: Request, *, preferences_only: bool = False,
+    ) -> JSONResponse:
         """Persist validated settings, apply side-effects, audit — shared POST settings paths."""
         # Vacation mode: one date may be saved alone; check it against the stored other one, so
         # an invalid pair is refused instead of silently switching vacation mode off.
@@ -7182,6 +7232,7 @@ def create_app(
                 f"Changed {len(keys)} setting(s): {', '.join(keys)}",
                 {"keys": keys, "secrets": sorted(k for k in keys if k in SECRET_KEYS),
                  "actor": getattr(principal, "username", None),
+                 **(_remote_via(request) if preferences_only else {}),
                  **({"cleared": ["explainer.api_key"]} if clear_explainer_key else {})},
             )
             if go_live_lift:
@@ -7198,6 +7249,10 @@ def create_app(
         restart_required = any(
             k in SETTINGS_BY_KEY and SETTINGS_BY_KEY[k].applies == "restart" for k in clean
         )
+        if preferences_only:
+            return JSONResponse({"values": {
+                k: settings_cache[k] for k in clean if k in plan_preferences
+            }})
         return JSONResponse(
             {"values": public_values(dict(settings_cache)), "restart_required": restart_required}
         )
