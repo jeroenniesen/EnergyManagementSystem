@@ -1,5 +1,7 @@
 # Fase 28 · Eén vertrekdoel, meerdere dagen zonnestroom
 
+De [terugblik en het persoonlijke verbruiksprofiel](household-review.md) beschrijven hoe EMS de proef later met metingen vergelijkt.
+
 De bewoner kiest hoeveel energie de auto bij vertrek nodig heeft. EMS vergelijkt laadstrategieën zonder de bewoner een Peblar-modus te laten kiezen. Deze proef draait lokaal met vaste kwartieren. Ze schrijft niets naar apparaten, instellingen of de database.
 
 De [roadmap voor één auto en één paal](2026-12-18-peblar-business.md) beschrijft de stap naar praktijkmetingen. De [accubron en stekkerherinnering](vehicle-sources.md) horen bij het bestaande laadadvies. De meerdaagse vergelijking hieronder draait apart.

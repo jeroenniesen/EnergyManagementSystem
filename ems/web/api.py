@@ -5367,6 +5367,7 @@ def create_app(
                 else:
                     deadline = sunset_after(fc_slots, now)
                 return {"now": now, "current_soc": soc, "projected": projected, "need": need,
+                        "solar_slots": frozenset(t.astimezone(UTC) for t in solar_by),
                         "deadline": deadline,
                         "price_by": {p.start: p.eur_per_kwh for p in prices_},
                         # Display-only cheap/normal/expensive labels (same as /api/prices).
@@ -6150,7 +6151,7 @@ def create_app(
     household = HouseholdTrial()
 
     async def _household_loop(stop: asyncio.Event) -> None:
-        # No writes or notifications. Reuse the same projection as the resident dashboard.
+        # Only the background task records evidence. No device writes or notifications.
         while not stop.is_set():
             try:
                 await asyncio.wait_for(stop.wait(), timeout=300)
@@ -6159,8 +6160,18 @@ def create_app(
                 pass
             try:
                 now = _now_utc()
-                if not override_box["ov"].active(now):
-                    await household.refresh(ctx, now, await _forward_projection())
+                if override_box["ov"].active(now):
+                    continue
+                projection = await _forward_projection()
+                evidence: dict = {}
+                trial = await household.refresh(ctx, now, projection, evidence=evidence)
+                if (trial and projection and hasattr(store, "record_household")
+                        and not override_box["ov"].active(_now_utc())
+                        and _data_quality(now) == "complete"
+                        and not getattr(price_source, "serving_fixed_backup", False)):
+                    from ems.household_review import archive
+                    await archive(store, site_tz, projection, trial, evidence, _now_utc(),
+                                  projection["solar_slots"])
             except Exception:
                 _log.warning("Household trial skipped", exc_info=True)
 
@@ -6218,6 +6229,19 @@ def create_app(
             prices=prices, plan=plan, audits=audits, history=history, forecasts=forecasts,
             manual=override_box["ov"].active(now), advice=_must_charge_watch_only(),
         )
+        if day == "yesterday" and store is not None and hasattr(store, "household_between"):
+            try:
+                from ems.household_review import yesterday
+                from ems.web.day_review import present_review
+                async with asyncio.timeout(2):
+                    fallback = getattr(price_source, "serving_fixed_backup", False)
+                    report = await yesterday(
+                        store, start, end, site_tz, raw, [] if fallback else prices,
+                        _attach_vs_auto,
+                    )
+                    result["review"] = present_review(report, language)
+            except Exception:
+                _log.warning("Day detail without optional review", exc_info=True)
         if (plan and plan.get("status") not in {"paused_safely", "data_stale"}
                 and plan.get("current_action") != "paused" and not override_box["ov"].active(now)):
             try:

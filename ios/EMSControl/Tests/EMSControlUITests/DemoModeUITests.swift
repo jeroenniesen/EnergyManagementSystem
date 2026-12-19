@@ -3,6 +3,36 @@ import UIKit
 
 final class DemoModeUITests: XCTestCase {
     @MainActor
+    func testReviewAcrossPoses() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (pose, flags) in [("Phone", []), ("Book", ["-UITestDivision"]),
+                              ("Table", ["-UITestDivision","-UITestHorizontal"]),
+                              ("Flat", ["-UITestDivision","-UITestFlat"]),
+                              ("Narrow", ["-UITestDivision","-UITestNarrowPane"])] {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            let position: UIDeviceOrientation = pose == "Book" || pose == "Flat" ? .landscapeLeft : .portrait
+            XCUIDevice.shared.orientation = position
+            app.launch()
+            XCUIDevice.shared.orientation = position
+            tabButton(app, "My day").tap()
+            let yesterday = app.buttons["Yesterday"].firstMatch
+            XCTAssertTrue(yesterday.waitForExistence(timeout: 6))
+            yesterday.tap()
+            let toggle = app.buttons["dayReview.details"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+            toggle.tap()
+            XCTAssertTrue(app.staticTexts["Solar output"].firstMatch.waitForExistence(timeout: 5)
+                || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Solar output")).firstMatch.exists)
+            capturePage(app, name: "Review-" + pose)
+            app.buttons["Today"].firstMatch.tap()
+            XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testHouseholdTrialAcrossPoses() throws {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

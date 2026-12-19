@@ -46,6 +46,15 @@ public struct BatteryDay: Decodable, Sendable {
     public let pattern: Pattern?
     public let shift: Shift?
     public let household: HouseholdPlan?
+    public struct Review: Decodable, Sendable {
+        public struct Detail: Decodable, Sendable {
+            public let kind, title, text: String
+            public let value: String?
+        }
+        public let summary, note, coverage: String
+        public let details: [Detail]
+    }
+    public let review: Review?
 
     public var initial: Int {
         now ?? events.first(where: { $0.kind == "outcome" })?.minute ?? events.last?.minute ?? 0
@@ -84,13 +93,37 @@ public struct BatteryDay: Decodable, Sendable {
                           events: choices, goal: nil,
                           pattern: Pattern(days: 4, higher: 3, middayKwh: 1.3, eveningKwh: 2.2),
                           shift: Shift(first: yesterday ? "00:00" : "10:15", later: "12:00", firstRate: 0.33, laterRate: 0.18),
-                          household: yesterday ? nil : .demo(dutch))
+                          household: yesterday ? nil : .demo(dutch),
+                          review: yesterday ? .demo(dutch) : nil)
     }
 }
 
 // Keep recorded history usable if a newer host changes the optional trial schema.
 private extension KeyedDecodingContainer {
+    func decodeIfPresent(_ type: BatteryDay.Review.Type, forKey key: Key) throws -> BatteryDay.Review? {
+        try? decode(type, forKey: key)
+    }
+
     func decodeIfPresent(_ type: HouseholdPlan.Type, forKey key: Key) throws -> HouseholdPlan? {
         try? decode(type, forKey: key)
+    }
+}
+
+private extension BatteryDay.Review {
+    static func demo(_ nl: Bool) -> Self {
+        Self(summary: nl ? "€ 0,48 goedkoper dan in de automatische stand" : "€0.48 less than in automatic mode",
+             note: nl ? "Schatting met een simulatie van de automatische batterijstand." : "Estimate using a simulation of automatic battery mode.",
+             coverage: nl ? "96 van 96 kwartieren vergeleken" : "96 of 96 intervals compared",
+             details: [
+                .init(kind: "home", title: nl ? "Verbruik thuis" : "Home use",
+                      text: nl ? "Apart gemeten autoladen telt niet mee." : "Separately metered car charging is excluded.",
+                      value: nl ? "8,4 kWh gemeten · 9,1 verwacht" : "8.4 kWh measured · 9.1 forecast"),
+                .init(kind: "solar", title: nl ? "Zonnestroom" : "Solar output",
+                      text: nl ? "Alleen vergelijkbare kwartieren." : "Matching intervals only.",
+                      value: nl ? "12,7 kWh gemeten · 11,9 verwacht" : "12.7 kWh measured · 11.9 forecast"),
+                .init(kind: "profile", title: nl ? "Je persoonlijke profiel zat dichterbij" : "Your personal profile was closer",
+                      text: nl ? "Gemiddeld 90 W afwijking in plaats van 140 W. Het profiel stuurt niets aan." : "Average error of 90 W compared with 140 W. The profile does not control devices.",
+                      value: nil)
+             ])
     }
 }

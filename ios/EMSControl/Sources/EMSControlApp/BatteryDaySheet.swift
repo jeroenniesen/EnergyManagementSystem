@@ -234,6 +234,57 @@ private struct RecentWeekView: View {
     }
 }
 
+private struct YesterdayReview: View {
+    let review: BatteryDay.Review
+    let theme: EMSTheme
+    @State private var expanded = false
+
+    private func symbol(_ kind: String) -> String {
+        switch kind {
+        case "home": "house"
+        case "solar": "sun.max"
+        case "battery": "battery.75percent"
+        case "car": "car"
+        case "profile": "person.crop.circle"
+        default: "chart.line.uptrend.xyaxis"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(goalText("Terugblik", "Day review"), systemImage: "clock.arrow.circlepath")
+                .font(.subheadline.bold()).foregroundStyle(themeColor(theme.accent))
+            Text(review.summary).font(.title3.bold())
+            Text(review.note).font(.subheadline).foregroundStyle(.secondary)
+            Divider()
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(review.details.enumerated()), id: \.offset) { _, item in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: symbol(item.kind))
+                                .frame(width: 22).foregroundStyle(themeColor(theme.accent))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.title).font(.subheadline.bold())
+                                if let value = item.value { Text(value).monospacedDigit().font(.subheadline) }
+                                Text(item.text).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }.accessibilityElement(children: .combine)
+                    }
+                }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(goalText("Plan en metingen", "Plan and readings")).font(.headline)
+                    Text(review.coverage).font(.footnote).foregroundStyle(.secondary)
+                }.frame(minHeight: 44)
+            }.accessibilityIdentifier("dayReview.details")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .dashboardCard(theme, tint: themeColor(theme.accent).opacity(0.06))
+        .accessibilityElement(children: .contain)
+    }
+}
+
 private struct BatteryDayContent: View {
     let day: BatteryDay
     let theme: EMSTheme
@@ -311,6 +362,9 @@ private struct BatteryDayContent: View {
             }
             if personal && !yesterday {
                 RecentWeekView(pattern: day.pattern)
+            }
+            if personal, yesterday, let review = day.review {
+                YesterdayReview(review: review, theme: theme)
             }
             if let point = day.nearest(selected) {
                 graph(point).frame(maxWidth: .infinity)

@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-19
+
+- Open My day → Yesterday on the web or iPhone to compare your home use,
+  solar output and first battery charge with the original forecasts. With
+  complete readings and prices, see the estimated cost difference from
+  automatic battery mode, including wear.
+- See how a personal forecast based on your weekday and weekend routines
+  compares with the standard forecast over the same intervals. The profile
+  learns locally and leaves your existing controls unchanged.
+- For a comparable car departure, see how the trial plan would have changed
+  charging costs and solar use with the same home battery plan. These
+  estimates stay separate from your household savings.
+
 ## [0.25.0] - 2026-12-19
 
 - Open My day on the web or iPhone to explore a trial energy plan. Select a

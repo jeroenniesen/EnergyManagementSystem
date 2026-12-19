@@ -284,7 +284,7 @@ class HouseholdTrial:
                 after["previous_finish"] = before["previous_finish"]
                 after["changed_at"] = before["changed_at"]
 
-    async def refresh(self, ctx, now, projection):
+    async def refresh(self, ctx, now, projection, *, evidence=None):
         from ems.web.routes.car import gather_car_plan
 
         try:
@@ -343,6 +343,8 @@ class HouseholdTrial:
                     result = None
                 self.remember(result)
                 self._snapshot = snapshot
+                if evidence is not None and result and inputs and car.get("journey"):
+                    evidence.update(inputs=inputs, existing=car["journey"]["recommended"])
                 return result
         except Exception:
             self.latest = None

@@ -927,6 +927,18 @@ class HistoryStore:
             # created + backfilled it on an EXISTING DB, so these are no-ops there.
             await db.execute(_FORECAST_LEDGER_DDL)
             await db.execute(_FORECAST_LEDGER_INDEX_DDL)
+            # Additive, replayable DDL for both new and upgraded installations.
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS household_forecasts ("
+                "target_start TEXT PRIMARY KEY, issued_at TEXT NOT NULL, load_w REAL NOT NULL, "
+                "solar_w REAL NOT NULL, personal_w REAL, battery_w REAL NOT NULL, "
+                "intent TEXT NOT NULL, CHECK (issued_at < target_start))"
+            )
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS household_trips ("
+                "departure TEXT PRIMARY KEY, issued_at TEXT NOT NULL, trace TEXT NOT NULL, "
+                "CHECK (issued_at < departure))"
+            )
             await db.commit()
             # Fresh DB: baseline just built the FULL current schema (with auto_vacuum latched), so
             # stamp straight to the latest version — the numbered migrations would only re-create
@@ -1392,6 +1404,39 @@ class HistoryStore:
                 cur = await db.execute("PRAGMA user_version")
                 return int((await cur.fetchone())[0])
 
+    async def record_household(self, rows: list[dict], trip: dict | None) -> None:
+        """One immutable forecast per UTC quarter and one comparison per departure."""
+        if not rows and not trip:
+            return
+        async with self._write_conn() as db:
+            await db.executemany(
+                "INSERT INTO household_forecasts "
+                "(target_start, issued_at, load_w, solar_w, personal_w, battery_w, intent) "
+                "VALUES (:target_start, :issued_at, :load_w, :solar_w, "
+                ":personal_w, :battery_w, :intent) "
+                "ON CONFLICT(target_start) DO NOTHING", rows)
+            if trip:
+                await db.execute(
+                    "INSERT INTO household_trips (departure, issued_at, trace) VALUES (?, ?, ?) "
+                    "ON CONFLICT(departure) DO NOTHING",
+                    (trip["departure"], trip["issued_at"],
+                     json.dumps(trip["trace"], allow_nan=False)))
+            await db.commit()
+
+    async def household_between(
+        self, start_iso: str, end_iso: str
+    ) -> tuple[list[dict], list[dict]]:
+        async with self._conn() as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM household_forecasts WHERE target_start >= ? AND target_start < ? "
+                "ORDER BY target_start", (start_iso, end_iso))
+            plans = [dict(row) for row in await cur.fetchall()]
+            cur = await db.execute(
+                "SELECT * FROM household_trips WHERE departure >= ? AND departure < ? "
+                "ORDER BY departure", (start_iso, end_iso))
+            return plans, [dict(row) for row in await cur.fetchall()]
+
     async def observations_between(self, start_iso: str, end_iso: str) -> list[dict]:
         """Compact 15-min observations with slot_start in [start, end), oldest-first (UTC-ISO ⇒
         lexicographic = time). `flags` is decoded from JSON to a list (a corrupt value ⇒ [])."""
@@ -1420,6 +1465,9 @@ class HistoryStore:
         async with self._write_conn() as db:
             cur = await db.execute(
                 "DELETE FROM observations WHERE slot_start < ?", (cutoff_iso,))
+            await db.execute(
+                "DELETE FROM household_forecasts WHERE target_start < ?", (cutoff_iso,))
+            await db.execute("DELETE FROM household_trips WHERE departure < ?", (cutoff_iso,))
             await db.commit()
             return cur.rowcount or 0
 
