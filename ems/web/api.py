@@ -249,6 +249,7 @@ from ems.web.battery_day import build_day
 from ems.web.charge_goal import charge_goal
 from ems.web.context import AppContext, history_row_cap
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
+from ems.web.nightly import nightly_message, nightly_projection
 from ems.web.ratelimit import FixedWindowRateLimiter
 from ems.web.routes.accuracy import build_router as build_accuracy_router
 from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
@@ -4255,7 +4256,7 @@ def create_app(
         )
         if rate != must_charge_box.get("rate_w"):
             must_charge_box["rate_w"] = rate
-            control.invalidate_plan_cache()
+            control.invalidate_cycle_caches()
             result, watts = _estimate(rec, now, soc)
         saved = progress.record(prev, result, watts=watts, rate=rate)
         _goal_notice(rec, saved)
@@ -4340,7 +4341,7 @@ def create_app(
         must_charge_box["rate_w"] = None
         must_charge_box["rec"] = None
         must_charge_box["warning"] = None
-        control.invalidate_plan_cache()
+        control.invalidate_cycle_caches()
         if audit_store is not None:
             await audit_store.append(
                 now.isoformat(), AUDIT_END,
@@ -4512,7 +4513,7 @@ def create_app(
         must_charge_box["rate_w"] = None
         must_charge_box["progress"] = initial
         must_charge_box["warning"] = None
-        control.invalidate_plan_cache()
+        control.invalidate_cycle_caches()
         if audit_store is not None:
             await audit_store.append(
                 now.isoformat(), AUDIT_START,
@@ -4550,7 +4551,7 @@ def create_app(
         must_charge_box["rate_w"] = None
         must_charge_box["rec"] = None
         must_charge_box["warning"] = None
-        control.invalidate_plan_cache()
+        control.invalidate_cycle_caches()
         if rec is not None and audit_store is not None:
             await audit_store.append(
                 now.isoformat(), AUDIT_CANCEL,
@@ -5374,7 +5375,7 @@ def create_app(
                     deadline = plan.deadline
                 else:
                     deadline = sunset_after(fc_slots, now)
-                return {"now": now, "current_soc": soc, "projected": projected, "need": need,
+                bundle = {"now": now, "current_soc": soc, "projected": projected, "need": need,
                         "solar_slots": frozenset(t.astimezone(UTC) for t in solar_by),
                         "deadline": deadline,
                         "price_by": {p.start: p.eur_per_kwh for p in prices_},
@@ -5388,6 +5389,16 @@ def create_app(
                         # Same recovered Plan the control path acts on (#84) — reason must not
                         # rebuild a divergent plan.
                         "plan": plan}
+                rec = must_charge_box.get("rec")
+                if (settings_cache.get("strategy.nightly_full")
+                        and (rec is None or now >= min(rec.deadline, rec.expires))):
+                    bundle["night_view"] = nightly_projection(
+                        bundle, prices_, control.adaptive_cfg(), _battery_model(),
+                        bought=control.bought_today_for(now),
+                        throughput=control.cycle_throughput_today(now),
+                        watch_only=_must_charge_watch_only(),
+                    )
+                return bundle
 
             result = await asyncio.to_thread(_compute)
             with control_ctx.forward_clear_lock:
@@ -5404,6 +5415,13 @@ def create_app(
                     cache["key"] = key
             return result
 
+    async def _chart_projection():
+        # Keep control, diagnostics, manual goals and the joint trial on the live plan.
+        fp = await _forward_projection()
+        if not fp or override_box["ov"].active(_now_utc()):
+            return fp
+        return fp.get("night_view", fp)
+
     @app.get("/api/energy-forecast")
     async def energy_forecast() -> dict:
         # Recorded SoC (past) + a forward projection (future) of SoC and grid flow. Read-only.
@@ -5416,7 +5434,7 @@ def create_app(
                  "reserve_soc_pct": reserve_pct, "history": history, "projection": [],
                  "summary": "No plan yet.", "target_soc_pct": None, "target_kwh": None,
                  "target_deadline": None}
-        fp = await _forward_projection()
+        fp = await _chart_projection()
         if fp is None:
             return empty
         projected, need, deadline = fp["projected"], fp["need"], fp["deadline"]
@@ -5650,8 +5668,30 @@ def create_app(
             "message": "; ".join(parts) + ".",
         }
 
+    def _chart_totals(fp, slots):
+        # Integrate only the minutes still available in an in-progress night slot.
+        if slots and "nightly" in fp:
+            first = fp["projected"][0].start.astimezone(UTC)
+            fraction = (fp["now"] - first) / timedelta(minutes=15)
+            if 0 < fraction < 1 and first.astimezone(site_tz).hour not in range(7, 23):
+                scaled = dict(slots[0])
+                for key in ("grid_w", "battery_w", "load_w", "solar_w"):
+                    scaled[key] *= 1 - fraction
+                return _uslot_totals([scaled, *slots[1:]])
+        return _uslot_totals(slots)
+
+    def _chart_verdict(fp, totals, grid_charge_kwh, reserve_pct):
+        verdict = _on_track(fp["current_soc"], fp["need"], totals, grid_charge_kwh, reserve_pct)
+        if night := fp.get("nightly"):
+            # A daytime peak cannot prove that the battery will be full at the deadline.
+            verdict["status"] = {"planned": "ahead", "limited": "behind"}.get(
+                night["state"], "unknown"
+            )
+            verdict["message"] = nightly_message(night)
+        return verdict
+
     async def _next_story(reserve_pct: float) -> dict:
-        fp = await _forward_projection()
+        fp = await _chart_projection()
         if fp is None:
             return _empty_story("next", reserve_pct, "No plan yet.")
         price_by, need, deadline = fp["price_by"], fp["need"], fp["deadline"]
@@ -5668,7 +5708,7 @@ def create_app(
         tier_by = fp.get("tier_by") or {}
         for slot, p in zip(slots, fp["projected"], strict=True):
             slot["price_tier"] = tier_by.get(p.start)
-        totals = _uslot_totals(slots)
+        totals = _chart_totals(fp, slots)
         # GRID top-up only — solar charging the battery (self-consume slots) must NOT count as a
         # top-up. The totals already split charge by source from the slot action.
         grid_charge_kwh = totals["grid_charge_kwh"]
@@ -5682,16 +5722,18 @@ def create_app(
             # The price right now = the first slot (it covers the current quarter-hour).
             "current_price_eur_per_kwh": slots[0]["eur_per_kwh"] if slots else None,
             "slots": slots, "totals": totals,
-            "headline": _next_headline(totals, need, grid_charge_kwh),
+            "headline": (nightly_message(fp["nightly"]) if "nightly" in fp
+                         else _next_headline(totals, need, grid_charge_kwh)),
             # Quiet, true-only trust markers (emotional review): proof the plan is doing right by
             # the home — never celebratory, only shown when genuinely true.
-            "trust_markers": _trust_markers(fp["projected"], totals, reserve_pct,
-                                            need.target_soc_pct),
+            "trust_markers": [] if "nightly" in fp else _trust_markers(
+                fp["projected"], totals, reserve_pct, need.target_soc_pct,
+            ),
             # "Am I on track?" — the last few hours of actuals on the same timeline + a verdict
             # DERIVED FROM THE PLAN (consistent with the chart) + a "did we do right" review.
             "recent_hours": RECENT_HOURS,
             "recent": recent,
-            "on_track": _on_track(fp["current_soc"], need, totals, grid_charge_kwh, reserve_pct),
+            "on_track": _chart_verdict(fp, totals, grid_charge_kwh, reserve_pct),
             "recent_review": _recent_review(
                 recent, solar_forecast.slots() if solar_forecast is not None else []
             ),
@@ -5874,7 +5916,7 @@ def create_app(
             freshness_ok=_freshness_ok(now),
             battery_reachable=_battery_reachable(now),
         )
-        fp = await _forward_projection()
+        fp = await _chart_projection()
         if fp is None:
             # Even without a forecast the saved deadline is still meaningful.
             pending = charge_goal(
@@ -6002,7 +6044,7 @@ def create_app(
                    ))
             for p in projected
         ]
-        totals = _uslot_totals(slots)
+        totals = _chart_totals(fp, slots)
         recent = await _recent_actuals(fp["now"])
         grid_charge_kwh = totals["grid_charge_kwh"]
 
@@ -6010,7 +6052,7 @@ def create_app(
         # compare of two actual SoC samples — so it measures the plan against target/reserve and
         # cannot false-alarm or sit dead. current_action mirrors the first planned slot so the chip
         # and the graph's action strip speak one vocabulary.
-        verdict = _on_track(fp["current_soc"], need, totals, grid_charge_kwh, reserve_pct)
+        verdict = _chart_verdict(fp, totals, grid_charge_kwh, reserve_pct)
         deviation = {
             "status": "ok" if verdict["status"] in ("ahead", "on_track") else "behind_forecast",
             "message": verdict["message"],
@@ -6051,6 +6093,14 @@ def create_app(
                 "status": "missing",
                 "message": PRICE_FALLBACK_SAFETY_MESSAGE,
             }
+        elif night := fp.get("nightly"):
+            summary = verdict["message"]
+            current_reason = reason or summary
+            status = {"planned": "on_track", "limited": "behind_target"}.get(night["state"], "ok")
+            if verdict["status"] == "unknown":
+                deviation["status"] = "missing"
+            if night["state"] != "planned":
+                warnings.append(summary)
         elif verdict["status"] == "behind" and grid_charge_kwh > 0.05:
             status = "needs_topup"
             summary = f"Needs top-up — {verdict['message']}"
@@ -6102,6 +6152,7 @@ def create_app(
             "warnings": warnings,
             "graph": {
                 **({"charge_goal": goal} if goal else {}),
+                **({"nightly": fp["nightly"]} if "nightly" in fp else {}),
                 **_goal_graph(now),
                 "forecast_soc": [{"ts": s["start"], "soc_pct": s["soc_pct"]} for s in slots],
                 "actual_soc": [{"ts": s["start"], "soc_pct": s.get("soc_pct")} for s in recent

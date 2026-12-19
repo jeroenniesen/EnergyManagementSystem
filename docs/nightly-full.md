@@ -6,6 +6,12 @@ Met deze modus probeert EMS de thuisbatterij elke ochtend om 07.00 uur op 100% t
 
 Meld je aan als beheerder. Open op het web **Beheer → Instellingen → Batterijstrategie** of op iOS **Instellingen → Batterij**. Zet **Elke nacht vol** aan en sla op. Je hoeft EMS niet te herstarten. In de meekijkstand blijft het bij een plan.
 
+## Wat zie je in de grafiek?
+
+Ook overdag zie je het doel van 100% om 07.00 uur. Zodra alle nachtprijzen bekend zijn, schat EMS hoeveel er om 23.00 uur in de batterij zit en toont het de verwachte laadmomenten. Bij een beperking zie je welk percentage haalbaar lijkt. Het doel en de verwachting kunnen dus verschillen.
+
+De dagstrategie blijft actief tot 23.00 uur. Vanaf dan rekent EMS met het gemeten batterijpercentage. Het laadblok kan daardoor nog verschuiven. Bij een handmatige opdracht of een eenmalig laaddoel krijgt die opdracht voorrang in de grafiek.
+
 ## Zo verloopt de nacht
 
 - Vanaf 23.00 uur kijkt EMS hoeveel energie ontbreekt en welke kwartierprijzen tot 07.00 uur bekend zijn. De klok van je huis bepaalt de tijden, ook bij zomer- en wintertijd.

@@ -4,6 +4,23 @@ import XCTest
 
 @MainActor
 final class DashboardStoreTests: XCTestCase {
+    func testNightlyForecastIsIndependentOfManualGoals() async throws {
+        let data = Data(#"""
+        {"nightly":{"deadline":"2026-01-16T06:00:00+00:00","watch_only":true,
+          "state":"planned","projected_pct":100,
+          "windows":[{"start":"2026-01-16T03:45:00Z","end":"2026-01-16T05:00:00Z"}]}}
+        """#.utf8)
+        let graph = try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: data)
+        XCTAssertEqual(graph.nightly?.projectedPct, 100)
+        XCTAssertEqual(graph.nightly?.windows?.first?.start, "2026-01-16T03:45:00Z")
+        XCTAssertTrue(graph.nightly?.watchOnly == true)
+        XCTAssertNil(graph.chargeGoal)
+        for json in ["{}", #"{"nightly":false}"#] {
+            let legacy = try JSONDecoder.ems.decode(BatteryPlanGraph.self, from: Data(json.utf8))
+            XCTAssertNil(legacy.nightly)
+        }
+    }
+
     func testRefreshKeepsStaleSnapshotAfterFailure() async throws {
         let good = DemoDataStore(bundle: .module)
         let store = DashboardStore(client: nil, demoData: good)

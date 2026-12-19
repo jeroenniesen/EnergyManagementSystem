@@ -5,6 +5,13 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-19
+
+- **Full every night** now shows the 100% goal for 07:00 in the web and
+  iPhone charts before 23:00. Once overnight prices are known, you can see
+  when EMS expects to charge and whether the available time and limits allow
+  a full charge. Your daytime strategy and one-time targets keep priority.
+
 ## [0.27.0] - 2026-12-19
 
 - Turn on **Full every night** in Battery strategy on the web or Battery

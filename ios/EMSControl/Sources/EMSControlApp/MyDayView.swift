@@ -500,6 +500,9 @@ struct BatteryTimeline: View, DayPresentation {
             if store.isStale {
                 Text("Waiting for fresh data.")
             } else {
+                if !manual, !paused, goal == nil, let night = plan.graph.nightly {
+                    NightlyCaption(night: night).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+                }
                 let entries = entries(for: flow)
                 if let showHouse, entries.contains(where: { target(for: $0) != nil }) {
                     housePreview(live: flow, action: showHouse)

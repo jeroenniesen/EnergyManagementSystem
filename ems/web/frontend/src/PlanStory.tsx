@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 
-import { GoalCaption, GoalMarks } from "./ChargeGoal";
-import type { ChargeGoal, EnergyStoryData, PlanProvenance } from "./EnergyStory";
+import { GoalCaption, GoalMarks, NightlyCaption } from "./ChargeGoal";
+import type { ChargeGoal, EnergyStoryData, NightlyForecast, PlanProvenance } from "./EnergyStory";
 import { tr } from "./i18n";
 import {
   HOME_ACT,
@@ -64,6 +64,7 @@ type PlanStoryProvenance =
 
 export type PlanStoryProps = {
   goal?: ChargeGoal | null;
+  nightly?: NightlyForecast | null;
   story: EnergyStoryData | null;
   provenance?: PlanStoryProvenance | null;
   /** B-96: Last-3h review demoted behind a plan-header disclosure (not in the hero). */
@@ -157,7 +158,7 @@ function ProvenanceCaption({
 }
 
 export function PlanStory({
-  story, goal,
+  story, goal, nightly,
   provenance = null,
   recentReview = null,
   dataQuality = null,
@@ -178,6 +179,7 @@ export function PlanStory({
       <section className="plan-story" data-testid="plan-story" data-density-kind="chart">
         {recentReview && <RecentReviewDisclosure message={recentReview} />}
         <SolarBasisNote solarBasis={solarBasis} />
+        {nightly && !goal && <NightlyCaption night={nightly} />}
         <p>{HOME_PLAN_STORY.unavailable}</p>
         <ProvenanceCaption provenance={provenance} />
       </section>
@@ -223,16 +225,16 @@ export function PlanStory({
       data-density-kind="chart"
       aria-label={model.label}
     >
-      {goal && <GoalCaption goal={goal} />}
+      {goal ? <GoalCaption goal={goal} /> : nightly && <NightlyCaption night={nightly} />}
       {recentReview && <RecentReviewDisclosure message={recentReview} />}
       <SolarBasisNote solarBasis={solarBasis} />
-      {shouldShowWhyNotBuy(buyPool, dataQuality) && (
+      {!nightly && shouldShowWhyNotBuy(buyPool, dataQuality) && (
         <div className="why-not-buy-tile" data-testid="why-not-buy">
           <h3 className="why-not-buy-title">{HOME_WHY_NOT_BUY.title}</h3>
           <p className="why-not-buy-body">{formatWhyNotBuyLine(buyPool)}</p>
         </div>
       )}
-      {buyPool?.must_charge_summary && (
+      {!nightly && buyPool?.must_charge_summary && (
         <div className="why-not-buy-tile" data-testid="must-charge-summary">
           <h3 className="why-not-buy-title">{HOME_MUST_CHARGE.title}</h3>
           <p className="why-not-buy-body">{buyPool.must_charge_summary}</p>
@@ -408,9 +410,9 @@ export function PlanStory({
                 />
                 <text
                   data-testid="plan-story-target-label"
-                  x={W - PAD.r - 5}
+                  x={story.target_soc_pct >= 96 ? PAD.l + PLOT_W / 2 : W - PAD.r - 5}
                   y={socY(story.target_soc_pct) - 5}
-                  textAnchor="end"
+                  textAnchor={story.target_soc_pct >= 96 ? "middle" : "end"}
                 >
                   {HOME_PLAN_STORY.targetLabel(Math.round(story.target_soc_pct))}
                 </text>

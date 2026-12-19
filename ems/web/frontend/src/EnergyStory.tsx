@@ -129,6 +129,14 @@ export type ChargeGoal = {
   points: { ts: string; soc_pct: number }[];
 };
 
+export type NightlyForecast = {
+  deadline: string;
+  state: "planned" | "limited" | "pending" | "unavailable";
+  watch_only: boolean;
+  projected_pct?: number;
+  windows?: { start: string; end: string }[];
+};
+
 export type BatteryPlanData = {
   status: "on_track" | "needs_topup" | "behind_target" | "paused_safely" | "data_stale";
   summary: string;
@@ -156,6 +164,7 @@ export type BatteryPlanData = {
   graph: {
     goal_progress?: import("./GoalProgress").Progress | null;
     charge_goal?: ChargeGoal | null;
+    nightly?: NightlyForecast | null;
     forecast_soc: Array<{ ts: string; soc_pct: number | null }>;
     actual_soc: Array<{ ts: string; soc_pct: number | null }>;
     reserve_line: Array<{ ts: string; soc_pct: number | null }>;

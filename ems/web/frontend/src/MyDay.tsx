@@ -4,7 +4,7 @@ import type { Frame } from "./energyFlow";
 import { apiFetch } from "./auth";
 import { GoalReceipt } from "./GoalProgress";
 import type { DashboardMove } from "./TodaysMove";
-import { goalStatus } from "./ChargeGoal";
+import { goalStatus, NightlyCaption } from "./ChargeGoal";
 import type { BatteryPlanData, EnergyStoryData } from "./EnergyStory";
 import { batteryPercent, eur } from "./format";
 import type { ChargeGoal } from "./EnergyStory";
@@ -196,6 +196,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
       {tr("Kies een tijdstip om de stroom in huis te zien.", "Select a time to see how power flows at home.")}
     </p>}
     {withChart && preview && <DayCurve preview={preview} goal={goal} />}
+    {!goal && !paused && !locked && plan?.graph?.nightly && <NightlyCaption night={plan.graph.nightly} />}
     <ol className={canFold && !expanded ? "decision-line time-picks" : "decision-line"}>
       {expanded && previous && <Step when={time(previous.start)} preview={preview} target={at(previous.start, "measured")} title={tr("Gemeten", "Measured") +
           (previous.soc_pct == null ? "" : " · " + batteryPercent(previous.soc_pct))}
