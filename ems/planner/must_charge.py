@@ -61,6 +61,7 @@ class MustChargeConfig:
     device_min_target_soc_pct: float | None = None
     site_tz: ZoneInfo = ZoneInfo("Europe/Amsterdam")
     timed_goal: bool = False
+    cycle_seconds: float = 300.0
     estimated_rate_w: float | None = None
 
 
@@ -271,10 +272,11 @@ def select_resident_charge(
     per_slot_kwh = stored_kwh_per_slot(rate, cfg.round_trip_efficiency)
     if per_slot_kwh <= 1e-9:
         return empty
-    # Allow two minutes for the control loop and telemetry. Without slack, a replan
-    # during charging repeatedly defers the last few minutes until the next quarter.
-    # This sizes the window only. The device target and reachability use actual SoC.
-    window_kwh = need_dc + (per_slot_kwh * 2 / 15 if cfg.timed_goal else 0.0)
+    # A scheduled start can wait one full control tick before the command.
+    # Keep the existing two-minute minimum for telemetry, never raise the target
+    # or reject a feasible last-minute charge solely for lack of slack.
+    slack = max(120.0, cfg.cycle_seconds) if cfg.timed_goal else 0.0
+    window_kwh = need_dc + per_slot_kwh * slack / SLOT.total_seconds()
     n_charge = math.ceil(window_kwh / per_slot_kwh)
     pool = [
         p for p in ordered
@@ -334,6 +336,7 @@ def _resident_cfg(adaptive: AdaptiveConfig, target_soc: float) -> MustChargeConf
         device_min_target_soc_pct=adaptive.must_charge_device_min_target_soc,
         site_tz=adaptive.site_tz,
         timed_goal=adaptive.resident_timed_goal,
+        cycle_seconds=adaptive.resident_cycle_seconds,
         estimated_rate_w=adaptive.resident_rate_w,
     )
 

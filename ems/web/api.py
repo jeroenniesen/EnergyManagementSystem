@@ -4126,7 +4126,7 @@ def create_app(
             blocked = "manual"
         elif soc is None or not _must_charge_steering_ok(now) or _data_quality(now) == "unsafe":
             blocked = "data"
-        goal = warning = watts = None
+        goal = warning = watts = option = None
         if not blocked:
             if preview:
                 cfg = control.adaptive_cfg()
@@ -4161,8 +4161,6 @@ def create_app(
                             rec, now, soc, _goal_model(), plan, projected, prices,
                             cfg.resident_price_limit or cfg.must_charge_max_price_eur_per_kwh, kind,
                         )
-                        if option and (kind == "base" or option["ready_at"]):
-                            options.append(option)
                 slot = plan.intent_at(now)
                 if (not preview and slot and slot.intent is BatteryIntent.GRID_CHARGE_TO_TARGET
                         and slot.deadline == rec.deadline and soc < rec.target_soc):
@@ -4170,11 +4168,18 @@ def create_app(
                     measured = control_ctx.sample_cache.get("power_at")
                     if sample and measured and 0 <= (now - measured).total_seconds() < 30:
                         watts = max(0, -sample.battery_power_w)
-        return progress.evaluate(
+        result = progress.evaluate(
             rec, now, soc, goal, blocked=blocked, warning=warning,
+            start_margin_seconds=(
+                control_cycle_seconds if rec.keep_until_deadline and not watts else 0
+            ),
             minimum=max(_effective_floor_soc() + 5, getattr(control_ctx.capability,
                                                            "min_target_soc", 0) or 0),
-        ), watts
+        )
+        # Offer only alternatives the save path can accept, including start margin.
+        if option and (kind == "base" or (option["ready_at"] and result["state"] == "on_track")):
+            options.append(option)
+        return result, watts
 
     def _goal_notice(rec, saved):
         if notifier is None or _must_charge_watch_only():
@@ -4194,6 +4199,7 @@ def create_app(
                 "manual": "Je handmatige bediening gaat voor.",
                 "data": "EMS mist metingen of prijzen.",
                 "time": "Er is te weinig laadtijd.",
+                "tight": "Het laden moet op tijd starten. Er is weinig speling.",
             }.get(saved["reason"], "Bekijk je laadplan.")
             body = f"{target} om {at} is onzeker. {why}"
             saved["warned"] = True

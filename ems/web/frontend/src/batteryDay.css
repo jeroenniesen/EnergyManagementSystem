@@ -90,3 +90,14 @@
   .bd-switch {margin-right:auto}
 }
 @media (max-height:520px) {.battery-day header {position:static}}
+
+.bd-unavailable {padding:20px;border-radius:var(--radius);background:var(--panel)}
+.bd-pages {max-width:100%;flex-wrap:wrap}
+.bd-pages button {min-height:44px;flex:auto}
+@media (max-width:720px) {
+  .bd-pages {order:1;width:100%}
+  .bd-pages button {padding-inline:5px;font-size:.84rem}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .bd-pages button,.hp-story .hp-step {transition:box-shadow .16s ease}
+}

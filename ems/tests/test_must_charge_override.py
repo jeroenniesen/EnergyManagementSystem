@@ -213,3 +213,17 @@ def test_measured_rate_expands_window_not_setpoint_or_price_limit():
     assert len(buys) > 1
     assert all(s.start != CHEAP and s.power_w == cfg.max_charge_w for s in buys)
     assert all(s.target_soc == 55 and s.deadline == DEADLINE for s in buys)
+
+
+def test_timed_goal_leaves_a_control_tick_without_buying_above_the_cap():
+    # 7.5 percentage points need about 12 minutes including charge loss.
+    due = NOW + 2 * SLOT
+    cfg = _adaptive(resident_must_charge_target_soc=80, resident_must_charge_deadline=due,
+                    resident_timed_goal=True, resident_cycle_seconds=300)
+    for price, count in [(0.23, 2), (0.50, 1)]:
+        prices = _prices(lambda start, price=price: price if start == NOW else 0.20)
+        plan = apply_resident_overlay(_plan(prices), prices, NOW, soc_pct=72.5, adaptive_cfg=cfg)
+        buys = [s for s in plan.slots if s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET]
+        assert len(buys) == count and buys[-1].start == NOW + SLOT
+        assert all(s.target_soc == 80 and s.deadline == due and s.power_w == 4000 for s in buys)
+        assert explain_resident_override(plan, prices, NOW, soc_pct=72.5, adaptive_cfg=cfg) is None

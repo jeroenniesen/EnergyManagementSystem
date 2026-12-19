@@ -10,6 +10,7 @@ struct HouseholdPlanView: View {
     @State private var compare = false
     @State private var expanded = false
     @AppStorage("energy.motion") private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var size
     private var accent: Color { themeColor(theme.accent) }
     private var plan: HouseholdPlan.Option { trial.plans.first { $0.mode == mode } ?? trial.plans[0] }
@@ -84,7 +85,7 @@ struct HouseholdPlanView: View {
             }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(goalText("Proefplan · geen aansturing", "Trial · no control"))
+                    Text(goalText("Proefplan · Dit verandert de aansturing niet", "Preview · This does not change live control"))
                         .foregroundStyle(.secondary).font(.caption)
                     Text(plan.title).font(.headline)
                 }
@@ -259,7 +260,11 @@ struct HouseholdPlanView: View {
             }.padding(.horizontal, 10).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: grouped ? 44 : 60, alignment: .leading)
                 .contentShape(Rectangle())
-                .background(selected ? accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 15))
+                .background {
+                    RoundedRectangle(cornerRadius: 15)
+                        .fill(accent.opacity(selected ? 0.15 : 0))
+                        .animation(EMSMotion.feedback(reduceMotion || !motion), value: selected)
+                }
         }.buttonStyle(EMSPressStyle()).accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityLabel([e.time, e.title, subtitle, power.map { flowPower($0) }]
                 .compactMap { $0 }.joined(separator: ", "))

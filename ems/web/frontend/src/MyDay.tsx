@@ -6,7 +6,7 @@ import { GoalReceipt } from "./GoalProgress";
 import type { DashboardMove } from "./TodaysMove";
 import { goalStatus } from "./ChargeGoal";
 import type { BatteryPlanData, EnergyStoryData } from "./EnergyStory";
-import { eur } from "./format";
+import { batteryPercent, eur } from "./format";
 import type { ChargeGoal } from "./EnergyStory";
 import { locale, tr } from "./i18n";
 import { defaults, moveSection, preferences, upcoming, type Preferences } from "./dayPreferences";
@@ -93,7 +93,7 @@ function Briefing({plan, goal, battery, manual, dryRun, story}: DayData) {
     return <p>{tr("We wachten op actuele batterijgegevens.", "Waiting for a fresh battery reading.")}</p>;
   }
   const progress = plan.graph?.goal_progress;
-  const live = (soc == null ? "" : Math.round(soc)+"% · ")+measuredTitle(battery);
+  const live = (soc == null ? "" : batteryPercent(soc)+" · ")+measuredTitle(battery);
   const next = upcoming(plan, Date.now())[0];
   const note = plan.status === "paused_safely" || plan.current_action === "paused"
     ? tr("De sturing is gepauzeerd.", "Control is paused.")
@@ -123,7 +123,7 @@ function Step({ when, title, why, live, children, preview, target, active, liveS
 }) {
   const selected = live ? !preview?.frame : active ?? (!!target && preview?.frame === target);
   const soc = live ? liveSoc : target?.soc;
-  const level = soc == null ? "—" : Math.floor(soc) + "%";
+  const level = batteryPercent(soc);
   return <li className={selected ? "is-current" : ""}>
     <span>{when}</span>
     <div>
@@ -198,7 +198,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
     {withChart && preview && <DayCurve preview={preview} goal={goal} />}
     <ol className={canFold && !expanded ? "decision-line time-picks" : "decision-line"}>
       {expanded && previous && <Step when={time(previous.start)} preview={preview} target={at(previous.start, "measured")} title={tr("Gemeten", "Measured") +
-          (previous.soc_pct == null ? "" : " · " + Math.round(previous.soc_pct) + "%")}
+          (previous.soc_pct == null ? "" : " · " + batteryPercent(previous.soc_pct))}
         why={previous.battery_w < -50 ? tr("De batterij laadde op.", "The battery was charging.") :
           previous.battery_w > 50 ? tr("De batterij leverde stroom.", "The battery supplied power.") :
           tr("De batterij was in rust.", "The battery was idle.")} />}
@@ -282,6 +282,8 @@ export function MyDay(props: DayData & {
     && !["data_stale","paused_safely"].includes(props.plan.status);
   const interactive = props.house && props.canPreview && preview.frames.length > 0;
   const visible = prefs.order.filter(key => !prefs.hidden.includes(key));
+  const extra = props.measured != null && props.measured < 0;
+  const estimate = canForecast ? props.expected : null;
   const chartInPlan = !!interactive && visible.slice(0, 2).includes("decisions");
   const blocks = {
     advice: props.advice, savings: props.savings,
@@ -299,9 +301,18 @@ export function MyDay(props: DayData & {
       {props.plan?.graph?.goal_progress && <GoalReceipt p={props.plan.graph.goal_progress}/>}
       {evening && <button className="day-glass" onClick={props.openDay}>{tr("Bekijk mijn dag en week","Review my day and week")} ›</button>}
       <div className="day-values">
-        <div>{tr("Bespaard tot nu toe", "Saved so far")}<strong>{amount(props.measured)}</strong></div>
-        <div>{tr("Verwacht vandaag", "Expected today")}<strong>{amount(canForecast ? props.expected : null)}</strong></div>
+        <div>{extra ? tr("Extra kosten tot nu toe", "Extra cost so far") : tr("Bespaard tot nu toe", "Saved so far")}
+          <strong>{amount(props.measured == null ? null : Math.abs(props.measured))}</strong></div>
+        <div>{tr("Geschat prijsvoordeel", "Estimated price benefit")}
+          <strong className={estimate != null && estimate > 0 ? "benefit" : undefined}>{amount(estimate)}</strong></div>
       </div>
+      {(props.measured != null || estimate != null) && <details className="day-money">
+        <summary>{tr("Hoe lees ik deze bedragen?", "What do these amounts mean?")}</summary>
+        <p>{tr("We vergelijken je kosten vandaag met hetzelfde huis zonder batterij. We tellen batterijslijtage mee. Laden kost nu geld. Het voordeel kan later komen.",
+               "We compare today’s costs, including battery wear, with the same home without a battery. Charging costs money now and can pay off later.")}</p>
+        <p>{tr("Het prijsvoordeel is een aparte schatting voor goedkoop laden en later gebruiken. Tel de bedragen niet bij elkaar op.",
+               "The price benefit estimates what charging at low prices and using the energy later could save. The two amounts do not add up to a total.")}</p>
+      </details>}
       {props.goal ? !props.house && <p>{tr("Laaddoel", "Charge target")} · {props.goal.target_soc_pct}% · {time(props.goal.deadline)}</p>
         : evening && solar && (solar.actual_kwh > 0 || solar.forecast_kwh > 0) ? <p>{tr("Zon · dezelfde kwartieren", "Solar · matching intervals")}<br/>
           {tr("Verwacht", "Forecast")} {solar.forecast_kwh.toLocaleString(locale())} kWh · {tr("Gemeten", "Measured")} {solar.actual_kwh.toLocaleString(locale())} kWh</p>

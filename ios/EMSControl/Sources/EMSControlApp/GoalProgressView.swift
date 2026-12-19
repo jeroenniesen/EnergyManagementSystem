@@ -47,6 +47,7 @@ extension GoalUpdate {
         switch reason {
         case "price": return goalText("Te weinig goedkope momenten binnen je prijsgrens.", "Too few periods are within your price limit.")
         case "budget": return goalText("De daglimiet voor laden of batterijgebruik is bereikt.", "The daily limit for charging or battery use was reached.")
+        case "tight": return goalText("Er is weinig speling. Als het laden later begint, haal je je doel misschien niet.", "There is little time to spare. A late start could put your target at risk.")
         case "time": return goalText("Te weinig laadtijd. Kies een later tijdstip of een lager doel.", "Too little time. Try a later time or a lower target.")
         case "slow": return goalText("De batterij laadt langzamer. EMS rekent nu met meer laadtijd.", "Charging is slower. EMS is allowing more time.")
         case "behind": return goalText("De batterij loopt achter. EMS heeft de laadtijd opnieuw berekend.", "The battery fell behind. EMS recalculated the time it needs.")

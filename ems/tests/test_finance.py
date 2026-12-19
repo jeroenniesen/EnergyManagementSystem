@@ -65,6 +65,15 @@ def test_arbitrage_day_costs_and_savings():
     assert abs(f.saved_eur - 1.00) < 1e-9  # 1.60 − 0.40 − 0.20
 
 
+def test_charging_can_cost_more_so_far_before_stored_energy_is_used():
+    # 7.6 kWh charged at €0.25, with no discharge yet. This is a cost
+    # difference from the same home without storage, not a plan forecast.
+    rows = _rows([(1, 2, 4300.0, -3800.0)])
+    f = day_finance(rows, _prices({1: 0.25, 2: 0.25}), day="2026-06-28")
+    assert abs(f.saved_eur + 1.90) < 1e-9
+    assert abs(f.grid_cost_eur - f.baseline_cost_eur - 1.90) < 1e-9
+
+
 def test_export_credited_per_model():
     # Export is valued via the configured feed-in model (B-05 / post-2027). The DEFAULT is
     # net_metering (today's saldering = full price), so the historical numbers are unchanged; the

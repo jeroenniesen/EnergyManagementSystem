@@ -33,3 +33,13 @@ def test_results_require_reliable_end_measurement():
         result = gp.finish(prev, REC, now, 60, stamp)
         assert result["state"] == "unknown" and result["soc_pct"] is None
     assert gp.restore(result, None, late + timedelta(days=1)) is None
+
+
+def test_warn_before_a_late_start_without_changing_the_estimate_or_result():
+    eta = (DUE - timedelta(minutes=3)).isoformat()
+    goal = dict(state="planned", ready_at=eta, points=[{"soc_pct": 50}])
+    tight = gp.evaluate(REC, NOW, 49, goal, start_margin_seconds=300)
+    assert (tight["state"], tight["reason"], tight["ready_at"]) == ("risk", "tight", eta)
+    assert gp.evaluate(REC, NOW, 49, goal, start_margin_seconds=120)["state"] == "on_track"
+    paused = gp.evaluate(REC, NOW, 49, goal, blocked="manual", start_margin_seconds=300)
+    assert paused["state"] == "paused"

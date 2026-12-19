@@ -47,3 +47,6 @@
  .hp-house .flow-pin svg{width:12px}
  .hp-story .hp-step{gap:4px;padding-inline:7px}
 }
+
+.hp-story .hp-step[data-grouped=true] {min-height:44px}
+.hp-story h4 {margin:8px 0 2px}

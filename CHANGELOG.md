@@ -5,6 +5,22 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-19
+
+- Timed home battery goals now allow for a full control cycle before charging
+  starts. EMS flags tight start times and checks for stalled charging even
+  one percentage point below an explicit whole-percent target. Existing
+  power, price, wear and switching limits still apply.
+- Yesterday, Today and Energy plan stay in place on web and iPhone. The
+  preview explains that it leaves live control unchanged. Repeated actions
+  share a heading and each time remains selectable.
+- Open Day path on iPhone for a larger interactive chart with solar, price
+  periods and planned actions. Battery readings and charge results now
+  use consistent precision. Controls fit narrow Duo panes.
+- Today separates extra cost or savings against a home without a battery
+  from the estimated benefit of buying at lower prices. The car shortcut
+  opens at the suggested charging window again.
+
 ## [0.26.0] - 2026-12-19
 
 - Open My day → Yesterday on the web or iPhone to compare your home use,

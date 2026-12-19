@@ -1000,6 +1000,7 @@ class ControlService:
             resident_must_charge_target_soc=resident_target,
             resident_must_charge_deadline=resident_deadline,
             resident_timed_goal=timed,
+            resident_cycle_seconds=self._control_cycle_seconds,
             resident_rate_w=self._ctx.must_charge_box.get('rate_w') if timed else None,
             max_buy_eur_per_kwh=float(s.get("planner.max_buy_eur_per_kwh", 0.0)),
             commit_solar_basis=str(s.get("planner.commit_solar_basis", "auto")),
@@ -2107,6 +2108,7 @@ class ControlService:
             stalled_charge = grid_charge_stalled(
                 soc_pct=self._current_soc(now),
                 target_soc=cmt.target_soc,
+                reason=cmt.reason,
                 deadline=cmt.deadline,
                 now=now,
                 battery_power_w=self._battery_power_w(now),

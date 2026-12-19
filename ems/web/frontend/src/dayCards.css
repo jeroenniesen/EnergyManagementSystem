@@ -23,7 +23,9 @@
 .day-values {align-items:start;gap:12px;margin-top:8px;flex-wrap:wrap;font-size:.86rem;color:var(--muted)}
 .day-values > div {flex:1 1 98px}
 .day-values strong {display:block;font-variant-numeric:tabular-nums;font-size:1.25rem;color:var(--text);margin-top:3px}
-.day-values > :last-child strong {color:var(--accent-text)}
+.day-values strong.benefit {color:var(--accent-text)}
+.day-money {font-size:.875rem}
+.day-money summary {cursor:pointer;color:var(--accent-text);padding-block:8px}
 .day-panel p {margin:8px 0 0;font-size:.9rem;color:var(--muted);line-height:1.42}
 .day-heading button,.day-panel button {font:inherit;border:0;color:var(--accent-text);background:none;cursor:pointer;border-radius:22px;padding:7px 10px;min-height:40px}
 .day-heading .day-glass {background:color-mix(in srgb,var(--panel-2) 85%,transparent);box-shadow:inset 0 0 0 1px var(--line);backdrop-filter:blur(16px);font-size:.9rem}

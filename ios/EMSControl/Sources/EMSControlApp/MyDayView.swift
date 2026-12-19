@@ -141,7 +141,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
         }.dashboardCard(theme)
     }
 
-    private func value(_ label: LocalizedStringKey, _ amount: Double?, color: Color) -> some View {
+    private func value(_ label: String, _ amount: Double?, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
             Text(amount?.formatted(.currency(code: "EUR")) ?? "—")
@@ -201,10 +201,24 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
                     Text(clock(start) + " · " + timelineCopy(block.action).0).font(.subheadline.bold())
                 }
             }
+            let saved = store.isStale ? nil : snapshot.finance.totals.savedEur
+            let extra = (saved ?? 0) < 0
+            let estimate = store.isStale || paused || manual || snapshot.status.pricesKind == "fixed_backup"
+                ? nil : snapshot.savings.todayEur
             amounts {
-                value("Saved so far", store.isStale ? nil : snapshot.finance.totals.savedEur, color: .primary)
-                value("Expected today", store.isStale || paused || manual ? nil : snapshot.savings.todayEur,
-                      color: themeColor(theme.accent))
+                value(extra ? goalText("Extra kosten tot nu toe", "Extra cost so far")
+                            : goalText("Bespaard tot nu toe", "Saved so far"),
+                      saved.map { abs($0) }, color: .primary)
+                value(goalText("Geschat prijsvoordeel", "Estimated price benefit"), estimate,
+                      color: (estimate ?? 0) > 0 ? themeColor(theme.accent) : .primary)
+            }
+            if saved != nil || estimate != nil {
+                DisclosureGroup(goalText("Hoe lees ik deze bedragen?", "What do these amounts mean?")) {
+                    Text(goalText("We vergelijken je kosten vandaag met hetzelfde huis zonder batterij. We tellen batterijslijtage mee. Laden kost nu geld. Het voordeel kan later komen.",
+                                  "We compare today’s costs, including battery wear, with the same home without a battery. Charging costs money now and can pay off later."))
+                    Text(goalText("Het prijsvoordeel is een aparte schatting voor goedkoop laden en later gebruiken. Tel de bedragen niet bij elkaar op.",
+                                  "The price benefit estimates what charging at low prices and using the energy later could save. The two amounts do not add up to a total."))
+                }.font(.footnote).fixedSize(horizontal: false, vertical: true)
             }
             if store.isStale {
                 Text("Waiting for fresh data.").font(.footnote)

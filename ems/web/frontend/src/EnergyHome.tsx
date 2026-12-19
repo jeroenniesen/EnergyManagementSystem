@@ -1,3 +1,4 @@
+import { batteryPercent } from "./format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GoalProgress, type Progress } from "./GoalProgress";
 import { GoalCaption, GoalMarks } from "./ChargeGoal";
@@ -217,7 +218,7 @@ export function FlowComparison({ live, meter, preview }: {
 }) {
   const other = preview.frame ?? preview.frames.find(f => f.kind === "forecast" && f.time > Date.now());
   if (!other) return null;
-  const level = (n?: number | null) => n == null ? "—" : Math.floor(n) + "%";
+  const level = batteryPercent;
   const price = (n?: number | null) => n == null ? "—" : "€ " + number(n, 2);
   const grid = (n: number | null) => n == null || n === 0 ? power(n) : label("grid", n) + " " + power(n);
   return <table className="flow-compare" data-testid="flow-compare">
@@ -267,7 +268,7 @@ export function EnergyHome({
       <div className="flow-preview" data-mode={frame?.kind ?? "live"} aria-live={playing || !frame ? "off" : "polite"}>
         <strong>{title}</strong>
         <span>{[
-          frame && soc != null ? tr("Batterij ", "Battery ") + number(soc, 0) + "%" : null,
+          frame && soc != null ? tr("Batterij ", "Battery ") + batteryPercent(soc) : null,
           price != null ? "€ " + number(price, 2) + "/kWh" : null,
         ].filter(Boolean).join(" · ")}</span>
       </div>
