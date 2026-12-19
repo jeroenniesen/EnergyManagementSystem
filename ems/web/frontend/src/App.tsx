@@ -1645,6 +1645,7 @@ export function App() {
           </div>
           <PlanStory
             goal={goal}
+            nightly={dayPlanStale || control.chargeActive || batteryPlan?.current_action === "paused" ? null : batteryPlan?.graph?.nightly}
             story={story?.window === "next" ? story : null}
             provenance={batteryPlan?.provenance}
             recentReview={story?.recent_review?.message ?? null}

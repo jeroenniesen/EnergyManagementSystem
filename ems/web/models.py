@@ -564,7 +564,21 @@ class GoalProgress(APIResponseModel):
     events: list[GoalEvent]
 
 
+class NightlyWindow(APIResponseModel):
+    start: str
+    end: str
+
+
+class NightlyForecast(APIResponseModel):
+    deadline: str
+    state: Literal["planned", "pending", "unavailable", "limited"]
+    watch_only: bool
+    projected_pct: int | None = None
+    windows: list[NightlyWindow] | None = None
+
+
 class BatteryPlanGraph(APIResponseModel):
+    nightly: NightlyForecast | None = None
     goal_progress: GoalProgress | None = None
     charge_goal: ChargeGoalGraph | None = None
     forecast_soc: list[BatteryPlanGraphPoint] | None = None

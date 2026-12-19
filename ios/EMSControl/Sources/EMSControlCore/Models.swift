@@ -1481,7 +1481,20 @@ public struct GoalProgress: Codable, Equatable, Sendable {
     public let events: [GoalUpdate]
 }
 
+public struct NightlyForecast: Codable, Equatable, Sendable {
+    public struct Window: Codable, Equatable, Sendable {
+        public let start: String
+        public let end: String
+    }
+    public let deadline: String
+    public let state: String
+    public let watchOnly: Bool
+    public let projectedPct: Int?
+    public let windows: [Window]?
+}
+
 public struct BatteryPlanGraph: Codable, Equatable, Sendable {
+    public let nightly: NightlyForecast?
     public let goalProgress: GoalProgress?
     public let chargeGoal: ChargeGoal?
     public let forecastSoc: [BatteryPlanPoint]
@@ -1502,6 +1515,7 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
         priceWindows: [BatteryPlanPriceWindow],
         solar: [BatteryPlanSolarPoint]
     ) {
+        self.nightly = nil
         self.goalProgress = goalProgress
         self.chargeGoal = nil
         self.forecastSoc = forecastSoc
@@ -1519,6 +1533,7 @@ public struct BatteryPlanGraph: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // A missing or malformed optional overlay cannot hide the underlying plan.
+        nightly = try? c.decode(NightlyForecast.self, forKey: .nightly)
         goalProgress = try? c.decode(GoalProgress.self, forKey: .goalProgress)
         if let goal = try? c.decode(ChargeGoal.self, forKey: .chargeGoal),
            (0...100).contains(goal.targetSocPct), goal.due != nil {

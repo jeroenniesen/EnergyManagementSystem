@@ -1372,6 +1372,40 @@ extension ChargeGoal {
     }
 }
 
+struct NightlyCaption: View {
+    let night: NightlyForecast
+
+    private func time(_ iso: String) -> String {
+        ISOTimestamp.parse(iso)?.formatted(date: .omitted, time: .shortened) ?? "—"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            let title = goalText("Elke nacht vol · 100% om ", "Full every night · 100% by ")
+            Label(title + time(night.deadline), systemImage: "moon.fill").fontWeight(.semibold)
+            if night.watchOnly { Text(goalText("Alleen advies", "Advice only")) }
+            if let windows = night.windows, !windows.isEmpty {
+                let times = windows.map { time($0.start) + "–" + time($0.end) }.joined(separator: ", ")
+                Text(goalText("Gepland netladen · ", "Planned grid charging · ") + times)
+            }
+            if night.state == "pending" {
+                Text(goalText("EMS wacht op de nachtprijzen om het goedkoopste laadmoment te kiezen.",
+                              "EMS is waiting for overnight prices to pick the cheapest time to charge."))
+            } else if night.state == "unavailable" {
+                Text(goalText("EMS kan nu geen netlading plannen.", "EMS cannot plan grid charging right now."))
+            } else if night.state == "limited", let pct = night.projectedPct {
+                Text(goalText("Verwacht \(pct)% door beperkte tijd of laadlimieten.",
+                              "Expected \(pct)% due to time or charging limits."))
+            } else if night.state == "planned", night.windows?.isEmpty == true {
+                Text(goalText("Naar verwachting al vol", "Expected to be full without grid charging"))
+            }
+        }
+        .font(.footnote).monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct GoalCaption: View {
     let goal: ChargeGoal
     var body: some View {
@@ -2694,7 +2728,11 @@ private struct PlanTimeline: View {
                     VStack(alignment: .leading) { DayPriceKey(glance: context, theme: theme) }
                 }.font(.caption).foregroundStyle(themeColor(theme.muted))
             }
-            if let goal = plan.graph.chargeGoal { GoalCaption(goal: goal) }
+            if let goal = plan.graph.chargeGoal {
+                GoalCaption(goal: goal)
+            } else if let night = plan.graph.nightly, plan.currentAction != "paused" {
+                NightlyCaption(night: night)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack { legend }
                 VStack(alignment: .leading) { legend }

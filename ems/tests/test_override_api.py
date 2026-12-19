@@ -922,3 +922,106 @@ def test_nightly_full_keeps_the_started_block_across_five_minute_updates(tmp_pat
         assert soc == 100
         assert phases == [BatteryIntent.HOLD_RESERVE, BatteryIntent.GRID_CHARGE_TO_TARGET,
                           BatteryIntent.HOLD_RESERVE]
+
+
+def _nightly_app(tmp_path, *, horizon_slots=None, now=_WHEN - timedelta(minutes=75)):
+    clock = _StepClock(now)
+    fresh = FreshnessTracker()
+    fresh.register(*SIGNALS)
+    for signal in SIGNALS:
+        fresh.mark(signal, now)
+    source = Mock(spec=MockSource)
+    source.read.return_value = replace(
+        MockSource().read(), soc_pct=60., battery_power_w=0, ev_power_w=0, solar_power_w=0,
+        grid_power_w=300,
+    )
+    prices = MockPriceSource(_AMS, clock=clock.now_utc, horizon_slots=horizon_slots)
+    return _must_app(tmp_path, clock=clock, freshness=fresh, price_source=prices, source=source)
+
+
+def test_nightly_preview_before_2300_leaves_live_plan_and_override_alone(tmp_path):
+    app = _nightly_app(tmp_path)
+    now = _WHEN - timedelta(minutes=75)
+    with TestClient(app) as c:
+        assert c.post("/api/settings", json={
+            "strategy.nightly_full": True, "strategy.mode": "winter",
+        }).is_success
+        svc = app.state.control_service
+        before = svc.current_plan(now)[2]
+        assert not before.nightly_full
+        plan = c.get("/api/battery-plan").json()
+        story = c.get("/api/energy-story?window=next").json()
+        forecast = c.get("/api/energy-forecast").json()
+        due = (_WHEN + timedelta(hours=8)).isoformat()
+        for result in (plan, story, forecast):
+            assert result["target_soc_pct"] == 100
+            assert result["target_deadline"] == due
+        graph = plan["graph"]
+        night = graph["nightly"]
+        assert night["state"] == "planned" and night["projected_pct"] == 100
+        assert night["watch_only"] and night["deadline"] == due
+        assert all(p["soc_pct"] == 100 for p in graph["target_line"])
+        assert "charge_goal" not in graph
+        assert not c.get("/api/override/must-charge").json()["active"]
+        assert svc.current_plan(now)[2] == before
+        block, = night["windows"]
+        start, end = (datetime.fromisoformat(block[k]) for k in ("start", "end"))
+        assert _WHEN <= start < end <= datetime.fromisoformat(due)
+        buys = [s for s in story["slots"] if start <= datetime.fromisoformat(s["start"]) < end]
+        assert buys and all(s["action"] == "grid_charge" for s in buys)
+        assert all(s["eur_per_kwh"] == .08 for s in buys)
+        assert buys[-1]["soc_pct"] == 100
+        assert c.post("/api/settings", json={"strategy.nightly_full": False}).is_success
+        assert "nightly" not in c.get("/api/battery-plan").json()["graph"]
+
+
+def test_nightly_preview_does_not_invent_missing_prices(tmp_path):
+    with TestClient(_nightly_app(tmp_path, horizon_slots=96)) as c:
+        assert c.post("/api/settings", json={"strategy.nightly_full": True}).is_success
+        night = c.get("/api/battery-plan").json()["graph"]["nightly"]
+        assert night["state"] == "pending" and not night.get("windows")
+        story = c.get("/api/energy-story?window=next").json()
+        assert story["on_track"]["status"] == "unknown"
+        assert all(datetime.fromisoformat(s["start"]) < _WHEN for s in story["slots"])
+
+
+def test_nightly_preview_respects_ceiling_and_one_time_goal(tmp_path):
+    with TestClient(_nightly_app(tmp_path)) as c:
+        assert c.post("/api/settings", json={
+            "strategy.nightly_full": True, "planner.must_charge_max_price_eur_per_kwh": .01,
+        }).is_success
+        plan = c.get("/api/battery-plan").json()
+        night = plan["graph"]["nightly"]
+        assert night["state"] == "limited" and not night["windows"]
+        assert night["projected_pct"] < 100 and plan["status"] == "behind_target"
+        assert c.post("/api/override/must-charge", json={
+            "target_soc": 80, "deadline": "07:00",
+        }).is_success
+        graph = c.get("/api/battery-plan").json()["graph"]
+        assert "nightly" not in graph
+        assert graph["charge_goal"]["target_soc_pct"] == 80
+
+
+def test_nightly_preview_only_counts_minutes_remaining(tmp_path):
+    now = _WHEN + timedelta(hours=7, minutes=55)
+    with TestClient(_nightly_app(tmp_path, now=now)) as c:
+        assert c.post("/api/settings", json={"strategy.nightly_full": True}).is_success
+        night = c.get("/api/battery-plan").json()["graph"]["nightly"]
+        assert night["state"] == "limited" and 60 < night["projected_pct"] < 64
+        assert night["windows"] == [{"start": now.isoformat(), "end": night["deadline"]}]
+
+
+def test_nightly_preview_across_both_clock_changes(tmp_path):
+    for date, hours in (("2026-03-28", 7), ("2026-10-24", 9)):
+        day = tmp_path / date
+        day.mkdir()
+        start = datetime.fromisoformat(date + "T23:00:00").replace(tzinfo=_AMS).astimezone(UTC)
+        with TestClient(_nightly_app(day, now=start - timedelta(hours=1))) as c:
+            assert c.post("/api/settings", json={"strategy.nightly_full": True}).is_success
+            night = c.get("/api/battery-plan").json()["graph"]["nightly"]
+            assert night["deadline"] == (start + timedelta(hours=hours)).isoformat()
+            assert night["state"] == "planned"
+            assert c.post("/api/override", json={
+                "intent": "hold_reserve", "minutes": 30,
+            }).is_success
+            assert "nightly" not in c.get("/api/battery-plan").json()["graph"]
