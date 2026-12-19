@@ -2,6 +2,49 @@ import XCTest
 import UIKit
 
 final class DemoModeUITests: XCTestCase {
+    @MainActor
+    func testHouseholdTrialAcrossPoses() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (pose, flags) in [("Phone", []), ("Book", ["-UITestDivision"]),
+                              ("Table", ["-UITestDivision","-UITestHorizontal"]),
+                              ("Flat", ["-UITestDivision","-UITestFlat"]),
+                              ("Narrow", ["-UITestDivision","-UITestNarrowPane"])] {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            let position: UIDeviceOrientation = pose == "Book" || pose == "Flat" ? .landscapeLeft : .portrait
+            XCUIDevice.shared.orientation = position
+            app.launch()
+            XCUIDevice.shared.orientation = position
+            let day = tabButton(app, "My day")
+            XCTAssertTrue(day.waitForExistence(timeout: 10))
+            day.tap()
+            let plan = app.buttons["Energy plan"].firstMatch
+            XCTAssertTrue(plan.waitForExistence(timeout: 6))
+            plan.tap()
+            let solar = app.buttons["energy.solar"].firstMatch
+            XCTAssertTrue(solar.waitForExistence(timeout: 5))
+            let step = app.buttons["household.event.2027-07-05T10:00:00Z"]
+            XCTAssertTrue(step.waitForExistence(timeout: 5))
+            if !step.isHittable { app.swipeUp() }
+            step.tap()
+            XCTAssertTrue(step.isSelected)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Household-" + pose
+            shot.lifetime = .keepAlways
+            add(shot)
+            if pose == "Phone" {
+                let compare = app.buttons["Compare"].firstMatch
+                if !compare.isHittable { app.swipeDown() }
+                compare.tap()
+                let immediate = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "As soon as possible")).firstMatch
+                XCTAssertTrue(immediate.waitForExistence(timeout: 5))
+                immediate.tap()
+                XCTAssertTrue(app.staticTexts["Car on grid power"].firstMatch.waitForExistence(timeout: 5))
+            }
+            app.terminate()
+        }
+    }
     // The native vertical tab strip on Duo exposes individual buttons outside XCUIElementTypeTabBar.
     @MainActor
     private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {

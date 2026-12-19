@@ -70,7 +70,7 @@ def _slots(
             break
         solar, house, batt = _kw(q.get("solar_w")), _kw(q.get("house_w")), _kw(q.get("battery_w"))
         cap = max_kw if limit_kw is None else min(max_kw, limit_kw + solar - house - batt)
-        if cap < max(lo, EPS):
+        if q.get("blocked") or cap < max(lo, EPS):
             cap = 0.0  # cannot even reach the minimum charge current
         s = min(max(0.0, solar - house - batt), cap)
         slots.append(
@@ -132,6 +132,8 @@ def journey(
     grid_limit_w: int | None,
     quarters: list[dict],
     immediate: bool = False,
+    solar_first: bool = False,
+    include_export: bool = False,
 ) -> dict:
     for name, dt in (("now", now), ("deadline", deadline)):
         if not isinstance(dt, datetime) or dt.utcoffset() is None:
@@ -189,6 +191,10 @@ def journey(
 
         def key(b):
             return b[0], b[1]
+    elif solar_first:
+
+        def key(b):
+            return not b[4], b[3] is None, round(b[3] or 0, 9), b[0], b[1]
     else:
 
         def key(b):
@@ -219,6 +225,9 @@ def journey(
         sol = min(e, min(p, sl["s"]) * hours)
         grid = max(0.0, e - sol)
         cost = 0.0 if grid <= EPS else (None if sl["buy"] is None else grid * sl["buy"])
+        # The existing Car page quotes only grid spend. The trial compares net costs.
+        if include_export and sol > EPS and cost is not None:
+            cost = None if sl["sell"] is None else cost + sol * sl["sell"]
         source = "solar" if grid <= EPS else "grid" if sol <= EPS else "mixed"
         delivered += e
         pw, prev = round(p * 1000), runs[-1] if runs else None

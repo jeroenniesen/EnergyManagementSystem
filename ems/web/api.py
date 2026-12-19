@@ -131,6 +131,7 @@ from ems.finance import (
     strip_vs_auto_ephemeral,
 )
 from ems.freshness import FreshnessTracker
+from ems.household_trial import HouseholdTrial
 from ems.http_client import HttpRuntime, make_bytes_post, make_cloud_cover_get
 from ems.intelligence import (
     estimate_evening_peak_coverage,
@@ -2114,10 +2115,15 @@ def create_app(
                 await app.state.remote_manager.start()
             except Exception:
                 _log.exception("remote access did not start (local control is unaffected)")
+        shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
         try:
             yield
         finally:
             stop.set()
+            if shadow_task is not None:
+                shadow_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await shadow_task
             if ctx.vehicle:
                 ctx.vehicle.changed.set()
             if app.state.remote_manager is not None:
@@ -6141,6 +6147,23 @@ def create_app(
             "slots": slots, "totals": _uslot_totals(slots), "headline": past_headline(story),
         }
 
+    household = HouseholdTrial()
+
+    async def _household_loop(stop: asyncio.Event) -> None:
+        # No writes or notifications. Reuse the same projection as the resident dashboard.
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=300)
+                return
+            except TimeoutError:
+                pass
+            try:
+                now = _now_utc()
+                if not override_box["ov"].active(now):
+                    await household.refresh(ctx, now, await _forward_projection())
+            except Exception:
+                _log.warning("Household trial skipped", exc_info=True)
+
     @app.get("/api/battery-day")
     async def battery_day(
         day: str = Query(default="today", pattern="^(today|yesterday)$"),
@@ -6188,13 +6211,24 @@ def create_app(
                 observations = await store.observations_between(since, a)
             except Exception:
                 _log.warning("Optional household history unavailable", exc_info=True)
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             build_day,
             observations=observations,
             start=start, end=end, zone=site_tz, now=now, language=language, actual=actual,
             prices=prices, plan=plan, audits=audits, history=history, forecasts=forecasts,
             manual=override_box["ov"].active(now), advice=_must_charge_watch_only(),
         )
+        if (plan and plan.get("status") not in {"paused_safely", "data_stale"}
+                and plan.get("current_action") != "paused" and not override_box["ov"].active(now)):
+            try:
+                async with asyncio.timeout(2):
+                    trial = await household.refresh(ctx, now, await _forward_projection())
+                if trial and not override_box["ov"].active(_now_utc()):
+                    from ems.web.household import present
+                    result["household"] = present(trial, language)
+            except Exception:
+                _log.warning("Day detail without household trial", exc_info=True)
+        return result
 
     @app.get("/api/energy-story")
     async def energy_story(

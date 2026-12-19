@@ -140,6 +140,8 @@ def test_api_on_demand_only(tmp_path):
             res = client.get("/api/battery-day", params={"day": day, "language": "en"})
             assert res.status_code == 200
             data = res.json()
+            if day == "yesterday":
+                assert "household" not in data
             assert data["duration"] in (1380, 1440, 1500)
             assert (data["now"] is None) == (day == "yesterday")
             assert len(data["points"]) >= 92

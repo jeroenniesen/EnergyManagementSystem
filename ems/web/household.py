@@ -1,0 +1,184 @@
+"""One vocabulary for the two clients. Times always belong to the home."""
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+def present(trial, language):
+    zone = ZoneInfo(trial["zone"])
+    nl = language == "nl"
+
+    def t(a, b):
+        return a if nl else b
+
+    weekdays = t("ma di wo do vr za zo", "Mon Tue Wed Thu Fri Sat Sun").split()
+
+    def local(value):
+        return datetime.fromisoformat(value).astimezone(zone)
+
+    def label(value):
+        dt = local(value)
+        return f"{weekdays[dt.weekday()]} {dt.day} · {dt:%H:%M}"
+
+    texts = {
+        "car_solar": (
+            t("Auto op zon", "Car on solar"),
+            t(
+                "Wat je huis en thuisbatterij overhouden, kan naar de auto.",
+                "Your car can use the solar power left after your home and battery.",
+            ),
+        ),
+        "car_grid": (
+            t("Auto op netstroom", "Car on grid power"),
+            t(
+                "Er is nu geen zon over. Het net levert de stroom voor de rit.",
+                "There is no spare solar power. The grid covers this part of your trip.",
+            ),
+        ),
+        "car_mixed": (
+            t("Zon en net voor de auto", "Solar and grid for the car"),
+            t(
+                "De zon levert een deel. Het net vult de rest aan.",
+                "The sun covers part of the charge. The grid supplies the rest.",
+            ),
+        ),
+        "home_solar": (
+            t("Zon voor je thuisbatterij", "Solar for your home battery"),
+            t(
+                "Je wekt meer op dan je huis gebruikt. De batterij bewaart het overschot.",
+                "Your panels produce more than you need. The battery stores the surplus.",
+            ),
+        ),
+        "home_charge": (
+            t("Thuisbatterij laden", "Charging your home battery"),
+            t(
+                "Je thuisplan reserveert dit moment. De zon alleen levert te weinig.",
+                "Your home plan sets this time aside. Solar alone is not enough.",
+            ),
+        ),
+        "home_supply": (
+            t("Stroom uit je batterij", "Your battery helps at home"),
+            t(
+                "Je huis gebruikt opgeslagen stroom. De auto wacht tijdens het ontladen.",
+                "Your home uses stored energy. Car charging waits during discharge.",
+            ),
+        ),
+        "export": (
+            t("Terug naar het net", "Sending power to the grid"),
+            t(
+                "Je wekt meer op dan je thuis gebruikt of opslaat.",
+                "You generate more than your home uses or stores.",
+            ),
+        ),
+        "hold": (
+            t("Geen laadbeurt", "No charging"),
+            t(
+                "Je huis gebruikt nu stroom zonder de batterij bij te laden.",
+                "Your home uses power without topping up the battery.",
+            ),
+        ),
+        "unknown": (
+            t("Nog geen huisplan", "Home plan pending"),
+            t(
+                "Dit moment valt buiten de bekende batterijplanning.",
+                "This time is beyond the available battery forecast.",
+            ),
+        ),
+    }
+    notices = {
+        "soc": t("Werk de accustand van je auto bij.", "Update your car’s battery level."),
+        "paused": t("Het autoadvies staat op pauze.", "Car advice is paused."),
+        "departure": t("Plan een vertrek bij Auto.", "Set a departure in Car."),
+        "charger": t(
+            "Controleer de laadpaal. Alleen het huisplan is zichtbaar.",
+            "Check the charger. Only the home plan is shown.",
+        ),
+        "limited": t(
+            "De laadpaal beperkt het vermogen. We rekenen met die grens.",
+            "The charger is limiting power. The plan uses that limit.",
+        ),
+        "unverified": t(
+            "Geen laadpaalmeting. Het autoadvies is een schatting.",
+            "No charger reading. Car advice is an estimate.",
+        ),
+        "unknown": t("Het autoadvies is nog niet beschikbaar.", "Car advice is not available yet."),
+    }
+    modes = {
+        "economic": t("Slim combineren", "Smart plan"),
+        "solar_first": t("Eerst zon", "Solar first"),
+        "immediate": t("Zo snel mogelijk", "As soon as possible"),
+        "home": t("Thuis", "Home"),
+    }
+    plans = []
+    for plan in trial["plans"]:
+        events = []
+        first_charge = None
+        for e in plan["events"]:
+            dt = local(e["at"])
+            title, why = texts[e["action"]]
+            if e["car_w"] and not first_charge:
+                first_charge = label(e["at"])
+            if e["battery_w"] is None and e["car_w"]:
+                why = texts["unknown"][1]
+            clock = dt.strftime("%H:%M")
+            if dt.replace(fold=0).utcoffset() != dt.replace(fold=1).utcoffset():
+                clock += " " + dt.tzname()
+            events.append(
+                e
+                | {
+                    "time": clock,
+                    "day": f"{weekdays[dt.weekday()]} {dt.day}",
+                    "title": title,
+                    "why": why,
+                    "end": label(e["until"]),
+                }
+            )
+        notice = notices.get(trial["notice"])
+        if trial["notice"] == "plug" and first_charge:
+            notice = t(f"Sluit de auto aan vóór {first_charge}.", f"Plug in by {first_charge}.")
+            if events[0]["car_w"] and events[0]["at"] == trial["as_of"]:
+                notice = t("Sluit de auto nu aan.", "Plug the car in now.")
+        if plan["finish"]:
+            finish = label(plan["finish"])
+            detail = t(f"Verwacht klaar op {finish}", f"Expected ready {finish}")
+            if trial["provisional"] or trial["notice"] in {"plug", "unverified"}:
+                detail = t(f"Voorlopige eindtijd {finish}", f"Tentative finish {finish}")
+            if plan.get("previous_finish"):
+                old = label(plan["previous_finish"])
+                detail += t(f" · eerder berekend voor {old}", f" · previously {old}")
+        elif plan["status"] == "met":
+            detail = t("Laaddoel al bereikt", "Charge target already reached")
+        elif plan["status"] == "incomplete":
+            detail = t(
+                "Nog te weinig gegevens voor een eindtijd.",
+                "More data is needed to estimate a finish time.",
+            )
+        elif plan["status"] == "independent":
+            detail = t(
+                "De thuisbatterij volgt het eigen plan.", "Your home battery follows its own plan."
+            )
+        else:
+            detail = t(
+                "Je laaddoel is nog niet haalbaar.", "Your charge target is not yet within reach."
+            )
+        plans.append(
+            plan
+            | {"events": events, "title": modes[plan["mode"]], "detail": detail, "message": notice}
+        )
+    caution = None
+    if trial["provisional"]:
+        caution = t(
+            "Voorlopig advies. Een deel van de verwachting of tarieven ontbreekt.",
+            "Provisional advice. Some prices or forecasts are missing.",
+        )
+        if trial.get("uncertain_supply"):
+            caution = t(
+                "De thuisbatterij kan de auto voeden. De kosten zijn daardoor onzeker.",
+                "Your home battery could supply the car, so charging costs are uncertain.",
+            )
+    return trial | {
+        "caution": caution,
+        "plans": plans,
+        "due": label(trial["departure"]) if trial["departure"] else None,
+        "battery_due": label(trial["home_due"]) if trial["home_due"] else None,
+    }

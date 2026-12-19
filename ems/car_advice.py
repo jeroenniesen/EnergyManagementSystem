@@ -29,6 +29,7 @@ def advice(
     load_by,
     reading,
     provisional=False,
+    trial_inputs=None,
 ):
     ready = deadline["ready_by"].astimezone(UTC)
     now = now.astimezone(UTC)
@@ -99,6 +100,9 @@ def advice(
         quarters=quarters,
     )
     plan = journey(**inputs)
+    if trial_inputs is not None:
+        # The shadow pass receives only the frozen, normalized planning inputs.
+        trial_inputs.update(inputs)
     return {
         "recommended": plan,
         "immediate": journey(**inputs, immediate=True),
