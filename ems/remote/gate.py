@@ -6,15 +6,14 @@ socket it came in on, never from a header. Everything here is deny by default:
 
 - remote access off (``remote.enabled``, default off) → every request is 404;
 - only ``GET`` on an explicit allowlist of read routes; anything else is 404 — writes, settings,
-  users, tokens, invites, export, admin, restart, login and the SPA alike — except the battery
-  control routes (``REMOTE_CONTROL_ROUTES``), only for a phone the admin allowed control, with the
-  body covered by the signature and a tight per-phone budget (homeowner review gap 2);
+  users, tokens, invites, export, admin, restart, login and the SPA alike. Only approved
+  devices can use the signed control and plan preference routes (``REMOTE_CONTROL_ROUTES``),
+  with a tight per-phone budget. Plan preference writes also require the admin role.
 - the credential must be a paired phone's **device token with a valid signature** (#503,
   ``docs/remote-pairing.md``): VIEW-scoped and bound to a Secure Enclave key. Sessions and LAN
   access tokens are refused remotely: the ADR wants remote credentials separate from LAN ones.
   Without an identity system (legacy shared-token installs) nothing is served;
-- remote is VIEW for everyone: only reads are reachable, and ``_AccessMiddleware`` caps requests
-  marked ``ems_remote`` at VIEW as a second layer;
+- ``_AccessMiddleware`` caps other remote requests at VIEW as a second layer;
 - ``/health/live`` answers liveness only, with no details;
 - failed credentials are throttled: after a burst, *failing* tokens get 429 without a lookup for a
   while. A valid token always gets through, so nobody can lock the owner out; a missing header is
@@ -30,13 +29,19 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from .devices import MAX_SIGNED_BODY, REMOTE_CONTROL_BODY_PATHS, REMOTE_CONTROL_ROUTES
+from .devices import (
+    MAX_SIGNED_BODY,
+    PREFERENCES_PATH,
+    REMOTE_CONTROL_BODY_PATHS,
+    REMOTE_CONTROL_ROUTES,
+)
 from .devices import DeviceAuthError as DeviceRefused
 
 # Read routes the iOS app uses, exact paths only. Adding a route here is a security decision:
-# it must be a read without side effects and must not expose settings, credentials, users or
+# it must be a read without side effects and must not expose general settings, credentials, users or
 # audit/auth data. tests/test_remote_gate.py checks every entry exists as a GET route.
 REMOTE_READ_PATHS: frozenset[str] = frozenset({
+    PREFERENCES_PATH,  # Only the fixed, non-secret plan preferences. Never /api/settings.
     "/api/auth",
     "/api/dashboard",
     "/api/status",

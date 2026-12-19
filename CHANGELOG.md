@@ -5,6 +5,12 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Administrators can now save **Full every night**, night reserve and car
+  charging advice on a paired iPhone at home and away. Existing phone control
+  permissions also cover these persistent preferences for administrators.
+  Review or revoke a phone’s control permission under Phones in the web interface.
+  General installation settings and live-control switches stay local.
+
 ## [0.27.1] - 2026-12-19
 
 - **Full every night** now shows the 100% goal for 07:00 in the web and

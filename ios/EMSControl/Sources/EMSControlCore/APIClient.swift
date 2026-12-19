@@ -41,6 +41,7 @@ extension APIClientError: LocalizedError {
 }
 
 public struct APIClient: Sendable {
+    private static let preferencesPath = "api/plan-preferences"
     private static let relayPushPath = "api/remote/devices/self/push"
     private static let relayPushTestPath = "api/remote/devices/self/push/test"
     public let baseURL: URL
@@ -430,6 +431,15 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(HouseSnapshot.self, from: bytes)
     }
 
+    public func fetchPlanPreferences() async throws -> InstallationSettings {
+        guard usesDeviceAuthentication else { throw RemoteAccessFailure.pairAgainAtHome }
+        let data = try await send(URLRequest(url: url(Self.preferencesPath)))
+        let response = try JSONDecoder().decode(InstallationEnvelope.self, from: data)
+        let values = response.values.filter { InstallationSettings.planKeys.contains($0.key) }
+        return InstallationSettings(values: values, defaults: [:], access: .readOnly,
+                                    editablePlanKeys: response.editable ?? [])
+    }
+
     public func fetchInstallation() async throws -> InstallationSettings {
         guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
         let access: InstallationSettings.Access
@@ -456,7 +466,8 @@ public struct APIClient: Sendable {
         }
         let disabled = response.schema?.first { $0.key == InstallationChoice.export.rawValue }?.disabledOptions
         return InstallationSettings(values: response.values, defaults: defaults, access: access,
-                                    disabledExports: disabled ?? [])
+                                    disabledExports: disabled ?? [],
+                                    editablePlanKeys: usesDeviceAuthentication ? (response.editable ?? []) : [])
     }
 
     public func fetchInstallationDiagnostics() async throws -> InstallationDiagnostics {
@@ -471,7 +482,21 @@ public struct APIClient: Sendable {
 
     public func saveInstallation(_ settings: InstallationSettings, page: InstallationPage,
                                  winter: Bool, confirmedControl: Bool = false) async throws -> [String: JSONValue] {
-        guard !usesDeviceAuthentication, !isAway else { throw RemoteAccessFailure.homeLoginRequired }
+        if usesDeviceAuthentication {
+            guard let changes = settings.changes(for: page, winter: winter), !changes.isEmpty,
+                  Set(changes.keys).isSubset(of: settings.editablePlanKeys) else {
+                throw RemoteAccessFailure.homeLoginRequired
+            }
+            var request = URLRequest(url: url(Self.preferencesPath))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(changes)
+            let data = try await send(request)
+            let saved = try JSONDecoder().decode(SettingsEnvelope.self, from: data)
+            guard saved.values == changes else { throw APIClientError.invalidResponse }
+            return saved.values
+        }
+        guard !isAway else { throw RemoteAccessFailure.homeLoginRequired }
         guard page != .battery || !settings.controlChanged || confirmedControl,
               let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
             throw APIClientError.invalidResponse
@@ -633,8 +658,9 @@ public struct APIClient: Sendable {
             // Away from home the signature covers the body of the battery control routes.
             let isRemoteControl = isAway && request.httpMethod == "POST"
                 && Self.remoteControlPaths.contains { request.url == url($0) }
+            let isPreference = request.httpMethod == "POST" && request.url == url(Self.preferencesPath)
             guard request.httpBodyStream == nil,
-                  request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl else {
+                  request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl || isPreference else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired
             }
             do {
@@ -761,6 +787,7 @@ private struct InstallationEnvelope: Decodable {
             case disabledOptions = "disabled_options"
         }
     }
+    let editable: [String]?
     let schema: [Field]?
     let values: [String: JSONValue]
 }

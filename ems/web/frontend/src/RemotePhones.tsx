@@ -63,7 +63,7 @@ const T = localized({
     paired: (name: string) => `${name} is gekoppeld.`,
     control: "Mag de batterij op afstand bedienen",
     controlHint:
-      "Vol houden, nu bijladen en terug naar automatisch. Nooit terugleveren of instellingen.",
+      "Beheerders kunnen op deze telefoon ook Elke nacht vol, de nachtreserve en het laadadvies aanpassen.",
     controlLabel: (name: string) => `${name} mag de batterij op afstand bedienen`,
   },
   en: {
@@ -98,7 +98,7 @@ const T = localized({
       + "Mini's network address (for example http://192.168.1.20:8080) and pair from there.",
     paired: (name: string) => `${name} is paired.`,
     control: "May control the battery away from home",
-    controlHint: "Hold full, charge now and back to automatic. Never export or change settings.",
+    controlHint: "Admins can also change Full every night, night reserve and charging advice on this phone.",
     controlLabel: (name: string) => `${name} may control the battery away from home`,
   },
 });
@@ -217,6 +217,7 @@ export function RemotePhonesView(m: RemotePhonesModel) {
                       data-testid={`remote-phone-control-${p.id}`}
                       onChange={(e) => m.onControl?.(p.id, e.target.checked)} />{" "}
                     {T.control}
+                    <small style={{ display: "block" }}>{T.controlHint}</small>
                   </label>
                 )}
               </div>
