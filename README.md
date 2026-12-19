@@ -6,6 +6,8 @@ solar forecast and dynamic (Tibber) electricity prices.
 - **Summer:** fill the battery from solar surplus so the house runs the night on battery (+ reserve).
 - **Winter:** charge at the daily price *dip* and discharge during the price *peaks* (arbitrage).
 - **`auto`:** picks the strategy from the actual forecast surplus + price spread, not the calendar.
+- **[Full every night](docs/nightly-full.md)** optionally targets 100% by 07:00 in the cheapest
+  overnight charging window. Your daytime strategy stays in place.
 - **Built-in web UI** with graphs (price, forecast vs actual, SoC, mode timeline, savings), a map to
   set your location, plain-language explanations, and an optional AI chat.
 - **Fail-safe by design:** ships in simulation, and **never writes to the battery** until you

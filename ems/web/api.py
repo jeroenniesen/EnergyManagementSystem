@@ -5152,6 +5152,7 @@ def create_app(
     # Planning knobs that shape the plan — the ONLY settings included in a replay bundle. Explicit
     # allow-list, so no meter IP, token, key or location can ever leak into an export (privacy §12).
     _REPLAY_SETTING_KEYS = (
+        "strategy.nightly_full",
         "strategy.mode", "strategy.summer_grid_topup", "strategy.summer_max_topup_price",
         "battery.usable_kwh", "battery.min_reserve_soc", "battery.night_reserve_kwh",
         "battery.overnight_load_kwh", "battery.max_charge_w", "battery.max_discharge_w",
@@ -5270,6 +5271,7 @@ def create_app(
             "summary": _STRATEGY_DESC.get(active, ""),
             # Deterministic 'why this strategy' (emotional review) — esp. useful for auto.
             "reason": why,
+            "nightly_full": settings_cache["strategy.nightly_full"],
             "grid_topup": settings_cache["strategy.summer_grid_topup"],
             "max_topup_price": settings_cache["strategy.summer_max_topup_price"],
             "hysteresis": hyst,  # committed, pending, count, days — read-only

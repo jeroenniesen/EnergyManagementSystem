@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 from ems.savings import estimate_daily_savings_eur
 
 _CHARGE = BatteryIntent.GRID_CHARGE_TO_TARGET
+NIGHTLY_CHARGE_SUFFIX = " — goedkoopste laadblok van de nacht"
 MUST_CHARGE_REASON = "Voorzorgslading: batterij staat laag voor de avondpiek"
 MUST_CHARGE_REASON_PREFIX = "Voorzorgslading"
 _MUST_CHARGE_CEILING_MARKER = "[plafond-instelling €"

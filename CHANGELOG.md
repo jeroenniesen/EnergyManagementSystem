@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-19
+
+- Turn on **Full every night** in Battery strategy on the web or Battery
+  settings on iPhone. The switch is off by default and keeps your daytime
+  strategy in place.
+- From 23:00 to 07:00 local time, EMS aims for 100% in the cheapest available
+  charging window, even when the savings do not cover battery wear. It holds
+  stored energy while waiting and after charging until 07:00.
+- One-time targets and manual controls take priority. Price, power, energy and
+  cycle limits still apply and may prevent a full charge. Missing overnight
+  prices or a fallback tariff keep this mode from starting a grid charge.
+
 ## [0.26.1] - 2026-12-19
 
 - Timed home battery goals now allow for a full control cycle before charging

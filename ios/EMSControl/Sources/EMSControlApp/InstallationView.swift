@@ -739,6 +739,13 @@ private extension InstallationView {
         } header: { Text("Battery control") } footer: {
             Text("Changing control requires an administrator and a restart. Watch only always takes precedence.")
         }.listRowBackground(themeColor(theme.panel))
+        if model.selection(.nightlyFull)?.bool != nil {
+            Section {
+                toggle(.nightlyFull, "Full every night", model)
+            } footer: {
+                Text("EMS picks the cheapest charging window between 23:00 and 07:00 to reach 100%, even if it saves no money. Price and charging limits still apply. A one-time target takes priority.")
+            }.listRowBackground(themeColor(theme.panel))
+        }
         if let snapshot = store.snapshot {
             Section("Current plan") {
                 if let strategy = snapshot.strategy {

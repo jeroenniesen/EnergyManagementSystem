@@ -330,3 +330,15 @@ def test_zero_watts_without_commitment_still_anti_flaps():
         svc.control_tick(NOW + timedelta(seconds=k))
     assert controller.driver.current_mode() is PhysicalMode.IDLE
     assert controller.commitment_switches_today == 1
+
+
+def test_nightly_hold_does_not_resume_a_previous_seasonal_buy():
+    controller = _controller()
+    _arm_stopped_charge(controller)
+    svc, ctx = _service(controller)
+    svc._settings["strategy.nightly_full"] = True
+    svc.effective_intent = lambda now: _HOLD
+    _set_power(ctx, 0.0)
+    svc.control_tick(NOW)
+    assert controller.charge_commitment is None
+    assert controller.driver.current_mode() is not PhysicalMode.CHARGE

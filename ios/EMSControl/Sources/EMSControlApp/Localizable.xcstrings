@@ -1,6 +1,28 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Full every night": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elke nacht vol"
+          }
+        }
+      }
+    },
+    "EMS picks the cheapest charging window between 23:00 and 07:00 to reach 100%, even if it saves no money. Price and charging limits still apply. A one-time target takes priority.": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMS kiest tussen 23.00 en 07.00 uur het goedkoopste laadblok om 100% te bereiken, ook als dat geen geld bespaart. Je prijs- en laadlimieten blijven gelden. Een eenmalig laaddoel gaat voor."
+          }
+        }
+      }
+    },
     "Charging is currently limited": {
       "extractionState": "manual",
       "localizations": {

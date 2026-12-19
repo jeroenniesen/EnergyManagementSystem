@@ -14,6 +14,7 @@ export type Strategy = {
   auto: boolean;
   summary: string;
   reason?: string;
+  nightly_full?: boolean;
   grid_topup: boolean;
   max_topup_price: number;
   hysteresis?: StrategyHysteresis | null;
@@ -27,6 +28,7 @@ const COPY = localized({
     auto: "Automatisch",
     summer: "Zomer",
     winter: "Winter",
+    nightly: "Elke nacht vol · 23.00–07.00 uur",
     running: (season: string) => `Automatisch · nu ${season === "winter" ? "winter" : "zomer"}`,
     forceSummer: "Nu zon eerst",
     backToAuto: "Terug naar automatisch",
@@ -41,6 +43,7 @@ const COPY = localized({
     auto: "Automatic",
     summer: "Summer",
     winter: "Winter",
+    nightly: "Full every night · 23:00–07:00",
     running: (season: string) => `Automatic · running ${season}`,
     forceSummer: "Solar-first now",
     backToAuto: "Back to automatic",
@@ -133,6 +136,9 @@ export function StrategyCard({
       <p className="strategy-summary" data-testid="strategy-summary">
         {strategy.summary}
       </p>
+      {strategy.nightly_full && (
+        <p className="strategy-why" data-testid="strategy-nightly">{COPY.nightly}</p>
+      )}
       {floor && (
         <p className="battery-floor-line" data-testid="strategy-battery-floor">
           {HOME_BATTERY_FLOOR.line(floor.effective, floor.reserve, floor.device)}
