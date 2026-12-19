@@ -16,6 +16,7 @@ type Choice = Moment & {
 };
 type Day = {
   household?: Trial;
+  review?: Review;
   pattern?: {days:number; higher:number; midday_kwh:number; evening_kwh:number} | null;
   shift?: {first:string; later:string; first_rate:number; later_rate:number} | null;
   date: string; duration: number; now: number | null; points: Point[]; events: Choice[];
@@ -225,6 +226,32 @@ function DayInsights({day,solar}:{day: Day; solar?: Solar}) {
   </div>;
 }
 
+type Review = {
+  summary:string; note:string; coverage:string;
+  details:{kind:string; title:string; value?:string; text:string}[];
+};
+
+function YesterdayReview({review}:{review:Review}){
+  if(typeof review.summary!=="string"||typeof review.note!=="string"||typeof review.coverage!=="string"||
+    !Array.isArray(review.details)||!review.details.every(d=>typeof d?.title==="string"&&
+      typeof d?.text==="string"&&(d.value==null||typeof d.value==="string")))return null;
+  const icons:Record<string,IconName>={home:"home",solar:"solar",battery:"battery-level",car:"car",profile:"insights"};
+  return <section className="day-review" data-testid="day-review">
+    <h3><Icon name="activity"/>{tr("Terugblik","Day review")}</h3>
+    <strong>{review.summary}</strong>
+    <p>{review.note}</p>
+    <details>
+      <summary>{tr("Plan en metingen","Plan and readings")}<small>{review.coverage}</small></summary>
+      <div className="day-review-items">
+        {review.details.map((d,i)=><div key={i}>
+          <Icon name={icons[d.kind]??"activity"}/>
+          <div><b>{d.title}</b>{d.value&&<span>{d.value}</span>}<p>{d.text}</p></div>
+        </div>)}
+      </div>
+    </details>
+  </section>;
+}
+
 export default function BatteryDay({close,live,progress,edit,solar,revision=0,chat}:{
   solar?:Solar;
   chat?:(answer:string)=>void;close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
@@ -271,6 +298,7 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
       <button onClick={()=>retry(n=>n+1)} aria-label={tr("Vernieuwen","Refresh")}>↻</button>
       {close && <button onClick={close} aria-label={tr("Sluiten","Close")}><Icon name="cross"/></button>}
     </header>
+    {!close && !error && yesterday && day?.review && <YesterdayReview review={day.review}/>}
     {!close && !yesterday && edit && <div className="personal-links">
       {progress && <GoalProgress p={progress} edit={edit}/>}
       <button onClick={edit}>{tr("Batterij bedienen","Control battery")}</button>

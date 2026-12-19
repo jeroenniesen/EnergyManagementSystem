@@ -11,6 +11,22 @@
 .personal-extras .bd-switch { flex-wrap:wrap; width:fit-content }
 .personal-extras .bd-switch button { font-size:.9rem; flex:auto }
 .personal-extras strong { color:var(--accent-text) }
+.day-review {
+  display:grid; gap:9px; margin:4px 0 16px; padding:clamp(14px,2.4vw,24px);
+  border:1px solid var(--line); border-radius:var(--radius);
+  background:color-mix(in srgb,var(--accent) 5%,var(--panel));
+}
+.day-review h3 {display:flex;align-items:center;gap:8px;font-size:1rem;color:var(--accent-text)}
+.day-review > strong {font-size:clamp(1.15rem,2vw,1.42rem);line-height:1.28;letter-spacing:-.02em}
+.day-review p,.day-review small {font-size:.92rem;color:var(--muted);font-weight:400}
+.day-review details {border-top:1px solid var(--line);padding-top:8px}
+.day-review summary {cursor:pointer;font-weight:600;line-height:1.45;min-height:44px}
+.day-review small {display:block;margin-left:1.14rem}
+.day-review-items {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px;padding-top:16px}
+.day-review-items > div {display:flex;align-items:flex-start;gap:10px;line-height:1.4}
+.day-review-items svg {flex:none;margin-top:3px;color:var(--accent-text)}
+.day-review-items span {display:block;margin:4px 0}
+.day-review-items p {margin-top:4px}
 @media (prefers-reduced-motion:no-preference) {
  .personal-day .bd-reading { transition:background .18s ease }
  .personal-day .bd-step { transition:box-shadow .18s ease }

@@ -3,6 +3,22 @@ import XCTest
 @testable import EMSControlCore
 
 final class DayLayoutTests: XCTestCase {
+    func testReviewIsOptionalAndIndependentOfRecordedHistory() throws {
+        func decode(_ review: String) throws -> BatteryDay {
+            let json = """
+            {"date":"2026-12-18","duration":1440,"points":[],"events":[],"review":\(review)}
+            """
+            return try JSONDecoder.ems.decode(BatteryDay.self, from: Data(json.utf8))
+        }
+        let day = try decode("""
+        {"summary":"Gisteren","note":"Schatting","coverage":"96",
+         "details":[{"kind":"profile","title":"Profiel","text":"Proef"}],"metrics":{"slots":96}}
+        """)
+        XCTAssertEqual(day.review?.details.first?.kind, "profile")
+        XCTAssertNil(try decode(#"{"details":1}"#).review)
+        XCTAssertNil(BatteryDay.demo(yesterday: false, dutch: true).review)
+    }
+
     func testOptionalTrialUsesHostKeysAndFailsIndependently() throws {
         func decode(_ trial: String) throws -> BatteryDay {
             let json = """
