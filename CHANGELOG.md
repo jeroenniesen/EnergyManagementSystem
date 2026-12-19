@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-19
+
 - Administrators can now save **Full every night**, night reserve and car
   charging advice on a paired iPhone at home and away. Existing phone control
   permissions also cover these persistent preferences for administrators.
