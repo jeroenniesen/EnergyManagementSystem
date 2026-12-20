@@ -1,0 +1,31 @@
+dialog.bo{width:min(980px,96vw);max-height:92dvh;overflow:auto;overscroll-behavior:contain;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:0 20px 20px;box-shadow:var(--shadow);font-variant-numeric:tabular-nums}
+.bo::backdrop{background:#03101096;backdrop-filter:blur(8px)}
+.bo .bo-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bo header{position:sticky;top:0;background:var(--bg);z-index:2;padding:12px 0}
+.bo-layout{display:grid;grid-template-columns:minmax(275px,2fr) minmax(0,3fr);gap:18px}
+.bo-layout>div,.bo-content{display:grid;align-content:start;gap:14px;min-width:0}
+.bo-preview,.bo-list,.bo-notice{background:var(--panel);border-radius:var(--radius);overflow:hidden}
+.bo h2,.bo h3,.bo p{margin:0}
+.bo small,.bo p{display:block;color:var(--muted);line-height:1.45}
+.bo button,.bo summary,.bo label{display:flex;align-items:center;gap:10px;min-height:44px;text-align:start;cursor:pointer}
+.bo button{border:1px solid var(--line);background:var(--panel);color:var(--accent-text);font:inherit;font-weight:600;padding:9px 16px;border-radius:22px}
+.bo button:disabled{opacity:.6;cursor:default}
+.bo .bo-primary{background:var(--accent-text);color:var(--bg);padding-inline:26px}
+.bo-list button{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--text)}
+.bo-list button[aria-pressed=true],.bo button:not(.bo-primary):hover,.bo-notice{background:var(--selected);color:var(--accent-text)}
+.bo-list button:focus-visible{outline-offset:-3px}
+.bo button span{flex:1}
+.bo label{flex-wrap:wrap}
+.bo input[type=range]{width:100%;accent-color:var(--accent-text)}
+.bo-hero{background:linear-gradient(120deg,#1b3140,#19314d);color:#effcff;display:flex;justify-content:space-between;align-items:center;padding:16px;min-height:165px}
+.bo-hero strong{display:block;font-size:clamp(34px,5vw,54px);letter-spacing:-.05em}
+.bo-hero small{color:#c7e9ef;margin-top:8px}
+.bo-hero img{width:49%;max-height:160px;object-fit:contain}
+.bo-content,.bo-notice{padding:16px}
+.bo-plot{position:relative;margin:0 6px}
+.bo-plot svg{width:100%;height:130px;overflow:visible}
+.bo-plot input{position:absolute;inset:0;opacity:0;cursor:ew-resize}
+.bo-plot:focus-within{outline:2px solid var(--accent-text)}
+.bo-chart b{color:var(--accent-text)}
+.bo [aria-busy=true] .bo-preview{opacity:.6}
+@media(max-width:740px){dialog.bo{padding-inline:12px}.bo-layout{grid-template-columns:1fr}.bo-list{display:flex;flex-wrap:wrap;gap:6px;background:none;border-radius:0}.bo-list button{font-size:.9rem;width:auto;flex:auto;border-radius:14px;padding:8px 10px}.bo-list small{display:none}.bo-layout>div{gap:8px}}

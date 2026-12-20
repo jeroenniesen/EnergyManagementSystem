@@ -4,6 +4,27 @@ Quick, concrete cheat-sheet for every integration. Details and rationale are in 
 
 ---
 
+## Battery options
+
+`GET /api/battery-options` returns the saved choice, active mode, a revision,
+and two projections of the same night. Add `?mode=safe&value=65` to compare a
+different choice. The estimate covers grid energy used for charging between
+23:00 and 07:00 local time. Missing prices or telemetry leave the estimate
+unavailable. The history contains up to eight previous choices for editors.
+
+`POST /api/battery-options` accepts exactly `mode`, `value`, `reserve` (0–20 kWh),
+`advice` (boolean) and the revision returned by GET. Values are integers.
+Use zero for `auto`, `full`, `self` and `room`. Set `safe` to 20–90 percent,
+`trip` to 1–28 local calendar days or `cheap` to an exclusive 10–40 ct/kWh ceiling.
+A 409 requires reloading and confirming again. On a lost acknowledgement,
+read back the saved choice before retrying. Restoring a choice follows the same flow.
+The existing admin phone control grant covers these signed writes at home and away.
+There is no general settings write access through this endpoint.
+
+The server distinguishes `trial` from `watch`. Trial modes only run in parallel
+until reviewed. Reserve and advice changes still take effect as usual.
+The separate watch-only and operational controls continue to apply to every mode.
+
 ## Battery day detail
 
 `GET /api/battery-day?day=today&language=nl` is a read-only dashboard detail for

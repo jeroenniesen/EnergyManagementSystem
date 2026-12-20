@@ -22,6 +22,8 @@ def nightly_message(night: dict) -> str:
         return "Grid charging is unavailable."
     if night["state"] == "limited":
         return f"Expected {night['projected_pct']}% by 07:00 due to time or charging limits."
+    if night.get("mode"):
+        return f"Expected {night['projected_pct']}% by 07:00."
     return "Full every night — the battery is expected to be full at 07:00."
 
 
@@ -39,10 +41,16 @@ def nightly_projection(
     due = nightly_deadline(start, zone)
     assert due is not None
     meta = {"deadline": due.isoformat(), "state": "pending", "watch_only": watch_only}
-    view = dict(fp, nightly=meta, deadline=due, plan_target_soc=100.0,
+    target = 100.0
+    if cfg.resident_mode in ("safe", "cheap"):
+        if cfg.resident_mode == "safe":
+            target = max(cfg.resident_value, cfg.reserve_soc_pct,
+                         cfg.must_charge_device_min_target_soc or 0)
+        meta.update(mode=cfg.resident_mode, target_pct=target)
+    view = dict(fp, nightly=meta, deadline=due, plan_target_soc=target,
                 need=charge_need_from_target(
                     soc_pct=fp["current_soc"], usable_kwh=model.usable_kwh,
-                    min_reserve_soc=model.reserve_soc_pct, target_soc_pct=100.0,
+                    min_reserve_soc=model.reserve_soc_pct, target_soc_pct=target,
                 ))
     first = start.replace(minute=start.minute // 15 * 15, second=0, microsecond=0)
     prefix = [p for p in fp["projected"] if p.start < first]
@@ -100,7 +108,7 @@ def nightly_projection(
         rows.append(point)
         if t + SLOT == due:
             meta["projected_pct"] = math.floor(level + 1e-8)
-            meta["state"] = "planned" if level >= 100 - 1e-8 else "limited"
+            meta["state"] = "planned" if level >= target - 1e-8 else "limited"
     meta["windows"] = [
         {"start": a.isoformat(), "end": b.isoformat()} for a, b in windows
     ]

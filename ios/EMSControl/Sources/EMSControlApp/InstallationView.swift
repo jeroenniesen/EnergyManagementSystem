@@ -316,6 +316,7 @@ struct InstallationView: View {
     let session: InstallationSession
     let split: Bool
     let navigate: (InstallationPage) -> Void
+    @State private var showPrograms = false
     @State private var confirmControl = false
     @State private var editTrip = false
     private var theme: EMSTheme { scheme == .dark ? .dark : .light }
@@ -362,6 +363,23 @@ struct InstallationView: View {
                     controls(model)
                     browserSection()
                 case .battery, .meters, .solar:
+                    if page == .battery, model.selection(.nightlyFull)?.bool != nil,
+                       !store.demoSessionActive || BatteryProgramView.sample != nil {
+                        Section {
+                            Button {
+                                showPrograms = true
+                            } label: {
+                                Label(goalText("Batterijmodi vergelijken", "Compare battery modes"),
+                                      systemImage: "battery.75percent")
+                            }
+                            .accessibilityIdentifier("battery.compare")
+                            .disabled(session.dirty || session.saving)
+                            .fullScreenCover(isPresented: $showPrograms) {
+                                BatteryProgramView(session: session)
+                                    .id(store.connectionRevision)
+                            }
+                        }
+                    }
                     connections(model)
                     if !page.primary.isEmpty || (page == .meters && model.selection(.loadBalancing)?.bool != nil) {
                         controls(model)

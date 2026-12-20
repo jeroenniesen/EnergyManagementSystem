@@ -1025,3 +1025,84 @@ def test_nightly_preview_across_both_clock_changes(tmp_path):
                 "intent": "hold_reserve", "minutes": 30,
             }).is_success
             assert "nightly" not in c.get("/api/battery-plan").json()["graph"]
+
+
+def test_battery_options_preview_uses_real_plan_and_keeps_override(tmp_path):
+    with TestClient(_nightly_app(tmp_path)) as c:
+        path = "/api/battery-options"
+        full = c.get(path + "?mode=full").json()
+        assert full["saved"]["mode"] == "auto"
+        plan = full["preview"]
+        assert plan["state"] == "planned" and plan["pct"] == 100
+        assert plan["kwh"] > 0 and plan["cost"] > 0
+        assert any(p["buy"] for p in plan["points"])
+        assert plan["points"][-1]["time"] == "07:00"
+        assert not c.get("/api/strategy").json()["nightly_full"]
+        safe = c.get(path + "?mode=safe&value=75").json()
+        assert safe["preview"]["pct"] == 75
+        assert safe["trial"]
+        cheap = c.get(path + "?mode=cheap&value=11").json()["preview"]
+        assert cheap["pct"] == 100
+        assert {p["price"] for p in cheap["points"] if p["buy"]} == {0.08}
+        room = c.get(path + "?mode=room").json()["preview"]
+        assert room["kwh"] == 0 and not any(p["buy"] for p in room["points"])
+        assert c.post("/api/override/must-charge", json={
+            "target_soc": 80, "deadline": "07:00",
+        }).is_success
+        with_goal = c.get(path + "?mode=full").json()
+        assert with_goal["goal"]["pct"] == 80
+        assert with_goal["preview"] == with_goal["current"]
+
+
+def test_program_trial_logged_once_without_dispatch_or_preview_side_effects(tmp_path, caplog):
+    import logging
+
+    app = _nightly_app(tmp_path, now=_WHEN)
+    with TestClient(app) as c:
+        svc = app.state.control_service
+        before = svc.build_plan_now(_WHEN)[2]
+        path = "/api/battery-options"
+        current = c.get(path).json()
+        trial = dict(current["saved"], mode="safe", value=85, revision=current["revision"])
+        assert c.post(path, json=trial).is_success
+        with caplog.at_level(logging.INFO, logger="ems.recorder"):
+            assert c.get(path).json()["preview"]["pct"] == 85
+            assert "Battery trial" not in caplog.text
+            for _ in range(2):
+                live = svc.build_plan_now(_WHEN)[2]
+                assert live.slots == before.slots and not live.nightly_full
+            assert caplog.text.count("Battery trial (no writes)") == 1
+            assert "target=85" in caplog.text
+
+
+def test_battery_comparison_keeps_running_window_only_on_current_plan(tmp_path, monkeypatch):
+    app = _nightly_app(tmp_path, now=_WHEN)
+    with TestClient(app) as c:
+        assert c.post("/api/settings", json={"strategy.nightly_full": True}).is_success
+        svc = app.state.control_service
+        due = _WHEN + timedelta(hours=8)
+        cfg = replace(svc.adaptive_cfg(), nightly_commitment_deadline=due)
+        monkeypatch.setattr(svc, "adaptive_cfg", lambda: cfg)
+        build = Mock(wraps=svc.build_plan_now)
+        monkeypatch.setattr(svc, "build_plan_now", build)
+        response = c.get("/api/battery-options?mode=safe&value=80")
+        assert response.is_success
+        current, draft = [call.kwargs["preview_config"] for call in build.call_args_list]
+        assert current.nightly_commitment_deadline == due
+        assert draft.nightly_commitment_deadline is None
+
+
+def test_expired_goal_does_not_hide_the_overnight_program(tmp_path):
+    from ems.control.override_must_charge import MustChargeOverride
+
+    app = _nightly_app(tmp_path, now=_WHEN)
+    with TestClient(app) as c:
+        assert c.post("/api/settings", json={"strategy.nightly_full": True}).is_success
+        svc = app.state.control_service
+        svc._ctx.must_charge_box["rec"] = MustChargeOverride(
+            80, _WHEN, _WHEN - timedelta(hours=1), _WHEN, keep_until_deadline=True,
+        )
+        result = c.get("/api/battery-options").json()
+        assert result["goal"] is None
+        assert result["current"]["target"] == 100
+        assert c.get("/api/battery-plan").json()["graph"]["nightly"]["state"] == "planned"

@@ -130,6 +130,8 @@ export type ChargeGoal = {
 };
 
 export type NightlyForecast = {
+  mode?: string | null;
+  target_pct?: number | null;
   deadline: string;
   state: "planned" | "limited" | "pending" | "unavailable";
   watch_only: boolean;

@@ -5,6 +5,15 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-20
+
+- Compare battery modes in Settings → Battery on the web and iPhone. See expected
+  charge by 07:00, overnight grid charging costs and the effect of a one-time goal.
+  Review the change before saving or restore a previous choice.
+- Own power first, Reduce export, Extra reserve, Vacation and Cheap power start
+  as trials. Your existing plan keeps running. Night reserve and car advice
+  remain separate preferences and apply when you confirm them.
+
 ## [0.28.0] - 2026-12-19
 
 - Administrators can now save **Full every night**, night reserve and car

@@ -27,9 +27,10 @@ from ems.planner.must_charge import (
     apply_must_charge,
     apply_nightly_full,
     apply_resident_overlay,
+    nightly_deadline,
 )
 from ems.planner.rule_based import PlannerConfig, plan_rule_based
-from ems.planner.schedule import Plan
+from ems.planner.schedule import Plan, PlanSlot
 from ems.planner.summer import SummerConfig, plan_summer
 from ems.planner.trading import TradingConfig, maybe_apply_trading
 from ems.sources.forecast import ForecastSlot
@@ -298,7 +299,7 @@ def build_plan(
         strategy, winter_cfg, summer_cfg, adaptive_cfg, load_w_by,
     )
     plan = clamp_grid_charge(plan, bought, cap, per_slot, tz=site_tz)
-    if plan.strategy != "trading":
+    if plan.strategy != "trading" or plan.nightly_full:
         plan = _clamp_shared_cycles(
             plan, strategy, winter_cfg, summer_cfg, adaptive_cfg, load_w_by,
         )
@@ -325,6 +326,21 @@ def _winter_commit_solar(forecast: list[ForecastSlot] | None) -> dict[datetime, 
     return out
 
 
+def own_power_plan(plan: Plan, mode: str, *, start: datetime, due: datetime | None) -> Plan:
+    """Only native self-consumption. Never force export to create headroom."""
+    from ems.domain import BatteryIntent
+    from ems.planner.schedule import SLOT
+
+    reasons = {"self": "Eigen stroom eerst", "room": "Ruimte voor zon", "trip": "Vakantie"}
+    slots = tuple(
+        PlanSlot(s.start, BatteryIntent.ALLOW_SELF_CONSUMPTION, reasons[mode],
+                 floor_soc=s.floor_soc, end=s.end)
+        if due is None or (s.start + SLOT > start and s.start < due) else s
+        for s in plan.slots
+    )
+    return replace(plan, slots=slots, target_soc=None, deadline=None, buy_pool=None)
+
+
 def _maybe_apply_must_charge(
     plan: Plan,
     prices: list[PriceSlot],
@@ -348,6 +364,11 @@ def _maybe_apply_must_charge(
         device_min_target_soc_pct=adaptive_cfg.must_charge_device_min_target_soc,
         site_tz=adaptive_cfg.site_tz,
     )
+    if adaptive_cfg.resident_must_charge_target_soc is None:
+        mode = adaptive_cfg.resident_mode
+        due = nightly_deadline(now, adaptive_cfg.site_tz)
+        if mode in ("self", "trip") or (mode == "room" and due):
+            return own_power_plan(plan, mode, start=now, due=due if mode == "room" else None)
     if adaptive_cfg.nightly_full and adaptive_cfg.resident_must_charge_target_soc is None:
         night = apply_nightly_full(plan, prices, now, soc_pct=soc_pct, adaptive_cfg=adaptive_cfg)
         if night.nightly_full:

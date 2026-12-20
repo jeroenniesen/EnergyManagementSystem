@@ -21,13 +21,13 @@ export function goalStatus(goal: ChargeGoal) {
 export function NightlyCaption({ night }: { night: NightlyForecast }) {
   const times = night.windows?.map(w => goalTime(w.start) + "–" + goalTime(w.end)).join(", ");
   return <p className="goal-caption" data-testid="nightly-caption">
-    <strong>{tr("Elke nacht vol", "Full every night")} · 100% {tr("om", "by")} {goalTime(night.deadline)}</strong>
+    <strong>{night.mode === "safe" ? tr("Extra reserve", "Extra reserve") : night.mode === "cheap" ? tr("Goedkope stroom", "Cheap power") : tr("Elke nacht vol", "Full every night")} · {night.target_pct ?? 100}% {tr("om", "by")} {goalTime(night.deadline)}</strong>
     {night.watch_only && <span>{tr("Alleen advies", "Advice only")}</span>}
     {times && <span>{tr("Gepland netladen", "Planned grid charging")} · {times}</span>}
     {night.state === "pending" && <span>{tr("EMS wacht op de nachtprijzen om het goedkoopste laadmoment te kiezen.", "EMS is waiting for overnight prices to pick the cheapest time to charge.")}</span>}
     {night.state === "unavailable" && <span>{tr("EMS kan nu geen netlading plannen.", "EMS cannot plan grid charging right now.")}</span>}
-    {night.state === "limited" && <span>{tr("Verwacht", "Expected")} {night.projected_pct}% · {tr("Te weinig tijd of een laadlimiet verhindert volledig opladen.", "Time or charging limits may prevent a full charge.")}</span>}
-    {night.state === "planned" && !times && <span>{tr("Naar verwachting al vol", "Expected to be full without grid charging")}</span>}
+    {night.state === "limited" && <span>{tr("Verwacht", "Expected")} {night.projected_pct}% · {tr("Te weinig tijd of een laadlimiet verhindert verder laden.", "Time or charging limits prevent further charging.")}</span>}
+    {night.state === "planned" && !times && <span>{night.mode ? tr("Doel al bereikt", "Target already met") : tr("Naar verwachting al vol", "Expected to be full without grid charging")}</span>}
   </p>;
 }
 
