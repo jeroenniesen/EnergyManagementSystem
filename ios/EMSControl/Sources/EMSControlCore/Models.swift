@@ -1491,6 +1491,8 @@ public struct NightlyForecast: Codable, Equatable, Sendable {
     public let watchOnly: Bool
     public let projectedPct: Int?
     public let windows: [Window]?
+    public let mode: String?
+    public let targetPct: Double?
 }
 
 public struct BatteryPlanGraph: Codable, Equatable, Sendable {

@@ -668,3 +668,61 @@ def test_control_permission_without_admin_never_changes_plan_preferences(web, tm
     for client in (web.lan, TestClient(web.app.state.remote_app)):
         assert client.get(path, auth=auth).json()["editable"] == []
         assert client.post(path, json={"ev.advice_enabled": True}, auth=auth).status_code == 403
+
+
+def test_program_preview_save_history_and_conflict(web):
+    phone, auth = claim(web)
+    web.app.state.remote_enabled = True
+    away = TestClient(web.app.state.remote_app)
+    path = "/api/battery-options"
+    grant = f"/api/remote/devices/{phone['device_id']}/control"
+    first = web.lan.get(path, headers=web.session).json()
+    assert first["editable"]
+    body = dict(first["saved"], mode="full", revision=first["revision"])
+    assert away.post(path, auth=auth, json=body).status_code == 403
+    assert web.lan.post(grant, json={"enabled": True}, headers=web.session).is_success
+    assert away.get(path + "?mode=cheap&value=15", auth=auth).json()["saved"] == first["saved"]
+    for patch in ({"mode": "bad"}, {"value": True}, {"mode": "trip", "value": 29},
+                  {"control.operational": True}, {"reserve": -1}, {"advice": 1}):
+        assert web.lan.post(path, headers=web.session, json=body | patch).status_code == 422
+    response = away.post(path, auth=auth, json=body)
+    assert response.is_success, response.text
+    assert response.json()["saved"]["mode"] == "full"
+    assert web.lan.post(path, headers=web.session, json=body).status_code == 409
+    updated = web.lan.get(path, auth=auth).json()
+    assert updated["active"]["mode"] == "full"
+    assert updated["history"][0]["mode"] == "auto"
+    trial = dict(body, mode="safe", value=65, revision=updated["revision"])
+    assert web.lan.post(path, auth=auth, json=trial).is_success
+    state = away.get(path, auth=auth).json()
+    assert state["saved"]["mode"] == "safe"
+    assert state["active"]["mode"] == "full" and state["trial"]
+    assert web.lan.post("/api/settings", headers=web.session,
+                        json={"strategy.nightly_full": True}).is_success
+    assert web.lan.get(path, auth=auth).json()["saved"]["mode"] == "safe"
+    assert web.lan.post(grant, json={"enabled": False}, headers=web.session).is_success
+    restricted = away.get(path, auth=auth).json()
+    assert not restricted["history"] and restricted["saved"]["mode"] == "full"
+    assert web.lan.post("/api/settings", headers=web.session,
+                        json={"strategy.nightly_full": False}).is_success
+    reset = web.lan.get(path, headers=web.session).json()
+    assert reset["saved"]["mode"] == "auto"
+    assert [row["mode"] for row in reset["history"]] == ["safe", "full", "auto"]
+    assert away.post(path, auth=auth, json=trial).status_code == 403
+    assert "_battery_program" not in web.lan.get(
+        "/api/settings", headers=web.session).json()["values"]
+
+
+def test_active_vacation_is_private_to_admins_with_control(web, monkeypatch):
+    from ems.planner import programs
+
+    monkeypatch.setattr(programs, "ACCEPTED", True)
+    _, auth = claim(web)
+    web.app.state.remote_enabled = True
+    path = "/api/battery-options"
+    plan = web.lan.get(path, headers=web.session).json()
+    body = dict(plan["saved"], mode="trip", value=5, revision=plan["revision"])
+    assert web.lan.post(path, headers=web.session, json=body).is_success
+    assert web.lan.get(path, headers=web.session).json()["active"]["mode"] == "trip"
+    for client in (web.lan, TestClient(web.app.state.remote_app)):
+        assert client.get(path, auth=auth).status_code == 403

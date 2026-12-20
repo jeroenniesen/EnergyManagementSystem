@@ -26,3 +26,10 @@ test("unknown prices and limited charge never promise a full battery", () => {
   expect(pending).not.toContain("Planned grid charging");
   expect(render({ deadline, state: "limited", projected_pct: 69, watch_only: false })).toContain("Expected 69%");
 });
+
+test("reserve is not a full charge", () => {
+  setLangForTests("nl");
+  const html = render({ deadline, state: "planned", watch_only: false, mode: "safe", target_pct: 65 });
+  expect(html).toContain("Extra reserve · 65%");
+  expect(html).not.toContain("100%");
+});

@@ -67,6 +67,7 @@ from ems.domain import BatteryIntent, CapabilityReport, PhysicalMode
 from ems.freshness import stale_flags
 from ems.lifecycle import Lifecycle, OwnershipState
 from ems.perf import PERF_BUDGETS, REGISTRY, atimed, timed
+from ems.planner import programs
 from ems.planner.adaptive import AdaptiveConfig
 from ems.planner.base import PlannerRequest
 from ems.planner.budgets import (
@@ -966,6 +967,15 @@ class ControlService:
             site_tz=self._site_tz,
         )
 
+    def device_charge_limit(self) -> float | None:
+        cap = self._ctx.capability
+        return cap.max_charge_w if cap is not None else None
+
+    def vacation_load(self, load: dict) -> dict:
+        from ems.vacation import base_load_w
+        base = base_load_w(self._ctx.load_profile_box["profile"])
+        return {t: min(w, base) for t, w in load.items()}
+
     def adaptive_cfg(self) -> AdaptiveConfig:
         s = self._settings
         cap = self._ctx.capability
@@ -979,7 +989,13 @@ class ControlService:
             target_soc = max(floor, device_min, min(100.0, target_soc))
         else:
             target_soc = max(floor, min(100.0, target_soc))
-        nightly = bool(s.get("strategy.nightly_full", False)) and rec is None
+        now = self._clock.now_utc()
+        # A completed record may still be awaiting cleanup by the next cycle.
+        if rec is not None and now >= min(rec.deadline, rec.expires):
+            rec = None
+        day = now.astimezone(self._site_tz).date()
+        program = programs.selection(s, day, live=True)
+        nightly = program.nightly and rec is None
         saved = getattr(self._controller, "charge_commitment", None) if nightly else None
         return AdaptiveConfig(
             usable_kwh=s["battery.usable_kwh"],
@@ -993,6 +1009,8 @@ class ControlService:
             max_daily_grid_charge_kwh=float(s.get("planner.max_daily_grid_charge_kwh", 12.0)),
             max_cycles_per_day=float(s.get("planner.max_cycles_per_day", 1.5)),
             site_tz=self._site_tz,
+            resident_mode=program.mode if rec is None else "auto",
+            resident_value=program.value,
             nightly_full=nightly,
             nightly_power_limit_w=cap.max_charge_w if nightly and cap is not None else None,
             nightly_commitment_deadline=(
@@ -1262,6 +1280,8 @@ class ControlService:
                 resident_must_charge_deadline=preview.deadline,
                 resident_timed_goal=True, resident_rate_w=None, resident_price_limit=None,
             )
+        if adaptive.resident_mode == "trip":
+            load_by = self.vacation_load(load_by)
         request = PlannerRequest(
             now=now,
             prices=prices,
@@ -1288,7 +1308,42 @@ class ControlService:
             stale_reserve_buffer_pp=stale_buffer_pp,
         )
         plan = build_planner(mode).plan(request)
+        if preview is None and self._settings.get(programs.KEY):
+            # A failed comparison must never interrupt the real control cycle.
+            try:
+                self._observe_program_trial(request, plan)
+            except Exception:
+                _log.warning("Battery trial unavailable", exc_info=True)
         return now, prices, plan
+
+    def _observe_program_trial(self, request: PlannerRequest, plan) -> None:
+        """Compare a stored trial once per quarter using a private request, without dispatch."""
+        now = request.now
+        day = now.astimezone(self._site_tz).date()
+        cfg = request.adaptive_cfg
+        saved = programs.selection(self._settings, day)
+        if (cfg is None or saved == programs.selection(self._settings, day, live=True)
+                or self._ctx.must_charge_box.get("rec")
+                or self._ctx.override_box["ov"].active(now)):
+            return
+        key = (int(now.timestamp()) // 900, saved)
+        if getattr(self, "_last_program_trial", None) == key:
+            return
+        self._last_program_trial = key
+        draft = replace(cfg, resident_mode=saved.mode, resident_value=saved.value,
+                        nightly_full=saved.nightly,
+                        nightly_power_limit_w=self.device_charge_limit(),
+                        nightly_commitment_deadline=None)
+        load = request.load_w_by
+        if saved.mode == "trip" and load:
+            load = self.vacation_load(load)
+        trial = build_planner(request.planner_mode).plan(
+            replace(request, adaptive_cfg=draft, load_w_by=load))
+        live_slot, trial_slot = plan.intent_at(now), trial.intent_at(now)
+        if live_slot and trial_slot:
+            _log.info("Battery trial (no writes) measured_soc=%.1f active=%s trial=%s target=%s",
+                      request.soc_pct, live_slot.intent.value, trial_slot.intent.value,
+                      trial.target_soc)
 
     def plan_with_recovery(self, now: datetime | None = None):
         """Single source of the plan to ACT on (DRY) so /api/plan, /api/savings, /api/decision, the
@@ -1399,6 +1454,8 @@ class ControlService:
             forecast = self._solar_forecast.slots() if self._solar_forecast else []
             solar_by = {f.start: f.p50_w for f in forecast}
             load_by = self._load_by([s.start for s in plan.slots])
+            if self.adaptive_cfg().resident_mode == "trip":
+                load_by = self.vacation_load(load_by)
             s = self._settings
             model = BatteryModel(
                 usable_kwh=s["battery.usable_kwh"],
@@ -2520,9 +2577,12 @@ class ControlService:
             and is_resident_must_charge_reason(reason)
         )
         # A previous seasonal buy cannot run through a newly selected night hold.
-        night = (self._settings.get("strategy.nightly_full", False)
+        day = now.astimezone(self._site_tz).date()
+        program = programs.selection(self._settings, day, live=True)
+        night = (program.mode != "auto"
                  and self._ctx.must_charge_box.get("rec") is None
-                 and nightly_deadline(now, self._site_tz) is not None)
+                 and (program.mode in ("self", "trip")
+                      or nightly_deadline(now, self._site_tz) is not None))
         if resident or is_resident_must_charge_reason(saved.reason) or night:
             if (not resident or not is_resident_must_charge_reason(saved.reason)
                     or saved.target_soc != tgt or saved.deadline != self._charge_deadline(now)):

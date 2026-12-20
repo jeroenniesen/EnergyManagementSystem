@@ -71,6 +71,8 @@ class AdaptiveConfig:
     nightly_full: bool = False
     nightly_power_limit_w: float | None = None
     nightly_commitment_deadline: datetime | None = None
+    resident_mode: str = "auto"
+    resident_value: int = 0
 
 
 def committed_solar_w(

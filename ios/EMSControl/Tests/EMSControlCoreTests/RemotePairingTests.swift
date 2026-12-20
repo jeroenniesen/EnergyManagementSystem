@@ -1150,3 +1150,51 @@ func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
         }
     }
 }
+
+@Test @MainActor func signedBatteryOptionsCompareAndSaveAtHomeAndAway() async throws {
+    let saved = credentials()
+    let store = InMemoryRemoteCredentialStore()
+    store.save(saved)
+    let keys = TestSigningKeys()
+    let transport = PairingTransport { request in
+        let result = #"""
+        {"revision":"v1","saved":{"mode":"cheap","value":17,"advice":false,"reserve":2},
+         "active":{"mode":"auto","value":0},"history":[
+            {"at":"2026-12-20T23:00:00Z","mode":"full","value":0,"reserve":3,"advice":true}
+         ],"watch":false,"trial":true,
+         "editable":true,"current":{"state":"pending"},"preview":{"state":"limited",
+         "pct":63,"points":[{"time":"02:00","pct":55,"buy":true,"price":0.12},
+         {"time":"02:15","pct":63,"buy":false}]}}
+        """#
+        return (200, Data(result.utf8))
+    }
+    let session = RemoteAccessSession(
+        store: store, keys: keys, lan: transport, probe: PairingTransport { _ in (200, Data()) },
+        remoteTransport: { _, _ in transport }, now: { epoch }
+    )
+    try session.restore()
+    for route in [ConnectionRoute.home, .away] {
+        let client = try session.client(for: route, lanToken: nil)
+        let result = try await client.batteryOptions()
+        #expect(result.preview.windows == ["02:00–02:15"])
+        #expect(result.trial && result.saved.mode == .cheap)
+        let previous = try #require(result.history.first)
+        #expect(previous.at == "2026-12-20T23:00:00Z")
+        #expect(previous.choice.mode == .full && previous.choice.reserve == 3 && previous.choice.advice)
+        let preview = try await client.batteryOptions(result.saved)
+        let query = try #require(await transport.requests.last)
+        #expect(query.url?.query == "mode=cheap&value=17")
+        try await client.saveBatteryChoice(preview.saved, revision: preview.revision)
+        let post = try #require(await transport.requests.last)
+        #expect(post.url?.path == "/api/battery-options")
+        let bytes = try #require(post.httpBody)
+        let payload = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(Set(payload.keys) == ["mode", "value", "revision", "reserve", "advice"])
+        #expect(payload["revision"] as? String == "v1")
+        #expect(payload["mode"] as? String == "cheap")
+        #expect(String(decoding: bytes, as: UTF8.self).contains(#""value":17"#))
+        #expect(!String(decoding: bytes, as: UTF8.self).contains(#""value":17."#))
+        #expect(post.httpMethod == "POST")
+        _ = try assertSigned(post, by: keys.signer, forDevice: saved)
+    }
+}

@@ -31,6 +31,7 @@ from typing import Any
 
 from .devices import (
     MAX_SIGNED_BODY,
+    OPTIONS_PATH,
     PREFERENCES_PATH,
     REMOTE_CONTROL_BODY_PATHS,
     REMOTE_CONTROL_ROUTES,
@@ -41,6 +42,7 @@ from .devices import DeviceAuthError as DeviceRefused
 # it must be a read without side effects and must not expose general settings, credentials, users or
 # audit/auth data. tests/test_remote_gate.py checks every entry exists as a GET route.
 REMOTE_READ_PATHS: frozenset[str] = frozenset({
+    OPTIONS_PATH,
     PREFERENCES_PATH,  # Only the fixed, non-secret plan preferences. Never /api/settings.
     "/api/auth",
     "/api/dashboard",

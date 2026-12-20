@@ -456,14 +456,20 @@ def apply_nightly_full(
     deadline = nightly_deadline(now, adaptive_cfg.site_tz)
     if deadline is None:
         return plan
+    safe = adaptive_cfg.resident_mode == "safe"
+    target = (max(adaptive_cfg.resident_value, adaptive_cfg.reserve_soc_pct,
+                  adaptive_cfg.must_charge_device_min_target_soc or 0) if safe else 100)
     limit = adaptive_cfg.must_charge_max_price_eur_per_kwh
+    if adaptive_cfg.resident_mode == "cheap":
+        # Strictly below the chosen price, including the selector's comparison tolerance.
+        limit = min(limit, adaptive_cfg.resident_value / 100 - 1e-9)
     if adaptive_cfg.max_buy_eur_per_kwh > 0:
         limit = min(limit, adaptive_cfg.max_buy_eur_per_kwh)
     power = adaptive_cfg.max_charge_w
     if adaptive_cfg.nightly_power_limit_w is not None:
         power = min(power, adaptive_cfg.nightly_power_limit_w)
     cfg = replace(
-        _resident_cfg(adaptive_cfg, 100), timed_goal=True, max_price_eur_per_kwh=limit,
+        _resident_cfg(adaptive_cfg, target), timed_goal=True, max_price_eur_per_kwh=limit,
         estimated_rate_w=None, max_charge_w=power,
         continue_window=adaptive_cfg.nightly_commitment_deadline == deadline,
     )
@@ -477,18 +483,20 @@ def apply_nightly_full(
     selected = select_resident_charge(
         quarters, now.astimezone(UTC), soc_pct=soc_pct, cfg=cfg, deadline=deadline,
     )
-    feasible = bool(selected.starts) or (soc_pct == 100 and selected.reason is None)
+    feasible = bool(selected.starts) or (soc_pct >= target and selected.reason is None)
     if not feasible:
         if _price_span_incomplete(_quarter_floor_utc(now), deadline,
                                   {p.start: p.eur_per_kwh for p in quarters}):
             why = "niet alle nachtprijzen zijn bekend"
         else:
             why = selected.reason or GEEN_STURING
-    elif soc_pct == 100:
-        why = "batterij vol, bewaren tot 07:00"
+    elif soc_pct >= target:
+        why = "reserve bewaren tot 07:00" if safe else "batterij vol, bewaren tot 07:00"
     else:
         why = "energie bewaren tot het goedkoopste laadblok"
-    idle = BatteryIntent.HOLD_RESERVE if feasible else BatteryIntent.ALLOW_SELF_CONSUMPTION
+    # A price ceiling can prevent a top-up. Preserve what is already stored.
+    hold = feasible or (safe and selected.reason == price_cap_unreachable_reason(limit))
+    idle = BatteryIntent.HOLD_RESERVE if hold else BatteryIntent.ALLOW_SELF_CONSUMPTION
     slots = tuple(
         PlanSlot(s.start.astimezone(UTC), idle, f"Nachtladen: {why}", floor_soc=s.floor_soc,
                  end=s.end.astimezone(UTC) if s.end is not None else None)
@@ -497,7 +505,7 @@ def apply_nightly_full(
     )
     night = replace(
         plan, slots=slots, nightly_full=True, buy_pool=None,
-        target_soc=100.0 if feasible else None, deadline=deadline if feasible else None,
+        target_soc=float(target) if feasible else None, deadline=deadline if feasible else None,
     )
     return _apply_selected(night, selected, cfg)
 

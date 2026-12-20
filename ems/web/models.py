@@ -570,6 +570,8 @@ class NightlyWindow(APIResponseModel):
 
 
 class NightlyForecast(APIResponseModel):
+    mode: str | None = None
+    target_pct: float | None = None
     deadline: str
     state: Literal["planned", "pending", "unavailable", "limited"]
     watch_only: bool

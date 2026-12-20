@@ -1381,7 +1381,10 @@ struct NightlyCaption: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            let title = goalText("Elke nacht vol · 100% om ", "Full every night · 100% by ")
+            let mode = night.mode == "safe" ? goalText("Extra reserve", "Extra reserve")
+                : night.mode == "cheap" ? goalText("Goedkope stroom", "Cheap power")
+                : goalText("Elke nacht vol", "Full every night")
+            let title = mode + " · " + (night.targetPct ?? 100).formatted() + goalText("% om ", "% by ")
             Label(title + time(night.deadline), systemImage: "moon.fill").fontWeight(.semibold)
             if night.watchOnly { Text(goalText("Alleen advies", "Advice only")) }
             if let windows = night.windows, !windows.isEmpty {
@@ -1397,7 +1400,8 @@ struct NightlyCaption: View {
                 Text(goalText("Verwacht \(pct)% door beperkte tijd of laadlimieten.",
                               "Expected \(pct)% due to time or charging limits."))
             } else if night.state == "planned", night.windows?.isEmpty == true {
-                Text(goalText("Naar verwachting al vol", "Expected to be full without grid charging"))
+                Text(night.mode != nil ? goalText("Doel al bereikt", "Target already met")
+                     : goalText("Naar verwachting al vol", "Expected to be full without grid charging"))
             }
         }
         .font(.footnote).monospacedDigit()

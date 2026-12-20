@@ -1,3 +1,4 @@
+import { BatteryOptions } from "./BatteryOptions";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { HouseSettings } from "./HouseSettings";
@@ -1873,6 +1874,15 @@ export function Settings({
               {(active === "overview" || active === "diagnostics") && (
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}
                   open={openSection} onStatus={setLiveStatus} />
+              )}
+              {(active === "battery" || active === "strategy") && (
+                <BatteryOptions disabled={dirty || status === "saving"} winter={strategyActive === "winter"}
+                  onSaved={patch => {
+                    const next = { ...values, ...patch };
+                    setValues(next);
+                    setEdited(next);
+                    onSaved?.(next);
+                  }} />
               )}
               {active === "strategy" && season}
               {active === "strategy" && (

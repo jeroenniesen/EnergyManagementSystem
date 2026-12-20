@@ -3,6 +3,44 @@ import UIKit
 
 final class DemoModeUITests: XCTestCase {
     @MainActor
+    func testBatteryProgramsAcrossPoses() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_BATTERY_OPTIONS"] = #"""
+        {"revision":"test","watch":true,"editable":false,"trial":true,"history":[],
+         "active":{"mode":"auto","value":0},"saved":{"mode":"safe","value":65,"reserve":2,"advice":false},
+         "current":{"state":"planned","pct":40},
+         "preview":{"state":"planned","pct":65,"cost":0.31,"kwh":2,"soc":45,
+          "points":[{"time":"02:00","buy":true,"price":0.15,"pct":45},{"time":"07:00","buy":false,"pct":65}]}}
+        """#
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (pose, flags) in [("Phone", []), ("Book", ["-UITestDivision"]),
+                              ("Table", ["-UITestDivision","-UITestHorizontal"]),
+                              ("Flat", ["-UITestDivision","-UITestFlat"]),
+                              ("Narrow", ["-UITestDivision","-UITestNarrowPane"])] {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            let orientation: UIDeviceOrientation = pose == "Book" || pose == "Flat" ? .landscapeLeft : .portrait
+            XCUIDevice.shared.orientation = .portrait
+            app.launch()
+            XCTAssertTrue(app.buttons["dashboard.settings"].waitForExistence(timeout: 10))
+            XCUIDevice.shared.orientation = orientation
+            for id in ["dashboard.settings", "settings.battery", "battery.compare"] {
+                let button = app.buttons[id].firstMatch
+                guard button.waitForExistence(timeout: 10) else { return XCTFail(pose + " " + id) }
+                button.tap()
+            }
+            XCTAssertTrue(app.staticTexts["65%"].firstMatch.waitForExistence(timeout: 5), pose)
+            XCTAssertTrue(app.staticTexts["Trial · inactive"].firstMatch.exists)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Battery modes " + pose
+            image.lifetime = .keepAlways
+            add(image)
+            app.buttons["Close"].firstMatch.tap()
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testReviewAcrossPoses() throws {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

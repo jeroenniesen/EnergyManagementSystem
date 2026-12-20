@@ -1679,6 +1679,9 @@ def effective_settings(stored: Any) -> dict[str, Any]:
     if fuse in GRID_FUSE_PRESET_W:
         clean["control.grid_limit_w"] = GRID_FUSE_PRESET_W[fuse]
     eff.update(clean)
+    from ems.planner.programs import KEY
+    if isinstance(raw.get(KEY), dict):
+        eff[KEY] = raw[KEY]
     from ems.battery_profile import apply_topology_defaults
     return apply_topology_defaults(eff)
 
@@ -1686,7 +1689,9 @@ def effective_settings(stored: Any) -> dict[str, Any]:
 def public_values(values: dict[str, Any]) -> dict[str, Any]:
     """Effective values with secrets masked (never leak a token over the API). A masked secret is
     reported as "" plus a parallel `<key>.__set` boolean is added so the UI can show 'set'."""
+    from ems.planner.programs import KEY
     out = dict(values)
+    out.pop(KEY, None)
     for key in SECRET_KEYS:
         was_set = bool(out.get(key))
         out[key] = ""

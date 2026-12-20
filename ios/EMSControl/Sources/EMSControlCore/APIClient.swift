@@ -41,6 +41,7 @@ extension APIClientError: LocalizedError {
 }
 
 public struct APIClient: Sendable {
+    private static let optionsPath = "api/battery-options"
     private static let preferencesPath = "api/plan-preferences"
     private static let relayPushPath = "api/remote/devices/self/push"
     private static let relayPushTestPath = "api/remote/devices/self/push/test"
@@ -431,6 +432,28 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(HouseSnapshot.self, from: bytes)
     }
 
+    public func batteryOptions(_ draft: BatteryChoice? = nil) async throws -> BatteryOptions {
+        var path = Self.optionsPath
+        if let draft { path += "?mode=\(draft.mode.rawValue)&value=\(draft.value)" }
+        return try await get(path, as: BatteryOptions.self)
+    }
+
+    public func saveBatteryChoice(_ draft: BatteryChoice, revision: String) async throws {
+        struct Reply: Decodable { let saved: BatteryChoice }
+        struct Update: Encodable {
+            let mode: BatteryProgram
+            let value: Int
+            let reserve: Double
+            let advice: Bool
+            let revision: String
+        }
+        let body = Update(mode: draft.mode, value: draft.value, reserve: draft.reserve,
+                          advice: draft.advice, revision: revision)
+        let reply: Reply = try await jsonRequest(Self.optionsPath, method: "POST",
+                                                 body: JSONEncoder().encode(body))
+        guard reply.saved == draft else { throw APIClientError.invalidResponse }
+    }
+
     public func fetchPlanPreferences() async throws -> InstallationSettings {
         guard usesDeviceAuthentication else { throw RemoteAccessFailure.pairAgainAtHome }
         let data = try await send(URLRequest(url: url(Self.preferencesPath)))
@@ -658,7 +681,8 @@ public struct APIClient: Sendable {
             // Away from home the signature covers the body of the battery control routes.
             let isRemoteControl = isAway && request.httpMethod == "POST"
                 && Self.remoteControlPaths.contains { request.url == url($0) }
-            let isPreference = request.httpMethod == "POST" && request.url == url(Self.preferencesPath)
+            let isPreference = request.httpMethod == "POST"
+                && (request.url == url(Self.preferencesPath) || request.url == url(Self.optionsPath))
             guard request.httpBodyStream == nil,
                   request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl || isPreference else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired

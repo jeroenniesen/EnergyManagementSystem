@@ -85,19 +85,21 @@ _PUSH_COLUMNS = (("push_token", "TEXT"), ("push_env", "TEXT"), ("push_topic", "T
 _PUSH_CLEAR = ("push_token = NULL, push_env = NULL, push_topic = NULL, push_key = NULL, "
                "push_handle = NULL, push_alerts = NULL, push_tips = NULL")
 # Only these paired-phone POSTs carry a signed body on the LAN.
+OPTIONS_PATH = "/api/battery-options"
 PREFERENCES_PATH = "/api/plan-preferences"
-DEVICE_BODY_PATHS = frozenset({"/api/remote/devices/self/push", PREFERENCES_PATH})
+DEVICE_BODY_PATHS = frozenset({"/api/remote/devices/self/push", OPTIONS_PATH, PREFERENCES_PATH})
 # Homeowner review gap 2: battery control from a paired phone, away from home. Only these routes,
 # only for a phone the admin allowed to control. Plan preferences also require admin. The body
 # is signed like DEVICE_BODY_PATHS. POST /api/override is further limited to REMOTE_INTENTS.
 REMOTE_CONTROL_ROUTES = frozenset({
     ("POST", PREFERENCES_PATH),
+    ("POST", OPTIONS_PATH),
     ("POST", "/api/override"),
     ("POST", "/api/override/must-charge"),
     ("DELETE", "/api/override/must-charge"),
 })
 REMOTE_CONTROL_BODY_PATHS = frozenset({
-    "/api/override", "/api/override/must-charge", PREFERENCES_PATH,
+    "/api/override", "/api/override/must-charge", OPTIONS_PATH, PREFERENCES_PATH,
 })
 # POST /api/override from a phone: hold the battery full, or clear (back to the plan). Never
 # export, discharge or a raw grid charge; "charge now" is the bounded must-charge route instead

@@ -133,9 +133,15 @@ A body on any other device request is refused as `bad_signature`.
     `{"intent": null}` to clear;
   - `POST /api/override/must-charge`;
   - `DELETE /api/override/must-charge`
-  - `POST /api/plan-preferences` for a phone belonging to a current administrator only.
+  - `POST /api/plan-preferences` and `POST /api/battery-options` for a phone
+    belonging to a current administrator only.
 
-  On the LAN and away, the last route changes only `strategy.nightly_full`,
+  The signed battery-options route adds bounded program choices to the same
+  grant. The phone must confirm against a fresh revision. Only eligible
+  administrators can read previous choices and saved trials. See the
+  [battery options API](api-reference.md#battery-options) for trial behavior.
+
+  On the LAN and away, `/api/plan-preferences` changes only `strategy.nightly_full`,
   `battery.night_reserve_kwh` and `ev.advice_enabled`. Existing control grants on
   administrator phones include these persistent preferences. Revoking the grant
   stops subsequent writes. The signed GET returns these preferences and which

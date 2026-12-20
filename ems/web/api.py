@@ -139,6 +139,7 @@ from ems.intelligence import (
 )
 from ems.load_model import reconstruct
 from ems.notify import Notifier
+from ems.planner import programs
 from ems.planner.budgets import read_already_bought_today
 from ems.planner.charge_need import compute_charge_need, ui_charge_need
 from ems.planner.explain import (
@@ -169,6 +170,7 @@ from ems.remote.devices import (
     DEVICE_BODY_PATHS,
     DEVICE_KIND,
     MAX_SIGNED_BODY,
+    OPTIONS_PATH,
     PREFERENCES_PATH,
     REMOTE_CONTROL_ROUTES,
     REMOTE_INTENTS,
@@ -232,10 +234,11 @@ from ems.storage.cache import CacheStore
 from ems.storage.context import StorageContext
 from ems.storage.control_state import ControlStateStore
 from ems.storage.history import OBSERVATION_RETENTION_DAYS, HistoryStore
-from ems.storage.settings import SettingsStore
+from ems.storage.settings import SettingsConflict, SettingsStore
 from ems.tariff_validation import validate_tariff_policy
 from ems.tariffs import policy_from_settings, policy_to_dict
 from ems.weather import cloud_cover_pct
+from ems.web import battery_options as options
 from ems.web import goal_progress as progress
 from ems.web.authz import (
     OPERATE_PATHS,
@@ -2428,7 +2431,8 @@ def create_app(
                         # No other LAN write gets this device-specific permission.
                         local_preference = (
                             not scope.get("ems_remote") and method == "POST"
-                            and path == PREFERENCES_PATH and principal.kind == DEVICE_KIND
+                            and path in (PREFERENCES_PATH, OPTIONS_PATH)
+                            and principal.kind == DEVICE_KIND
                             and principal.remote_control and principal.role == "admin"
                         )
                         if remote_control or local_preference:
@@ -5370,6 +5374,9 @@ def create_app(
                     round_trip_efficiency=settings_cache["planner.round_trip_efficiency"],
                     plan_target_soc=plan.target_soc,
                 )
+                adaptive = control.adaptive_cfg()
+                if adaptive.resident_mode == "trip":
+                    load_by = control.vacation_load(load_by)
                 # Both seasons use the adaptive charger, which sizes its own charge slots — the
                 # projection must NOT cap them at the night target (undoing demand-aware
                 # peak-shaving).
@@ -5399,10 +5406,10 @@ def create_app(
                         # rebuild a divergent plan.
                         "plan": plan}
                 rec = must_charge_box.get("rec")
-                if (settings_cache.get("strategy.nightly_full")
+                if (adaptive.nightly_full
                         and (rec is None or now >= min(rec.deadline, rec.expires))):
                     bundle["night_view"] = nightly_projection(
-                        bundle, prices_, control.adaptive_cfg(), _battery_model(),
+                        bundle, prices_, adaptive, _battery_model(),
                         bought=control.bought_today_for(now),
                         throughput=control.cycle_throughput_today(now),
                         watch_only=_must_charge_watch_only(),
@@ -7072,6 +7079,102 @@ def create_app(
             "editable": sorted(plan_preferences) if enabled else [],
         }
 
+    def _options_access(request: Request) -> bool:
+        principal = request.scope.get("auth_principal")
+        if principal is None:
+            return not request.scope.get("ems_remote")  # legacy local token gate
+        if principal.kind == DEVICE_KIND:
+            preferences = _phone_preferences(request)
+            return bool(preferences and plan_preferences.issubset(preferences["editable"]))
+        rank = effective_rank(principal.role, principal.kind, principal.token_tier)
+        return rank >= int(Tier.ADMIN)
+
+    @app.get(OPTIONS_PATH)
+    async def battery_options(request: Request, mode: str | None = None, value: int = 0):
+        if settings_store is None:
+            return JSONResponse({"detail": "settings unavailable"}, status_code=503)
+        stored = await settings_store.all()
+        settings = effective_settings(stored)
+        now = _now_utc()
+        today = now.astimezone(site_tz).date()
+        can_edit = _options_access(request)
+        # Trial drafts and vacation schedules can reveal when a home is empty.
+        # Readers without control see only the standard preferences.
+        live = programs.selection(settings, today, live=True)
+        if not can_edit and live.mode == "trip":
+            return _forbidden_error()
+        saved = programs.selection(settings, today) if can_edit else live
+        try:
+            draft = programs.Program(mode, value) if mode is not None else saved
+        except ValueError:
+            return JSONResponse({"detail": "invalid program"}, status_code=422)
+        rec = must_charge_box.get("rec")
+        priority = rec is not None and now < min(rec.deadline, rec.expires)
+        manual = override_box["ov"].active(now)
+
+        def compare():
+            if manual:
+                return {"state": "manual"}, {"state": "manual"}
+            solar = {s.start: s.p50_w for s in solar_forecast.slots()} if solar_forecast else {}
+            model = _battery_model()
+
+            def run(choice, *, current=False):
+                return options.forecast(control, model, solar, now, choice, priority=priority,
+                                        current=current)
+
+            current = run(live, current=True)
+            return current, current if live == draft or priority else run(draft)
+
+        current, preview = await asyncio.to_thread(compare)
+        return JSONResponse({
+            "revision": options.revision(stored, today) if can_edit else "",
+            "nightly_full": settings[programs.FULL],
+            "editable": can_edit,
+            "saved": {**options.snapshot(settings, today), **saved.fields()},
+            "active": live.fields(),
+            "trial": draft.trial or (draft == saved and saved != live),
+            "watch": _must_charge_watch_only(),
+            "history": settings.get(programs.KEY, {}).get("history", []) if can_edit else [],
+            "goal": ({"pct": rec.target_soc,
+                      "time": rec.deadline.astimezone(site_tz).strftime("%H:%M")}
+                     if priority and not manual else None),
+            "current": current, "preview": preview,
+        }, headers={"Cache-Control": "no-store"})
+
+    @app.post(OPTIONS_PATH)
+    async def save_battery_options(request: Request, body: dict):
+        if not _options_access(request):
+            return _forbidden_error()
+        if settings_store is None:
+            return JSONResponse({"detail": "settings unavailable"}, status_code=503)
+        now = _now_utc().astimezone(site_tz)
+        stored = await settings_store.all()
+        settings = effective_settings(stored)
+        try:
+            patch = options.updates(body, settings, now)
+            _, errors = validate_settings(
+                {k: v for k, v in patch.items() if k != programs.KEY}, dev_mode=dev_mode,
+            )
+            if errors:
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"detail": "invalid preferences"}, status_code=422)
+        try:
+            if options.revision(stored, now.date()) != body["revision"]:
+                raise SettingsConflict
+            await settings_store.set_many(patch, expected={k: stored.get(k) for k in programs.KEYS})
+        except SettingsConflict:
+            return JSONResponse({"detail": "plan changed"}, status_code=409)
+        settings_cache.update(effective_settings(await settings_store.all()))
+        control.invalidate_cycle_caches()
+        if audit_store is not None:
+            await audit_store.append(
+                now.astimezone(UTC).isoformat(), "config_change", "Battery preferences updated",
+                {"keys": sorted(patch), "actor": getattr(
+                    request.scope.get("auth_principal"), "username", None), **_remote_via(request)},
+            )
+        return {"saved": options.snapshot(settings_cache, now.date())}
+
     @app.get(PREFERENCES_PATH)
     def get_plan_preferences(request: Request):
         return _phone_preferences(request) or _forbidden_error()
@@ -7201,7 +7304,25 @@ def create_app(
         # explainer.base_url, so pointing it at another server without a new key drops the key
         # (the explainer then falls back to the offline template until a key is saved again).
         clear_explainer_key = explainer_key_must_clear(settings_cache, clean)
-        await settings_store.set_many(clean)
+        # A legacy explicit nightly switch supersedes a saved program (also on older apps).
+        if programs.FULL in clean:
+            stored = await settings_store.all()
+            now = _now_utc().astimezone(site_tz)
+            previous = effective_settings(stored)
+            history = previous.get(programs.KEY, {}).get("history", [])
+            old = dict(options.snapshot(previous, now.date()), at=now.isoformat())
+            patch = dict(clean)
+            if clean[programs.FULL] != previous[programs.FULL]:
+                patch[programs.KEY] = {"history": [old, *history][:8]}
+            try:
+                await settings_store.set_many(
+                    patch,
+                    expected={k: stored.get(k) for k in (programs.KEY, programs.FULL)},
+                )
+            except SettingsConflict:
+                return JSONResponse({"detail": "plan changed"}, status_code=409)
+        else:
+            await settings_store.set_many(clean)
         if go_live_lift and override_store is not None:
             # Stamp the confirmed go-live; boot requires it (enforce_go_live_stamp).
             await override_store.set_many({go_live.GO_LIVE_STAMP_KEY: _now_utc().isoformat()})

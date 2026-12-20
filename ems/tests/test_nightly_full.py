@@ -135,3 +135,50 @@ def test_repeated_hour_uses_only_the_cheaper_occurrence_with_local_price_labels(
     plan = apply_nightly_full(baseline, prices, now, soc_pct=70, adaptive_cfg=cfg)
     assert [s.start for s in _buys(plan)] == [now + i * SLOT for i in range(16, 20)]
     assert plan.intent_at(now + 16 * SLOT).intent == CHARGE
+
+
+def test_bounded_battery_programs_and_priority():
+    safe = _plan(soc=35, resident_mode="safe", resident_value=65)
+    assert safe.target_soc == 65 and _buys(safe)
+    assert all(s.target_soc == 65 for s in _buys(safe))
+    assert not _buys(_plan(soc=75, resident_mode="safe", resident_value=65))
+    blocked = _plan(soc=35, price=lambda i: .6, resident_mode="safe", resident_value=65,
+                    max_buy_eur_per_kwh=.22)
+    assert not _buys(blocked) and blocked.intent_at(START).intent == HOLD
+    cheap = dict(resident_mode="cheap", resident_value=20)
+    assert not _buys(_plan(price=lambda i: .2, **cheap))
+    assert _buys(_plan(price=lambda i: .19, **cheap))
+    assert not _buys(_plan(price=lambda i: .01, must_charge_max_price_eur_per_kwh=0, **cheap))
+    assert not _buys(_plan(price=lambda i: .19, max_buy_eur_per_kwh=.18, **cheap))
+    for mode in ("room", "self", "trip"):
+        assert not _buys(_plan(resident_mode=mode, nightly_full=False))
+        goal = _plan(resident_mode=mode, resident_must_charge_target_soc=90,
+                     resident_must_charge_deadline=DUE, resident_timed_goal=True)
+        assert any(s.target_soc == 90 for s in _buys(goal))
+
+
+def test_temporary_program_returns_to_previous_at_local_midnight(monkeypatch):
+    from ems.planner import programs as p
+
+    monkeypatch.setattr(p, "ACCEPTED", True)
+    day = START.date()
+    state = {p.KEY: p.new_state({}, day, p.Program("safe", 60), [])}
+    state[p.KEY] = p.new_state(state, day, p.Program("trip", 2), [])
+    assert p.selection(state, day + timedelta(days=1), live=True) == p.Program("trip", 1)
+    assert p.selection(state, day + timedelta(days=2), live=True) == p.Program("safe", 60)
+
+
+def test_trials_never_activate_from_a_host_restart_or_unrelated_edit(monkeypatch):
+    from ems.planner import programs as p
+    from ems.web.battery_options import updates
+
+    day = START.date()
+    settings = {p.RESERVE: 3, p.ADVICE: False, p.FULL: True}
+    monkeypatch.setattr(p, "ACCEPTED", False)
+    body = dict(mode="safe", value=65, reserve=3, advice=False, revision="test")
+    settings.update(updates(body, settings, START))
+    monkeypatch.setattr(p, "ACCEPTED", True)
+    settings.update(updates(dict(body, advice=True), settings, START))
+    assert p.selection(settings, day, live=True) == p.Program("full")
+    settings.update(updates(dict(body, mode="trip", value=1), settings, START))
+    assert p.selection(settings, day + timedelta(days=1), live=True) == p.Program("full")
