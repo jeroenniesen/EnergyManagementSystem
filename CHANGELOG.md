@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-20
+
 - Compare battery modes in Settings → Battery on the web and iPhone. See expected
   charge by 07:00, overnight grid charging costs and the effect of a one-time goal.
   Review the change before saving or restore a previous choice.
