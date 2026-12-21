@@ -743,3 +743,32 @@ test("Joulo costs stay separate from the trial and fit narrow or unfolded screen
   await panel.locator("select").selectOption("2026-11");
   await expect(panel).toContainText("Geen afgeronde sessies");
 });
+
+test("installation check uses real read-only evidence and preserves detail across refresh", async ({page})=>{
+  const writes:string[] = [];
+  page.on("request",r=>{
+    if (/\/api\/(car|peblar|settings|house|override)/.test(r.url()) && r.method()!=="GET") writes.push(r.url());
+  });
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  await page.getByRole("button",{name:"Installatiecheck",exact:true}).click();
+  const panel = page.getByRole("dialog",{name:"Installatiecheck"});
+  await expect(panel.locator(".ic-row")).toHaveCount(6);
+  for(const width of [320,390,678,852,1280]) {
+    await page.setViewportSize({width,height:820});
+    expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    await panel.locator(".ic-row").first().click();
+    await expect(panel).toContainText("Nog niet gekoppeld");
+    await panel.getByRole("button",{name:"Je eerste laadsessie"}).click();
+    await expect(panel).toContainText("Meters vergelijken");
+    await panel.getByRole("button",{name:"Alle controles"}).click();
+  }
+  await panel.locator(".ic-row").last().click();
+  const response = page.waitForResponse(r=>r.url().endsWith("/api/car/plan"));
+  await panel.getByRole("button",{name:"Vernieuwen"}).click();
+  expect((await response).ok()).toBe(true);
+  await expect(panel.getByRole("heading",{name:"EMS en Tibber"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).not.toBeVisible();
+  expect(writes).toEqual([]);
+});

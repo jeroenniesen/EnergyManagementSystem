@@ -21,6 +21,7 @@ struct CarView: View {
     let store: CarStore
     @Binding var dashboardDestination: CarDashboardDestination?
     @State private var editBatteryOnArrival = false
+    @State private var installationOpen = false
     @State private var rideSelection = "now"
     @State private var compareNow = false
     @State private var editsNextTrip = false
@@ -124,6 +125,17 @@ struct CarView: View {
             .emsDemoBanner()
             .navigationTitle("Car")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if carPlan.installationCheck != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { installationOpen = true } label: {
+                            Label(goalText("Installatiecheck", "Installation check"), systemImage: "checklist")
+                        }
+                        .accessibilityIdentifier("car.installation")
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $installationOpen) { InstallationCheckView() }
             .sheet(isPresented: $editsNextTrip) {
                 if let client = dashboardStore.client {
                     CarNextTripEditor(client: client, initialTrip: carPlan.nextTrip,
@@ -1337,7 +1349,7 @@ private struct RideCard: View {
     }
 }
 
-private struct RideScene: View {
+struct RideScene: View {
     let night, connected, running: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

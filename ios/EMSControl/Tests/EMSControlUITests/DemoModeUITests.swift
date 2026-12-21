@@ -1354,6 +1354,58 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testInstallationAcrossPoses() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses: [(String, UIDeviceOrientation, [String])] = [
+            ("Portrait", .portrait, []), ("Landscape", .landscapeLeft, []),
+            ("OpenPortrait", .portrait, ["-UITestDivision","-UITestHorizontal","-UITestFlat"]),
+            ("OpenLandscape", .landscapeLeft, ["-UITestDivision","-UITestFlat"]),
+            ("Book", .landscapeLeft, ["-UITestDivision"]),
+            ("Table", .portrait, ["-UITestDivision","-UITestHorizontal"]),
+            ("Narrow", .portrait, ["-UITestDivision","-UITestNarrowPane"])
+        ]
+        for (pose, orientation, flags) in poses {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            let car = tabButton(app, "Car")
+            guard car.waitForExistence(timeout: 10) else { return XCTFail(pose + " car tab") }
+            car.tap()
+            let entry = app.buttons["car.installation"].firstMatch
+            guard entry.waitForExistence(timeout: 6) else { return XCTFail(pose + " entry") }
+            entry.tap()
+            let row = app.buttons["installation.charger"].firstMatch
+            guard row.waitForExistence(timeout: 6) else { return XCTFail(pose + " charger") }
+            let pane = app.scrollViews.containing(.button, identifier: "installation.charger").firstMatch
+            // A full swipe on the short cover display can fling the first row behind
+            // the navigation bar. Move by a fraction of this pane and stop as soon as the button is hittable.
+            let start = pane.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+            let end = pane.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            for _ in 0..<18 {
+                if row.isHittable { break }
+                print(pose, "installation scroll", pane.frame, row.frame)
+                start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+            }
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Installation-" + pose
+            image.lifetime = .keepAlways
+            add(image)
+            guard row.isHittable else { return XCTFail(pose + " scroll") }
+            row.tap()
+            let back = app.buttons["installation.back"].firstMatch
+            guard back.waitForExistence(timeout: 5) else { return XCTFail(pose + " detail") }
+            back.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5), pose)
+            app.buttons["installation.close"].firstMatch.tap()
+            XCTAssertTrue(entry.waitForExistence(timeout: 5), pose)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testJouloAcrossPoses() {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

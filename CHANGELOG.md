@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-21
+
+- Open Installation check in Car on the web, iPhone or iPhone Duo to see
+  what EMS can confirm about your charger, car battery, meters, load
+  balancing, Joulo reimbursement and Tibber comparison.
+- Open a check to see its readings and what to do next. Missing readings
+  and pending reimbursements stay separate from measured zeroes.
+- Tibber keeps scheduling your car. EMS only monitors charging and compares
+  estimated household costs before ERE across up to three comparable trips.
+  The check is available to users with operating permission.
+
 ## [0.31.0] - 2026-12-21
 
 - Connect a Peblar Business under Settings → My home on the web or iPhone.

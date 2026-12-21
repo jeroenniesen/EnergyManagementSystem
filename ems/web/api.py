@@ -7820,6 +7820,7 @@ def create_app(
     # gated by _AccessMiddleware via _WRITE_API_PATHS / _read_auth_required — moving a handler into
     # a router does not change its path.
     ctx = AppContext(
+        house_observations=control_ctx.sample_cache,
         source=source,
         store=store,
         settings_cache=settings_cache,

@@ -116,6 +116,10 @@ def test_api_is_cache_only_and_does_not_change_car_advice():
         sim.advance(Sample(Scenario.UNPLUGGED))
         after = client.get("/api/car/plan").json()
         reading = after.pop("charger")
+        assert before.pop("installation_check")["connection"] == "unknown"
+        check = after.pop("installation_check")
+        assert check["connection"] == "charging"
+        assert check["metrics"][1]["value"]["en"] == "11.0 kW"
         assert after == before
         assert reading["power_w"] == 11040 and reading["session_wh"] == 2760
         assert reading["state"] == "charging"

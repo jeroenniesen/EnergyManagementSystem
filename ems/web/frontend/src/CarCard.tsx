@@ -86,6 +86,7 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  installation_check?: import("./InstallationCheck").Check;
   charging_costs?: import("./ChargingCosts").Report;
   parallel?: import("./CarTrial").Parallel;
   journey?: import("./Journey").JourneyData;

@@ -142,6 +142,25 @@ test.describe("WCAG 2.1 AA accessibility gate", () => {
     await checkA11y(page);
   });
 
+  for (const theme of ["light", "dark"] as const) {
+    test(`Installation check is accessible in ${theme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto("/");
+      await page.getByTestId("nav-car").click();
+      const open = page.getByRole("button", { name: "Installatiecheck", exact: true });
+      await expect(open).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await checkA11y(page);
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "Installatiecheck" });
+      await expect(dialog.locator(".ic-row")).toHaveCount(6);
+      await checkA11y(page);
+      await dialog.locator(".ic-row").first().click();
+      await expect(dialog.locator(".ic-row")).toHaveCount(0);
+      await checkA11y(page);
+    });
+  }
+
   test("Override page is accessible", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();

@@ -110,3 +110,4 @@ class AppContext:
     car_load: Callable[[list[datetime]], dict] | None = None
     charger_snapshot: Callable[[datetime, dict], dict] | None = None
     house_layout: Layout | None = None
+    house_observations: dict | None = None
