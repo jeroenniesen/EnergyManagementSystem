@@ -880,6 +880,11 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         help="Choose one source for this car. Connect it on the EMS server first. "
         "You can always enter the battery level yourself.",
     ),
+    SettingsField(
+        "ev.tibber_smart_charging", "I use Tibber Smart Charging", "bool", False, "ev",
+        help="Compare actual charging to a parallel EMS plan. This declaration never "
+        "changes your car or charger. Turn it off when Tibber stops managing charging.",
+    ),
     # Homeowner review gap 3: vacation mode. Local dates, inclusive; both empty = off.
     SettingsField(
         "away.start", "Away from", "text", "", "away",

@@ -2044,6 +2044,8 @@ def create_app(
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
         charger = configured_monitor(dev_mode, override_store, car_history)
         _app.state.charger = charger
+        from ems.tibber_trial import KEY, ParallelTrial
+        _app.state.ev_comparison = ParallelTrial(stored.get(KEY) if override_store else None)
         ctx.charger_snapshot = charger.snapshot if charger else None
         charger_task = asyncio.create_task(charger.run(stop)) if charger else None
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
@@ -6247,6 +6249,8 @@ def create_app(
                     from ems.household_review import archive
                     await archive(store, site_tz, projection, trial, evidence, _now_utc(),
                                   projection["solar_slots"])
+                    await app.state.ev_comparison.tick(
+                        ctx, app.state.charger, override_store, _now_utc(), trial, evidence)
             except Exception:
                 _log.warning("Household trial skipped", exc_info=True)
 
@@ -7333,6 +7337,11 @@ def create_app(
         # In-place update ONLY (never clear()+update): the effective set is always the full keyset,
         # so a concurrent threadpool GET never observes a missing key (the KeyError/500 race).
         settings_cache.update(effective_settings(await settings_store.all()))
+        if ("ev.tibber_smart_charging" in clean or "ev.advice_enabled" in clean) and (
+            not settings_cache.get("ev.tibber_smart_charging")
+            or not settings_cache.get("ev.advice_enabled")
+        ):
+            app.state.ev_comparison.active = None
         if ctx.vehicle:
             ctx.vehicle.configure(refresh_ha=clear_ha_token or any(
                 k.startswith("consumers.ha.") for k in clean))

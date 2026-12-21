@@ -3,6 +3,7 @@ import { locale, tr } from "./i18n";
 import { Icon } from "./icons";
 import type { CarPlanResp } from "./CarCard";
 import { useReadingAge } from "./ChargerCard";
+import { CarTrial } from "./CarTrial";
 import { SettingsTrip } from "./SettingsTrip";
 import vehicle from "./vehicle.svg?raw";
 import "./vehicle.css";
@@ -31,7 +32,8 @@ function source(w: Window) {
   return tr("Laden via het net", "Grid charging");
 }
 
-export function Journey({ data, plan, canEdit, refresh }: {
+export function Journey({ data, plan, canEdit, refresh, settings }: {
+  settings?: () => void;
   data: CarPlanResp; plan: JourneyData; canEdit: boolean; refresh: () => void;
 }) {
   const [selected, select] = useState("now");
@@ -72,13 +74,15 @@ export function Journey({ data, plan, canEdit, refresh }: {
     : option.finish_at ? tr("Verwacht klaar", "Estimated ready") + " · " + when(option.finish_at) : "";
   const solar = w?.source === "solar";
   const activity = charging && !preview || !!w;
-  const guidance = immediate ? tr("Vergelijking. Start het laden zelf bij de laadpaal.", "Preview only. Start charging yourself at the charger.")
+  const tibber = data.parallel?.declared;
+  const guidance = tibber ? tr("EMS rekent mee. Stel je vertrekdoel ook in Tibber in.", "EMS simulates. Set your departure goal in Tibber too.")
+    : immediate ? tr("Vergelijking. Start het laden zelf bij de laadpaal.", "Preview only. Start charging yourself at the charger.")
     : plan.limited && fresh ? tr("De laadpaal begrenst nu het vermogen. We rekenen met die lagere grens.", "Your charger is limiting power. The estimate uses that lower limit.")
     : first && live && !connected ? tr("Sluit de auto aan vóór ", "Plug in before ") + when(first.start)
     : tr("EMS geeft advies. Je bedient zelf de laadpaal.", "Advice only. You control the charger.");
   return <section className="ride" data-testid="journey">
     <div className="ride-hero">
-      <small><Icon name="car"/> {status} · {tr("Alleen advies", "Advice only")}</small>
+      <small><Icon name="car"/> {status} · {tibber ? tr("Tibber stuurt · EMS rekent mee","Tibber controls · EMS simulates") : tr("Alleen advies", "Advice only")}</small>
       <h2>{title}</h2>
       <div>{detail}</div>
       {/* Only the bundled, static illustration is injected. */}
@@ -111,6 +115,7 @@ export function Journey({ data, plan, canEdit, refresh }: {
       </details>
     </div>
     <div className="ride-track">
+      {data.parallel && <CarTrial data={data} settings={settings}/>}
       <div className="ride-between"><h3>{tr("Tot je vertrek","Until departure")}</h3>{when(option.ready_by)}</div>
       {!plan.prices_complete && <p>{tr("Nog niet alle tarieven zijn bekend.", "Some prices are still unknown.")}</p>}
       <div className="ride-list">

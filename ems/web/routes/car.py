@@ -289,6 +289,23 @@ def build_router(ctx: AppContext) -> APIRouter:
         charger = getattr(request.app.state, "charger", None)
         if charger is not None:
             result["charger"] = charger.snapshot(datetime.now(UTC), ctx.settings_cache)
+        comparison = getattr(request.app.state, "ev_comparison", None)
+        settings = ctx.settings_cache
+        declared = bool(settings.get("ev.tibber_smart_charging"))
+        source = settings.get("ev.soc_source", "manual")
+        if comparison and (declared or source == "tibber" or (charger and result["enabled"])):
+            result["parallel"] = {
+                "declared": declared,
+                "source": source,
+                "balancing": bool(settings.get("house.charger_load_balancing")),
+                "fuse": settings.get("control.grid_fuse"),
+                "meter": bool(str(settings.get("meters.car_ip") or "").strip()),
+                "reader": bool(charger and getattr(charger, "reader", None)),
+                "needs_read_only": getattr(
+                    getattr(charger, "reader", None), "needs_read_only", False
+                ) is True,
+                **(comparison.summary() if declared else {"tracking": False, "sessions": []}),
+            }
         result["can_operate"] = can_operate
         result["can_edit_departure"] = can_operate
         if not can_operate:

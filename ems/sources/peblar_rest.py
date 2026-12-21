@@ -45,6 +45,7 @@ class PeblarRestReader:
         self._base = f"http://{_private_ipv4(ip)}/api/wlac/v1/"
         self._headers = {"Authorization": _token(token), "Accept": "application/json"}
         self._lock = threading.Lock()
+        self.needs_read_only = False
         self._client = httpx.Client(
             transport=transport or httpx.HTTPTransport(retries=0),
             timeout=_TIMEOUT,
@@ -78,7 +79,9 @@ class PeblarRestReader:
     def read(self) -> Reading:
         with self._lock:
             try:
+                self.needs_read_only = False
                 health = self._get(_ENDPOINTS[0])
+                self.needs_read_only = health.get("AccessMode") == "ReadWrite"
                 if health.get("ApiVersion") != "1.0" or health.get("AccessMode") != "ReadOnly":
                     return Reading(State.UNKNOWN)
                 parts = [self._get(endpoint) for endpoint in _ENDPOINTS[1:]]

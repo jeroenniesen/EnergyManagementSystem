@@ -318,7 +318,8 @@ class HouseholdTrial:
                     self.latest = None
                     return None
                 if (
-                    self.latest
+                    evidence is None
+                    and self.latest
                     and self._snapshot == snapshot
                     and timedelta(0)
                     <= now - datetime.fromisoformat(self.latest["as_of"])
@@ -344,7 +345,8 @@ class HouseholdTrial:
                 self.remember(result)
                 self._snapshot = snapshot
                 if evidence is not None and result and inputs and car.get("journey"):
-                    evidence.update(inputs=inputs, existing=car["journey"]["recommended"])
+                    evidence.update(inputs=inputs, existing=car["journey"]["recommended"],
+                                    source=(car.get("soc") or {}).get("source"))
                 return result
         except Exception:
             self.latest = None

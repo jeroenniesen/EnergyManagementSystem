@@ -2189,6 +2189,7 @@ public struct CarNextTrip: Codable, Equatable, Sendable {
 
 /// Meter values are deliberately separate from the driver's estimated battery level.
 public struct ChargerReading: Codable, Equatable, Sendable {
+    public var currentsMa: [Int]?
     public struct Session: Codable, Equatable, Sendable {
         public let end: String
         public let peblarWh: Int?
@@ -2246,7 +2247,26 @@ public struct CarJourney: Codable, Equatable, Sendable {
     public let limited, pricesComplete, homeComplete, solarComplete, batteryMaySupplyCar: Bool?
 }
 
+public struct CarComparison: Codable, Equatable, Sendable {
+    public struct Session: Codable, Equatable, Sendable, Identifiable {
+        public var id: String { departure }
+        public let departure: String
+        public let target: Double
+        public let reason: String?
+        public let measuredEur, plannedEur, measuredKwh, plannedKwh: Double?
+        public let measuredSolar, plannedSolar: Double?
+        public let measuredStart, plannedStart: String?
+        public var comparable: Bool { reason == nil && measuredEur != nil && plannedEur != nil }
+    }
+    public let needsReadOnly: Bool?
+    public let declared, tracking, balancing, meter, reader: Bool
+    public let source: String
+    public let fuse: String?
+    public let sessions: [Session]
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var parallel: CarComparison?
     public var journey: CarJourney?
     public var chargingPhases: Int?
     public var minimumKw: Double?

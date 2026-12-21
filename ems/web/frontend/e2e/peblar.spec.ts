@@ -46,3 +46,30 @@ test("Car uses the configured charger label and normalized session energy", asyn
   await expect(panel).toContainText("5,7 kWh");
   await expect(panel).not.toContainText("Peblar");
 });
+
+test("comparison selects a departure without issuing commands", async ({ page }) => {
+  const calls:string[] = [];
+  const session = {departure:"2026-12-19T13:00:00Z",target:80,reason:null,measured_eur:4.86,
+    planned_eur:3.54,measured_kwh:20,planned_kwh:20,measured_solar:4,planned_solar:10};
+  const parallel = {declared:true,tracking:false,meter:true,reader:true,source:"tibber",balancing:true,
+    sessions:[session,{...session,departure:"2026-12-18T13:00:00Z",reason:"gap"}]};
+  await page.route("**/api/car/plan",r=>r.fulfill({json:{enabled:true,needs_anchor:true,parallel,
+    charger:{state:"charging",observed_at:new Date().toISOString(),age_s:1,currents_ma:[8100,8200,8000],recent:[]}}}));
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  const panel = page.locator(".ev-trial");
+  await expect(panel).toContainText("lager met EMS");
+  page.on("request",r=>{if(r.method()!=="GET"&&r.url().includes("/api/car/")) calls.push(r.url())});
+  await panel.locator("summary").click();
+  await expect(panel).toContainText("10 kWh");
+  for (const width of [320,375,768,1280]) {
+    await page.setViewportSize({width,height:900});
+    expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await panel.locator("select").selectOption({index:2});
+  await expect(panel).toContainText("Niet meegeteld");
+  await expect(panel).not.toContainText("lager met EMS");
+  await panel.getByRole("button",{name:"Koppelen"}).click();
+  await expect(panel).toContainText("Tibber Data");
+  expect(calls).toEqual([]);
+});
