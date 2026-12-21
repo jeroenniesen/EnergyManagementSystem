@@ -138,25 +138,32 @@ class Monitor:
         history: HistoryStore | None,
         *,
         driver: str = "charger",
+        history_id: str | None = None,
         label: str = "Charger",
         legacy_counter: str | None = None,
     ):
         self.driver = driver
         self.label = label
-        self._key = f"{driver}.observation.v1"
+        prefix = f"{driver}.{history_id}" if history_id else driver
+        self._key = f"{prefix}.observation.v1"
         self._legacy_counter = legacy_counter
         self.reader = reader
         self.storage = storage
         self.history = history
+        self.ready = asyncio.Event()
         self.connection_epoch = 0
         self.log = SessionLog()
+        self.archive: list[dict] = []
+        self._saved_archive: list[dict] = []
+        self._archive_key = f"{prefix}.history.v1"
         self.latest = Reading(State.UNKNOWN)
         self.at: datetime | None = None
         self._saved: dict | None = None
 
     async def restore(self) -> None:
         if self.storage is not None:
-            record = (await self.storage.all()).get(self._key)
+            stored = await self.storage.all()
+            record = stored.get(self._key)
             if isinstance(record, dict):
                 if self._legacy_counter:
                     record = deepcopy(record)
@@ -165,6 +172,17 @@ class Monitor:
                             item["charger_wh"] = item.pop(self._legacy_counter)
                 self.log = SessionLog.from_record(record)
                 self._saved = record
+            self.archive = list(self.log.recent)
+            archived = stored.get(self._archive_key)
+            if isinstance(archived, list):
+                for entry in archived[:256]:
+                    try:
+                        session = SessionLog.from_record({"recent": [entry]}).recent[0]
+                    except (ValueError, TypeError, OverflowError):
+                        continue
+                    if not any(r["end"] == session["end"] for r in self.archive):
+                        self.archive.append(session)
+                self._saved_archive = archived
 
     async def poll(self) -> None:
         if self.reader is None:
@@ -181,19 +199,28 @@ class Monitor:
             return
         self.at = now
         self.log.observe(sample, now)
+        # Keep the existing three-row observation format readable by previous releases.
+        seen = {r["end"] for r in self.log.recent}
+        cutoff = now - timedelta(days=70)
+        self.archive = (self.log.recent + [
+            r for r in self.archive if r["end"] not in seen
+            and datetime.fromisoformat(r["end"]) >= cutoff
+        ])[:256]
         if self.history is not None:
             try:
-                await self.log.compare(self.history, now)
+                # The recent entries share their dictionaries with the archive.
+                await SessionLog(recent=self.archive).compare(self.history, now)
             except Exception:
                 _log.warning("Charger meter comparison unavailable")
         if self.storage is not None:
             record = asdict(self.log)
             # Keep the latest idle boundary in RAM without writing a timestamp every 30 s.
-            if self._saved is not None and all(
+            archive_dirty = self._saved_archive != self.archive
+            if not archive_dirty and self._saved is not None and all(
                 self._saved.get(k) == v for k, v in record.items() if k != "idle_time"
             ):
                 return
-            if self._saved != record:
+            if archive_dirty or self._saved != record:
                 try:
                     stored = record
                     if self._legacy_counter:
@@ -201,20 +228,27 @@ class Monitor:
                         stored = deepcopy(record)
                         for item in stored["recent"]:
                             item[self._legacy_counter] = item.pop("charger_wh")
-                    await self.storage.set_many({self._key: stored})
+                    updates = {self._key: stored}
+                    if archive_dirty:
+                        updates[self._archive_key] = self.archive
+                    await self.storage.set_many(updates)
                 except Exception:
                     _log.warning("Charger session could not be saved")
                     return
                 self._saved = record
+                if archive_dirty:
+                    self._saved_archive = deepcopy(self.archive)
 
     async def run(self, stop: asyncio.Event) -> None:
         if self.reader is None:
+            self.ready.set()
             return
         try:
             try:
                 await self.restore()
             except Exception:
                 _log.warning("Charger history unavailable")
+            self.ready.set()
             while not stop.is_set():
                 try:
                     await self.poll()

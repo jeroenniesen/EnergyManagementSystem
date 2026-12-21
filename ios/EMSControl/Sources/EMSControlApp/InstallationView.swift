@@ -447,10 +447,10 @@ struct InstallationView: View {
                 reading("Forecast provider", model.provider.map { display[$0] ?? $0 }, "cloud.sun")
             default: EmptyView()
             }
-            if model.access == .admin, let client = store.lanClient, let destination = webLink(client.baseURL, fragment: "setup") {
+            if model.access == .admin, let client = store.lanClient, let destination = installationWebLink(client.baseURL, fragment: "setup") {
                 Link(destination: destination) { Label("Open Setup in EMS", systemImage: "arrow.up.right.square") }
             } else if let client = store.installationReadClient, client.usesDeviceAuthentication,
-                      let destination = webLink(client.baseURL, fragment: "manage/settings/" + (page == .solar ? "site" : page.rawValue)) {
+                      let destination = installationWebLink(client.baseURL, fragment: "manage/settings/" + (page == .solar ? "site" : page.rawValue)) {
                 Link(destination: destination) { Label("Open settings in browser", systemImage: "safari") }
             }
         } header: {
@@ -484,15 +484,6 @@ struct InstallationView: View {
             }
         }
         .listRowBackground(themeColor(theme.panel))
-    }
-
-    private func webLink(_ url: URL, fragment: String) -> URL? {
-        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        parts.user = nil
-        parts.password = nil
-        parts.query = nil
-        parts.fragment = fragment
-        return parts.url
     }
 
     private func coordinate(_ value: Double?) -> String? {
@@ -934,7 +925,7 @@ private extension InstallationView {
 
     @ViewBuilder func browserSection() -> some View {
         if let client = store.installationReadClient,
-           let url = webLink(client.baseURL, fragment: "manage/settings/" + (page == .contract ? "prices" : "ev")) {
+           let url = installationWebLink(client.baseURL, fragment: "manage/settings/" + (page == .contract ? "prices" : "ev")) {
             Section {
                 Link(destination: url) { Label("Open settings in browser", systemImage: "safari") }
             } footer: {
@@ -945,4 +936,13 @@ private extension InstallationView {
             }.listRowBackground(themeColor(theme.panel))
         }
     }
+}
+
+func installationWebLink(_ url: URL, fragment: String) -> URL? {
+    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+    parts.user = nil
+    parts.password = nil
+    parts.query = nil
+    parts.fragment = fragment
+    return parts.url
 }

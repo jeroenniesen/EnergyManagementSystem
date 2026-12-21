@@ -27,6 +27,7 @@ OPERATE_PATHS = frozenset({
     "/api/plan-preferences",  # handler also requires a control-enabled admin phone
     "/api/settings",
     "/api/settings/house",
+    "/api/settings/house/peblar",
     "/api/setup/settings",
     "/api/ai/validate",
     "/api/chat",
@@ -102,6 +103,7 @@ _ADMIN_PREFIXES = ("/api/users", "/api/invites", "/api/remote")
 # whole process is the most privileged mutation there is — AND session-only (below): no machine or
 # access token may ever trigger a restart, only an interactive admin.
 ADMIN_PATHS = frozenset({
+    "/api/settings/house/peblar",
     "/api/export/package",
     # Two-role model: these sit behind Manage (HA wizard) or arm trading — configuration, so ADMIN.
     "/api/consumers/ha/test-connection",

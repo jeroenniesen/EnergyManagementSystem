@@ -2265,7 +2265,38 @@ public struct CarComparison: Codable, Equatable, Sendable {
     public let sessions: [Session]
 }
 
+/// Money in cents. Nil is unknown, including unmatched meter windows.
+public struct ChargingCosts: Codable, Equatable, Sendable {
+    public struct Session: Codable, Equatable, Sendable {
+        public let end, state: String
+        public let chargerWh, homewizardWh, jouloWh, fee, cost: Int?
+        public var net: Int? {
+            guard let fee, let cost else { return nil }
+            let difference = cost.subtractingReportingOverflow(fee)
+            return difference.overflow ? nil : difference.partialValue
+        }
+    }
+
+    public struct Month: Codable, Equatable, Sendable {
+        public let month: String
+        public let localOnly: Bool?
+        public let wh, cost, fee, net: Int?
+        public let sessions: [Session]
+    }
+
+    public struct Position: Codable, Equatable, Sendable {
+        public let paid, payable, reserved: Int
+    }
+
+    public let status, access: String
+    public let asOf: String?
+    public let year: Int?
+    public let months: [Month]
+    public let position: Position?
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var chargingCosts: ChargingCosts?
     public var parallel: CarComparison?
     public var journey: CarJourney?
     public var chargingPhases: Int?

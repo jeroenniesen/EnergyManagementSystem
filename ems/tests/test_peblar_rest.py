@@ -193,3 +193,18 @@ def test_secrets_stay_out_of_repr_and_states(payloads):
     reading = reader.read()
     for text in (repr(reader), str(reader), repr(reading)):
         assert TOKEN not in text and IP not in text
+
+
+def test_read_write_grant_requires_opt_in_and_never_issues_commands(payloads):
+    payloads["health"]["AccessMode"] = "ReadWrite"
+    fake = Fake(payloads)
+    reader = PeblarRestReader(IP, TOKEN, transport=httpx.MockTransport(fake),
+                              observe_read_write=True)
+    assert reader.read().state == State.CHARGING
+    assert not reader.needs_read_only
+    assert len(fake.requests) == 4
+    assert all(r.method == "GET" and not r.content for r in fake.requests)
+    assert "Authorization" not in fake.requests[0].headers
+    payloads["health"]["AccessMode"] = "unknown"
+    assert reader.read().state == State.UNKNOWN
+    assert len(fake.requests) == 5

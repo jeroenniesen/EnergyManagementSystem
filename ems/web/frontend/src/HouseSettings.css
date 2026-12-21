@@ -190,7 +190,7 @@
 .hh-line > span {
   color: var(--muted);
 }
-.hh-line input[type="text"],
+.hh-line input:is([type="text"], [type="password"]),
 .hh-line select {
   margin-left: auto;
   max-width: 60%;
@@ -264,7 +264,7 @@
   .hh-wrap .hh-node {
     font-size: 14px;
   }
-  .hh-wrap .hh-line input[type="text"],
+  .hh-wrap .hh-line input:is([type="text"], [type="password"]),
   .hh-wrap .hh-line select {
     font-size: 16px;
     max-width: 100%;
@@ -273,4 +273,12 @@
   .hh-panel.hh-editor {
     padding: 12px;
   }
+}
+
+.hh-peblar {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.hh-peblar .hh-actions {
+  margin-top: 12px;
 }

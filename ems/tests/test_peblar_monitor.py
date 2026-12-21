@@ -280,3 +280,25 @@ def test_replug_waiting_for_authorization_starts_new_comparison():
     assert log.recent[0]["start"] == waiting.isoformat()
     assert log.recent[0]["charger_wh"] == 2000 and log.recent[0]["homewizard_wh"] == 2020
     assert log.recent[1]["homewizard_wh"] is None
+
+
+def test_archive_reloads_valid_rows_without_observation_and_completes_old_meter_window():
+    async def run():
+        storage = AsyncMock()
+        t = datetime.now(UTC) - timedelta(minutes=15)
+        start = t.isoformat()
+        end = (t + timedelta(minutes=10)).isoformat()
+        row = dict(start=start, end=end, charger_wh=1500, homewizard_wh=None)
+        storage.all.return_value = {"charger.history.v1": [None, {"end": "invalid"}, row]}
+        history = AsyncMock()
+        history.meter_counters_between.return_value = [
+            {"meter": "car", "ts": start, "import_kwh": 10},
+            {"meter": "car", "ts": end, "import_kwh": 11.5},
+        ]
+        monitor = Monitor(Simulator(), storage, history)
+        await monitor.restore()
+        await monitor.poll()
+        assert len(monitor.archive) == 1
+        assert monitor.archive[0]["homewizard_wh"] == 1500
+        assert storage.set_many.await_args.args[0]["charger.history.v1"] == monitor.archive
+    asyncio.run(run())

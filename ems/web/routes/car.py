@@ -289,6 +289,14 @@ def build_router(ctx: AppContext) -> APIRouter:
         charger = getattr(request.app.state, "charger", None)
         if charger is not None:
             result["charger"] = charger.snapshot(datetime.now(UTC), ctx.settings_cache)
+        report = getattr(request.app.state, "charge_report", None)
+        # Historical transaction amounts and account-wide Joulo payouts are private.
+        if report is not None and can_operate:
+            result["charging_costs"] = {
+                **report.snapshot(datetime.now(UTC)),
+                "access": "blocked" if getattr(charger.reader, "needs_read_only", False)
+                else (charger.latest.access_mode or "unknown"),
+            }
         comparison = getattr(request.app.state, "ev_comparison", None)
         settings = ctx.settings_cache
         declared = bool(settings.get("ev.tibber_smart_charging"))

@@ -432,6 +432,27 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(HouseSnapshot.self, from: bytes)
     }
 
+    public func changePeblar(home: HouseSnapshot, disconnect: Bool = false,
+                             ip: String = "", token: String = "", observe: Bool = false) async throws {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !usesDeviceAuthentication, home.editable, home.peblar?.source == "local",
+              let revision = home.peblar?.revision else { throw RemoteAccessFailure.homeLoginRequired }
+        struct Change: Encodable {
+            let action: String
+            let revision: Int
+            let ip, token: String?
+            let observe: Bool?
+        }
+        let change = Change(action: disconnect ? "disconnect" : "connect", revision: revision,
+                            ip: disconnect ? nil : ip, token: disconnect ? nil : token,
+                            observe: disconnect ? nil : observe)
+        var request = URLRequest(url: url("api/settings/house/peblar"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(change)
+        _ = try await send(request)
+    }
+
     public func batteryOptions(_ draft: BatteryChoice? = nil) async throws -> BatteryOptions {
         var path = Self.optionsPath
         if let draft { path += "?mode=\(draft.mode.rawValue)&value=\(draft.value)" }

@@ -22,7 +22,12 @@ class Adapter:
 
 
 def _peblar(env: Mapping[str, str]) -> ChargerReader:
-    return PeblarRestReader(env.get("EMS_PEBLAR_IP", ""), env.get("EMS_PEBLAR_TOKEN", ""))
+    observe = env.get("EMS_PEBLAR_OBSERVE_READWRITE") == "1"
+    if observe:
+        _log.warning("Peblar GET-only monitoring enabled with potentially write-capable LAN token")
+    return PeblarRestReader(
+        env.get("EMS_PEBLAR_IP", ""), env.get("EMS_PEBLAR_TOKEN", ""), observe_read_write=observe
+    )
 
 
 ADAPTERS = {"peblar": Adapter("Peblar Business", _peblar, "peblar_wh")}
@@ -34,6 +39,7 @@ def configured_monitor(
     history: HistoryStore | None,
     *,
     env: Mapping[str, str] | None = None,
+    history_id: str | None = None,
 ) -> Monitor | None:
     if mode != "live":
         return None
@@ -54,11 +60,14 @@ def configured_monitor(
         # A failing optional adapter must not block startup or log its configuration.
         _log.warning("Read-only charger could not be initialized")
         reader = None
+    if isinstance(reader, PeblarRestReader) and history_id and len(history_id) == 64:
+        reader.identity = history_id
     return Monitor(
         reader,
         storage,
         history,
         driver=selected,
+        history_id=history_id,
         label=adapter.label,
         legacy_counter=adapter.legacy_counter,
     )
