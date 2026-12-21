@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-21
+
+- Connect a car in Settings → Car and charging on the web, iPhone and iPhone Duo.
+  Choose Tibber, save, then select Connect Tibber and grant read access as a
+  local administrator. The [setup guide](docs/vehicle-sources.md) explains
+  the one-time Tibber Data client registration.
+- See the last battery level and contact time when the car goes quiet.
+  A separate Peblar estimate can appear during the same charging session.
+  EMS excludes stale readings and estimates from planning.
+- EMS renews and stores the connection on the server and alerts you if
+  problems persist. Tibber continues to schedule charging.
+
 ## [0.33.0] - 2026-12-21
 
 - Open Settings → My home → Add meter or device on the web, iPhone or
