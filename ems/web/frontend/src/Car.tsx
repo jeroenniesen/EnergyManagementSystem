@@ -34,6 +34,7 @@ import {
   showAboveHouseWarning,
 } from "./carBatteryDraft";
 import { ChargerCard } from "./ChargerCard";
+import { CarTrial } from "./CarTrial";
 import { Journey } from "./Journey";
 import { CarCard, type CarPlanResp } from "./CarCard";
 import {
@@ -610,7 +611,9 @@ export function CarView({
     <section className="car-workspace" data-testid="car-view" data-density-surface="car">
       {summary?.journey && summary.soc && !summary.soc.stale && !summary.skip_today?.active &&
         <Journey key={summary.journey.recommended.ready_by} plan={summary.journey} data={summary}
-          canEdit={canOperate && summary.can_edit_departure !== false} refresh={()=>tripChanged(n=>n+1)}/>}
+          settings={onOpenSettings} canEdit={canOperate && summary.can_edit_departure !== false} refresh={()=>tripChanged(n=>n+1)}/>}
+      {summary?.parallel && (!summary.journey || !summary.soc || summary.soc.stale || summary.skip_today?.active) &&
+        <CarTrial data={summary} settings={onOpenSettings}/>}
       <div className="car-planning">
       {/* (a) The full car-charging card (same component as the dashboard, non-compact). Threads
           the same onOpenSettings this view already has (used below by the config-section link) so

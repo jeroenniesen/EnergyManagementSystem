@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-21
+
+- Compare charging under Tibber Smart Charging with an EMS trial plan on
+  the web and iPhone. Tibber keeps scheduling your car. EMS estimates
+  whole-home costs for the same amount of charging and explains which
+  departures could not be compared.
+- If you already use Smart Charging, confirm it in Car settings. Link an
+  automatic battery source, a read-only charger and a separate car meter
+  to collect comparisons. Selecting Tibber as a battery source alone
+  does not start the trial.
+- See charging current per phase where available and get guidance when
+  the Peblar REST API needs to be switched to read-only access.
+
 ## [0.29.0] - 2026-12-20
 
 - Compare battery modes in Settings → Battery on the web and iPhone. See expected

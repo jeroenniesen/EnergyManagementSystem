@@ -9,6 +9,7 @@ export type ChargerReading = {
   age_s?: number | null;
   observed_at: string | null;
   power_w?: number;
+  currents_ma?: number[] | null;
   session_wh?: number | null;
   limit_ma?: number;
   home_limit?: "detected" | "confirmed";
@@ -63,6 +64,8 @@ export function ChargerCard({ reading, needsLevel }: { reading: ChargerReading; 
       <p>{tr("Je laadpaal laat nu ruimte voor het stroomverbruik in huis.", "Your charger is leaving power available for your home.")}</p>}
     {live && reading.warning && <p>{tr("De laadpaal meldt een waarschuwing.", "The charger reports a warning.")}</p>}
     {needsLevel && <p>{tr("Vul hieronder de accustand van de auto in voor een actueel advies.", "Update the car battery level below for current advice.")}</p>}
+    {live && !reading.warning && reading.currents_ma?.length === 3 &&
+      <div>{tr("Laadstroom per fase", "Charging current per phase")} · {reading.currents_ma.map((v,i)=>"L"+(i+1)+" "+quantity(v,"A")).join(" · ")}</div>}
     <details>
       <summary>{tr("Meting en eerdere sessies", "Meter and recent sessions")}</summary>
       <p>{tr("EMS leest alleen mee. HomeWizard telt het autoverbruik in huis. De laadpaal meet geleverde energie, geen accupercentage.",

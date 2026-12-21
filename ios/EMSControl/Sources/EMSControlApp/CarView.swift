@@ -140,6 +140,10 @@ struct CarView: View {
 
     private func chargingPlan(showTrip: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            if ride == nil, let comparison = carPlan.parallel {
+                CarComparisonPanel(data: comparison, car: carPlan, stale: dashboardStore.isStale)
+                    .padding(16).residentPanel(theme)
+            }
             if let reading = carPlan.charger {
                 ChargerMeterCard(reading: reading, stale: dashboardStore.isStale,
                                  needsLevel: carPlan.enabled && (carPlan.needsAnchor == true || carPlan.soc?.stale == true),
@@ -282,6 +286,14 @@ private struct ChargerMeterCard: View {
                             metric(goalText("Bovengrens", "Upper limit"), "≈ " + quantity(limit, "kW"))
                         }
                     }
+                    if let phases = reading.currentsMa, phases.count == 3, reading.warning != true {
+                        Text(goalText("Laadstroom per fase", "Charging current per phase"))
+                            .font(.subheadline)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 18) { phaseValues(phases) }.fixedSize()
+                            VStack(alignment: .leading) { phaseValues(phases) }
+                        }.monospacedDigit()
+                    }
                     if reading.homeLimit == "confirmed" || reading.homeLimit == "detected" {
                         Text(goalText("Je laadpaal laat nu ruimte voor het stroomverbruik in huis.",
                                       "Your charger is leaving power available for your home."))
@@ -309,6 +321,12 @@ private struct ChargerMeterCard: View {
             .dashboardCard(theme)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("car.charger")
+        }
+    }
+
+    private func phaseValues(_ values: [Int]) -> some View {
+        ForEach(values.indices, id: \.self) { i in
+            Text("L" + String(i+1) + " · " + quantity(values[i], "A"))
         }
     }
 
@@ -1131,6 +1149,10 @@ private struct RideCard: View {
     }
 
     private var guidance: String {
+        if car.parallel?.declared == true {
+            return goalText("EMS rekent mee. Stel je vertrekdoel ook in Tibber in.",
+                            "EMS simulates. Set your departure goal in Tibber too.")
+        }
         if compare { return String(localized: "Preview only. Start charging yourself at the charger.") }
         if journey.limited == true { return String(localized: "The charger is limiting power. We use that lower limit.") }
         if let first = option.windows.first, state == "unplugged" {
@@ -1145,7 +1167,9 @@ private struct RideCard: View {
 
     var hero: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(connection + " · " + String(localized: "Advice only"), systemImage: "bolt.car")
+            Label(connection + " · " + (car.parallel?.declared == true
+                ? goalText("Tibber stuurt · EMS rekent mee", "Tibber controls · EMS simulates")
+                : String(localized: "Advice only")), systemImage: "bolt.car")
                 .font(.subheadline)
             Text(title).font(.title2.bold()).accessibilityIdentifier("car.trip")
             Text(subtitle).font(.subheadline)
@@ -1254,6 +1278,10 @@ private struct RideCard: View {
 
     var timeline: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let comparison = car.parallel {
+                CarComparisonPanel(data: comparison, car: car, stale: false)
+                Divider()
+            }
             Text("Until departure").font(.headline).accessibilityIdentifier("car.journey.timeline")
             if journey.pricesComplete != true { Text("Some prices are still unknown.").font(.footnote) }
             row("now", String(localized: "Now"), connection, soc, "clock")
@@ -1333,5 +1361,172 @@ private struct RideCable: Shape {
         path.addCurve(to: CGPoint(x: 121, y: 221), control1: CGPoint(x: 126, y: 135), control2: CGPoint(x: 73, y: 217))
         path.addCurve(to: CGPoint(x: 158, y: 135), control1: CGPoint(x: 169, y: 225), control2: CGPoint(x: 126, y: 147))
         return path.applying(CGAffineTransform(scaleX: rect.width / 640, y: rect.height / 277))
+    }
+}
+
+private struct CarComparisonPanel: View {
+    let data: CarComparison
+    let car: CarPlanSnapshot
+    let stale: Bool
+    @State private var selected = ""
+    @State private var connections = false
+    private var one: CarComparison.Session? { data.sessions.first { $0.id == selected } }
+    private var rows: [CarComparison.Session] {
+        (one.map { [$0] } ?? data.sessions).filter { $0.comparable }
+    }
+    private func time(_ iso: String) -> String {
+        guard let date = ISOTimestamp.parse(iso) else { return "—" }
+        let fmt = DateFormatter()
+        fmt.timeZone = car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        fmt.setLocalizedDateFormatFromTemplate("d MMM HHmm")
+        return fmt.string(from: date)
+    }
+    private func amount(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.precision(.fractionLength(1))) + " kWh"
+    }
+    private var connected: Bool {
+        !stale && car.charger?.fresh(at: Date()) == true && car.charger?.warning != true
+    }
+    private var status: String {
+        if stale { return goalText("Wachten op actuele gegevens.", "Waiting for fresh data.") }
+        if !data.declared {
+            return goalText("Gebruik je Slim laden via Tibber? Bevestig dit bij Instellingen → Auto en laden.",
+                            "Using Tibber Smart Charging? Confirm in Settings → Car and charging.")
+        }
+        if !car.enabled { return goalText("Zet laadadvies aan.", "Enable charging advice.") }
+        if data.needsReadOnly == true {
+            return goalText("Zet de Peblar REST API op Alleen lezen. EMS stuurt nog geen token.",
+                            "Set the Peblar REST API to ReadOnly. EMS is withholding the token.")
+        }
+        if !connected { return goalText("Wachten op de laadpaal.", "Waiting for the charger.") }
+        if !data.meter { return goalText("Koppel een aparte autometer.", "Connect a separate car meter.") }
+        if data.source == "manual" || car.soc?.sourceLabel == nil || car.soc?.stale == true {
+            return goalText("Een actuele, automatische accustand is nodig.", "A fresh automatic battery reading is required.")
+        }
+        if car.charger?.state == "unplugged" { return goalText("Sluit de auto aan.", "Plug in your car.") }
+        if data.fuse == nil || data.fuse == "unset" {
+            return goalText("Controleer de hoofdzekering in Mijn huis.", "Check the main fuse in My home.")
+        }
+        return data.tracking ? goalText("Proef loopt tot vertrek.", "Trial running until departure.")
+            : goalText("Wachten op een volledig plan vóór de laadstart.", "Waiting for a complete plan before charging starts.")
+    }
+    private func reason(_ key: String) -> String {
+        switch key {
+        case "limit": return goalText("De netgrens zou worden overschreden.", "Grid limit would be exceeded.")
+        case "energy": return goalText("De geladen hoeveelheden verschillen.", "Different amounts delivered.")
+        case "goal": return goalText("Vertrekdoel niet bevestigd.", "Departure goal unconfirmed.")
+        case "battery": return goalText("De thuisbatterij leverde stroom tijdens het laden.", "Home battery discharged while charging.")
+        case "price": return goalText("Tarieven ontbreken.", "Missing prices.")
+        case "changed": return goalText("Aansluiting of doel gewijzigd.", "Connection or goal changed.")
+        default: return goalText("Metingen ontbreken of wijken af.", "Incomplete or inconsistent readings.")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack { heading; Spacer(); toggle }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { heading; toggle }
+            }
+            if connections {
+                setup
+            } else {
+                if !data.sessions.isEmpty { picker }
+                if let reasonKey = one?.reason {
+                    Text(goalText("Niet meegeteld. ", "Excluded. ") + reason(reasonKey))
+                    if reasonKey == "energy" {
+                        Text("Tibber " + amount(one?.measuredKwh) + " · EMS " + amount(one?.plannedKwh))
+                    }
+                } else if !rows.isEmpty {
+                    totals
+                }
+                if data.declared && one == nil {
+                    Text("\(rows.count) " + goalText("vergelijkbaar · streef naar 3", "comparable · aim for 3")
+                         + " · \(data.sessions.count - rows.count) " + goalText("uitgesloten", "excluded"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Text(status).font(.footnote).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("car.parallel")
+    }
+    private var heading: some View {
+        Text(connections ? goalText("Koppelingen", "Connections") : goalText("Vergelijk met Tibber", "Compare with Tibber"))
+            .font(.headline)
+    }
+    private var toggle: some View {
+        Button(connections ? goalText("Terug", "Back") : goalText("Koppelen", "Connect")) {
+            connections.toggle()
+        }.buttonStyle(.bordered)
+    }
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text((car.charger?.label ?? goalText("Laadpaal", "Charger")) + " · " +
+                 (connected ? goalText("Alleen lezen", "Read only") : goalText("Geen meting", "No reading")))
+            if !connected {
+                Text(goalText("Controleer op de EMS-server het adres, het token en de leesmodus van de laadpaal.",
+                              "Check the address, token and read-only mode on the EMS server."))
+            }
+            Text((car.soc?.sourceLabel ?? goalText("Geen automatische meting", "No automatic reading"))
+                 + " · " + (car.soc?.anchorTs.map(time) ?? "—"))
+            Text(goalText("Koppel de auto op de EMS-server via Tibber Data of Home Assistant. Kies de bron bij Auto en laden.",
+                          "Link your car on the EMS server via Tibber Data or Home Assistant. Select the source in Car and charging."))
+            Text(goalText("Hoofdzekering", "Main fuse") + " · " + (data.fuse == "unset" ? "—" : data.fuse ?? "—"))
+            Text(data.balancing ? goalText("Load balancing opgegeven. De laadpaal regelt de stroom.",
+                                          "Load balancing declared. The charger controls the current.")
+                 : goalText("Geen load balancing opgegeven.", "Load balancing not declared."))
+        }.font(.subheadline)
+    }
+    private var picker: some View {
+        Picker(goalText("Vertrek", "Departure"), selection: Binding(
+            get: { one?.id ?? "" }, set: { selected = $0 }
+        )) {
+            Text(goalText("Recente vertrekken", "Recent departures")).tag("")
+            ForEach(data.sessions) { s in
+                Text(time(s.departure) + " · " + s.target.formatted() + "%" + (s.comparable ? "" : " (—)")).tag(s.id)
+            }
+        }.pickerStyle(.menu)
+    }
+    private func track(_ name: String, _ cost: Double, _ maximum: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            LabeledContent(name, value: cost.formatted(.currency(code: "EUR")))
+            if maximum > 0 {
+                ProgressView(value: cost, total: maximum).tint(color).accessibilityHidden(true)
+            }
+        }
+    }
+    private var totals: some View {
+        let measured = rows.compactMap { $0.measuredEur }.reduce(0, +)
+        let planned = rows.compactMap { $0.plannedEur }.reduce(0, +)
+        let diff = ((measured - planned) * 100).rounded() / 100
+        let peak = min(measured, planned) < 0 ? 0 : max(measured, planned)
+        let direction = diff > 0 ? goalText("lager met EMS", "less with EMS") : goalText("hoger met EMS", "more with EMS")
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(diff == 0 ? goalText("Gelijke kosten", "Same cost")
+                : abs(diff).formatted(.currency(code: "EUR")) + " " + direction).font(.title2.bold())
+            track(goalText("Tibber · gemeten verbruik", "Tibber · actual use"), measured, peak, .blue)
+            track(goalText("EMS · simulatie", "EMS · simulation"), planned, peak, .mint)
+            DisclosureGroup(goalText("Hoe berekend?", "How is this calculated?")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(goalText("Geschatte stroomkosten thuis inclusief teruglevering. Zelfde tarieven en gemeten thuisbatterij. Slim laden is door jou opgegeven.",
+                                  "Estimated whole-home cost including exports. Same rates and measured battery. Smart Charging is self-reported."))
+                    Text(goalText("Bij maximaal 5% verschil schalen we de grootste laadbeurt terug. De thuisbatterij kan in werkelijkheid anders reageren.",
+                                  "For differences up to 5%, we scale down the larger charge. The home battery may respond differently in practice."))
+                    ForEach(rows) { s in
+                        Text(time(s.departure) + " · " + s.target.formatted() + "%").bold()
+                        if let a = s.measuredKwh, let b = s.plannedKwh {
+                            Text(goalText("Vergelijkingsbasis", "Compared volume") + " · " + amount(min(a,b)))
+                        }
+                        Text("Tibber · " + amount(s.measuredKwh) + " · ☀ " + amount(s.measuredSolar))
+                        Text("EMS · " + amount(s.plannedKwh) + " · ☀ " + amount(s.plannedSolar))
+                        if let a = s.measuredStart, let b = s.plannedStart {
+                            Text("Start · Tibber " + time(a) + " · EMS " + time(b))
+                        }
+                    }
+                }.font(.footnote)
+            }
+        }.monospacedDigit()
     }
 }

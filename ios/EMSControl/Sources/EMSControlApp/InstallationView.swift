@@ -874,6 +874,12 @@ private extension InstallationView {
     @ViewBuilder func car(_ model: InstallationSettings) -> some View {
         Section {
             if model.selection(.advice)?.bool != nil { toggle(.advice, "Charging advice", model) }
+            if model.selection(.tibberSmart)?.bool != nil {
+                toggle(.tibberSmart, LocalizedStringKey(goalText("Ik gebruik Slim laden via Tibber", "I use Tibber Smart Charging")), model)
+                Text(goalText("EMS vergelijkt alleen. Zet dit uit zodra Tibber het laden niet meer regelt.",
+                              "EMS only compares. Turn this off when Tibber stops managing charging."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if let current = model.selection(.carSource)?.string {
                 Picker(goalText("Bron van de accustand", "Car battery source"), selection: Binding(
                     get: { current },

@@ -148,6 +148,7 @@ class Monitor:
         self.reader = reader
         self.storage = storage
         self.history = history
+        self.connection_epoch = 0
         self.log = SessionLog()
         self.latest = Reading(State.UNKNOWN)
         self.at: datetime | None = None
@@ -170,6 +171,11 @@ class Monitor:
             return
         sample = await asyncio.to_thread(self.reader.read)
         now = datetime.now(UTC)
+        if (sample.state not in (State.CONNECTED, State.CHARGING)
+                or sample.warnings or sample.errors or sample.total_wh is None
+                or self.at is None or (now - self.at).total_seconds() >= MAX_AGE
+                or (self.latest.total_wh is not None and sample.total_wh < self.latest.total_wh)):
+            self.connection_epoch += 1
         self.latest = sample
         if sample.state in (State.UNKNOWN, State.OFFLINE):
             return
@@ -213,6 +219,7 @@ class Monitor:
                 try:
                     await self.poll()
                 except Exception:
+                    self.connection_epoch += 1
                     self.latest = Reading(State.UNKNOWN)
                     _log.warning("Charger observation unavailable")
                 try:
@@ -258,6 +265,7 @@ class Monitor:
         return {
             **result,
             "power_w": r.power_w,
+            "currents_ma": r.currents_ma if not r.warnings else None,
             "session_wh": r.session_wh if confirmed else None,
             "capacity_w": (
                 round(230 * (1 if r.forced_single else r.phase_count) * r.effective_ma / 1000)

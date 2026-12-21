@@ -3,6 +3,17 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testTibberComparisonIsOptionalAndKeepsExclusions() throws {
+        let json = #"{"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":false,"meter":true,"reader":true,"balancing":true,"sessions":[{"departure":"a","target":80,"measured_eur":2,"planned_eur":3,"measured_kwh":10},{"departure":"b","target":80,"reason":"gap"}]}}"#
+        let plan = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(plan.parallel?.sessions.map { $0.comparable }, [true, false])
+        XCTAssertEqual(plan.parallel?.sessions.first?.measuredKwh, 10)
+        XCTAssertNil(CarPlanSnapshot.empty.parallel)
+        var s = InstallationSettings(values: ["ev.tibber_smart_charging": .bool(false)], defaults: [:], access: .admin)
+        s.select(.tibberSmart, .bool(true))
+        XCTAssertEqual(s.changes(for: .car, winter: true), ["ev.tibber_smart_charging": .bool(true)])
+    }
+
     func testVehicleBatteryOptionalSourceAndOfflineReading() throws {
         let reading = Data(#"{"enabled":true,"soc":{"soc_pct":0,"source_label":"Tibber"},"charging_phases":3,"minimum_kw":4.14}"#.utf8)
         let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: reading)

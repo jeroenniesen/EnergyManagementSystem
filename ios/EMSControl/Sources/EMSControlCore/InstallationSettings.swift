@@ -68,6 +68,7 @@ public enum InstallationChoice: String, CaseIterable, Sendable {
     case advice = "ev.advice_enabled"
     case carModel = "ev.car_id"
     case gridFuse = "control.grid_fuse"
+    case tibberSmart = "ev.tibber_smart_charging"
     case carSource = "ev.soc_source"
     case export = "prices.export_price_model"
 }
@@ -79,7 +80,7 @@ public enum InstallationPage: String, CaseIterable, Sendable {
         switch self {
         case .battery: [.watch, .operate, .nightlyFull]
         case .contract: [.export]
-        case .car: [.advice, .carSource, .carModel]
+        case .car: [.advice, .carSource, .tibberSmart, .carModel]
         case .meters: [.loadBalancing, .gridFuse]
         default: []
         }
@@ -179,7 +180,7 @@ public struct InstallationSettings: Sendable {
         guard access == .admin || editablePlanKeys.contains(key.rawValue), choices[key] != nil else { return false }
         switch key {
         case .watch, .operate: return access == .admin && choices[key]?.bool != nil
-        case .advice, .loadBalancing, .nightlyFull: return choices[key]?.bool != nil
+        case .advice, .tibberSmart, .loadBalancing, .nightlyFull: return choices[key]?.bool != nil
         case .gridFuse, .carModel, .carSource, .export: return choices[key]?.string != nil
         }
     }

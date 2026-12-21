@@ -1,0 +1,12 @@
+.ev-trial {display:grid;gap:12px;padding:18px;margin-block-end:16px;background:var(--panel);border-radius:20px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ride .ev-trial {padding:0 0 16px;border-bottom:1px solid var(--line);border-radius:0}
+.ev-trial .ride-between {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.ev-trial small,.ev-trial p {color:var(--muted);line-height:1.45;margin:0}
+.ev-trial button,.ev-trial select {border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--text);min-height:44px;font:inherit;padding:5px 12px;max-width:100%;min-width:0}
+.ev-trial button,.ev-trial summary {color:var(--accent);cursor:pointer}
+.ev-trial details>div {margin-top:12px}
+.ev-trial summary {padding-block:10px}
+.ev-trial .trial-total {font-size:1.45rem;letter-spacing:-.03em}
+.trial-track {height:7px;background:var(--line);border-radius:9px;margin-top:8px}
+.trial-track i {display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.ev-trial .trial-total+div .trial-track i {background:var(--muted)}

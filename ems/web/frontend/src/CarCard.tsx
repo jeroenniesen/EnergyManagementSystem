@@ -86,6 +86,7 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  parallel?: import("./CarTrial").Parallel;
   journey?: import("./Journey").JourneyData;
   next_trip_supported?: boolean;
   charger?: import("./ChargerCard").ChargerReading;
