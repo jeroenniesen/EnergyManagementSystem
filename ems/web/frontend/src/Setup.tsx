@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { BatteryPreview } from "./HouseDevices";
 import { apiFetch } from "./auth";
 import { SETUP_CHECKLIST } from "./labels";
 import {
@@ -139,6 +140,15 @@ export function Setup({ onOpenSettings, onDone }: Props) {
   const [fetchGen, setFetchGen] = useState(0);
   const [batteryOpen, setBatteryOpen] = useState(false);
   const [batteryIp, setBatteryIp] = useState("");
+  const [existingExtra, setExistingExtra] = useState<string>();
+  const [extraEdit, setExtraEdit] = useState<string>();
+  const extraIps = extraEdit ?? existingExtra ?? "";
+  const [deviceIps, setDeviceIps] = useState<Record<string, string>>({});
+  const [inspection, setInspection] = useState("");
+  const [verified, setVerified] = useState("");
+  const addresses = [batteryIp, extraIps].join(",").split(",").map(ip => ip.trim()).filter(Boolean).join(",");
+  const clusterChanged = (extraEdit !== undefined && extraEdit !== existingExtra) ||
+    (!!extraIps.trim() && batteryIp.trim() !== deviceIps["battery.indevolt_ip"]);
   const [p1Ip, setP1Ip] = useState("");
   const [settingsP1, setSettingsP1] = useState("");
   const [wizardPhase, setWizardPhase] = useState<BatteryWizardPhase>("form");
@@ -180,7 +190,6 @@ export function Setup({ onOpenSettings, onDone }: Props) {
   const [evLater, setEvLater] = useState(() => readLocalFlag(SETUP_EV_LATER_KEY));
   const [prefillSolarIp, setPrefillSolarIp] = useState("");
   const [prefillCarIp, setPrefillCarIp] = useState("");
-  const [deviceIps, setDeviceIps] = useState<Record<string, string>>({});
   const focusPendingRef = useRef(readSessionFlag(SETUP_FOCUS_KEY));
 
   const retry = useCallback(() => setFetchGen((g) => g + 1), []);
@@ -234,6 +243,8 @@ export function Setup({ onOpenSettings, onDone }: Props) {
       const b = await r.json();
       const val = String(b.values?.["meters.p1_ip"] ?? "");
       setSettingsP1(val);
+      setExistingExtra(String(b.values?.["battery.indevolt_ips_extra"] ?? ""));
+      setBatteryIp(prev => prev || String(b.values?.["battery.indevolt_ip"] ?? ""));
       const ips: Record<string, string> = {};
       for (const k of DEVICE_IP_KEYS) {
         const v = String(b.values?.[k] ?? "").trim();
@@ -262,6 +273,10 @@ export function Setup({ onOpenSettings, onDone }: Props) {
 
   useEffect(() => {
     const step = readPersistedSetupStep();
+    if (step === "house-battery") {
+      setBatteryOpen(true);
+      void refreshRestartCapability();
+    }
     if (step === "battery") {
       setBatteryOpen(true);
       setBatteryIp(readPersistedBatteryIp());
@@ -605,6 +620,20 @@ export function Setup({ onOpenSettings, onDone }: Props) {
     setClientHint(null);
     setSaveError(null);
     const payload = buildBatteryLinkPayload(batteryIp, p1Ip, settingsP1);
+    if (clusterChanged) {
+      const extras = extraIps.split(",").map(ip => ip.trim()).filter(Boolean);
+      if (!extras.length || existingExtra === undefined || extras.some(ip => privateIpv4Hint(ip)) ||
+          new Set([...extras, batteryIp.trim()]).size !== extras.length + 1) {
+        setClientHint("Controleer de extra torens. Gebruik voor elke toren een eigen lokaal IP-adres.");
+        return;
+      }
+      if (verified !== addresses || inspection !== addresses) {
+        setInspection(addresses);
+        setClientHint("Controleer eerst of deze torens bij dezelfde thuisaccu horen. Sla daarna opnieuw op.");
+        return;
+      }
+      payload["battery.indevolt_ips_extra"] = extras.join(", ");
+    }
     try {
       const r = await apiFetch("/api/setup/settings", {
         method: "POST",
@@ -618,8 +647,8 @@ export function Setup({ onOpenSettings, onDone }: Props) {
         setSaveError(String(errMsg));
         return;
       }
-      persistSetupStep("battery");
       persistBatteryIp(batteryIp);
+      persistSetupStep("battery");
       if (b.restart_required) {
         if (restartAvailable?.available === false) {
           setWizardPhase("manual_restart");
@@ -1007,9 +1036,18 @@ export function Setup({ onOpenSettings, onDone }: Props) {
                           type="text"
                           autoComplete="off"
                           value={batteryIp}
-                          onChange={(e) => setBatteryIp(e.target.value)}
+                          onChange={(e) => { setBatteryIp(e.target.value); setInspection(""); setVerified(""); }}
                           placeholder="192.168.1.50"
                         />
+                        <label className="setup-field-label" htmlFor="setup-extra-towers">Extra torens (optioneel, gescheiden door komma’s)</label>
+                        <input id="setup-extra-towers" className="setup-field-input" type="text"
+                          autoComplete="off" disabled={existingExtra === undefined} value={extraIps}
+                          onChange={e => { setExtraEdit(e.target.value); setInspection(""); setVerified(""); }} />
+                        <button type="button" className="btn secondary" disabled={!batteryIp.trim()}
+                          onClick={() => setInspection(addresses)}>
+                          Instellingen uitlezen
+                        </button>
+                        {inspection && <div className="hh-wrap"><BatteryPreview key={inspection} addresses={inspection} onVerified={setVerified}/></div>}
                         {showP1 && (
                           <>
                             <label className="setup-field-label" htmlFor="setup-p1-ip">

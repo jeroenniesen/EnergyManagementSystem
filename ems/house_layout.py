@@ -93,6 +93,7 @@ def seed(settings: dict, label: str | None, power: dict) -> Layout:
                 source="ev" if meter else "charger",
                 witness="charger" if meter and label else "",
                 balancing=settings.get(BALANCE) is True,
+                scope="grid" if settings.get(BALANCE) is True else "",
             )
         )
     return Layout(nodes=nodes)

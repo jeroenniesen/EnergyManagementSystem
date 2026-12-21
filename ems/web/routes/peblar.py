@@ -9,11 +9,14 @@ from uuid import uuid4
 
 from fastapi import HTTPException, Request
 
+from ems.house_layout import BALANCE
+from ems.house_layout import KEY as HOUSE
 from ems.settings import PEBLAR_CONNECTION as KEY
 from ems.settings import PEBLAR_TOKEN as TOKEN
 from ems.sources.charger import State
 from ems.sources.peblar_rest import PeblarRestReader
 from ems.storage.settings import SettingsConflict
+from ems.web.routes.house_import import review
 
 _log = logging.getLogger(__name__)
 
@@ -89,8 +92,7 @@ def check(ip, token, observe):
         reader.close()
 
 
-def register(router, storage, audit, admin):
-    lock = asyncio.Lock()
+def register(router, storage, audit, admin, settings, evidence, lock):
 
     @router.post("/api/settings/house/peblar")
     async def pair(request: Request):
@@ -112,30 +114,50 @@ def register(router, storage, audit, admin):
             if not isinstance(body, dict) or type(body.get("revision")) is not int:
                 raise ValueError
             action = body.get("action")
-            if action not in ("connect", "disconnect"):
+            if action not in ("connect", "disconnect", "inspect", "pair"):
                 raise ValueError
         except (ValueError, RecursionError):
             raise HTTPException(422, "invalid_request") from None
+        importing = action in ("inspect", "pair")
+        data = await evidence(request) if importing else None
+        if action != "disconnect":
+            if connection(await storage.all()).get("revision", 0) != body["revision"]:
+                raise HTTPException(409, "connection_changed")
+            ip, token = body.get("ip"), body.get("token")
+            observe = body.get("observe") is True
+            initial, identity = await asyncio.to_thread(check, ip, token, observe)
+        else:
+            initial = None
         async with lock:
             saved = await storage.all()
-            previous = saved.get(KEY)
             old = connection(saved)
             if old.get("revision", 0) != body["revision"]:
                 raise HTTPException(409, "connection_changed")
             record = {"revision": body["revision"] + 1}
-            initial = None
             values = {KEY: record}
-            if action == "connect":
-                ip, token = body.get("ip"), body.get("token")
-                observe = body.get("observe") is True
-                initial, identity = await asyncio.to_thread(check, ip, token, observe)
+            if action != "disconnect":
+                if importing:
+                    proposal = review(body, saved, settings, data, initial[0], identity)
+                    if action == "inspect":
+                        return proposal
+                    if proposal is not None:
+                        values[HOUSE] = proposal
                 # With no serial number, never mix counters across separate pairings.
                 history = identity or uuid4().hex
                 values[TOKEN] = token
                 record.update(ip=ip, history=history, observe=observe)
             try:
                 await storage.set_many(
-                    values, remove=() if TOKEN in values else (TOKEN,), expected={KEY: previous}
+                    values,
+                    remove=() if TOKEN in values else (TOKEN,),
+                    expected={
+                        k: saved.get(k)
+                        for k in (
+                            (KEY, HOUSE, BALANCE, "ev.circuit_a", "control.grid_fuse")
+                            if importing
+                            else (KEY,)
+                        )
+                    },
                 )
             except SettingsConflict:
                 raise HTTPException(409, "connection_changed") from None
@@ -145,8 +167,12 @@ def register(router, storage, audit, admin):
                 restore = {KEY: old or {"revision": 0}}
                 if TOKEN in saved:
                     restore[TOKEN] = saved[TOKEN]
+                if HOUSE in values and HOUSE in saved:
+                    restore[HOUSE] = saved[HOUSE]
                 await storage.set_many(
-                    restore, remove=() if TOKEN in restore else (TOKEN,), expected={KEY: record}
+                    restore,
+                    remove=tuple(k for k in (TOKEN, HOUSE) if k in values and k not in restore),
+                    expected={k: values[k] for k in (KEY, HOUSE) if k in values},
                 )
                 await state.replace_charger(restore)
                 raise HTTPException(503, "monitor_unavailable") from None

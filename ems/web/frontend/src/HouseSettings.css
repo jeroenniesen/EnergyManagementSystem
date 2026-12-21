@@ -137,6 +137,7 @@
   flex-shrink: 0;
 }
 .hh-wrap .hh-node[data-current="true"],
+.hh-node[data-found="true"],
 .hh-note {
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
@@ -281,4 +282,70 @@
 }
 .hh-peblar .hh-actions {
   margin-top: 12px;
+}
+.hh-wrap .hh-add {
+  width: 100%;
+  border: 1px solid var(--accent);
+  border-radius: 24px;
+  min-height: 44px;
+  justify-content: center;
+  margin-top: 12px;
+}
+.hh-devices {
+  container-type: inline-size;
+}
+.hh-options,
+.hh-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.hh-devices .hh-node {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  gap: 10px;
+}
+.hh-devices .hh-node svg {
+  padding: 8px;
+  box-sizing: content-box;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.hh-options button:is([data-device="solar"], [data-device="heat"]) svg {
+  color: var(--text);
+  background: color-mix(in srgb, orange 18%, transparent);
+}
+.hh-devices .hh-node small {
+  margin-top: 4px;
+}
+.hh-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.hh-stats div {
+  border-radius: 14px;
+  padding: 10px;
+  font-size: 13px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 10%, var(--panel));
+}
+.hh-stats b {
+  display: block;
+  font-size: 16px;
+  color: var(--text);
+}
+.hh-devices summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  padding: 10px 0;
+}
+.hh-devices .hh-primary {
+  width: 100%;
+  margin: 12px 0;
+}
+@container (max-width: 380px) {
+  .hh-options {
+    grid-template-columns: 1fr;
+  }
 }

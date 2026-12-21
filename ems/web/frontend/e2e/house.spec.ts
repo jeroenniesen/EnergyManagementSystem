@@ -142,6 +142,7 @@ for (const width of [390, 1440]) {
           json: {
             ...data,
             editable: true,
+            commissioning: true,
             peblar: {
               source: "local",
               revision: linked ? 1 : 0,
@@ -161,27 +162,60 @@ for (const width of [390, 1440]) {
           expect(body.ip).toBe("192.168.10.77");
           expect(body.token).toBe("t".repeat(64));
           if (!body.observe) return route.fulfill({ status: 412, json: {} });
+          if (body.action === "inspect")
+            return route.fulfill({
+              json: {
+                proof: "example",
+                phases: 3,
+                limit_ma: 8000,
+                power_w: 0,
+                balance: false,
+                scope: "",
+                ev: true,
+                primary: "ev",
+                circuit_a: 16,
+                fuse: "3x25",
+              },
+            });
+          expect(body.action).toBe("pair");
+          expect(body.same_meter).toBe(true);
+          expect(body.proof).toBe("example");
           linked = true;
         }
         await route.fulfill({ json: { ok: true } });
       });
       await page.goto("/#manage/settings/house");
       const panel = page.locator(".hh-peblar");
-      const connect = panel.getByRole("button", {
-        name: /Connect charger|Laadpaal koppelen/,
+      const add = page.getByRole("button", {
+        name: /Add meter or device|Meter of apparaat toevoegen/i,
       });
-      await connect.click();
+      await add.click();
+      await page
+        .locator(".hh-options")
+        .getByRole("button", { name: /Peblar Business/ })
+        .click();
       await panel.locator("input[type=text]").fill("192.168.10.77");
       const token = panel.locator("input[type=password]");
       await token.fill("t".repeat(64));
       const submit = panel.getByRole("button", {
-        name: /Test and connect|Testen en koppelen/,
+        name: /Read settings|Instellingen ophalen/,
       });
       await submit.click();
       await expect(panel.getByRole("alert")).toBeVisible();
       await expect(submit).toBeDisabled();
       await panel.getByRole("checkbox").check();
       await submit.click();
+      await expect(panel).toContainText("8 A");
+      await expect(panel).toContainText("0 W");
+      expect(linked).toBe(false);
+      await panel.getByRole("button", { name: /No, this|Nee, dit/ }).click();
+      await expect(panel).toContainText(/Not linked|Niet gekoppeld/);
+      expect(attempts).toBe(2);
+      await panel.getByRole("button", { name: /Back|Terug/ }).click();
+      await submit.click();
+      await panel
+        .getByRole("button", { name: /Yes, connect|Ja, koppelen/ })
+        .click();
       await expect(panel).toContainText("192.168.10.77");
       await panel.getByRole("button", { name: /Manage|Beheren/ }).click();
       await expect(token).toHaveValue("");
@@ -192,8 +226,78 @@ for (const width of [390, 1440]) {
       await panel
         .getByRole("button", { name: /Disconnect|Ontkoppelen/ })
         .click();
-      await expect(connect).toBeVisible();
-      expect(attempts).toBe(3);
+      await expect(panel).toHaveCount(0);
+      expect(attempts).toBe(5);
+    },
+  );
+}
+
+for (const width of [360, 1440]) {
+  test(
+    "Read tower settings before prefilling capacity at " + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await page.route("**/api/settings/house", async (route) => {
+        if (route.request().method() === "POST") {
+          expect(route.request().postDataJSON()).toEqual({
+            action: "battery_preview",
+          });
+          return route.fulfill({
+            json: {
+              towers: [
+                {
+                  ip: "192.168.10.21",
+                  role: "none",
+                  capacity_kwh: 5.4,
+                  soc_pct: 0,
+                  ac_limit_w: 1800,
+                },
+              ],
+              total_kwh: 5.4,
+              ems: {
+                usable_kwh: 10.8,
+                max_charge_w: 1800,
+                max_discharge_w: 1800,
+                min_reserve_soc: 5,
+              },
+            },
+          });
+        }
+        const response = await route.fetch();
+        await route.fulfill({
+          json: {
+            ...(await response.json()),
+            editable: true,
+            commissioning: true,
+            peblar: { source: "local", revision: 0 },
+          },
+        });
+      });
+      await page.goto("/#manage/settings/house");
+      await page
+        .getByRole("button", {
+          name: /Add meter or device|Meter of apparaat toevoegen/i,
+        })
+        .click();
+      await page
+        .locator(".hh-options")
+        .getByRole("button", { name: /Indevolt/ })
+        .click();
+      const panel = page.locator(".hh-devices");
+      await expect(panel).toContainText("5.4 kWh");
+      await expect(panel).toContainText("10.8 kWh");
+      await panel.locator("summary").click();
+      await expect(panel).toContainText("1800 W");
+      expect(
+        await panel.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(2);
+      await panel.getByRole("checkbox").check();
+      await panel
+        .getByRole("button", { name: /Fill in capacity|Capaciteit invullen/ })
+        .click();
+      await expect(
+        page.getByTestId("field-battery.usable_kwh").locator("input"),
+      ).toHaveValue("5.4");
     },
   );
 }

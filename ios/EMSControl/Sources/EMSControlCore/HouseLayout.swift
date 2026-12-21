@@ -164,3 +164,46 @@ public struct HouseSnapshot: Decodable, Sendable {
         if action != .preview { draft = action == .draft }
     }
 }
+
+public struct ChargerReview: Decodable, Sendable {
+    public let proof, fuse, primary, scope: String
+    public let phases, limitMa, powerW: Int
+    public let circuitA: Double?
+    public let balance, ev: Bool
+    public let conflict: String?
+}
+
+public struct BatteryReview: Decodable, Sendable {
+    public struct Tower: Decodable, Sendable {
+        public let ip: String
+        public let role: String?
+        public let capacityKwh, socPct, chargeW, acLimitW, outputW, backupSoc: Double?
+        public let meterConnected: Bool?
+    }
+    public struct Settings: Decodable, Sendable {
+        public let usableKwh, maxChargeW, maxDischargeW, minReserveSoc: Double?
+    }
+    public let towers: [Tower]
+    public let totalKwh: Double?
+    public let ems: Settings
+
+    public static var demo: Self {
+        Self(towers: [Tower(ip: "192.0.2.20", role: "none", capacityKwh: 5.4, socPct: 60,
+                            chargeW: 2000, acLimitW: 1600, outputW: 2000, backupSoc: 10,
+                            meterConnected: true)],
+             totalKwh: 5.4, ems: Settings(usableKwh: 5.4, maxChargeW: 1600,
+                                         maxDischargeW: 1600, minReserveSoc: 5))
+    }
+}
+
+public struct MeterReview: Decodable, Sendable {
+    public let model, source: String
+    public let watts: Int
+}
+
+public struct HomeDiscovery: Decodable, Sendable {
+    public struct Device: Decodable, Sendable {
+        public let kind, ip, brand, model, detail: String
+    }
+    public let devices: [Device]
+}

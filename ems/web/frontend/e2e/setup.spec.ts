@@ -602,3 +602,42 @@ test.describe("Setup wizard finish + restart (#295 / #296)", () => {
     await expect(page.getByTestId("setup-battery-wizard")).toHaveCount(0);
   });
 });
+
+test("New battery towers require a preview of the exact addresses", async ({ page }) => {
+  await clearWizardSession(page);
+  await mockAuthMe(page);
+  await mockSettings(page);
+  await page.route("**/api/setup/checklist", route => route.fulfill({
+    json: { ...CHECKLIST_BASE, items: [batteryItem("Ontbreekt")] },
+  }));
+  const addresses: string[][] = [];
+  let saves = 0;
+  await page.route("**/api/settings/house", route => {
+    const body = route.request().postDataJSON();
+    addresses.push(body.addresses);
+    return route.fulfill({ json: {
+      towers: body.addresses.map((ip: string, index: number) => ({
+        ip, role: index ? "slave" : "master", capacity_kwh: 5.4, soc_pct: 0,
+      })),
+      total_kwh: 10.8, ems: {},
+    } });
+  });
+  await page.route("**/api/setup/settings", route => {
+    saves++;
+    expect(route.request().postDataJSON()["battery.indevolt_ips_extra"]).toBe("192.168.1.23");
+    return route.fulfill({ json: { restart_required: false } });
+  });
+  await page.goto("/#setup");
+  await page.getByTestId("setup-btn-battery").click();
+  await page.getByTestId("setup-battery-ip").fill("192.168.1.20");
+  await page.locator("#setup-extra-towers").fill("192.168.1.22");
+  await page.getByRole("button", { name: "Instellingen uitlezen" }).click();
+  await expect(page.locator(".hh-wrap")).toContainText("10.8 kWh");
+  await page.locator("#setup-extra-towers").fill("192.168.1.23");
+  await page.getByTestId("setup-battery-save").click();
+  await expect(page.locator(".hh-wrap")).toContainText("192.168.1.23");
+  expect(saves).toBe(0);
+  expect(addresses.at(-1)).toEqual(["192.168.1.20", "192.168.1.23"]);
+  await page.getByTestId("setup-battery-save").click();
+  await expect.poll(() => saves).toBe(1);
+});

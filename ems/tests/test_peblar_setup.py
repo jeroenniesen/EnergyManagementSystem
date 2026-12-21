@@ -122,6 +122,8 @@ def test_only_local_admin_can_pair(tmp_path):
     with TestClient(identity_app(db)) as c:
         c.app.state.peblar_live = True
         assert c.post(PATH, headers=user, json=BODY).status_code == 403
+        for action in ("meter_preview", "meter_pair", "battery_preview"):
+            assert c.post(HOUSE, headers=user, json={"action": action}).status_code == 403
         assert c.post(PATH, headers=admin, json={}).status_code == 422
 
 
@@ -146,3 +148,154 @@ def test_offline_fault_and_activation_failure_preserve_previous(live, payloads):
         assert c.post(PATH, json=dict(BODY, revision=1, ip="192.168.10.80")).status_code == 503
         assert c.get(HOUSE).json()["peblar"]["ip"] == BODY["ip"]
         assert app.state.charger.reader.read().state == State.CHARGING
+
+
+def test_house_preview_needs_confirmation_and_fresh_identity(live, payloads):
+    app = live()
+    with TestClient(app, headers=AUTH) as c:
+        app.state.peblar_live = True
+        home = c.get(HOUSE).json()
+        inspect = dict(BODY, observe=True, action="inspect", house_revision=home["revision"])
+        response = c.post(PATH, json=inspect)
+        assert response.is_success and BODY["token"] not in response.text
+        data = response.json()
+        assert (data["phases"], data["limit_ma"], data["power_w"]) == (3, 8000, 5520)
+        assert not data["conflict"]
+        assert app.state.charger is None and not c.get(HOUSE).json()["draft"]
+        pair = dict(inspect, action="pair", proof=data["proof"], same_meter=True)
+        payloads["system"]["ProductSn"] = "replacement"
+        assert c.post(PATH, json=pair).status_code == 409
+        payloads["system"]["ProductSn"] = "test-station"
+        payloads["evinterface"]["ChargeCurrentLimitActual"] = 7000
+        assert c.post(PATH, json=pair).is_success
+        result = c.get(HOUSE).json()
+        assert result["draft"] and result["active"] == home["active"]
+        (car,) = [n for n in result["layout"]["nodes"] if n["kind"] == "charger"]
+        assert car["phase"] == "L123" and not car["limits"]
+        assert car["source"] == data["primary"]
+        another = dict(inspect, revision=1, house_revision=result["revision"])
+        proof = c.post(PATH, json=another).json()["proof"]
+        assert c.post(
+            PATH, json=dict(another, action="pair", proof=proof, same_meter=True)
+        ).is_success
+        assert c.get(HOUSE).json()["revision"] == result["revision"]
+        assert c.post(PATH, json=pair).status_code == 409
+
+
+def test_ev_crosscheck_and_phase_conflict():
+    from fastapi import HTTPException
+
+    from ems.sources.charger import Reading
+    from ems.web.routes.house_import import review
+
+    read = Reading(State.UNPLUGGED, power_w=0, effective_ma=16000, phase_count=3)
+    inspect = dict(BODY, action="inspect", house_revision=0)
+    settings = {"meters.car_ip": "192.168.10.70"}
+
+    def check(body):
+        return review(body, {}, settings, {"charger": None, "power": {}}, read, "station")
+
+    response = check(inspect)
+    assert response["ev"] and response["power_w"] == 0
+    pair = dict(inspect, action="pair", proof=response["proof"])
+    with pytest.raises(HTTPException):
+        check(pair)
+    draft = check(dict(pair, same_meter=True))
+    (car,) = [n for n in draft["draft"]["nodes"] if n["kind"] == "charger"]
+    assert car["source"] == "ev" and car["witness"] == "charger"
+    settings["control.grid_fuse"] = "1x35"
+    assert check(inspect)["conflict"] == "phase"
+    with pytest.raises(HTTPException):
+        check(dict(pair, same_meter=True))
+
+
+def test_house_meter_fresh_pair_and_discard(live, monkeypatch):
+    from ems.sources import submeter
+
+    source = "device:homewizard:demo"
+    monkeypatch.setattr(submeter, "inspect", lambda ip: (source, "HWE-KWH3", 0))
+    app = live()
+    with TestClient(app, headers=AUTH) as c:
+        preview = dict(action="meter_preview", ip="192.168.10.22", revision=0)
+        assert c.post(HOUSE, json=preview).status_code == 403
+        assert c.post(HOUSE, json={"action": "battery_preview"}).status_code == 403
+        app.state.installation_live = True
+        assert c.post(HOUSE, json=preview).json()["watts"] == 0
+        pair = dict(preview, action="meter_pair", source=source)
+        assert c.post(HOUSE, json=dict(pair, source="other")).status_code == 409
+        assert c.post(HOUSE, json=pair).is_success
+        result = c.get(HOUSE).json()
+        assert result["draft"] and result["layout"]["nodes"][-1]["source"] == source
+        assert c.post(HOUSE, json=dict(pair, revision=result["revision"])).status_code == 409
+        discarded = c.post(
+            HOUSE, json=dict(action="discard", revision=result["revision"], layout=result["layout"])
+        )
+        assert discarded.is_success and source not in c.get(HOUSE).text
+
+
+def test_house_tower_preview_validates_address_and_preserves_settings(live, monkeypatch):
+    from ems.sources.indevolt import IndevoltReadClient
+
+    calls = []
+
+    def fake(self, keys):
+        calls.append(self.ip)
+        return {"606": "1002", "142": "5.4", "6002": "51", "6105": "9"}
+
+    monkeypatch.setattr(IndevoltReadClient, "read_keys", fake)
+    app = live()
+    with TestClient(app, headers=AUTH) as c:
+        app.state.installation_live = True
+        before = c.get("/api/settings").json()["values"]
+        for invalid in ([], ["1.1.1.1"], ["127.0.0.1"], ["192.168.10.8"] * 2, ["localhost"]):
+            assert (
+                c.post(HOUSE, json={"action": "battery_preview", "addresses": invalid}).status_code
+                == 422
+            )
+        assert not calls
+        result = c.post(
+            HOUSE, json={"action": "battery_preview", "addresses": ["192.168.10.8"]}
+        ).json()
+        assert calls == ["192.168.10.8"]
+        assert result["total_kwh"] == 5.4 and result["towers"][0]["backup_soc"] == 9
+        assert c.get("/api/settings").json()["values"] == before
+
+
+def test_setup_checks_all_tower_roles_before_write(live, monkeypatch):
+    from ems.sources.indevolt import IndevoltReadClient
+
+    data = {"192.168.10.8": "1000", "192.168.10.9": "1000"}
+
+    def fake(self, keys):
+        return {"606": data[self.ip], "142": 5.4, "6002": 51}
+
+    monkeypatch.setattr(IndevoltReadClient, "read_keys", fake)
+    app = live()
+    with TestClient(app, headers=AUTH) as c:
+        config = {
+            "battery.indevolt_ip": "192.168.10.8",
+            "battery.indevolt_ips_extra": "192.168.10.9",
+        }
+        before = c.get("/api/settings").json()["values"]
+        assert c.post("/api/setup/settings", json=config).status_code == 422
+        assert c.get("/api/settings").json()["values"] == before
+        data["192.168.10.9"] = "1001"
+        assert c.post("/api/setup/settings", json=config).is_success
+
+
+def test_car_meter_cannot_return_as_submeter_under_another_address(live, monkeypatch):
+    from ems.sources import submeter
+
+    source = "device:homewizard:already-measured"
+    monkeypatch.setattr(submeter, "inspect", lambda ip: (source, "HWE-KWH3", 1400))
+    monkeypatch.setattr(submeter, "configured_key", lambda ip: source)
+    app = live()
+    with TestClient(app, headers=AUTH) as c:
+        assert c.post("/api/settings", json={"meters.car_ip": "192.168.10.17"}).is_success
+        app.state.installation_live = True
+        for action in ("meter_preview", "meter_pair"):
+            result = c.post(
+                HOUSE, json=dict(action=action, ip="192.168.10.22", revision=0, source=source)
+            )
+            assert result.status_code == 409 and result.json()["detail"] == "already_used"
+        assert not c.get(HOUSE).json()["draft"]

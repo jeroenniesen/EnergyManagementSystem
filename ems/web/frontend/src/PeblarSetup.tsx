@@ -56,19 +56,42 @@ function problem(status: number) {
   }
 }
 
+type Review = {
+  proof: string;
+  phases: number;
+  limit_ma: number;
+  power_w: number;
+  fuse: string;
+  circuit_a: number | null;
+  balance: boolean;
+  scope: string;
+  ev: boolean;
+  primary: string;
+  conflict: string | null;
+};
+
 export function PeblarSetup({
+  revision,
+  startIP,
   config,
   dirty,
   reload,
   wait,
 }: {
   config: PeblarStatus;
+  revision: number;
+  startIP?: string;
   dirty: boolean;
   reload: () => void;
   wait: (busy: boolean) => void;
 }) {
-  const [open, show] = useState(false);
-  const [ip, address] = useState(config.ip || "");
+  const [open, show] = useState(
+    startIP !== undefined && config.source === "local",
+  );
+  const [different, reject] = useState(false);
+  const [review, preview] = useState<Review>();
+  const [balance, setBalance] = useState(false);
+  const [ip, address] = useState(startIP || config.ip || "");
   const [token, secret] = useState("");
   const [error, fail] = useState(0);
   const [observe, consent] = useState(false);
@@ -81,9 +104,12 @@ export function PeblarSetup({
   );
   function reset() {
     fail(0);
+    reject(false);
+    preview(undefined);
+    setBalance(false);
     consent(false);
   }
-  async function save(remove = false) {
+  async function save(remove = false, sameMeter = false) {
     if (dirty || pending || external) return;
     if (
       remove &&
@@ -105,7 +131,11 @@ export function PeblarSetup({
           remove
             ? { action: "disconnect", revision: config.revision }
             : {
-                action: "connect",
+                action: review ? "pair" : "inspect",
+                house_revision: revision,
+                ...(review
+                  ? { proof: review.proof, same_meter: sameMeter, balance }
+                  : {}),
                 revision: config.revision,
                 ip: ip.trim(),
                 token: token.trim(),
@@ -114,7 +144,16 @@ export function PeblarSetup({
         ),
       });
       if (!result.ok) {
+        preview(undefined);
+        setBalance(false);
         fail(result.status);
+        return;
+      }
+      if (!remove && !review) {
+        const data = await result.json();
+        if (!data.proof) throw Error();
+        preview(data);
+        fail(0);
         return;
       }
       secret("");
@@ -167,7 +206,155 @@ export function PeblarSetup({
               )}
         </p>
       )}
-      {open && (
+      {review && (
+        <div>
+          <p className="hh-note" role="status">
+            {tr(
+              "Instellingen opgehaald · alleen uitlezen",
+              "Settings retrieved · monitoring only",
+            )}
+          </p>
+          <div className="hh-stats">
+            <div>
+              <b>{review.phases}</b>
+              {tr("Fasen", "Phases")}
+            </div>
+            <div>
+              <b>{review.limit_ma / 1000} A</b>
+              {tr("Limiet nu", "Limit now")}
+            </div>
+            <div>
+              <b>{review.power_w} W</b>
+              {tr("Laden nu", "Charging now")}
+            </div>
+          </div>
+          <h4>{tr("Al bekend in Mijn huis", "Already in My home")}</h4>
+          <div className="hh-line">
+            {tr("Hoofdaansluiting", "Grid connection")}
+            <b>
+              {review.fuse === "unset"
+                ? "—"
+                : review.fuse === "custom"
+                  ? tr("Eigen limiet", "Custom")
+                  : review.fuse.replace("x", " × ") + " A"}
+            </b>
+          </div>
+          <div className="hh-line">
+            {tr("Laadgroep", "Charger circuit")}
+            <b>{review.circuit_a ? review.circuit_a + " A" : "—"}</b>
+          </div>
+          <div className="hh-line">
+            Load balancing
+            <b>
+              {review.balance
+                ? review.scope === "grid"
+                  ? "P1"
+                  : tr("Actief", "Enabled")
+                : "—"}
+            </b>
+          </div>
+          <p>
+            {tr(
+              "EMS vult ontbrekende driefasige aansluitingen in het concept aan. De huidige stroomlimiet zegt niets over de zekering. Tibber en Joulo blijven ongewijzigd.",
+              "EMS fills in missing three-phase connections in the draft. The current limit does not identify the fuse. Tibber and Joulo stay unchanged.",
+            )}
+          </p>
+          {review.conflict ? (
+            <p role="alert" className="hh-warning">
+              {review.conflict === "phase"
+                ? tr(
+                    "De fasen komen niet overeen. Controleer de aansluiting.",
+                    "Phase mismatch. Check the connection.",
+                  )
+                : tr(
+                    "Controleer de indeling. Koppel één laadpaal en verwijder eventuele lege dubbele regels.",
+                    "Check the layout. Use one charger and remove empty duplicates.",
+                  )}
+            </p>
+          ) : (
+            <>
+              {!review.balance && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={balance}
+                    onChange={(e) => setBalance(e.target.checked)}
+                  />
+                  {tr(
+                    "De laadpaal gebruikt de P1-hoofdmeter voor load balancing",
+                    "The charger uses the P1 grid meter for load balancing",
+                  )}
+                </label>
+              )}
+              {review.ev && (
+                <p className="hh-note">
+                  <b>
+                    {tr(
+                      "Meet HomeWizard EV deze laadpaal?",
+                      "Does HomeWizard EV measure this charger?",
+                    )}
+                  </b>
+                  <br />
+                  {review.primary === "ev"
+                    ? tr(
+                        "Alleen HomeWizard telt mee. Peblar dient als controle.",
+                        "Only HomeWizard counts. Peblar is a cross-check.",
+                      )
+                    : tr(
+                        "Alleen Peblar telt mee. HomeWizard dient als controle.",
+                        "Only Peblar counts. HomeWizard is a cross-check.",
+                      )}
+                </p>
+              )}
+              {different ? (
+                <p role="status" className="hh-warning">
+                  {tr(
+                    "Niet gekoppeld. Controleer de EV-meter in Setup. EMS ondersteunt hier één laadpaal.",
+                    "Not linked. Check the EV meter in Setup. EMS supports one charger here.",
+                  )}
+                </p>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="hh-primary"
+                    disabled={pending || dirty}
+                    onClick={() => save(false, review.ev)}
+                  >
+                    {review.ev
+                      ? tr("Ja, koppelen", "Yes, connect")
+                      : tr("Koppelen", "Connect")}
+                  </button>
+                  {review.ev && (
+                    <button
+                      type="button"
+                      className="hh-link"
+                      onClick={() => reject(true)}
+                    >
+                      {tr(
+                        "Nee, dit is een andere laadpaal",
+                        "No, this is another charger",
+                      )}
+                    </button>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          <button
+            type="button"
+            className="hh-link"
+            onClick={() => {
+              preview(undefined);
+              reject(false);
+              setBalance(false);
+            }}
+          >
+            {tr("Terug", "Back")}
+          </button>
+        </div>
+      )}
+      {open && !review && (
         <>
           <p className="hh-note">
             {tr(
@@ -248,7 +435,7 @@ export function PeblarSetup({
             >
               {pending
                 ? tr("Even geduld…", "Please wait…")
-                : tr("Testen en koppelen", "Test and connect")}
+                : tr("Instellingen ophalen", "Read settings")}
             </button>
             {linked && (
               <button type="button" disabled={dirty} onClick={() => save(true)}>

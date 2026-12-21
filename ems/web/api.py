@@ -2046,7 +2046,8 @@ def create_app(
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
         _app.state.ev_comparison = ParallelTrial(stored.get(KEY) if override_store else None)
-        _app.state.peblar_live = dev_mode == "live" and settings_store is not None
+        _app.state.installation_live = dev_mode == "live" and settings_store is not None
+        _app.state.peblar_live = _app.state.installation_live
         charger_task = report_task = None
         charger_stop = asyncio.Event()
 
@@ -7488,6 +7489,21 @@ def create_app(
             )
         return await _commit_settings_update(clean, request)
 
+    _installation_lock = asyncio.Lock()
+
+    async def _read_installation(addresses):
+        from ems.sources.indevolt import IndevoltClusterReader
+
+        reader = getattr(getattr(source, "battery", None), "read_installation", None)
+        if reader is None:
+            if not addresses:
+                raise HTTPException(404, "battery_unavailable")
+            reader = IndevoltClusterReader([]).read_installation
+        if _installation_lock.locked():
+            raise HTTPException(409, "battery_busy")
+        async with _installation_lock:
+            return await asyncio.to_thread(reader, addresses)
+
     @app.post("/api/setup/settings")
     async def post_setup_settings(request: Request, body: dict | None = None) -> JSONResponse:
         """Allowlisted settings writes for the onboarding wizard (#291). ADMIN + OPERATE_PATHS."""
@@ -7529,12 +7545,30 @@ def create_app(
             return JSONResponse(
                 {"detail": "invalid settings", "errors": errors}, status_code=422
             )
+        extra_key = "battery.indevolt_ips_extra"
+        if extra_key in clean:
+            # Check the exact ordered set again immediately before storing it.
+            # A different IP after preview must never silently join the cluster.
+            main = clean.get("battery.indevolt_ip")
+            extras = [ip.strip() for ip in clean[extra_key].split(",") if ip.strip()]
+            addresses = [main, *extras]
+            if request.scope.get("ems_remote"):
+                raise HTTPException(403, "local_admin_required")
+            if (not main or not extras or len(addresses) > 6
+                    or len(set(addresses)) != len(addresses)):
+                raise HTTPException(422, "invalid_addresses")
+            result = await _read_installation(addresses)
+            if not result or result["total_kwh"] is None:
+                return JSONResponse({"errors": {extra_key: (
+                    "Controleer de hoofdtoren en de extra torens. "
+                    "Niet alle torens melden een geldige rol en capaciteit."
+                )}}, status_code=422)
         return await _commit_settings_update(clean, request)
 
     _discover_lock = asyncio.Lock()
 
     @app.post("/api/setup/discover")
-    async def post_setup_discover() -> JSONResponse:
+    async def post_setup_discover(request: Request, house: bool = False) -> JSONResponse:
         """Look for supported devices on the home network (onboarding). ADMIN, session only.
 
         Read-only: HomeWizard ``GET /api`` and Indevolt ``GetData`` on private /24 addresses this
@@ -7543,6 +7577,8 @@ def create_app(
         """
         from ems import discovery
 
+        if request.scope.get("ems_remote"):
+            return JSONResponse({"detail": "local_admin_required"}, status_code=403)
         if _discover_lock.locked():
             return JSONResponse({"detail": "discovery already running"}, status_code=409)
         async with _discover_lock:
@@ -7556,7 +7592,9 @@ def create_app(
                 return JSONResponse({"devices": [], "subnets": [], "duration_ms": 0})
             from ems import mdns
 
-            result = await discovery.discover(subnets, browse=mdns.browse)
+            result = await discovery.discover(
+                subnets, browse=mdns.browse, **({"house": True} if house else {})
+            )
             _log.info(
                 "setup discovery: %d device(s) on %s in %d ms",
                 len(result["devices"]), ",".join(subnets), result["duration_ms"],
@@ -7953,6 +7991,7 @@ def create_app(
     app.include_router(build_house_router(
         settings_cache, settings_store, audit_store, _current_sample,
         control_ctx.sample_cache, consumer_sources, _now_utc,
+        read_battery=_read_installation,
         activated=lambda layout: setattr(ctx, "house_layout", layout),
         legacy_pairing=lambda req: auth_store is None and _effective_web_token() is not None
         and _authorized(req),

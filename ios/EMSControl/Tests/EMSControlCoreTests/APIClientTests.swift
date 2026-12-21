@@ -111,6 +111,41 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(transport.lastRequest?.httpBody, unlink)
     }
 
+    func testDeviceReviewsPreserveZeroAndUnknown() async throws {
+        let home = HouseSnapshot.demo
+        let url = URL(string: "http://ems.local")!
+        let battery = #"{"towers":[{"ip":"192.168.10.70","soc_pct":0,"ac_limit_w":1800,"capacity_kwh":5.4}],"total_kwh":null,"ems":{"usable_kwh":10.8}}"#
+        let transport = RecordingTransport(data: Data(battery.utf8))
+        let client = APIClient(baseURL: url, transport: transport)
+        let result = try await client.reviewBattery(home)
+        XCTAssertNil(result.totalKwh)
+        XCTAssertEqual(result.towers.first?.socPct, 0)
+        XCTAssertEqual(result.towers.first?.acLimitW, 1800)
+        XCTAssertEqual(result.ems.usableKwh, 10.8)
+        let meter = #"{"model":"HWE-KWH3","source":"device:homewizard:abc","watts":0}"#
+        let second = APIClient(baseURL: url, transport: RecordingTransport(data: Data(meter.utf8)))
+        let reading = try await second.checkMeter(home, ip: "192.168.10.77")
+        XCTAssertEqual(reading?.watts, 0)
+    }
+
+    func testChargerReviewRequiresSeparateConfirmation() async throws {
+        let json = #"{"layout":{"nodes":[],"heating":"unknown","water":"unknown","comfort":""},"draft":false,"revision":6,"editable":true,"fuse":"unset","power":{},"labels":{},"report":{"issues":[],"residual":{}},"peblar":{"source":"local","revision":4}}"#
+        let home = try JSONDecoder().decode(HouseSnapshot.self, from: Data(json.utf8))
+        let payload = #"{"proof":"example","fuse":"3x25","primary":"ev","scope":"","phases":3,"limit_ma":8000,"power_w":0,"circuit_a":16,"balance":false,"ev":true}"#
+        let transport = RecordingTransport(data: Data(payload.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        let proposal = try await client.changePeblar(home: home, inspect: true)
+        XCTAssertEqual(proposal?.limitMa, 8000)
+        XCTAssertEqual(proposal?.circuitA, 16)
+        try await client.changePeblar(home: home, review: proposal, sameMeter: true)
+        let data = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(body?["action"] as? String, "pair")
+        XCTAssertEqual(body?["proof"] as? String, "example")
+        XCTAssertEqual(body?["house_revision"] as? Int, 6)
+        XCTAssertEqual(body?["same_meter"] as? Bool, true)
+    }
+
     func testHousePreservesMeterKeys() async throws {
         let json = #"{"layout":{"nodes":[],"heating":"unknown","water":"unknown","comfort":""},"draft":false,"revision":0,"editable":false,"fuse":"unset","power":{"device:garage_a":420},"labels":{},"report":{"issues":[],"residual":{}}}"#
         let client = APIClient(baseURL: URL(string:"http://ems.local:8080")!,
