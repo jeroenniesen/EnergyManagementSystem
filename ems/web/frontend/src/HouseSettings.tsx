@@ -4,6 +4,7 @@ import { Icon, type IconName } from "./icons";
 import { tr, locale } from "./i18n";
 import house from "./assets/home/day.webp";
 import "./HouseSettings.css";
+import { PeblarSetup, type PeblarStatus } from "./PeblarSetup";
 
 const endpoint = "/api/settings/house";
 type Unit = {
@@ -38,6 +39,7 @@ type Snapshot = {
   labels: Record<string, string>;
   at: string | null;
   charger: string | null;
+  peblar?: PeblarStatus;
   report: {
     total: number | null;
     suggestion?: { node: string; parent: string };
@@ -405,7 +407,7 @@ function Household({
                 (level > 2
                   ? path
                   : n.kind === "grid"
-                    ? savedFuse ?? report.fuse
+                    ? (savedFuse ?? report.fuse)
                     : sourceName(n))}
             </small>
           </span>
@@ -607,6 +609,14 @@ function Household({
             </div>
             <img src={house} alt="" />
           </div>
+          {editable && saved.peblar && (
+            <PeblarSetup
+              config={saved.peblar}
+              dirty={dirty}
+              wait={wait}
+              reload={reload}
+            />
+          )}
           <ul>{tree(get("grid")!)}</ul>
           {editable && nodes.length < 48 && (
             <button
@@ -754,7 +764,10 @@ function Household({
                           toOptions(groups),
                           (parent) => patch({ parent }),
                         )
-                      : line(tr("Hoofdzekering", "Main fuse"), savedFuse ?? report.fuse)}
+                      : line(
+                          tr("Hoofdzekering", "Main fuse"),
+                          savedFuse ?? report.fuse,
+                        )}
                     {picker(
                       tr("Fasen", "Phases"),
                       item.phase,

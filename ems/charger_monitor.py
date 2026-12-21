@@ -138,12 +138,14 @@ class Monitor:
         history: HistoryStore | None,
         *,
         driver: str = "charger",
+        history_id: str | None = None,
         label: str = "Charger",
         legacy_counter: str | None = None,
     ):
         self.driver = driver
         self.label = label
-        self._key = f"{driver}.observation.v1"
+        prefix = f"{driver}.{history_id}" if history_id else driver
+        self._key = f"{prefix}.observation.v1"
         self._legacy_counter = legacy_counter
         self.reader = reader
         self.storage = storage
@@ -153,7 +155,7 @@ class Monitor:
         self.log = SessionLog()
         self.archive: list[dict] = []
         self._saved_archive: list[dict] = []
-        self._archive_key = f"{driver}.history.v1"
+        self._archive_key = f"{prefix}.history.v1"
         self.latest = Reading(State.UNKNOWN)
         self.at: datetime | None = None
         self._saved: dict | None = None

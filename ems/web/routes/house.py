@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from ems.house_layout import BALANCE, KEY, Change, Layout, assess, readings, seed
 from ems.storage.settings import SettingsConflict
 from ems.web.authz import Tier, effective_rank
+from ems.web.routes import peblar
 from ems.web.routes.consumers import gather_consumers
 
 
@@ -22,7 +23,7 @@ def _reconcile(layout, previous, flag):
 
 def build_router(
     settings, storage, audit, sample, cache, appliances, now_utc, *, legacy_authorized,
-    activated=None,
+    activated=None, legacy_pairing=None,
 ):
     router = APIRouter()
     lock = asyncio.Lock()
@@ -32,6 +33,15 @@ def build_router(
         if p is None:
             return legacy_authorized(request)
         return effective_rank(p.role, p.kind, p.token_tier) >= int(Tier.ADMIN)
+
+    def can_pair(request):
+        if request.scope.get("ems_remote"):
+            return False
+        if request.scope.get("auth_principal") is None:
+            return legacy_pairing is not None and legacy_pairing(request)
+        return _admin(request)
+
+    peblar.register(router, storage, audit, can_pair)
 
     async def evidence(request):
         devices = (
@@ -49,6 +59,7 @@ def build_router(
             "labels": labels,
             "at": at,
             "charger": meter.get("label"),
+            "meter_state": meter.get("state"),
             "fuse": settings.get("control.grid_fuse", "unset"),
             "editable": _admin(request) and storage is not None,
         }
@@ -57,6 +68,9 @@ def build_router(
         data = await evidence(request)
         async with lock:
             values = await storage.all() if storage else {}
+            meter_state = data.pop("meter_state")
+            if can_pair(request):
+                data["peblar"] = peblar.status(request, values, meter_state)
             record = dict(values.get(KEY, {}))
             flag = values.get(BALANCE, False) is True
             revision = record.get("revision", 0) * 2 + int(flag)

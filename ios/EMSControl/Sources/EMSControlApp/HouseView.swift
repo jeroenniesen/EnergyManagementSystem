@@ -157,6 +157,7 @@ struct HouseView: View {
     @Environment(\.colorScheme) private var scheme
     let session: InstallationSession
     @State private var model = HouseEditor()
+    @State private var pairing = false
     @State private var confirm: String?
     private var theme: EMSTheme { scheme == .dark ? .dark : .light }
     private var accent: Color { themeColor(theme.accent) }
@@ -223,11 +224,42 @@ struct HouseView: View {
         }
         .tint(accent)
         .interactiveDismissDisabled(model.dirty || model.busy)
-        .task(id: store.connectionRevision) { await model.update(store, session) }
+        .sheet(isPresented: $pairing) {
+            if let data = model.snapshot, model.revision == store.connectionRevision {
+                PeblarEditor(home: data) { run(nil) }
+            }
+        }
+        .task(id: store.connectionRevision) {
+            pairing = false
+            await model.update(store, session)
+        }
     }
 
     private func run(_ action: HouseAction?) {
         Task { await model.update(store, session, action) }
+    }
+
+    @ViewBuilder private func peblarLink(_ config: HouseSnapshot.Peblar) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if config.source == "environment" {
+                Text(goalText("Laadpaal beheerd via de EMS-server.", "Charger managed by the EMS server."))
+            } else if editable {
+                Button { pairing = true } label: {
+                    Label(config.ip == nil ? goalText("Laadpaal koppelen", "Connect charger")
+                          : goalText("Peblar beheren", "Manage Peblar"), systemImage: "ev.charger")
+                        .frame(minHeight: 44)
+                }.accessibilityIdentifier("house.peblar").disabled(model.dirty)
+                if model.dirty {
+                    Text(goalText("Bewaar eerst je indeling als concept.", "Save your layout as a draft first."))
+                }
+            }
+            if config.ip != nil || config.state != nil {
+                let active = ["connected", "charging", "unplugged"].contains(config.state ?? "")
+                Text((config.ip.map { $0 + " · " } ?? "") + (active
+                     ? goalText("Verbonden · alleen uitlezen", "Connected · monitoring only")
+                     : goalText("Geen actuele meting. Vernieuw voor de status.", "No current reading. Refresh for status.")))
+            }
+        }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tree(_ data: HouseSnapshot, compact: Bool = true) -> some View {
@@ -247,6 +279,15 @@ struct HouseView: View {
                             .accessibilityHidden(true)
                     }
                 }.padding().background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius:18))
+                if let client = store.installationReadClient, client.usesDeviceAuthentication,
+                   let url = installationWebLink(client.baseURL, fragment: "manage/settings/house") {
+                    Link(destination: url) {
+                        Label(goalText("Laadpaal koppelen als beheerder", "Connect charger as admin"),
+                              systemImage: "arrow.up.right.square").frame(minHeight: 44)
+                    }
+                } else if let config = data.peblar {
+                    peblarLink(config)
+                }
                 ForEach(model.layout.ordered) { node in
                     treeRow(node, data)
                 }
@@ -553,6 +594,103 @@ private struct HouseFields: View {
         } footer: {
             Text(goalText("Zonder aparte meter blijft verwarming bij het huisverbruik. De thermostaat verandert niet.",
                           "Without a separate meter, heating stays in home use. Thermostat settings stay unchanged."))
+        }
+    }
+}
+
+private struct PeblarEditor: View {
+    @Environment(DashboardStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let home: HouseSnapshot
+    let refresh: () -> Void
+    @State private var ip = ""
+    @State private var token = ""
+    @State private var observe = false
+    @State private var busy = false
+    @State private var confirm = false
+    @State private var failure: Int?
+    private var demo: Bool { home.peblar?.source == "demo" }
+
+    var body: some View {
+        NavigationStack {
+            DuoViewport(supportsColumns: false) { _ in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(goalText("EMS leest via de lokale REST API. Je laadregeling, load balancing en Joulo blijven ongewijzigd.",
+                                      "EMS reads the local REST API. Charging, load balancing and Joulo stay unchanged."))
+                        TextField(goalText("Lokaal IP-adres", "Local IP address"), text: $ip)
+                            .keyboardType(.numbersAndPunctuation)
+                            .accessibilityIdentifier("peblar.ip")
+                        SecureField(goalText("REST API-token", "REST API token"), text: $token)
+                            .accessibilityIdentifier("peblar.token")
+                        Text(goalText("Gebruik een vertrouwd thuisnetwerk. De Peblar ontvangt het token via HTTP. Vul bij wijzigen opnieuw het token in.",
+                                      "Use a trusted home network. Peblar receives the token over HTTP. Re-enter it for any change."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if let failure { Text(problem(failure)).font(.callout) }
+                        if failure == 412 {
+                            Toggle(goalText("Dit token kan ook schrijven. Ik geef EMS toestemming om het alleen voor uitlezen te gebruiken.",
+                                            "This token can also write. I allow EMS to use it for monitoring only."), isOn: $observe)
+                        }
+                        if busy { ProgressView() }
+                        Button(goalText("Testen en koppelen", "Test and connect")) { submit(false) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(ip.isEmpty || token.isEmpty || (failure == 412 && !observe))
+                        if home.peblar?.ip != nil {
+                            Button(goalText("Ontkoppelen", "Disconnect"), role: .destructive) { confirm = true }
+                        }
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding().frame(maxWidth: 520).disabled(busy || demo)
+                }.scrollDismissesKeyboard(.interactively)
+            }
+            .navigationTitle("Peblar Business").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(goalText("Sluiten","Close")) { dismiss() }.disabled(busy)
+                }
+            }
+            .interactiveDismissDisabled(busy)
+            .onAppear { ip = home.peblar?.ip ?? "" }
+            .onChange(of: ip) { failure = nil; observe = false }
+            .onChange(of: token) { failure = nil; observe = false }
+            .confirmationDialog(goalText("Stoppen met uitlezen? De laadinstellingen blijven gelijk.",
+                                         "Stop monitoring? Charging settings stay unchanged."),
+                                isPresented: $confirm, titleVisibility: .visible) {
+                Button(goalText("Ontkoppelen","Disconnect"), role: .destructive) { submit(true) }
+            }
+        }
+    }
+
+    private func submit(_ disconnect: Bool) {
+        guard !demo, !busy, let client = store.installationReadClient else { failure = 403; return }
+        busy = true
+        let revision = store.connectionRevision
+        Task {
+            defer { busy = false }
+            do {
+                try await client.changePeblar(home: home, disconnect: disconnect,
+                    ip: ip.trimmingCharacters(in: .whitespacesAndNewlines),
+                    token: token.trimmingCharacters(in: .whitespacesAndNewlines), observe: observe)
+                guard revision == store.connectionRevision else { return }
+                token = ""
+                dismiss()
+                refresh()
+            } catch APIClientError.httpStatus(let status) { failure = status }
+            catch { failure = 0 }
+        }
+    }
+
+    private func problem(_ status: Int) -> String {
+        switch status {
+        case 409: goalText("Koppeling gewijzigd. Vernieuw Mijn huis.", "Connection changed. Refresh My home.")
+        case 412: goalText("Kies ReadOnly op de Peblar of geef hieronder toestemming.", "Choose ReadOnly on the Peblar or consent below.")
+        case 422: goalText("Vul een lokaal IPv4-adres en een token van 64 tekens in.", "Enter a local IPv4 address and a 64-character token.")
+        case 502: goalText("Controleer het token en de REST API.", "Check the token and REST API.")
+        case 424: goalText("De Peblar meldt een storing. Controleer de laadpaal.", "The Peblar reports a fault. Check the charger.")
+        case 0, 500, 503: goalText("Verbinding met EMS mislukt. Vernieuw Mijn huis.", "Could not connect to EMS. Refresh My home.")
+        case 504: goalText("Peblar onbereikbaar. Controleer het IP-adres.", "Peblar unreachable. Check the IP address.")
+        default: goalText("Controleer je lokale beheerderslogin en vernieuw Mijn huis.", "Check your local admin login and refresh My home.")
         }
     }
 }

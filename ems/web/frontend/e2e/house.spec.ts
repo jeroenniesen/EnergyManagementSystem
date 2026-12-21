@@ -127,3 +127,73 @@ test("House preview checks a real local admin session without saving", async ({
     }),
   ).toBeVisible();
 });
+
+for (const width of [390, 1440]) {
+  test(
+    "Peblar tests before connecting and forgets the token at " + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let linked = false;
+      let attempts = 0;
+      await page.route("**/api/settings/house", async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        await route.fulfill({
+          json: {
+            ...data,
+            editable: true,
+            peblar: {
+              source: "local",
+              revision: linked ? 1 : 0,
+              ip: linked ? "192.168.10.77" : null,
+              state: linked ? "unplugged" : null,
+            },
+          },
+        });
+      });
+      await page.route("**/api/settings/house/peblar", async (route) => {
+        attempts++;
+        const body = route.request().postDataJSON();
+        if (body.action === "disconnect") {
+          expect(body).toEqual({ action: "disconnect", revision: 1 });
+          linked = false;
+        } else {
+          expect(body.ip).toBe("192.168.10.77");
+          expect(body.token).toBe("t".repeat(64));
+          if (!body.observe) return route.fulfill({ status: 412, json: {} });
+          linked = true;
+        }
+        await route.fulfill({ json: { ok: true } });
+      });
+      await page.goto("/#manage/settings/house");
+      const panel = page.locator(".hh-peblar");
+      const connect = panel.getByRole("button", {
+        name: /Connect charger|Laadpaal koppelen/,
+      });
+      await connect.click();
+      await panel.locator("input[type=text]").fill("192.168.10.77");
+      const token = panel.locator("input[type=password]");
+      await token.fill("t".repeat(64));
+      const submit = panel.getByRole("button", {
+        name: /Test and connect|Testen en koppelen/,
+      });
+      await submit.click();
+      await expect(panel.getByRole("alert")).toBeVisible();
+      await expect(submit).toBeDisabled();
+      await panel.getByRole("checkbox").check();
+      await submit.click();
+      await expect(panel).toContainText("192.168.10.77");
+      await panel.getByRole("button", { name: /Manage|Beheren/ }).click();
+      await expect(token).toHaveValue("");
+      expect(
+        await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+      page.once("dialog", (dialog) => dialog.accept());
+      await panel
+        .getByRole("button", { name: /Disconnect|Ontkoppelen/ })
+        .click();
+      await expect(connect).toBeVisible();
+      expect(attempts).toBe(3);
+    },
+  );
+}

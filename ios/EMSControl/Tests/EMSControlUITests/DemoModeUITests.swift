@@ -523,6 +523,36 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testPeblarSetupAcrossPoses() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses: [[String]] = [[], ["-UITestDivision"], ["-UITestDivision","-UITestHorizontal"],
+            ["-UITestDivision","-UITestNarrowPane"], ["-UITestDivision","-UITestFlat"],
+            ["-UITestDivision","-UITestFlat","-UITestHorizontal"]]
+        for (index, flags) in poses.enumerated() {
+            let app = XCUIApplication()
+            app.launchEnvironment["EMS_UI_DEMO"] = "1"
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            app.launch()
+            openHomeSettings(app)
+            app.buttons["settings.house"].tap()
+            let link = app.buttons["house.peblar"].firstMatch
+            guard link.waitForExistence(timeout: 6) else { return XCTFail("Missing Peblar entry") }
+            link.tap()
+            XCTAssertTrue(app.textFields["peblar.ip"].waitForExistence(timeout: 6))
+            XCTAssertTrue(app.secureTextFields["peblar.token"].exists)
+            XCTAssertFalse(app.buttons["Test and connect"].isEnabled)
+            let field = app.textFields["peblar.ip"]
+            XCTAssertTrue(app.frame.contains(field.frame), "Address field clipped in pose " + String(index))
+            // Capture the screen. The app snapshot can crop a rotated Duo window.
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Peblar-setup-" + String(index)
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testHousePostures() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -1347,9 +1377,12 @@ final class DemoModeUITests: XCTestCase {
             print("Joulo pose", pose, app.frame.size)
             let heading = app.staticTexts["After ERE · estimate"].firstMatch
             guard heading.waitForExistence(timeout: 6) else { return XCTFail(pose + " costs") }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.79))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.59))
-            for _ in 0..<18 {
+            // A short tabletop uses only the upper pane. Scroll the pane containing costs.
+            let pane = app.scrollViews.containing(.staticText, identifier: "After ERE · estimate").firstMatch
+            let region = pane.exists ? pane : app
+            let start = region.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.78))
+            let end = region.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.46))
+            for _ in 0..<32 {
                 if heading.isHittable { break }
                 start.press(forDuration: 0.05, thenDragTo: end)
             }

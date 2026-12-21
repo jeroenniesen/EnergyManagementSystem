@@ -6,6 +6,7 @@ client with ``trust_env=False`` (no proxies/netrc), no redirects, one connection
 timeout. The adapter reports failures as states without exposing credentials.
 """
 
+import hashlib
 import ipaddress
 import json
 import threading
@@ -57,6 +58,7 @@ class PeblarRestReader:
         observe_read_write: bool = False,
     ):
         self._observe_read_write = observe_read_write
+        self.identity: str | None = None
         self._base = f"http://{_private_ipv4(ip)}/api/wlac/v1/"
         self._headers = {"Authorization": _token(token), "Accept": "application/json"}
         self._lock = threading.Lock()
@@ -106,6 +108,14 @@ class PeblarRestReader:
                 ):
                     return Reading(State.UNKNOWN)
                 parts = [self._get(endpoint) for endpoint in _ENDPOINTS[1:]]
+                serial = parts[0].get("ProductSn")
+                if isinstance(serial, str) and serial.strip():
+                    identity = hashlib.sha256(serial.strip().encode()).hexdigest()
+                    if self.identity and self.identity != identity:
+                        return Reading(State.UNKNOWN)
+                    self.identity = identity
+                elif self.identity:
+                    return Reading(State.UNKNOWN)
             except httpx.TransportError:
                 return Reading(State.OFFLINE)
             except (httpx.HTTPError, ValueError, RecursionError):

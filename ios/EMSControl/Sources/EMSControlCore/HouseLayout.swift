@@ -97,6 +97,13 @@ public struct HouseSnapshot: Decodable, Sendable {
     public var editable: Bool
     public var fuse: String
     public var at: String?
+    public struct Peblar: Decodable, Sendable {
+        public let source: String
+        public let revision: Int?
+        public let ip: String?
+        public let state: String?
+    }
+    public var peblar: Peblar?
     public var charger: String?
     public var power: [String: Int]
     public var labels: [String: String]
@@ -118,7 +125,8 @@ public struct HouseSnapshot: Decodable, Sendable {
         ])
         plan.heating = "pump"
         return Self(layout: plan, active: plan, draft: false, revision: 0, editable: true,
-                    fuse: "3x25", charger: car.name,
+                    fuse: "3x25", peblar: Peblar(source: "demo", revision: nil, ip: nil, state: nil),
+                    charger: car.name,
                     power: ["grid":7000, "meter":4000, "ev":3600, "charger":3600,
                             "pump":2000, "solar":0, "battery":0],
                     labels: ["meter":"HomeWizard kWh", "pump":"kWh"],

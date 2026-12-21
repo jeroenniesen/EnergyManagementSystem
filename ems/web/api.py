@@ -2040,18 +2040,46 @@ def create_app(
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
         from ems.chargers import configured_monitor
         from ems.charging_costs import configured_report
+        from ems.tibber_trial import KEY, ParallelTrial
         from ems.vehicles import configured_vehicle
+        from ems.web.routes.peblar import monitor_options
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
-        charger = configured_monitor(dev_mode, override_store, car_history)
-        _app.state.charger = charger
-        from ems.tibber_trial import KEY, ParallelTrial
         _app.state.ev_comparison = ParallelTrial(stored.get(KEY) if override_store else None)
-        ctx.charger_snapshot = charger.snapshot if charger else None
-        charger_task = asyncio.create_task(charger.run(stop)) if charger else None
-        report = configured_report(charger, site_tz, settings_cache, _day_export_model)
-        _app.state.charge_report = report
-        report_task = asyncio.create_task(report.run(stop)) if report else None
+        _app.state.peblar_live = dev_mode == "live" and settings_store is not None
+        charger_task = report_task = None
+        charger_stop = asyncio.Event()
+
+        async def stop_charger():
+            charger_stop.set()
+            if report_task is not None:
+                report_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await report_task
+            if charger_task is not None:
+                with suppress(asyncio.CancelledError, Exception):
+                    await charger_task
+
+        async def replace_charger(values, initial=None):
+            nonlocal charger_task, report_task, charger_stop
+            charger = configured_monitor(
+                dev_mode, override_store, car_history, **monitor_options(values)
+            )
+            if initial and (charger is None or charger.reader is None):
+                raise RuntimeError("Could not activate charger monitor")
+            report = configured_report(charger, site_tz, settings_cache, _day_export_model)
+            await stop_charger()
+            charger_stop = asyncio.Event()
+            if charger and initial:
+                charger.latest, charger.at = initial
+            _app.state.charger = charger
+            _app.state.charge_report = report
+            ctx.charger_snapshot = charger.snapshot if charger else None
+            charger_task = asyncio.create_task(charger.run(charger_stop)) if charger else None
+            report_task = asyncio.create_task(report.run(charger_stop)) if report else None
+
+        _app.state.replace_charger = replace_charger
+        await replace_charger(stored_settings if settings_store is not None else {})
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
         vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
         control_task = None
@@ -2132,10 +2160,7 @@ def create_app(
             yield
         finally:
             stop.set()
-            if report_task is not None:
-                report_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await report_task
+            await stop_charger()
             if shadow_task is not None:
                 shadow_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -2152,7 +2177,7 @@ def create_app(
             # charge/hold/discharge. Bounded + best-effort: never block shutdown on the device.
             await _shutdown_restore()
             for t in (task, goal_task, control_task, audit_task, validate_task, maintenance_task,
-                      rollup_task, notify_task, saldering_task, charger_task, vehicle_task):
+                      rollup_task, notify_task, saldering_task, vehicle_task):
                 if t is not None:
                     await t
             # RSS sampler (B-80): the only free-standing background task not driven by the shared
@@ -7928,6 +7953,8 @@ def create_app(
         settings_cache, settings_store, audit_store, _current_sample,
         control_ctx.sample_cache, consumer_sources, _now_utc,
         activated=lambda layout: setattr(ctx, "house_layout", layout),
+        legacy_pairing=lambda req: auth_store is None and _effective_web_token() is not None
+        and _authorized(req),
         legacy_authorized=lambda req: auth_store is None and _authorized(req),
     ))
     app.include_router(build_consumers_router(

@@ -28,7 +28,13 @@ Een [praktijkproef met Joulo](https://community.homey.app/t/app-pro-peblar-ev-ch
 
 ## Installatie 39.1–39.4 op de Mac mini
 
-Deze versie leest uitsluitend. Stel de volgende waarden lokaal in de afgeschermde serviceconfiguratie in en herstart EMS. Gebruik nooit de chat, een URL of een configuratiebestand in Git voor tokens.
+Meld je thuis als beheerder aan op de webinterface of in de iOS-app. Open **Instellingen → Mijn huis → Laadpaal koppelen**. Vul het lokale IPv4-adres en een nieuw REST API-token in. Kies **Testen en koppelen**. Dat kan ook zonder aangesloten auto. EMS controleert de API en bewaart het token alleen bij een geslaagde meting, versleuteld op de EMS-server. Uitlezen start direct. Bij ReadWrite vraagt EMS eerst toestemming om het token uitsluitend voor uitlezen te gebruiken. Gebruik alleen een vertrouwd thuisnetwerk. Gebruik nooit de chat, een URL of een configuratiebestand in Git voor tokens.
+
+Via **Beheren** kun je opnieuw koppelen of ontkoppelen. EMS herkent dezelfde laadpaal aan het serienummer, ook bij een nieuw IP-adres. Bij een andere paal of een ontbrekend serienummer start een aparte meetgeschiedenis. Na ontkoppelen verdwijnt het overzicht en wordt het token gewist. De bewaarde sessies blijven lokaal aanwezig. Een telefoon die is gekoppeld via een apparaatcode opent de lokale webinterface voor de beheerderslogin. Bestaande huisindelingen en meetbronnen blijven behouden. Koppel de laadpaalmeter waar nodig als controlemeting in de indeling. Controleer de indeling voordat je die bevestigt.
+
+### Via de EMS-server
+
+Een bestaande serverconfiguratie met `EMS_CHARGER_DRIVER`, `EMS_PEBLAR_IP` of `EMS_PEBLAR_TOKEN` heeft voorrang, ook bij `off`. Verwijder deze waarden en herstart EMS om over te stappen op de interface. De Joulo-koppeling wordt apart ingesteld. Bewaar serverinstellingen lokaal in de afgeschermde serviceconfiguratie en herstart na een wijziging daarvan.
 
 - Behoud de [lokale koppeling](peblar-commissioning.md). ReadOnly heeft de voorkeur. Als een andere toepassing ReadWrite vereist, mag de beheerder op een vertrouwd, afgeschermd netwerk expliciet `EMS_PEBLAR_OBSERVE_READWRITE=1` instellen. Zonder deze instelling stopt de koppeling bij ReadWrite vóór het versturen van het token. De lokale HTTP-verbinding is onversleuteld. Het token kan in die modus meer dan EMS gebruikt. Alleen gebruikers met bedieningsrechten kunnen het kostenoverzicht en de uitbetalingen bekijken.
 - Stel `EMS_JOULO_TOKEN` in met een persoonlijk API-token via Joulo → Developer → API voor je eigen installatie. Stel `EMS_JOULO_CHARGER_ID` in met de UUID van de gekoppelde Peblar uit de Joulo API, niet het serienummer. Een apart verstrekt OAuth-access-token met leesrechten werkt zolang dit geldig is. Deze versie regelt geen OAuth-aanmelding of automatische tokenvernieuwing. Na verwijderen van beide waarden stopt de synchronisatie.

@@ -33,7 +33,9 @@ EMS blijft in adviesmodus. De simulator werkt lokaal, zonder verbinding, zonder 
 
 Standaard staat de koppeling uit. Bevestig eerst de installatiekaart en toets het gebruik van de lokale interface bij de beheerder. Stel op de laadpaal de lokale REST-interface op **ReadOnly** in. Controleer het gereserveerde privéadres van de paal op het vertrouwde lokale netwerk. De gedocumenteerde API gebruikt HTTP zonder transportversleuteling. Houd deze uitsluitend lokaal.
 
-Geef het EMS-proces op de Mac mini de omgevingsvariabelen `EMS_PEBLAR_IP` en `EMS_PEBLAR_TOKEN` via de lokale, afgeschermde serviceconfiguratie en herstart EMS. Gebruik een privé-IPv4-adres zonder poort en het bij de paal behorende token. De koppeling is alleen actief in live meetmodus, ook als de thuisbatterij uitsluitend meekijkt. Verwijder beide variabelen en herstart om de koppeling uit te schakelen.
+Vanaf [fase 39](fase-39-joulo.md) kun je via **Instellingen → Mijn huis → Laadpaal koppelen** het lokale adres en het token invoeren. EMS controleert de verbinding en start bij succes direct met uitlezen.
+
+Als alternatief kun je de koppeling op de server beheren. Geef het EMS-proces op de Mac mini de omgevingsvariabelen `EMS_PEBLAR_IP` en `EMS_PEBLAR_TOKEN` via de lokale, afgeschermde serviceconfiguratie en herstart EMS. Gebruik een privé-IPv4-adres zonder poort en het bij de paal behorende token. De koppeling is alleen actief in live meetmodus, ook als de thuisbatterij uitsluitend meekijkt. Verwijder beide variabelen en herstart om de configuratie uit de interface weer te gebruiken. Met `EMS_CHARGER_DRIVER=off` blijft de uitleeskoppeling uit.
 
 Eén achtergrondtaak controleert elke 30 seconden de API-versie en toegang. Alleen bij WLAC 1.0 en bevestigde leestoegang gaat de meting verder. Voor ReadWrite is [expliciete toestemming voor uitlezen](fase-39-joulo.md) nodig. Het openen van een scherm veroorzaakt geen extra verzoeken naar de laadpaal. Bij een fout verdwijnen de actuele waarden. Bij een onderbroken gegevensstroom vervallen ze na 90 seconden. Voor meldingen en storingen blijft de interface van de laadpaal leidend.
 

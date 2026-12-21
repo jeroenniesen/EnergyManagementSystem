@@ -85,6 +85,32 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(saved.layout.nodes.first?.limits["L1"], 4000)
     }
 
+    func testPeblarPairingIsLocalAndNeverReplaysTheTokenOnDisconnect() async throws {
+        let json = #"{"layout":{"nodes":[],"heating":"unknown","water":"unknown","comfort":""},"draft":false,"revision":0,"editable":true,"fuse":"unset","power":{},"labels":{},"report":{"issues":[],"residual":{}},"peblar":{"source":"local","revision":4}}"#
+        let transport = RecordingTransport(data: Data(json.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, transport: transport)
+        var home = try await client.houseLayout()
+        let token = String(repeating: "a", count: 64)
+        try await client.changePeblar(home: home, ip: "192.168.10.77", token: token)
+        let request = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(request.url?.path, "/api/settings/house/peblar")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertNil(request.url?.query)
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]
+        XCTAssertEqual(body?["token"] as? String, token)
+        XCTAssertEqual(body?["revision"] as? Int, 4)
+        XCTAssertEqual(body?["observe"] as? Bool, false)
+        try await client.changePeblar(home: home, disconnect: true, token: token)
+        let unlink = try XCTUnwrap(transport.lastRequest?.httpBody)
+        XCTAssertFalse(String(decoding: unlink, as: UTF8.self).contains(token))
+        home.editable = false
+        do {
+            try await client.changePeblar(home: home, token: token)
+            XCTFail("Read-only profile accepted")
+        } catch { }
+        XCTAssertEqual(transport.lastRequest?.httpBody, unlink)
+    }
+
     func testHousePreservesMeterKeys() async throws {
         let json = #"{"layout":{"nodes":[],"heating":"unknown","water":"unknown","comfort":""},"draft":false,"revision":0,"editable":false,"fuse":"unset","power":{"device:garage_a":420},"labels":{},"report":{"issues":[],"residual":{}}}"#
         let client = APIClient(baseURL: URL(string:"http://ems.local:8080")!,

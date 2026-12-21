@@ -1075,7 +1075,12 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
 )
 
 SETTINGS_BY_KEY: dict[str, SettingsField] = {f.key: f for f in SETTINGS_SCHEMA}
-SECRET_KEYS: frozenset[str] = frozenset(f.key for f in SETTINGS_SCHEMA if f.type == "secret")
+# Paired locally only. Excluded from the generic settings editor, included in all redaction.
+PEBLAR_TOKEN = "peblar.token"
+PEBLAR_CONNECTION = "peblar.connection"
+SECRET_KEYS: frozenset[str] = frozenset(f.key for f in SETTINGS_SCHEMA if f.type == "secret") | {
+    PEBLAR_TOKEN,
+}
 
 # POST /api/setup/settings allowlist (#291 onboarding).
 SETUP_SETTINGS_EXTRA_KEYS: frozenset[str] = frozenset({
@@ -1697,7 +1702,9 @@ def public_values(values: dict[str, Any]) -> dict[str, Any]:
     from ems.planner.programs import KEY
     out = dict(values)
     out.pop(KEY, None)
-    for key in SECRET_KEYS:
+    out.pop(PEBLAR_CONNECTION, None)
+    out.pop(PEBLAR_TOKEN, None)
+    for key in SECRET_KEYS - {PEBLAR_TOKEN}:
         was_set = bool(out.get(key))
         out[key] = ""
         out[f"{key}.__set"] = was_set
