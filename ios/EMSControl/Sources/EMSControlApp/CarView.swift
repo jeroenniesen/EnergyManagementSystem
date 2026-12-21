@@ -144,6 +144,13 @@ struct CarView: View {
                 CarComparisonPanel(data: comparison, car: carPlan, stale: dashboardStore.isStale)
                     .padding(16).residentPanel(theme)
             }
+            if let costs = carPlan.chargingCosts {
+                ChargingCostsView(report: costs, declared: carPlan.parallel?.declared == true,
+                                  stale: dashboardStore.isStale,
+                                  zone: carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
+                    .padding(16).residentPanel(theme)
+                    .tint(themeColor(theme.accent))
+            }
             if let reading = carPlan.charger {
                 ChargerMeterCard(reading: reading, stale: dashboardStore.isStale,
                                  needsLevel: carPlan.enabled && (carPlan.needsAnchor == true || carPlan.soc?.stale == true),
@@ -1528,5 +1535,215 @@ private struct CarComparisonPanel: View {
                 }.font(.footnote)
             }
         }.monospacedDigit()
+    }
+}
+
+private struct ChargingCostsView: View {
+    let report: ChargingCosts
+    let declared: Bool
+    let stale: Bool
+    let zone: TimeZone
+    @State private var selected = ""
+    @State private var tab = 0
+
+    private var month: ChargingCosts.Month? {
+        report.months.first { $0.month == selected } ?? report.months.first
+    }
+
+    private func money(_ cents: Int?) -> String {
+        guard let cents else { return "—" }
+        return (Double(cents) / 100).formatted(.currency(code: "EUR"))
+    }
+
+    private func energy(_ wh: Int?) -> String {
+        guard let wh else { return "—" }
+        return (Double(wh) / 1000).formatted(.number.precision(.fractionLength(0...3))) + " kWh"
+    }
+
+    private func when(_ iso: String) -> String {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions.insert(.withFractionalSeconds)
+        guard let d = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return "—" }
+        var style = Date.FormatStyle().month(.abbreviated).day().hour().minute()
+        style.timeZone = zone
+        return d.formatted(style)
+    }
+
+    private func title(_ month: String) -> String {
+        guard let d = ISO8601DateFormatter().date(from: month + "-15T12:00:00Z") else { return month }
+        return d.formatted(.dateTime.month(.wide).year())
+    }
+
+    private var notice: String? {
+        if stale { return goalText("Gegevens verouderd", "Outdated readings") }
+        switch report.status {
+        case "online": return nil
+        case "loading": return goalText("Metingen ophalen…", "Loading readings…")
+        case "unlinked": return goalText("Koppel Joulo op de Mac mini voor je ERE-vergoeding.",
+                                         "Connect Joulo on the Mac mini for ERE estimates.")
+        case "configuration": return goalText("Controleer de Joulo-koppeling op de Mac mini.",
+                                               "Check Joulo setup on the Mac mini.")
+        default: return goalText("Joulo is tijdelijk niet bereikbaar. Laden gaat door.",
+                                 "Joulo is unavailable. Charging continues.")
+        }
+    }
+
+    private var tabs: [String] {
+        [goalText("Kosten", "Costs"), goalText("Sessies", "Sessions"), "Joulo", goalText("Regeling","Control")]
+    }
+
+    private var tabPicker: some View {
+        Picker(goalText("Onderdeel", "Section"), selection: $tab) {
+            ForEach(tabs.indices, id: \.self) { i in Text(tabs[i]).tag(i) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack { heading.fixedSize(); Spacer(); monthPicker.fixedSize() }
+                VStack(alignment: .leading) { heading; monthPicker }
+            }
+            if let notice { Text(notice).font(.subheadline) }
+            if report.access == "blocked" && tab != 3 {
+                Button(goalText("Uitlezing geblokkeerd · bekijk regeling", "Reading blocked · see controls")) { tab = 3 }
+            }
+            if !stale {
+                if let month { summary(month) }
+                ViewThatFits(in: .horizontal) {
+                    tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                    tabPicker.pickerStyle(.menu)
+                }
+                switch tab {
+                case 1:
+                    if let month {
+                        ForEach(month.sessions.indices, id: \.self) { i in
+                            session(month.sessions[i])
+                        }
+                    }
+                case 2: joulo
+                case 3: control
+                default:
+                    if let month { breakdown(month) }
+                }
+            }
+        }
+        .monospacedDigit()
+        .accessibilityIdentifier("car.chargingCosts")
+    }
+
+    private var heading: some View {
+        Text(goalText("Je laadkosten", "Charging costs")).font(.headline)
+    }
+
+    @ViewBuilder private var monthPicker: some View {
+        if let month {
+            Picker(goalText("Maand", "Month"), selection: Binding(
+                get: { month.month }, set: { selected = $0 }
+            )) {
+                ForEach(report.months, id: \.month) { m in Text(title(m.month)).tag(m.month) }
+            }.pickerStyle(.menu)
+        }
+    }
+
+    private func summary(_ m: ChargingCosts.Month) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(m.net == nil ? goalText("Vóór vergoeding · schatting", "Before ERE · estimate")
+                  : goalText("Na ERE · schatting", "After ERE · estimate")).font(.subheadline)
+            Text(money(m.net ?? m.cost)).font(.largeTitle.bold())
+            if m.sessions.isEmpty {
+                Text(goalText("Geen afgeronde sessies", "No completed sessions"))
+            } else if let wh = m.wh, let net = m.net, wh > 0 {
+                Text(energy(wh) + " · " + (Double(net) * 10 / Double(wh)).formatted(.currency(code: "EUR")) + "/kWh")
+            } else if let wh = m.wh { Text(energy(wh)) }
+            if m.localOnly == true {
+                Text(goalText("Alleen lokale sessies. Sommige Joulo-sessies missen een lokale meting.",
+                              "Local sessions only. Some Joulo sessions have no local reading.")).font(.footnote)
+            }
+            if let stamp = report.asOf {
+                Text(goalText("Bijgewerkt", "Updated") + " · " + when(stamp)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        .background(.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func breakdown(_ m: ChargingCosts.Month) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LabeledContent(goalText("Stroomkosten", "Electricity"), value: money(m.cost))
+            LabeledContent(goalText("Vergoeding via Joulo", "Joulo estimate"),
+                           value: m.fee.map { $0 > 0 ? "− " + money($0) : money($0) } ?? "—")
+            Divider()
+            LabeledContent(goalText("Netto geschat", "Estimated net"), value: money(m.net)).bold()
+            if !m.sessions.isEmpty && m.net == nil {
+                Button(goalText("Bekijk ontbrekende gegevens", "Review missing data")) { tab = 1 }
+            }
+            DisclosureGroup(goalText("Hoe is dit berekend?", "How is this calculated?")) {
+                Text(goalText("EMS schat de extra stroomkosten per kwartier, inclusief gemiste teruglevering. De geschatte ERE-vergoeding gaat er één keer af. Deze telt niet als besparing door slim laden.",
+                              "EMS estimates additional costs per quarter hour, including lost export credits. The ERE estimate is deducted once and kept separate from smart charging savings.")).font(.footnote)
+            }
+        }
+    }
+
+    private func reason(_ state: String) -> String {
+        switch state {
+        case "matched": return goalText("Meters komen overeen", "Meters agree")
+        case "mixed": return goalText("Telt deels mee", "Partly eligible")
+        case "excluded": return goalText("Telt niet mee voor ERE", "Not eligible for ERE")
+        case "mismatch": return goalText("Meters wijken af", "Meters disagree")
+        case "missing": return goalText("Nog niet bij Joulo", "Waiting for Joulo")
+        case "ambiguous": return goalText("Meerdere mogelijke sessies", "Ambiguous match")
+        case "pending": return goalText("Vergoeding nog onbekend", "Estimate pending")
+        case "unmatched": return goalText("Lokale sessie ontbreekt", "Local session missing")
+        case "unavailable": return goalText("Joulo niet beschikbaar", "Joulo unavailable")
+        default: return goalText("Onvolledige meting", "Incomplete measurement")
+        }
+    }
+
+    private func session(_ s: ChargingCosts.Session) -> some View {
+        DisclosureGroup {
+            LabeledContent(goalText("Laadpaal", "Charger"), value: energy(s.chargerWh))
+            LabeledContent("HomeWizard", value: energy(s.homewizardWh))
+            LabeledContent("Joulo", value: energy(s.jouloWh))
+            LabeledContent(goalText("Stroomkosten", "Electricity"), value: money(s.cost))
+            if s.cost == nil && s.state == "matched" {
+                Text(goalText("Onvoldoende kwartierprijzen of vermogensmetingen.",
+                              "Missing prices or power readings.")).font(.footnote)
+            }
+            LabeledContent(goalText("ERE geschat", "Estimated ERE"), value: money(s.fee))
+            LabeledContent(goalText("Netto geschat", "Estimated net"), value: money(s.net)).bold()
+        } label: {
+            VStack(alignment: .leading) {
+                Text(when(s.end))
+                Text(reason(s.state)).font(.footnote)
+            }.frame(minHeight: 44)
+        }
+    }
+
+    private var joulo: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let p = report.position, let year = report.year {
+                Text(goalText("Hele Joulo-account", "Entire Joulo account") + " · " + String(year)).bold()
+                LabeledContent(goalText("Uitbetaald", "Paid"), value: money(p.paid))
+                LabeledContent(goalText("Klaar voor uitbetaling", "Payable"), value: money(p.payable))
+                LabeledContent(goalText("Gereserveerd", "Reserved"), value: money(p.reserved))
+            } else { Text(goalText("Geen jaaroverzicht beschikbaar.", "Yearly totals unavailable.")) }
+            Text(goalText("Joulo verkoopt de emissiereductie-eenheden (ERE) voor je geregistreerde laadstroom. Uitbetalingen staan los van de maandberekening.",
+                          "Joulo sells emission reduction units (ERE) for eligible charging. Payouts are separate from monthly estimates.")).font(.footnote)
+        }
+    }
+
+    private var control: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if declared { Text(goalText("Tibber plant het laden", "Tibber schedules charging")).bold() }
+            Text(goalText("EMS leest alleen. De laadpaal bewaakt de stroomgrens. Joulo verzorgt de ERE-registratie via OCPP.",
+                          "EMS only reads. The charger manages current limits. Joulo handles ERE registration via OCPP."))
+            LabeledContent(goalText("Lokale API", "Local API"),
+                           value: report.access == "blocked" ? "ReadWrite" : report.access == "unknown" ? "—" : report.access)
+            if report.access == "blocked" {
+                Text(goalText("Kies Alleen lezen of geef op de Mac mini expliciet toestemming voor uitlezen bij ReadWrite. Laat Managed actief.",
+                              "Select ReadOnly or explicitly allow monitoring of ReadWrite on the Mac mini. Keep Managed enabled."))
+            }
+        }
     }
 }

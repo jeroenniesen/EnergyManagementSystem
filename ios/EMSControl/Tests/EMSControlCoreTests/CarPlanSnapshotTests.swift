@@ -236,3 +236,25 @@ final class CarPlanSnapshotTests: XCTestCase {
         XCTAssertEqual(plan.plan?.soc, 40.0)
     }
 }
+
+extension CarPlanSnapshotTests {
+    func testChargingCostsAreOptionalAndSeparateMissingFromZero() throws {
+        XCTAssertNil(try decode(#"{"enabled":true}"#).chargingCosts)
+        let car = try decode("""
+        {"enabled":true,"charging_costs":{"access":"ReadWrite","status":"online","year":2026,
+        "as_of":"2026-12-21T10:00:00Z","position":{"paid":654,"payable":123,"reserved":0},
+        "months":[{"month":"2026-12","wh":2000,"cost":40,"fee":null,"net":null,"sessions":[
+          {"end":"2026-12-21T09:00:00Z","state":"matched","charger_wh":1000,
+           "homewizard_wh":993,"joulo_wh":1000,"fee":12,"cost":20},
+          {"end":"2026-12-20T09:00:00Z","state":"missing","fee":null,"cost":20}
+        ]}]}}
+        """)
+        let report = try XCTUnwrap(car.chargingCosts)
+        let m = try XCTUnwrap(report.months.first)
+        XCTAssertEqual(report.position?.paid, 654)
+        XCTAssertNil(m.net)
+        XCTAssertEqual(m.sessions.first?.homewizardWh, 993)
+        XCTAssertEqual(m.sessions.first?.net, 8)
+        XCTAssertNil(m.sessions.last?.net)
+    }
+}

@@ -2039,6 +2039,7 @@ def create_app(
         # it is never started, so the dashboard previews but the battery is never touched.
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
         from ems.chargers import configured_monitor
+        from ems.charging_costs import configured_report
         from ems.vehicles import configured_vehicle
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
@@ -2048,6 +2049,9 @@ def create_app(
         _app.state.ev_comparison = ParallelTrial(stored.get(KEY) if override_store else None)
         ctx.charger_snapshot = charger.snapshot if charger else None
         charger_task = asyncio.create_task(charger.run(stop)) if charger else None
+        report = configured_report(charger, site_tz, settings_cache, _day_export_model)
+        _app.state.charge_report = report
+        report_task = asyncio.create_task(report.run(stop)) if report else None
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
         vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
         control_task = None
@@ -2128,6 +2132,10 @@ def create_app(
             yield
         finally:
             stop.set()
+            if report_task is not None:
+                report_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await report_task
             if shadow_task is not None:
                 shadow_task.cancel()
                 with suppress(asyncio.CancelledError):

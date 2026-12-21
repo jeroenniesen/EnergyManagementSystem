@@ -713,3 +713,33 @@ test("journey preview shows the selected charge and never sends commands", async
   await expect(ride.locator(".ride-list button")).toHaveCount(3);
   expect(writes).toEqual([]);
 });
+
+test("Joulo costs stay separate from the trial and fit narrow or unfolded screens",async ({page})=>{
+  const charging_costs={access:"ReadWrite",status:"online",as_of:new Date().toISOString(),year:2026,
+    position:{paid:8456,payable:650,reserved:0},months:[
+      {month:"2026-12",cost:800,fee:300,net:500,wh:32000,sessions:[
+        {end:"2026-12-19T13:00:00Z",state:"matched",charger_wh:32000,homewizard_wh:31990,
+          joulo_wh:32000,cost:800,fee:300}]},
+      {month:"2026-11",cost:null,fee:null,net:null,wh:null,sessions:[]}]};
+  await page.route("**/api/car/plan",r=>r.fulfill({json:{...fullPlanBody(),charging_costs}}));
+  await mockCars(page);
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  const panel=page.locator(".ev-bill");
+  await expect(panel.locator(".bill-summary")).toContainText(/5[.,]00/);
+  for (const width of [320,375,630,852,980,1280]) {
+    await page.setViewportSize({width,height:850});
+    for (const name of ["Kosten","Sessies","Joulo","Regeling"]) {
+      await panel.getByRole("button",{name,exact:true}).click();
+      if(name==="Sessies"){
+        await panel.locator("summary").click();
+        await expect(panel).toContainText("HomeWizard");
+      }
+      if(name==="Joulo") await expect(panel).toContainText(/84[.,]56/);
+      if(name==="Regeling") await expect(panel).toContainText("ReadWrite");
+      expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  }
+  await panel.locator("select").selectOption("2026-11");
+  await expect(panel).toContainText("Geen afgeronde sessies");
+});

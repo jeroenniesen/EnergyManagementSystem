@@ -1324,6 +1324,43 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testJouloAcrossPoses() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses: [(String, UIDeviceOrientation, [String])] = [
+            ("Portrait", .portrait, []), ("Landscape", .landscapeLeft, []),
+            ("OpenPortrait", .portrait, ["-UITestDivision","-UITestHorizontal","-UITestFlat"]),
+            ("OpenLandscape", .landscapeLeft, ["-UITestDivision","-UITestFlat"]),
+            ("Book", .landscapeLeft, ["-UITestDivision"]),
+            ("Table", .portrait, ["-UITestDivision","-UITestHorizontal"]),
+            ("Narrow", .portrait, ["-UITestDivision","-UITestNarrowPane"])
+        ]
+        for (pose, orientation, flags) in poses {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            let car = tabButton(app, "Car")
+            guard car.waitForExistence(timeout: 10) else { return XCTFail(pose + " car tab") }
+            car.tap()
+            print("Joulo pose", pose, app.frame.size)
+            let heading = app.staticTexts["After ERE · estimate"].firstMatch
+            guard heading.waitForExistence(timeout: 6) else { return XCTFail(pose + " costs") }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.79))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.59))
+            for _ in 0..<18 {
+                if heading.isHittable { break }
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+            capturePage(app, name: "Joulo-" + pose)
+            XCTAssertTrue(heading.isHittable, pose)
+            XCTAssertTrue(app.staticTexts["Charging costs"].firstMatch.exists, pose)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testJourneyPreview() {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

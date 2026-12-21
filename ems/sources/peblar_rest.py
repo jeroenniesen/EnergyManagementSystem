@@ -38,10 +38,25 @@ def _token(token: object) -> str:
     return token
 
 
-class PeblarRestReader:
-    """``ChargerReader`` over the local REST API. Requires ApiVersion 1.0 and ReadOnly access."""
+def _enforce_read(request: httpx.Request) -> None:
+    if request.method != "GET" or request.url.path not in {
+        f"/api/wlac/v1/{name}" for name in _ENDPOINTS
+    }:
+        raise ValueError("Charger operation not allowed")
 
-    def __init__(self, ip: str, token: str, *, transport: httpx.BaseTransport | None = None):
+
+class PeblarRestReader:
+    """``ChargerReader`` over the local REST API. Only GET requests, regardless of rights."""
+
+    def __init__(
+        self,
+        ip: str,
+        token: str,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        observe_read_write: bool = False,
+    ):
+        self._observe_read_write = observe_read_write
         self._base = f"http://{_private_ipv4(ip)}/api/wlac/v1/"
         self._headers = {"Authorization": _token(token), "Accept": "application/json"}
         self._lock = threading.Lock()
@@ -50,6 +65,7 @@ class PeblarRestReader:
             transport=transport or httpx.HTTPTransport(retries=0),
             timeout=_TIMEOUT,
             follow_redirects=False,
+            event_hooks={"request": [_enforce_read]},
             trust_env=False,
             limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
         )
@@ -81,8 +97,13 @@ class PeblarRestReader:
             try:
                 self.needs_read_only = False
                 health = self._get(_ENDPOINTS[0])
-                self.needs_read_only = health.get("AccessMode") == "ReadWrite"
-                if health.get("ApiVersion") != "1.0" or health.get("AccessMode") != "ReadOnly":
+                mode = health.get("AccessMode")
+                self.needs_read_only = mode == "ReadWrite" and not self._observe_read_write
+                if (
+                    health.get("ApiVersion") != "1.0"
+                    or self.needs_read_only
+                    or mode not in ("ReadOnly", "ReadWrite")
+                ):
                     return Reading(State.UNKNOWN)
                 parts = [self._get(endpoint) for endpoint in _ENDPOINTS[1:]]
             except httpx.TransportError:

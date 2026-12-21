@@ -759,6 +759,23 @@
     }
   },
   "car_plan": {
+    "charging_costs": {
+      "status": "online",
+      "access": "ReadWrite",
+      "year": 2026,
+      "as_of": "2026-06-29T12:00:00+02:00",
+      "position": {"paid": 8415, "payable": 1850, "reserved": 640},
+      "months": [
+        {"month": "2026-06", "wh": 100000, "cost": 2220, "fee": 1200, "net": 1020,
+         "sessions": [
+           {"end":"2026-06-28T07:00:00+02:00","charger_wh":38000,"homewizard_wh":38001,"joulo_wh":38000,"state":"matched","cost":760,"fee":456},
+           {"end":"2026-06-17T06:00:00+02:00","charger_wh":32000,"homewizard_wh":32010,"joulo_wh":32000,"state":"matched","cost":800,"fee":384},
+           {"end":"2026-06-06T15:00:00+02:00","charger_wh":30000,"homewizard_wh":29990,"joulo_wh":30000,"state":"matched","cost":660,"fee":360}
+         ]},
+        {"month":"2026-05","wh":16000,"cost":320,"fee":null,"net":null,
+         "sessions":[{"end":"2026-05-21T07:00:00+02:00","charger_wh":16000,"homewizard_wh":16010,"joulo_wh":null,"state":"missing","cost":320,"fee":null}]}
+      ]
+    },
     "journey": {
       "recommended": {
         "ready_by": "2026-06-30T07:30:00+02:00",

@@ -22,7 +22,12 @@ class Adapter:
 
 
 def _peblar(env: Mapping[str, str]) -> ChargerReader:
-    return PeblarRestReader(env.get("EMS_PEBLAR_IP", ""), env.get("EMS_PEBLAR_TOKEN", ""))
+    observe = env.get("EMS_PEBLAR_OBSERVE_READWRITE") == "1"
+    if observe:
+        _log.warning("Peblar GET-only monitoring enabled with potentially write-capable LAN token")
+    return PeblarRestReader(
+        env.get("EMS_PEBLAR_IP", ""), env.get("EMS_PEBLAR_TOKEN", ""), observe_read_write=observe
+    )
 
 
 ADAPTERS = {"peblar": Adapter("Peblar Business", _peblar, "peblar_wh")}
