@@ -314,6 +314,17 @@ def build_router(ctx: AppContext) -> APIRouter:
                 ) is True,
                 **(comparison.summary() if declared else {"tracking": False, "sessions": []}),
             }
+        if can_operate:
+            from ems.installation_check import installation_check
+
+            # An optional diagnostic must never take down the existing plan.
+            try:
+                result["installation_check"] = installation_check(
+                    result, settings, ctx.house_observations or {}, datetime.now(UTC), ctx.site_tz,
+                    requested_ma=getattr(getattr(charger, "latest", None), "requested_ma", None),
+                )
+            except Exception:
+                logging.getLogger(__name__).warning("EV installation check unavailable")
         result["can_operate"] = can_operate
         result["can_edit_departure"] = can_operate
         if not can_operate:

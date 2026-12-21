@@ -2295,7 +2295,37 @@ public struct ChargingCosts: Codable, Equatable, Sendable {
     public let position: Position?
 }
 
+public struct InstallationCheck: Codable, Equatable, Sendable {
+    public struct Copy: Codable, Equatable, Sendable {
+        public let nl, en: String
+    }
+    public struct Fact: Codable, Equatable, Sendable {
+        public let label, value: Copy
+    }
+    public struct Item: Codable, Equatable, Sendable, Identifiable {
+        public let id, status: String
+        public let title, summary, guide: Copy
+        public let facts: [Fact]
+    }
+    public let checkedAt, connection, target: String
+    public let validFor: Double
+    public let night, declared: Bool
+    public let vehicle, heading, hint: Copy
+    public let session: Item?
+    public let departure: Copy?
+    public let items: [Item]
+    public let metrics: [Fact]
+    public var receivedAt: Date?
+
+    public func isCurrent(at date: Date) -> Bool {
+        guard let origin = receivedAt ?? ISOTimestamp.parse(checkedAt) else { return false }
+        let age = date.timeIntervalSince(origin)
+        return age >= 0 && age < validFor
+    }
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var installationCheck: InstallationCheck?
     public var chargingCosts: ChargingCosts?
     public var parallel: CarComparison?
     public var journey: CarJourney?

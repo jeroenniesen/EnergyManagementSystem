@@ -30,6 +30,7 @@
 		211D0CD0F3242A3EF71BD8AE /* demo-dashboard.json in Resources */ = {isa = PBXBuildFile; fileRef = 0888EA444AB57461568AD1F4 /* demo-dashboard.json */; };
 		3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */; };
 		4721E13236179397CD0A8943 /* CarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C474902F0FBA9F9478CE8D /* CarView.swift */; };
+		1703B77ADEEB089F633558D8 /* InstallationCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */; };
 		47540E41529D561F9824A439 /* FailureCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */; };
 		4B351738F06D0BB6B022CC2D /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D3B16B76FC1CFD5E7268D3F /* AppLinks.swift */; };
 		4E695D73A60245B409F24E62 /* ActivityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */; };
@@ -187,6 +188,7 @@
 		24CB1980979D24B5EA49FBE4 /* AppShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellView.swift; sourceTree = "<group>"; };
 		257B061EB9A96671DDB32DC5 /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
 		25C474902F0FBA9F9478CE8D /* CarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarView.swift; sourceTree = "<group>"; };
+		F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationCheckView.swift; sourceTree = "<group>"; };
 		29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouter.swift; sourceTree = "<group>"; };
 		2B9061823F17E42906990E53 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
 		2CC150CB402532C294181B2E /* RelayPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPush.swift; sourceTree = "<group>"; };
@@ -411,6 +413,7 @@
 				C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */,
 				A3A03E10B38D10E32B9F07DF /* home */,
 				25C474902F0FBA9F9478CE8D /* CarView.swift */,
+				F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */,
 				922974D3E5EFAB723E1B86D9 /* ChatView.swift */,
 				378862CC33548C4C96596B8A /* ConnectionView.swift */,
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
@@ -750,6 +753,7 @@
 				787676AAC65CC3EFD9FF0E54 /* ActivityView.swift in Sources */,
 				EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */,
 				4721E13236179397CD0A8943 /* CarView.swift in Sources */,
+				1703B77ADEEB089F633558D8 /* InstallationCheckView.swift in Sources */,
 				58F3D814DBFE8DE2988FC32A /* ChatView.swift in Sources */,
 				54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */,
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,

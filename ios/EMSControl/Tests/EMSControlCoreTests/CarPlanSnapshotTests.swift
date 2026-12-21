@@ -9,6 +9,18 @@ final class CarPlanSnapshotTests: XCTestCase {
         try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
     }
 
+    func testInstallationCheckAndExpiry() throws {
+        XCTAssertNil(try decode(#"{"enabled":true}"#).installationCheck)
+        var check = try XCTUnwrap(DemoDataStore().dashboardSnapshot().carPlan.installationCheck)
+        XCTAssertEqual(check.items.map(\.id), ["charger", "battery", "meter", "balance", "joulo", "trial"])
+        XCTAssertEqual(check.metrics.first?.value.nl, "55%")
+        XCTAssertEqual(check.session?.facts.last?.value.en, "3.04 €")
+        let start = Date()
+        check.receivedAt = start
+        XCTAssertTrue(check.isCurrent(at: start))
+        XCTAssertFalse(check.isCurrent(at: start.addingTimeInterval(check.validFor)))
+    }
+
     func testNextWindowExcludesPastInvalidAndLaterTrip() throws {
         let plan = try XCTUnwrap(decode("""
         {"enabled":true,"plan":{"windows":[

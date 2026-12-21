@@ -36,6 +36,7 @@ import {
 import { ChargerCard } from "./ChargerCard";
 import { ChargingCosts } from "./ChargingCosts";
 import { CarTrial } from "./CarTrial";
+import { InstallationCheck } from "./InstallationCheck";
 import { Journey } from "./Journey";
 import { CarCard, type CarPlanResp } from "./CarCard";
 import {
@@ -610,6 +611,7 @@ export function CarView({
 
   return (
     <section className="car-workspace" data-testid="car-view" data-density-surface="car">
+      <InstallationCheck data={summary?.installation_check} refresh={() => tripChanged(n=>n+1)} />
       {summary?.journey && summary.soc && !summary.soc.stale && !summary.skip_today?.active &&
         <Journey key={summary.journey.recommended.ready_by} plan={summary.journey} data={summary}
           settings={onOpenSettings} canEdit={canOperate && summary.can_edit_departure !== false} refresh={()=>tripChanged(n=>n+1)}/>}

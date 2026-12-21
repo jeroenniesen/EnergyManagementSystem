@@ -759,6 +759,380 @@
     }
   },
   "car_plan": {
+    "installation_check": {
+      "checked_at": "2026-06-29T12:00:00+02:00",
+      "valid_for": 89,
+      "night": false,
+      "vehicle": {
+        "nl": "Jouw auto",
+        "en": "Your car"
+      },
+      "connection": "connected",
+      "declared": true,
+      "items": [
+        {
+          "id": "charger",
+          "title": {
+            "nl": "Peblar Business",
+            "en": "Peblar Business"
+          },
+          "status": "ok",
+          "summary": {
+            "nl": "Aangesloten",
+            "en": "Plugged in"
+          },
+          "guide": {
+            "nl": "EMS leest het laadvermogen en de kabelstatus. De laadpaal houdt de regie over de stroomlimiet.",
+            "en": "EMS reads power and cable status. The charger manages its own current limit."
+          },
+          "facts": [
+            {
+              "label": {
+                "nl": "Laatste meting",
+                "en": "Last reading"
+              },
+              "value": {
+                "nl": "29-06 · 12:00",
+                "en": "29 Jun · 12:00"
+              }
+            },
+            {
+              "label": {
+                "nl": "Laadvermogen",
+                "en": "Charging power"
+              },
+              "value": {
+                "nl": "0 W",
+                "en": "0 W"
+              }
+            },
+            {
+              "label": {
+                "nl": "Fasen laadpaal",
+                "en": "Charger phases"
+              },
+              "value": {
+                "nl": "3",
+                "en": "3"
+              }
+            }
+          ]
+        },
+        {
+          "id": "battery",
+          "title": {
+            "nl": "Auto-accu",
+            "en": "Car battery"
+          },
+          "status": "ok",
+          "summary": {
+            "nl": "55% · Handmatig",
+            "en": "55% · Manual"
+          },
+          "guide": {
+            "nl": "EMS gebruikt deze stand om te berekenen hoeveel energie je nog nodig hebt.",
+            "en": "EMS uses this level to estimate the energy you still need."
+          },
+          "facts": [
+            {
+              "label": {
+                "nl": "Bron",
+                "en": "Source"
+              },
+              "value": {
+                "nl": "Handmatig",
+                "en": "Manual"
+              }
+            },
+            {
+              "label": {
+                "nl": "Laatste invoer",
+                "en": "Last update"
+              },
+              "value": {
+                "nl": "29-06 · 11:00",
+                "en": "29 Jun · 11:00"
+              }
+            }
+          ]
+        },
+        {
+          "id": "meter",
+          "title": {
+            "nl": "HomeWizard",
+            "en": "HomeWizard"
+          },
+          "status": "ok",
+          "summary": {
+            "nl": "Net en auto meten",
+            "en": "Grid and car reporting"
+          },
+          "guide": {
+            "nl": "Ook 0 W is een meting. EMS telt het laadvermogen niet dubbel.",
+            "en": "Zero watts is also a reading. EMS avoids counting car power twice."
+          },
+          "facts": [
+            {
+              "label": {
+                "nl": "Netaansluiting",
+                "en": "Grid"
+              },
+              "value": {
+                "nl": "840 W",
+                "en": "840 W"
+              }
+            },
+            {
+              "label": {
+                "nl": "Autometer",
+                "en": "Car meter"
+              },
+              "value": {
+                "nl": "0 W",
+                "en": "0 W"
+              }
+            }
+          ]
+        },
+        {
+          "id": "balance",
+          "title": {
+            "nl": "Load balancing",
+            "en": "Load balancing"
+          },
+          "status": "wait",
+          "summary": {
+            "nl": "Ingesteld, geen beperking gezien",
+            "en": "Configured, no limit observed"
+          },
+          "guide": {
+            "nl": "Controleer bij Huis of de instelling klopt. Alleen een melding van de laadpaal bevestigt dat hij nu begrenst. EMS past geen limieten aan.",
+            "en": "Check the setting under Home. Only the charger can confirm active limiting. EMS never adjusts these limits."
+          },
+          "facts": [
+            {
+              "label": {
+                "nl": "Hoofdzekering",
+                "en": "Main fuse"
+              },
+              "value": {
+                "nl": "3 × 25 A",
+                "en": "3 × 25 A"
+              }
+            },
+            {
+              "label": {
+                "nl": "Laadgroep per fase",
+                "en": "Circuit per phase"
+              },
+              "value": {
+                "nl": "16 A",
+                "en": "16 A"
+              }
+            }
+          ]
+        },
+        {
+          "id": "joulo",
+          "title": {
+            "nl": "Joulo · ERE",
+            "en": "Joulo · ERE"
+          },
+          "status": "ok",
+          "summary": {
+            "nl": "Laatste sessie bevestigd",
+            "en": "Last session verified"
+          },
+          "guide": {
+            "nl": "Na het loskoppelen vergelijkt EMS de laadpaal, de autometer en Joulo. Een ontbrekende vergoeding blijft onbekend.",
+            "en": "After unplugging, EMS compares charger, car meter and Joulo. Missing reimbursement stays unknown."
+          },
+          "facts": [
+            {
+              "label": {
+                "nl": "Laatste sessie",
+                "en": "Last session"
+              },
+              "value": {
+                "nl": "28-06 · 07:00",
+                "en": "28 Jun · 07:00"
+              }
+            },
+            {
+              "label": {
+                "nl": "Laadpaal",
+                "en": "Charger"
+              },
+              "value": {
+                "nl": "38,00 kWh",
+                "en": "38.00 kWh"
+              }
+            },
+            {
+              "label": {
+                "nl": "HomeWizard",
+                "en": "HomeWizard"
+              },
+              "value": {
+                "nl": "38,00 kWh",
+                "en": "38.00 kWh"
+              }
+            },
+            {
+              "label": {
+                "nl": "Joulo",
+                "en": "Joulo"
+              },
+              "value": {
+                "nl": "38,00 kWh",
+                "en": "38.00 kWh"
+              }
+            },
+            {
+              "label": {
+                "nl": "ERE · geschat",
+                "en": "ERE · estimate"
+              },
+              "value": {
+                "nl": "4,56 €",
+                "en": "4.56 €"
+              }
+            }
+          ]
+        },
+        {
+          "id": "trial",
+          "title": {
+            "nl": "EMS en Tibber",
+            "en": "EMS and Tibber"
+          },
+          "status": "warn",
+          "summary": {
+            "nl": "Automatische accustand nodig",
+            "en": "Automatic reading needed"
+          },
+          "guide": {
+            "nl": "Een handmatige stand helpt bij het plannen. Koppel voor de proef een automatische autobron bij Auto.",
+            "en": "A manual level helps with planning. Link an automatic source under Car for the trial."
+          },
+          "facts": [
+            {
+              "label": {
+                "nl": "Vergelijkbare ritten",
+                "en": "Comparable trips"
+              },
+              "value": {
+                "nl": "0 / 3",
+                "en": "0 / 3"
+              }
+            }
+          ]
+        }
+      ],
+      "target": "trial",
+      "session": {
+        "id": "session",
+        "title": {
+          "nl": "Laatste laadsessie",
+          "en": "Last session"
+        },
+        "status": "ok",
+        "summary": {
+          "nl": "28-06 · 07:00",
+          "en": "28 Jun · 07:00"
+        },
+        "guide": {
+          "nl": "Schatting voor de auto. Een streepje betekent dat er nog geen betrouwbaar bedrag is. De vergelijking met Tibber gaat over het hele huis.",
+          "en": "Car estimates only. A dash means no reliable amount yet. The Tibber comparison covers the whole home."
+        },
+        "facts": [
+          {
+            "label": {
+              "nl": "Geladen",
+              "en": "Delivered"
+            },
+            "value": {
+              "nl": "38,00 kWh",
+              "en": "38.00 kWh"
+            }
+          },
+          {
+            "label": {
+              "nl": "Stroom",
+              "en": "Energy cost"
+            },
+            "value": {
+              "nl": "7,60 €",
+              "en": "7.60 €"
+            }
+          },
+          {
+            "label": {
+              "nl": "ERE",
+              "en": "ERE"
+            },
+            "value": {
+              "nl": "4,56 €",
+              "en": "4.56 €"
+            }
+          },
+          {
+            "label": {
+              "nl": "Netto",
+              "en": "Net"
+            },
+            "value": {
+              "nl": "3,04 €",
+              "en": "3.04 €"
+            }
+          }
+        ]
+      },
+      "heading": {
+        "nl": "Automatische accustand nodig",
+        "en": "Automatic reading needed"
+      },
+      "hint": {
+        "nl": "Een handmatige stand helpt bij het plannen. Koppel voor de proef een automatische autobron bij Auto.",
+        "en": "A manual level helps with planning. Link an automatic source under Car for the trial."
+      },
+      "metrics": [
+        {
+          "label": {
+            "nl": "Accu",
+            "en": "Battery"
+          },
+          "value": {
+            "nl": "55%",
+            "en": "55%"
+          }
+        },
+        {
+          "label": {
+            "nl": "Laadpaal",
+            "en": "Charger"
+          },
+          "value": {
+            "nl": "0,0 kW",
+            "en": "0.0 kW"
+          }
+        },
+        {
+          "label": {
+            "nl": "Doel",
+            "en": "Goal"
+          },
+          "value": {
+            "nl": "80%",
+            "en": "80%"
+          }
+        }
+      ],
+      "departure": {
+        "nl": "30-06 · 07:30",
+        "en": "30 Jun · 07:30"
+      }
+    },
     "charging_costs": {
       "status": "online",
       "access": "ReadWrite",

@@ -51,6 +51,7 @@ def _all_days_enabled(min_pct: int = 80, ready_by: str = "07:30") -> dict:
 def test_plan_disabled_returns_enabled_false(tmp_path):
     with TestClient(_app(tmp_path)) as c:  # ev.advice_enabled defaults False
         body = c.get("/api/car/plan").json()
+    assert body["installation_check"]["target"] == "charger"
     assert body["enabled"] is False
     assert body["plan"] is None
     assert body["soc"] is None
@@ -245,6 +246,7 @@ def test_skip_today_reader_gets_403(tmp_path):
     with TestClient(app) as c:
         login = c.post("/api/auth/login", json={"username": username, "password": password})
         h = {"Authorization": f"Bearer {login.json()['token']}"}
+        assert "installation_check" not in c.get("/api/car/plan", headers=h).json()
         assert c.post("/api/ev/skip-today", json={"skip": True}, headers=h).status_code == 403
 
 
@@ -414,3 +416,15 @@ def test_home_load_balancing_is_persisted_without_changing_live_limits(tmp_path)
     with TestClient(_app(tmp_path)) as c:
         assert c.get("/api/settings").json()["values"][key] is True
         assert "charger" not in c.get("/api/car/plan").json()
+
+
+def test_optional_installation_diagnostic_does_not_break_plan(tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise KeyError("missing observation")
+
+    monkeypatch.setattr("ems.installation_check.installation_check", broken)
+    with TestClient(_app(tmp_path)) as client:
+        body = client.get("/api/car/plan").json()
+        assert "installation_check" not in body
+        assert body["enabled"] is False
+        assert body["plan"] is None
