@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-21
+
+- Connect a Peblar Business under Settings → My home on the web or iPhone.
+  A local administrator can test the connection, change it or disconnect.
+  EMS starts monitoring after a successful check. Existing server settings
+  take precedence. Use a trusted home network and prefer read-only access.
+- Compare charging sessions, home meter readings and estimated electricity
+  costs in Car. With the optional Joulo connection, see how ERE compensation
+  affects your estimate and review payouts separately.
+- Tibber keeps scheduling your car. EMS only reads the charger and leaves
+  load balancing and the Joulo back office unchanged.
+
 ## [0.30.0] - 2026-12-21
 
 - Compare charging under Tibber Smart Charging with an EMS trial plan on
