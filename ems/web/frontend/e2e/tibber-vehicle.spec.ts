@@ -1,9 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-for (const width of [320, 390, 768, 1440]) {
+for (const width of [320, 390, 768, 820, 1440]) {
   test("Tibber pairing, old reading and disconnect at " + width, async ({page,context,baseURL}) => {
     const local = width === 1440;
+    const relay = width === 820;
+    const relayURL = "https://relay.smart-energy-manager.com/v1/tibber";
+    if (relay) await context.route(relayURL+"/start**", r=>r.fulfill({body:"Tibber approved"}));
     const origin = "http://localhost:8080";
     if (local) {
       // Model the Mac mini in Chromium without opening a real EMS instance.
@@ -27,11 +30,21 @@ for (const width of [320, 390, 768, 1440]) {
     await page.route("**/api/settings/tibber-vehicle", async route=>{
       const body=route.request().postDataJSON();
       calls.push(body.action);
+      if (body.action==="begin" && relay) {
+        expect(body.via).toBe("relay");
+        return route.fulfill({json:{flow:"one",url:relayURL+"/start?state=t",relay:true,check:"012345"}});
+      }
+      if (body.action==="exchange" && width===320 && !body.callback.includes("?code="))
+        return route.fulfill({status:422,json:{detail:"invalid_callback"}});
+      if (body.action==="exchange" && width===768)
+        return route.fulfill({status:502,json:{detail:"discovery_offline"}});
+      if (body.action==="poll" && calls.filter(a=>a==="poll").length===1)
+        return route.fulfill({json:{waiting:true,flow:"one"}});
       if(body.action==="begin") return route.fulfill({json:{flow:"one",url:"https://thewall.tibber.com/connect/authorize?state=t"}});
-      if(body.action==="exchange") return route.fulfill({json:{flow:"one",cars:[{key:"one",name:"Tesla Model Y"}]}});
+      if(["exchange","discover","poll"].includes(body.action)) return route.fulfill({json:{flow:"one",cars:[{key:"one",name:"Tesla Model Y"}]}});
       if(body.action==="select") linked=true;
       if(body.action==="disconnect") linked=false;
-      return route.fulfill({json:{status:linked?"older":"unlinked",revision:"example",linked,
+      return route.fulfill({json:{status:linked?"older":"unlinked",revision:"example",linked,relay_callback:relay?relayURL+"/return":null,
         ...(linked?{name:"Tesla Model Y",pct:0,estimated_pct:5,reported_at:"2026-12-21T12:23:00Z"}:{})}});
     });
     if (width === 390) {
@@ -46,8 +59,8 @@ for (const width of [320, 390, 768, 1440]) {
     }
     const panel=page.locator(".tv-panel");
     await panel.getByText("Verbind met Tibber").click();
-    await panel.locator("summary").click();
-    await expect(panel.locator("code")).toHaveText("http://localhost:8080/tibber-return.html");
+    if (!relay) await panel.locator("summary").click();
+    await expect(panel.locator("code")).toHaveText(relay ? relayURL+"/return" : "http://localhost:8080/tibber-return.html");
     const check = async () => {
       const result = await new AxeBuilder({page}).include(".tv-panel").analyze();
       expect(result.violations).toEqual([]);
@@ -57,18 +70,36 @@ for (const width of [320, 390, 768, 1440]) {
     await panel.getByLabel("Client ID").fill("demo");
     await panel.getByText("Ga verder").press("Enter");
     const address = origin + "/tibber-return.html?code=x&state=t";
-    if (local) {
+    if (relay) {
+      await expect(panel.getByText("Controlecode · 012345")).toBeVisible();
+      await check();
+      const popup = context.waitForEvent("page");
+      await panel.getByText("Open Tibber").click();
+      await (await popup).close();
+      await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+      await expect(panel.getByText("Tesla Model Y")).toBeVisible({timeout:12000});
+    } else if (local) {
       await expect(panel.getByText("Niet automatisch teruggekeerd?")).toBeVisible();
       const popup = context.waitForEvent("page");
       await page.evaluate(url => { window.open(url); }, address);
       const reply = await popup;
       await expect.poll(() => reply.isClosed()).toBe(true);
     } else {
+      if (width===320) {
+        await panel.locator('input[type="password"]').fill(origin+"/tibber-return.html");
+        await panel.getByText("Auto’s ophalen").click();
+        await expect(panel.getByRole("alert")).toContainText("niet compleet");
+      }
       await panel.locator('input[type="password"]').fill(address);
       await panel.getByText("Auto’s ophalen").click();
     }
+    if(width===768) {
+      await expect(panel.getByText("Toestemming ontvangen")).toBeVisible();
+      await panel.getByText("Opnieuw zoeken").click();
+      expect(calls.filter(a=>a==="discover")).toHaveLength(1);
+    }
     await panel.getByText("Tesla Model Y").click();
-    expect(calls.filter(action=>action==="exchange")).toHaveLength(1);
+    expect(calls.filter(action=>action==="exchange")).toHaveLength(relay?0:width===320?2:1);
     await expect(panel).toContainText("0% · Laatst bekend");
     await expect(panel).toContainText("Schatting met Peblar · 5%");
     expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);

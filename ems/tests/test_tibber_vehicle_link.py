@@ -30,6 +30,8 @@ def setup(tmp_path, monkeypatch):
         requests=[],
         authorized=True,
         devices=True,
+        redirect=pairing.CALLBACK,
+        discovery_error=None,
         rotate=False,
         request_error=None,
     )
@@ -54,7 +56,7 @@ def setup(tmp_path, monkeypatch):
                 .decode()
                 .rstrip("=")
             )
-            assert payload["redirect_uri"] == [pairing.CALLBACK]
+            assert payload["redirect_uri"] == [fake.redirect]
             return httpx.Response(
                 200,
                 json=dict(
@@ -64,6 +66,8 @@ def setup(tmp_path, monkeypatch):
                 ),
             )
         assert request.method == "GET" and request.url.host == "data-api.tibber.com"
+        if fake.discovery_error:
+            return httpx.Response(fake.discovery_error)
         if path == "/v1/homes":
             return httpx.Response(200, json={"homes": [{"id": "h1"}, {"id": "h2"}]})
         if path == "/v1/homes/h1/devices":
@@ -274,6 +278,7 @@ def test_live_admin_session_and_scoped_access(tmp_path, monkeypatch):
     db = str(tmp_path / "ems.sqlite")
     monkeypatch.delenv("EMS_EV_TIBBER_GRANT", raising=False)
     admin = _seed_user_and_token(db, "owner", "pw12345678", "admin", kind="session")
+    other = _seed_user_and_token(db, "other-admin", "pw12345678", "admin", kind="session")
     limited = _seed_user_and_token(
         db, "limited", "pw12345678", "admin", kind="access", tier="operate"
     )
@@ -291,6 +296,14 @@ def test_live_admin_session_and_scoped_access(tmp_path, monkeypatch):
         assert c.post(PATH, headers=_hdr(limited), json={"action": "status"}).status_code == 403
         assert post(c, "status").json()["status"] == "unlinked"
         context, _, _ = start(c)
+        for action in ("poll", "discover", "cancel"):
+            data = {"action": action, **context}
+            assert c.post(PATH, headers=_hdr(other), json=data).status_code == 409
+            assert c.post(PATH, headers=_hdr(limited), json=data).status_code == 403
+            assert (
+                c.post(PATH, headers={"Origin": "https://example.test"}, json=data).status_code
+                == 403
+            )
         assert post(c, "cancel", **context).is_success
 
 
@@ -300,3 +313,78 @@ def test_no_vehicle_and_old_revision(setup):
     assert post(setup.c, "exchange", callback=callback, **context).json()["detail"] == "no_car"
     assert post(setup.c, "disconnect", revision="obsolete").status_code == 409
     assert post(setup.c, "status").json()["status"] == "unlinked"
+
+
+@pytest.mark.parametrize(
+    "error,detail", [(None, "no_car"), (429, "discovery_limited"), (503, "discovery_offline")]
+)
+def test_retry_discovery_without_reusing_code(setup, error, detail):
+    c = setup.c
+    context, callback, _ = start(c)
+    assert c.post("/api/settings", json={"ev.tibber_smart_charging": False}).is_success
+    assert (
+        post(c, "exchange", callback=pairing.CALLBACK, **context).json()["detail"]
+        == "invalid_callback"
+    )
+    assert not setup.requests
+    setup.devices = False
+    setup.discovery_error = error
+    assert post(c, "exchange", callback=callback, **context).json()["detail"] == detail
+    setup.devices = True
+    setup.discovery_error = None
+    cars = post(c, "discover", **context).json()["cars"]
+    assert cars == post(c, "discover", **context).json()["cars"]
+    assert sum(r.method == "POST" for r in setup.requests) == 1
+    assert post(c, "select", choice=cars[1]["key"], **context).json()["name"] == "Model Y"
+
+
+def test_relay_authorization(setup):
+    c = setup.c
+    setup.redirect = pairing.RELAY_CALLBACK
+    assert not post(c, "status").json()["relay_callback"]
+    requests = []
+
+    async def signed(data, *, mini_id, key):
+        assert mini_id == "mini" and key == "local-key"
+        requests.append(data)
+        if data["action"] == "start":
+            return {"state": "s" * 43, "ticket": "t" * 43, "check": "012345"}
+        assert data["state"] == "s" * 43
+        if data["action"] == "cancel":
+            return {"cancelled": True}
+        return {"waiting": True} if len(requests) == 2 else {"code": "secret-code"}
+
+    entry = SimpleNamespace(enabled=True, relay_hostname=pairing.DEFAULT_RELAY, mini_id="mini")
+    c.app.state.remote_manager = SimpleNamespace(
+        state=SimpleNamespace(load=lambda: entry, relay_key=lambda: "local-key"),
+        client=lambda _: SimpleNamespace(tibber_handoff=signed),
+    )
+    status = post(c, "status").json()
+    assert status["relay_callback"] == setup.redirect
+    revision = status["revision"]
+    session = post(c, "begin", via="relay", client_id="example", revision=revision).json()
+    assert session["relay"] and session["url"].startswith(pairing.RELAY + "/start?")
+    context = dict(flow=session["flow"], revision=revision)
+    assert (
+        post(
+            c, "exchange", callback=pairing.CALLBACK + "?state=" + "s" * 43 + "&code=x", **context
+        ).status_code
+        == 422
+    )
+    assert post(c, "poll", **context).json()["waiting"]
+    options = post(c, "poll", **context)
+    assert "secret-code" not in options.text and "sensitive" not in options.text
+    assert post(c, "poll", **context).json() == options.json()
+    assert requests[0] == dict(action="start", client_id="example", challenge=setup.challenge)
+    assert len(requests) == 3
+    assert post(c, "select", choice=options.json()["cars"][1]["key"], **context).json()["linked"]
+    revision = post(c, "status").json()["revision"]
+    new = post(c, "begin", via="relay", client_id="example", revision=revision).json()
+    assert post(c, "cancel", flow=new["flow"], revision=revision).json()["linked"]
+    assert requests[-1]["action"] == "cancel"
+    entry.enabled = False
+    assert (
+        post(c, "begin", via="relay", client_id="example", revision=revision).json()["detail"]
+        == "relay_unavailable"
+    )
+    c.app.state.remote_manager = None

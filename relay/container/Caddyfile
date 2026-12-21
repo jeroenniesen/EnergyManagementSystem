@@ -19,7 +19,13 @@
 	}
 	log {
 		output stderr
-		format json
+		# Proxy failures can include the original request, even with access logging off.
+		format filter {
+			wrap json
+			request>uri delete
+			request>headers delete
+			resp_headers delete
+		}
 		level WARN
 	}
 }

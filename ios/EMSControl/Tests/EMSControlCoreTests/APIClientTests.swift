@@ -14,6 +14,18 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(s.changes(for: .car, winter: true), ["ev.tibber_smart_charging": .bool(true)])
     }
 
+    func testTibberRelaySteps() throws {
+        func step(_ json: String) throws -> TibberVehicleStatus {
+            try JSONDecoder.ems.decode(TibberVehicleStatus.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try step(#"{"relay_callback":"https://example.test/return"}"#).relayCallback, "https://example.test/return")
+        let start = try step(#"{"relay":true,"check":"012345","flow":"private"}"#)
+        XCTAssertEqual(start.check, "012345")
+        XCTAssertEqual(start.relay, true)
+        XCTAssertEqual(try step(#"{"waiting":true,"flow":"private"}"#).waiting, true)
+        XCTAssertNil(try step(#"{"status":"unlinked"}"#).relayCallback)
+    }
+
     func testTibberVehicleLastKnownIsNotAnAnchor() throws {
         let data = Data(#"{"enabled":true,"needs_anchor":true,"tibber_vehicle":{"status":"older","linked":true,"pct":0,"reported_at":"2026-12-21T09:00:00Z","estimated_pct":9.2}}"#.utf8)
         let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: data)

@@ -21,3 +21,7 @@
 .tv-reading strong,.tv-estimate {font-variant-numeric:tabular-nums;}
 .tv-estimate {border-inline-start:3px dotted var(--accent);padding-inline-start:10px;}
 .tv-panel [role="alert"] {font-weight:600;}
+.tv-panel .tv-route {display:flex;align-items:center;gap:.625rem;min-height:44px;}
+.tv-panel .tv-route input {width:20px;min-height:20px;flex-shrink:0;margin:0;}
+.tv-panel a.hh-primary {justify-content:center;color:#082c28;background:#61e5c1;font-weight:650;border-radius:26px;text-decoration:none;}
+.tv-panel code {padding:.625rem;background:var(--bg);border-radius:10px;}

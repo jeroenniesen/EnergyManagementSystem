@@ -183,19 +183,46 @@ private struct VehicleWizard: View {
     @State private var reconnect = false
     @State private var confirm = false
     @State private var problem: String?
+    @State private var localOnly = false
+    @State private var polling = false
+    @State private var relayLink: URL?
+    @State private var retryDiscovery = false
+    private var useRelay: Bool { result?.relayCallback != nil && !localOnly }
+    private var redirect: String { useRelay ? result?.relayCallback ?? callbackAddress : callbackAddress }
     private var demo: Bool { store.demoSessionActive }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let problem { Text(problem).foregroundStyle(.secondary) }
-                if busy { ProgressView() }
+                if busy && !polling { ProgressView() }
                 if transaction?.cars != nil {
                     Section(goalText("Kies je auto", "Select your car")) {
                         ForEach(transaction?.cars ?? [], id: \.key) { car in
                             Button(car.name) { run("select", choice: car.key) }
                                 .accessibilityIdentifier("tibber.car")
                         }
+                    }
+                } else if retryDiscovery {
+                    Section(goalText("Toestemming ontvangen", "Access granted")) {
+                        Button(goalText("Opnieuw zoeken", "Find cars again")) { run("discover") }
+                        Button(goalText("Andere account gebruiken", "Use another account")) { run("cancel"); reconnect = true }
+                    }
+                } else if transaction?.relay == true {
+                    Section(goalText("Wachten op Tibber", "Waiting for Tibber")) {
+                        Text(transaction?.check ?? "").font(.title.monospacedDigit())
+                        Text(goalText("Vergelijk de code op het volgende scherm. Na toestemming zoekt EMS je auto.",
+                                      "Match the code on the next screen. Once approved, EMS will find your car."))
+                        if let url = relayLink {
+                            Button(goalText("Open Tibber", "Open Tibber")) {
+                                browser = url
+                                relayLink = nil
+                                polling = true
+                            }
+                        } else if !polling {
+                            Button(goalText("Opnieuw controleren", "Check again")) { polling = true }
+                        }
+                        Button(goalText("Koppeling annuleren", "Cancel pairing")) { run("cancel") }
                     }
                 } else if let result, result.linked == true, !reconnect {
                     connection(result)
@@ -221,7 +248,13 @@ private struct VehicleWizard: View {
             }
         }
         .task { if !demo && result == nil { run("status") } }
-        .interactiveDismissDisabled(busy)
+        .task(id: polling) {
+            while polling && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                if !busy && polling && !Task.isCancelled { run("poll") }
+            }
+        }
+        .interactiveDismissDisabled(busy || transaction != nil)
         .onDisappear { listener.stop() }
         .sheet(isPresented: Binding(get: { browser != nil }, set: { if !$0 { browser = nil; listener.stop() } })) {
             if let browser { TibberBrowser(url: browser).ignoresSafeArea() }
@@ -236,16 +269,27 @@ private struct VehicleWizard: View {
                 Button(goalText("Simuleer toestemming","Simulate approval")) { run("begin") }
                     .accessibilityIdentifier("tibber.allow")
             } else {
-                DisclosureGroup(goalText("Eenmalig een client-ID maken", "Create a client ID once")) {
+                if result?.relayCallback != nil {
+                    Toggle(goalText("Mijn client gebruikt localhost", "My client uses localhost"), isOn: $localOnly)
+                    if useRelay {
+                        Text(goalText("Voeg dit adres één keer toe aan je Tibber-client. Daarna gaat het vanzelf.",
+                                      "Add this address to your Tibber client once for automatic return."))
+                        Text(redirect).font(.footnote.monospaced()).textSelection(.enabled)
+                        Button(goalText("Kopieer adres", "Copy address")) { UIPasteboard.general.string = redirect }
+                    }
+                }
+                DisclosureGroup(goalText("Client-ID en toestemming", "Client ID and permissions")) {
                     Link("Tibber ↗", destination: URL(string: "https://data-api.tibber.com/clients/manage/")!)
                     Text(goalText("Maak een EMS-client met leesrechten voor gebruiker, woningen, voertuigen en offline toegang. Kopieer dit terugkeeradres.",
                                   "Create an EMS client with user, homes, vehicles and offline access. Copy this redirect URI."))
-                    Text(callbackAddress).font(.footnote.monospaced()).textSelection(.enabled)
-                    Button(goalText("Kopieer adres", "Copy address")) { UIPasteboard.general.string = callbackAddress }
+                    if !useRelay {
+                        Text(callbackAddress).font(.footnote.monospaced()).textSelection(.enabled)
+                        Button(goalText("Kopieer adres", "Copy address")) { UIPasteboard.general.string = callbackAddress }
+                    }
                 }
                 TextField("Client ID", text: $clientID)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
-                Button(goalText("Geef toestemming bij Tibber", "Allow access in Tibber")) { run("begin") }
+                Button(useRelay ? goalText("Ga verder", "Continue") : goalText("Geef toestemming bij Tibber", "Allow access in Tibber")) { run("begin") }
                     .disabled(clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if transaction?.url != nil && browser == nil {
                     DisclosureGroup(goalText("Niet automatisch teruggekeerd?", "Didn’t return automatically?")) {
@@ -305,9 +349,21 @@ private struct VehicleWizard: View {
             do {
                 let response = try await client.tibberVehicle(action, revision: result?.revision, flow: transaction?.flow,
                     clientID: action == "begin" ? clientID.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
-                    callback: callback, choice: choice)
+                    callback: callback, choice: choice, via: action == "begin" && useRelay ? "relay" : nil)
                 guard revision == store.connectionRevision else { return }
-                if action == "begin" {
+                guard action != "poll" || (polling && transaction?.flow == response.flow) else { return }
+                if response.waiting == true { return }
+                polling = false
+                retryDiscovery = false
+                if action == "begin", response.relay == true {
+                    guard useRelay, let link = response.url, let url = URL(string: link),
+                          url.scheme == "https", url.host == "relay.smart-energy-manager.com",
+                          url.user == nil, url.password == nil, url.port == nil,
+                          url.path == "/v1/tibber/start", response.flow != nil, response.check?.count == 6 else { throw URLError(.badURL) }
+                    listener.stop()
+                    transaction = response
+                    relayLink = url
+                } else if action == "begin" {
                     guard let link = response.url, let url = URL(string: link), url.scheme == "https",
                           url.host == "thewall.tibber.com", url.path == "/connect/authorize",
                           let state = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -321,33 +377,58 @@ private struct VehicleWizard: View {
                         if let address { run("exchange", callback: address) }
                         else { problem = goalText("Probeer opnieuw of gebruik de lokale webinterface.", "Try again or use the local web interface.") }
                     }
-                } else if action == "exchange" {
+                } else if ["exchange", "discover", "poll"].contains(action) {
+                    browser = nil
                     transaction = response
                 } else {
                     transaction = nil
                     result = response
-                    reconnect = false
+                    reconnect = action == "cancel"
                 }
             } catch {
                 guard revision == store.connectionRevision else { return }
+                if action == "poll" {
+                    guard polling else { return }
+                    polling = false
+                    browser = nil
+                }
                 if action == "begin", transaction?.url != nil {
                     transaction = nil
                     problem = goalText("Kan Tibber hier niet openen. Gebruik de lokale EMS-webinterface.", "Cannot open Tibber here. Use the local EMS web interface.")
                 } else if let issue = error as? VehicleLinkError {
-                    if action == "exchange" { transaction = nil }
                     switch issue.detail {
-                    case "expired", "changed", "wrong_session":
+                    case "invalid_callback", "wrong_session":
+                        problem = goalText("Kopieer het volledige adres met code en state van deze poging.",
+                                           "Copy the full address with code and state from this attempt.")
+                    case "no_car", "no_home", "discovery_offline", "discovery_limited", "discovery_invalid":
+                        retryDiscovery = true
+                        problem = issue.detail == "no_car" || issue.detail == "no_home"
+                            ? goalText("Controleer je woning en je auto in Tibber en zoek opnieuw.",
+                                       "Check your home and car in Tibber, then search again.")
+                            : goalText("Tibber gaf geen lijst terug. Probeer het straks opnieuw.",
+                                       "Tibber did not return a list. Try again shortly.")
+                    case "relay_unavailable":
+                        problem = goalText("De relay is niet bereikbaar. Probeer het later of gebruik localhost.",
+                                           "Relay unavailable. Try later or use localhost.")
+                    case "permission_missing", "consent_failed", "exchange_failed":
+                        transaction = nil
+                        retryDiscovery = false
+                        problem = goalText("Controleer het terugkeeradres en de leesrechten voor je auto. Geef opnieuw toestemming.",
+                                           "Check the redirect URI and vehicle read permissions. Approve access again.")
+                    case "expired", "changed":
+                        retryDiscovery = false
                         transaction = nil
                         result = nil
                         reconnect = false
                         problem = goalText("De koppeling is verlopen of gewijzigd. Begin opnieuw.", "The connection expired or changed. Start again.")
                     case "busy", "limited", "offline":
                         problem = goalText("Verbinding tijdelijk niet beschikbaar. Probeer het straks opnieuw.", "Temporarily unavailable. Try again shortly.")
-                    case "no_car", "no_home", "no_reading", "wrong_car":
+                    case "no_reading", "wrong_car":
                         problem = goalText("Controleer of je de auto en accustand in Tibber ziet.", "Check that your car and battery level appear in Tibber.")
                     case "storage":
                         problem = goalText("Controleer de opslag van EMS.", "Check EMS storage.")
                     case "denied":
+                        transaction = nil
                         problem = goalText("Geen toestemming gegeven. Je instellingen zijn behouden.", "Permission declined. Your settings are unchanged.")
                     case "managed":
                         problem = goalText("Deze koppeling wordt op de EMS-server beheerd.", "This connection is managed on the EMS server.")

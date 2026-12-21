@@ -440,11 +440,11 @@ public struct APIClient: Sendable {
 
     public func tibberVehicle(_ action: String, revision: String? = nil, flow: String? = nil,
                               clientID: String? = nil, callback: String? = nil,
-                              choice: String? = nil) async throws -> TibberVehicleStatus {
+                              choice: String? = nil, via: String? = nil) async throws -> TibberVehicleStatus {
         guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
         guard !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
         let fields = ["action": action, "revision": revision, "flow": flow, "client_id": clientID,
-                      "callback": callback, "choice": choice].compactMapValues { $0 }
+                      "callback": callback, "choice": choice, "via": via].compactMapValues { $0 }
         return try await jsonRequest("api/settings/tibber-vehicle", method: "POST",
                                      body: JSONEncoder().encode(fields))
     }

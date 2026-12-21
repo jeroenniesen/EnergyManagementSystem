@@ -67,13 +67,22 @@ class VehicleMonitor:
             return "manual"
         return self.settings.get("ev.soc_source", "manual")
 
-    def configure(self, *, refresh_ha=False):
+    def configure(self, *, refresh_ha=False, force=False):
         key = self.selection()
         car_id = self.settings.get("ev.car_id")
         if (
-            key == self.key
+            not force
+            and key == self.key
             and car_id == self.model_id
-            and self.reader is not None
+            and (
+                self.reader is not None
+                or (
+                    key == "tibber"
+                    and self.local
+                    and not self.error
+                    and not self.local.path.exists()
+                )
+            )
             and not (key == "home_assistant" and refresh_ha)
         ):
             return
