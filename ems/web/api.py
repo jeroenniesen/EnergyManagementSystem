@@ -2082,6 +2082,8 @@ def create_app(
         _app.state.replace_charger = replace_charger
         await replace_charger(stored_settings if settings_store is not None else {})
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
+        if ctx.vehicle and _app.state.installation_live:
+            ctx.vehicle.attach(settings_store.db_path, lambda: _app.state.charger)
         vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
         control_task = None
         if not dry_run and controller is not None:
@@ -3165,6 +3167,12 @@ def create_app(
                 p1_stand = f"{int(round(sample.grid_power_w))} W"
         except Exception:
             pass
+        if ctx.vehicle and ctx.vehicle.needs_attention(now):
+            await notifier.send(
+                "ev_tibber_link", "Controleer je Tibber-koppeling",
+                "Open Instellingen → Auto en laden om de koppeling te controleren.",
+                dedupe_key=f"ev_tibber_link:{now_local.date()}",
+            )
         thr_min = int(settings_cache.get("notify.device_unreachable_minutes") or 15)
         thr = timedelta(minutes=max(5, thr_min))
 
@@ -6362,7 +6370,10 @@ def create_app(
                     trial = await household.refresh(ctx, now, await _forward_projection())
                 if trial and not override_box["ov"].active(_now_utc()):
                     from ems.web.household import present
-                    result["household"] = present(trial, language)
+                    status = None
+                    if ctx.vehicle and ctx.vehicle.selection() == "tibber":
+                        status = ctx.vehicle.details(now)["status"]
+                    result["household"] = present(trial, language, tibber_status=status)
             except Exception:
                 _log.warning("Day detail without household trial", exc_info=True)
         return result
@@ -7987,7 +7998,10 @@ def create_app(
         }
 
     from ems.web.routes.house import build_router as build_house_router
+    from ems.web.routes.vehicle_link import register as register_vehicle_link
 
+    register_vehicle_link(app, ctx, lambda req: auth_store is None
+                          and _effective_web_token() is not None and _authorized(req), audit_store)
     app.include_router(build_house_router(
         settings_cache, settings_store, audit_store, _current_sample,
         control_ctx.sample_cache, consumer_sources, _now_utc,

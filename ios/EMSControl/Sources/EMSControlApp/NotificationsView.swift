@@ -271,7 +271,7 @@ struct NotificationsListView: View {
                 Label("Recent notifications", systemImage: "bell")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(messages) { item in
-                    if ["appliance_tip", "weekly_digest", "charge_goal_risk", "charge_goal_reached", "ev_plug_in", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
+                    if ["appliance_tip", "weekly_digest", "charge_goal_risk", "charge_goal_reached", "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
                         Button {
                             dismiss()
                             router.openNotification(key: item.key, body: item.body)

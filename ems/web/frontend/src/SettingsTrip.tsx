@@ -5,6 +5,7 @@ import { locale, tr } from "./i18n";
 type Trip = { ready_by: string; min_pct: number };
 type Plan = {
   enabled: boolean; can_operate: boolean; next_trip_supported: boolean; trip_revision?: number;
+  tibber_vehicle?: {status:string};
   journey?: import("./Journey").JourneyData;
   soc?: { soc_pct?: number; stale?: boolean }; next_trip?: Trip;
   plan?: { deadlines: (Trip & { feasible: boolean })[] };
@@ -103,6 +104,7 @@ export function SettingsTrip({ capacity, canEdit, onSave }: { capacity: number; 
       </div>
     </fieldset> : plan && <p>{plan.next_trip && <b>{plan.next_trip.min_pct}% · {new Date(plan.next_trip.ready_by).toLocaleString(locale())} </b>}
       {plan.can_operate === false || !canEdit ? tr("Alleen lezen", "Read only") :
+        plan.tibber_vehicle && !plan.soc ? tr("Voor je rit is een recente accustand van Tibber nodig.", "Your trip needs a recent battery level from Tibber.") :
         tr("Sla laadadvies op en werk je laadniveau bij onder Auto.", "Enable and save charging advice and update the charge level under Car.")}</p>}
     {message && <p role="status">{message}</p>}
     {message && verified == null && <button type="button" className="btn-ghost" disabled={busy}

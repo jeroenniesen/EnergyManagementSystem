@@ -880,7 +880,15 @@ private extension InstallationView {
                     Text(verbatim: "Tibber").tag("tibber")
                     Text(verbatim: "Home Assistant").tag("home_assistant")
                 }.disabled(!model.editable(.carSource) || session.saving)
-                if current != "manual" {
+                if current == "tibber" || store.demoSessionActive {
+                    if store.demoSessionActive || (model.editable(.carSource) && store.installationReadClient?.usesDeviceAuthentication == false) {
+                        TibberVehicleSettings(ready: store.demoSessionActive || (!session.dirty && !session.saving && model.selection(.advice)?.bool == true))
+                            .id(store.connectionRevision)
+                    } else if let url = store.installationReadClient?.baseURL,
+                              let link = installationWebLink(url, fragment: "manage/settings/ev") {
+                        Link(goalText("Beheer Tibber via de lokale beheerpagina", "Manage Tibber in local admin settings"), destination: link)
+                    }
+                } else if current != "manual" {
                     Text(goalText("Koppel de dienst eerst op de EMS-server. Zelf invullen blijft mogelijk.",
                                   "Connect the service on the EMS server first. Manual entry remains available."))
                         .font(.footnote).foregroundStyle(.secondary)
@@ -914,6 +922,10 @@ private extension InstallationView {
                         editTrip = true
                     }.disabled(session.saving || model.dirty(.car))
                 }
+            } else if store.snapshot?.carPlan.tibberVehicle != nil {
+                Text(goalText("Voor je rit is een recente accustand van Tibber nodig.",
+                              "Your trip needs a recent battery level from Tibber."))
+                    .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text("Enable charging advice and update the charge level in Car to plan a trip.")
                     .font(.subheadline).foregroundStyle(.secondary)

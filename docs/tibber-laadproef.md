@@ -5,7 +5,7 @@ Laat Slim laden bij Tibber aanstaan. Kies in EMS hetzelfde vertrek en hetzelfde 
 ## Eenmalig verbinden
 
 1. Koppel de Peblar via **Instellingen → Mijn huis → Meter of apparaat toevoegen → Laadpaal**. Gebruik bij voorkeur ReadOnly en een nieuw token. Laat de load balancing van de laadpaal actief. Zie [fase 39](fase-39-joulo.md) voor de expliciete keuze bij ReadWrite en voor bestaande serverconfiguraties.
-2. Verbind één [automatische bron voor de accustand](vehicle-sources.md) op de Mac mini. Voor Tibber Data is de eenmalige OAuth-toestemming voor voertuigen nodig. De prijskoppeling is daarvoor onvoldoende. De webinterface en iOS krijgen geen toegangsgegevens.
+2. Verbind één [automatische bron voor de accustand](vehicle-sources.md) via **Instellingen → Auto en laden**. Kies bij Tibber na opslaan **Verbind met Tibber**. Voor Tibber Data is de eenmalige OAuth-toestemming voor voertuigen nodig. De prijskoppeling is daarvoor onvoldoende. De toegangstokens blijven op de EMS-server.
 3. Controleer in Mijn huis de hoofdzekering, de laadgroep en de aparte EV-meter. De stromen L1, L2 en L3 bij de laadpaal zijn laadstromen. Ze vertellen niet hoeveel stroom er nog voor het hele huis beschikbaar is.
 4. Kies op web **Instellingen → Auto** of op iOS **Instellingen → Auto en laden**. Zet laadadvies aan, kies je accubron en bevestig dat je Slim laden via Tibber gebruikt. Sla op met een beheerdersaccount. Het kiezen van Tibber als bron alleen start geen vergelijking.
 5. Controleer onder **Auto → Koppelen** het laatste contact en de laadpaal. Laat de auto tot het vertrekmoment aangesloten. Zet de bevestiging uit als je Slim laden uitzet. Er volgt nooit een automatische overname.

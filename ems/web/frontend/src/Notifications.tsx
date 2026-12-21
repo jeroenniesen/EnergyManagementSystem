@@ -164,6 +164,8 @@ export function NotificationBell({ canOperate = true, onSelect }: {
                 >
                   <span className="notif-item-title">{n.title}</span>
                   <span className="notif-item-body">{n.body}</span>
+                  {n.key === "ev_tibber_link" && <a className="notif-preferences" href="#manage/settings/ev"
+                    onClick={() => setOpen(false)}>{tr("Tibber-koppeling bekijken", "View Tibber connection")} ›</a>}
                   {target && <a className="notif-preferences" href={"#" + target.view}
                     onClick={() => { setOpen(false); onSelect?.(target.view); }}>{target.label} ›</a>}
                   <time className="notif-item-time" dateTime={n.ts}>{relativeTime(n.ts)}</time>

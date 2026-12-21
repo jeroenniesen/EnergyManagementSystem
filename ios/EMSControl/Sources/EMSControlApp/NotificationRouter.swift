@@ -24,7 +24,7 @@ final class NotificationRouter {
         dashboardDestination = nil
         washNotificationText = key == "appliance_tip" ? body : nil
         switch key {
-        case "ev_plug_in", "charge_blocked_by_cap":
+        case "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap":
             selectedTab = .car
         case "appliance_tip":
             selectedTab = .dashboard

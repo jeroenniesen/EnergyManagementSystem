@@ -116,6 +116,22 @@ def _battery(data, soc, level, when):
             fact(text("Bron", "Source"), source),
             fact(text("Laatste invoer", "Last update"), when(soc.get("anchor_ts"))),
         ]
+    vehicle = data.get("tibber_vehicle")
+    if vehicle and status == "warn":
+        guide = text(
+            "Controleer je Tibber-koppeling bij Instellingen → Auto en laden.",
+            "Check your Tibber connection in Settings → Car and charging.",
+        )
+        if vehicle["status"] == "older":
+            guide = text(
+                "Je auto kan slapen. EMS wacht op een nieuwe stand van Tibber.",
+                "Your car may be asleep. EMS is waiting for a new level from Tibber.",
+            )
+        if vehicle.get("pct") is not None:
+            facts = [
+                fact(text("Laatst bekend", "Last known"), number(vehicle["pct"], "%", 0)),
+                fact(text("Tibber-contact", "Tibber contact"), when(vehicle["reported_at"])),
+            ]
     return item("battery", text("Auto-accu", "Car battery"), status, summary, guide, facts)
 
 

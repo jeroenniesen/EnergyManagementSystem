@@ -165,7 +165,7 @@ struct CarView: View {
             }
             if let reading = carPlan.charger {
                 ChargerMeterCard(reading: reading, stale: dashboardStore.isStale,
-                                 needsLevel: carPlan.enabled && (carPlan.needsAnchor == true || carPlan.soc?.stale == true),
+                                 needsLevel: carPlan.tibberVehicle == nil && carPlan.enabled && (carPlan.needsAnchor == true || carPlan.soc?.stale == true),
                                  theme: theme)
             }
             if carPlan.enabled {
@@ -1488,10 +1488,14 @@ private struct CarComparisonPanel: View {
                 Text(goalText("Controleer op de EMS-server het adres, het token en de leesmodus van de laadpaal.",
                               "Check the address, token and read-only mode on the EMS server."))
             }
-            Text((car.soc?.sourceLabel ?? goalText("Geen automatische meting", "No automatic reading"))
-                 + " · " + (car.soc?.anchorTs.map(time) ?? "—"))
-            Text(goalText("Koppel de auto op de EMS-server via Tibber Data of Home Assistant. Kies de bron bij Auto en laden.",
-                          "Link your car on the EMS server via Tibber Data or Home Assistant. Select the source in Car and charging."))
+            if let vehicle = car.tibberVehicle {
+                TibberVehicleReading(value: vehicle)
+            } else {
+                Text((car.soc?.sourceLabel ?? goalText("Geen automatische meting", "No automatic reading"))
+                     + " · " + (car.soc?.anchorTs.map(time) ?? "—"))
+                Text(goalText("Kies Tibber Data of Home Assistant bij Instellingen → Auto en laden.",
+                              "Choose Tibber Data or Home Assistant in Settings → Car and charging."))
+            }
             Text(goalText("Hoofdzekering", "Main fuse") + " · " + (data.fuse == "unset" ? "—" : data.fuse ?? "—"))
             Text(data.balancing ? goalText("Load balancing opgegeven. De laadpaal regelt de stroom.",
                                           "Load balancing declared. The charger controls the current.")

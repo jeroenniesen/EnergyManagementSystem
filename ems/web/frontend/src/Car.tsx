@@ -623,7 +623,7 @@ export function CarView({
           the same onOpenSettings this view already has (used below by the config-section link) so
           the feature-off empty state can send you to Manage → Settings → Car too. */}
       {summary?.charger && <ChargerCard reading={summary.charger}
-        needsLevel={summary.enabled && !!(summary.needs_anchor || summary.soc?.stale)} />}
+        needsLevel={!summary.tibber_vehicle && summary.enabled && !!(summary.needs_anchor || summary.soc?.stale)} />}
       <CarCard tripChange={tripChange} onSummary={setSummary} onOpenSettings={onOpenSettings} canOperate={canOperate} />
 
       {/* (b) Home-battery behaviour while the car charges. Mode and wattage are a draft in the

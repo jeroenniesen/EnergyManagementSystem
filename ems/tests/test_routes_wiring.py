@@ -78,6 +78,7 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("POST", "/api/battery-options"),
     ("POST", "/api/plan-preview"),
     ("POST", "/api/settings"),
+    ("POST", "/api/settings/tibber-vehicle"),
     ("GET", "/api/control/go-live"),
     ("POST", "/api/setup/settings"),
     ("POST", "/api/setup/discover"),

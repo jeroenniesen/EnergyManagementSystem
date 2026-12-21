@@ -438,6 +438,17 @@ public struct APIClient: Sendable {
         guard !usesDeviceAuthentication, home.editable else { throw RemoteAccessFailure.homeLoginRequired }
     }
 
+    public func tibberVehicle(_ action: String, revision: String? = nil, flow: String? = nil,
+                              clientID: String? = nil, callback: String? = nil,
+                              choice: String? = nil) async throws -> TibberVehicleStatus {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
+        let fields = ["action": action, "revision": revision, "flow": flow, "client_id": clientID,
+                      "callback": callback, "choice": choice].compactMapValues { $0 }
+        return try await jsonRequest("api/settings/tibber-vehicle", method: "POST",
+                                     body: JSONEncoder().encode(fields))
+    }
+
     public func discoverHome(_ home: HouseSnapshot) async throws -> HomeDiscovery {
         try localSetup(home)
         return try await jsonRequest("api/setup/discover?house=true", method: "POST")
@@ -784,6 +795,10 @@ public struct APIClient: Sendable {
         }
         guard (200 ..< 300).contains(response.statusCode),
               expectedStatus == nil || response.statusCode == expectedStatus else {
+            if request.url == url("api/settings/tibber-vehicle"),
+               let issue = try? JSONDecoder().decode(VehicleLinkError.self, from: data) {
+                throw issue
+            }
             throw APIClientError.httpStatus(response.statusCode)
         }
         return data

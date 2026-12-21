@@ -11,11 +11,16 @@ from pathlib import Path
 import httpx
 
 from ems.sources.vehicle import VehicleLevel, read_client
+from ems.storage import secret_box
 
 _log = logging.getLogger(__name__)
 API = "https://data-api.tibber.com/v1"
 TOKEN = "https://thewall.tibber.com/connect/token"
 SCOPE = "data-api-vehicles-read"
+
+
+class GrantUnreadable(ValueError):
+    """The stored authorization cannot be opened or is incomplete."""
 
 
 def check_scope(payload):
@@ -37,25 +42,54 @@ def save_grant(path: Path, grant: dict):
 
 
 class TibberVehicle:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, db_path: str | None = None):
+        self.db_path = db_path
         self.path = path
         self._pending: tuple[dict, dict] | None = None
         if not path.is_absolute():
             raise ValueError("Expected absolute path to the Tibber grant")
 
     def _load(self):
+        try:
+            return self._read_grant()
+        except (ValueError, KeyError, TypeError, RecursionError, secret_box.SecretKeyError):
+            raise GrantUnreadable("Unreadable Tibber authorization") from None
+
+    def _read_grant(self):
         with os.fdopen(os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
             info = os.fstat(f.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
                 raise ValueError("Expected an owner-only Tibber grant")
             grant = json.load(f)
+        if self.db_path:
+            if not secret_box.is_encrypted(grant):
+                raise GrantUnreadable
+            clear = secret_box.decrypt_value(
+                secret_box.load_key(self.db_path), "vehicle.tibber", grant
+            )
+            if not clear:
+                raise ValueError("Unreadable authorization")
+            grant = json.loads(clear)
+        self.validate(grant)
+        return grant
+
+    @staticmethod
+    def validate(grant):
         for key in ("home_id", "device_id"):
             if not re.fullmatch(r"[a-zA-Z0-9_:-]{1,256}", grant[key]):
                 raise ValueError("Invalid Tibber ID")
-        for key in ("access_token", "refresh_token", "client_id", "client_secret"):
+        for key in ("access_token", "refresh_token", "client_id"):
             if not isinstance(grant[key], str) or not grant[key].strip():
                 raise ValueError("Incomplete Tibber authorization")
-        return grant
+        if not grant.get("client_secret") and grant.get("pkce") is not True:
+            raise ValueError("Missing client credentials")
+
+    def save(self, grant):
+        self.validate(grant)
+        if self.db_path:
+            key = secret_box.load_key(self.db_path)
+            grant = secret_box.encrypt_value(key, "vehicle.tibber", json.dumps(grant))
+        save_grant(self.path, grant)
 
     def _persist(self):
         if self._pending is None:
@@ -65,7 +99,7 @@ class TibberVehicle:
             self._pending = None
             raise ValueError("Tibber authorization changed")
         try:
-            save_grant(self.path, rotated)
+            self.save(rotated)
         except OSError:
             _log.warning("Cannot store renewed car authorization. Retrying on next poll.")
             raise
@@ -96,7 +130,7 @@ class TibberVehicle:
                 data={
                     "grant_type": "refresh_token",
                     "client_id": g["client_id"],
-                    "client_secret": g["client_secret"],
+                    **({"client_secret": g["client_secret"]} if g.get("client_secret") else {}),
                     "refresh_token": g["refresh_token"],
                 },
                 follow_redirects=False,
@@ -113,8 +147,22 @@ class TibberVehicle:
             self._persist()
             response = await device()
         data = response.raise_for_status().json()
-        if data["id"] != g["device_id"]:
-            raise ValueError("Unexpected vehicle")
-        # Never substitute the charge target, range or the charger power.
-        [level] = [c for c in data["capabilities"] if c["id"] == "storage.stateOfCharge"]
-        return VehicleLevel.parse(level["value"], level["unit"], data["status"]["lastSeen"])
+        level = observation(data, g["device_id"])
+        if self.db_path and self._load() == g:
+            from datetime import UTC, datetime
+
+            before = g.get("reading")
+            if level.reported_at <= datetime.now(UTC) and (
+                not before or level.reported_at > datetime.fromisoformat(before[1])
+            ):
+                g["reading"] = [level.pct, level.reported_at.isoformat()]
+                self.save(g)
+        return level
+
+
+def observation(data, device_id):
+    if data["id"] != device_id:
+        raise ValueError("Unexpected vehicle")
+    # Never substitute the charge target, range or the charger power.
+    [level] = [c for c in data["capabilities"] if c["id"] == "storage.stateOfCharge"]
+    return VehicleLevel.parse(level["value"], level["unit"], data["status"]["lastSeen"])

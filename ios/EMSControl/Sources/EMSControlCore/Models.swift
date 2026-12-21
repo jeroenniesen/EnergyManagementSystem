@@ -2324,7 +2324,23 @@ public struct InstallationCheck: Codable, Equatable, Sendable {
     }
 }
 
+public struct VehicleLinkError: Error, Decodable, Sendable {
+    public let detail: String
+}
+
+public struct TibberVehicleStatus: Codable, Equatable, Sendable {
+    public struct Choice: Codable, Equatable, Sendable {
+        public let key, name: String
+    }
+    public let status, revision, name, checkedAt, reportedAt: String?
+    public let linked, managed, fresh: Bool?
+    public let pct, estimatedPct: Double?
+    public let flow, url: String?
+    public let cars: [Choice]?
+}
+
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var tibberVehicle: TibberVehicleStatus?
     public var installationCheck: InstallationCheck?
     public var chargingCosts: ChargingCosts?
     public var parallel: CarComparison?
