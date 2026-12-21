@@ -525,7 +525,7 @@ final class DemoModeUITests: XCTestCase {
     @MainActor
     func testPeblarSetupAcrossPoses() throws {
         defer { XCUIDevice.shared.orientation = .portrait }
-        let poses: [[String]] = [[], ["-UITestDivision"], ["-UITestDivision","-UITestHorizontal"],
+        let poses: [[String]] = [["-UITestDivision","-UITestHorizontal"], [], ["-UITestDivision"],
             ["-UITestDivision","-UITestNarrowPane"], ["-UITestDivision","-UITestFlat"],
             ["-UITestDivision","-UITestFlat","-UITestHorizontal"]]
         for (index, flags) in poses.enumerated() {
@@ -535,12 +535,15 @@ final class DemoModeUITests: XCTestCase {
             app.launch()
             openHomeSettings(app)
             app.buttons["settings.house"].tap()
+            let addButton = app.buttons["house.add"].firstMatch
+            XCTAssertTrue(addButton.waitForExistence(timeout: 6))
+            addButton.tap()
             let link = app.buttons["house.peblar"].firstMatch
             guard link.waitForExistence(timeout: 6) else { return XCTFail("Missing Peblar entry") }
             link.tap()
             XCTAssertTrue(app.textFields["peblar.ip"].waitForExistence(timeout: 6))
             XCTAssertTrue(app.secureTextFields["peblar.token"].exists)
-            XCTAssertFalse(app.buttons["Test and connect"].isEnabled)
+            XCTAssertFalse(app.buttons["Read settings"].isEnabled)
             let field = app.textFields["peblar.ip"]
             XCTAssertTrue(app.frame.contains(field.frame), "Address field clipped in pose " + String(index))
             // Capture the screen. The app snapshot can crop a rotated Duo window.
@@ -548,6 +551,19 @@ final class DemoModeUITests: XCTestCase {
             screenshot.name = "Peblar-setup-" + String(index)
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            app.buttons["peblar.close"].firstMatch.tap()
+            let battery = app.buttons["house.add.battery"].firstMatch
+            // Keep gestures in the active pane on a horizontal fold.
+            if !battery.waitForExistence(timeout: 2) { link.swipeUp(velocity: .slow) }
+            XCTAssertTrue(battery.waitForExistence(timeout: 6))
+            battery.tap()
+            let tower = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '192.0.2.20'")).firstMatch
+            XCTAssertTrue(tower.waitForExistence(timeout: 6))
+            tower.tap()
+            let limit = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'AC charge limit'")).firstMatch
+            XCTAssertTrue(limit.waitForExistence(timeout: 4))
+            XCTAssertTrue(limit.isHittable)
+            capturePage(app, name: "Tower details " + String(index))
             app.terminate()
         }
     }

@@ -1,14 +1,14 @@
 import SwiftUI
 import EMSControlCore
 
-private let kinds = ["meter","charger","heat","battery","solar","load"]
+private let kinds = ["charger","meter","battery","solar","heat","load"]
 private func caption(_ key: String) -> String {
     switch key {
     case "grid": goalText("P1-hoofdmeter", "P1 grid meter")
     case "meter": goalText("Tussenmeter", "Submeter")
     case "charger": goalText("Laadpaal", "Charger")
     case "heat": goalText("Verwarming", "Heating")
-    case "battery": goalText("Thuisbatterij", "Home battery")
+    case "battery": goalText("Thuisaccu", "Home battery")
     case "solar": goalText("Zonnepanelen", "Solar panels")
     case "load": goalText("Apparaat", "Appliance")
     case "pump": goalText("Warmtepomp", "Heat pump")
@@ -56,6 +56,7 @@ private final class HouseEditor {
     var selected = "grid"
     var deep = false
     var balance = false
+    var adding = false
     var reviewing = false
     var dirty = false
     var busy = false
@@ -64,6 +65,7 @@ private final class HouseEditor {
     var demo: HouseSnapshot = .demo
 
     func select(_ id: String) {
+        adding = false
         selected = id
         deep = true
         balance = false
@@ -157,7 +159,7 @@ struct HouseView: View {
     @Environment(\.colorScheme) private var scheme
     let session: InstallationSession
     @State private var model = HouseEditor()
-    @State private var pairing = false
+    @State private var device: AddChoice?
     @State private var confirm: String?
     private var theme: EMSTheme { scheme == .dark ? .dark : .light }
     private var accent: Color { themeColor(theme.accent) }
@@ -224,18 +226,24 @@ struct HouseView: View {
         }
         .tint(accent)
         .interactiveDismissDisabled(model.dirty || model.busy)
-        .sheet(isPresented: $pairing) {
+        .sheet(item: $device) { choice in
             if let data = model.snapshot, model.revision == store.connectionRevision {
-                PeblarEditor(home: data) { run(nil) }
+                if choice.kind == "charger" {
+                    PeblarEditor(home: data, initialIP: choice.ip) { run(nil) }
+                } else {
+                    EquipmentEditor(home: data, choice: choice, session: session) { run(nil) }
+                }
             }
         }
         .task(id: store.connectionRevision) {
-            pairing = false
+            device = nil
+            model.adding = false
             await model.update(store, session)
         }
     }
 
     private func run(_ action: HouseAction?) {
+        model.adding = false
         Task { await model.update(store, session, action) }
     }
 
@@ -244,7 +252,7 @@ struct HouseView: View {
             if config.source == "environment" {
                 Text(goalText("Laadpaal beheerd via de EMS-server.", "Charger managed by the EMS server."))
             } else if editable {
-                Button { pairing = true } label: {
+                Button { device = AddChoice(kind: "charger") } label: {
                     Label(config.ip == nil ? goalText("Laadpaal koppelen", "Connect charger")
                           : goalText("Peblar beheren", "Manage Peblar"), systemImage: "ev.charger")
                         .frame(minHeight: 44)
@@ -285,17 +293,16 @@ struct HouseView: View {
                         Label(goalText("Laadpaal koppelen als beheerder", "Connect charger as admin"),
                               systemImage: "arrow.up.right.square").frame(minHeight: 44)
                     }
-                } else if let config = data.peblar {
+                } else if let config = data.peblar, config.ip != nil || config.source == "environment" {
                     peblarLink(config)
                 }
                 ForEach(model.layout.ordered) { node in
                     treeRow(node, data)
                 }
                 if editable && model.layout.nodes.count < 48 {
-                    Menu {
-                        ForEach(kinds,id:\.self) { kind in
-                            Button(caption(kind)) { model.add(kind) }
-                        }
+                    Button {
+                        model.deep = true
+                        model.adding = true
                     } label: {
                         Label(goalText("Meter of apparaat toevoegen","Add meter or device"),systemImage:"plus")
                             .frame(minHeight:44)
@@ -348,11 +355,13 @@ struct HouseView: View {
     private func detail(_ data: HouseSnapshot, compact: Bool) -> some View {
         Form {
             if compact {
-                Button { model.deep = false } label: {
+                Button { model.adding = false; model.deep = false } label: {
                     Label(goalText("Mijn huis","My home"),systemImage:"chevron.left")
                 }.accessibilityIdentifier("house.back")
             }
-            if model.reviewing {
+            if model.adding {
+                AddOptions(home: data, model: model, device: $device)
+            } else if model.reviewing {
                 review(data)
             } else if let node = model.layout.nodes.first(where:{ $0.id == model.selected }) {
                 Section {
@@ -602,7 +611,10 @@ private struct PeblarEditor: View {
     @Environment(DashboardStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let home: HouseSnapshot
+    let initialIP: String
     let refresh: () -> Void
+    @State private var review: ChargerReview?
+    @State private var balance = false
     @State private var ip = ""
     @State private var token = ""
     @State private var observe = false
@@ -616,27 +628,12 @@ private struct PeblarEditor: View {
             DuoViewport(supportsColumns: false) { _ in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(goalText("EMS leest via de lokale REST API. Je laadregeling, load balancing en Joulo blijven ongewijzigd.",
-                                      "EMS reads the local REST API. Charging, load balancing and Joulo stay unchanged."))
-                        TextField(goalText("Lokaal IP-adres", "Local IP address"), text: $ip)
-                            .keyboardType(.numbersAndPunctuation)
-                            .accessibilityIdentifier("peblar.ip")
-                        SecureField(goalText("REST API-token", "REST API token"), text: $token)
-                            .accessibilityIdentifier("peblar.token")
-                        Text(goalText("Gebruik een vertrouwd thuisnetwerk. De Peblar ontvangt het token via HTTP. Vul bij wijzigen opnieuw het token in.",
-                                      "Use a trusted home network. Peblar receives the token over HTTP. Re-enter it for any change."))
-                            .font(.footnote).foregroundStyle(.secondary)
-                        if let failure { Text(problem(failure)).font(.callout) }
-                        if failure == 412 {
-                            Toggle(goalText("Dit token kan ook schrijven. Ik geef EMS toestemming om het alleen voor uitlezen te gebruiken.",
-                                            "This token can also write. I allow EMS to use it for monitoring only."), isOn: $observe)
-                        }
-                        if busy { ProgressView() }
-                        Button(goalText("Testen en koppelen", "Test and connect")) { submit(false) }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(ip.isEmpty || token.isEmpty || (failure == 412 && !observe))
-                        if home.peblar?.ip != nil {
-                            Button(goalText("Ontkoppelen", "Disconnect"), role: .destructive) { confirm = true }
+                        if let review {
+                            ReviewCharger(review: review, balance: $balance,
+                                          confirm: { submit(false, sameMeter: $0) },
+                                          back: { self.review = nil; balance = false })
+                        } else {
+                            credentials
                         }
                     }
                     .textFieldStyle(.roundedBorder)
@@ -647,11 +644,11 @@ private struct PeblarEditor: View {
             .navigationTitle("Peblar Business").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(goalText("Sluiten","Close")) { dismiss() }.disabled(busy)
+                    Button(goalText("Sluiten","Close")) { dismiss() }.disabled(busy).accessibilityIdentifier("peblar.close")
                 }
             }
             .interactiveDismissDisabled(busy)
-            .onAppear { ip = home.peblar?.ip ?? "" }
+            .onAppear { if ip.isEmpty { ip = initialIP.isEmpty ? home.peblar?.ip ?? "" : initialIP } }
             .onChange(of: ip) { failure = nil; observe = false }
             .onChange(of: token) { failure = nil; observe = false }
             .confirmationDialog(goalText("Stoppen met uitlezen? De laadinstellingen blijven gelijk.",
@@ -662,22 +659,49 @@ private struct PeblarEditor: View {
         }
     }
 
-    private func submit(_ disconnect: Bool) {
+    @ViewBuilder private var credentials: some View {
+        Text(goalText("EMS leest via de lokale REST API. Je laadregeling, load balancing en Joulo blijven ongewijzigd.",
+                      "EMS reads the local REST API. Charging, load balancing and Joulo stay unchanged."))
+        TextField(goalText("Lokaal IP-adres", "Local IP address"), text: $ip)
+            .keyboardType(.numbersAndPunctuation)
+            .accessibilityIdentifier("peblar.ip")
+        SecureField(goalText("REST API-token", "REST API token"), text: $token)
+            .accessibilityIdentifier("peblar.token")
+        Text(goalText("Gebruik een vertrouwd thuisnetwerk. De Peblar ontvangt het token via HTTP. Vul bij wijzigen opnieuw het token in.",
+                      "Use a trusted home network. Peblar receives the token over HTTP. Re-enter it for any change."))
+            .font(.footnote).foregroundStyle(.secondary)
+        if let failure { Text(problem(failure)).font(.callout) }
+        if failure == 412 {
+            Toggle(goalText("Dit token kan ook schrijven. Ik geef EMS toestemming om het alleen voor uitlezen te gebruiken.",
+                            "This token can also write. I allow EMS to use it for monitoring only."), isOn: $observe)
+        }
+        if busy { ProgressView() }
+        Button(goalText("Instellingen ophalen", "Read settings")) { submit(false) }
+            .buttonStyle(.borderedProminent)
+            .disabled(ip.isEmpty || token.isEmpty || (failure == 412 && !observe))
+        if home.peblar?.ip != nil {
+            Button(goalText("Ontkoppelen", "Disconnect"), role: .destructive) { confirm = true }
+        }
+    }
+
+    private func submit(_ disconnect: Bool, sameMeter: Bool = false) {
         guard !demo, !busy, let client = store.installationReadClient else { failure = 403; return }
         busy = true
         let revision = store.connectionRevision
         Task {
             defer { busy = false }
             do {
-                try await client.changePeblar(home: home, disconnect: disconnect,
+                let proposal = try await client.changePeblar(home: home, disconnect: disconnect,
                     ip: ip.trimmingCharacters(in: .whitespacesAndNewlines),
-                    token: token.trimmingCharacters(in: .whitespacesAndNewlines), observe: observe)
+                    token: token.trimmingCharacters(in: .whitespacesAndNewlines), observe: observe,
+                    inspect: !disconnect, review: review, balance: balance, sameMeter: sameMeter)
                 guard revision == store.connectionRevision else { return }
+                if let proposal { review = proposal; failure = nil; return }
                 token = ""
                 dismiss()
                 refresh()
-            } catch APIClientError.httpStatus(let status) { failure = status }
-            catch { failure = 0 }
+            } catch APIClientError.httpStatus(let status) { review = nil; balance = false; failure = status }
+            catch { review = nil; balance = false; failure = 0 }
         }
     }
 
@@ -692,5 +716,354 @@ private struct PeblarEditor: View {
         case 504: goalText("Peblar onbereikbaar. Controleer het IP-adres.", "Peblar unreachable. Check the IP address.")
         default: goalText("Controleer je lokale beheerderslogin en vernieuw Mijn huis.", "Check your local admin login and refresh My home.")
         }
+    }
+}
+
+private struct AddChoice: Identifiable {
+    let kind: String
+    var ip: String = ""
+    var id: String { kind + ip }
+}
+
+private struct AddOptions: View {
+    @Environment(DashboardStore.self) private var store
+    let home: HouseSnapshot
+    let model: HouseEditor
+    @Binding var device: AddChoice?
+    @State private var found: [HomeDiscovery.Device]?
+    @State private var busy = false
+
+    private var hasBattery: Bool { model.layout.nodes.contains { $0.kind == "battery" } }
+    private var local: Bool { home.peblar?.source == "local" || store.demoSessionActive }
+
+    var body: some View {
+        Section {
+            if !store.demoSessionActive {
+                Button(goalText("Zoek op je netwerk", "Search your network")) {
+                    guard let client = store.installationReadClient else { return }
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        found = (try? await client.discoverHome(home))?.devices ?? []
+                    }
+                }.disabled(busy || model.dirty)
+                if busy { ProgressView() }
+                if let found {
+                    if found.isEmpty {
+                        Text(goalText("Geen resultaten. Kies een categorie.", "No results. Choose a category."))
+                    }
+                    ForEach(found.indices, id: \.self) { i in
+                        let d = found[i]
+                        if d.kind == "kwh" || d.kind == "battery" || (d.kind == "charger" && local) {
+                            Button(d.brand + " · " + d.ip) {
+                                device = AddChoice(kind: d.kind == "kwh" ? "meter" : d.kind, ip: d.ip)
+                            }.disabled(model.dirty)
+                        } else {
+                            Text(d.brand + " · " + d.ip + " " + d.detail)
+                        }
+                    }
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                ForEach(kinds, id: \.self) { k in
+                    category(k)
+                }
+            }
+            .buttonStyle(.plain)
+            .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+        } header: {
+            Text(goalText("Wat wil je toevoegen?", "What would you like to add?"))
+        } footer: {
+            if model.dirty {
+                Text(goalText("Bewaar eerst je indeling als concept.", "Save your layout as a draft first."))
+            }
+        }
+        Section(goalText("Alleen in de indeling", "Layout only")) {
+            ForEach(["charger", "meter", "battery"], id: \.self) { kind in
+                if (kind != "battery" || !hasBattery) &&
+                    (kind != "charger" || !model.layout.nodes.contains { $0.kind == "charger" }) {
+                    Button(caption(kind)) { model.add(kind) }
+                }
+            }
+        }
+    }
+
+    private func category(_ k: String) -> some View {
+        Button {
+            if k == "charger" && local || k == "battery" || k == "meter" && !store.demoSessionActive {
+                device = AddChoice(kind: k)
+            } else { model.add(k) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: HouseNode(kind: k, parent: "grid").icon)
+                    .foregroundStyle(.tint).frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(caption(k)).font(.subheadline.weight(.semibold))
+                    if !hint(k).isEmpty {
+                        Text(hint(k)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .disabled(model.dirty && ["charger","meter","battery"].contains(k))
+        .accessibilityIdentifier(k == "charger" ? "house.peblar" : "house.add." + k)
+    }
+
+    private func hint(_ k: String) -> String {
+        switch k {
+        case "charger": local ? "Peblar Business" : ""
+        case "battery": "Indevolt"
+        case "meter": "HomeWizard kWh"
+        default: ""
+        }
+    }
+}
+
+private struct ReviewCharger: View {
+    let review: ChargerReview
+    @Binding var balance: Bool
+    let confirm: (Bool) -> Void
+    let back: () -> Void
+    @State private var different = false
+
+    var body: some View {
+        Button(action: back) { Label(goalText("Terug","Back"), systemImage: "chevron.left") }
+        Label(goalText("Instellingen opgehaald", "Settings retrieved"), systemImage: "checkmark.circle")
+            .font(.headline)
+        LabeledContent(goalText("Fasen","Phases"), value: String(review.phases))
+        LabeledContent(goalText("Limiet nu","Limit now"), value: (Double(review.limitMa)/1000).formatted() + " A")
+        LabeledContent(goalText("Laden nu","Charging now"), value: String(review.powerW) + " W")
+        Divider()
+        Text(goalText("Al bekend in Mijn huis", "Already in My home")).font(.headline)
+        LabeledContent(goalText("Hoofdaansluiting","Grid connection"), value: homeFuseLabel(review.fuse))
+        LabeledContent(goalText("Laadgroep","Charger circuit"), value: review.circuitA.map { $0.formatted() + " A" } ?? "—")
+        if review.balance {
+            LabeledContent("Load balancing", value: review.scope == "grid" ? "P1" : goalText("Actief", "Enabled"))
+        } else {
+            Toggle(goalText("Load balancing via P1", "Load balancing via P1"), isOn: $balance)
+        }
+        Text(goalText("Alleen uitlezen. EMS vult de fasen in het concept aan waar mogelijk. De zekering, Tibber en Joulo blijven gelijk.",
+                      "Monitoring only. EMS fills in missing phases in the draft where possible. Fuse, Tibber and Joulo stay unchanged."))
+            .font(.footnote)
+        if let conflict = review.conflict {
+            Text(conflict == "phase" ? goalText("Controleer de fasen van je aansluiting.", "Check the phases of your connection.")
+                : goalText("Controleer je indeling op dubbele laadpalen.", "Check your layout for duplicate chargers."))
+        } else {
+            if review.ev {
+                Text(goalText("Meet HomeWizard EV deze laadpaal?", "Does HomeWizard EV measure this charger?")).bold()
+                Text(review.primary == "ev"
+                     ? goalText("Alleen HomeWizard telt mee. Peblar dient als controle.", "Only HomeWizard counts. Peblar is a cross-check.")
+                     : goalText("Alleen Peblar telt mee. HomeWizard dient als controle.", "Only Peblar counts. HomeWizard is a cross-check."))
+            }
+            if different {
+                Text(goalText("Niet gekoppeld. Controleer de EV-meter in Setup. EMS ondersteunt hier één laadpaal.",
+                              "Not linked. Check the EV meter in Setup. EMS supports one charger here."))
+            } else if review.ev {
+                Button(goalText("Ja, koppelen","Yes, connect")) { confirm(true) }.buttonStyle(.borderedProminent)
+                Button(goalText("Nee, dit is een andere laadpaal","No, this is another charger")) { different = true }
+            } else {
+                Button(goalText("Koppelen","Connect")) { confirm(false) }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
+private struct EquipmentEditor: View {
+    @Environment(DashboardStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let home: HouseSnapshot
+    let choice: AddChoice
+    let session: InstallationSession
+    let refresh: () -> Void
+    @State private var battery: BatteryReview?
+    @State private var meter: MeterReview?
+    @State private var ip = ""
+    @State private var name = ""
+    @State private var parent = "grid"
+    @State private var busy = false
+    @State private var error = ""
+    private var isBattery: Bool { choice.kind == "battery" }
+
+    var body: some View {
+        NavigationStack {
+            DuoViewport(supportsColumns: false) { _ in
+                Form {
+                    if isBattery {
+                        if store.demoSessionActive {
+                            Text(goalText("Voorbeeldwoning", "Demo home"))
+                            BatteryDetails(review: .demo, session: session, configured: false)
+                        } else {
+                            Section("Indevolt") {
+                                TextField(goalText("Andere torens · IP-adressen, gescheiden door komma’s",
+                                                   "Other towers · comma-separated IP addresses"), text: $ip)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .onChange(of: ip) { battery = nil }
+                                Button(goalText("Torens uitlezen", "Read towers")) { Task { await read() } }
+                            }
+                            if let battery { BatteryDetails(review: battery, session: session, configured: ip.isEmpty) }
+                        }
+                    } else { meterSection }
+                    if busy { ProgressView() }
+                    if !error.isEmpty { Text(error) }
+                    if !store.demoSessionActive, let client = store.installationReadClient,
+                       let url = installationWebLink(client.baseURL, fragment: "setup") {
+                        Link(isBattery ? goalText("Torens koppelen via Setup","Connect towers in Setup")
+                            : goalText("P1 koppelen via Setup","Connect P1 in Setup"), destination: url)
+                    }
+                }.disabled(busy)
+            }
+            .navigationTitle(caption(choice.kind)).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(goalText("Sluiten","Close")) { dismiss() }.disabled(busy) }
+            .interactiveDismissDisabled(busy)
+            .task {
+                ip = choice.ip
+                if isBattery && !store.demoSessionActive { await read() }
+            }
+        }
+    }
+
+    @ViewBuilder private var meterSection: some View {
+        Section("HomeWizard kWh") {
+            TextField(goalText("Lokaal IP-adres","Local IP address"), text: $ip)
+                .keyboardType(.numbersAndPunctuation).onChange(of: ip) { meter = nil }
+            if let meter {
+                LabeledContent(meter.model, value: String(meter.watts) + " W")
+                TextField(goalText("Naam","Name"), text: $name)
+                Picker(goalText("Aangesloten achter","Connected behind"), selection: $parent) {
+                    ForEach(home.layout.nodes.filter { ["grid","meter"].contains($0.kind) }) { n in
+                        Text(n.title).tag(n.id)
+                    }
+                }
+            }
+            Button(meter == nil ? goalText("Meter uitlezen","Read meter") : goalText("Aan concept toevoegen","Add to draft")) {
+                Task { await read() }
+            }.disabled(ip.isEmpty)
+        }
+    }
+
+    private func read() async {
+        guard !busy, let client = store.installationReadClient else { return }
+        let revision = store.connectionRevision
+        busy = true
+        error = ""
+        defer { busy = false }
+        do {
+            if isBattery {
+                let addresses = ip.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                let result = try await client.reviewBattery(home, addresses: ip.isEmpty ? nil : addresses)
+                guard revision == store.connectionRevision, !Task.isCancelled else { return }
+                battery = result
+                return
+            }
+            let result = try await client.checkMeter(home, ip: ip, review: meter, name: name, parent: parent)
+            guard revision == store.connectionRevision else { return }
+            if let result { meter = result } else { dismiss(); refresh() }
+        } catch {
+            meter = nil
+            self.error = isBattery ? goalText("Controleer de torens in Setup.", "Check towers in Setup.")
+                : goalText("Controleer het adres, de lokale API en eerdere koppelingen.", "Check the address, local API and previous connections.")
+        }
+    }
+}
+
+private struct BatteryDetails: View {
+    let review: BatteryReview
+    let session: InstallationSession
+    let configured: Bool
+    @State private var usable = false
+    @State private var filled = false
+
+    private func towerName(_ role: String?) -> String {
+        switch role {
+        case "master": goalText("Hoofdtoren", "Main tower")
+        case "slave": goalText("Extra toren", "Additional tower")
+        case "none": goalText("Zelfstandig", "Standalone")
+        default: "—"
+        }
+    }
+
+    private func value(_ number: Double?, _ unit: String) -> String {
+        number.map { $0.formatted() + " " + unit } ?? "—"
+    }
+
+    var body: some View {
+        Section("Indevolt") {
+            ForEach(review.towers.indices, id: \.self) { i in
+                let t = review.towers[i]
+                NavigationLink {
+                    TowerDetails(tower: t, title: towerName(t.role))
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(t.ip + " · " + towerName(t.role)).accessibilityIdentifier("house.tower")
+                        Text(value(t.capacityKwh,"kWh") + " · " + value(t.socPct,"%")).font(.caption)
+                    }
+                }
+            }
+        }
+        Section(goalText("Nu in EMS","Currently in EMS")) {
+            LabeledContent(goalText("Bruikbaar","Usable"), value: value(review.ems.usableKwh,"kWh"))
+            LabeledContent(goalText("Laden","Charge"), value: value(review.ems.maxChargeW,"W"))
+            LabeledContent(goalText("Ontladen","Discharge"), value: value(review.ems.maxDischargeW,"W"))
+            LabeledContent("Reserve", value: value(review.ems.minReserveSoc,"%"))
+            if let total = review.totalKwh {
+                LabeledContent(goalText("Nominale capaciteit","Rated capacity"), value: value(total,"kWh"))
+                Text(goalText("Alleen overnemen als alles bruikbaar is. Controleer en bewaar bij Thuisaccu. Vermogen en reserve blijven gelijk.",
+                              "Only use if fully usable. Review and save under Home battery. Limits and reserve stay unchanged.")).font(.footnote)
+                if configured && total != review.ems.usableKwh {
+                    Toggle(goalText("Alle torens gecontroleerd en de volledige capaciteit is bruikbaar.",
+                                    "All towers checked and the full capacity is usable."), isOn: $usable)
+                    Button(goalText("Capaciteit invullen","Fill in capacity")) {
+                        session.data?.edit(.capacity, text: String(total), winter: false)
+                        filled = true
+                    }.disabled(!usable || session.data?.canEdit(.capacity, winter: false) != true || session.data?.dirty(.battery) == true)
+                    if filled {
+                        NavigationLink(goalText("Controleren","Review")) {
+                            InstallationView(page: .battery, session: session, split: false, navigate: { _ in })
+                        }
+                    }
+                }
+            } else {
+                Text(goalText("Geen betrouwbaar totaal. Controleer de verbinding en rol van elke toren.",
+                              "No reliable total. Check each tower’s connection and role."))
+            }
+        }
+    }
+}
+
+/// Keep the selected tower and its limits together even on a short tabletop pane.
+private struct TowerDetails: View {
+    let tower: BatteryReview.Tower
+    let title: String
+
+    private func reading(_ name: String, _ amount: Double?, _ unit: String) -> some View {
+        LabeledContent(name, value: amount.map { $0.formatted() + " " + unit } ?? "—")
+            .frame(minHeight: 36)
+    }
+
+    var body: some View {
+        DuoViewport(supportsColumns: false) { _ in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    reading(goalText("AC-laadlimiet","AC charge limit"), tower.acLimitW, "W")
+                        .accessibilityIdentifier("tower.acLimit")
+                    reading(goalText("Maximaal laden","Maximum charge"), tower.chargeW, "W")
+                    reading(goalText("Nominaal uitgangsvermogen","Rated output"), tower.outputW, "W")
+                    Divider()
+                    reading(goalText("Nominale capaciteit","Rated capacity"), tower.capacityKwh, "kWh")
+                    reading(goalText("Laadniveau","Battery level"), tower.socPct, "%")
+                    reading(goalText("Back-upreserve","Backup reserve"), tower.backupSoc, "%")
+                    LabeledContent(goalText("Meter verbonden","Meter connected"), value: tower.meterConnected.map {
+                        $0 ? goalText("Ja","Yes") : goalText("Nee","No")
+                    } ?? "—")
+                }.padding().frame(maxWidth: 520)
+            }
+        }
+        .navigationTitle(title + " · " + tower.ip)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

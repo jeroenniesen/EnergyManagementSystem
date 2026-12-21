@@ -433,8 +433,49 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(HouseSnapshot.self, from: bytes)
     }
 
+    private func localSetup(_ home: HouseSnapshot) throws {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !usesDeviceAuthentication, home.editable else { throw RemoteAccessFailure.homeLoginRequired }
+    }
+
+    public func discoverHome(_ home: HouseSnapshot) async throws -> HomeDiscovery {
+        try localSetup(home)
+        return try await jsonRequest("api/setup/discover?house=true", method: "POST")
+    }
+
+    public func reviewBattery(_ home: HouseSnapshot, addresses: [String]? = nil) async throws -> BatteryReview {
+        try localSetup(home)
+        struct Preview: Encodable {
+            let action = "battery_preview"
+            let addresses: [String]?
+        }
+        return try await jsonRequest("api/settings/house", method: "POST",
+            body: JSONEncoder().encode(Preview(addresses: addresses)))
+    }
+
+    public func checkMeter(_ home: HouseSnapshot, ip: String, review: MeterReview? = nil,
+                           name: String = "", parent: String = "grid") async throws -> MeterReview? {
+        try localSetup(home)
+        struct Change: Encodable {
+            let action, ip, name, parent: String
+            let revision: Int
+            let source: String?
+        }
+        let change = Change(action: review == nil ? "meter_preview" : "meter_pair", ip: ip,
+                            name: name, parent: parent, revision: home.revision, source: review?.source)
+        var request = URLRequest(url: url("api/settings/house"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(change)
+        let bytes = try await send(request)
+        return review == nil ? try JSONDecoder.ems.decode(MeterReview.self, from: bytes) : nil
+    }
+
+    @discardableResult
     public func changePeblar(home: HouseSnapshot, disconnect: Bool = false,
-                             ip: String = "", token: String = "", observe: Bool = false) async throws {
+                             ip: String = "", token: String = "", observe: Bool = false,
+                             inspect: Bool = false, review: ChargerReview? = nil,
+                             balance: Bool = false, sameMeter: Bool = false) async throws -> ChargerReview? {
         guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
         guard !usesDeviceAuthentication, home.editable, home.peblar?.source == "local",
               let revision = home.peblar?.revision else { throw RemoteAccessFailure.homeLoginRequired }
@@ -443,15 +484,22 @@ public struct APIClient: Sendable {
             let revision: Int
             let ip, token: String?
             let observe: Bool?
+            let house_revision: Int?
+            let proof: String?
+            let same_meter, balance: Bool?
         }
-        let change = Change(action: disconnect ? "disconnect" : "connect", revision: revision,
+        let action = disconnect ? "disconnect" : review != nil ? "pair" : inspect ? "inspect" : "connect"
+        let change = Change(action: action, revision: revision,
                             ip: disconnect ? nil : ip, token: disconnect ? nil : token,
-                            observe: disconnect ? nil : observe)
+                            observe: disconnect ? nil : observe,
+                            house_revision: inspect || review != nil ? home.revision : nil,
+                            proof: review?.proof, same_meter: review == nil ? nil : sameMeter, balance: review == nil ? nil : balance)
         var request = URLRequest(url: url("api/settings/house/peblar"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(change)
-        _ = try await send(request)
+        let data = try await send(request)
+        return action == "inspect" ? try JSONDecoder.ems.decode(ChargerReview.self, from: data) : nil
     }
 
     public func batteryOptions(_ draft: BatteryChoice? = nil) async throws -> BatteryOptions {

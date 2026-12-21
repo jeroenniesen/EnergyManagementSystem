@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-21
+
+- Open Settings → My home → Add meter or device on the web, iPhone or
+  iPhone Duo to connect a charger, check your home battery or add a meter.
+  Local administrators can also search the network from the web interface.
+- Read Peblar Business settings before connecting. Confirm whether an
+  existing EV meter measures the same charger so energy is counted once.
+  EMS leaves charging schedules and reimbursement arrangements alone.
+- Review Indevolt settings per tower and confirm usable capacity before
+  saving. Your EMS reserve and power limits stay unchanged.
+- Connect a HomeWizard kWh submeter and choose where it sits in your home.
+
 ## [0.32.0] - 2026-12-21
 
 - Open Installation check in Car on the web, iPhone or iPhone Duo to see

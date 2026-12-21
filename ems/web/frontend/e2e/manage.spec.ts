@@ -285,14 +285,14 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage/settings/battery");
     await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("group-battery")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Batterij (Indevolt)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Thuisaccu", exact: true })).toBeVisible();
     await expect(page).toHaveURL(/#manage\/settings\/battery$/);
 
     await page.goto("/#manage");
     await page.getByTestId("group-battery").click();
     await expect(page).toHaveURL(/#manage\/settings\/battery$/);
     await expect(page.getByTestId("group-battery")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Batterij (Indevolt)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Thuisaccu", exact: true })).toBeVisible();
 
     await page.goto("/#setup");
     await page.getByTestId("setup-btn-battery").click();

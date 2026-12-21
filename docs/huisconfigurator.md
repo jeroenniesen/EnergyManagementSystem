@@ -1,4 +1,21 @@
-# Mijn huis · fase 27.5
+# Mijn huis
+
+## Meter of apparaat toevoegen · fase 41
+
+Open thuis als beheerder **Instellingen → Mijn huis → Meter of apparaat toevoegen**. Bewaar eerst eventuele wijzigingen aan de indeling als concept. Kies een categorie of gebruik **Zoek op je netwerk** in een lokale beheerderssessie. Via een telefoon die met een apparaatcode is gekoppeld kun je voor het beheer de lokale webinterface openen.
+
+- **Laadpaal** — Vul bij Peblar Business het lokale adres en het REST API-token in. Kies **Instellingen ophalen**. Controleer het aantal fasen, de huidige limiet en het laadvermogen. Een lagere limiet tijdens het laden verandert de ingestelde zekering niet. Bevestig alleen als de bestaande EV-meter deze laadpaal meet. De tweede meting dient dan als controle. Als het om een andere laadpaal gaat, kies **Nee** en controleer de meter in Setup. EMS ondersteunt hier één laadpaal. [Bekijk de stappen voor Tibber en Joulo](fase-39-joulo.md).
+- **Tussenmeter** — Lees een HomeWizard kWh-meter uit via de lokale API, geef hem een naam en kies achter welke meter hij hangt. Een extra meter dient voor de controle van de indeling. Voor de P1-hoofdmeter gebruik je Setup.
+- **Thuisaccu** — EMS leest de gekoppelde Indevolt-torens uit. Open een toren voor de AC-laadlimiet, het maximale laadvermogen, het nominale uitgangsvermogen, de back-upreserve en de meterstatus. Een streepje betekent dat de waarde ontbreekt. Een gemeten nul blijft zichtbaar.
+- **Zonnepanelen, verwarming en apparaten** — Voeg ze toe aan de indeling en kies waar van toepassing de bestaande meetbron.
+
+### Een extra accutoren
+
+Open **Torens koppelen via Setup**. Controleer het adres van de hoofdtoren en zet de overige adressen in **Extra torens**, gescheiden door komma’s. Kies **Instellingen uitlezen**. Controleer zelf dat alle getoonde torens bij jouw installatie horen. EMS kan de rollen controleren, maar daarmee staat het fysieke verband nog niet vast. Bij gewijzigde extra adressen controleert EMS de torens opnieuw vóór het opslaan. Volg de aanwijzingen voor herstart in Setup.
+
+Open daarna **Mijn huis → Meter of apparaat toevoegen → Thuisaccu**. Bij een zelfstandige toren of een volledige lijst met één hoofdtoren en bereikbare extra torens toont EMS de som van de opgegeven nominale capaciteiten. Controleer of alle torens in de lijst staan en of de volledige capaciteit bruikbaar is. Alleen dan kun je deze waarde invullen bij de thuisaccu. Controleer het voorstel en sla het apart op. De vermogensgrenzen en de reserve van EMS blijven behouden.
+
+Een koppeling met Peblar start het uitlezen na bevestiging. Een gewijzigde huisindeling is eerst een concept. Kies **Controleer indeling** en daarna **Indeling bevestigen**. Een concept verwerpen draait een apparaatkoppeling of een opgeslagen wijziging in Setup niet terug.
 
 ## Beschikbaar in Instellingen
 

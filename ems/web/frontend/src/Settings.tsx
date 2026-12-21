@@ -181,7 +181,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     strategy: "Batterijstrategie",
     connection: "Verbinding",
     meters: "Energiemeters (HomeWizard)",
-    battery: "Batterij (Indevolt)",
+    battery: "Thuisaccu",
     prices: "Energiecontract",
     consumers: "Apparaten",
     site: "Zon & locatie",
@@ -201,7 +201,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     strategy: "Battery strategy",
     connection: "Connection",
     meters: "Energy meters (HomeWizard)",
-    battery: "Battery (Indevolt)",
+    battery: "Home battery",
     prices: "Energy contract",
     consumers: "Appliances",
     site: "Solar & location",
@@ -1863,6 +1863,11 @@ export function Settings({
                 </details>
               )}
               {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings
+                setup={isAdmin && !dirty && status !== "saving" ? onOpenSetup : undefined}
+                onCapacity={canOperate && !dirty && status !== "saving" ? kwh => {
+                  setEdited(prev => ({ ...prev, "battery.usable_kwh": kwh }));
+                  openSection("battery", "battery.usable_kwh");
+                } : undefined}
                 savedFuse={values["control.grid_fuse"] === "custom" ? String(values["control.grid_limit_w"]) + " W"
                   : values["control.grid_fuse"] === "unset" ? tr("Nog niet bevestigd", "Unconfirmed")
                   : values["control.grid_fuse"] ? fuseLabel(String(values["control.grid_fuse"])) : undefined} onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}

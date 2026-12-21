@@ -209,11 +209,30 @@ async def _http_probe(ip: str, port: int) -> object | None:
         return None
 
 
+async def _charger(ip: str) -> FoundDevice | None:
+    """Optional house wizard only. No credentials in discovery."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S, trust_env=False) as client:
+            response = await client.get(f"http://{ip}/api/wlac/v1/health")
+            response.raise_for_status()
+            body = response.json()
+            if body.get("ApiVersion") == "1.0" and body.get("AccessMode") in (
+                "ReadOnly", "ReadWrite"
+            ):
+                return FoundDevice("charger", ip, "Peblar", "REST API")
+    except (httpx.HTTPError, ValueError, AttributeError, RecursionError):
+        pass
+    return None
+
+
 async def discover(
     subnets: list[str],
     *,
     port_open: PortCheck = _port_open,
     probe: Probe = _http_probe,
+    house: bool = False,
     concurrency: int = CONCURRENCY,
     browse: Browse | None = None,
 ) -> dict:
@@ -234,6 +253,8 @@ async def discover(
             if not await port_open(ip, port):
                 return None
             body = await probe(ip, port)
+            if house and port == HOMEWIZARD_PORT and not classify_homewizard(ip, body):
+                return await _charger(ip)
         if port == HOMEWIZARD_PORT:
             return classify_homewizard(ip, body)
         return classify_indevolt(ip, body)

@@ -241,6 +241,22 @@ class IndevoltClusterReader:
         self._clock = clock or _time.monotonic
         self._cache: tuple[float, list[TowerReading]] | None = None
 
+    def read_installation(self, addresses: list[str] | None = None) -> dict | None:
+        from ems.sources.battery_installation import indevolt_tower, installation
+
+        # Preview newly entered addresses using the standard API port. Reuse
+        # the configured transport (and its port) for already linked towers.
+        existing = {c.ip: c for c in self._clients}
+        clients = self._clients if addresses is None else [
+            existing.get(ip) or IndevoltReadClient(ip, timeout=2.5) for ip in addresses
+        ]
+        towers = []
+        for client in clients:
+            if self._quiesce.reads_suppressed():
+                return None
+            towers.append(indevolt_tower(client, _ROLE_LABEL))
+        return installation(towers)
+
     def _read_one(self, client: IndevoltReadClient) -> TowerReading:
         try:
             data = client.read_keys(self._KEYS)

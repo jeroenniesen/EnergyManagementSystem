@@ -455,7 +455,7 @@ struct InstallationView: View {
             }
         } header: {
             switch page {
-            case .battery: Text("Indevolt")
+            case .battery: Text(goalText("Thuisaccu", "Home battery"))
             case .meters: Text("HomeWizard")
             case .solar: Text("Home location")
             default: EmptyView()

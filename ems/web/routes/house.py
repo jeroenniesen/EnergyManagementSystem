@@ -3,14 +3,18 @@
 import asyncio
 from datetime import UTC, datetime
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
 from ems.house_layout import BALANCE, KEY, Change, Layout, assess, readings, seed
+from ems.sources import submeter
 from ems.storage.settings import SettingsConflict
+from ems.url_safety import normalize_private_ipv4
 from ems.web.authz import Tier, effective_rank
 from ems.web.routes import peblar
 from ems.web.routes.consumers import gather_consumers
+from ems.web.routes.house_import import meter_record, reserved
 
 
 def _reconcile(layout, previous, flag):
@@ -22,8 +26,18 @@ def _reconcile(layout, previous, flag):
 
 
 def build_router(
-    settings, storage, audit, sample, cache, appliances, now_utc, *, legacy_authorized,
-    activated=None, legacy_pairing=None,
+    settings,
+    storage,
+    audit,
+    sample,
+    cache,
+    appliances,
+    now_utc,
+    *,
+    legacy_authorized,
+    activated=None,
+    legacy_pairing=None,
+    read_battery=None,
 ):
     router = APIRouter()
     lock = asyncio.Lock()
@@ -40,8 +54,6 @@ def build_router(
         if request.scope.get("auth_principal") is None:
             return legacy_pairing is not None and legacy_pairing(request)
         return _admin(request)
-
-    peblar.register(router, storage, audit, can_pair)
 
     async def evidence(request):
         devices = (
@@ -64,14 +76,119 @@ def build_router(
             "editable": _admin(request) and storage is not None,
         }
 
+    peblar.register(router, storage, audit, can_pair, settings, evidence, lock)
+
+    role_cache = {}
+
+    async def reserved_keys(*, fresh=False):
+        # A P1 is never a kWh meter. Compare serials of the dedicated kWh roles.
+        roles = [settings.get(k) for k in ("meters.solar_ip", "meters.car_ip")]
+
+        async def key(ip):
+            now = asyncio.get_running_loop().time()
+            known, at = role_cache.get(ip, (None, 0))
+            if known and not fresh and now - at < 30:
+                return known
+            try:
+                current = await asyncio.wait_for(asyncio.to_thread(submeter.configured_key, ip), 4)
+                role_cache[ip] = current, now
+                return current
+            except (ValueError, httpx.HTTPError, TimeoutError, RecursionError, OSError):
+                return None if fresh else known
+
+        identities = await asyncio.gather(*(key(ip) for ip in roles if ip))
+        return set(identities)
+
+    async def meter(request, body):
+        if not can_pair(request) or not getattr(request.app.state, "installation_live", False):
+            raise HTTPException(403, "local_admin_required")
+        data = await evidence(request)
+        try:
+            reading = await asyncio.wait_for(asyncio.to_thread(submeter.inspect, body.get("ip")), 5)
+        except (ValueError, httpx.HTTPError, TimeoutError, RecursionError):
+            raise HTTPException(422, "meter_unavailable") from None
+        roles = await reserved_keys(fresh=True)
+        if None in roles:
+            raise HTTPException(424, "check_existing_meters")
+        if reading[0] in roles:
+            raise HTTPException(409, "already_used")
+        async with lock:
+            values = await storage.all()
+            result = meter_record(body, values, settings, data, reading)
+            if body["action"] == "meter_preview":
+                return result
+            try:
+                await storage.set_many(
+                    {KEY: result},
+                    expected={
+                        k: values.get(k)
+                        for k in (KEY, BALANCE, "meters.p1_ip", "meters.solar_ip", "meters.car_ip")
+                    },
+                )
+            except SettingsConflict:
+                raise HTTPException(409, "layout_changed") from None
+        if audit:
+            await audit.append(
+                now_utc().isoformat(),
+                "config_change",
+                "House meter: draft",
+                {"actor": getattr(request.scope.get("auth_principal"), "username", None)},
+            )
+        return {"ok": True}
+
+    async def add_reading(data, source, item):
+        data["labels"][source] = item["name"]
+        if not data["at"] or reserved(settings, item["ip"]):
+            return
+        try:
+            key, _, watts = await asyncio.wait_for(
+                asyncio.to_thread(submeter.inspect, item["ip"]), 5
+            )
+        except (ValueError, httpx.HTTPError, TimeoutError, RecursionError):
+            return
+        if key == source and 0 <= (now_utc() - data["at"]).total_seconds() <= 30:
+            data["power"][source] = watts
+
     async def handle(request, change=None):
         data = await evidence(request)
+        # Read outside the transaction. Recheck the registry before using the results.
+        initial = await storage.all() if storage else {}
+        old = initial.get(KEY, {})
+        registry = old.get("meters", {})
+        if registry and getattr(request.app.state, "installation_live", False):
+            roles = await reserved_keys(fresh=bool(change and change.action == "activate"))
+            if None in roles and change and change.action == "activate":
+                raise HTTPException(424, "check_existing_meters")
+            used = {
+                n.get(field)
+                for version in ("active", "draft")
+                for n in (old.get(version) or {}).get("nodes", [])
+                for field in ("source", "witness")
+            }
+            for source, item in registry.items():
+                data["labels"][source] = item["name"]
+            await asyncio.gather(
+                *(
+                    add_reading(data, key, item)
+                    for key, item in registry.items()
+                    if key in used and key not in roles
+                )
+            )
         async with lock:
             values = await storage.all() if storage else {}
             meter_state = data.pop("meter_state")
             if can_pair(request):
                 data["peblar"] = peblar.status(request, values, meter_state)
+            data["commissioning"] = can_pair(request) and getattr(
+                request.app.state, "installation_live", False
+            )
             record = dict(values.get(KEY, {}))
+            if record.get("meters", {}) != registry:
+                if change:
+                    raise HTTPException(409, "layout_changed")
+                for key in registry:
+                    data["labels"].pop(key, None)
+                    data["power"].pop(key, None)
             flag = values.get(BALANCE, False) is True
             revision = record.get("revision", 0) * 2 + int(flag)
             if change and (
@@ -120,6 +237,14 @@ def build_router(
                 else:
                     record["draft_balancing"] = flag
                     record["draft"] = layout.model_dump() if change.action == "draft" else None
+                if record.get("meters"):
+                    used = {
+                        n.get(field)
+                        for version in ("active", "draft", "previous")
+                        for n in (record.get(version) or {}).get("nodes", [])
+                        for field in ("source", "witness")
+                    }
+                    record["meters"] = {k: v for k, v in record["meters"].items() if k in used}
                 record["revision"] = record.get("revision", 0) + 1
                 revision = record["revision"] * 2 + int(flag)
                 try:
@@ -162,6 +287,40 @@ def build_router(
             raise HTTPException(403, "admin_required")
         if storage is None:
             raise HTTPException(503, "storage_unavailable")
+        if body.get("action") == "battery_preview":
+            addresses = body.get("addresses")
+            # Like discovery, explicit first-time Setup is available to an
+            # interactive local owner before the live source has been wired.
+            owner = getattr(request.scope.get("auth_principal"), "kind", None) == "session"
+            live = getattr(request.app.state, "installation_live", False)
+            if not can_pair(request) or not (live or (owner and addresses is not None)):
+                raise HTTPException(403, "local_admin_required")
+            if addresses is not None:
+                try:
+                    if not isinstance(addresses, list) or not 1 <= len(addresses) <= 6:
+                        raise ValueError
+                    if any(
+                        type(ip) is not str or normalize_private_ipv4(ip) != ip for ip in addresses
+                    ):
+                        raise ValueError
+                    if len(set(addresses)) != len(addresses):
+                        raise ValueError
+                except ValueError:
+                    raise HTTPException(422, "invalid_addresses") from None
+            if read_battery is None:
+                raise HTTPException(404, "battery_unavailable")
+            result = await read_battery(addresses)
+            if not result:
+                raise HTTPException(409, "battery_busy")
+            return {
+                **result,
+                "ems": {
+                    k: settings.get("battery." + k)
+                    for k in ("usable_kwh", "max_charge_w", "max_discharge_w", "min_reserve_soc")
+                },
+            }
+        if body.get("action") in ("meter_preview", "meter_pair"):
+            return await meter(request, body)
         try:
             change = Change.model_validate(body)
         except ValidationError:

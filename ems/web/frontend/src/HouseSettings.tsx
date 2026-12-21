@@ -4,6 +4,7 @@ import { Icon, type IconName } from "./icons";
 import { tr, locale } from "./i18n";
 import house from "./assets/home/day.webp";
 import "./HouseSettings.css";
+import { AddDevice } from "./HouseDevices";
 import { PeblarSetup, type PeblarStatus } from "./PeblarSetup";
 
 const endpoint = "/api/settings/house";
@@ -28,7 +29,7 @@ type Layout = {
   water: string;
   comfort: string;
 };
-type Snapshot = {
+export type Snapshot = {
   layout: Layout;
   active: Layout | null;
   draft: boolean;
@@ -40,6 +41,7 @@ type Snapshot = {
   at: string | null;
   charger: string | null;
   peblar?: PeblarStatus;
+  commissioning?: boolean;
   report: {
     total: number | null;
     suggestion?: { node: string; parent: string };
@@ -67,7 +69,7 @@ function names(): Record<string, string> {
     meter: tr("Tussenmeter", "Submeter"),
     charger: tr("Laadpaal", "Charger"),
     heat: tr("Verwarming", "Heating"),
-    battery: tr("Thuisbatterij", "Home battery"),
+    battery: tr("Thuisaccu", "Home battery"),
     solar: tr("Zonnepanelen", "Solar panels"),
     load: tr("Apparaat", "Appliance"),
   };
@@ -214,6 +216,8 @@ function Household({
   savedFuse,
   canEdit,
   onBalance,
+  setup,
+  onCapacity,
   reload,
   onDirty,
 }: {
@@ -221,6 +225,8 @@ function Household({
   canEdit: boolean;
   savedFuse?: string;
   onBalance: (v: boolean) => void;
+  setup?: () => void;
+  onCapacity?: (value: number) => void;
   reload: () => void;
   onDirty: (v: boolean) => void;
 }) {
@@ -609,18 +615,22 @@ function Household({
             </div>
             <img src={house} alt="" />
           </div>
-          {editable && saved.peblar && (
-            <PeblarSetup
-              config={saved.peblar}
-              dirty={dirty}
-              wait={wait}
-              reload={reload}
-            />
-          )}
+          {editable &&
+            screen !== "add" &&
+            saved.peblar &&
+            (saved.peblar.ip || saved.peblar.source === "environment") && (
+              <PeblarSetup
+                revision={saved.revision}
+                config={saved.peblar}
+                dirty={dirty}
+                wait={wait}
+                reload={reload}
+              />
+            )}
           <ul>{tree(get("grid")!)}</ul>
           {editable && nodes.length < 48 && (
             <button
-              className="hh-link"
+              className="hh-link hh-add"
               onClick={() => {
                 show(true);
                 setScreen("add");
@@ -644,17 +654,31 @@ function Household({
           {screen === "review" ? (
             review()
           ) : screen === "add" ? (
-            <>
-              <h3>{tr("Toevoegen", "Add")}</h3>
-              {Object.entries(names())
-                .filter(([k]) => k !== "grid")
-                .map(([k, v]) => (
-                  <button key={k} className="hh-node" onClick={() => add(k)}>
-                    <Icon name={symbols[k]} />
-                    {v} ＋
-                  </button>
-                ))}
-            </>
+            <AddDevice
+              snapshot={saved}
+              dirty={dirty}
+              wait={wait}
+              reload={reload}
+              onCapacity={onCapacity}
+              setup={setup}
+              add={add}
+              close={() => {
+                show(false);
+                setScreen("detail");
+              }}
+              categories={[
+                "charger",
+                "meter",
+                "battery",
+                "solar",
+                "heat",
+                "load",
+              ].map((key) => ({
+                key,
+                label: names()[key],
+                icon: symbols[key],
+              }))}
+            />
           ) : (
             <>
               <h3>
@@ -893,6 +917,8 @@ export function HouseSettings(props: {
   canEdit: boolean;
   savedFuse?: string;
   onBalance: (v: boolean) => void;
+  setup?: () => void;
+  onCapacity?: (value: number) => void;
 }) {
   const [data, set] = useState<Snapshot>(),
     [retry, refresh] = useState(0),
