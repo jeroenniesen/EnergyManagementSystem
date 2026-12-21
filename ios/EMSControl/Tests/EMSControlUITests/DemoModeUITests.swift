@@ -1370,6 +1370,65 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testTibberAcrossPoses() {
+        checkTibber(largeText: false)
+    }
+
+    @MainActor
+    func testTibberLargeText() {
+        checkTibber(largeText: true)
+    }
+
+    @MainActor
+    private func checkTibber(largeText: Bool) {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses: [(String, UIDeviceOrientation, [String])] = [
+            ("Portrait", .portrait, []), ("Landscape", .landscapeLeft, []),
+            ("OpenPortrait", .portrait, ["-UITestDivision","-UITestHorizontal","-UITestFlat"]),
+            ("OpenLandscape", .landscapeLeft, ["-UITestDivision","-UITestFlat"]),
+            ("Book", .landscapeLeft, ["-UITestDivision"]),
+            ("Table", .portrait, ["-UITestDivision","-UITestHorizontal"]),
+            ("Narrow", .portrait, ["-UITestDivision","-UITestNarrowPane"])
+        ]
+        for (pose, orientation, flags) in poses.prefix(largeText ? 1 : poses.count) {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            if largeText {
+                app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+            }
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            openHomeSettings(app)
+            func tap(_ id: String) -> Bool {
+                let button = app.buttons[id].firstMatch
+                for _ in 0..<16 {
+                    if button.waitForExistence(timeout: 1), button.isHittable { button.tap(); return true }
+                    let area = app.collectionViews.allElementsBoundByIndex.last ?? app.collectionViews.firstMatch
+                    let from = area.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.80))
+                    let to = area.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.38))
+                    from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.25)
+                }
+                XCTFail(pose + " " + id)
+                return false
+            }
+            guard tap("settings.car"), tap("tibber.open"), tap("tibber.allow"), tap("tibber.car") else { return }
+            let connected = app.staticTexts["tibber.connected"]
+            XCTAssertTrue(connected.waitForExistence(timeout: 4))
+            XCTAssertEqual(connected.label, "Tesla Model Y")
+            XCTAssertLessThanOrEqual(connected.frame.maxX, app.frame.maxX)
+            XCTAssertTrue(app.staticTexts["68% · Tibber"].exists)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Tibber-" + pose
+            image.lifetime = .keepAlways
+            add(image)
+            guard tap("tibber.close") else { return }
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testInstallationAcrossPoses() {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

@@ -14,6 +14,16 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(s.changes(for: .car, winter: true), ["ev.tibber_smart_charging": .bool(true)])
     }
 
+    func testTibberVehicleLastKnownIsNotAnAnchor() throws {
+        let data = Data(#"{"enabled":true,"needs_anchor":true,"tibber_vehicle":{"status":"older","linked":true,"pct":0,"reported_at":"2026-12-21T09:00:00Z","estimated_pct":9.2}}"#.utf8)
+        let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: data)
+        XCTAssertNil(car.soc)
+        XCTAssertEqual(car.tibberVehicle?.pct, 0)
+        XCTAssertEqual(car.tibberVehicle?.estimatedPct, 9.2)
+        XCTAssertEqual(car.tibberVehicle?.reportedAt, "2026-12-21T09:00:00Z")
+        XCTAssertEqual(car.needsAnchor, true)
+    }
+
     func testVehicleBatteryOptionalSourceAndOfflineReading() throws {
         let reading = Data(#"{"enabled":true,"soc":{"soc_pct":0,"source_label":"Tibber"},"charging_phases":3,"minimum_kw":4.14}"#.utf8)
         let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: reading)

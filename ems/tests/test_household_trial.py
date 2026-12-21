@@ -108,6 +108,10 @@ def test_unknown_cost_or_absent_cable_no_false_assurance():
     assert out["notice"] == "plug" and out["provisional"]
     assert all(p["cost"] is None and p["low_cost"] is None for p in out["plans"])
     assert "Sluit" in present(out, "nl")["plans"][0]["message"]
+    missing = out | {"notice": "soc"}
+    assert "Tibber" in present(missing, "nl", tibber_status="older")["plans"][0]["message"]
+    assert "Check" in present(missing, "en", tibber_status="unlinked")["plans"][0]["message"]
+    assert "Werk" in present(missing, "nl")["plans"][0]["message"]
     limited = forecast(NOW, SITE, *fixture(charger=PLUG | {"capacity_w": 1000}))
     assert limited["notice"] == "limited"
     assert limited["plans"][0]["status"] == "shortfall"

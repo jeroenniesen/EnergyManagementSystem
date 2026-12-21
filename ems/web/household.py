@@ -4,7 +4,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 
-def present(trial, language):
+def present(trial, language, *, tibber_status=None):
     zone = ZoneInfo(trial["zone"])
     nl = language == "nl"
 
@@ -134,6 +134,18 @@ def present(trial, language):
                 }
             )
         notice = notices.get(trial["notice"])
+        if trial["notice"] == "soc" and tibber_status:
+            notice = (
+                t(
+                    "Wachten op een nieuwe accustand van Tibber.",
+                    "Waiting for a new battery level from Tibber.",
+                )
+                if tibber_status in ("older", "waiting", "current", "limited", "offline")
+                else t(
+                    "Controleer de Tibber-koppeling bij Auto.",
+                    "Check the Tibber connection in Car.",
+                )
+            )
         if trial["notice"] == "plug" and first_charge:
             notice = t(f"Sluit de auto aan vóór {first_charge}.", f"Plug in by {first_charge}.")
             if events[0]["car_w"] and events[0]["at"] == trial["as_of"]:

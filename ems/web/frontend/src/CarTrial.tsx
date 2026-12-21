@@ -2,6 +2,7 @@ import { useState } from "react";
 import { locale, tr } from "./i18n";
 import type { CarPlanResp } from "./CarCard";
 import { useReadingAge } from "./ChargerCard";
+import { TibberReading } from "./TibberVehicle";
 import "./carTrial.css";
 
 type Session = {
@@ -65,9 +66,11 @@ export function CarTrial({data,settings}:{data:CarPlanResp;settings?:()=>void}) 
     {links ? <>
       <div>{c?.label ?? tr("Laadpaal","Charger")} · {live?tr("Alleen lezen","Read only"):tr("Geen meting","No reading")}</div>
       {!live && <small>{tr("Controleer op de EMS-server het adres, het token en de leesmodus van de laadpaal.","Check the charger address, token and read-only mode on the EMS server.")}</small>}
+      {data.tibber_vehicle ? <TibberReading value={data.tibber_vehicle}/> : <>
       <div>{tr("Accustand","Battery")} · {data.soc?.source_label ?? (p.source==="manual"?tr("Handmatig","Manual"):tr("Geen meting","No reading"))}
         {data.soc?.anchor_ts && " · "+when(data.soc.anchor_ts)}</div>
-      <small>{tr("Koppel de auto op de EMS-server via Tibber Data of Home Assistant. Het prijstoken geeft geen toegang tot de auto.","Link the car on the EMS server via Tibber Data or Home Assistant. The price token does not grant car access.")}</small>
+      <small>{tr("Kies Tibber Data of Home Assistant bij Instellingen → Auto en laden.","Choose Tibber Data or Home Assistant in Settings → Car and charging.")}</small>
+      </>}
       <div>{tr("Hoofdzekering","Main fuse")} · {p.fuse && p.fuse!=="unset"?p.fuse:"—"}</div>
       <small>{p.balancing?tr("Load balancing opgegeven. De laadpaal regelt de stroom.","Load balancing declared. The charger controls the current."):tr("Geen load balancing opgegeven.","Load balancing not declared.")}</small>
       {settings && <button type="button" onClick={settings}>{tr("Auto-instellingen","Car settings")}</button>}

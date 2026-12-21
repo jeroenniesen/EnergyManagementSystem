@@ -19,6 +19,11 @@ struct SettingsView: View {
     /// When false (connection screen), hide the sign-out action — there is nothing to forget.
     var showsSignOut: Bool = true
 
+    init(showsSignOut: Bool = true, initialPage: InstallationPage? = nil) {
+        self.showsSignOut = showsSignOut
+        _selected = State(initialValue: initialPage)
+    }
+
     private var theme: EMSTheme {
         colorScheme == .dark ? .dark : .light
     }

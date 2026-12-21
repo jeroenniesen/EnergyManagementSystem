@@ -83,6 +83,7 @@
 		CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */; };
 		AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8C844305CCE0EEA69787FC /* HouseView.swift */; };
 		E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0AC2E7317FE30511BC284A /* InstallationView.swift */; };
+		6E22422D8D2D7CEE1FE1900D /* TibberVehicleSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */; };
 		3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */; };
 		D26583CB40FD4B9525AF4F6A /* CarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE8E5DCF24A00DA770185CB /* CarStore.swift */; };
 		E005E8BEA27D7DC28E23E898 /* HomeAwayRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */; };
@@ -260,6 +261,7 @@
 		D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		9D8C844305CCE0EEA69787FC /* HouseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseView.swift; sourceTree = "<group>"; };
 		2C0AC2E7317FE30511BC284A /* InstallationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationView.swift; sourceTree = "<group>"; };
+		26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TibberVehicleSettings.swift; sourceTree = "<group>"; };
 		E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryProgramView.swift; sourceTree = "<group>"; };
 		D934C791ABD074D7BA3D403E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
@@ -438,6 +440,7 @@
 				D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */,
 				9D8C844305CCE0EEA69787FC /* HouseView.swift */,
 				2C0AC2E7317FE30511BC284A /* InstallationView.swift */,
+				26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */,
 				E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */,
 				3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */,
 				8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */,
@@ -773,6 +776,7 @@
 				CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */,
 				AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */,
 				E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */,
+				6E22422D8D2D7CEE1FE1900D /* TibberVehicleSettings.swift in Sources */,
 				3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */,
 				F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */,
 				3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */,

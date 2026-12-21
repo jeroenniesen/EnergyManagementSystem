@@ -286,6 +286,11 @@ def build_router(ctx: AppContext) -> APIRouter:
         can_operate = principal is None or effective_rank(
             principal.role, principal.kind, principal.token_tier
         ) >= int(Tier.OPERATE)
+        if (ctx.vehicle and ctx.vehicle.selection() == "tibber"
+                and not result.get("paused_for_away")):
+            details = ctx.vehicle.details(datetime.now(UTC))
+            result["tibber_vehicle"] = {key: value for key, value in details.items()
+                                        if key not in ("revision", "managed")}
         charger = getattr(request.app.state, "charger", None)
         if charger is not None:
             result["charger"] = charger.snapshot(datetime.now(UTC), ctx.settings_cache)

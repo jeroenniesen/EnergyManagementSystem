@@ -15,6 +15,7 @@
 // re-anchor form. The full variant (compact=false) is what the dedicated Car view renders.
 // The one write here (POST /api/car/soc, the manual SoC anchor) reuses the exact auth-header +
 // 401/422 handling pattern as OverrideCard's `apply()` (see Override.tsx).
+import { TibberReading, type VehicleReading } from "./TibberVehicle";
 import { useEffect, useState } from "react";
 
 import { TripOverview, type Departure } from "./ResidentViews";
@@ -86,6 +87,7 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  tibber_vehicle?: VehicleReading;
   installation_check?: import("./InstallationCheck").Check;
   charging_costs?: import("./ChargingCosts").Report;
   parallel?: import("./CarTrial").Parallel;
@@ -474,7 +476,11 @@ export function CarCard({
       <section className="car-card" data-testid="car-card" data-density-kind="card">
         <CardHead />
         {skipTodayRow}
-        {data.vehicle_issue ? (
+        {data.tibber_vehicle ? <>
+          <TibberReading value={data.tibber_vehicle}/>
+          {onOpenSettings && <button type="button" className="strategy-more" onClick={onOpenSettings}>
+            {tr("Tibber-koppeling bekijken","View Tibber connection")} ›</button>}
+        </> : data.vehicle_issue ? (
           <p className="advisor-hint" role="status">{data.vehicle_issue === "unavailable"
             ? tr("De accustand is niet beschikbaar. Controleer de koppeling of vul het percentage in.",
               "Battery level unavailable. Check the connection or enter the percentage.")
@@ -485,7 +491,11 @@ export function CarCard({
             No EV meter is configured, so update this after driving or charging.
           </p>
         )}
-        {canOperate ? (
+        {data.tibber_vehicle && canOperate ? <details>
+          <summary>{tr("Eenmalig zelf invullen","Enter once manually")}</summary>
+          <small>{tr("Een nieuwere stand van Tibber vervangt je invoer.", "A newer reading from Tibber replaces your entry.")}</small>
+          <SocSetForm pct={pctInput} onChange={setPctInput} onSubmit={() => setSoc(pctInput)} busy={busy} />
+        </details> : data.tibber_vehicle ? null : canOperate ? (
           <SocSetForm pct={pctInput} onChange={setPctInput} onSubmit={() => setSoc(pctInput)} busy={busy} />
         ) : (
           <p className="advisor-hint" data-testid="car-anchor-readonly">

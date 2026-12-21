@@ -4,7 +4,7 @@
 
 Kies in de webinterface **Auto → Auto en weekschema** of in iOS **Instellingen → Auto en laden** het merk en de uitvoering. Controleer ook de [laadgroep en hoofdzekering](car-profiles.md). Controleer de bruikbare accucapaciteit voor jouw uitvoering. Vul die zelf in als je auto ontbreekt. Bij een bekend model gebruikt EMS het laagste van de ingestelde laadsnelheid en de AC-limiet van de auto. De modelkeuze geeft EMS geen toegang tot de auto.
 
-Kies onder **Instellingen → Auto** op web of iOS één bron voor het percentage. Zelf invullen is de standaard. Voor automatisch uitlezen zijn laadadvies, de live omgeving en een eenmalige koppeling op de EMS-server nodig. Herstart de EMS-service na het wijzigen van de omgevingsvariabelen. Houd tokens, wachtwoorden en toestemmingsbestanden buiten de projectmap.
+Kies onder **Instellingen → Auto** op web of iOS één bron voor het percentage. Zelf invullen is de standaard. Voor automatisch uitlezen zijn laadadvies, de live omgeving en een eenmalige koppeling nodig. Bij een wijziging van omgevingsvariabelen moet je de EMS-service herstarten.
 
 ## Home Assistant
 
@@ -13,6 +13,19 @@ Kies één sensor voor de tractiebatterij van de auto, bijvoorbeeld `EMS_EV_HA_E
 ## Tibber
 
 Controleer of de auto via de Tibber Data API een percentage rapporteert. Voor deze koppeling is een eigen [OAuth-client](https://data-api.tibber.com/docs/auth/) met [leestoegang voor voertuigen](https://data-api.tibber.com/docs/scopes/) nodig. Het prijstoken volstaat hiervoor niet.
+
+### Koppelen vanuit EMS
+
+1. Open EMS thuis als beheerder. Kies bij **Instellingen → Auto en laden** je auto, zet laadadvies aan en kies **Tibber** als bron voor de accustand. Sla op en kies **Verbind met Tibber**. Een telefoon met alleen apparaatmachtiging verwijst je naar de lokale beheerpagina.
+2. Maak eenmalig een [Tibber-client](https://data-api.tibber.com/clients/manage/) met terugkeeradres `http://localhost:8080/tibber-return.html`. Gebruik exact die poort, ook als je EMS op een ander adres opent. Geef toestemming voor `openid offline_access data-api-user-read data-api-homes-read data-api-vehicles-read`. Vul in EMS alleen de client-ID in.
+3. Geef bij Tibber toestemming om je auto uit te lezen. Op de Mac mini in de browser via `http://localhost:8080` en in de lokale iOS-beheersessie volgt de volgende stap vanzelf. In een browser op een ander apparaat verwijst localhost naar dat apparaat. Als de terugkeerpagina niet opent, kopieer dan het hele adres uit de adresbalk en plak het **alleen** in het wachtende EMS-scherm. Deel dit adres nooit. Na tien minuten start je opnieuw.
+4. Kies de juiste auto en controleer de stand en het tijdstip van het laatste contact. EMS bewaart de nieuwe koppeling pas na ontvangst van een geldige stand. Een mislukte poging laat de eerdere koppeling intact. **Controleer verbinding** doet een nieuwe controle, hooguit eens per vijftien seconden.
+
+Slim laden kan aan blijven bij Tibber. EMS leest alleen uit. Er is geen terminalopdracht of herstart nodig. De toestemming staat versleuteld in `secrets/tibber-vehicle.json` naast de database. Bewaar bij een upgrade de datamap met bijbehorende sleutel. De koppeling is gebonden aan de gekozen auto. Bij een modelwijziging controleer je de selectie opnieuw. **Ontkoppel** stopt het uitlezen in EMS. Trek voor volledige intrekking ook de toestemming bij Tibber in.
+
+### Bestaande serverkoppelingen
+
+Bij een ingestelde `EMS_EV_TIBBER_GRANT` blijft de server het bestand beheren. Alleen voor deze alternatieve route gelden de volgende stappen.
 
 1. Registreer `http://localhost:8769/callback` als terugkeeradres. Gebruik op de EMS-server een privémap van het account waarmee EMS draait.
 2. Start vanuit de Python-omgeving van EMS de opdracht `python -m ems.link_vehicle /absoluut/pad/naar/privémap/auto.json`. Gebruik een nieuw bestand.
@@ -23,8 +36,17 @@ EMS verwacht `storage.stateOfCharge` als percentage en gebruikt de laatste conta
 
 ## Tijdens het laden
 
-EMS vraagt de gekozen bron ongeveer elke vijf minuten uit. Een automatisch gerapporteerd percentage ouder dan vijftien minuten wordt afgekeurd. Een nieuwere handmatige invoer krijgt voorrang tot een nieuw bericht van de auto. Bij een handmatige stand kan EMS gemeten laadsessies meetellen. Bij een automatisch percentage zou dat de energie dubbel tellen.
+EMS vraagt de gekozen bron ongeveer elke vijf minuten uit. Na vijftien minuten toont EMS de stand als laatst bekend en gebruikt deze niet meer voor nieuwe berekeningen. Een slapende auto hoeft geen storing te zijn. Bij een aanhoudende verbindingsfout krijg je na een halfuur maximaal één melding per dag. Als de Peblar sinds een recent Tibber-contact in dezelfde laadsessie energie heeft gemeten, kan EMS daarnaast een schatting tonen op basis van de ingestelde capaciteit en het laadrendement. Die schatting telt nooit mee in het plan. Een nieuwere handmatige invoer krijgt voorrang tot een nieuw bericht van de auto. Bij een handmatige stand kan EMS gemeten laadsessies meetellen. Bij een automatisch percentage zou dat de energie dubbel tellen.
 
 De [lokale Peblar-interface](https://developer.peblar.com/local-rest-api/openapi.bundled.yaml) geeft de stekkerstatus, het vermogen en geladen energie door. Het huidige accupercentage ontbreekt. Bij een geplande laadperiode binnen drie uur en een recente bevestiging dat de kabel los is, kan EMS via de bestaande meldingsinstellingen vragen de auto aan te sluiten. Bij een aangesloten auto, een storing of een verouderde meting blijft die herinnering uit. Zonder laadpaalkoppeling kan EMS alleen vragen de kabel te controleren.
 
 De melding hoort bij het huidige laadadvies. De [meerdaagse proef](joint-shadow.md) draait apart en stuurt geen opdrachten naar de paal.
+
+## De eerste rit controleren
+
+- Kijk na het koppelen of de naam van de auto klopt. Vergelijk het percentage met de Tesla-app en bekijk ook de contacttijd. Een waarde van 0% is een geldige stand.
+- Laat de auto een keer slapen. Als Tibber geen nieuw contact meldt, hoort de oude stand als **Laatst bekend** zichtbaar te blijven. Controleer bij het volgende contact of de stand weer actueel wordt. Je hoeft hiervoor geen percentage in te vullen.
+- Laat Tibber een normale laadsessie plannen. Controleer in EMS of het verbruik zichtbaar is. Een eventuele Peblar-schatting hoort apart te staan en verdwijnt bij een nieuwe stand of een andere laadsessie.
+- Controleer na de eerstvolgende reguliere EMS-update of de koppeling nog bestaat en de contacttijd opnieuw oploopt. Je hoeft hiervoor niets aan de LaunchAgent toe te voegen.
+
+Noteer bij een probleem het tijdstip, de melding en het moment van het laatste contact. Laat codes, volledige terugkeeradressen, voertuig-ID’s en tokens weg.

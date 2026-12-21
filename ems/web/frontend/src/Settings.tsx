@@ -1,3 +1,4 @@
+import { TibberVehicle } from "./TibberVehicle";
 import { BatteryOptions } from "./BatteryOptions";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -2001,6 +2002,8 @@ export function Settings({
                 <section key={block.title} className="installation-block">
                   <h3 className="settings-group-title">{block.title}</h3>
                   <div className="installation-fields">{block.fields.map(renderField)}</div>
+                  {block.fields.some(f=>f.key==="ev.soc_source") && (edited["ev.soc_source"] ?? values["ev.soc_source"])==="tibber" &&
+                    <TibberVehicle key={String(values["ev.car_id"])} ready={!dirty && !!values["ev.advice_enabled"] && status!=="saving"} />}
                 </section>
               ) : (
                 <div key="other" className="settings-section-fields">{block.fields.map(renderField)}</div>

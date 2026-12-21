@@ -877,8 +877,7 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     SettingsField(
         "ev.soc_source", "Car battery level", "enum", "manual", "ev",
         options=("manual", "tibber", "home_assistant"),
-        help="Choose one source for this car. Connect it on the EMS server first. "
-        "You can always enter the battery level yourself.",
+        help="Choose one source and save. For Tibber, connect your car here after saving.",
     ),
     SettingsField(
         "ev.tibber_smart_charging", "I use Tibber Smart Charging", "bool", False, "ev",

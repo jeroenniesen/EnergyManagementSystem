@@ -1022,6 +1022,11 @@ struct DashboardView: View {
         if plan.pausedForAway == true {
             return (String(localized: "away.carPaused"), .plan)
         }
+        if let source = plan.tibberVehicle, plan.needsAnchor == true || plan.soc?.stale == true {
+            let waiting = ["waiting", "older", "offline", "limited", "current"].contains(source.status ?? "")
+            return (waiting ? goalText("Wachten op Tibber", "Waiting for Tibber")
+                            : goalText("Controleer je Tibber-koppeling", "Check your Tibber connection"), .battery)
+        }
         if plan.needsAnchor == true {
             return (String(localized: "Update car battery level"), .battery)
         }
@@ -3096,12 +3101,17 @@ struct CarPanel: View {
     @State private var errorMessage: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showReanchor = false
+    @State private var showCarSettings = false
     @State private var windowsExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if let issue = carPlan.vehicleIssue {
+            if let vehicle = carPlan.tibberVehicle {
+                if vehicle.status != "current" || carPlan.needsAnchor == true {
+                    TibberVehicleReading(value: vehicle)
+                }
+            } else if let issue = carPlan.vehicleIssue {
                 Text(issue == "unavailable"
                      ? goalText("De accustand is niet beschikbaar. Controleer de koppeling of vul het percentage in.",
                                 "Battery level unavailable. Check the connection or enter the percentage.")
@@ -3115,7 +3125,23 @@ struct CarPanel: View {
             if carPlan.pausedForAway == true {
                 Text("away.carPaused").font(.footnote)
             } else if carPlan.needsAnchor == true {
-                if carPlan.canOperate == false {
+                if carPlan.tibberVehicle != nil {
+                    Button {
+                        showCarSettings = true
+                    } label: {
+                        Label(goalText("Tibber-koppeling bekijken", "View Tibber connection"),
+                              systemImage: "link").frame(minHeight: 44)
+                    }
+                    .sheet(isPresented: $showCarSettings) { SettingsView(initialPage: .car) }
+                    if carPlan.canOperate != false {
+                        DisclosureGroup(goalText("Eenmalig zelf invullen", "Enter once manually")) {
+                            Text(goalText("Een nieuwere stand van Tibber vervangt je invoer.",
+                                          "A newer reading from Tibber replaces your entry.")).font(.footnote)
+                            anchorPrompt(title: "What's the car's charge now?",
+                                         subtitle: "Set the battery level so EMS can plan the cheapest time to charge.")
+                        }
+                    }
+                } else if carPlan.canOperate == false {
                     Text("No car charge estimate is available.").font(.footnote)
                 } else {
                     anchorPrompt(
@@ -3136,7 +3162,7 @@ struct CarPanel: View {
         }
         .onChange(of: showBatteryEditorOnArrival, initial: true) { _, show in
             guard show else { return }
-            showReanchor = true
+            showReanchor = carPlan.tibberVehicle == nil
             showBatteryEditorOnArrival = false
         }
     }
