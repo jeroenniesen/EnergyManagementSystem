@@ -2,6 +2,8 @@
 resident-declared controller. No vehicle, battery or EVSE commands.
 """
 
+import asyncio
+import logging
 from datetime import UTC, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
@@ -10,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ems.charger_monitor import MAX_AGE
 from ems.household_review import STEP, floor, stamp, valid
+from ems.trial_evidence import Checkpoint, Span, checkpoint, fingerprint, receipt, scenarios
 
+ACTIVE_KEY = "car.tibber.active.v1"
 KEY = "car.tibber.comparisons.v1"
 GAP = timedelta(minutes=7)
 
@@ -28,12 +32,29 @@ class Result(BaseModel):
     planned_solar: float | None = None
     measured_start: str | None = None
     planned_start: str | None = None
+    start: str | None = None
+    reached: str | None = None
+    level_at: str | None = None
+    level_pct: float | None = None
+    charger_kwh: float | None = None
+    plug_start: str | None = None
+    restored: bool = False
+    measured_windows: list[Span] | None = None
+    planned_windows: list[Span] | None = None
 
 
 def result(run, reason=None, **values):
     return Result(
-        departure=run["departure"], target=run["target"], reason=reason, **values
-    ).model_dump()
+        departure=run["departure"],
+        target=run["target"],
+        reason=reason,
+        start=run["start"].isoformat(),
+        restored=run.get("restored", False),
+        reached=run["reached"].isoformat() if run.get("reached") else None,
+        level_at=run["level_at"].isoformat() if run.get("level_at") else None,
+        level_pct=run.get("level_pct"),
+        **values,
+    ).model_dump(mode="json")
 
 
 def freeze(trial, inputs, start, meter, identity):
@@ -129,26 +150,36 @@ def score(run, rows, delivered_wh):
             if max(car, planned) > 150 and row["battery_power_w"] > 150:
                 return result(run, "battery")
             factor = (until - a).total_seconds() / 3600000
-            intervals.append((factor, base, car, planned, buy, sell, row["solar_power_w"]))
+            intervals.append(
+                (a, until, factor, base, car, planned, buy, sell, row["solar_power_w"])
+            )
             energy[0] += factor * car
             energy[1] += factor * planned
             a = until
     actual, forecast = energy
     # The independent counter checks the meter. Never add them together.
     if min(energy) < 0.5 or abs(actual - delivered_wh / 1000) > max(0.1, 0.05 * actual):
-        return result(run, "gap")
+        return result(run, "gap", measured_kwh=actual, planned_kwh=forecast)
     if abs(actual - forecast) > 0.05 * forecast + 1e-8:
         return result(run, "energy", measured_kwh=actual, planned_kwh=forecast)
     # Compare timing on the smaller common volume. No extra power, no
     # hindsight rescheduling. Reprice each net interval after normalization
     # since a change from export to import also changes the tariff.
     common = min(energy)
-    for factor, base, car, planned, buy, sell, sun in intervals:
+    lanes = [[], []]
+    for a, until, factor, base, car, planned, buy, sell, sun in intervals:
         for i, watts in enumerate((car, planned)):
             power = watts * common / energy[i]
             net = base + power
             cost[i] += factor * net * (buy if net >= 0 else sell)
-            solar[i] += factor * min(power, max(0, -base), max(0, sun))
+            direct = min(power, max(0, -base), max(0, sun))
+            solar[i] += factor * direct
+            if watts > 150 and len(lanes[i]) <= 96:
+                sunny = direct >= power
+                if lanes[i] and lanes[i][-1].end == a and lanes[i][-1].solar == sunny:
+                    lanes[i][-1].end = until
+                else:
+                    lanes[i].append(Span(start=a, end=until, solar=sunny))
     return result(
         run,
         measured_kwh=actual,
@@ -157,15 +188,18 @@ def score(run, rows, delivered_wh):
         planned_eur=cents(cost[1]),
         measured_solar=solar[0],
         planned_solar=solar[1],
+        measured_windows=lanes[0] if len(lanes[0]) <= 96 else None,
+        planned_windows=lanes[1] if len(lanes[1]) <= 96 else None,
         measured_start=first,
         planned_start=windows[0][0].isoformat(),
     )
 
 
 class ParallelTrial:
-    """Only the household worker advances a trial. Restart drops unfinished evidence."""
+    """The household worker owns the checkpoint. GETs only read observations."""
 
-    def __init__(self, saved=None):
+    def __init__(self, saved=None, active=None):
+        self.lock = asyncio.Lock()
         self.active = None
         self.recent = []
         if isinstance(saved, list):
@@ -173,25 +207,96 @@ class ParallelTrial:
                 try:
                     record = Result.model_validate(item)
                     stamp(record.departure)
-                    self.recent.append(record.model_dump())
+                    self.recent.append(record.model_dump(mode="json"))
                 except (ValidationError, ValueError):
                     continue
+        if active is not None:
+            try:
+                run = Checkpoint.model_validate(active).resume()
+                if not self.known(stamp(run["departure"])):
+                    self.active = run
+            except (ValueError, OverflowError):
+                logging.getLogger(__name__).warning("Invalid car trial checkpoint ignored")
 
-    def summary(self):
-        return {"tracking": self.active is not None, "sessions": self.recent}
+    @property
+    def restoring(self):
+        return self.active is not None and self.active["epoch"] is None
+
+    def known(self, end):
+        return any(stamp(r["departure"]) == end for r in self.recent)
+
+    def summary(self, report=None):
+        run = self.active
+        active = None
+        if run and run["epoch"] is not None:
+            active = {k: run[k] for k in ("departure", "soc", "target", "scenarios", "restored")}
+            active.update(
+                start=run["start"].isoformat(),
+                reached=run["reached"].isoformat() if run.get("reached") else None,
+            )
+        sessions = []
+        for r in self.recent:
+            row = r.copy()
+            if report:
+                row["receipt"] = receipt(row, report)
+            row.pop("plug_start", None)
+            sessions.append(row)
+        return {"tracking": active is not None, "sessions": sessions, "active": active}
+
+    async def cancel(self, storage):
+        async with self.lock:
+            if storage:
+                await storage.delete(ACTIVE_KEY)
+            self.active = None
 
     async def tick(self, ctx, monitor, storage, now, trial, evidence):
+        async with self.lock:
+            await self._tick(ctx, monitor, storage, now, trial, evidence)
+
+    async def _tick(self, ctx, monitor, storage, now, trial, evidence):
         settings = ctx.settings_cache
         run = self.active
-        if (
-            not settings.get("ev.tibber_smart_charging")
-            or not settings.get("ev.advice_enabled")
-            or not monitor
-            or not ctx.vehicle
-            or not storage
-        ):
-            self.active = None
+        if not storage:
             return
+        if not settings.get("ev.tibber_smart_charging") or not settings.get("ev.advice_enabled"):
+            if run:
+                await storage.delete(ACTIVE_KEY)
+                self.active = None
+            return
+        if self.restoring and not evidence.get("interrupted"):
+            if not timedelta(0) <= now - run["last"] <= GAP:
+                await self.finish(storage, result(run, "gap"))
+                return
+            # Boot may still be loading the grant or waiting for the first poll.
+            reader = getattr(ctx.vehicle, "reader", None)
+            if (
+                not monitor
+                or not ctx.vehicle
+                or getattr(monitor, "at", now) is None
+                or (
+                    settings.get("ev.soc_source") == "tibber"
+                    and not getattr(reader, "trial_identity", None)
+                )
+            ):
+                return
+        if not monitor or not ctx.vehicle or evidence.get("interrupted"):
+            if run:
+                await self.finish(storage, result(run, "gap"))
+            return
+        if not run and (not trial or not evidence.get("inputs")):
+            return
+        revision = (await ctx.store.car_trip_state())[1]
+        layout = getattr(ctx, "house_layout", None)
+        wiring = (
+            [
+                (n.id, n.parent, n.phase, n.limits, n.source, n.balancing)
+                for n in layout.nodes
+                if n.kind in ("grid", "charger", "meter")
+            ]
+            if layout
+            else None
+        )
+        identity = fingerprint(settings, monitor, ctx.vehicle, (revision, wiring))
         snap = monitor.snapshot(now, settings)
         meter = monitor.latest.total_wh
         ready = (
@@ -202,64 +307,87 @@ class ParallelTrial:
             and meter is not None
         )
         level, _ = ctx.vehicle.snapshot(now, None)
-        inputs = evidence.get("inputs")
-        identity = (
-            monitor.connection_epoch,
-            settings.get("ev.car_id"),
-            settings.get("ev.schedule"),
-            settings.get("ev.soc_source"),
-            settings.get("ev.charger_kw"),
-            settings.get("ev.circuit_a"),
-            settings.get("control.hold_battery_when_car_charging"),
-            settings.get("control.car_charging_battery_mode"),
-            settings.get("ev.battery_kwh"),
-            settings.get("ev.charge_efficiency"),
-            settings.get("meters.car_ip"),
-            settings.get("control.grid_fuse"),
-            settings.get("control.grid_limit_w"),
-            (await ctx.store.car_trip_state())[1],
-        )
+        if getattr(ctx.vehicle, "error", None):
+            level = None
         if not run:
+            inputs = evidence["inputs"]
             if (
                 not ready
-                or not trial
-                or not inputs
+                or evidence.get("revision") not in (None, revision)
                 or not level
                 or snap["state"] != "connected"
-                or not settings.get("meters.car_ip")
+                or snap.get("session_wh")
+                or not (settings.get("meters.car_ip") or "").strip()
                 or level["soc_pct"] != inputs["soc_pct"]
                 or evidence.get("source") != level["source"]
-                or any(r["departure"] == trial["departure"] for r in self.recent)
+                or self.known(inputs["deadline"])
             ):
                 return
-            self.active = freeze(trial, inputs, stamp(trial["as_of"]), meter, identity)
-            return
+            run = freeze(trial, inputs, stamp(trial["as_of"]), meter, identity)
+            if not run or not timedelta(0) <= now - run["start"] <= GAP:
+                return
+            run.update(
+                epoch=monitor.connection_epoch, soc=level["soc_pct"], latest=meter, restored=False
+            )
+            frozen = next(p for p in trial["plans"] if p["mode"] == "economic")
+            run["scenarios"] = await asyncio.to_thread(
+                scenarios, evidence.get("reserved", inputs), frozen
+            )
+        else:
+            run = run.copy()
         end = stamp(run["departure"])
-        if level and stamp(level["anchor_ts"]) <= end:
-            run["level"] = level
-        level = run.get("level")
-        if not ready or now - run["last"] > GAP or meter < run["meter"]:
-            record = result(run, "gap")
-        elif identity != run["identity"]:
-            record = result(run, "changed")
-        elif now < end:
-            run["last"] = now
+        restoring = run["epoch"] is None
+        if restoring and not ready and snap["state"] in ("unknown", "offline"):
             return
-        elif (
-            not level
-            or not end - timedelta(minutes=15) <= stamp(level["anchor_ts"]) <= end
-            or level["soc_pct"] < run["target"]
+        if not ready or not timedelta(0) <= now - run["last"] <= GAP or meter < run["latest"]:
+            await self.finish(storage, result(run, "gap"))
+            return
+        delivered = meter - run["meter"]
+        # A session counter can refer to an earlier plug until the charger confirms it.
+        session = snap.get("session_wh")
+        if (
+            identity != run["identity"]
+            or (not restoring and run["epoch"] != monitor.connection_epoch)
+            or (restoring and monitor.connection_epoch > 1)
+            or (session is not None and abs(delivered - session) > 1)
+            or (restoring and delivered > 1 and session is None)
+        ):
+            await self.finish(storage, result(run, "changed"))
+            return
+        if level and run["start"] <= (observed := stamp(level["anchor_ts"])) <= min(end, now):
+            if not run.get("level_at") or observed > run["level_at"]:
+                run.update(level_at=observed, level_pct=level["soc_pct"])
+                if level["soc_pct"] >= run["target"] and not run.get("reached"):
+                    run["reached"] = observed
+        if now < end:
+            run.update(last=now, latest=meter, epoch=monitor.connection_epoch)
+            await storage.set_many({ACTIVE_KEY: checkpoint(run)})
+            self.active = run
+            return
+        if (
+            not run.get("level_at")
+            or end - run["level_at"] > timedelta(minutes=15)
+            or run["level_pct"] < run["target"]
             or snap["state"] != "connected"
         ):
             record = result(run, "goal")
         else:
-            import asyncio
-
+            plug_start = getattr(getattr(monitor, "log", None), "start", None)
             rows = await ctx.store.raw_between(
                 run["start"].isoformat(), end.isoformat(), limit=130000
             )
-            record = await asyncio.to_thread(score, run, rows, meter - run["meter"])
+            record = await asyncio.to_thread(score, run, rows, delivered)
+            record = Result.model_validate(
+                record
+                | {
+                    "charger_kwh": delivered / 1000,
+                    "plug_start": plug_start if isinstance(plug_start, str) else None,
+                }
+            ).model_dump(mode="json")
+        await self.finish(storage, record)
+
+    async def finish(self, storage, record):
         recent = [record, *self.recent[:3]]
-        await storage.set_many({KEY: recent})
+        await storage.set_many({KEY: recent}, remove=(ACTIVE_KEY,))
         self.recent = recent
         self.active = None

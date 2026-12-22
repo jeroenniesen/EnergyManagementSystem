@@ -103,6 +103,7 @@ def reconcile(records, transactions: list[Transaction], connected):
             )
         result.append(
             dict(
+                start=r["start"], transactions=len(items),
                 end=r["end"],
                 charger_wh=wh,
                 homewizard_wh=measured,

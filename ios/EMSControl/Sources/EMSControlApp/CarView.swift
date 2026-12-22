@@ -1387,9 +1387,12 @@ private struct CarComparisonPanel: View {
     let data: CarComparison
     let car: CarPlanSnapshot
     let stale: Bool
-    @State private var selected = ""
-    @State private var connections = false
-    private var one: CarComparison.Session? { data.sessions.first { $0.id == selected } }
+    @State private var selected: String?
+    @State private var tab = 0
+    private var connections: Bool { tab == 2 }
+    private var one: CarComparison.Session? {
+        data.sessions.first { $0.id == (selected ?? data.sessions.first?.id) }
+    }
     private var rows: [CarComparison.Session] {
         (one.map { [$0] } ?? data.sessions).filter { $0.comparable }
     }
@@ -1420,6 +1423,10 @@ private struct CarComparisonPanel: View {
         }
         if !connected { return goalText("Wachten op de laadpaal.", "Waiting for the charger.") }
         if !data.meter { return goalText("Koppel een aparte autometer.", "Connect a separate car meter.") }
+        if data.source == "tibber", let v = car.tibberVehicle, !v.currentForTrial {
+            return goalText("We wachten op een nieuwe meting van Tibber. Je hoeft niets in te vullen.",
+                            "Waiting for a new Tibber reading. No manual entry needed.")
+        }
         if data.source == "manual" || car.soc?.sourceLabel == nil || car.soc?.stale == true {
             return goalText("Een actuele, automatische accustand is nodig.", "A fresh automatic battery reading is required.")
         }
@@ -1448,21 +1455,48 @@ private struct CarComparisonPanel: View {
                 HStack { heading; Spacer(); toggle }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading) { heading; toggle }
             }
+            if data.declared {
+                Text(goalText("Tibber stuurt het laden · EMS kijkt mee","Tibber controls charging · EMS observes"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                TrialChoices(labels: [goalText("Vergelijk","Compare"), goalText("Proefplan","Trial plan"),
+                                      goalText("Controle","Checks")], selection: $tab)
+            }
             if connections {
                 setup
+                checks
+            } else if data.declared && tab == 1 {
+                if let plan = data.active {
+                    TrialPreview(plan: plan, time: time, amount: amount).id(plan.start)
+                } else {
+                    Text(goalText("EMS legt het proefplan vast vóór de eerste laadstap. Daarna kun je hier de zonverwachting variëren.",
+                                  "EMS saves the plan before charging starts. Then you can explore how sunlight changes the plan."))
+                }
             } else {
                 if !data.sessions.isEmpty { picker }
+                if let one {
+                    if let reached = one.reached {
+                        Text(goalText("Eerst bevestigd ", "First confirmed ") + time(reached)).font(.footnote)
+                    }
+                } else if data.declared && data.sessions.isEmpty {
+                    Text(goalText("Nog geen vergelijking", "No comparison yet")).font(.headline)
+                    Text(goalText("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.",
+                                  "After departure, see when your car charged and when EMS would have charged."))
+                    Button(goalText("Bekijk proefplan","View trial plan")) { tab = 1 }
+                }
                 if let reasonKey = one?.reason {
                     Text(goalText("Niet meegeteld. ", "Excluded. ") + reason(reasonKey))
+                    Button(goalText("Controleer metingen","Check readings")) { tab = 2 }
                     if reasonKey == "energy" {
                         Text("Tibber " + amount(one?.measuredKwh) + " · EMS " + amount(one?.plannedKwh))
                     }
                 } else if !rows.isEmpty {
                     totals
                 }
-                if data.declared && one == nil {
-                    Text("\(rows.count) " + goalText("vergelijkbaar · streef naar 3", "comparable · aim for 3")
-                         + " · \(data.sessions.count - rows.count) " + goalText("uitgesloten", "excluded"))
+                if let one, car.chargingCosts != nil, !stale { TrialReward(bill: one.receipt) }
+                if data.declared && !data.sessions.isEmpty {
+                    let count = data.sessions.filter { $0.comparable }.count
+                    Text("\(count) " + goalText("van", "of") + " \(data.sessions.count) " + goalText("vergeleken", "compared")
+                         + " · \(data.sessions.count - count) " + goalText("uitgesloten", "excluded"))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -1477,7 +1511,7 @@ private struct CarComparisonPanel: View {
     }
     private var toggle: some View {
         Button(connections ? goalText("Terug", "Back") : goalText("Koppelen", "Connect")) {
-            connections.toggle()
+            tab = connections ? 0 : 2
         }.buttonStyle(.bordered)
     }
     private var setup: some View {
@@ -1488,8 +1522,8 @@ private struct CarComparisonPanel: View {
                 Text(goalText("Controleer op de EMS-server het adres, het token en de leesmodus van de laadpaal.",
                               "Check the address, token and read-only mode on the EMS server."))
             }
-            if let vehicle = car.tibberVehicle {
-                TibberVehicleReading(value: vehicle)
+            if data.source == "tibber", let vehicle = car.tibberVehicle {
+                TibberVehicleReading(value: vehicle, checkAge: true)
             } else {
                 Text((car.soc?.sourceLabel ?? goalText("Geen automatische meting", "No automatic reading"))
                      + " · " + (car.soc?.anchorTs.map(time) ?? "—"))
@@ -1502,6 +1536,39 @@ private struct CarComparisonPanel: View {
                  : goalText("Geen load balancing opgegeven.", "Load balancing not declared."))
         }.font(.subheadline)
     }
+    @ViewBuilder private var checks: some View {
+        if data.source == "tibber", let checked = car.tibberVehicle?.checkedAt {
+            Text(goalText("Laatst gecontroleerd", "Last checked") + " · " + time(checked))
+        }
+        if connected {
+            LabeledContent(goalText("Laadkabel","Cable"), value: car.charger?.state == "unplugged"
+                ? goalText("Los","Unplugged") : goalText("Aangesloten","Connected"))
+        }
+        if let plan = data.active {
+            Text((plan.restored ? goalText("Proef hervat","Trial resumed") : goalText("Plan vastgelegd","Plan saved"))
+                 + " · " + time(plan.start)).bold()
+        }
+        Text(goalText("Na een herstart controleert EMS de auto, het doel en de meterstanden. Bij twijfel vervalt de vergelijking.",
+                      "After a restart EMS checks the car, goal and meters. Uncertain trials are excluded."))
+            .font(.footnote).foregroundStyle(.secondary)
+        if let row = one ?? data.sessions.first {
+            Divider()
+            Text(goalText("Vertrek","Departure") + " · " + time(row.departure)).bold()
+            if let level = row.levelPct, let at = row.levelAt {
+                Text(level.formatted() + "% · " + time(at))
+            }
+            if row.restored == true { Text(goalText("Hervat na herstart","Resumed after restart")) }
+            LabeledContent(car.charger?.label ?? goalText("Laadpaal","Charger"), value: amount(row.chargerKwh))
+            LabeledContent("HomeWizard EV", value: amount(row.measuredKwh))
+            if let bill = row.receipt, !stale {
+                LabeledContent("Joulo", value: amount(bill.jouloWh.map { Double($0) / 1000 }))
+                if let n = bill.transactions { Text(n.formatted() + goalText(" registraties"," records")).font(.footnote) }
+                TrialReward(bill: bill)
+            }
+            if let key = row.reason { Text(reason(key)).font(.footnote) }
+        }
+    }
+
     private var picker: some View {
         Picker(goalText("Vertrek", "Departure"), selection: Binding(
             get: { one?.id ?? "" }, set: { selected = $0 }
@@ -1529,14 +1596,20 @@ private struct CarComparisonPanel: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(diff == 0 ? goalText("Gelijke kosten", "Same cost")
                 : abs(diff).formatted(.currency(code: "EUR")) + " " + direction).font(.title2.bold())
-            track(goalText("Tibber · gemeten verbruik", "Tibber · actual use"), measured, peak, .blue)
-            track(goalText("EMS · simulatie", "EMS · simulation"), planned, peak, .mint)
+            if let one, let start = one.start {
+                TrialMoments(row: one, start: start, time: time, amount: amount).id(one.departure)
+            } else {
+                track(goalText("Tibber · gemeten verbruik", "Tibber · actual use"), measured, peak, .blue)
+                track(goalText("EMS · simulatie", "EMS · simulation"), planned, peak, .mint)
+            }
             DisclosureGroup(goalText("Hoe berekend?", "How is this calculated?")) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(goalText("Geschatte stroomkosten thuis inclusief teruglevering. Zelfde tarieven en gemeten thuisbatterij. Slim laden is door jou opgegeven.",
                                   "Estimated whole-home cost including exports. Same rates and measured battery. Smart Charging is self-reported."))
                     Text(goalText("Bij maximaal 5% verschil schalen we de grootste laadbeurt terug. De thuisbatterij kan in werkelijkheid anders reageren.",
                                   "For differences up to 5%, we scale down the larger charge. The home battery may respond differently in practice."))
+                    Text(goalText("Schatting zonder vaste kosten of ERE. Dit is geen gerealiseerde besparing.",
+                                  "Estimate excluding fixed fees and ERE. This is not a realized saving."))
                     ForEach(rows) { s in
                         Text(time(s.departure) + " · " + s.target.formatted() + "%").bold()
                         if let a = s.measuredKwh, let b = s.plannedKwh {
@@ -1761,5 +1834,178 @@ private struct ChargingCostsView: View {
                               "Select ReadOnly or explicitly allow monitoring of ReadWrite on the Mac mini. Keep Managed enabled."))
             }
         }
+    }
+}
+
+private struct TrialChoices: View {
+    let labels: [String]
+    @Binding var selection: Int
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { buttons }.fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 2) { buttons }.controlSize(.small).font(.footnote)
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 2) { buttons }
+        }
+        .font(.subheadline)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+    }
+    private var buttons: some View {
+        ForEach(labels.indices, id: \.self) { i in
+            Button { selection = i } label: {
+                Text(labels[i]).fixedSize(horizontal: false, vertical: true).frame(minHeight: 36)
+            }
+            .tint(i == selection ? Color.accentColor : Color.primary)
+            .fontWeight(i == selection ? .semibold : .regular)
+            .accessibilityAddTraits(i == selection ? .isSelected : [])
+        }
+    }
+}
+
+private struct TrialLane: View {
+    let name: String
+    let color: Color
+    let start, end: String
+    let windows: [CarComparison.Span]
+    let time: (String) -> String
+    var body: some View {
+        HStack {
+            Text(name).font(.footnote.bold()).frame(minWidth: 52, alignment: .leading)
+            Canvas { context, size in
+                guard let a = ISOTimestamp.parse(start), let b = ISOTimestamp.parse(end), b > a else { return }
+                let scale = size.width / b.timeIntervalSince(a)
+                for w in windows {
+                    guard let left = ISOTimestamp.parse(w.start), let right = ISOTimestamp.parse(w.end),
+                          left >= a, right > left, right <= b else { continue }
+                    let rect = CGRect(x: left.timeIntervalSince(a) * scale, y: 0,
+                                      width: right.timeIntervalSince(left) * scale, height: size.height)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(w.solar ? .orange : color))
+                }
+            }.frame(height: 12).background(.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(trialPeriods(windows, time))
+    }
+}
+
+private func trialPeriods(_ spans: [CarComparison.Span], _ time: (String) -> String) -> String {
+    spans.map { time($0.start) + " – " + time($0.end) + ($0.solar ? goalText(" · zon"," · solar") : "") }
+        .joined(separator: "  ·  ")
+}
+
+private struct TrialMoments: View {
+    let row: CarComparison.Session
+    let start: String
+    let time: (String) -> String
+    let amount: (Double?) -> String
+    @State private var focus = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let a = row.measuredKwh, let b = row.plannedKwh {
+                Text(goalText("Schatting voor huis en auto bij ", "Estimated home and car cost for ") + amount(min(a,b)))
+                    .foregroundStyle(.secondary)
+            }
+            if let a = row.measuredWindows, let b = row.plannedWindows {
+                TrialLane(name: "Tibber", color: .blue, start: start, end: row.departure, windows: a, time: time)
+                TrialLane(name: "EMS", color: .mint, start: start, end: row.departure, windows: b, time: time)
+                Text(time(start) + " – " + time(row.departure)).foregroundStyle(.secondary)
+                if (a+b).contains(where: { $0.solar }) {
+                    Label(goalText("Volledig op eigen zon","Entirely solar"), systemImage: "sun.max.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+            measurement("Tibber", row.measuredStart, row.measuredSolar, row.measuredEur)
+            measurement("EMS", row.plannedStart, row.plannedSolar, row.plannedEur)
+            TrialChoices(labels: [goalText("Waarom","Why"),goalText("Tijden","Times"),goalText("Kosten","Costs")],
+                         selection: $focus)
+            explanation.foregroundStyle(.secondary)
+        }.font(.footnote)
+    }
+
+    private func measurement(_ label: String, _ at: String?, _ solar: Double?, _ cost: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent(label, value: cost?.formatted(.currency(code: "EUR")) ?? "—").font(.subheadline.bold())
+            Text("Start " + (at.map(time) ?? "—") + goalText(" · eigen zon ", " · solar ") + amount(solar))
+        }
+    }
+    @ViewBuilder private var explanation: some View {
+        if focus == 1 {
+            Text("Tibber · " + (row.measuredWindows.map { trialPeriods($0,time) } ?? "—"))
+            Text("EMS · " + (row.plannedWindows.map { trialPeriods($0,time) } ?? "—"))
+        } else if focus == 2 {
+            Text(goalText("Dezelfde kwartierprijzen en hetzelfde verbruik in huis. Alleen het laadmoment verandert.",
+                          "Same quarter-hour prices and household demand. Only the charging times change."))
+        } else {
+            Text(goalText("EMS kiest vooraf de voordeligste uren met ruimte voor de auto. Eigen zon telt mee tegen de terugleverprijs.",
+                          "EMS picks the cheapest available hours in advance. Solar is valued at the export price."))
+        }
+    }
+}
+
+private struct TrialPreview: View {
+    let plan: CarComparison.Active
+    let time: (String) -> String
+    let amount: (Double?) -> String
+    @State private var sun = 100
+    private var options: [CarComparison.Scenario] { plan.scenarios.sorted { $0.sunPct < $1.sunPct } }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text((plan.restored ? goalText("Proef hervat","Trial resumed") : goalText("Plan vastgelegd","Plan saved"))
+                 + " · " + time(plan.start)).bold()
+            Text(plan.soc.formatted() + "% → " + plan.target.formatted() + "% · " + time(plan.departure))
+            if let at = plan.reached { Text(goalText("Eerst bevestigd ", "First confirmed ") + time(at)) }
+            if let s = options.first(where: { $0.sunPct == sun }) { scenario(s) }
+            else { Text(goalText("Zonverwachting niet beschikbaar.","Solar forecast unavailable.")) }
+        }.font(.subheadline).monospacedDigit()
+    }
+    @ViewBuilder private func scenario(_ s: CarComparison.Scenario) -> some View {
+        Text(goalText("Zo zou EMS laden","How EMS would charge")).font(.headline)
+        TrialLane(name: "EMS", color: .mint, start: plan.start, end: plan.departure, windows: s.windows, time: time)
+        Text(trialPeriods(s.windows,time)).font(.footnote)
+        LabeledContent(goalText("Eigen zon","Solar"), value: amount(s.solarKwh))
+        LabeledContent(goalText("Net","Grid"), value: amount(s.gridKwh))
+        if s.complete {
+            LabeledContent(goalText("Geschatte laadkosten","Estimated charging cost"),
+                           value: s.costEur?.formatted(.currency(code: "EUR")) ?? "—").bold()
+        } else {
+            Text(goalText("Doel niet haalbaar in dit scenario","Target out of reach in this scenario")).bold()
+        }
+        Divider()
+        Text(goalText("Hoeveel van de verwachte zon?", "How much of the solar forecast?")).bold()
+        TrialChoices(labels: options.map { String($0.sunPct) + "%" }, selection: Binding(
+            get: { options.firstIndex { $0.sunPct == sun } ?? 0 },
+            set: { i in if options.indices.contains(i) { sun = options[i].sunPct } }
+        ))
+        Text(goalText("Opwek ", "Generation ") + amount(s.generationKwh)
+             + goalText(" · naar huis ", " · home ") + amount(s.homeKwh)
+             + goalText(" · naar thuisaccu ", " · home battery ") + amount(s.batteryKwh)).font(.footnote)
+        if sun != 100 {
+            Text(goalText("Rekenvoorbeeld. Het opgeslagen plan blijft gelijk.", "What-if only. The saved plan stays unchanged."))
+            Button(goalText("Terug naar het vaste plan","Back to saved plan")) { sun = 100 }
+        }
+    }
+}
+
+private struct TrialReward: View {
+    let bill: CarComparison.Receipt?
+    private func euros(_ cents: Double) -> String { (cents / 100).formatted(.currency(code: "EUR")) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Joulo · ERE").bold()
+            if let fee = bill?.fee {
+                LabeledContent(goalText("Geschatte vergoeding","Estimated reward"), value: euros(Double(fee)))
+                if let cost = bill?.cost {
+                    LabeledContent(goalText("Netto laadkosten","Net charging cost"), value: euros(Double(cost) - Double(fee)))
+                }
+                Text(goalText("Alleen voor de echte laadbeurt. Staat los van de vergelijking.",
+                              "Actual charge only. Separate from the comparison.")).foregroundStyle(.secondary)
+            } else if bill?.state == "mismatch" || bill?.state == "ambiguous" {
+                Text(goalText("Registratie wijkt af.","Records disagree."))
+            } else {
+                Text(goalText("Nog geen bevestigde vergoeding.","No confirmed reward yet."))
+            }
+        }.font(.footnote).padding(12).background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
     }
 }

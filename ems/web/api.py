@@ -2040,12 +2040,15 @@ def create_app(
         goal_task = asyncio.create_task(_goal_loop(stop)) if override_store else None
         from ems.chargers import configured_monitor
         from ems.charging_costs import configured_report
-        from ems.tibber_trial import KEY, ParallelTrial
+        from ems.tibber_trial import ACTIVE_KEY, KEY, ParallelTrial
         from ems.vehicles import configured_vehicle
         from ems.web.routes.peblar import monitor_options
 
         car_history = store if (settings_cache.get("meters.car_ip") or "").strip() else None
-        _app.state.ev_comparison = ParallelTrial(stored.get(KEY) if override_store else None)
+        _app.state.ev_comparison = ParallelTrial(
+            stored.get(KEY) if override_store else None,
+            stored.get(ACTIVE_KEY) if override_store else None,
+        )
         _app.state.installation_live = dev_mode == "live" and settings_store is not None
         _app.state.peblar_live = _app.state.installation_live
         charger_task = report_task = None
@@ -6271,14 +6274,33 @@ def create_app(
 
     async def _household_loop(stop: asyncio.Event) -> None:
         # Only the background task records evidence. No device writes or notifications.
+        next_forecast = asyncio.get_running_loop().time() + 300
         while not stop.is_set():
+            comparison = app.state.ev_comparison
+            remaining = next_forecast - asyncio.get_running_loop().time()
+            # Checkpoint a running comparison every minute without requesting
+            # extra forecasts, vehicle polls or charger reads.
+            delay = remaining
+            if comparison.active:
+                delay = min(delay, 15 if comparison.restoring else 60)
             try:
-                await asyncio.wait_for(stop.wait(), timeout=300)
+                await asyncio.wait_for(stop.wait(), timeout=max(1, delay))
                 return
             except TimeoutError:
                 pass
+            forecast_due = asyncio.get_running_loop().time() >= next_forecast
+            if forecast_due:
+                next_forecast = asyncio.get_running_loop().time() + 300
             try:
                 now = _now_utc()
+                # A completed trip may have no remaining forecast.
+                continuing = comparison.active is not None
+                if continuing:
+                    await comparison.tick(ctx, app.state.charger, override_store, now, None, {
+                        "interrupted": override_box["ov"].active(now),
+                    })
+                if not forecast_due:
+                    continue
                 if override_box["ov"].active(now):
                     continue
                 projection = await _forward_projection()
@@ -6291,8 +6313,9 @@ def create_app(
                     from ems.household_review import archive
                     await archive(store, site_tz, projection, trial, evidence, _now_utc(),
                                   projection["solar_slots"])
-                    await app.state.ev_comparison.tick(
-                        ctx, app.state.charger, override_store, _now_utc(), trial, evidence)
+                    if not continuing:
+                        await comparison.tick(
+                            ctx, app.state.charger, override_store, _now_utc(), trial, evidence)
             except Exception:
                 _log.warning("Household trial skipped", exc_info=True)
 
@@ -7386,7 +7409,7 @@ def create_app(
             not settings_cache.get("ev.tibber_smart_charging")
             or not settings_cache.get("ev.advice_enabled")
         ):
-            app.state.ev_comparison.active = None
+            await app.state.ev_comparison.cancel(override_store)
         if ctx.vehicle:
             ctx.vehicle.configure(refresh_ha=clear_ha_token or any(
                 k.startswith("consumers.ha.") for k in clean))

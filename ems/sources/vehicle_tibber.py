@@ -1,6 +1,7 @@
 """Tibber Data API. Vehicle-only OAuth grant, separate from the price API token."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -68,6 +69,7 @@ def save_grant(path: Path, grant: dict):
 
 class TibberVehicle:
     def __init__(self, path: Path, *, db_path: str | None = None):
+        self.trial_identity = None
         self.db_path = db_path
         self.path = path
         self._pending: tuple[dict, dict] | None = None
@@ -76,9 +78,17 @@ class TibberVehicle:
 
     def _load(self):
         try:
-            return self._read_grant()
+            grant = self._read_grant()
+            self.trial_identity = hashlib.sha256(
+                json.dumps([grant["home_id"], grant["device_id"]]).encode()
+            ).hexdigest()
+            return grant
         except (ValueError, KeyError, TypeError, RecursionError, secret_box.SecretKeyError):
+            self.trial_identity = None
             raise GrantUnreadable("Unreadable Tibber authorization") from None
+        except OSError:
+            self.trial_identity = None
+            raise
 
     def _read_grant(self):
         with os.fdopen(os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:

@@ -317,7 +317,9 @@ def build_router(ctx: AppContext) -> APIRouter:
                 "needs_read_only": getattr(
                     getattr(charger, "reader", None), "needs_read_only", False
                 ) is True,
-                **(comparison.summary() if declared else {"tracking": False, "sessions": []}),
+                **(comparison.summary(result.get("charging_costs") if can_operate else None)
+                   if declared
+                   else {"tracking": False, "sessions": []}),
             }
         if can_operate:
             from ems.installation_check import installation_check

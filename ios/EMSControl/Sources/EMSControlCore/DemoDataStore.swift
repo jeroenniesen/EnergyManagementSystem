@@ -17,6 +17,11 @@ public struct DemoDataStore {
         if snapshot.batteryPlan.graph.forecastSoc.isEmpty {
             snapshot.batteryPlan = BatteryPlanSnapshot.demoScenarios[0]
         }
+        #if targetEnvironment(simulator)
+        if let fixture = ProcessInfo.processInfo.environment["EMS_UI_CAR_TRIAL"] {
+            snapshot.carPlan.parallel = try JSONDecoder.ems.decode(CarComparison.self, from: Data(fixture.utf8))
+        }
+        #endif
         return snapshot
     }
 

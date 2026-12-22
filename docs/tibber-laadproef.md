@@ -1,4 +1,4 @@
-# Fase 38 · Slim laden vergelijken
+# Slim laden met Tibber vergelijken
 
 Laat Slim laden bij Tibber aanstaan. Kies in EMS hetzelfde vertrek en hetzelfde minimumpercentage. De instelling **Ik gebruik Slim laden via Tibber** legt vast wie volgens jou de auto aanstuurt. De accubron staat hier los van. EMS leest geen toekomstig schema van Tibber. De proef kan niets naar de laadpaal of auto schrijven en verandert de regeling van de thuisbatterij niet.
 
@@ -10,9 +10,19 @@ Laat Slim laden bij Tibber aanstaan. Kies in EMS hetzelfde vertrek en hetzelfde 
 4. Kies op web **Instellingen → Auto** of op iOS **Instellingen → Auto en laden**. Zet laadadvies aan, kies je accubron en bevestig dat je Slim laden via Tibber gebruikt. Sla op met een beheerdersaccount. Het kiezen van Tibber als bron alleen start geen vergelijking.
 5. Controleer onder **Auto → Koppelen** het laatste contact en de laadpaal. Laat de auto tot het vertrekmoment aangesloten. Zet de bevestiging uit als je Slim laden uitzet. Er volgt nooit een automatische overname.
 
-## De vergelijking lezen
+## Volg je laadbeurt onder Auto
 
-De bestaande proef in Mijn dag rekent op de achtergrond. Vóór de eerste laadstap legt EMS bij een aangesloten, stilstaande auto één volledig economisch plan voor het vertrek vast. Een plan voor een al begonnen laadbeurt reconstrueren we niet achteraf. Een herstart wist het lopende plan. In de lokale runtime-opslag blijven maximaal vier afgesloten vergelijkingen bewaard.
+- **Proefplan** laat zien hoe EMS zou laden. Zodra de auto is aangesloten en er een volledig plan is, legt EMS dat vóór de eerste laadstap vast. Kies 0%, 50% of 125% van de verwachte zon om te zien wat er zou veranderen. Met 100% zie je weer het vastgelegde plan. De proef houdt rekening met de ruimte die nodig is voor je huis en thuisaccu.
+- **Controle** toont de laatste controle door EMS en het moment van het laatste Tibber-contact. Bij een accustand ouder dan een kwartier wacht EMS op een nieuwe meting. Je hoeft geen percentage in te vullen. Na afloop kun je de metingen van de laadpaal en de aparte autometer naast elkaar leggen.
+- **Vergelijk** opent bij het laatste vertrek. Je ziet wanneer EMS het doel voor het eerst bevestigd zag. De twee tijdlijnen lopen over dezelfde periode. Kies **Tijden** voor de afzonderlijke laadmomenten of **Recente vertrekken** voor het totaal van maximaal vier vertrekken. Het kostenverschil is een schatting. Tibber heeft het laden aangestuurd.
+
+Een gebruiker met bedieningsrechten ziet een eventuele Joulo-vergoeding apart bij de echte laadbeurt. EMS koppelt de registratie pas nadat de laadsessie is afgesloten en het tijdvak en de hoeveelheid overeenkomen. Meerdere registraties kunnen samen één laadbeurt vormen. De vergoeding telt nooit mee in het verschil tussen de plannen.
+
+## Na een herstart
+
+EMS bewaart het lopende proefplan lokaal en controleert het elke minuut. Na een korte herstart wacht EMS op de laadpaal en de autobron. Hervatten kan alleen als de aansluiting, het doel en de beschikbaar gebleven metingen bij elkaar passen. Bij een meetgat langer dan zeven minuten vervalt de vergelijking. Schakel je de bevestiging van Slim laden of het laadadvies uit, dan vervalt de lopende proef.
+
+## Hoe de vergelijking werkt
 
 EMS vervangt in de P1-meting alleen het vermogen van de aparte autometer door dat van het proefplan. Het vergelijkt de kosten voor het hele huis over dezelfde periode, met dezelfde kwartiertarieven, netto terugleverwaarde en gemeten thuisbatterij. De teller van de laadpaal is een onafhankelijke controle. Het zonnedeel is een schatting op basis van het overschot na huisverbruik. De bedragen zijn schattingen en bevatten geen vaste kosten.
 
