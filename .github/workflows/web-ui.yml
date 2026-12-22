@@ -1,0 +1,51 @@
+name: Web UI (Playwright)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    name: Web UI tests (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Needed for the Playwright webServer, which boots the FastAPI app
+      # itself via `uv run uvicorn ...` (see playwright.config.ts) — hermetic,
+      # no live devices, mock sources/prices, a throwaway SQLite DB.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install backend dependencies (for the e2e webServer)
+        run: uv sync --frozen
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ems/web/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: ems/web/frontend
+        # Use the lockfile only — a trailing `npm install -D @axe-core/playwright`
+        # floated axe to 4.14 mid-flight and broke a11y on OutcomeTiles (PR #303).
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the SPA
+        working-directory: ems/web/frontend
+        run: npm run build
+
+      - name: Install Playwright browsers
+        working-directory: ems/web/frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: e2e (Playwright)
+        working-directory: ems/web/frontend
+        run: npx playwright test

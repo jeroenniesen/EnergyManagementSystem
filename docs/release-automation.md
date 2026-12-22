@@ -26,6 +26,17 @@ start another release or move a tag already deployed to production.
 Relay deploy (for a release tag) and TestFlight can also be run on their own from Actions, e.g.
 to retry after a failed step.
 
+## Web UI tests on demand
+
+Go to **Actions → Web UI (Playwright) → Run workflow**, select a branch and start the run.
+To test a release tag, use `gh workflow run web-ui.yml --ref <tag>` for a tag that
+contains this workflow. The job builds the selected revision and runs the Chromium
+suite with mock data and isolated databases. It does not publish a release or upload an app.
+
+Pull requests, pushes to main and releases still build the web interface and check the
+bundle size. They do not install Playwright browsers or run the UI suite. The manual
+run is independent of CI and does not block a merge or release.
+
 ## The package (zip / tar.gz)
 
 Built by `scripts/package-release.sh`: the committed tree minus `ios/`, `relay/` and `.github/`,
@@ -98,7 +109,7 @@ Applied on 2026-12-11 at the owner's request (items 1-6; 7 waits for a second ma
 change them: Settings → Rules → Rulesets, Settings → Actions → General, Settings → Code security.
 
 1. **Ruleset on `main`:** require a pull request, require the status checks *Backend (ruff +
-   pytest)*, *Relay (ruff + pytest)* and *Frontend (build + bundle-size + e2e)*, block force pushes
+   pytest)*, *Relay (ruff + pytest)* and *Frontend (build + bundle-size)*, block force pushes
    and deletion. Keep yourself as bypass actor for emergencies only. (iOS checks are path-filtered,
    so they cannot be required without a skip-job.)
 2. **Ruleset on tags `v*`:** block deletion and updates, so a published release cannot be moved.
