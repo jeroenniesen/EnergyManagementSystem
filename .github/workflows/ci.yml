@@ -1,13 +1,13 @@
 name: CI
 
-# Backend (Python/FastAPI) + frontend (React/Vite + Playwright e2e) checks.
+# Backend (Python/FastAPI) + frontend (React/Vite + bundle size) checks.
 # iOS has its own path-filtered workflow (ios.yml) since it needs macos-latest.
 # Never targets self-hosted/Pi/Jetson runners (SPEC §11) — ubuntu-latest only.
 on:
   pull_request:
   push:
     branches: [main]
-  # release.yml runs this whole suite against the tagged commit before it publishes a release.
+  # Release reuses these checks. Browser tests run on demand in web-ui.yml.
   workflow_call:
 
 concurrency:
@@ -99,22 +99,11 @@ jobs:
         run: uv run pytest -m slow ems/tests
 
   frontend:
-    name: Frontend (build + bundle-size + e2e)
+    name: Frontend (build + bundle-size)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Needed for the Playwright webServer, which boots the FastAPI app
-      # itself via `uv run uvicorn ...` (see playwright.config.ts) — hermetic,
-      # no live devices, mock sources/prices, a throwaway SQLite DB.
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-
-      - name: Install backend dependencies (for the e2e webServer)
-        run: uv sync --frozen
 
       - name: Install Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -136,11 +125,3 @@ jobs:
       # SPEC §9.1: initial JS bundle <= 300 KB gzipped.
       - name: Bundle-size gate
         run: python3 scripts/check_bundle_size.py
-
-      - name: Install Playwright browsers
-        working-directory: ems/web/frontend
-        run: npx playwright install --with-deps chromium
-
-      - name: e2e (Playwright)
-        working-directory: ems/web/frontend
-        run: npx playwright test
