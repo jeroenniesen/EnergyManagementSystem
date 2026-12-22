@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-22
+
+- In Car on the web, iPhone and iPhone Duo, compare actual charging under
+  Tibber with the plan EMS recorded before charging. Tibber stays in control.
+- Review up to four departures, explore different solar forecasts and see
+  when EMS first confirmed your target. The cost estimate compares equal
+  amounts of energy. EMS explains when the readings cannot support a comparison.
+- Check the age of your car battery reading and compare the charger and EV
+  meter readings. Users with control access can see matched Joulo compensation
+  separately. A short restart can now preserve a trial when readings still match.
+  See the [charging trial guide](docs/tibber-laadproef.md).
+
 ## [0.35.2] - 2026-12-22
 
 - Fix the missing Tibber Client Secret field when a local administrator
