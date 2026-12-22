@@ -35,6 +35,8 @@ def setup(tmp_path, monkeypatch):
         discovery_error=None,
         rotate=False,
         request_error=None,
+        client_secret=None,
+        token_error=None,
     )
 
     def simulate(request):
@@ -44,7 +46,15 @@ def setup(tmp_path, monkeypatch):
         if request.method == "POST":
             assert str(request.url) == vehicle_tibber.TOKEN
             payload = parse_qs(request.content.decode())
-            assert "client_secret" not in payload
+            if fake.client_secret:
+                assert payload["client_secret"] == [fake.client_secret]
+            else:
+                assert "client_secret" not in payload
+            if fake.token_error:
+                status, error = fake.token_error
+                return httpx.Response(
+                    status, json={"error": error, "error_description": "provider-private"}
+                )
             if payload["grant_type"] == ["refresh_token"]:
                 assert payload["refresh_token"] == ["sensitive-rt"]
                 fake.rotate = False
@@ -351,7 +361,8 @@ def test_retry_discovery_without_reusing_code(setup, error, detail):
     assert post(c, "select", choice=cars[1]["key"], **context).json()["name"] == "Model Y"
 
 
-def test_relay_authorization(setup, monkeypatch):
+@pytest.mark.parametrize("with_secret", [False, True])
+def test_relay_authorization(setup, monkeypatch, with_secret, tmp_path, caplog):
     monkeypatch.setattr(pairing, "PICKUP_INTERVAL", 0.02)
     approved, complete = threading.Event(), threading.Event()
     c = setup.c
@@ -378,7 +389,18 @@ def test_relay_authorization(setup, monkeypatch):
     status = post(c, "status").json()
     assert status["relay_callback"] == setup.redirect
     revision = status["revision"]
-    session = post(c, "begin", via="relay", client_id="example", revision=revision).json()
+    if with_secret:
+        setup.client_secret = "fake-private&+=/client"
+        c.base_url = "https://testserver"
+        assert post(c, "status").json()["can_submit_secret"]
+    session = post(
+        c,
+        "begin",
+        via="relay",
+        client_id="example",
+        revision=revision,
+        client_secret=setup.client_secret,
+    ).json()
     assert session["relay"] and session["url"].startswith(pairing.RELAY + "/start?")
     context = dict(flow=session["flow"], revision=revision)
     assert (
@@ -400,6 +422,25 @@ def test_relay_authorization(setup, monkeypatch):
     assert requests[-1]["action"] == "cancel"
     assert sum(r.method == "POST" for r in setup.requests) == 1
     assert post(c, "select", choice=options.json()["cars"][1]["key"], **context).json()["linked"]
+    if with_secret:
+        stored = tmp_path / "secrets" / "tibber-vehicle.json"
+        assert setup.client_secret not in (
+            str(session)
+            + str(requests)
+            + caplog.text
+            + stored.read_text()
+            + options.text
+            + post(c, "status").text
+            + c.get("/api/settings").text
+        )
+        restored = vehicles.VehicleMonitor(
+            {"ev.advice_enabled": True, "ev.soc_source": "tibber", "ev.car_id": ""}, {}
+        )
+        restored.attach(str(tmp_path / "ems.sqlite"), lambda: None)
+        assert restored.local._load()["client_secret"] == setup.client_secret
+        setup.rotate = True
+        asyncio.run(restored.poll())
+        assert restored.local._load()["refresh_token"] == "rotated"
     revision = post(c, "status").json()["revision"]
     new = post(c, "begin", via="relay", client_id="example", revision=revision).json()
     assert post(c, "cancel", flow=new["flow"], revision=revision).json()["linked"]
@@ -433,13 +474,16 @@ def test_resume_after_lost_response_keeps_choices_until_cancel(setup):
 
 
 @pytest.mark.parametrize(
-    "scenario", ["background", "cancel", "replaced", "limited", "throttled", "lost_reply"]
+    "scenario",
+    ["background", "cancel", "replaced", "limited", "throttled", "lost_reply", "rejected"],
 )
 def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
     c = setup.c
     setup.redirect = pairing.RELAY_CALLBACK
     monkeypatch.setattr(pairing, "PICKUP_INTERVAL", 0.02)
     monkeypatch.setattr(pairing, "PICKUP_BACKOFF", 0.05)
+    if scenario == "rejected":
+        setup.token_error = (401, "invalid_client")
     started, released = threading.Event(), threading.Event()
     receipts = []
 
@@ -477,7 +521,17 @@ def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
     assert released.wait(2)
     status = post(c, "status").json()
     assert not status["linked"]
-    if scenario in ("background", "throttled", "lost_reply"):
+    if scenario == "rejected":
+        assert status["resume_error"] == "client_auth"
+        for _ in range(2):
+            assert post(c, "poll", flow=session["flow"], revision=revision).json() == {
+                "detail": "client_auth"
+            }
+        assert len(setup.requests) == 1
+        assert (
+            "resume_error" not in post(c, "cancel", flow=session["flow"], revision=revision).json()
+        )
+    elif scenario in ("background", "throttled", "lost_reply"):
         if scenario != "background":
             assert len(receipts) == 2 and receipts[0] == receipts[1]
         assert status["resume_flow"] == session["flow"] and "check" not in status
@@ -485,3 +539,85 @@ def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
         assert sum(r.method == "POST" for r in setup.requests) == 1
     else:
         assert not setup.requests and "resume_flow" not in status
+
+
+@pytest.mark.parametrize(
+    "status,error,detail",
+    [
+        (401, "invalid_client", "client_auth"),
+        (400, "unauthorized_client", "client_auth"),
+        (400, "invalid_grant", "invalid_grant"),
+        (400, "invalid_scope", "permission_missing"),
+        (400, "unexpected-sensitive", "consent_failed"),
+        (429, "invalid_grant", "exchange_limited"),
+        (503, "invalid_client", "exchange_failed"),
+    ],
+)
+def test_exchange_errors_are_specific_and_sanitized(setup, status, error, detail, caplog):
+    setup.token_error = (status, error)
+    context, callback, _ = start(setup.c)
+    response = post(setup.c, "exchange", callback=callback, **context)
+    assert response.json() == {"detail": detail}
+    assert not post(setup.c, "exchange", callback=callback, **context).is_success
+    assert len(setup.requests) == 1
+    assert "provider-private" not in caplog.text
+
+
+def test_reject_secret_over_plain_lan_and_bad_secret(setup):
+    c = setup.c
+    status = post(c, "status").json()
+    assert not status["can_submit_secret"]
+    body = dict(revision=status["revision"], client_id="example")
+    c.base_url = "http://localhost:8080"
+    assert post(c, "begin", client_secret="private", **body).json() == {
+        "detail": "secure_connection"
+    }
+    c.base_url = "https://testserver"
+    for secret in ("example", "", 123, ["test"], "private\nkey", "a" * 1025):
+        assert post(c, "begin", client_secret=secret, **body).json() == {"detail": "invalid_secret"}
+    assert not setup.requests
+
+
+@pytest.mark.parametrize(
+    "host,peer,allowed",
+    [
+        ("localhost", "127.0.0.1", True),
+        ("127.0.0.1", "127.0.0.1", True),
+        ("::1", "::1", True),
+        ("localhost", "192.168.1.10", False),
+        ("192.168.1.10", "127.0.0.1", False),
+    ],
+)
+def test_secret_needs_localhost_and_loopback(host, peer, allowed):
+    assert (
+        pairing.can_submit_secret(
+            SimpleNamespace(
+                url=SimpleNamespace(scheme="http", hostname=host), client=SimpleNamespace(host=peer)
+            )
+        )
+        is allowed
+    )
+
+
+def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_path):
+    setup.client_secret = "fake-client-secret"
+    with TestClient(
+        setup.make(), headers=AUTH, base_url="http://localhost:8080", client=("127.0.0.1", 41000)
+    ) as c:
+        c.app.state.installation_live = True
+        status = post(c, "status").json()
+        assert status["can_submit_secret"]
+        revision = status["revision"]
+        begin = post(
+            c, "begin", revision=revision, client_id="example", client_secret=setup.client_secret
+        )
+        assert setup.client_secret not in begin.text
+        session = begin.json()
+        context = dict(flow=session["flow"], revision=revision)
+        query = parse_qs(urlsplit(session["url"]).query)
+        callback = pairing.CALLBACK + "?state=" + query["state"][0] + "&code=example"
+        options = post(c, "exchange", callback=callback, **context)
+        assert options.json()["cars"]
+        assert setup.client_secret not in options.text
+        assert post(c, "cancel", **context).is_success
+        assert not (tmp_path / "secrets" / "tibber-vehicle.json").exists()

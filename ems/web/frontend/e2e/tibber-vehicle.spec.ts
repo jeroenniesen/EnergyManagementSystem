@@ -44,7 +44,7 @@ for (const width of [320, 390, 768, 820, 1440]) {
       if(["exchange","discover","poll"].includes(body.action)) return route.fulfill({json:{flow:"one",cars:[{key:"one",name:"Tesla Model Y"}]}});
       if(body.action==="select") linked=true;
       if(body.action==="disconnect") linked=false;
-      return route.fulfill({json:{status:linked?"older":"unlinked",revision:"example",linked,relay_callback:relay?relayURL+"/return":null,
+      return route.fulfill({json:{status:linked?"older":"unlinked",revision:"example",linked,can_submit_secret:true,relay_callback:relay?relayURL+"/return":null,
         ...(linked?{name:"Tesla Model Y",pct:0,estimated_pct:5,reported_at:"2026-12-21T12:23:00Z"}:{})}});
     });
     if (width === 390) {
@@ -92,11 +92,11 @@ for (const width of [320, 390, 768, 820, 1440]) {
       await expect.poll(() => reply.isClosed()).toBe(true);
     } else {
       if (width===320) {
-        await panel.locator('input[type="password"]').fill(origin+"/tibber-return.html");
+        await panel.getByLabel("Terugkeeradres van Tibber").fill(origin+"/tibber-return.html");
         await panel.getByText("Auto’s ophalen").click();
         await expect(panel.getByRole("alert")).toContainText("niet compleet");
       }
-      await panel.locator('input[type="password"]').fill(address);
+      await panel.getByLabel("Terugkeeradres van Tibber").fill(address);
       await panel.getByText("Auto’s ophalen").click();
     }
     if(width===768) {
@@ -149,7 +149,7 @@ test("localhost callback removes the code and hands it to the waiting page", asy
   await expect(reply.locator("body")).not.toContainText("code=test");
 });
 
-for (const state of ["approved","waiting","expired"]) {
+for (const state of ["approved","waiting","expired","rejected"]) {
   test("resume Tibber after refresh · " + state, async ({page}) => {
     await page.route("**/api/settings", async route=>{
       const response=await route.fetch();
@@ -164,11 +164,13 @@ for (const state of ["approved","waiting","expired"]) {
     await page.route("**/api/settings/tibber-vehicle", async route=>{
       const body=route.request().postDataJSON();
       calls.push(body.action);
+      if (body.action==="status" && state==="rejected") return route.fulfill({json:{...initial,failed_flow:"old",resume_error:"client_auth"}});
       if (body.action==="status") return route.fulfill({json:handled?initial:{
         ...initial,resume_flow:"old",check:state==="approved"?undefined:"056789"
       }});
       expect(body.flow).toBe("old");
       expect(body.revision).toBe("current");
+      if (state==="rejected" && body.action==="cancel") return route.fulfill({json:initial});
       if (state==="expired") {
         handled=true;
         return route.fulfill({status:409,json:{detail:"expired"}});
@@ -185,13 +187,21 @@ for (const state of ["approved","waiting","expired"]) {
     });
     await page.goto("/#manage/settings/ev");
     const panel=page.locator(".tv-panel");
-    await expect(panel.getByText("Verder met koppelen")).toBeVisible();
+    if (state==="rejected") {
+      await expect(panel.getByRole("alert")).toContainText("Client Secret");
+      await panel.getByText("Controleer instellingen").click();
+      await expect(panel.getByText("Ik heb al een client-ID")).toBeVisible();
+      expect(calls).toEqual(["status","cancel"]);
+      return;
+    }
+    if (state==="approved") await expect(panel.getByRole("button",{name:/Model Y/})).toBeVisible();
+    else await expect(panel.getByText("Verder met koppelen")).toBeVisible();
     await page.reload();
     if (state==="expired") {
       await panel.getByText("Poging annuleren").click();
       await expect(panel.getByText("Verbind met Tibber")).toBeVisible();
     } else {
-      await panel.getByText("Verder met koppelen").click();
+      if (state==="waiting") await panel.getByText("Verder met koppelen").click();
       if (state==="waiting") await expect(panel.getByText(/Wachten op Tibber/)).toBeVisible();
       await panel.getByRole("button",{name:/Model Y/}).click();
       await expect(panel.getByText("0% · Tibber")).toBeVisible();
@@ -240,3 +250,112 @@ test("cancel while the Mini is checking permission ignores a late car list", asy
   expect(cancelled).toBe(true);
   await expect(panel.getByText("Late car")).toHaveCount(0);
 });
+
+for (const mode of ["new tab", "page restored", "interrupted check"]) {
+  test("return from Tibber · " + mode, async ({page,context})=>{
+    const relay="https://relay.smart-energy-manager.com/v1/tibber";
+    let approved=false;
+    let interrupted=false;
+    const calls:string[]=[];
+    await context.route(relay+"/start**", r=>r.fulfill({body:"Return to EMS to choose your car."}));
+    await page.route("**/api/settings", async route=>{
+      const response=await route.fetch();
+      const data=await response.json();
+      data.values["ev.soc_source"]="tibber";
+      data.values["ev.advice_enabled"]=true;
+      await route.fulfill({json:data});
+    });
+    await page.route("**/api/settings/tibber-vehicle", async route=>{
+      const body=route.request().postDataJSON();
+      calls.push(body.action);
+      if (body.action==="status") return route.fulfill({json:{
+        status:"unlinked",revision:"current",linked:false,relay_callback:relay+"/return",
+        ...(approved?{resume_flow:"flow1"}:{})
+      }});
+      if (body.action==="begin") return route.fulfill({json:{
+        relay:true,check:"012345",flow:"flow1",url:relay+"/start?state=demo"
+      }});
+      expect(body.flow).toBe("flow1");
+      expect(body.revision).toBe("current");
+      if (!approved) return route.fulfill({json:{waiting:true,flow:"flow1",relay:true,check:"012345"}});
+      if (mode==="interrupted check" && !interrupted) {
+        interrupted=true;
+        return route.abort();
+      }
+      return route.fulfill({json:{flow:"flow1",cars:[{key:"y",name:"Model Y"}]}});
+    });
+    await page.goto("/#manage/settings/ev");
+    const panel=page.locator(".tv-panel");
+    await panel.getByText("Verbind met Tibber").click();
+    await panel.getByText("Ik heb al een client-ID").click();
+    await panel.getByLabel("Client ID").fill("demo");
+    await panel.getByText("Ga verder").click();
+    const link=panel.getByRole("link",{name:/Controleer de code/});
+    // Browser context-menu navigation does not dispatch a click to React.
+    const other=await context.newPage();
+    await other.goto((await link.getAttribute("href"))!);
+    approved=true;
+    await page.bringToFront();
+    if (mode==="page restored") await page.reload();
+    await other.close();
+    await expect(panel.getByText("Is dit jouw auto?")).toBeVisible({timeout:8000});
+    expect(calls.filter(action=>action==="begin")).toHaveLength(1);
+    expect(calls).not.toContain("select");
+    expect(calls).not.toContain("exchange");
+    if (mode==="interrupted check") expect(interrupted).toBe(true);
+  });
+}
+
+for (const secure of [true,false]) {
+  test("client credentials after relay approval · secure=" + secure, async ({page})=>{
+    const relay="https://relay.smart-energy-manager.com/v1/tibber";
+    const fakeSecret="test-only-private-value";
+    const status={status:"unlinked",revision:"current",linked:false,relay_callback:relay+"/return",can_submit_secret:secure};
+    let attempts=0;
+    await page.route("**/api/settings", async route=>{
+      const response=await route.fetch();
+      const data=await response.json();
+      data.values["ev.soc_source"]="tibber";
+      data.values["ev.advice_enabled"]=true;
+      await route.fulfill({json:data});
+    });
+    await page.route("**/api/settings/tibber-vehicle", async route=>{
+      const body=route.request().postDataJSON();
+      if(body.action==="begin"){
+        attempts++;
+        expect(body.client_secret).toBe(attempts===2?fakeSecret:undefined);
+        return route.fulfill({json:{flow:"flow"+attempts,relay:true,check:"012345",url:relay+"/start?state=demo"}});
+      }
+      expect(body.client_secret).toBeUndefined();
+      if (body.action==="poll") {
+        if (attempts===1) return route.fulfill({status:409,json:{detail:"client_auth"}});
+        return route.fulfill({json:{flow:"flow2",cars:[{key:"y",name:"Model Y"}]}});
+      }
+      expect(["status","cancel"]).toContain(body.action);
+      return route.fulfill({json:status});
+    });
+    await page.goto("/#manage/settings/ev");
+    const panel=page.locator(".tv-panel");
+    await panel.getByText("Verbind met Tibber").click();
+    await panel.getByText("Ik heb al een client-ID").click();
+    await panel.getByLabel("Client ID").fill("demo");
+    await panel.getByText("Ga verder").click();
+    await panel.getByText(/Al toestemming gegeven/).click();
+    await expect(panel.getByRole("alert")).toContainText("Client Secret");
+    await panel.getByText("Controleer instellingen").click();
+    await expect(panel.getByLabel("Client ID")).toHaveValue("demo");
+    if (!secure) {
+      await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+      await expect(panel.getByText(/HTTPS/).last()).toContainText("localhost:8080");
+      return;
+    }
+    const input=panel.getByLabel("Client Secret",{exact:true});
+    await expect(input).toHaveAttribute("type","password");
+    await input.fill(fakeSecret);
+    await panel.getByText("Ga verder").click();
+    await panel.getByText(/Al toestemming gegeven/).click();
+    await expect(panel.getByText("Is dit jouw auto?")).toBeVisible();
+    expect(attempts).toBe(2);
+    expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,document.body.innerHTML,location.href]))).not.toContain(fakeSecret);
+  });
+}

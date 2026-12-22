@@ -128,10 +128,13 @@ def test_car_guard_holds_even_while_an_ev_charging_window_is_active(tmp_path):
         # Configure the EV feature so its OWN plan wants to charge immediately: anchor far below
         # the minimum with every day enabled -> a large deficit -> under flat (tied) prices the
         # cheapest slots are the earliest ones, i.e. the very next slot after `now`.
-        c.post("/api/settings", json={
+        assert c.post("/api/settings", json={
+            # Match export to import so the mock midday solar surplus cannot
+            # make a later slot cheaper than the next one on a flat tariff.
+            "prices.export_price_model": "net_metering",
             "ev.advice_enabled": True,
             "ev.schedule": json.dumps(_all_days_enabled(min_pct=80)),
-        })
+        }).is_success
         c.post("/api/car/soc", json={"pct": 20})
         ev_plan = c.get("/api/car/plan").json()
 

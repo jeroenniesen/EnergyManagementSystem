@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-22
+
+- Fix Tibber car pairing for clients that require a Client Secret. Enter it
+  with the matching Client ID in the EMS web interface over HTTPS or open
+  [EMS on the Mini itself](http://localhost:8080/#manage/settings/ev).
+  The Mini keeps the secret encrypted after pairing. It never goes to the relay.
+- Return to the EMS tab after approval to see your cars automatically, even
+  after refreshing the page or briefly losing the connection.
+- Web and iOS now explain when Tibber rejects a client or a one-time code.
+  The relay page clarifies where to check the result. Tibber still schedules
+  charging. See the [setup guide](docs/vehicle-sources.md).
+
 ## [0.35.0] - 2026-12-22
 
 - Connect your car in Settings → Car and charging on the web, iPhone and
