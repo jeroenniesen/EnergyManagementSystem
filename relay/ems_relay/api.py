@@ -70,6 +70,7 @@ def _supplier_presets() -> bytes:
 
 
 def public_app(service: RelayService, portal: Portal | None = None) -> FastAPI:
+    from . import tibber
     from .portal import web
     from .portal.accounts import Portal
 
@@ -166,5 +167,6 @@ def public_app(service: RelayService, portal: Portal | None = None) -> FastAPI:
             return refused(exc)
         return Response(status_code=202)
 
+    tibber.install(app, service, signed, refused, _read_capped)
     web.install(app, portal or Portal(service), client_ip)
     return app

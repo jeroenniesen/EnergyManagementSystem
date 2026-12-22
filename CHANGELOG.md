@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-22
+
+- Connect your car in Settings → Car and charging on the web, iPhone and
+  iPhone Duo. EMS now guides you through registering a Tibber client,
+  approving access and choosing your car.
+- With remote access enabled, compare the six digits on the EMS relay page
+  before continuing to Tibber. Your Mini picks up the result automatically.
+  Existing localhost registrations still work.
+- Resume an interrupted setup in the same admin session for up to ten
+  minutes. If the vehicle list fails to load, retry without signing in again.
+- EMS checks the first battery reading before replacing a connection.
+  Tibber continues to schedule charging. See the [setup guide](docs/vehicle-sources.md).
+
 ## [0.34.0] - 2026-12-21
 
 - Connect a car in Settings → Car and charging on the web, iPhone and iPhone Duo.

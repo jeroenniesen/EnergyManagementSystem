@@ -144,6 +144,15 @@ class RelayClient:
             raise RelayError(code if code in known else "bad_response")
         return r
 
+    async def tibber_handoff(self, data: dict, *, mini_id: str, key: Ed25519PrivateKey) -> dict:
+        response = await self._signed("POST", "/v1/tibber", data, mini_id=mini_id, key=key)
+        if response.status_code != 200:
+            raise RelayError("bad_response")
+        data = response.json()
+        if not isinstance(data, dict):
+            raise RelayError("bad_response")
+        return data
+
     async def register_handle(self, *, mini_id: str, key: Ed25519PrivateKey, token: str,
                               env: str, topic: str) -> str:
         r = await self._signed("POST", "/v1/push/handles",

@@ -2,7 +2,7 @@
 
 **App:** EMS Control (iOS)  
 **EMS server:** self-hosted Energy Management System (open-source software in this repository)  
-**Last updated:** 2026-10-14  
+**Last updated:** 2026-12-22<br>
 **Languages:** [Nederlands](#privacybeleid-nederlands) · [English](#privacy-policy-english)
 
 This document describes how the **EMS Control** iOS app handles data, and how that app relates to your **own** EMS server. It is written for hosting as a public URL (for example GitHub Pages) and for App Store Connect.
@@ -23,7 +23,9 @@ Voor privacyvragen over EMS Control kun je een issue openen op [GitHub Issues](h
 
 ### 2. Welke gegevens verwerkt de iOS-app?
 
-De app toont energie-informatie en stuurt alleen verzoeken naar het **serveradres dat jij invoert** (bijv. `http://192.168.x.x:8080` op LAN of hetzelfde adres via VPN). Er is **geen** vaste backend van de ontwikkelaar.
+De app haalt je energiegegevens op bij je eigen EMS-server. Als je een auto koppelt via Tibber, opent de app een browser voor de toestemming. Bij de optionele relayroute bezoekt de browser ook `relay.smart-energy-manager.com`.
+
+De relay verwerkt het IP-adres van de verbinding en gebruikt een tijdelijke beveiligde cookie om de terugkeer aan dezelfde browser te koppelen. De koppelpoging met installatie-ID, client-ID en controlegegevens blijft maximaal tien minuten in het werkgeheugen. Daarbinnen bewaart de relay de eenmalige code tot de Mini de ontvangst bevestigt of maximaal twee minuten. De relay krijgt geen toegangstokens, vernieuwingstokens of accustanden via deze koppeling. Bij de lokale terugkeerroute vervalt deze tussenstap.
 
 | Gegeven | Waar | Doel |
 |--------|------|------|
@@ -57,6 +59,7 @@ De app **weerspiegelt** data die **jouw server** verzamelt. Als je live apparate
 | **HomeWizard** (LAN) | Live meters | Meterstanden vanaf IP’s op je netwerk |
 | **Indevolt** (LAN) | Live batterij | Batterijstatus via lokale OpenData RPC |
 | **Tibber** (`api.tibber.com`) | Live prijzen | GraphQL met **jouw** Tibber-token (abonnement/prijzen) |
+| **Tibber Data API** (optioneel) | Accustand van de auto | Toestemming voor account, profiel, e-mail, woningen, voertuigen en offline toegang. EMS leest de auto en contacttijd en bewaart de tokens van de app-koppeling versleuteld op je eigen server. Ontkoppel in EMS en trek de toestemming ook in bij Tibber. |
 | **Forecast.Solar** | Standaard zonforecast | Lat/lon, tilt, azimuth, kWp in de API-URL |
 | **Solcast** (optioneel) | Zonforecast | API-sleutel + site-id |
 | **Open-Meteo** | Bewolking (hulp voor forecast) | Breedtegraad/lengtegraad |
@@ -106,7 +109,9 @@ For privacy questions about EMS Control, open an issue on [GitHub Issues](https:
 
 ### 2. What data does the iOS app process?
 
-The app displays energy information and only sends requests to the **server address you enter** (e.g. `http://192.168.x.x:8080` on LAN or the same over VPN). There is **no** fixed backend operated by the app developer.
+The app retrieves energy data from your own EMS server. If you connect a car through Tibber, the app opens a browser for consent. With the optional relay route, the browser also visits `relay.smart-energy-manager.com`.
+
+The relay processes the connection IP address and uses a temporary secure cookie to match the return to the same browser. The pairing request, including the installation ID, client ID and verification data, stays in memory for up to ten minutes. Within that time the relay holds the one-time code until the Mini confirms receipt or for up to two minutes. The relay receives no access tokens, refresh tokens or battery readings through this connection. The local return route skips this step.
 
 | Data | Where | Purpose |
 |------|-------|---------|
@@ -140,6 +145,7 @@ The app **reflects** data your **server** collects. When you enable live devices
 | **HomeWizard** (LAN) | Live meters | Meter readings from IPs on your network |
 | **Indevolt** (LAN) | Live battery | Battery status via local OpenData RPC |
 | **Tibber** (`api.tibber.com`) | Live prices | GraphQL with **your** Tibber token |
+| **Tibber Data API** (optional) | Car battery level | Consent for account, profile, email, homes, vehicles and offline access. EMS reads vehicle data and contact time and stores the tokens for in-app pairing encrypted on your server. Disconnect in EMS and revoke permission in Tibber as well. |
 | **Forecast.Solar** | Default solar forecast | Lat/lon, tilt, azimuth, kWp in the API URL |
 | **Solcast** (optional) | Solar forecast | API key + site id |
 | **Open-Meteo** | Cloud cover (forecast helper) | Latitude/longitude |

@@ -1413,7 +1413,7 @@ final class DemoModeUITests: XCTestCase {
                 XCTFail(pose + " " + id)
                 return false
             }
-            guard tap("settings.car"), tap("tibber.open"), tap("tibber.allow"), tap("tibber.car") else { return }
+            guard tap("settings.car"), tap("tibber.open"), tap("tibber.existing"), tap("tibber.allow"), tap("tibber.car") else { return }
             let connected = app.staticTexts["tibber.connected"]
             XCTAssertTrue(connected.waitForExistence(timeout: 4))
             XCTAssertEqual(connected.label, "Tesla Model Y")

@@ -12,6 +12,9 @@ name: Release
 # Steps 4 and 5 run after the release is published and do not undo it when they fail; each can be
 # re-run on its own from Actions (Relay deploy / TestFlight).
 #
+# With relay_first enabled, reserve the release tag after CI, deploy and verify
+# its relay, then publish the package and upload to TestFlight.
+#
 # Two ways to start it:
 #   - Actions → Release → Run workflow (on main): tags v<pyproject version> on that commit itself;
 #   - push a vX.Y.Z tag by hand, as before.
@@ -25,6 +28,10 @@ on:
         description: "Roll out the relay"
         type: boolean
         default: true
+      relay_first:
+        description: "Require a healthy relay before publishing the stable release (requires relay)"
+        type: boolean
+        default: false
       ios:
         description: "Upload a TestFlight build"
         type: boolean
@@ -51,6 +58,8 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
+          RELAY_FIRST: ${{ inputs.relay_first }}
+          RELAY: ${{ inputs.relay }}
         run: |
           set -euo pipefail
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
@@ -60,6 +69,10 @@ jobs:
               exit 1
             fi
             tag="v${version}"
+            if [[ "$RELAY_FIRST" == true && ( "$RELAY" != true || "$tag" == *-* ) ]]; then
+              echo "::error::Relay-first requires a stable version and relay rollout enabled."
+              exit 1
+            fi
             if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
               echo "::error::Tag ${tag} already exists. Bump version in pyproject.toml (docs/releasing.md), merge, then run Release again."
               exit 1
@@ -115,9 +128,43 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  reserve-tag:
+    name: Tag verified commit for relay rollout
+    needs: [check-version, ci, package]
+    if: github.event_name == 'workflow_dispatch' && inputs.relay_first
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the tag without publishing the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check-version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # The workflow token prevents a second release run on tag push.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+
+  relay-before-publish:
+    name: Verify live relay before publication
+    needs: [check-version, reserve-tag]
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/relay-deploy.yml
+    with:
+      ref: ${{ needs.check-version.outputs.tag }}
+
   publish:
     name: Publish GitHub Release
-    needs: [check-version, ci, package]
+    needs: [check-version, ci, package, relay-before-publish]
+    if: >-
+      !cancelled() && needs.check-version.result == 'success' &&
+      needs.ci.result == 'success' && needs.package.result == 'success' &&
+      (!inputs.relay_first || needs.relay-before-publish.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -146,7 +193,10 @@ jobs:
           flags=()
           # vX.Y.Z-rc.1 and friends are pre-releases: never "latest", so installers skip them.
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "${{ inputs.relay_first }}" = true ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+            flags+=(--verify-tag)
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             # Creates the tag on exactly the commit CI just passed.
             flags+=(--target "$GITHUB_SHA")
           else
@@ -167,7 +217,10 @@ jobs:
   relay:
     name: Roll out the relay
     needs: [check-version, publish]
-    if: needs.check-version.outputs.prerelease == 'false' && (github.event_name != 'workflow_dispatch' || inputs.relay)
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.check-version.outputs.prerelease == 'false' && !inputs.relay_first &&
+      (github.event_name != 'workflow_dispatch' || inputs.relay)
     permissions:
       contents: read
       actions: read
@@ -180,7 +233,9 @@ jobs:
   testflight:
     name: TestFlight
     needs: [check-version, publish]
-    if: github.event_name != 'workflow_dispatch' || inputs.ios
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || inputs.ios)
     permissions:
       contents: read
     uses: ./.github/workflows/testflight.yml

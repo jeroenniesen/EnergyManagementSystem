@@ -1,11 +1,14 @@
 """Tibber Data API. Vehicle-only OAuth grant, separate from the price API token."""
 
+import asyncio
 import json
 import logging
 import os
 import re
+import secrets
 import stat
 import tempfile
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import httpx
@@ -17,6 +20,28 @@ _log = logging.getLogger(__name__)
 API = "https://data-api.tibber.com/v1"
 TOKEN = "https://thewall.tibber.com/connect/token"
 SCOPE = "data-api-vehicles-read"
+
+
+SCOPES = f"openid profile email offline_access data-api-user-read data-api-homes-read {SCOPE}"
+try:
+    _version = version("ems")
+except PackageNotFoundError:
+    _version = "dev"
+USER_AGENT = f"EMS/{_version} httpx/{httpx.__version__}"
+
+
+async def vehicle_get(client, suffix: str, access_token: str):
+    """Retry safe reads only. Never replay a code or a rotating refresh token."""
+    headers = {"Authorization": "Bearer " + access_token, "User-Agent": USER_AGENT}
+    for attempt in range(3):
+        response = await client.get(API + suffix, headers=headers, follow_redirects=False)
+        if response.status_code not in (500, 502, 503, 504) or attempt == 2:
+            break
+        if "retry-after" in response.headers:
+            # A server-requested pause may exceed the interactive request budget.
+            break
+        await asyncio.sleep(secrets.randbelow(400 * 2**attempt) / 1000)
+    return response
 
 
 class GrantUnreadable(ValueError):
@@ -114,19 +139,16 @@ class TibberVehicle:
         # without replacing an owner's newly linked car or recreating a removed grant.
         self._persist()
         g = self._load()
-        url = f"{API}/homes/{g['home_id']}/devices/{g['device_id']}"
+        suffix = f"/homes/{g['home_id']}/devices/{g['device_id']}"
 
         async def device():
-            return await client.get(
-                url,
-                headers={"Authorization": "Bearer " + g["access_token"]},
-                follow_redirects=False,
-            )
+            return await vehicle_get(client, suffix, g["access_token"])
 
         response = await device()
         if response.status_code == 401:
             token = await client.post(
                 TOKEN,
+                headers={"User-Agent": USER_AGENT},
                 data={
                     "grant_type": "refresh_token",
                     "client_id": g["client_id"],

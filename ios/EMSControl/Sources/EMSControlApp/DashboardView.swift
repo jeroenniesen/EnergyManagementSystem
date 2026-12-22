@@ -148,6 +148,10 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showsSettings) {
                 SettingsView(showsSignOut: true)
+                    .environment(\.openLinkedCar, LinkedCarAction {
+                        showsSettings = false
+                        openCar(.plan)
+                    })
             }
             .onChange(of: showsBatteryControl) {
                 if showsBatteryControl {
