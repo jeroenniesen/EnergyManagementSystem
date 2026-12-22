@@ -14,10 +14,16 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 
 from ems.sources.vehicle import read_client
-from ems.sources.vehicle_tibber import API, SCOPE, TOKEN, check_scope, save_grant
+from ems.sources.vehicle_tibber import (
+    SCOPES,
+    TOKEN,
+    USER_AGENT,
+    check_scope,
+    save_grant,
+    vehicle_get,
+)
 
 CALLBACK = "http://localhost:8769/callback"
-SCOPES = f"openid offline_access data-api-user-read data-api-homes-read {SCOPE}"
 
 
 def authorize(client_id, verifier):
@@ -86,6 +92,7 @@ def select(items, label):
 async def link(client, path, client_id, secret, code, verifier):
     response = await client.post(
         TOKEN,
+        headers={"User-Agent": USER_AGENT},
         data={
             "grant_type": "authorization_code",
             "code": code,
@@ -97,10 +104,9 @@ async def link(client, path, client_id, secret, code, verifier):
     )
     tokens = response.raise_for_status().json()
     check_scope(tokens)
-    headers = {"Authorization": "Bearer " + tokens["access_token"]}
-    homes = await client.get(API + "/homes", headers=headers)
+    homes = await vehicle_get(client, "/homes", tokens["access_token"])
     home = select(homes.raise_for_status().json()["homes"], lambda h: h["name"])
-    devices = await client.get(f"{API}/homes/{home}/devices", headers=headers)
+    devices = await vehicle_get(client, f"/homes/{home}/devices", tokens["access_token"])
     device = select(devices.raise_for_status().json()["devices"], lambda d: d["info"]["name"])
     grant = {
         "client_id": client_id,

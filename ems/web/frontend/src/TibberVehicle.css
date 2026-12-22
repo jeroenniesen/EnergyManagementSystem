@@ -23,5 +23,33 @@
 .tv-panel [role="alert"] {font-weight:600;}
 .tv-panel .tv-route {display:flex;align-items:center;gap:.625rem;min-height:44px;}
 .tv-panel .tv-route input {width:20px;min-height:20px;flex-shrink:0;margin:0;}
-.tv-panel a.hh-primary {justify-content:center;color:#082c28;background:#61e5c1;font-weight:650;border-radius:26px;text-decoration:none;}
+.tv-panel .tv-primary {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  box-sizing:border-box;
+  width:100%;
+  color:#082c28;
+  background:#61e5c1;
+  border:0;
+  padding:.65rem 1rem;
+  font:inherit;
+  font-weight:650;
+  border-radius:26px;
+  cursor:pointer;
+  text-decoration:none;
+}
+.tv-panel .tv-primary:disabled {background:var(--bg);color:var(--muted);cursor:default}
+.tv-panel .tv-primary:enabled:hover,.tv-panel a.tv-primary:hover {background:#80edd1}
+.tv-panel .tv-primary:focus-visible {outline:3px solid var(--accent-text);outline-offset:3px}
+.tv-step {color:var(--accent-text);font-size:.875rem;font-weight:600;}
+.tv-title {font-size:1.28rem;line-height:1.25;letter-spacing:-.02em;}
+.tv-pin {padding:.85rem 1rem;background:var(--bg);border-radius:14px;font-variant-numeric:tabular-nums;}
+.tv-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem}
+.tv-panel progress {width:100%;height:.65rem;accent-color:var(--accent-text);border:0}
+.tv-panel .btn-ghost {font-size:inherit}
+.tv-panel [role="alert"] {border-inline-start:3px solid var(--accent-text);padding:.5rem .75rem;}
+.tv-panel {grid-template-columns:minmax(0,1fr);gap:.8rem;}
+.tv-panel details[open] > summary {margin-bottom:.5rem}
 .tv-panel code {padding:.625rem;background:var(--bg);border-radius:10px;}

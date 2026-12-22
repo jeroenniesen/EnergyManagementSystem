@@ -59,7 +59,13 @@ for (const width of [320, 390, 768, 820, 1440]) {
     }
     const panel=page.locator(".tv-panel");
     await panel.getByText("Verbind met Tibber").click();
-    if (!relay) await panel.locator("summary").click();
+    await expect(panel.getByText("Heb je al een client-ID voor EMS?")).toBeVisible();
+    await expect(panel.getByText("Mijn Tibber-client gebruikt localhost")).not.toBeVisible();
+    if (width===320 || relay) {
+      await panel.getByText("Help me aan een client-ID").click();
+      await expect(panel.getByText("Beheer clients bij Tibber")).toBeVisible();
+      await panel.getByText("Ik heb mijn client-ID").click();
+    } else await panel.getByText("Ik heb al een client-ID").click();
     await expect(panel.locator("code")).toHaveText(relay ? relayURL+"/return" : "http://localhost:8080/tibber-return.html");
     const check = async () => {
       const result = await new AxeBuilder({page}).include(".tv-panel").analyze();
@@ -74,7 +80,7 @@ for (const width of [320, 390, 768, 820, 1440]) {
       await expect(panel.getByText("Controlecode · 012345")).toBeVisible();
       await check();
       const popup = context.waitForEvent("page");
-      await panel.getByText("Open Tibber").click();
+      await panel.getByText("Controleer de code").click();
       await (await popup).close();
       await expect(panel.locator('input[type="password"]')).toHaveCount(0);
       await expect(panel.getByText("Tesla Model Y")).toBeVisible({timeout:12000});
@@ -98,16 +104,22 @@ for (const width of [320, 390, 768, 820, 1440]) {
       await panel.getByText("Opnieuw zoeken").click();
       expect(calls.filter(a=>a==="discover")).toHaveLength(1);
     }
-    await panel.getByText("Tesla Model Y").click();
+    await expect(panel.getByText("Tesla Model Y")).toBeVisible();
+    await check();
+    await panel.getByText("Ja, koppel deze auto").click();
+    await expect(panel.getByText("Verbonden met Tibber")).toBeVisible();
+    await expect(panel.getByText("Bekijk mijn auto")).toHaveAttribute("href","#car");
     expect(calls.filter(action=>action==="exchange")).toHaveLength(relay?0:width===320?2:1);
     await expect(panel).toContainText("0% · Laatst bekend");
     await expect(panel).toContainText("Schatting met Peblar · 5%");
     expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
     await check();
+    await panel.getByText("Verbinding beheren").click();
     await panel.getByText("Controleer verbinding").click();
     await panel.getByText("Ontkoppel",{exact:true}).click();
     await panel.getByText("Annuleren").click();
     expect(calls).not.toContain("disconnect");
+    await panel.getByText("Verbinding beheren").click();
     await panel.getByText("Ontkoppel",{exact:true}).click();
     await panel.getByText("Ontkoppeling bevestigen").click();
     await expect(panel.getByText("Verbind met Tibber")).toBeVisible();
@@ -135,4 +147,96 @@ test("localhost callback removes the code and hands it to the waiting page", asy
   await expect(page).toHaveTitle("unit");
   await expect(reply).toHaveURL(origin+"/tibber-return.html");
   await expect(reply.locator("body")).not.toContainText("code=test");
+});
+
+for (const state of ["approved","waiting","expired"]) {
+  test("resume Tibber after refresh · " + state, async ({page}) => {
+    await page.route("**/api/settings", async route=>{
+      const response=await route.fetch();
+      const data=await response.json();
+      data.values["ev.soc_source"]="tibber";
+      data.values["ev.advice_enabled"]=true;
+      await route.fulfill({json:data});
+    });
+    let handled=false;
+    const calls:string[]=[];
+    const initial={revision:"current",status:"unlinked",linked:false};
+    await page.route("**/api/settings/tibber-vehicle", async route=>{
+      const body=route.request().postDataJSON();
+      calls.push(body.action);
+      if (body.action==="status") return route.fulfill({json:handled?initial:{
+        ...initial,resume_flow:"old",check:state==="approved"?undefined:"056789"
+      }});
+      expect(body.flow).toBe("old");
+      expect(body.revision).toBe("current");
+      if (state==="expired") {
+        handled=true;
+        return route.fulfill({status:409,json:{detail:"expired"}});
+      }
+      if (body.action==="poll" && !handled) {
+        handled=true;
+        return route.fulfill({json:{flow:"old",relay:true,waiting:true,check:"056789"}});
+      }
+      if (body.action==="select") {
+        expect(body.choice).toBe("y");
+        return route.fulfill({json:{revision:"updated",linked:true,status:"current",pct:0,name:"Model Y"}});
+      }
+      return route.fulfill({json:{flow:"old",cars:[{key:"3",name:"Model 3"},{key:"y",name:"Model Y"}]}});
+    });
+    await page.goto("/#manage/settings/ev");
+    const panel=page.locator(".tv-panel");
+    await expect(panel.getByText("Verder met koppelen")).toBeVisible();
+    await page.reload();
+    if (state==="expired") {
+      await panel.getByText("Poging annuleren").click();
+      await expect(panel.getByText("Verbind met Tibber")).toBeVisible();
+    } else {
+      await panel.getByText("Verder met koppelen").click();
+      if (state==="waiting") await expect(panel.getByText(/Wachten op Tibber/)).toBeVisible();
+      await panel.getByRole("button",{name:/Model Y/}).click();
+      await expect(panel.getByText("0% · Tibber")).toBeVisible();
+      await expect(panel.getByText("Verbonden met Tibber")).toBeVisible();
+      expect(calls).toContain(state==="approved"?"discover":"poll");
+    }
+    expect(calls).not.toContain("begin");
+    expect(calls).not.toContain("exchange");
+  });
+}
+
+test("cancel while the Mini is checking permission ignores a late car list", async ({page})=>{
+  await page.route("**/api/settings", async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    data.values["ev.soc_source"]="tibber";
+    data.values["ev.advice_enabled"]=true;
+    await route.fulfill({json:data});
+  });
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => {release=resolve;});
+  let polls=0;
+  let cancelled=false;
+  await page.route("**/api/settings/tibber-vehicle", async route=>{
+    const {action,flow}=route.request().postDataJSON();
+    const status={revision:"current",status:"unlinked",linked:false};
+    if (action==="status") return route.fulfill({json:{...status,resume_flow:"first",check:"012345"}});
+    expect(flow).toBe("first");
+    if (action==="cancel") {
+      cancelled=true;
+      return route.fulfill({json:status});
+    }
+    expect(action).toBe("poll");
+    if (++polls===1) return route.fulfill({json:{waiting:true,flow,relay:true,check:"012345"}});
+    await paused;
+    return route.fulfill({json:{flow,cars:[{name:"Late car",key:"late"}]}});
+  });
+  await page.goto("/#manage/settings/ev");
+  const panel=page.locator(".tv-panel");
+  await panel.getByText("Verder met koppelen").click();
+  await expect.poll(()=>polls,{timeout:8000}).toBe(2);
+  try {
+    await panel.getByRole("button",{name:"Annuleren",exact:true}).click({timeout:2000});
+  } finally { release(); }
+  await expect(panel.getByText("Verbind met Tibber")).toBeVisible();
+  expect(cancelled).toBe(true);
+  await expect(panel.getByText("Late car")).toHaveCount(0);
 });

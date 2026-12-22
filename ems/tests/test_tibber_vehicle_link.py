@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -37,6 +38,7 @@ def setup(tmp_path, monkeypatch):
     )
 
     def simulate(request):
+        assert request.headers["user-agent"].startswith("EMS/")
         fake.requests.append(request)
         path = request.url.path
         if request.method == "POST":
@@ -128,7 +130,15 @@ def start(c):
     session = post(c, "begin", revision=revision, client_id="example").json()
     query = parse_qs(urlsplit(session["url"]).query)
     assert query["code_challenge_method"] == ["S256"]
-    assert "data-api-vehicles-read" in query["scope"][0]
+    assert set(query["scope"][0].split()) == {
+        "openid",
+        "profile",
+        "email",
+        "offline_access",
+        "data-api-user-read",
+        "data-api-homes-read",
+        "data-api-vehicles-read",
+    }
     callback = pairing.CALLBACK + "?state=" + query["state"][0] + "&code=secret-code"
     return dict(flow=session["flow"], revision=revision), callback, query["code_challenge"][0]
 
@@ -330,6 +340,9 @@ def test_retry_discovery_without_reusing_code(setup, error, detail):
     setup.devices = False
     setup.discovery_error = error
     assert post(c, "exchange", callback=callback, **context).json()["detail"] == detail
+    recovery = post(c, "status").json()
+    assert recovery["resume_flow"] == context["flow"] and "check" not in recovery
+    assert "resume_flow" not in c.get("/api/car/plan").json()["tibber_vehicle"]
     setup.devices = True
     setup.discovery_error = None
     cars = post(c, "discover", **context).json()["cars"]
@@ -338,7 +351,9 @@ def test_retry_discovery_without_reusing_code(setup, error, detail):
     assert post(c, "select", choice=cars[1]["key"], **context).json()["name"] == "Model Y"
 
 
-def test_relay_authorization(setup):
+def test_relay_authorization(setup, monkeypatch):
+    monkeypatch.setattr(pairing, "PICKUP_INTERVAL", 0.02)
+    approved, complete = threading.Event(), threading.Event()
     c = setup.c
     setup.redirect = pairing.RELAY_CALLBACK
     assert not post(c, "status").json()["relay_callback"]
@@ -351,8 +366,9 @@ def test_relay_authorization(setup):
             return {"state": "s" * 43, "ticket": "t" * 43, "check": "012345"}
         assert data["state"] == "s" * 43
         if data["action"] == "cancel":
+            complete.set()
             return {"cancelled": True}
-        return {"waiting": True} if len(requests) == 2 else {"code": "secret-code"}
+        return {"code": "secret-code"} if approved.is_set() else {"waiting": True}
 
     entry = SimpleNamespace(enabled=True, relay_hostname=pairing.DEFAULT_RELAY, mini_id="mini")
     c.app.state.remote_manager = SimpleNamespace(
@@ -372,11 +388,17 @@ def test_relay_authorization(setup):
         == 422
     )
     assert post(c, "poll", **context).json()["waiting"]
+    waiting = post(c, "status").json()
+    assert waiting["resume_flow"] == session["flow"] and waiting["check"] == "012345"
+    assert "url" not in waiting
+    approved.set()
+    assert complete.wait(2)
     options = post(c, "poll", **context)
     assert "secret-code" not in options.text and "sensitive" not in options.text
     assert post(c, "poll", **context).json() == options.json()
     assert requests[0] == dict(action="start", client_id="example", challenge=setup.challenge)
-    assert len(requests) == 3
+    assert requests[-1]["action"] == "cancel"
+    assert sum(r.method == "POST" for r in setup.requests) == 1
     assert post(c, "select", choice=options.json()["cars"][1]["key"], **context).json()["linked"]
     revision = post(c, "status").json()["revision"]
     new = post(c, "begin", via="relay", client_id="example", revision=revision).json()
@@ -388,3 +410,78 @@ def test_relay_authorization(setup):
         == "relay_unavailable"
     )
     c.app.state.remote_manager = None
+
+
+@pytest.mark.parametrize("code,count", [(403, 1), (404, 1), (429, 1), (503, 3)])
+def test_retry_only_temporary_reads(setup, code, count):
+    context, callback, _ = start(setup.c)
+    setup.discovery_error = code
+    result = post(setup.c, "exchange", callback=callback, **context)
+    assert result.status_code == 502
+    assert [r.method for r in setup.requests] == ["POST"] + ["GET"] * count
+
+
+def test_resume_after_lost_response_keeps_choices_until_cancel(setup):
+    c = setup.c
+    context, callback, _ = start(c)
+    options = post(c, "exchange", callback=callback, **context).json()
+    status = post(c, "status").json()
+    assert status["resume_flow"] == context["flow"]
+    assert post(c, "discover", **context).json() == options
+    assert "resume_flow" not in post(c, "cancel", **context).json()
+    assert post(c, "discover", **context).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "scenario", ["background", "cancel", "replaced", "limited", "throttled", "lost_reply"]
+)
+def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
+    c = setup.c
+    setup.redirect = pairing.RELAY_CALLBACK
+    monkeypatch.setattr(pairing, "PICKUP_INTERVAL", 0.02)
+    monkeypatch.setattr(pairing, "PICKUP_BACKOFF", 0.05)
+    started, released = threading.Event(), threading.Event()
+    receipts = []
+
+    async def signed(data, **_):
+        if data["action"] == "start":
+            if scenario == "limited":
+                raise pairing.RelayError("rate_limited")
+            return {"state": "s" * 43, "ticket": "t" * 43, "check": "012345"}
+        if data["action"] == "cancel":
+            released.set()
+            return {"cancelled": True}
+        started.set()
+        receipts.append(data["receipt"])
+        if scenario in ("throttled", "lost_reply") and len(receipts) == 1:
+            raise pairing.RelayError("rate_limited" if scenario == "throttled" else "unreachable")
+        if scenario in ("cancel", "replaced"):
+            await asyncio.sleep(10)
+        return {"code": "private"}
+
+    entry = SimpleNamespace(enabled=True, relay_hostname=pairing.DEFAULT_RELAY, mini_id="mini")
+    c.app.state.remote_manager = SimpleNamespace(
+        state=SimpleNamespace(load=lambda: entry, relay_key=lambda: "local-key"),
+        client=lambda _: SimpleNamespace(tibber_handoff=signed),
+    )
+    revision = post(c, "status").json()["revision"]
+    session = post(c, "begin", via="relay", client_id="example", revision=revision).json()
+    if scenario == "limited":
+        assert session["detail"] == "relay_limited"
+        return
+    assert started.wait(2)
+    if scenario == "cancel":
+        assert post(c, "cancel", flow=session["flow"], revision=revision).is_success
+    elif scenario == "replaced":
+        start(c)
+    assert released.wait(2)
+    status = post(c, "status").json()
+    assert not status["linked"]
+    if scenario in ("background", "throttled", "lost_reply"):
+        if scenario != "background":
+            assert len(receipts) == 2 and receipts[0] == receipts[1]
+        assert status["resume_flow"] == session["flow"] and "check" not in status
+        assert post(c, "discover", flow=session["flow"], revision=revision).json()["cars"]
+        assert sum(r.method == "POST" for r in setup.requests) == 1
+    else:
+        assert not setup.requests and "resume_flow" not in status

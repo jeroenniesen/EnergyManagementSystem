@@ -23,6 +23,7 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(start.check, "012345")
         XCTAssertEqual(start.relay, true)
         XCTAssertEqual(try step(#"{"waiting":true,"flow":"private"}"#).waiting, true)
+        XCTAssertEqual(try step(#"{"resume_flow":"pending"}"#).resumeFlow, "pending")
         XCTAssertNil(try step(#"{"status":"unlinked"}"#).relayCallback)
     }
 

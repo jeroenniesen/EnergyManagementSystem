@@ -49,6 +49,15 @@ def test_mini_and_browser_bound_single_delivery(cfg, store):
     assert url.hostname == "thewall.tibber.com"
     params = parse_qs(url.query)
     assert params["redirect_uri"] == [URL + "/return"]
+    assert set(params["scope"][0].split()) == {
+        "openid",
+        "profile",
+        "email",
+        "offline_access",
+        "data-api-user-read",
+        "data-api-homes-read",
+        "data-api-vehicles-read",
+    }
     assert params["code_challenge"] == [START["challenge"]]
     assert params["code_challenge_method"] == ["S256"] and "ticket" not in params
     query = {"state": session["state"], "code": "private-code"}
@@ -103,3 +112,19 @@ def test_invalid_start_and_rate_limit(cfg, store):
     for _ in range(10):
         assert env.call(mini, "POST", PATH, START).is_success
     assert env.call(mini, "POST", PATH, START).status_code == 429
+
+
+def test_retry_delivery_only_with_original_mini_and_receipt(cfg, store):
+    env = Env(cfg, store)
+    mini, other = env.enroll(), env.enroll()
+    session = env.call(mini, "POST", PATH, START).json()
+    confirm(env, session, env.client.get(URL + "/start", params=session, follow_redirects=False))
+    env.client.get(URL + "/return", params={"state": session["state"], "code": "private"})
+    poll = {"action": "poll", "state": session["state"], "receipt": "r" * 43}
+    reply = env.call(mini, "POST", PATH, poll)
+    assert reply.json() == {"code": "private"} and reply.headers["cache-control"] == "no-store"
+    assert env.call(other, "POST", PATH, poll).status_code == 410
+    assert env.call(mini, "POST", PATH, {**poll, "receipt": "x" * 43}).status_code == 410
+    assert env.call(mini, "POST", PATH, poll).json() == reply.json()
+    assert env.call(mini, "POST", PATH, {**poll, "action": "cancel"}).is_success
+    assert env.call(mini, "POST", PATH, poll).status_code == 410

@@ -13,10 +13,17 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import HTTPException, Request, Response
 
-from ems.link_vehicle import SCOPES
 from ems.remote.relay_client import DEFAULT_RELAY, RelayError
 from ems.sources.vehicle import read_client
-from ems.sources.vehicle_tibber import API, TOKEN, TibberVehicle, check_scope, observation
+from ems.sources.vehicle_tibber import (
+    SCOPES,
+    TOKEN,
+    USER_AGENT,
+    TibberVehicle,
+    check_scope,
+    observation,
+    vehicle_get,
+)
 from ems.vehicles import failure
 from ems.web.authz import Tier, effective_rank
 
@@ -25,6 +32,8 @@ CALLBACK = "http://localhost:8080/tibber-return.html"
 
 RELAY = f"https://{DEFAULT_RELAY}/v1/tibber"
 RELAY_CALLBACK = RELAY + "/return"
+PICKUP_INTERVAL = 3
+PICKUP_BACKOFF = 30
 
 
 def enrolled(manager):
@@ -49,6 +58,8 @@ async def handoff(manager, data):
     except RelayError as exc:
         if exc.code == "gone":
             raise HTTPException(409, "expired") from None
+        if exc.code == "rate_limited":
+            raise HTTPException(429, "relay_limited") from None
         raise HTTPException(503, "relay_unavailable") from None
     except (TimeoutError, OSError, ValueError):
         raise HTTPException(503, "relay_unavailable") from None
@@ -69,9 +80,7 @@ def identifier(value):
 
 
 async def get(client, suffix, grant):
-    response = await client.get(
-        API + suffix, headers={"Authorization": "Bearer " + grant["access_token"]}
-    )
+    response = await vehicle_get(client, suffix, grant["access_token"])
     return response.raise_for_status().json()
 
 
@@ -89,6 +98,9 @@ class Pairing:
         self.choices = {}
         self.grant = None
         self.redirect = CALLBACK
+        self.check = None
+        self.pickup = None
+        self.issue = None
         self.challenge = (
             base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest())
             .decode()
@@ -120,6 +132,7 @@ class Pairing:
         )
         self.redirect = RELAY_CALLBACK
         self.state = session["state"]
+        self.check = session["check"]
         return {
             "flow": self.handle,
             "relay": True,
@@ -142,7 +155,8 @@ class Pairing:
         return {"flow": self.handle, "url": "https://thewall.tibber.com/connect/authorize?" + query}
 
     async def exchange(self, client, callback):
-        require(self.redirect == CALLBACK and isinstance(callback, str) and self.state)
+        require(self.redirect == CALLBACK and isinstance(callback, str))
+        require(self.state, "consent_failed")
         try:
             url = urlsplit(callback.strip())
             params = parse_qs(url.query, max_num_fields=12, keep_blank_values=True)
@@ -156,21 +170,82 @@ class Pairing:
         require(len(params.get("code", [])) == 1 and params["code"][0], "invalid_callback")
         return await self.redeem(client, params["code"][0])
 
-    async def poll(self, manager, client):
-        require(self.redirect == RELAY_CALLBACK and self.state, "expired", 409)
-        reply = await handoff(manager, {"action": "poll", "state": self.state})
-        if reply.get("waiting") is True:
-            return {"waiting": True, "flow": self.handle}
-        if reply.get("denied") is True:
-            self.state = None
-            raise HTTPException(409, "denied")
-        require(isinstance(reply.get("code"), str) and reply["code"], "expired", 409)
-        return await self.redeem(client, reply["code"])
+    async def release(self, manager, state):
+        with suppress(HTTPException, TimeoutError):
+            async with asyncio.timeout(2):
+                await handoff(manager, {"action": "cancel", "state": state})
+
+    def stop(self):
+        if self.pickup and not self.pickup.done():
+            self.pickup.cancel()
+
+    async def watch(self, manager, monitor):
+        # The browser can be suspended during consent. Only this Mini task may
+        # collect a code. It never saves a grant or chooses a car.
+        receipt = token()
+        delay = PICKUP_INTERVAL
+        while self.state and time.monotonic() < self.expiry:
+            await asyncio.sleep(delay)
+            if monitor.revision != self.revision or monitor.selection() != "tibber":
+                self.issue = (409, "changed")
+                await self.release(manager, self.state)
+                return
+            state = self.state
+            try:
+                reply = await handoff(
+                    manager, {"action": "poll", "state": state, "receipt": receipt}
+                )
+                delay = PICKUP_INTERVAL
+                if reply.get("waiting") is True:
+                    continue
+                try:
+                    if reply.get("denied") is True:
+                        self.state = None
+                        raise HTTPException(409, "denied")
+                    require(isinstance(reply.get("code"), str) and reply["code"], "expired", 409)
+                    require(
+                        time.monotonic() < self.expiry and monitor.revision == self.revision,
+                        "expired",
+                        409,
+                    )
+                    async with asyncio.timeout(18), read_client() as client:
+                        await self.redeem(client, reply["code"])
+                finally:
+                    await self.release(manager, state)
+                return
+            except HTTPException as exc:
+                if self.state and exc.detail in ("relay_unavailable", "relay_limited"):
+                    delay = PICKUP_BACKOFF if exc.detail == "relay_limited" else min(delay * 2, 15)
+                    continue
+                self.issue = (exc.status_code, exc.detail)
+                return
+            except Exception as exc:
+                self.issue = (502, self.discovery_error(exc))
+                return
+
+    def discovery_error(self, exc):
+        if not self.grant:
+            return "exchange_failed"
+        reason = failure(exc)
+        if reason == "authorization":
+            return "permission_missing"
+        return "discovery_" + (reason if reason in ("limited", "offline") else "invalid")
+
+    def poll(self):
+        # UI checks never trigger a relay request or wait for Tibber.
+        require(self.pickup, "expired", 409)
+        if self.issue:
+            raise HTTPException(*self.issue)
+        if not self.pickup.done():
+            return {"waiting": True, "flow": self.handle, "relay": True, "check": self.check}
+        require(self.choices, "expired", 409)
+        return self.options()
 
     async def redeem(self, client, code):
         self.state = None
         response = await client.post(
             TOKEN,
+            headers={"User-Agent": USER_AGENT},
             data={
                 "grant_type": "authorization_code",
                 "code": code,
@@ -289,7 +364,17 @@ def register(app, ctx, legacy, audit):
         manager = getattr(app.state, "remote_manager", None)
 
         def status():
+            # Only the same local admin session can resume. Never reissue a start URL,
+            # challenge or authorization code on refresh.
+            flow = pending.get(owner)
+            resume = {}
+            if flow and flow.revision == monitor.revision and flow.expiry > time.monotonic():
+                if flow.pickup and not flow.pickup.done():
+                    resume = {"resume_flow": flow.handle, "check": flow.check}
+                elif flow.grant:
+                    resume = {"resume_flow": flow.handle}
             return {
+                **resume,
                 **monitor.details(datetime.now(UTC)),
                 "name": monitor.name,
                 "relay_callback": RELAY_CALLBACK if enrolled(manager) else None,
@@ -324,14 +409,21 @@ def register(app, ctx, legacy, audit):
                     await flow.begin_relay(manager) if body.get("via") == "relay" else flow.begin()
                 )
                 current(flow.revision)
+                previous = pending.get(owner)
                 pending[owner] = flow
+                if flow.redirect == RELAY_CALLBACK:
+                    flow.pickup = asyncio.create_task(flow.watch(manager, monitor))
 
                 # Capture only the opaque handle. Never retain a cancelled grant for ten minutes.
                 def expire(handle=flow.handle):
                     if getattr(pending.get(owner), "handle", None) == handle:
-                        pending.pop(owner)
+                        pending.pop(owner).stop()
 
                 asyncio.get_running_loop().call_later(600, expire)
+                if previous:
+                    previous.stop()
+                    if previous.redirect == RELAY_CALLBACK and previous.state:
+                        await previous.release(manager, previous.state)
                 return result
             grant = None
             if action != "disconnect":
@@ -343,21 +435,25 @@ def register(app, ctx, legacy, audit):
                 )
                 current(flow.revision)
                 if action == "cancel":
-                    pending.pop(owner)
+                    pending.pop(owner).stop()
                     if flow.redirect == RELAY_CALLBACK and flow.state:
-                        with suppress(HTTPException, TimeoutError):
-                            async with asyncio.timeout(2):
-                                await handoff(manager, {"action": "cancel", "state": flow.state})
+                        await flow.release(manager, flow.state)
                     return status()
+                if action == "poll":
+                    require(flow.redirect == RELAY_CALLBACK)
+                    options = flow.poll()
+                    current(flow.revision)
+                    return options
+                if action == "discover" and flow.pickup:
+                    require(flow.pickup.done(), "busy", 409)
                 try:
                     async with asyncio.timeout(18), read_client() as client:
-                        if action in ("exchange", "poll", "discover"):
+                        if action in ("exchange", "discover"):
                             if action == "exchange":
                                 options = await flow.exchange(client, body.get("callback"))
-                            elif action == "poll" and not flow.grant:
-                                options = await flow.poll(manager, client)
                             else:
                                 options = await flow.discover(client)
+                                flow.issue = None
                             require(time.monotonic() < flow.expiry, "expired", 409)
                             current(flow.revision)
                             return options
@@ -369,15 +465,8 @@ def register(app, ctx, legacy, audit):
                     raise
                 except Exception as exc:
                     reason = failure(exc)
-                    if action in ("exchange", "discover", "poll"):
-                        if flow.grant:
-                            reason = (
-                                "permission_missing"
-                                if reason == "authorization"
-                                else "discovery_" + reason
-                            )
-                        else:
-                            reason = "exchange_failed"
+                    if action in ("exchange", "discover"):
+                        reason = flow.discovery_error(exc)
                     raise HTTPException(502, reason) from None
             async with monitor.lock:
                 current(body.get("revision"))
@@ -391,6 +480,8 @@ def register(app, ctx, legacy, audit):
                         local.path.unlink(missing_ok=True)
                 except (OSError, ValueError, RuntimeError):
                     raise HTTPException(503, "storage") from None
+                for attempt in pending.values():
+                    attempt.stop()
                 pending.clear()
                 local._pending = None
                 monitor.reader = None

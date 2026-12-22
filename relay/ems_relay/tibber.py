@@ -16,7 +16,10 @@ PATH = "/v1/tibber"
 TTL = 600
 COOKIE = "__Host-ems-tibber"
 HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
-SCOPES = "openid offline_access data-api-user-read data-api-homes-read data-api-vehicles-read"
+SCOPES = (
+    "openid profile email offline_access data-api-user-read data-api-homes-read "
+    "data-api-vehicles-read"
+)
 
 
 @dataclass(repr=False)
@@ -29,6 +32,7 @@ class Handoff:
     browser: str | None = None
     confirmation: str | None = None
     result: dict | None = None
+    receipt: str | None = None
 
 
 def page(ok=False, *, link=None, state=None):
@@ -129,8 +133,18 @@ def install(app, service, signed, refused, read_capped):
             return JSONResponse({"error": "invalid_request"}, 400)
         if link.result is None:
             return {"waiting": True}
-        pending.pop(state)
-        return link.result
+        # A dropped response may be retried only by the same signed Mini with
+        # the same private receipt. It acknowledges delivery via cancel.
+        receipt = data.get("receipt")
+        if link.receipt and link.receipt != receipt:
+            return JSONResponse({"error": "gone"}, 410)
+        if receipt is None:
+            pending.pop(state)
+        elif isinstance(receipt, str) and re.fullmatch(r"[a-zA-Z0-9_-]{43}", receipt):
+            link.receipt = receipt
+        else:
+            return JSONResponse({"error": "invalid_request"}, 400)
+        return JSONResponse(link.result, headers=HEADERS)
 
     @app.get(PATH + "/start")
     async def start(request: Request):

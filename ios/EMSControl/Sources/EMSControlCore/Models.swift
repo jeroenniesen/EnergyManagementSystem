@@ -2335,7 +2335,7 @@ public struct TibberVehicleStatus: Codable, Equatable, Sendable {
     public let status, revision, name, checkedAt, reportedAt: String?
     public let linked, managed, fresh: Bool?
     public let pct, estimatedPct: Double?
-    public let flow, url, relayCallback, check: String?
+    public let flow, url, relayCallback, check, resumeFlow: String?
     public let relay, waiting: Bool?
     public let cars: [Choice]?
 }
