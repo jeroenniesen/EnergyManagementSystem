@@ -37,7 +37,10 @@ class Handoff:
 
 def page(ok=False, *, link=None, state=None):
     nl, en = (
-        ("Ga terug naar EMS om je auto te kiezen.", "Return to EMS to choose your car.")
+        (
+            "Tibber heeft geantwoord. Ga terug naar EMS om de verbinding te controleren.",
+            "Tibber has responded. Close this tab and return to EMS to check the connection.",
+        )
         if ok
         else (
             "Koppelen is niet gelukt. Ga terug naar EMS en probeer opnieuw.",

@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import json
 import re
 import secrets
@@ -84,12 +85,44 @@ async def get(client, suffix, grant):
     return response.raise_for_status().json()
 
 
+def can_submit_secret(request):
+    # Local administrator checks run first. Never accept credentials over plain LAN HTTP.
+    if request.url.scheme == "https":
+        return True
+    if not request.client or request.url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    try:
+        return ipaddress.ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
+
+
+def token_failure(response):
+    # Only expose known categories. OAuth error descriptions can echo credentials.
+    if response.status_code == 429:
+        return "exchange_limited"
+    if response.status_code not in (400, 401, 403):
+        return "exchange_failed"
+    with suppress(ValueError, RecursionError):
+        payload = response.json()
+        if isinstance(payload, dict):
+            error = payload.get("error")
+            if error in ("invalid_client", "unauthorized_client"):
+                return "client_auth"
+            if error == "invalid_scope":
+                return "permission_missing"
+            if error == "invalid_grant":
+                return "invalid_grant"
+    return "consent_failed"
+
+
 class Pairing:
     """One-use transaction. The handle never travels to Tibber, the verifier stays here."""
 
-    def __init__(self, owner, client_id, monitor):
+    def __init__(self, owner, client_id, monitor, client_secret=None):
         self.owner = owner
         self.client_id = identifier(client_id)
+        self.client_secret = client_secret
         self.revision = monitor.revision
         self.handle = token()
         self.state = token()
@@ -243,6 +276,8 @@ class Pairing:
 
     async def redeem(self, client, code):
         self.state = None
+        credentials = {"client_secret": self.client_secret} if self.client_secret else {}
+        self.client_secret = None
         response = await client.post(
             TOKEN,
             headers={"User-Agent": USER_AGENT},
@@ -252,11 +287,14 @@ class Pairing:
                 "client_id": self.client_id,
                 "redirect_uri": self.redirect,
                 "code_verifier": self.verifier,
+                **credentials,
             },
         )
-        if response.status_code in (400, 401, 403):
-            raise HTTPException(409, "consent_failed")
-        tokens = response.raise_for_status().json()
+        if not response.is_success:
+            raise HTTPException(
+                409 if response.status_code in (400, 401, 403) else 502, token_failure(response)
+            )
+        tokens = response.json()
         try:
             check_scope(tokens)
         except ValueError:
@@ -268,6 +306,7 @@ class Pairing:
         self.grant = {
             "client_id": self.client_id,
             "pkce": True,
+            **credentials,
             "access_token": tokens["access_token"],
             "refresh_token": tokens["refresh_token"],
         }
@@ -373,8 +412,11 @@ def register(app, ctx, legacy, audit):
                     resume = {"resume_flow": flow.handle, "check": flow.check}
                 elif flow.grant:
                     resume = {"resume_flow": flow.handle}
+                elif flow.issue:
+                    resume = {"failed_flow": flow.handle, "resume_error": flow.issue[1]}
             return {
                 **resume,
+                "can_submit_secret": can_submit_secret(request),
                 **monitor.details(datetime.now(UTC)),
                 "name": monitor.name,
                 "relay_callback": RELAY_CALLBACK if enrolled(manager) else None,
@@ -403,7 +445,15 @@ def register(app, ctx, legacy, audit):
                 return status()
             require(monitor.local is not None, "managed", 409)
             if action == "begin":
-                flow = Pairing(owner, body.get("client_id"), monitor)
+                secret = body.get("client_secret")
+                if secret is not None:
+                    require(can_submit_secret(request), "secure_connection", 409)
+                    require(
+                        isinstance(secret, str) and re.fullmatch(r"[!-~]{1,1024}", secret),
+                        "invalid_secret",
+                    )
+                    require(secret != body.get("client_id"), "invalid_secret")
+                flow = Pairing(owner, body.get("client_id"), monitor, secret)
                 require(body.get("via", "local") in ("relay", "local"))
                 result = (
                     await flow.begin_relay(manager) if body.get("via") == "relay" else flow.begin()

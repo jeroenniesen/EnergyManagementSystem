@@ -8,7 +8,7 @@ export type VehicleReading = {
   status: string; linked: boolean; pct?: number; reported_at?: string;
   checked_at?: string; estimated_pct?: number; fresh?: boolean;
 };
-type Status = VehicleReading & { revision: string; managed: boolean; name?: string; relay_callback?: string; resume_flow?: string; check?: string };
+type Status = VehicleReading & { can_submit_secret?: boolean; resume_error?: string; failed_flow?: string; revision: string; managed: boolean; name?: string; relay_callback?: string; resume_flow?: string; check?: string };
 type Flow = { flow: string; relay?: boolean; check?: string; url?: string; cars?: { key: string; name: string }[] };
 
 function message(code: string) {
@@ -33,7 +33,14 @@ function message(code: string) {
     case "discovery_limited": return tr("Tibber krijgt te veel verzoeken. Probeer het over een paar minuten.", "Tibber is receiving too many requests. Try again in a few minutes.");
     case "discovery_invalid": case "discovery_offline": return tr("Tibber kon de autolijst niet laden. Je hoeft niet opnieuw in te loggen.", "Tibber could not load your cars. No need to sign in again.");
     case "permission_missing": return tr("Geef EMS leestoegang tot profiel, e-mail, woningen en voertuigen en sta offline toegang toe.", "Allow read access to profile, email, homes and vehicles and enable offline access.");
-    case "consent_failed": case "exchange_failed": return tr("De eenmalige code is niet geaccepteerd. Controleer het geregistreerde adres en geef opnieuw toestemming.", "The one-time code could not be used. Check the registered address and approve again.");
+    case "client_auth": return tr("Tibber accepteert de aanmeldgegevens van EMS niet. Controleer of de Client ID en het Client Secret bij dezelfde Tibber-client horen.", "Tibber rejected the EMS credentials. Check that the Client ID and Client Secret belong to the same Tibber client.");
+    case "invalid_secret": return tr("Controleer het Client Secret. Dit is een andere waarde dan de Client ID.", "Check the Client Secret. It is different from the Client ID.");
+    case "secure_connection": return tr("Gebruik voor het Client Secret HTTPS of open EMS op de Mac mini zelf via http://localhost:8080.", "To enter a Client Secret, use HTTPS or open EMS on the Mac mini itself at http://localhost:8080.");
+    case "invalid_grant": return tr("Tibber heeft de eenmalige toegangscode geweigerd. Controleer het terugkeeradres en geef opnieuw toestemming.", "Tibber rejected the one-time authorization code. Check the redirect URI and approve again.");
+    case "consent_failed": return tr("Tibber heeft de aanvraag geweigerd. Controleer de clientgegevens en het terugkeeradres en geef opnieuw toestemming.", "Tibber rejected the request. Check the client credentials and redirect URI, then approve again.");
+    case "exchange_limited": return tr("Tibber krijgt te veel verzoeken. Wacht enkele minuten en geef opnieuw toestemming.", "Too many requests to Tibber. Wait a few minutes and approve again.");
+    case "exchange_failed": return tr("EMS kon de toestemming niet bevestigen bij Tibber. Probeer het later met nieuwe toestemming.", "EMS could not confirm access with Tibber. Try again later with a new approval.");
+    case "poll_failed": return tr("Nog geen verbinding met EMS. We proberen het opnieuw.", "Waiting for a connection to EMS. Retrying automatically.");
     case "relay_limited": return tr("Te veel koppelpogingen. Probeer het over tien minuten opnieuw.", "Too many connection attempts. Try again in ten minutes.");
     case "relay_unavailable": return tr("De relay is niet bereikbaar. Probeer het later of kies de lokale koppeling.", "Relay unavailable. Try later or use the local connection.");
     case "expired": return tr("Deze poging is verlopen. Geef opnieuw toestemming.", "This attempt expired. Approve access again.");
@@ -65,6 +72,10 @@ export function TibberVehicle({ready}: {ready:boolean}) {
   const [localOnly,setLocalOnly] = useState(false);
   const [copyHint,setCopyHint] = useState("");
   const [polling,setPolling] = useState(false);
+  const [opened,setOpened] = useState(false);
+  const secret = useRef<HTMLInputElement>(null);
+  const secure = info?.can_submit_secret && window.isSecureContext &&
+    (location.protocol === "https:" || ["localhost","127.0.0.1","[::1]"].includes(location.hostname));
   const relay = !!info?.relay_callback && !localOnly;
   const [callback,setCallback] = useState("");
   const [flow,setFlow] = useState<Flow>();
@@ -82,7 +93,8 @@ export function TibberVehicle({ready}: {ready:boolean}) {
     setBusy(true);
     setError("");
     try {
-      const r = await apiFetch("/api/settings/tibber-vehicle", {method:"POST",
+      const r = await apiFetch("/api/settings/tibber-vehicle", {method:"POST", redirect:"error",
+        signal: action==="poll" && typeof AbortSignal.timeout==="function" ? AbortSignal.timeout(8000) : undefined,
         headers:{"Content-Type":"application/json"},
         body: JSON.stringify({action, revision:info?.revision, flow:flow?.flow ?? info?.resume_flow, ...extra})});
       const data = await r.json();
@@ -100,14 +112,14 @@ export function TibberVehicle({ready}: {ready:boolean}) {
           accepted?.();
           setCallback("");
           setPhase("discover");
-        } else if (["denied","expired","changed","permission_missing","consent_failed","exchange_failed"].includes(data.detail)) {
+        } else if (["denied","expired","changed","permission_missing","client_auth","invalid_grant","consent_failed","exchange_limited","exchange_failed"].includes(data.detail)) {
           setCallback("");
           setPhase("restart");
         }
         return;
       }
       if (data.waiting) {
-        if (!flow) { setFlow(data); setPhase("allow"); setPolling(true); }
+        if (!flow) { setFlow(data); setPhase("allow"); setPolling(true); setOpened(true); }
         return;
       }
       setPolling(false);
@@ -117,17 +129,19 @@ export function TibberVehicle({ready}: {ready:boolean}) {
         const expected = relay ? "https://relay.smart-energy-manager.com/v1/tibber/start" : "https://thewall.tibber.com/connect/authorize";
         if (url.origin+url.pathname !== expected || url.username || url.password ||
             !!data.relay !== relay || (relay && !/^[0-9]{6}$/.test(data.check))) throw Error();
-        setPhase("allow"); setFlow(data);
+        setPhase("allow"); setFlow(data); setOpened(false); setPolling(!!data.relay);
       }
       else if (data.cars) { accepted?.(); setFlow(data); setPhase("pick"); }
       else {
         if (action!=="status") setInstalled(action==="select");
-        setInfo(data); setPhase("home"); setFlow(undefined);
+        setInfo(data); setPhase(data.resume_error ? "restart" : "home");
+        setFlow(data.failed_flow ? {flow:data.failed_flow} : undefined);
+        if (data.resume_error) setError(message(data.resume_error));
       }
       return true;
     } catch {
-      setPolling(false);
-      setError(message("failed"));
+      if (action==="poll" && polling && !cancelAfterPoll.current) setError(message("poll_failed"));
+      else { setPolling(false); setError(message("failed")); }
     } finally {
       setBusy(false);
       pending.current=false;
@@ -137,12 +151,24 @@ export function TibberVehicle({ready}: {ready:boolean}) {
   }
   useEffect(() => { if (ready) void send("status"); }, [ready]);
   useEffect(() => {
-    if (!ready || phase !== "allow" || !flow?.relay || !polling) return;
+    if (!ready || phase!=="home" || !info?.resume_flow) return;
+    if (!info.check) void send("discover");
+    else setPolling(true);
+  },[phase,info,ready]);
+  useEffect(() => {
+    if (!ready || !polling || !(phase==="allow" && flow?.relay || phase==="home" && info?.check)) return;
     const poll=()=>{ if (!document.hidden) void send("poll"); };
     const timer=setInterval(poll,3000);
     document.addEventListener("visibilitychange",poll);
-    return ()=>{ clearInterval(timer); document.removeEventListener("visibilitychange",poll); };
-  },[phase,flow,polling,ready]);
+    window.addEventListener("focus",poll);
+    window.addEventListener("pageshow",poll);
+    return ()=>{
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange",poll);
+      window.removeEventListener("focus",poll);
+      window.removeEventListener("pageshow",poll);
+    };
+  },[phase,flow,info,polling,ready]);
   useEffect(() => {
     if (phase !== "allow" || flow?.relay || !local || !flow?.url || !("BroadcastChannel" in window)) return;
     const channel = new BroadcastChannel("ems-tibber-vehicle");
@@ -156,7 +182,7 @@ export function TibberVehicle({ready}: {ready:boolean}) {
     return () => { channel.onmessage = null; channel.close(); };
   },[phase,flow,local]);
   useEffect(() => {
-    if (!ready || !info || phase !== "home") return;
+    if (!ready || !info || info.resume_flow || phase !== "home") return;
     const timer=setInterval(()=>{ if(!document.hidden && !document.querySelector(".tv-panel:focus-within, .tv-panel:hover")) void send("status"); },60000);
     return ()=>clearInterval(timer);
   },[phase,info,ready]);
@@ -216,8 +242,8 @@ export function TibberVehicle({ready}: {ready:boolean}) {
         {button(tr("Help me aan een client-ID","Help me get a client ID"),()=>move("guide"),true)}
         {button(tr("Ik heb al een client-ID","I already have a client ID"),()=>move("client"))}
       </> : <>
-        <strong className="tv-title">{phase==="guide" ? tr("Meld EMS aan bij Tibber","Register EMS with Tibber") : tr("Controleer het adres bij Tibber","Check the redirect URI in Tibber")}</strong>
-        {phase==="guide" && <span>{tr("Maak een client met de naam EMS. Gebruik dit exacte terugkeeradres.","Create a client named EMS. Use this exact redirect URI.")}</span>}
+        <strong className="tv-title">{phase==="guide" ? tr("Meld EMS aan bij Tibber","Register EMS with Tibber") : tr("Controleer je Tibber-client","Check your Tibber client")}</strong>
+        <span>{phase==="guide" ? tr("Maak een client met de naam EMS. Gebruik dit exacte terugkeeradres.","Create a client named EMS. Use this exact redirect URI.") : tr("Het terugkeeradres in Tibber moet precies overeenkomen met dit adres.","The redirect URI in Tibber must match this address exactly.")}</span>
         <code>{address}</code>
         {button(tr("Kopieer adres","Copy address"),async()=>{
           try {
@@ -230,8 +256,17 @@ export function TibberVehicle({ready}: {ready:boolean}) {
         <a target="_blank" rel="noopener noreferrer" href="https://data-api.tibber.com/clients/manage/">{tr("Beheer clients bij Tibber","Manage clients in Tibber")} ↗</a>
         {phase==="guide" ? button(tr("Ik heb mijn client-ID","I have my client ID"),()=>move("client"),true) : <>
           <label>Client ID<input autoComplete="off" spellCheck={false} value={client} onChange={e=>setClient(e.target.value.trim())} placeholder={tr("Alleen de ID, geen geheim","ID only, no secret")}/></label>
+          {secure ? <>
+            <label>Client Secret<input type="password" ref={secret} autoComplete="new-password" spellCheck={false} maxLength={1024}/></label>
+            <small>{tr("Heeft Tibber je een Client Secret gegeven? Vul het hier in. EMS bewaart het na het koppelen versleuteld op je Mac mini. De relay ontvangt het niet.", "If Tibber gave you a Client Secret, enter it here. EMS stores it encrypted on your Mac mini after pairing. It never goes to the relay.")}</small>
+          </> : <small>{message("secure_connection")}</small>}
           {alert}
-          {button(tr("Ga verder","Continue"),()=>void send("begin",{client_id:client,via:relay?"relay":"local"}),true,!client)}
+          {button(tr("Ga verder","Continue"),()=>{
+            const value=secret.current?.value.trim();
+            if (value && value===client) { setError(message("invalid_secret")); return; }
+            if (secret.current) secret.current.value="";
+            void send("begin",{client_id:client,via:relay?"relay":"local",...(secure && value?{client_secret:value}:{})});
+          },true,!client)}
         </>}
         {button(tr("Terug","Back"),()=>move("begin"))}
       </>}
@@ -245,11 +280,11 @@ export function TibberVehicle({ready}: {ready:boolean}) {
       <span className="tv-step">{tr("2 van 3 · Toestemming","2 of 3 · Approval")}</span>
       {flow?.relay ? <>
         <strong className="tv-pin">{tr("Controlecode","Verification code")} · {flow.check}</strong>
-        {polling ? <span role="status">{tr("Wachten op Tibber… Kom na toestemming terug naar dit tabblad. EMS zoekt je auto vanzelf.","Waiting for Tibber… Return to this tab after approval. EMS will find your car automatically.")}</span> :
+        {opened ? <span role="status">{tr("Wachten op Tibber… Kom na toestemming terug naar dit tabblad. EMS zoekt je auto vanzelf.","Waiting for Tibber… Return to this tab after approval. EMS will find your car automatically.")}</span> :
           <span>{tr("Ga alleen verder als je op het volgende scherm dezelfde zes cijfers ziet. Geef daarna bij Tibber toestemming en kom terug naar dit tabblad.","Continue only if the next screen shows the same six digits. Then approve access in Tibber and return to this tab.")}</span>}
         {alert}
-        {!polling && !error && flow.url && <a className="tv-primary" href={flow.url} target="_blank" rel="noopener noreferrer" onClick={()=>setPolling(true)}>{tr("Controleer de code","Check the code")} ↗</a>}
-        {!polling && (error || !flow.url) && button(tr("Opnieuw controleren","Check again"),()=>{setError("");setPolling(true);},true)}
+        {!opened && flow.url && <a className="tv-primary" href={flow.url} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)} onAuxClick={()=>setOpened(true)}>{tr("Controleer de code","Check the code")} ↗</a>}
+        {button(tr("Al toestemming gegeven? Zoek mijn auto","Already approved? Find my car"),()=>{setPolling(true);void send("poll");},opened)}
         {button(tr("Opnieuw starten of methode wijzigen","Restart or change method"),review)}
       </> : <>
         <span>{local?tr("Dit scherm gaat vanzelf verder.","This screen continues automatically."):tr("Na toestemming kan het laatste scherm op dit apparaat niet laden. Kopieer dan het volledige adres uit de adresbalk en plak het alleen hieronder.","If the last page does not load on this device after approval, copy the full address from the address bar and paste it here only.")}</span>

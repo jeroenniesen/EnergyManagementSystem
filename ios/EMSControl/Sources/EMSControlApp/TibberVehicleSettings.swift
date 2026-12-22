@@ -233,6 +233,25 @@ private struct VehicleWizard: View {
     private var redirect: String { useRelay ? result?.relayCallback ?? callbackAddress : callbackAddress }
     private var demo: Bool { store.demoSessionActive }
 
+    private func approvalProblem(_ reason: String) -> String {
+        switch reason {
+        case "client_auth":
+            goalText("Tibber heeft de clientgegevens geweigerd. Vul de Client ID en het bijbehorende Client Secret in via de EMS-webinterface op de Mac mini.",
+                     "Tibber rejected the credentials. Enter the Client ID and matching Client Secret in the EMS web interface on the Mac mini.")
+        case "permission_missing":
+            goalText("Sta leestoegang toe voor profiel, e-mail, woningen en voertuigen en geef offline toegang.",
+                     "Allow read access to profile, email, homes and vehicles and enable offline access.")
+        case "exchange_failed", "exchange_limited":
+            goalText("EMS kon de toestemming niet bevestigen bij Tibber. Wacht enkele minuten en geef opnieuw toestemming.",
+                     "EMS could not confirm access with Tibber. Wait a few minutes and approve again.")
+        case "denied":
+            goalText("Geen toestemming gegeven.", "Access declined.")
+        default:
+            goalText("Controleer het terugkeeradres en geef opnieuw toestemming bij Tibber.",
+                     "Check the redirect URI and approve access again in Tibber.")
+        }
+    }
+
     private var closeButton: some View {
         Button(goalText("Sluiten", "Close")) {
             if let flow = transaction?.flow, let client = store.installationReadClient, !demo {
@@ -390,8 +409,8 @@ private struct VehicleWizard: View {
                     } else {
                         TextField("Client ID", text: $clientID)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        Text(goalText("Vul alleen de ID in. Deel nooit je geheime sleutel.",
-                                      "Enter the ID only. Never share your client secret.")).font(.footnote)
+                        Text(goalText("Vul hier alleen de Client ID in. Heb je ook een Client Secret? Koppel dan via de EMS-webinterface op de Mac mini.",
+                                      "Enter only the Client ID here. If you also have a Client Secret, use the EMS web interface on the Mac mini to connect.")).font(.footnote)
                         PairingAction(useRelay ? goalText("Ga verder", "Continue") : goalText("Geef toestemming bij Tibber", "Allow access in Tibber")) { run("begin") }
                             .disabled(clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -531,6 +550,11 @@ private struct VehicleWizard: View {
                         manage = ["authorization", "changed", "invalid", "storage", "offline", "limited"].contains(status)
                     }
                     reconnect = false
+                    if let reason = response.resumeError {
+                        problem = approvalProblem(reason)
+                        reconnect = true
+                        step = .client
+                    }
                     if action == "cancel" {
                         step = .client
                         relayLink = nil
@@ -571,13 +595,12 @@ private struct VehicleWizard: View {
                     case "relay_unavailable":
                         problem = goalText("De relay is niet bereikbaar. Probeer het later of gebruik localhost.",
                                            "Relay unavailable. Try later or use localhost.")
-                    case "permission_missing", "consent_failed", "exchange_failed":
+                    case "permission_missing", "consent_failed", "exchange_failed", "exchange_limited", "client_auth", "invalid_grant":
                         transaction = nil
                         retryDiscovery = false
                         step = .client
                         reconnect = true
-                        problem = goalText("Controleer het terugkeeradres en de toegang tot profiel, e-mail, woningen en voertuigen. Sta offline toegang toe.",
-                                           "Check the redirect URI and permissions for profile, email, homes and vehicles. Allow offline access.")
+                        problem = approvalProblem(issue.detail)
                     case "expired", "changed":
                         retryDiscovery = false
                         transaction = nil

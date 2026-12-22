@@ -24,6 +24,9 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(start.relay, true)
         XCTAssertEqual(try step(#"{"waiting":true,"flow":"private"}"#).waiting, true)
         XCTAssertEqual(try step(#"{"resume_flow":"pending"}"#).resumeFlow, "pending")
+        let rejected = try step(#"{"failed_flow":"attempt","resume_error":"client_auth"}"#)
+        XCTAssertEqual(rejected.resumeError, "client_auth")
+        XCTAssertNil(rejected.resumeFlow)
         XCTAssertNil(try step(#"{"status":"unlinked"}"#).relayCallback)
     }
 
