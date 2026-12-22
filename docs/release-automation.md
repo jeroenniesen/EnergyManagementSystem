@@ -15,6 +15,14 @@ Pushing a `vX.Y.Z` tag by hand still works and runs the same jobs. Pre-releases
 (`vX.Y.Z-rc.1`) go to TestFlight and get a package, but never touch the live relay. The two
 checkboxes on Run workflow switch the relay or TestFlight step off for one run.
 
+For changes that need the new relay before clients update, select **Require a healthy relay
+before publishing** with **Roll out the relay** enabled on a stable release. After CI and
+packaging succeed, the workflow creates the tag on the checked commit. The same signed
+relay rollout and external checks must succeed before the package is published and
+TestFlight starts. A failed rollout leaves the previous public release in place. The tag
+remains reserved. Resolve the cause and use **Re-run failed jobs** on that run. Do not
+start another release or move a tag already deployed to production.
+
 Relay deploy (for a release tag) and TestFlight can also be run on their own from Actions, e.g.
 to retry after a failed step.
 
