@@ -7,8 +7,9 @@ for (const width of [320, 390, 768, 820, 1440]) {
     const relay = width === 820;
     const relayURL = "https://relay.smart-energy-manager.com/v1/tibber";
     if (relay) await context.route(relayURL+"/start**", r=>r.fulfill({body:"Tibber approved"}));
-    const origin = "http://localhost:8080";
-    if (local) {
+    const lan = width===320 || relay;
+    const origin = lan ? "http://mini.local:8080" : "http://localhost:8080";
+    if (local || lan) {
       // Model the Mac mini in Chromium without opening a real EMS instance.
       await context.route(origin + "/**", async route => {
         const path = route.request().url().slice(origin.length);
@@ -30,6 +31,13 @@ for (const width of [320, 390, 768, 820, 1440]) {
     await page.route("**/api/settings/tibber-vehicle", async route=>{
       const body=route.request().postDataJSON();
       calls.push(body.action);
+      if (body.action==="begin") {
+        expect(body.client_secret).toBe("unit-secret");
+        expect(body.confirm_http).toBe(lan ? true : undefined);
+      } else {
+        expect(body.client_secret).toBeUndefined();
+        expect(body.confirm_http).toBeUndefined();
+      }
       if (body.action==="begin" && relay) {
         expect(body.via).toBe("relay");
         return route.fulfill({json:{flow:"one",url:relayURL+"/start?state=t",relay:true,check:"012345"}});
@@ -44,7 +52,7 @@ for (const width of [320, 390, 768, 820, 1440]) {
       if(["exchange","discover","poll"].includes(body.action)) return route.fulfill({json:{flow:"one",cars:[{key:"one",name:"Tesla Model Y"}]}});
       if(body.action==="select") linked=true;
       if(body.action==="disconnect") linked=false;
-      return route.fulfill({json:{status:linked?"older":"unlinked",revision:"example",linked,can_submit_secret:true,relay_callback:relay?relayURL+"/return":null,
+      return route.fulfill({json:{status:linked?"older":"unlinked",revision:"example",linked,can_submit_secret:!lan,allow_http_secret:lan,relay_callback:relay?relayURL+"/return":null,
         ...(linked?{name:"Tesla Model Y",pct:0,estimated_pct:5,reported_at:"2026-12-21T12:23:00Z"}:{})}});
     });
     if (width === 390) {
@@ -55,7 +63,7 @@ for (const width of [320, 390, 768, 820, 1440]) {
       await page.getByTestId("notif-bell").click();
       await page.getByTestId("notif-item-42").getByRole("link").click();
     } else {
-      await page.goto((local ? origin : "")+"/#manage/settings/ev");
+      await page.goto((local || lan ? origin : "")+"/#manage/settings/ev");
     }
     const panel=page.locator(".tv-panel");
     await panel.getByText("Verbind met Tibber").click();
@@ -73,10 +81,17 @@ for (const width of [320, 390, 768, 820, 1440]) {
       expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
     };
     await check();
+    const warning=panel.getByRole("note");
+    if (lan) {
+      expect(await page.evaluate(()=>window.isSecureContext)).toBe(false);
+      await expect(warning).toContainText("Onversleutelde verbinding");
+      await expect(panel.getByText("Ga verder",{exact:true})).toHaveCount(0);
+    } else await expect(warning).toHaveCount(0);
     await panel.getByLabel("Client ID").fill("demo");
     await panel.getByLabel("Client Secret",{exact:true}).fill("unit-secret");
-    await panel.getByText("Ga verder").press("Enter");
-    const address = origin + "/tibber-return.html?code=x&state=t";
+    expect(calls).not.toContain("begin");
+    await panel.getByText(lan?"Toch via HTTP versturen":"Ga verder").press("Enter");
+    const address = "http://localhost:8080/tibber-return.html?code=x&state=t";
     if (relay) {
       await expect(panel.getByText("Controlecode · 012345")).toBeVisible();
       await check();
@@ -93,7 +108,7 @@ for (const width of [320, 390, 768, 820, 1440]) {
       await expect.poll(() => reply.isClosed()).toBe(true);
     } else {
       if (width===320) {
-        await panel.getByLabel("Terugkeeradres van Tibber").fill(origin+"/tibber-return.html");
+        await panel.getByLabel("Terugkeeradres van Tibber").fill("http://localhost:8080/tibber-return.html");
         await panel.getByText("Auto’s ophalen").click();
         await expect(panel.getByRole("alert")).toContainText("niet compleet");
       }
