@@ -239,8 +239,8 @@ private struct VehicleWizard: View {
             goalText("Tibber staat deze aanmeldmethode niet toe voor deze client. Controleer de registratie in de Tibber Data API.",
                      "Tibber does not allow this sign-in method for this client. Check the registration in the Tibber Data API.")
         case "client_without_secret":
-            goalText("Tibber weigerde de aanmelding zonder Client Secret. Vul beide gegevens in de EMS-webinterface op de Mac mini in via http://localhost:8080.",
-                     "Tibber rejected sign-in without a Client Secret. Enter both credentials in EMS on the Mac mini at http://localhost:8080.")
+            goalText("Tibber weigerde de aanmelding zonder Client Secret. Vul de Client ID en het Client Secret samen in via de EMS-webinterface.",
+                     "Tibber rejected sign-in without a Client Secret. Enter both the Client ID and Client Secret in the EMS web interface.")
         case "client_rejected":
             goalText("EMS heeft het Client Secret meegestuurd. Tibber heeft de aanmelding geweigerd. Controleer of beide gegevens uit dezelfde actieve registratie komen.",
                      "EMS sent the Client Secret. Tibber rejected sign-in. Check that both credentials belong to the same active registration.")
@@ -416,8 +416,8 @@ private struct VehicleWizard: View {
                         PairingAction(goalText("Simuleer toestemming","Simulate approval")) { run("begin") }
                             .accessibilityIdentifier("tibber.allow")
                     } else {
-                        Text(goalText("Heb je een Client Secret? Open EMS op de Mac mini zelf en vul daar beide gegevens in. Laat het terugkeeradres bij Tibber ongewijzigd.",
-                                      "Have a Client Secret? Open EMS on the Mac mini itself and enter both credentials there. Keep the Tibber redirect URI unchanged."))
+                        Text(goalText("Heb je een Client Secret? Vul beide gegevens in via de EMS-webinterface. Gebruik thuis het lokale adres van je Mac mini of open op de Mini zelf het adres hieronder. Laat het terugkeeradres bij Tibber ongewijzigd.",
+                                      "Have a Client Secret? Enter both credentials in the EMS web interface. At home, use your Mac mini’s local address or open the address below on the Mini itself. Keep the Tibber redirect URI unchanged."))
                         Text(verbatim: "http://localhost:8080/#manage/settings/ev")
                             .font(.footnote.monospaced()).textSelection(.enabled)
                         DisclosureGroup(goalText("Mijn client werkt zonder geheim", "My client works without a secret")) {

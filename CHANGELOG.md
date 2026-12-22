@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.35.2] - 2026-12-22
+
+- Fix the missing Tibber Client Secret field when a local administrator
+  opens EMS at the Mini's private IP address or .local name. HTTP sends
+  the secret unencrypted. EMS warns you and asks for confirmation on each
+  attempt. Prefer HTTPS or localhost on the Mini.
+- On the web and iOS, EMS now distinguishes missing credentials from a
+  rejected sign-in and explains where to enter both values. Clients that
+  work without a secret still have a dedicated option.
+- Tibber continues to manage smart charging. See the [setup guide](docs/vehicle-sources.md).
+
 ## [0.35.1] - 2026-12-22
 
 - Fix Tibber car pairing for clients that require a Client Secret. Enter it
