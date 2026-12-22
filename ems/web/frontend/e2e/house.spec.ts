@@ -226,6 +226,10 @@ for (const width of [390, 1440]) {
       await panel
         .getByRole("button", { name: /Disconnect|Ontkoppelen/ })
         .click();
+      // While HouseSettings reloads, both the panel and the add button
+      // disappear. Check the refreshed layout before closing the page.
+      await expect(panel).toHaveCount(0);
+      await expect(add).toBeVisible();
       await expect(panel).toHaveCount(0);
       expect(attempts).toBe(5);
     },

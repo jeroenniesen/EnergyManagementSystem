@@ -522,10 +522,10 @@ def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
     status = post(c, "status").json()
     assert not status["linked"]
     if scenario == "rejected":
-        assert status["resume_error"] == "client_auth"
+        assert status["resume_error"] == "client_without_secret"
         for _ in range(2):
             assert post(c, "poll", flow=session["flow"], revision=revision).json() == {
-                "detail": "client_auth"
+                "detail": "client_without_secret"
             }
         assert len(setup.requests) == 1
         assert (
@@ -544,8 +544,8 @@ def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
 @pytest.mark.parametrize(
     "status,error,detail",
     [
-        (401, "invalid_client", "client_auth"),
-        (400, "unauthorized_client", "client_auth"),
+        (401, "invalid_client", "client_without_secret"),
+        (400, "unauthorized_client", "client_not_allowed"),
         (400, "invalid_grant", "invalid_grant"),
         (400, "invalid_scope", "permission_missing"),
         (400, "unexpected-sensitive", "consent_failed"),
@@ -599,7 +599,8 @@ def test_secret_needs_localhost_and_loopback(host, peer, allowed):
     )
 
 
-def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_path):
+@pytest.mark.parametrize("rejected", [False, True])
+def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_path, rejected):
     setup.client_secret = "fake-client-secret"
     with TestClient(
         setup.make(), headers=AUTH, base_url="http://localhost:8080", client=("127.0.0.1", 41000)
@@ -616,8 +617,95 @@ def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_pa
         context = dict(flow=session["flow"], revision=revision)
         query = parse_qs(urlsplit(session["url"]).query)
         callback = pairing.CALLBACK + "?state=" + query["state"][0] + "&code=example"
+        if rejected:
+            setup.token_error = (401, "invalid_client")
         options = post(c, "exchange", callback=callback, **context)
-        assert options.json()["cars"]
+        if rejected:
+            assert options.json() == {"detail": "client_rejected"}
+            assert len(setup.requests) == 1
+        else:
+            assert options.json()["cars"]
         assert setup.client_secret not in options.text
         assert post(c, "cancel", **context).is_success
         assert not (tmp_path / "secrets" / "tibber-vehicle.json").exists()
+
+
+@pytest.mark.parametrize(
+    "host,peer,allowed",
+    [
+        ("192.168.50.4", "192.168.50.8", True),
+        ("mini.local", "10.0.1.25", True),
+        ("172.16.0.2", "::ffff:192.168.2.3", True),
+        ("fd00::4", "fd00::1", True),
+        ("127.0.0.1", "127.0.0.1", False),
+        ("localhost", "192.168.50.8", False),
+        ("192.168.50.4", "8.8.8.8", False),
+        ("8.8.8.8", "192.168.50.8", False),
+        ("mini.local.example.org", "192.168.50.8", False),
+        ("mini.local", "not-an-ip", False),
+    ],
+)
+def test_http_secret_uses_lan_peer_and_host(host, peer, allowed):
+    request = SimpleNamespace(
+        url=SimpleNamespace(scheme="http", hostname=host), client=SimpleNamespace(host=peer)
+    )
+    assert pairing.allow_http_secret(request) is allowed
+    request.url.scheme = "https"
+    assert not pairing.allow_http_secret(request)
+
+
+def test_lan_http_confirmation_is_explicit_and_never_remembered(setup, tmp_path, caplog):
+    setup.client_secret = "fake-private&+=/client"
+    with TestClient(
+        setup.make(),
+        headers=AUTH,
+        base_url="http://192.168.50.4:8080",
+        client=("192.168.50.8", 47721),
+    ) as c:
+        c.app.state.installation_live = True
+        status = post(c, "status").json()
+        assert status["allow_http_secret"] and not status["can_submit_secret"]
+        inputs = dict(
+            client_id="sample", client_secret=setup.client_secret, revision=status["revision"]
+        )
+        for flag in ({}, {"confirm_http": False}, {"confirm_http": 1}, {"confirm_http": "true"}):
+            rejected = post(c, "begin", **inputs, **flag)
+            assert rejected.status_code == 409 and rejected.json() == {"detail": "confirm_http"}
+        assert not setup.requests
+        response = post(c, "begin", confirm_http=True, **inputs)
+        session = response.json()
+        assert setup.client_secret not in response.text
+        state = parse_qs(urlsplit(session["url"]).query)["state"][0]
+        context = dict(flow=session["flow"], revision=status["revision"])
+        callback = pairing.CALLBACK + "?state=" + state + "&code=example"
+        options = post(c, "exchange", callback=callback, **context)
+        assert options.json()["cars"]
+        assert setup.client_secret not in options.text + caplog.text
+        assert post(c, "cancel", **context).is_success
+        assert post(c, "begin", **inputs).json() == {"detail": "confirm_http"}
+        c.base_url = "http://public.example.org"
+        assert not post(c, "status").json()["allow_http_secret"]
+        assert post(c, "begin", confirm_http=True, **inputs).json() == {
+            "detail": "secure_connection"
+        }
+        assert not (tmp_path / "secrets" / "tibber-vehicle.json").exists()
+
+
+def test_http_secret_cannot_be_enabled_by_forwarded_headers(setup):
+    with TestClient(
+        setup.make(),
+        headers={**AUTH, "X-Forwarded-For": "192.168.50.8", "X-Forwarded-Proto": "https"},
+        base_url="http://192.168.50.4:8080",
+        client=("8.8.8.8", 47000),
+    ) as c:
+        c.app.state.installation_live = True
+        status = post(c, "status").json()
+        assert not status["allow_http_secret"]
+        assert post(
+            c,
+            "begin",
+            client_id="test",
+            client_secret="example",
+            revision=status["revision"],
+            confirm_http=True,
+        ).json() == {"detail": "secure_connection"}

@@ -86,7 +86,8 @@ async def get(client, suffix, grant):
 
 
 def can_submit_secret(request):
-    # Local administrator checks run first. Never accept credentials over plain LAN HTTP.
+    # The original permission is only for TLS or direct loopback. Older clients
+    # must not silently opt into the separate LAN HTTP flow.
     if request.url.scheme == "https":
         return True
     if not request.client or request.url.hostname not in ("localhost", "127.0.0.1", "::1"):
@@ -97,7 +98,37 @@ def can_submit_secret(request):
         return False
 
 
-def token_failure(response):
+_LAN_NETWORKS = tuple(
+    ipaddress.ip_network(block)
+    for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+
+def _lan_address(ip):
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or any(ip in block for block in _LAN_NETWORKS)
+
+
+def allow_http_secret(request):
+    # Use the socket peer, never forwarding headers. A local name alone is
+    # insufficient. The route has already excluded remote and device sessions.
+    if request.url.scheme != "http" or not request.client:
+        return False
+    try:
+        peer = ipaddress.ip_address(request.client.host)
+    except ValueError:
+        return False
+    if not (_lan_address(peer) or peer.is_loopback):
+        return False
+    host = (request.url.hostname or "").rstrip(".")
+    try:
+        return _lan_address(ipaddress.ip_address(host))
+    except ValueError:
+        return host.endswith(".local")
+
+
+def token_failure(response, *, sent_secret):
     # Only expose known categories. OAuth error descriptions can echo credentials.
     if response.status_code == 429:
         return "exchange_limited"
@@ -107,8 +138,10 @@ def token_failure(response):
         payload = response.json()
         if isinstance(payload, dict):
             error = payload.get("error")
-            if error in ("invalid_client", "unauthorized_client"):
-                return "client_auth"
+            if error == "invalid_client":
+                return "client_rejected" if sent_secret else "client_without_secret"
+            if error == "unauthorized_client":
+                return "client_not_allowed"
             if error == "invalid_scope":
                 return "permission_missing"
             if error == "invalid_grant":
@@ -292,7 +325,8 @@ class Pairing:
         )
         if not response.is_success:
             raise HTTPException(
-                409 if response.status_code in (400, 401, 403) else 502, token_failure(response)
+                409 if response.status_code in (400, 401, 403) else 502,
+                token_failure(response, sent_secret=bool(credentials)),
             )
         tokens = response.json()
         try:
@@ -417,6 +451,7 @@ def register(app, ctx, legacy, audit):
             return {
                 **resume,
                 "can_submit_secret": can_submit_secret(request),
+                "allow_http_secret": allow_http_secret(request),
                 **monitor.details(datetime.now(UTC)),
                 "name": monitor.name,
                 "relay_callback": RELAY_CALLBACK if enrolled(manager) else None,
@@ -447,7 +482,9 @@ def register(app, ctx, legacy, audit):
             if action == "begin":
                 secret = body.get("client_secret")
                 if secret is not None:
-                    require(can_submit_secret(request), "secure_connection", 409)
+                    if not can_submit_secret(request):
+                        require(allow_http_secret(request), "secure_connection", 409)
+                        require(body.get("confirm_http") is True, "confirm_http", 409)
                     require(
                         isinstance(secret, str) and re.fullmatch(r"[!-~]{1,1024}", secret),
                         "invalid_secret",
