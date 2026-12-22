@@ -1,5 +1,6 @@
 """Read only the explicitly selected Home Assistant car battery sensor."""
 
+import hashlib
 import re
 from collections.abc import Mapping
 
@@ -24,6 +25,7 @@ class HomeAssistantVehicle:
         self.url = normalize_ha_url(url)
         if not isinstance(token, str) or not token.strip():
             raise ValueError("Home Assistant access missing")
+        self.trial_identity = hashlib.sha256(f"{self.url}#{self.entity}".encode()).hexdigest()
         self._token = token
 
     async def read(self) -> VehicleLevel:

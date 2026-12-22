@@ -145,6 +145,20 @@ def _events(now, zone, projection, inputs, plan):
     return events
 
 
+def reserved(inputs, projection):
+    home = {p.start.astimezone(UTC): p for p in projection["projected"]}
+    if inputs:
+        # Keep the existing home plan, including fixed discharge to the house.
+        # The trial cannot use the battery to charge the car.
+        inputs = inputs | {
+            "quarters": [
+                q | {"blocked": True} if not (p := home.get(q["start"])) or p.battery_w > 0 else q
+                for q in inputs["quarters"]
+            ]
+        }
+    return inputs
+
+
 def forecast(now, zone, projection, car_state, inputs, charger):
     """Return only resident-facing forecast values, never credentials, IPs or raw readings."""
     if not projection or not projection["projected"] or projection["current_soc"] is None:
@@ -182,16 +196,7 @@ def forecast(now, zone, projection, car_state, inputs, charger):
         or notice in {"soc", "paused", "unknown", "charger", "departure"}
     ):
         inputs = {}
-    home = {p.start.astimezone(UTC): p for p in projection["projected"]}
-    if inputs:
-        # Keep the existing home plan, including fixed discharge to the house.
-        # The trial cannot use the battery to charge the car.
-        inputs = inputs | {
-            "quarters": [
-                q | {"blocked": True} if not (p := home.get(q["start"])) or p.battery_w > 0 else q
-                for q in inputs["quarters"]
-            ]
-        }
+    inputs = reserved(inputs, projection)
     modes = evaluate_reserved(inputs) if inputs else {"home": None}
     complete = bool(
         inputs
@@ -345,7 +350,9 @@ class HouseholdTrial:
                 self.remember(result)
                 self._snapshot = snapshot
                 if evidence is not None and result and inputs and car.get("journey"):
-                    evidence.update(inputs=inputs, existing=car["journey"]["recommended"],
+                    evidence.update(inputs=inputs, reserved=reserved(inputs, projection),
+                                    revision=car.get("trip_revision"),
+                                    existing=car["journey"]["recommended"],
                                     source=(car.get("soc") or {}).get("source"))
                 return result
         except Exception:

@@ -14,6 +14,28 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(s.changes(for: .car, winter: true), ["ev.tibber_smart_charging": .bool(true)])
     }
 
+    func testSavedTrialAndActualReceipt() throws {
+        let json = #"""
+        {"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":true,"meter":true,
+         "reader":true,"balancing":true,"active":{"start":"a","departure":"b","target":80,"soc":40,
+         "restored":true,"scenarios":[{"sun_pct":50,"complete":false,"windows":[],"home_kwh":2,
+         "generation_kwh":4,"battery_kwh":1,"solar_kwh":1,"grid_kwh":20}]},
+         "sessions":[{"departure":"c","target":80,"reached":"d","level_pct":81,
+         "measured_windows":[{"start":"e","end":"f","solar":true}],
+         "receipt":{"state":"matched","joulo_wh":20000,"transactions":2,"fee":0,"cost":230}}]}}
+        """#
+        let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
+        let active = try XCTUnwrap(car.parallel?.active)
+        XCTAssertTrue(active.restored)
+        XCTAssertEqual(active.scenarios.first?.sunPct, 50)
+        XCTAssertNil(active.scenarios.first?.costEur)
+        let session = try XCTUnwrap(car.parallel?.sessions.first)
+        XCTAssertEqual(session.receipt?.fee, 0)
+        XCTAssertEqual(session.receipt?.jouloWh, 20000)
+        XCTAssertEqual(session.measuredWindows?.first?.solar, true)
+        XCTAssertFalse(session.comparable)
+    }
+
     func testTibberRelaySteps() throws {
         func step(_ json: String) throws -> TibberVehicleStatus {
             try JSONDecoder.ems.decode(TibberVehicleStatus.self, from: Data(json.utf8))

@@ -1521,6 +1521,81 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testChargingTrialPortrait() throws {
+        try exerciseTrial(wide: false)
+    }
+
+    @MainActor
+    func testChargingTrialLandscape() throws {
+        try exerciseTrial(wide: true)
+    }
+
+    @MainActor
+    private func exerciseTrial(wide: Bool) throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_CAR_TRIAL"] = #"""
+        {"declared":true,"source":"tibber","tracking":true,"reader":true,"meter":true,"balancing":true,
+         "active":{"start":"2026-06-29T12:00:00Z","departure":"2026-06-30T06:00:00Z","target":80,"soc":55,
+          "restored":true,"scenarios":[{"sun_pct":100,"complete":true,"generation_kwh":10,"home_kwh":3,
+          "battery_kwh":1,"solar_kwh":6,"grid_kwh":14,"cost_eur":3.55,
+          "windows":[{"start":"2026-06-29T13:00:00Z","end":"2026-06-29T15:00:00Z","solar":true}]},
+          {"sun_pct":0,"complete":false,"windows":[],"generation_kwh":0,"home_kwh":0,
+          "battery_kwh":0,"solar_kwh":0,"grid_kwh":15}]},
+         "sessions":[{"start":"2026-06-27T18:00:00Z","departure":"2026-06-28T05:00:00Z","target":80,
+          "measured_eur":7.6,"planned_eur":7.2,"charger_kwh":38,"measured_kwh":38,"planned_kwh":38,
+          "measured_start":"2026-06-27T20:00:00Z","planned_start":"2026-06-28T00:00:00Z",
+          "measured_solar":0,"planned_solar":0,"reached":"2026-06-28T04:30:00Z",
+          "measured_windows":[{"start":"2026-06-27T20:00:00Z","end":"2026-06-28T00:00:00Z","solar":false}],
+          "planned_windows":[{"start":"2026-06-28T00:00:00Z","end":"2026-06-28T04:00:00Z","solar":false}]}]}
+        """#
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let poses = [("Phone", []), ("Landscape", []), ("Open", ["-UITestDivision","-UITestFlat"]),
+                     ("OpenPortrait", ["-UITestDivision","-UITestFlat","-UITestHorizontal"]),
+                     ("Book", ["-UITestDivision"]), ("Table", ["-UITestDivision","-UITestHorizontal"]),
+                     ("Narrow", ["-UITestDivision","-UITestNarrowPane"])]
+        for (pose, flags) in poses where ["Open","Book","Landscape"].contains(pose) == wide {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            XCUIDevice.shared.orientation = .portrait
+            app.launch()
+            let car = tabButton(app, "Car")
+            XCTAssertTrue(car.waitForExistence(timeout: 10), pose)
+            XCUIDevice.shared.orientation = wide ? .landscapeLeft : .portrait
+            let orientation = NSPredicate { object, _ in
+                guard let frame = (object as? XCUIApplication)?.frame else { return false }
+                return (frame.width > frame.height) == wide
+            }
+            let ready = XCTNSPredicateExpectation(predicate: orientation, object: app)
+            let rotated = XCTWaiter.wait(for: [ready], timeout: 4) == .completed
+            if wide && !rotated && app.frame.width >= 450 && app.frame.height < 720 {
+                throw XCTSkip("This Duo simulator stays in portrait. Exercise the wide layouts on a rotating simulator.")
+            }
+            XCTAssertTrue(rotated, pose)
+            car.tap()
+            if (pose == "Book" || pose == "Open") && app.frame.width >= 850 {
+                let left = app.buttons["car.journey.compare"].firstMatch
+                let right = app.buttons["Trial plan"].firstMatch
+                XCTAssertTrue(right.waitForExistence(timeout: 6))
+                XCTAssertLessThan(left.frame.maxX, right.frame.minX, pose)
+            }
+            for title in ["Trial plan","0%","Checks","Compare"] {
+                let key = app.buttons[title].firstMatch
+                guard key.waitForExistence(timeout: 6) else { return XCTFail(pose + " " + title) }
+                key.tap()
+                if title == "0%" {
+                    XCTAssertTrue(app.staticTexts["Target out of reach in this scenario"].firstMatch.waitForExistence(timeout: 3), pose)
+                }
+            }
+            XCTAssertTrue(app.buttons["Times"].firstMatch.exists, pose)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Trial-" + pose
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testJourneyPreview() {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

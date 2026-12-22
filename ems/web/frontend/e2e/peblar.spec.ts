@@ -73,3 +73,45 @@ test("comparison selects a departure without issuing commands", async ({ page })
   await expect(panel).toContainText("Tibber Data");
   expect(calls).toEqual([]);
 });
+
+test("trial preserves the plan across postures, with separate actual ERE and no writes", async ({page})=>{
+  const start="2026-12-19T13:00:00Z",departure="2026-12-20T06:00:00Z";
+  const windows=[{start,end:"2026-12-19T14:00:00Z",solar:true}];
+  const scenarios=[100,0,50,125].map(sun_pct=>({sun_pct,complete:sun_pct!==0,windows,
+    generation_kwh:10,home_kwh:2,battery_kwh:1,solar_kwh:5,grid_kwh:4,cost_eur:1.75}));
+  const active={start,departure,target:80,soc:40,restored:true,scenarios};
+  const session={start,departure,target:80,reached:windows[0].end,measured_eur:4.15,planned_eur:3.55,
+    measured_kwh:9,planned_kwh:9,measured_solar:2,planned_solar:5,measured_windows:windows,
+    planned_windows:windows,charger_kwh:9,receipt:{state:"matched",joulo_wh:9000,fee:90,cost:300,transactions:2}};
+  const parallel={declared:true,tracking:true,meter:true,reader:true,source:"tibber",balancing:true,
+    active,sessions:[session]};
+  const writes:string[]=[];
+  page.on("request",r=>{if(r.method()!=="GET"&&r.url().includes("/api/car/")) writes.push(r.url())});
+  await page.route("**/api/car/plan",r=>r.fulfill({json:{enabled:true,needs_anchor:true,parallel,
+    tibber_vehicle:{pct:41,reported_at:"2020-01-01T00:00:00Z",status:"current"},
+    charging_costs:{status:"online",months:[],access:"unknown"}}}));
+  await page.goto("/");
+  await page.getByTestId("nav-car").click();
+  const panel=page.getByRole("region",{name:"Laadproef"});
+  await expect(panel).toContainText("2,10");
+  const click=(name:string)=>panel.getByRole("button",{name,exact:true}).click();
+  await click("Tijden");
+  await expect(panel.locator(".trial-bands i")).toHaveCount(2);
+  await click("Proefplan");
+  await click("0%");
+  await expect(panel).toContainText("Doel niet haalbaar");
+  await expect(panel).not.toContainText("Joulo");
+  for (const [width,height] of [[320,720],[393,852],[368,742],[742,368],[630,980],[980,630],[884,720],[755,590],[1280,920]]) {
+    await page.setViewportSize({width,height});
+    await expect(panel).toContainText("Rekenvoorbeeld");
+    expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await click("Terug naar het vaste plan");
+  await expect(panel).toContainText("1,75");
+  await click("Controle");
+  await expect(panel).toContainText("Laatst bekend");
+  await expect(panel).toContainText("2 registraties");
+  await click("Vergelijk");
+  await expect(panel).toContainText("0,60");
+  expect(writes).toEqual([]);
+});

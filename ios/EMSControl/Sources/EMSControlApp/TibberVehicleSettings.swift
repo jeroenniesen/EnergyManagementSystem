@@ -38,12 +38,21 @@ private struct PairingAction: View {
 
 private let callbackAddress = "http://localhost:8080/tibber-return.html"
 
+extension TibberVehicleStatus {
+    var currentForTrial: Bool {
+        guard status == "current", fresh != false, let date = reportedAt.flatMap(ISOTimestamp.parse) else { return false }
+        return (-5...900).contains(Date().timeIntervalSince(date))
+    }
+}
+
 struct TibberVehicleReading: View {
     let value: TibberVehicleStatus
     var hideConnected = false
+    var checkAge = false
+    private var current: Bool { checkAge ? value.currentForTrial : value.status == "current" }
 
     private var message: String {
-        switch value.status {
+        switch value.status == "current" && !current ? "older" : value.status {
         case "current": goalText("Verbonden", "Connected")
         case "older": goalText("Je auto kan slapen. EMS wacht op Tibber voor een nieuw plan.",
                               "Your car may be asleep. EMS is waiting for Tibber before planning.")
@@ -61,7 +70,7 @@ struct TibberVehicleReading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let level = value.pct {
-                Text("\(level.formatted())% · \(value.status == "current" ? "Tibber" : goalText("Laatst bekend", "Last known"))")
+                Text("\(level.formatted())% · \(current ? "Tibber" : goalText("Laatst bekend", "Last known"))")
                     .font(.headline).monospacedDigit()
             }
             if let stamp = value.reportedAt.flatMap(ISOTimestamp.parse) {
@@ -73,7 +82,7 @@ struct TibberVehicleReading: View {
                 Label(goalText("Schatting met Peblar", "Peblar estimate") + " · \(estimate.formatted())%",
                       systemImage: "bolt.car").font(.subheadline)
             }
-            if !hideConnected || value.status != "current" { Text(message).font(.subheadline) }
+            if !hideConnected || !current { Text(message).font(.subheadline) }
         }.fixedSize(horizontal: false, vertical: true)
     }
 }

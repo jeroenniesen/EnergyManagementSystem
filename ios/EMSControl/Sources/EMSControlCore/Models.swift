@@ -2248,6 +2248,29 @@ public struct CarJourney: Codable, Equatable, Sendable {
 }
 
 public struct CarComparison: Codable, Equatable, Sendable {
+    public struct Span: Codable, Equatable, Sendable {
+        public let start, end: String
+        public let solar: Bool
+    }
+    public struct Scenario: Codable, Equatable, Sendable {
+        public let sunPct: Int
+        public let complete: Bool
+        public let costEur: Double?
+        public let solarKwh, gridKwh, generationKwh, homeKwh, batteryKwh: Double
+        public let windows: [Span]
+    }
+    public struct Active: Codable, Equatable, Sendable {
+        public let start, departure: String
+        public let reached: String?
+        public let soc, target: Double
+        public let restored: Bool
+        public let scenarios: [Scenario]
+    }
+    public struct Receipt: Codable, Equatable, Sendable {
+        public let state: String
+        public let fee, cost, jouloWh, transactions: Int?
+    }
+    public let active: Active?
     public struct Session: Codable, Equatable, Sendable, Identifiable {
         public var id: String { departure }
         public let departure: String
@@ -2256,6 +2279,11 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let measuredEur, plannedEur, measuredKwh, plannedKwh: Double?
         public let measuredSolar, plannedSolar: Double?
         public let measuredStart, plannedStart: String?
+        public let start, reached, levelAt: String?
+        public let levelPct, chargerKwh: Double?
+        public let measuredWindows, plannedWindows: [Span]?
+        public let restored: Bool?
+        public let receipt: Receipt?
         public var comparable: Bool { reason == nil && measuredEur != nil && plannedEur != nil }
     }
     public let needsReadOnly: Bool?

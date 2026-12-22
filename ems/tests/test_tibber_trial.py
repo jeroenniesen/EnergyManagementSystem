@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ems.tests.test_car_plan_api import _app
-from ems.tibber_trial import KEY, ParallelTrial, freeze, score
+from ems.tibber_trial import ACTIVE_KEY, KEY, ParallelTrial, freeze, score
 
 T = datetime(2026, 12, 21, 12, tzinfo=UTC)
 
@@ -136,7 +136,8 @@ def test_requires_declaration_and_unchanged_plug():
         monitor.latest.total_wh += 1000
         for i in range(5, 31, 5):
             await tick(at(i))
-        storage.set_many.assert_awaited_once()
+        assert sum(KEY in call.args[0] for call in storage.set_many.await_args_list) == 1
+        assert storage.set_many.call_args.kwargs["remove"] == (ACTIVE_KEY,)
         saved = storage.set_many.call_args.args[0][KEY]
         assert saved[0]["reason"] == ("changed" if interrupt else None)
         assert ParallelTrial(saved).summary() == shadow.summary()
@@ -187,3 +188,241 @@ def test_real_monitor_detects_connection_break():
         assert monitor.connection_epoch != first
 
     asyncio.run(simulate())
+
+
+@pytest.mark.parametrize(
+    "event", ["normal", "gap", "reset", "car", "replug", "goal", "trip", "cancel", "stale"]
+)
+def test_restart_in_sqlite_without_another_forecast(tmp_path, event):
+    from ems.storage.settings import SettingsStore
+
+    async def simulate():
+        store = SettingsStore(str(tmp_path / "data.sqlite"), table="runtime_state")
+        await store.init()
+        history = AsyncMock()
+        history.car_trip_state.return_value = (None, 2)
+        history.raw_between.return_value = rows()
+        vehicle = SimpleNamespace(
+            reader=SimpleNamespace(trial_identity="private-vehicle-id"),
+            snapshot=lambda t, _: (
+                dict(source="tibber", anchor_ts=t.isoformat(), soc_pct=78 if t == T else 80),
+                None,
+            ),
+        )
+        ctx = SimpleNamespace(
+            store=history,
+            vehicle=vehicle,
+            settings_cache={
+                "ev.advice_enabled": True,
+                "meters.car_ip": "local-meter",
+                "ev.soc_source": "tibber",
+                "ev.tibber_smart_charging": True,
+            },
+        )
+        monitor = SimpleNamespace(
+            connection_epoch=8,
+            latest=SimpleNamespace(total_wh=6000),
+            log=SimpleNamespace(start=T.isoformat()),
+            snapshot=lambda *_: dict(
+                state="connected", age_s=5, session_wh=monitor.latest.total_wh - 6000
+            ),
+        )
+        trial, inputs = example()
+        comparison = ParallelTrial()
+        evidence = dict(inputs=inputs, source="tibber", revision=1)
+        await comparison.tick(ctx, monitor, store, T, trial, evidence)
+        assert not comparison.active
+        evidence["revision"] = 2
+        await comparison.tick(ctx, monitor, store, T, trial, evidence)
+        monitor.latest.total_wh = 7000
+        await comparison.tick(ctx, monitor, store, at(5), None, {})
+        saved = (await store.all())[ACTIVE_KEY]
+        assert "private-vehicle-id" not in str(saved) and "local-meter" not in str(saved)
+        assert not ParallelTrial(active=saved | {"rates": []}).active
+        assert not ParallelTrial(active=saved | {"latest": 2}).active
+        await store.close()
+        store = SettingsStore(str(tmp_path / "data.sqlite"), table="runtime_state")
+        restored = ParallelTrial(active=(await store.all())[ACTIVE_KEY])
+        assert restored.active and not restored.summary()["tracking"]
+        monitor.connection_epoch = 1
+        monitor.at = None
+        await restored.tick(ctx, monitor, store, at(6), None, {})
+        assert restored.restoring
+        monitor.at = at(7)
+        vehicle.reader.trial_identity = None
+        await restored.tick(ctx, monitor, store, at(7), None, {})
+        assert restored.restoring
+        vehicle.reader.trial_identity = "private-vehicle-id"
+        if event == "replug":
+            monitor.connection_epoch = 2
+        if event == "car":
+            vehicle.reader.trial_identity = "other"
+        if event == "trip":
+            history.car_trip_state.return_value = (None, 3)
+        if event == "goal":
+            vehicle.snapshot = lambda *_: (None, "expired")
+        if event == "stale":
+            vehicle.error = "offline"
+        if event == "reset":
+            monitor.latest.total_wh = 6500
+        if event == "cancel":
+            await restored.cancel(store)
+            assert not restored.active and not await store.all()
+            await store.close()
+            return
+        for i in range(15 if event == "gap" else 10, 32, 5):
+            await restored.tick(ctx, monitor, store, at(i), None, {})
+            if event == "normal" and i == 10:
+                assert restored.summary()["active"]["restored"]
+        state = await store.all()
+        await store.close()
+        assert ACTIVE_KEY not in state
+        (record,) = state[KEY]
+        assert record["reason"] == {
+            "normal": None,
+            "gap": "gap",
+            "reset": "gap",
+            "goal": "goal",
+            "stale": "goal",
+        }.get(event, "changed")
+        if event != "normal":
+            assert record["planned_eur"] is None
+            return
+        assert record["measured_eur"] == 0.48 and record["planned_eur"] == 0.25
+        assert record["reached"] == at(5).isoformat()
+        assert len(record["measured_windows"]) == len(record["planned_windows"]) == 1
+        row = dict(
+            start=T.isoformat(),
+            end=at(33).isoformat(),
+            charger_wh=1000,
+            joulo_wh=999,
+            fee=12,
+            cost=35,
+            state="matched",
+            transactions=2,
+        )
+        report = dict(status="online", months=[dict(sessions=[row])])
+
+        def result():
+            return restored.summary(report)["sessions"][0]
+
+        assert result()["receipt"]["transactions"] == 2
+        report["months"].append({})
+        assert result()["receipt"]["transactions"] == 2
+        row["end"] = None
+        assert result()["receipt"] is None
+        row["end"] = at(33).isoformat()
+        assert "receipt" not in restored.summary()["sessions"][0]
+        assert "plug_start" not in result()
+        for key, value in (
+            ("start", at(2).isoformat()),
+            ("end", at(21).isoformat()),
+            ("charger_wh", 2000),
+        ):
+            original = row[key]
+            row[key] = value
+            assert result()["receipt"] is None
+            row[key] = original
+        report["status"] = "offline"
+        assert result()["receipt"] is None
+
+    asyncio.run(simulate())
+
+
+def test_what_if_preserves_home_reservations_and_original_advice():
+    from copy import deepcopy
+
+    from ems.household_trial import reserved
+    from ems.tests.test_household_trial import fixture
+    from ems.trial_evidence import scenarios
+
+    projection, _, inputs, _ = fixture()
+    snapshot = deepcopy(inputs)
+    by_sun = {s["sun_pct"]: s for s in scenarios(reserved(inputs, projection))}
+    assert by_sun.keys() == {0, 50, 100, 125}
+    assert by_sun[0]["solar_kwh"] == 0 and by_sun[100]["solar_kwh"] == 1
+    assert by_sun[0]["cost_eur"] > by_sun[100]["cost_eur"]
+    assert by_sun[100]["windows"][0]["solar"]
+    for p in projection["projected"]:
+        p.battery_w = 200
+    assert all(
+        not s["complete"] and s["cost_eur"] is None for s in scenarios(reserved(inputs, projection))
+    )
+    assert inputs == snapshot
+
+
+def test_frozen_plan_between_quarters_restores_identical_windows():
+    from ems.household_trial import forecast, reserved
+    from ems.tests.test_household_trial import NOW, SITE, fixture
+    from ems.trial_evidence import Checkpoint, checkpoint, scenarios
+
+    projection, car, inputs, charger = fixture(power=-1000)
+    now = NOW + timedelta(minutes=3, seconds=12)
+    inputs["now"] = now
+    trial = forecast(now, SITE, projection, car, inputs, charger)
+    run = freeze(trial, inputs, now, 0, "0" * 64)
+    run.update(
+        latest=0, soc=50, scenarios=scenarios(reserved(inputs, projection), trial["plans"][0])
+    )
+    restored = Checkpoint.model_validate(checkpoint(run)).resume()
+    original = restored["scenarios"][0]
+    assert original["sun_pct"] == 100 and original["battery_kwh"] == 0.25
+    assert [
+        (datetime.fromisoformat(w["start"]), datetime.fromisoformat(w["end"]))
+        for w in original["windows"]
+    ] == [(a, b) for a, b, _ in restored["windows"]]
+    assert restored["windows"] == run["windows"]
+
+
+@pytest.mark.parametrize("role,visible", [("reader", False), ("user", True)])
+def test_receipt_requires_operate_permission(tmp_path, role, visible):
+    from ems.charger_monitor import Monitor
+    from ems.storage.settings import SettingsStore
+    from ems.tests.test_car_plan_api import _skip_today_auth_app
+
+    app, username, password = _skip_today_auth_app(tmp_path, "trial", role)
+
+    async def seed():
+        settings = SettingsStore(str(tmp_path / "ems.sqlite"))
+        await settings.init()
+        await settings.set_many({"ev.tibber_smart_charging": True})
+        await settings.close()
+
+    asyncio.run(seed())
+    with TestClient(app) as client:
+        app.state.charger = Monitor(None, None, None)
+        app.state.ev_comparison = ParallelTrial(
+            [
+                dict(
+                    departure=at(30).isoformat(),
+                    target=80,
+                    plug_start=T.isoformat(),
+                    charger_kwh=1.0,
+                )
+            ]
+        )
+        charge = dict(
+            start=T.isoformat(),
+            end=at(35).isoformat(),
+            state="matched",
+            charger_wh=1000,
+            transactions=2,
+            fee=44,
+            cost=63,
+            joulo_wh=1000,
+        )
+        app.state.charge_report = SimpleNamespace(
+            snapshot=lambda _: dict(status="online", months=[{"sessions": [charge]}])
+        )
+        login = client.post("/api/auth/login", json={"username": username, "password": password})
+        response = client.get(
+            "/api/car/plan", headers={"Authorization": f"Bearer {login.json()['token']}"}
+        )
+        assert response.is_success
+        payload = response.json()
+        (row,) = payload["parallel"]["sessions"]
+        assert ("receipt" in row) == visible
+        assert ("charging_costs" in payload) == visible
+        assert "plug_start" not in row
+        if visible:
+            assert row["receipt"]["fee"] == 44

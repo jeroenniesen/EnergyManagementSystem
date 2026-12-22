@@ -5,7 +5,16 @@ import { useReadingAge } from "./ChargerCard";
 import { TibberReading } from "./TibberVehicle";
 import "./carTrial.css";
 
+type Span = {start:string; end:string; solar:boolean};
+type Scenario = {
+  sun_pct:number; complete:boolean; cost_eur:number|null; windows:Span[];
+  home_kwh:number; battery_kwh:number; generation_kwh:number; solar_kwh:number; grid_kwh:number;
+};
+type Active = {start:string; departure:string; soc:number; target:number; restored:boolean; reached?:string|null; scenarios:Scenario[]};
 type Session = {
+  start?:string|null; reached?:string|null; level_at?:string|null; level_pct?:number|null; restored?:boolean;
+  measured_windows?:Span[]|null; planned_windows?:Span[]|null; charger_kwh?:number|null;
+  receipt?:{state:string; joulo_wh:number|null; fee:number|null; cost:number|null; transactions:number}|null;
   departure: string; target: number; reason: string | null;
   measured_eur: number | null; planned_eur: number | null;
   measured_kwh: number | null; planned_kwh: number | null;
@@ -13,6 +22,7 @@ type Session = {
   measured_start: string | null; planned_start: string | null;
 };
 export type Parallel = {
+  active?:Active|null;
   source: string; declared: boolean; tracking: boolean; meter: boolean;
   needs_read_only?: boolean; reader: boolean; balancing: boolean; fuse?: string; sessions: Session[];
 };
@@ -34,25 +44,30 @@ function Amount({label, value, max}: {label:string; value:number; max:number}) {
     {max>0 && <div className="trial-track"><i style={{width:100*value/max+"%"}}/></div>}</div>;
 }
 export function CarTrial({data,settings}:{data:CarPlanResp;settings?:()=>void}) {
-  const [detail,choose] = useState("");
-  const [links,show] = useState(false);
+  const [detail,choose] = useState<string|null>(null);
+  const [tab,setTab] = useState(0);
+  const links=tab===2;
   const c=data.charger;
   const {fresh}=useReadingAge(c);
   const p=data.parallel;
   if (!p) return null;
   const when=(s:string)=>new Date(s).toLocaleString(locale(),{timeZone:data.time_zone, weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-  const one=p.sessions.find(r=>r.departure===detail);
+  const one=p.sessions.find(r=>r.departure===(detail??p.sessions[0]?.departure));
   const rows=(one?[one]:p.sessions).filter(r=>!r.reason && r.measured_eur!=null && r.planned_eur!=null);
   const tibber=rows.reduce((v,r)=>v+r.measured_eur!,0);
   const ems=rows.reduce((v,r)=>v+r.planned_eur!,0);
   const max=Math.min(tibber,ems)<0?0:Math.max(tibber,ems);
   const diff=Math.round((tibber-ems)*100)/100;
   const live=c && fresh && !c.warning && ["charging","connected","unplugged"].includes(c.state);
+  const vehicle=p.source==="tibber"?data.tibber_vehicle:undefined;
+  const age=Date.now()-Date.parse(vehicle?.reported_at??"");
+  const old=vehicle && (vehicle.fresh===false || age>900000 || vehicle.status!=="current");
   const needed = !p.declared ? tr("Gebruik je Slim laden via Tibber? Bevestig dit bij Auto in Instellingen.", "Using Tibber Smart Charging? Confirm under Car in Settings.")
     : !data.enabled ? tr("Zet laadadvies aan.", "Enable charging advice.")
     : p.needs_read_only ? tr("Zet de Peblar REST API op Alleen lezen. EMS stuurt geen token zolang schrijftoegang aanstaat.", "Select ReadOnly in the Peblar REST API. EMS withholds the token when writes are enabled.")
     : !live ? tr("Wachten op de laadpaal.", "Waiting for the charger.")
     : !p.meter ? tr("Koppel een aparte autometer.", "Connect a separate car meter.")
+    : old ? tr("We wachten op een nieuwe meting van Tibber. Je hoeft niets in te vullen.","Waiting for a new Tibber reading. No manual entry needed.")
     : p.source==="manual" || !data.soc?.source_label || data.soc.stale ? tr("Een actuele, automatische accustand is nodig.", "A fresh automatic battery reading is required.")
     : c.state==="unplugged" ? tr("Sluit de auto aan.", "Plug in your car.")
     : !p.fuse || p.fuse==="unset" ? tr("Controleer de hoofdzekering in Mijn huis.", "Check the main fuse in My home.")
@@ -61,31 +76,48 @@ export function CarTrial({data,settings}:{data:CarPlanResp;settings?:()=>void}) 
   return <section className="ev-trial" aria-label={tr("Laadproef","Charging trial")}>
     <div className="ride-between">
       <strong>{links?tr("Koppelingen","Connections"):tr("Vergelijk met Tibber","Compare with Tibber")}</strong>
-      <button type="button" aria-expanded={links} onClick={()=>show(!links)}>{links?tr("Terug","Back"):tr("Koppelen","Connect")}</button>
+      <button type="button" aria-expanded={links} onClick={()=>setTab(links?0:2)}>{links?tr("Terug","Back"):tr("Koppelen","Connect")}</button>
     </div>
-    {links ? <>
+    {p.declared && <>
+      <small>{tr("Tibber stuurt het laden · EMS kijkt mee","Tibber controls charging · EMS observes")}</small>
+      <Choices labels={[tr("Vergelijk","Compare"),tr("Proefplan","Trial plan"),tr("Controle","Checks")]} index={tab} select={setTab}/>
+    </>}
+    {p.declared && tab===1 ? p.active ? <Preview key={p.active.start} plan={p.active} when={when}/> :
+      <p>{tr("EMS legt het plan vast vóór de eerste laadstap. Daarna kun je hier zien wat meer of minder zon zou betekenen.","EMS saves the plan before charging starts. Then you can explore how sunlight changes the plan.")}</p>
+    : links ? <>
       <div>{c?.label ?? tr("Laadpaal","Charger")} · {live?tr("Alleen lezen","Read only"):tr("Geen meting","No reading")}</div>
       {!live && <small>{tr("Controleer op de EMS-server het adres, het token en de leesmodus van de laadpaal.","Check the charger address, token and read-only mode on the EMS server.")}</small>}
-      {data.tibber_vehicle ? <TibberReading value={data.tibber_vehicle}/> : <>
+      {vehicle ? <TibberReading value={old && vehicle.status==="current"?{...vehicle,status:"older"}:vehicle}/> : <>
       <div>{tr("Accustand","Battery")} · {data.soc?.source_label ?? (p.source==="manual"?tr("Handmatig","Manual"):tr("Geen meting","No reading"))}
         {data.soc?.anchor_ts && " · "+when(data.soc.anchor_ts)}</div>
       <small>{tr("Kies Tibber Data of Home Assistant bij Instellingen → Auto en laden.","Choose Tibber Data or Home Assistant in Settings → Car and charging.")}</small>
       </>}
+      {vehicle?.checked_at && <small>{tr("Laatst gecontroleerd","Last checked")} · {when(vehicle.checked_at)}</small>}
+      {live && <div>{tr("Laadkabel","Cable")} · {c.state==="unplugged"?tr("Los","Unplugged"):tr("Aangesloten","Connected")}</div>}
       <div>{tr("Hoofdzekering","Main fuse")} · {p.fuse && p.fuse!=="unset"?p.fuse:"—"}</div>
       <small>{p.balancing?tr("Load balancing opgegeven. De laadpaal regelt de stroom.","Load balancing declared. The charger controls the current."):tr("Geen load balancing opgegeven.","Load balancing not declared.")}</small>
+      {p.active && <strong>{p.active.restored?tr("Proef hervat","Trial resumed"):tr("Plan vastgelegd","Plan saved")} · {when(p.active.start)}</strong>}
+      <small>{tr("Na een herstart controleert EMS de auto, het doel en de meterstanden. Bij twijfel vervalt de vergelijking.","After a restart EMS checks the car, goal and meters. Uncertain trials are excluded.")}</small>
+      {(one??p.sessions[0]) && <Meters row={one??p.sessions[0]} when={when} label={c?.label}/>}
       {settings && <button type="button" onClick={settings}>{tr("Auto-instellingen","Car settings")}</button>}
     </> : <>
+      {p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
+        <p>{tr("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.","After departure, see when your car charged and when EMS would have charged.")}</p>
+        <button onClick={()=>setTab(1)}>{tr("Bekijk proefplan","View trial plan")}</button></>}
       {p.sessions.length>0 && <select aria-label={tr("Vertrek","Departure")} value={one?.departure??""} onChange={e=>choose(e.target.value)}>
         <option value="">{tr("Recente vertrekken","Recent departures")}</option>
         {p.sessions.map(s=><option key={s.departure} value={s.departure}>{when(s.departure)} · {s.target}% {s.reason?"(—)":""}</option>)}
       </select>}
+      {one?.reached && <small>{tr("Eerst bevestigd","First confirmed")} · {when(one.reached)}</small>}
       {rows.length>0 && <>
         <strong className="trial-total">{!diff?tr("Gelijke kosten","Same cost"):money(Math.abs(diff))+" "+(diff>0?tr("lager met EMS","less with EMS"):tr("hoger met EMS","more with EMS"))}</strong>
+        {one && one.start ? <Moments key={one.departure} row={one} when={when}/> : <>
         <Amount label={tr("Tibber · gemeten verbruik","Tibber · actual use")} value={tibber} max={max}/>
-        <Amount label={tr("EMS · simulatie","EMS · simulation")} value={ems} max={max}/>
+        <Amount label={tr("EMS · simulatie","EMS · simulation")} value={ems} max={max}/></>}
         <details><summary>{tr("Hoe berekend?","How is this calculated?")}</summary>
           <p>{tr("Geschatte stroomkosten van het hele huis, inclusief teruglevering. Alleen de laadtijden veranderen. Dezelfde tarieven en gemeten thuisbatterij. Slim laden is door jou opgegeven.","Estimated whole-home cost including exports. Only charging times change. Same tariffs and measured home battery. Smart Charging is self-reported.")}</p>
           <p>{tr("We vergelijken de laadtijden bij evenveel energie. Tot 5% verschil schalen we de grootste laadbeurt terug. De thuisbatterij zou in werkelijkheid anders kunnen reageren.", "We compare timing at equal energy. For differences up to 5%, we scale down the larger charge. The home battery might respond differently in practice.")}</p>
+          <p>{tr("Dit is een schatting zonder vaste kosten of ERE. Het verschil is geen gerealiseerde besparing.","Estimate excluding fixed fees and ERE. The difference is not a realized saving.")}</p>
           {rows.map(r=><div key={r.departure}><b>{when(r.departure)} · {r.target}%</b>
             <div>{tr("Vergelijkingsbasis","Compared volume")} · {kwh(Math.min(r.measured_kwh!,r.planned_kwh!))}</div>
             <div>Tibber · {kwh(r.measured_kwh)} · ☀ {kwh(r.measured_solar)}</div>
@@ -95,8 +127,100 @@ export function CarTrial({data,settings}:{data:CarPlanResp;settings?:()=>void}) 
         </details>
       </>}
       {one?.reason && <p>{tr("Niet meegeteld. ","Excluded. ")}{reason(one.reason)} {one.reason==="energy" && "Tibber "+kwh(one.measured_kwh)+" · EMS "+kwh(one.planned_kwh)}</p>}
-      {!one && p.declared && <small>{rows.length} {tr("vergelijkbaar","comparable")} · {tr("streef naar 3", "aim for 3")} · {p.sessions.length-rows.length} {tr("uitgesloten","excluded")}</small>}
+      {one?.reason && <button onClick={()=>setTab(2)}>{tr("Controleer metingen","Check readings")}</button>}
+      {one && data.charging_costs && <Reward row={one}/>}
+      {p.declared && p.sessions.length>0 && <small>{p.sessions.filter(s=>!s.reason).length} {tr("van","of")} {p.sessions.length} {tr("vergeleken","compared")} · {p.sessions.filter(s=>s.reason).length} {tr("uitgesloten","excluded")}</small>}
     </>}
     <small role="status">{needed}</small>
   </section>;
+}
+
+type Clock = (s:string)=>string;
+function Choices({labels,index,select}:{labels:string[];index:number;select:(i:number)=>void}) {
+  return <div className="trial-options">{labels.map((label,i)=>
+    <button type="button" key={label} aria-pressed={i===index} onClick={()=>select(i)}>{label}</button>)}</div>;
+}
+
+function Bands({start,end,series,when}:{start:string;end:string;series:[string,Span[]][];when:Clock}) {
+  const origin=Date.parse(start), range=Date.parse(end)-origin;
+  if (!(range>0)) return null;
+  const pos=(ts:string)=>Math.min(100,Math.max(0,100*(Date.parse(ts)-origin)/range));
+  return <div className="trial-bands" aria-hidden="true">
+    {series.map(([label,windows])=><div key={label}><b>{label}</b><div>{windows.map((w,i)=>
+      <i key={i} className={w.solar?"sun":""} style={{left:pos(w.start)+"%",width:pos(w.end)-pos(w.start)+"%"}}/>)}</div></div>)}
+    <small className="ride-between"><span>{when(start)}</span><span>{when(end)}</span></small>
+    {series.some(([,windows])=>windows.some(w=>w.solar)) && <small>{tr("Geel · volledig op eigen zon","Yellow · entirely solar")}</small>}
+  </div>;
+}
+function periods(items:Span[],when:Clock) {
+  return items.map(w=>when(w.start)+" – "+when(w.end)+(w.solar?" ☀":"")).join(" · ") || "—";
+}
+function Moments({row:r,when}:{row:Session;when:Clock}) {
+  const [focus,setFocus]=useState(0);
+  const a=r.measured_windows, b=r.planned_windows;
+  return <>
+    <small>{tr("Schatting voor huis en auto bij","Estimated home and car cost for")} {kwh(Math.min(r.measured_kwh!,r.planned_kwh!))}</small>
+    {a && b && <Bands start={r.start!} end={r.departure} series={[["Tibber",a],["EMS",b]]} when={when}/>}
+    <table className="trial-metrics"><thead><tr><td/><th>Tibber</th><th>EMS</th></tr></thead><tbody>
+      <tr><th>Start</th><td>{r.measured_start?when(r.measured_start):"—"}</td><td>{r.planned_start?when(r.planned_start):"—"}</td></tr>
+      <tr><th>{tr("Eigen zon","Solar")}</th><td>{kwh(r.measured_solar)}</td><td>{kwh(r.planned_solar)}</td></tr>
+      <tr><th>{tr("Huis + auto","Home + car")}</th><td>{money(r.measured_eur!)}</td><td>{money(r.planned_eur!)}</td></tr>
+    </tbody></table>
+    <Choices labels={[tr("Waarom","Why"),tr("Tijden","Times"),tr("Kosten","Costs")]} index={focus} select={setFocus}/>
+    {focus===0 ? <p>{tr("EMS kiest vooraf de voordeligste uren met ruimte voor de auto. Eigen zon telt mee tegen de prijs die je anders voor teruglevering krijgt.","EMS picks the cheapest available hours in advance. Solar is valued at the export income you give up.")}</p>
+      : focus===1 ? <p>Tibber · {periods(a??[],when)}<br/>EMS · {periods(b??[],when)}</p>
+      : <p>{tr("We rekenen per kwartier met dezelfde stroomprijzen en hetzelfde verbruik in huis. Alleen het laadmoment verandert.","We use the same prices and household demand each quarter hour. Only the charging times change.")}</p>}
+  </>;
+}
+
+function Preview({plan:p,when}:{plan:Active;when:Clock}) {
+  const [sun,change]=useState(100);
+  const options=[...p.scenarios].sort((a,b)=>a.sun_pct-b.sun_pct);
+  const s=options.find(v=>v.sun_pct===sun);
+  return <>
+    <strong>{p.restored?tr("Proef hervat","Trial resumed"):tr("Plan vastgelegd","Plan saved")} · {when(p.start)}</strong>
+    <div>{p.soc}% → {p.target}% · {when(p.departure)}</div>
+    {p.reached && <small>{tr("Eerst bevestigd","First confirmed")} · {when(p.reached)}</small>}
+    {!s && <p>{tr("Zonverwachting niet beschikbaar.","Solar forecast unavailable.")}</p>}
+    {s && <>
+      <strong>{tr("Zo zou EMS laden","How EMS would charge")}</strong>
+      <Bands start={p.start} end={p.departure} series={[["EMS",s.windows]]} when={when}/>
+      <small>{periods(s.windows,when)}</small>
+      <div className="ride-between"><span>{tr("Eigen zon","Solar")} · {kwh(s.solar_kwh)}</span><span>{tr("Net","Grid")} · {kwh(s.grid_kwh)}</span></div>
+      {s.complete ? <strong>{tr("Geschatte laadkosten","Estimated charging cost")} · {s.cost_eur==null?"—":money(s.cost_eur)}</strong> :
+        <strong>{tr("Doel niet haalbaar in dit scenario","Target out of reach in this scenario")}</strong>}
+      <div className="trial-note">
+        <b>{tr("Hoeveel van de verwachte zon?","How much of the solar forecast?")}</b>
+        <Choices labels={options.map(o=>o.sun_pct+"%")} index={options.indexOf(s)} select={i=>change(options[i].sun_pct)}/>
+        <small>{tr("Opwek","Generation")} {kwh(s.generation_kwh)} · {tr("naar huis","home")} {kwh(s.home_kwh)} · {tr("naar thuisaccu","home battery")} {kwh(s.battery_kwh)}</small>
+        {sun!==100 && <><p>{tr("Rekenvoorbeeld. Het opgeslagen plan blijft gelijk.","What-if only. The saved plan stays unchanged.")}</p>
+          <button onClick={()=>change(100)}>{tr("Terug naar het vaste plan","Back to saved plan")}</button></>}
+      </div>
+    </>}
+  </>;
+}
+
+function Meters({row:r,when,label}:{row:Session;when:Clock;label?:string}) {
+  const bill=r.receipt;
+  return <div className="trial-note">
+    <strong>{tr("Vertrek","Departure")} · {when(r.departure)}</strong>
+    {r.level_pct!=null && r.level_at && <small>{r.level_pct}% · {when(r.level_at)}</small>}
+    {r.restored && <small>{tr("Hervat na herstart","Resumed after restart")}</small>}
+    <div className="ride-between">{label??tr("Laadpaal","Charger")}<b>{kwh(r.charger_kwh??null)}</b></div>
+    <div className="ride-between">HomeWizard EV<b>{kwh(r.measured_kwh)}</b></div>
+    {bill && <div className="ride-between">Joulo · {bill.transactions} {tr("registraties","records")}<b>{kwh(bill.joulo_wh==null?null:bill.joulo_wh/1000)}</b></div>}
+    <small>{r.reason?reason(r.reason):tr("De twee meters bevestigen dezelfde laadbeurt. We tellen ze één keer mee.","Both meters confirm the same charge. We count it once.")}</small>
+    {bill && <Reward row={r}/>}
+  </div>;
+}
+
+function Reward({row:r}:{row:Session}) {
+  const b=r.receipt;
+  return <div className="trial-note"><b>Joulo · ERE</b>
+    {b?.fee!=null ? <>
+      <div className="ride-between">{tr("Geschatte vergoeding","Estimated reward")}<b>{money(b.fee/100)}</b></div>
+      {b.cost!=null && <div className="ride-between">{tr("Netto laadkosten","Net charging cost")}<b>{money((b.cost-b.fee)/100)}</b></div>}
+      <small>{tr("Alleen voor de echte laadbeurt. Staat los van de vergelijking.","Actual charge only. Separate from the comparison.")}</small>
+    </> : <small>{b?.state==="mismatch"||b?.state==="ambiguous"?tr("Registratie wijkt af.","Records disagree."):tr("Nog geen bevestigde vergoeding.","No confirmed reward yet.")}</small>}
+  </div>;
 }

@@ -145,6 +145,7 @@ class Monitor:
         self.driver = driver
         self.label = label
         prefix = f"{driver}.{history_id}" if history_id else driver
+        self.trial_identity = prefix
         self._key = f"{prefix}.observation.v1"
         self._legacy_counter = legacy_counter
         self.reader = reader
