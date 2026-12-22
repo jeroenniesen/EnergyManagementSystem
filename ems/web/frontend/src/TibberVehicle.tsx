@@ -33,6 +33,9 @@ function message(code: string) {
     case "discovery_limited": return tr("Tibber krijgt te veel verzoeken. Probeer het over een paar minuten.", "Tibber is receiving too many requests. Try again in a few minutes.");
     case "discovery_invalid": case "discovery_offline": return tr("Tibber kon de autolijst niet laden. Je hoeft niet opnieuw in te loggen.", "Tibber could not load your cars. No need to sign in again.");
     case "permission_missing": return tr("Geef EMS leestoegang tot profiel, e-mail, woningen en voertuigen en sta offline toegang toe.", "Allow read access to profile, email, homes and vehicles and enable offline access.");
+    case "client_without_secret": return tr("Tibber weigerde de aanmelding zonder Client Secret. Vul beide gegevens in via HTTPS of op de Mac mini zelf via http://localhost:8080.", "Tibber rejected sign-in without a Client Secret. Enter both credentials over HTTPS or on the Mac mini itself at http://localhost:8080.");
+    case "client_rejected": return tr("EMS heeft het Client Secret meegestuurd. Tibber heeft de aanmelding geweigerd. Controleer of beide gegevens uit dezelfde actieve registratie komen.", "EMS sent the Client Secret. Tibber rejected sign-in. Check that both credentials belong to the same active registration.");
+    case "client_not_allowed": return tr("Tibber staat deze aanmeldmethode niet toe voor deze client. Controleer de registratie in de Tibber Data API.", "Tibber does not allow this sign-in method for this client. Check the registration in the Tibber Data API.");
     case "client_auth": return tr("Tibber accepteert de aanmeldgegevens van EMS niet. Controleer of de Client ID en het Client Secret bij dezelfde Tibber-client horen.", "Tibber rejected the EMS credentials. Check that the Client ID and Client Secret belong to the same Tibber client.");
     case "invalid_secret": return tr("Controleer het Client Secret. Dit is een andere waarde dan de Client ID.", "Check the Client Secret. It is different from the Client ID.");
     case "secure_connection": return tr("Gebruik voor het Client Secret HTTPS of open EMS op de Mac mini zelf via http://localhost:8080.", "To enter a Client Secret, use HTTPS or open EMS on the Mac mini itself at http://localhost:8080.");
@@ -74,9 +77,11 @@ export function TibberVehicle({ready}: {ready:boolean}) {
   const [polling,setPolling] = useState(false);
   const [opened,setOpened] = useState(false);
   const secret = useRef<HTMLInputElement>(null);
+  const [idOnly,setIdOnly] = useState(false);
   const secure = info?.can_submit_secret && window.isSecureContext &&
     (location.protocol === "https:" || ["localhost","127.0.0.1","[::1]"].includes(location.hostname));
   const relay = !!info?.relay_callback && !localOnly;
+  const explainAccess = phase==="client" && !secure && !idOnly;
   const [callback,setCallback] = useState("");
   const [flow,setFlow] = useState<Flow>();
   const [error,setError] = useState("");
@@ -112,7 +117,7 @@ export function TibberVehicle({ready}: {ready:boolean}) {
           accepted?.();
           setCallback("");
           setPhase("discover");
-        } else if (["denied","expired","changed","permission_missing","client_auth","invalid_grant","consent_failed","exchange_limited","exchange_failed"].includes(data.detail)) {
+        } else if (["denied","expired","changed","permission_missing","client_auth","client_without_secret","client_rejected","client_not_allowed","invalid_grant","consent_failed","exchange_limited","exchange_failed"].includes(data.detail)) {
           setCallback("");
           setPhase("restart");
         }
@@ -187,14 +192,15 @@ export function TibberVehicle({ready}: {ready:boolean}) {
     return ()=>clearInterval(timer);
   },[phase,info,ready]);
   async function review() {
+    setIdOnly(false);
     setPolling(false);
     if (await send(flow || info?.resume_flow ? "cancel" : "status")) setPhase(client?"client":"begin");
   }
   if(!ready) return <p className="advisor-hint">{tr("Zet laadadvies aan en sla je keuze op om Tibber te koppelen.", "Enable charging advice and save your selection to connect Tibber.")}</p>;
   const button=(label:string,run:()=>void,primary=false,disabled=false)=><button type="button" className={primary?"tv-primary":"btn-ghost"} disabled={disabled || (busy && !polling)} onClick={run}>{label}</button>;
   const address=relay && info?.relay_callback ? info.relay_callback : redirect;
-  const start=()=>{setInstalled(false);setError("");setCopyHint("");setPhase("begin");};
-  const move=(next:"guide"|"client"|"begin")=>{setPhase(next);setError("");};
+  const start=()=>{setIdOnly(false);setInstalled(false);setError("");setCopyHint("");setPhase("begin");};
+  const move=(next:"guide"|"client"|"begin")=>{setIdOnly(false);setPhase(next);setError("");};
   const alert=error && <span role="alert">{error}</span>;
   const resume=info?.resume_flow;
   return <section className="tv-panel" aria-label="Tibber" aria-busy={busy && !polling}>
@@ -241,6 +247,13 @@ export function TibberVehicle({ready}: {ready:boolean}) {
         <span>{tr("Tibber geeft je deze code wanneer je EMS aanmeldt. EMS leest de accustand. Tibber blijft het laden regelen.", "Tibber provides this ID when you register EMS. EMS reads the battery level. Tibber still schedules charging.")}</span>
         {button(tr("Help me aan een client-ID","Help me get a client ID"),()=>move("guide"),true)}
         {button(tr("Ik heb al een client-ID","I already have a client ID"),()=>move("client"))}
+      </> : explainAccess ? <>
+        <strong className="tv-title">{tr("Koppel je auto op de Mac mini","Connect your car on the Mac mini")}</strong>
+        <span>{tr("Via deze verbinding kun je het Client Secret niet veilig invoeren. Open EMS via HTTPS of open dit adres in de browser op de Mac mini zelf.","You can’t enter a Client Secret securely over this connection. Use HTTPS or open this address in a browser on the Mac mini itself.")}</span>
+        <code>http://localhost:8080/#manage/settings/ev</code>
+        <span>{tr("Log in als beheerder en vul daar de Client ID én het Client Secret in. Laat het terugkeeradres bij Tibber ongewijzigd.","Sign in as an administrator and enter both the Client ID and Client Secret there. Keep the redirect URI in Tibber unchanged.")}</span>
+        {button(tr("Mijn client werkt zonder geheim","My client works without a secret"),()=>setIdOnly(true))}
+        {button(tr("Terug","Back"),()=>move("begin"))}
       </> : <>
         <strong className="tv-title">{phase==="guide" ? tr("Meld EMS aan bij Tibber","Register EMS with Tibber") : tr("Controleer je Tibber-client","Check your Tibber client")}</strong>
         <span>{phase==="guide" ? tr("Maak een client met de naam EMS. Gebruik dit exacte terugkeeradres.","Create a client named EMS. Use this exact redirect URI.") : tr("Het terugkeeradres in Tibber moet precies overeenkomen met dit adres.","The redirect URI in Tibber must match this address exactly.")}</span>
@@ -256,21 +269,28 @@ export function TibberVehicle({ready}: {ready:boolean}) {
         <a target="_blank" rel="noopener noreferrer" href="https://data-api.tibber.com/clients/manage/">{tr("Beheer clients bij Tibber","Manage clients in Tibber")} ↗</a>
         {phase==="guide" ? button(tr("Ik heb mijn client-ID","I have my client ID"),()=>move("client"),true) : <>
           <label>Client ID<input autoComplete="off" spellCheck={false} value={client} onChange={e=>setClient(e.target.value.trim())} placeholder={tr("Alleen de ID, geen geheim","ID only, no secret")}/></label>
-          {secure ? <>
+          {secure && !idOnly && <>
             <label>Client Secret<input type="password" ref={secret} autoComplete="new-password" spellCheck={false} maxLength={1024}/></label>
             <small>{tr("Heeft Tibber je een Client Secret gegeven? Vul het hier in. EMS bewaart het na het koppelen versleuteld op je Mac mini. De relay ontvangt het niet.", "If Tibber gave you a Client Secret, enter it here. EMS stores it encrypted on your Mac mini after pairing. It never goes to the relay.")}</small>
-          </> : <small>{message("secure_connection")}</small>}
+          </>}
+          <label className="tv-route"><input type="checkbox" checked={idOnly} onChange={e=>{setIdOnly(e.target.checked);setError("");}}/>
+            {tr("Mijn client werkt zonder geheim","My client works without a secret")}</label>
           {alert}
           {button(tr("Ga verder","Continue"),()=>{
             const value=secret.current?.value.trim();
+            if (!idOnly && (!secure || !value)) {
+              setError(tr("Vul het Client Secret in dat Tibber bij deze Client ID heeft gegeven.","Enter the Client Secret Tibber provided with this Client ID."));
+              secret.current?.focus();
+              return;
+            }
             if (value && value===client) { setError(message("invalid_secret")); return; }
             if (secret.current) secret.current.value="";
-            void send("begin",{client_id:client,via:relay?"relay":"local",...(secure && value?{client_secret:value}:{})});
+            void send("begin",{client_id:client,via:relay?"relay":"local",...(secure && !idOnly && value?{client_secret:value}:{})});
           },true,!client)}
         </>}
         {button(tr("Terug","Back"),()=>move("begin"))}
       </>}
-      {info?.relay_callback && <details>
+      {info?.relay_callback && !explainAccess && <details>
         <summary>{tr("Andere koppelmethode","Other connection method")}</summary>
         <label className="tv-route"><input type="checkbox" checked={localOnly} onChange={e=>{setLocalOnly(e.target.checked);setError("");setCopyHint("");}}/>
           {tr("Mijn Tibber-client gebruikt localhost", "My Tibber client uses localhost")}</label>

@@ -97,7 +97,7 @@ def can_submit_secret(request):
         return False
 
 
-def token_failure(response):
+def token_failure(response, *, sent_secret):
     # Only expose known categories. OAuth error descriptions can echo credentials.
     if response.status_code == 429:
         return "exchange_limited"
@@ -107,8 +107,10 @@ def token_failure(response):
         payload = response.json()
         if isinstance(payload, dict):
             error = payload.get("error")
-            if error in ("invalid_client", "unauthorized_client"):
-                return "client_auth"
+            if error == "invalid_client":
+                return "client_rejected" if sent_secret else "client_without_secret"
+            if error == "unauthorized_client":
+                return "client_not_allowed"
             if error == "invalid_scope":
                 return "permission_missing"
             if error == "invalid_grant":
@@ -292,7 +294,8 @@ class Pairing:
         )
         if not response.is_success:
             raise HTTPException(
-                409 if response.status_code in (400, 401, 403) else 502, token_failure(response)
+                409 if response.status_code in (400, 401, 403) else 502,
+                token_failure(response, sent_secret=bool(credentials)),
             )
         tokens = response.json()
         try:

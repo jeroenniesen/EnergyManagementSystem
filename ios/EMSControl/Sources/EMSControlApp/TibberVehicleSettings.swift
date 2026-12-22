@@ -235,6 +235,15 @@ private struct VehicleWizard: View {
 
     private func approvalProblem(_ reason: String) -> String {
         switch reason {
+        case "client_not_allowed":
+            goalText("Tibber staat deze aanmeldmethode niet toe voor deze client. Controleer de registratie in de Tibber Data API.",
+                     "Tibber does not allow this sign-in method for this client. Check the registration in the Tibber Data API.")
+        case "client_without_secret":
+            goalText("Tibber weigerde de aanmelding zonder Client Secret. Vul beide gegevens in de EMS-webinterface op de Mac mini in via http://localhost:8080.",
+                     "Tibber rejected sign-in without a Client Secret. Enter both credentials in EMS on the Mac mini at http://localhost:8080.")
+        case "client_rejected":
+            goalText("EMS heeft het Client Secret meegestuurd. Tibber heeft de aanmelding geweigerd. Controleer of beide gegevens uit dezelfde actieve registratie komen.",
+                     "EMS sent the Client Secret. Tibber rejected sign-in. Check that both credentials belong to the same active registration.")
         case "client_auth":
             goalText("Tibber heeft de clientgegevens geweigerd. Vul de Client ID en het bijbehorende Client Secret in via de EMS-webinterface op de Mac mini.",
                      "Tibber rejected the credentials. Enter the Client ID and matching Client Secret in the EMS web interface on the Mac mini.")
@@ -407,12 +416,16 @@ private struct VehicleWizard: View {
                         PairingAction(goalText("Simuleer toestemming","Simulate approval")) { run("begin") }
                             .accessibilityIdentifier("tibber.allow")
                     } else {
-                        TextField("Client ID", text: $clientID)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        Text(goalText("Vul hier alleen de Client ID in. Heb je ook een Client Secret? Koppel dan via de EMS-webinterface op de Mac mini.",
-                                      "Enter only the Client ID here. If you also have a Client Secret, use the EMS web interface on the Mac mini to connect.")).font(.footnote)
-                        PairingAction(useRelay ? goalText("Ga verder", "Continue") : goalText("Geef toestemming bij Tibber", "Allow access in Tibber")) { run("begin") }
-                            .disabled(clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Text(goalText("Heb je een Client Secret? Open EMS op de Mac mini zelf en vul daar beide gegevens in. Laat het terugkeeradres bij Tibber ongewijzigd.",
+                                      "Have a Client Secret? Open EMS on the Mac mini itself and enter both credentials there. Keep the Tibber redirect URI unchanged."))
+                        Text(verbatim: "http://localhost:8080/#manage/settings/ev")
+                            .font(.footnote.monospaced()).textSelection(.enabled)
+                        DisclosureGroup(goalText("Mijn client werkt zonder geheim", "My client works without a secret")) {
+                            TextField("Client ID", text: $clientID)
+                                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                            PairingAction(useRelay ? goalText("Ga verder", "Continue") : goalText("Geef toestemming bij Tibber", "Allow access in Tibber")) { run("begin") }
+                                .disabled(clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
                     }
                     Button(goalText("Terug", "Back")) { step = .intro; problem = nil }
                 }
@@ -595,7 +608,8 @@ private struct VehicleWizard: View {
                     case "relay_unavailable":
                         problem = goalText("De relay is niet bereikbaar. Probeer het later of gebruik localhost.",
                                            "Relay unavailable. Try later or use localhost.")
-                    case "permission_missing", "consent_failed", "exchange_failed", "exchange_limited", "client_auth", "invalid_grant":
+                    case "permission_missing", "consent_failed", "exchange_failed", "exchange_limited", "client_auth", "invalid_grant",
+                         "client_without_secret", "client_rejected", "client_not_allowed":
                         transaction = nil
                         retryDiscovery = false
                         step = .client

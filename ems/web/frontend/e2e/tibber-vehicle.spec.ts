@@ -74,6 +74,7 @@ for (const width of [320, 390, 768, 820, 1440]) {
     };
     await check();
     await panel.getByLabel("Client ID").fill("demo");
+    await panel.getByLabel("Client Secret",{exact:true}).fill("unit-secret");
     await panel.getByText("Ga verder").press("Enter");
     const address = origin + "/tibber-return.html?code=x&state=t";
     if (relay) {
@@ -269,7 +270,7 @@ for (const mode of ["new tab", "page restored", "interrupted check"]) {
       const body=route.request().postDataJSON();
       calls.push(body.action);
       if (body.action==="status") return route.fulfill({json:{
-        status:"unlinked",revision:"current",linked:false,relay_callback:relay+"/return",
+        status:"unlinked",revision:"current",linked:false,can_submit_secret:true,relay_callback:relay+"/return",
         ...(approved?{resume_flow:"flow1"}:{})
       }});
       if (body.action==="begin") return route.fulfill({json:{
@@ -289,6 +290,7 @@ for (const mode of ["new tab", "page restored", "interrupted check"]) {
     await panel.getByText("Verbind met Tibber").click();
     await panel.getByText("Ik heb al een client-ID").click();
     await panel.getByLabel("Client ID").fill("demo");
+    await panel.getByLabel("Client Secret",{exact:true}).fill("unit-secret");
     await panel.getByText("Ga verder").click();
     const link=panel.getByRole("link",{name:/Controleer de code/});
     // Browser context-menu navigation does not dispatch a click to React.
@@ -328,7 +330,7 @@ for (const secure of [true,false]) {
       }
       expect(body.client_secret).toBeUndefined();
       if (body.action==="poll") {
-        if (attempts===1) return route.fulfill({status:409,json:{detail:"client_auth"}});
+        if (attempts===1) return route.fulfill({status:409,json:{detail:"client_without_secret"}});
         return route.fulfill({json:{flow:"flow2",cars:[{key:"y",name:"Model Y"}]}});
       }
       expect(["status","cancel"]).toContain(body.action);
@@ -338,17 +340,32 @@ for (const secure of [true,false]) {
     const panel=page.locator(".tv-panel");
     await panel.getByText("Verbind met Tibber").click();
     await panel.getByText("Ik heb al een client-ID").click();
-    await panel.getByLabel("Client ID").fill("demo");
+    if (!secure) {
+      await expect(panel.getByText("Koppel je auto op de Mac mini")).toBeVisible();
+      await expect(panel.locator("code")).toHaveText("http://localhost:8080/#manage/settings/ev");
+      await expect(panel.locator("input")).toHaveCount(0);
+      await expect(panel.getByText("Ga verder")).toHaveCount(0);
+      await panel.getByRole("button",{name:"Mijn client werkt zonder geheim"}).click();
+      await panel.getByLabel("Client ID").fill("demo");
+    } else {
+      await panel.getByLabel("Client ID").fill("demo");
+      await panel.getByText("Ga verder").click();
+      await expect(panel.getByRole("alert")).toContainText("Vul het Client Secret in");
+      await expect(panel.getByLabel("Client Secret",{exact:true})).toBeFocused();
+      await panel.getByLabel("Mijn client werkt zonder geheim").check();
+      await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+    }
+    expect(attempts).toBe(0);
     await panel.getByText("Ga verder").click();
     await panel.getByText(/Al toestemming gegeven/).click();
-    await expect(panel.getByRole("alert")).toContainText("Client Secret");
+    await expect(panel.getByRole("alert")).toContainText("zonder Client Secret");
     await panel.getByText("Controleer instellingen").click();
-    await expect(panel.getByLabel("Client ID")).toHaveValue("demo");
     if (!secure) {
-      await expect(panel.locator('input[type="password"]')).toHaveCount(0);
-      await expect(panel.getByText(/HTTPS/).last()).toContainText("localhost:8080");
+      await expect(panel.locator("input")).toHaveCount(0);
+      await expect(panel.getByText("Koppel je auto op de Mac mini")).toBeVisible();
       return;
     }
+    await expect(panel.getByLabel("Client ID")).toHaveValue("demo");
     const input=panel.getByLabel("Client Secret",{exact:true});
     await expect(input).toHaveAttribute("type","password");
     await input.fill(fakeSecret);

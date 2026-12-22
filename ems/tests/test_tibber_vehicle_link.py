@@ -522,10 +522,10 @@ def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
     status = post(c, "status").json()
     assert not status["linked"]
     if scenario == "rejected":
-        assert status["resume_error"] == "client_auth"
+        assert status["resume_error"] == "client_without_secret"
         for _ in range(2):
             assert post(c, "poll", flow=session["flow"], revision=revision).json() == {
-                "detail": "client_auth"
+                "detail": "client_without_secret"
             }
         assert len(setup.requests) == 1
         assert (
@@ -544,8 +544,8 @@ def test_mini_collects_without_an_open_browser(setup, monkeypatch, scenario):
 @pytest.mark.parametrize(
     "status,error,detail",
     [
-        (401, "invalid_client", "client_auth"),
-        (400, "unauthorized_client", "client_auth"),
+        (401, "invalid_client", "client_without_secret"),
+        (400, "unauthorized_client", "client_not_allowed"),
         (400, "invalid_grant", "invalid_grant"),
         (400, "invalid_scope", "permission_missing"),
         (400, "unexpected-sensitive", "consent_failed"),
@@ -599,7 +599,8 @@ def test_secret_needs_localhost_and_loopback(host, peer, allowed):
     )
 
 
-def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_path):
+@pytest.mark.parametrize("rejected", [False, True])
+def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_path, rejected):
     setup.client_secret = "fake-client-secret"
     with TestClient(
         setup.make(), headers=AUTH, base_url="http://localhost:8080", client=("127.0.0.1", 41000)
@@ -616,8 +617,14 @@ def test_localhost_secret_survives_exchange_but_cancel_never_saves(setup, tmp_pa
         context = dict(flow=session["flow"], revision=revision)
         query = parse_qs(urlsplit(session["url"]).query)
         callback = pairing.CALLBACK + "?state=" + query["state"][0] + "&code=example"
+        if rejected:
+            setup.token_error = (401, "invalid_client")
         options = post(c, "exchange", callback=callback, **context)
-        assert options.json()["cars"]
+        if rejected:
+            assert options.json() == {"detail": "client_rejected"}
+            assert len(setup.requests) == 1
+        else:
+            assert options.json()["cars"]
         assert setup.client_secret not in options.text
         assert post(c, "cancel", **context).is_success
         assert not (tmp_path / "secrets" / "tibber-vehicle.json").exists()
