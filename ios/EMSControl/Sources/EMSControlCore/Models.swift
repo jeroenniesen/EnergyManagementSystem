@@ -2228,6 +2228,8 @@ public struct ChargerReading: Codable, Equatable, Sendable {
 }
 
 public struct CarJourney: Codable, Equatable, Sendable {
+    public let personal, earlierSupported: Bool?
+    public let assumedW: Double?
     public let simulation: Bool?
     public let version: String?
     public let efficiency: Double?
@@ -2257,6 +2259,21 @@ public struct CarJourney: Codable, Equatable, Sendable {
 }
 
 public struct CarComparison: Codable, Equatable, Sendable {
+    public struct Profile: Codable, Equatable, Sendable {
+        public let days, minimum, reviewMinimum, departures, comparable, samples, sessions: Int
+        public let wallKwh, packKwh: Double?
+        public let sessionKwh: Double
+        public let efficiencyPct, activeW, lowW, highW: Double?
+        public let learned, review: Bool
+    }
+    public let profile: Profile?
+    public func history(days: Int) -> [Session] {
+        guard days > 0, profile != nil else { return sessions }
+        return sessions.filter { row in
+            guard let age = row.ageDays, row.matched == true else { return false }
+            return (0..<days).contains(age)
+        }
+    }
     public struct Span: Codable, Equatable, Sendable {
         public let start, end: String
         public let solar: Bool
@@ -2285,6 +2302,14 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let departure: String
         public let target: Double
         public let reason: String?
+        public let ageDays: Int?
+        public let matched: Bool?
+        public struct Assumptions: Codable, Equatable, Sendable {
+            public let personal: Bool
+            public let assumedW, efficiency: Double
+        }
+        public let assumptions: Assumptions?
+        public let activeW, startPct: Double?
         public let efficiencyPct: Double?
         public let measuredEur, plannedEur, measuredKwh, plannedKwh: Double?
         public let measuredSolar, plannedSolar: Double?

@@ -33,7 +33,15 @@ class Scenario(Evidence):
     windows: list[Span] = Field(max_length=700)
 
 
+class Assumptions(Evidence):
+    personal: bool
+    assumed_w: float = Field(gt=0)
+    efficiency: float = Field(gt=0, le=1)
+
+
 class Checkpoint(Evidence):
+    assumptions: Assumptions | None = None
+    installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     start: AwareDatetime
     departure: AwareDatetime
     last: AwareDatetime

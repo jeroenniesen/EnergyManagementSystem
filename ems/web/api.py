@@ -2049,6 +2049,9 @@ def create_app(
             stored.get(KEY) if override_store else None,
             stored.get(ACTIVE_KEY) if override_store else None,
         )
+        ctx.charge_profile = lambda at: _app.state.ev_comparison.learning(
+            ctx, getattr(_app.state, "charger", None), at
+        )
         _app.state.installation_live = dev_mode == "live" and settings_store is not None
         _app.state.peblar_live = _app.state.installation_live
         charger_task = report_task = None

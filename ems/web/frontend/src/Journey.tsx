@@ -19,7 +19,7 @@ type Option = Energy & {
   ready_by: string; latest_start?: string | null; finish_at: string | null; end_pct: number; target_pct: number; windows: Window[];
 };
 export type JourneyData = {
-  simulation?: boolean; version?:string; efficiency?:number;
+  personal?:boolean; assumed_w?:number; earlier_supported?:boolean; simulation?: boolean; version?:string; efficiency?:number;
   recommended: Option;
   battery_may_supply_car?: boolean;
   immediate: Option; limited: boolean; home_complete: boolean; prices_complete: boolean; solar_complete: boolean;
@@ -144,8 +144,12 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       {editing && <SettingsTrip canEdit={canEdit} capacity={0} onSave={()=>{edit(false); refresh();}}/>}
       <div className="ride-between"><span>{plan.battery_may_supply_car ? tr("Netkosten zonder thuisbatterij", "Grid cost without battery support") : tr("Netkosten", "Grid cost")} <strong>{amount(option.cost_eur)}</strong></span>
         <span>{tr("Eigen zon","Own solar")} <strong>{total ? pct(100*option.solar_kwh/total) : "—"}</strong></span></div>
+      {tibber && data.parallel?.profile && <button className="ride-profile" onClick={()=>open(2)}>
+        <span>{plan.personal?tr("Je eigen laadprofiel","Your charging profile"):tr("Voorlopige schatting","Preliminary estimate")}</span>
+        <strong>{plan.assumed_w!=null?(plan.assumed_w/1000).toLocaleString(locale())+" kW · ":""}{plan.efficiency?.toLocaleString(locale(),{style:"percent",maximumFractionDigits:1})} ›</strong>
+      </button>}
       <details><summary>{tr("Bekijk berekening","View estimate")}</summary>
-        {plan.efficiency!=null && <p>{tr("Ingesteld laadrendement","Configured efficiency")} · {Math.round(plan.efficiency*100)}%</p>}
+        {plan.efficiency!=null && <p>{plan.personal?tr("Geschat laadrendement","Estimated efficiency"):tr("Ingesteld laadrendement","Configured efficiency")} · {Math.round(plan.efficiency*100)}%</p>}
         {option.latest_start && <p>{tr("Uiterlijk starten","Latest start")} · {when(option.latest_start)}</p>}
         {option.grid_kwh.toFixed(2)} kWh {tr("net","grid")} + {option.solar_kwh.toFixed(2)} kWh {tr("zon","solar")}.
         {" "}{tr("Netkosten zijn exclusief gemiste terugleververgoeding.", "Grid costs exclude forgone export earnings.")}

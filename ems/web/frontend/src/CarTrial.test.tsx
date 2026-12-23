@@ -30,3 +30,21 @@ test("clear distinction between declaration and connection",()=>{
   expect(render({...config,needs_read_only:true})).toContain("Alleen lezen");
   expect(render(config)).not.toContain("lager met EMS");
 });
+test("profile counts sessions separately and filters out unrelated or old departures",()=>{
+  setLangForTests("en");
+  const session={departure:"2026-12-19T13:00:00Z",target:80,reason:null,measured_eur:3,planned_eur:2,
+    measured_kwh:10,planned_kwh:10,measured_solar:2,planned_solar:3,planned_start:null,measured_start:null,
+    age_days:0,matched:true};
+  const parallel={...config,sessions:[session,{...session,departure:"b",matched:false},
+      {...session,departure:"c",age_days:28}],
+    profile:{days:28,minimum:5,review_minimum:10,departures:1,comparable:1,samples:1,sessions:3,session_kwh:30,wall_kwh:25,pack_kwh:22.5,
+      efficiency_pct:90,active_w:9400,low_w:9400,high_w:9400,learned:false,review:false}};
+  expect(render(parallel)).toContain("1 / 1 departures");
+  const html=renderToStaticMarkup(<CarTrial page={2} data={{enabled:true,plan:null,soc:null,parallel}}/>);
+  expect(html).toContain("3 completed charger sessions");
+  expect(html).toContain("9.4 kW");
+  expect(html).toContain("Waiting for the charger");
+  expect(html).toContain("in the battery");
+  expect(html).toContain("1/10");
+  expect(html).toContain("Tibber stays in control");
+});

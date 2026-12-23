@@ -10,9 +10,18 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ems.charge_profile import MAX_RECORDS, active_median, installation, profile
 from ems.charger_monitor import MAX_AGE
 from ems.household_review import STEP, floor, stamp, valid
-from ems.trial_evidence import Checkpoint, Span, checkpoint, fingerprint, receipt, scenarios
+from ems.trial_evidence import (
+    Assumptions,
+    Checkpoint,
+    Span,
+    checkpoint,
+    fingerprint,
+    receipt,
+    scenarios,
+)
 
 ACTIVE_KEY = "car.tibber.active.v1"
 KEY = "car.tibber.comparisons.v1"
@@ -21,6 +30,10 @@ GAP = timedelta(minutes=7)
 
 class Result(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    assumptions: Assumptions | None = None
+    active_w: int | None = Field(default=None, gt=150)
+    start_pct: float | None = Field(default=None, ge=0, le=100)
     departure: str
     target: float
     reason: Literal["gap", "goal", "energy", "limit", "changed", "price", "battery"] | None = None
@@ -46,6 +59,9 @@ class Result(BaseModel):
 
 def result(run, reason=None, **values):
     return Result(
+        installation=run.get("installation"),
+        assumptions=run.get("assumptions"),
+        start_pct=run.get("soc"),
         departure=run["departure"],
         target=run["target"],
         reason=reason,
@@ -120,6 +136,8 @@ def score(run, rows, delivered_wh):
     points.append((end, None))
     windows = run["windows"]
     intervals = []
+    powers = []
+    charged_after_reading = False
     energy = [0.0, 0.0]
     solar = [0.0, 0.0]
     cost = [0.0, 0.0]
@@ -138,6 +156,9 @@ def score(run, rows, delivered_wh):
         car = row["ev_power_w"]
         if car < 0:
             return result(run, "gap")
+        powers.append((car, (b - a).total_seconds()))
+        if car > 150 and run.get("level_at") and b > run["level_at"]:
+            charged_after_reading = True
         base = row["grid_power_w"] - car
         if car > 150 and first is None:
             first = a.isoformat()
@@ -193,6 +214,13 @@ def score(run, rows, delivered_wh):
                     lanes[i].append(Span(start=a, end=until, solar=sunny))
     return result(
         run,
+        active_w=active_median(powers),
+        # Only pair the final counter with a reading covering all active charge.
+        efficiency_pct=None
+        if charged_after_reading
+        else estimated_efficiency(
+            run.get("soc"), run.get("level_pct"), run.get("capacity_kwh"), delivered_wh
+        ),
         measured_kwh=actual,
         planned_kwh=forecast,
         measured_eur=cents(cost[0]),
@@ -214,10 +242,11 @@ class ParallelTrial:
         self.active = None
         self.recent = []
         if isinstance(saved, list):
-            for item in saved[:4]:
+            for item in saved[:MAX_RECORDS]:
                 try:
                     record = Result.model_validate(item)
-                    stamp(record.departure)
+                    if self.known(stamp(record.departure)):
+                        continue
                     self.recent.append(record.model_dump(mode="json"))
                 except (ValidationError, ValueError):
                     continue
@@ -236,7 +265,12 @@ class ParallelTrial:
     def known(self, end):
         return any(stamp(r["departure"]) == end for r in self.recent)
 
-    def summary(self, report=None):
+    def learning(self, ctx, monitor, now):
+        return profile(
+            self.recent, now, installation(ctx, monitor), getattr(monitor, "archive", ())
+        )
+
+    def summary(self, report=None, *, now=None, scope=None, archive=True):
         run = self.active
         active = None
         if run and run["epoch"] is not None:
@@ -246,9 +280,16 @@ class ParallelTrial:
                 reached=run["reached"].isoformat() if run.get("reached") else None,
             )
         sessions = []
-        for r in self.recent:
+        for r in self.recent if archive else self.recent[:4]:
             row = r.copy()
-            if report:
+            origin = row.pop("installation", None)
+            if now is not None:
+                row["age_days"] = (now - stamp(row["departure"])).days
+                row["matched"] = bool(origin and origin == scope)
+            if len(sessions) >= 4:
+                row.pop("measured_windows", None)
+                row.pop("planned_windows", None)
+            elif report:
                 row["receipt"] = receipt(row, report)
             row.pop("plug_start", None)
             sessions.append(row)
@@ -338,7 +379,20 @@ class ParallelTrial:
             if not run or not timedelta(0) <= now - run["start"] <= GAP:
                 return
             run.update(
-                epoch=monitor.connection_epoch, soc=level["soc_pct"], latest=meter, restored=False
+                installation=installation(ctx, monitor),
+                assumptions=(
+                    dict(
+                        personal=evidence.get("personal", False),
+                        assumed_w=inputs["max_w"],
+                        efficiency=inputs["efficiency"],
+                    )
+                    if "max_w" in inputs and "efficiency" in inputs
+                    else None
+                ),
+                epoch=monitor.connection_epoch,
+                soc=level["soc_pct"],
+                latest=meter,
+                restored=False,
             )
             frozen = next(p for p in trial["plans"] if p["mode"] == "economic")
             run["scenarios"] = await asyncio.to_thread(
@@ -358,6 +412,7 @@ class ParallelTrial:
         session = snap.get("session_wh")
         if (
             identity != run["identity"]
+            or (run.get("installation") and run["installation"] != installation(ctx, monitor))
             or (not restoring and run["epoch"] != monitor.connection_epoch)
             or (restoring and monitor.connection_epoch > 1)
             or (session is not None and abs(delivered - session) > 1)
@@ -387,13 +442,9 @@ class ParallelTrial:
             rows = await ctx.store.raw_between(
                 run["start"].isoformat(), end.isoformat(), limit=130000
             )
+            # Capacity is covered by the run fingerprint, including after a restart.
+            run["capacity_kwh"] = settings.get("ev.battery_kwh")
             record = await asyncio.to_thread(score, run, rows, delivered)
-            # Indicative wall-to-pack efficiency. Never infer it from a target,
-            # a tiny top-up or mismatched meters. Capacity is part of the fingerprint.
-            if not record["reason"] and run["start"] <= run["level_at"] <= end:
-                record["efficiency_pct"] = estimated_efficiency(
-                    run["soc"], run["level_pct"], settings.get("ev.battery_kwh"), delivered
-                )
             record = Result.model_validate(
                 record
                 | {
@@ -404,7 +455,11 @@ class ParallelTrial:
         await self.finish(storage, record)
 
     async def finish(self, storage, record):
-        recent = [record, *self.recent[:3]]
+        # Bound local storage and response size, including older detailed timelines.
+        recent = [
+            record,
+            *(r for r in self.recent if stamp(r["departure"]) != stamp(record["departure"])),
+        ][:MAX_RECORDS]
         await storage.set_many({KEY: recent}, remove=(ACTIVE_KEY,))
         self.recent = recent
         self.active = None

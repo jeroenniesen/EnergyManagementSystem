@@ -431,6 +431,7 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible):
         assert response.is_success
         payload = response.json()
         (row,) = payload["parallel"]["sessions"]
+        assert ("profile" in payload["parallel"]) == visible
         assert ("receipt" in row) == visible
         assert ("charging_costs" in payload) == visible
         assert "plug_start" not in row

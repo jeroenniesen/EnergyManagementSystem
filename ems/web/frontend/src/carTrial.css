@@ -32,3 +32,10 @@
   .ev-trial .trial-options button {flex-basis:76px}
   .trial-note {padding:8px}
 }
+.profile-pair,.ride .ride-profile{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.profile-pair>div{display:grid;gap:4px}
+.profile-pair strong{font-size:1.3rem;letter-spacing:-.03em}
+.ev-trial .trial-note progress{width:100%;accent-color:var(--accent);height:8px}
+.ride .ride-profile{border-radius:16px;min-height:44px;background:color-mix(in srgb,var(--accent) 8%,transparent);padding:10px 12px;color:var(--accent);border:0;font:inherit;width:100%;text-align:start}
+.ride .ride-profile strong{font-size:.92em}
+.ev-trial button:disabled{opacity:.52}

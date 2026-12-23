@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-23
+
+- Under Car on web, iPhone and iPhone Duo, preview leaving one or two hours
+  earlier alongside changes in solar production. Your schedule stays the same.
+- Compare charging costs over 7, 14 or 28 days. Open a departure to see which
+  assumptions EMS used. Older departures remain available in the archive.
+- After five usable readings from the same car and installation, EMS can use
+  your measured charging power and estimated efficiency in its simulation.
+  Checks shows progress towards ten comparable departures for review.
+  Tibber stays in control. See the [charging trial guide](docs/tibber-laadproef.md).
+
 ## [0.37.0] - 2026-12-23
 
 - In Car on the web, iPhone and iPhone Duo, select a charge to see the

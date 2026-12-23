@@ -14,6 +14,29 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(s.changes(for: .car, winter: true), ["ev.tibber_smart_charging": .bool(true)])
     }
 
+    func testChargingProfilePeriodsAndArchive() throws {
+        let json = #"""
+        {"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":false,"meter":true,
+        "reader":true,"balancing":true,"profile":{"days":28,"review_minimum":10,"minimum":5,
+        "samples":5,"comparable":7,"departures":8,"sessions":11,"session_kwh":105.2,"active_w":8500,
+        "efficiency_pct":89.1,"learned":true,"review":false},"sessions":[
+        {"departure":"a","target":80,"age_days":6,"matched":true,
+         "assumptions":{"personal":true,"assumed_w":7200,"efficiency":0.91}},
+        {"departure":"b","target":80,"age_days":7,"matched":true},
+        {"departure":"c","target":80,"age_days":14,"matched":true,"reason":"gap"},
+        {"departure":"d","target":80,"age_days":2,"matched":false}]}}
+        """#
+        let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
+        let data = try XCTUnwrap(car.parallel)
+        XCTAssertEqual(data.sessions.first?.assumptions?.assumedW, 7200)
+        XCTAssertEqual(data.profile?.activeW, 8500)
+        XCTAssertEqual(data.profile?.reviewMinimum, 10)
+        XCTAssertEqual(data.history(days: 7).count, 1)
+        XCTAssertEqual(data.history(days: 14).count, 2)
+        XCTAssertEqual(data.history(days: 28).count, 3)
+        XCTAssertEqual(data.history(days: 0).count, 4)
+    }
+
     func testSavedTrialAndActualReceipt() throws {
         let json = #"""
         {"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":true,"meter":true,
@@ -1017,6 +1040,9 @@ final class APIClientTests: XCTestCase {
         let result = try await client.previewCharging(sun: 50, away: ["2026-06-18"])
         XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
         XCTAssertEqual(transport.lastRequest?.url?.query, "sun_pct=50&away=2026-06-18")
+        _ = try await client.previewCharging(sun: 50, away: ["2026-06-18"], earlier: 120)
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(transport.lastRequest?.url?.query, "sun_pct=50&away=2026-06-18&earlier=120")
         let house = EnergyFlow(window: result.option.windows[0])
         XCTAssertEqual(house.solar, -3000)
         XCTAssertEqual(house.grid, 0)

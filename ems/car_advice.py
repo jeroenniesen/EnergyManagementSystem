@@ -4,7 +4,7 @@ The car can use only residual PV and headroom. It cannot change the active
 battery plan, earn credit for discharging it or issue a charger command.
 """
 
-from datetime import UTC
+from datetime import UTC, timedelta
 from hashlib import sha256
 from math import ceil
 
@@ -31,6 +31,7 @@ def advice(
     provisional=False,
     trial_inputs=None,
     preview=None,
+    profile=None,
 ):
     ready = deadline["ready_by"].astimezone(UTC)
     now = now.astimezone(UTC)
@@ -104,16 +105,44 @@ def advice(
         grid_limit_w=int(grid) if grid else None,
         quarters=quarters,
     )
+    # Learned values only enter the simulation. Neither the configured limits
+    # nor the legacy weekly planner, reminder inputs or control loop are mutated.
+    personal = bool(profile and profile["learned"] and active)
+    if personal:
+        inputs["efficiency"] = profile["efficiency_pct"] / 100
+        # Never round an observed limit up. journey enforces the phase minimum.
+        inputs["max_w"] = min(inputs["max_w"], profile["active_w"])
+        for q in quarters:
+            # Unknown future demand remains uncertain, not a confirmed discharge.
+            if (p := home.get(q["start"])) is not None and p.battery_w > 0:
+                q["blocked"] = True
     version = sha256(repr(inputs | {"now": first}).encode()).hexdigest()[:16]
     if preview is not None:
         # Only the requesting client sees this alternative. No settings, frozen
         # evidence, plug-in reminders or battery decisions consume this branch.
-        sun, away, zone = preview
+        sun, away, zone, *shift = preview
+        if shift:
+            inputs["deadline"] -= timedelta(minutes=shift[0])
+            if inputs["deadline"] <= now:
+                return None
         variant = []
         for q in quarters:
+            if q["start"] >= inputs["deadline"]:
+                break
             local = q["start"].astimezone(zone)
             absent = local.date() in away and 8 <= local.hour < 18
-            variant.append(q | {"solar_w": q["solar_w"] * sun / 100, "blocked": absent})
+            variant.append(
+                q
+                | {
+                    "solar_w": q["solar_w"] * sun / 100,
+                    "blocked": absent
+                    or q.get("blocked", False)
+                    # Like the frozen household scenarios, protect the home plan
+                    # when the preview creates a new deficit in a projected slot.
+                    or (personal and q["battery_known"]
+                        and q["solar_w"] * sun / 100 < q["house_w"] <= q["solar_w"]),
+                }
+            )
         return {"version": version, "option": journey(**(inputs | {"quarters": variant}))}
     plan = journey(**inputs)
     if trial_inputs is not None:
@@ -124,6 +153,9 @@ def advice(
         "immediate": journey(**inputs, immediate=True),
         "version": version,
         "simulation": True,
+        "earlier_supported": True,
+        "personal": personal,
+        "assumed_w": inputs["max_w"],
         "efficiency": inputs["efficiency"],
         "battery_may_supply_car": (
             not settings.get("control.hold_battery_when_car_charging", True)

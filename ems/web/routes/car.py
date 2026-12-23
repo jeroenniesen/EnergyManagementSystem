@@ -22,6 +22,7 @@ from ems.cars import CARS
 from ems.cars import brands as car_brands
 from ems.cars import by_id as car_by_id
 from ems.cars import to_dict as car_to_dict
+from ems.charge_profile import installation
 from ems.departure import after_departure, local_departure, preview_id
 from ems.ev_limits import charging_limits
 from ems.ev_planner import plan_car_charging
@@ -76,11 +77,23 @@ def _trip_deadlines(
     return sorted(updated, key=lambda d: d["ready_by"].astimezone(UTC))
 
 
+def _optional_profile(ctx: AppContext, now: datetime) -> dict | None:
+    read = getattr(ctx, "charge_profile", None)
+    if read is None or not ctx.settings_cache.get("ev.tibber_smart_charging"):
+        return None
+    try:
+        return read(now)
+    except Exception:
+        logging.getLogger(__name__).warning("EV profile unavailable, using configured values")
+        return None
+
+
 async def gather_car_plan(
     ctx: AppContext, now: datetime, trip: NextTrip | None = None,
     *, proposal: tuple[str, str | None] | None = None,
     trial_inputs: dict | None = None,
     preview=None,
+    personal=False,
 ) -> dict:
     """The EV feature's main read (design 2026-07-12): when to plug in the car to meet the
     weekly minimum-charge schedule as cheaply as possible. Advisory only — never commands
@@ -231,7 +244,9 @@ async def gather_car_plan(
             if trial_inputs is not None:
                 trial_inputs["charger"] = reading
                 trial_inputs["p10"] = {f.start: getattr(f, "p10_w", None) for f in forecast}
+            simulate = personal or trial_inputs is not None or preview is not None
             extra["journey"] = advice(
+                profile=_optional_profile(ctx, now) if simulate else None,
                 now=now, deadline=deadlines[0], settings=s, soc=soc, limits=limits,
                 prices=prices, solar=p50_map, projection=projection, load_by=ctx.car_load,
                 reading=reading, provisional=provisional_prices,
@@ -284,9 +299,12 @@ def build_router(ctx: AppContext) -> APIRouter:
 
     @router.get("/api/car/plan")
     async def car_plan(
-        request: Request, sun_pct: int | None = None, away: str = Query(default="", max_length=87)
+        request: Request, sun_pct: int | None = None, away: str = Query(default="", max_length=87),
+        earlier: int = 0,
     ) -> dict:
-        if sun_pct is not None or away:
+        if earlier not in (0, 60, 120):
+            raise HTTPException(422, "Unsupported departure change")
+        if sun_pct is not None or away or earlier:
             if sun_pct is None:
                 sun_pct = 100
             if sun_pct not in (0, 50, 100, 125):
@@ -298,12 +316,13 @@ def build_router(ctx: AppContext) -> APIRouter:
             if len(days) > 8:
                 raise HTTPException(422, "Too many dates")
             view = await gather_car_plan(
-                ctx, datetime.now(UTC), preview=(sun_pct, days, ctx.site_tz)
+                ctx, datetime.now(UTC), preview=(sun_pct, days, ctx.site_tz, earlier)
             )
             if not view.get("journey"):
                 raise HTTPException(409, "Refresh charging advice")
             return view["journey"]
-        result = await gather_car_plan(ctx, datetime.now(UTC))
+        now = datetime.now(UTC)
+        result = await gather_car_plan(ctx, now, personal=True)
         principal = request.scope.get("auth_principal")
         can_operate = principal is None or effective_rank(
             principal.role, principal.kind, principal.token_tier
@@ -339,7 +358,10 @@ def build_router(ctx: AppContext) -> APIRouter:
                 "needs_read_only": getattr(
                     getattr(charger, "reader", None), "needs_read_only", False
                 ) is True,
-                **(comparison.summary(result.get("charging_costs") if can_operate else None)
+                **({"profile": profile} if declared and can_operate
+                   and (profile := _optional_profile(ctx, now)) else {}),
+                **(comparison.summary(result.get("charging_costs"), now=now,
+                                      scope=installation(ctx, charger), archive=can_operate)
                    if declared
                    else {"tracking": False, "sessions": []}),
             }
