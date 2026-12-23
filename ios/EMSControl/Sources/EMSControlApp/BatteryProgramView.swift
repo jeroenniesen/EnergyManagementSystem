@@ -413,7 +413,7 @@ private struct BatteryNightCard: View {
                     LabeledContent(goalText("Laadkosten", "Charging cost"), value: cost.formatted(.currency(code: "EUR")))
                     if let old = data.current.cost, abs(cost-old) >= 0.005 {
                         Text(abs(cost-old).formatted(.currency(code: "EUR")) +
-                             (cost > old ? goalText(" meer", " more") : goalText(" minder", " less")))
+                             (cost > old ? goalText(" meer dan nu gepland", " more than the current plan") : goalText(" minder dan nu gepland", " less than the current plan")))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -429,7 +429,18 @@ private struct ProgramChart: View {
     @State private var selected: Int?
     private var index: Int { min(selected ?? points.count-1, points.count-1) }
     private var compare: Bool {
-        current.count == points.count && zip(current, points).contains { $0.pct != $1.pct }
+        current.map(\.time) == points.map(\.time) && zip(current, points).contains { $0.pct != $1.pct }
+    }
+    private var action: String {
+        if index == points.count-1 { return goalText("Einde nachtplan", "End of night plan") }
+        let p = points[index]
+        if p.buy { return goalText("Laden uit het net", "Charging from the grid") }
+        if p.pct > points[index+1].pct { return goalText("De accu levert stroom","Battery supplies power") }
+        if p.pct < points[index+1].pct { return goalText("De accu laadt","Battery charges") }
+        return goalText("Accustand blijft gelijk","Battery level unchanged")
+    }
+    private var starts: [Int] {
+        points.indices.filter { points[$0].buy && ($0 == 0 || !points[$0-1].buy) }
     }
     private var reading: String {
         let p = points[index]
@@ -483,12 +494,26 @@ private struct ProgramChart: View {
                 }
                 Text(points[points.count-1].time)
             }
+            Text(action).bold()
+            if compare { Text(goalText("Huidig plan · ", "Current plan · ") + current[index].pct.formatted() + "%") }
         }.font(.caption)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(goalText("Batterij per kwartier", "Battery by quarter hour"))
-        .accessibilityValue(reading)
+        .accessibilityValue(reading + " · " + action + (compare ? goalText(" · Huidig plan ", " · Current plan ") + current[index].pct.formatted() + "%" : ""))
         .accessibilityAdjustableAction { direction in
             selected = min(points.count-1, max(0, index + (direction == .increment ? 1 : -1)))
+        }
+        if !starts.isEmpty {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 106))]) {
+                ForEach(starts.filter { $0 < points.count - 1 } + [points.count - 1], id: \.self) { i in
+                    Button { selected = i } label: {
+                        Label(points[i].time, systemImage: i == points.count-1 ? "flag" : "bolt")
+                            .frame(minHeight: 34)
+                    }.buttonStyle(.bordered)
+                        .tint(index == i ? Color.accentColor : Color.secondary)
+                        .accessibilityAddTraits(index == i ? .isSelected : [])
+                }
+            }
         }
     }
 }

@@ -203,6 +203,13 @@ public struct APIClient: Sendable {
         try await get("api/strategy", as: StrategySnapshot.self)
     }
 
+    public func previewCharging(sun: Int, away: [String]) async throws -> CarJourney.Forecast {
+        var query = URLComponents()
+        query.queryItems = [.init(name: "sun_pct", value: String(sun)),
+                            .init(name: "away", value: away.joined(separator: ","))]
+        return try await get("api/car/plan?" + (query.percentEncodedQuery ?? ""), as: CarJourney.Forecast.self)
+    }
+
     public func fetchCarPlan() async throws -> CarPlanSnapshot {
         var plan = try await get("api/car/plan", as: CarPlanSnapshot.self)
         plan.charger?.receivedAt = Date()

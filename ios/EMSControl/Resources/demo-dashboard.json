@@ -1165,6 +1165,12 @@
             "start": "2026-06-30T02:00:00+02:00",
             "end": "2026-06-30T04:15:00+02:00",
             "power_w": 9259,
+            "pv_w": 0,
+            "house_w": 700,
+            "battery_w": 300,
+            "grid_kwh": 20.83,
+            "solar_kwh": 0,
+            "phases": 3,
             "source": "grid",
             "end_pct": 80,
             "cost_eur": 2.1

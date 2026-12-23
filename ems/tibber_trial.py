@@ -8,7 +8,7 @@ from datetime import UTC, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ems.charger_monitor import MAX_AGE
 from ems.household_review import STEP, floor, stamp, valid
@@ -24,6 +24,7 @@ class Result(BaseModel):
     departure: str
     target: float
     reason: Literal["gap", "goal", "energy", "limit", "changed", "price", "battery"] | None = None
+    efficiency_pct: float | None = Field(default=None, ge=0, le=100)
     measured_kwh: float | None = None
     planned_kwh: float | None = None
     measured_eur: float | None = None
@@ -95,6 +96,16 @@ def freeze(trial, inputs, start, meter, identity):
 
 def cents(value):
     return float(Decimal(str(round(value, 9))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def estimated_efficiency(start_pct, end_pct, capacity_kwh, delivered_wh):
+    """Indicative wall-to-pack efficiency. Small top-ups amplify rounding error."""
+    if not all(valid(v) for v in (start_pct, end_pct, capacity_kwh, delivered_wh)):
+        return None
+    if end_pct - start_pct < 10 or capacity_kwh <= 0 or delivered_wh <= 0:
+        return None
+    pct = (end_pct - start_pct) * capacity_kwh * 1000 / delivered_wh
+    return round(pct, 1) if 0 < pct <= 100 else None
 
 
 def score(run, rows, delivered_wh):
@@ -377,6 +388,12 @@ class ParallelTrial:
                 run["start"].isoformat(), end.isoformat(), limit=130000
             )
             record = await asyncio.to_thread(score, run, rows, delivered)
+            # Indicative wall-to-pack efficiency. Never infer it from a target,
+            # a tiny top-up or mismatched meters. Capacity is part of the fingerprint.
+            if not record["reason"] and run["start"] <= run["level_at"] <= end:
+                record["efficiency_pct"] = estimated_efficiency(
+                    run["soc"], run["level_pct"], settings.get("ev.battery_kwh"), delivered
+                )
             record = Result.model_validate(
                 record
                 | {

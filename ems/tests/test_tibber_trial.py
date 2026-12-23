@@ -54,6 +54,16 @@ def rows():
     ]
 
 
+def test_efficiency_requires_meaningful_gain_and_uses_watt_hours():
+    from ems.tibber_trial import estimated_efficiency
+
+    assert estimated_efficiency(40, 70, 75, 25000) == 90
+    assert estimated_efficiency(40, 49, 75, 8000) is None
+    assert estimated_efficiency(40, 70, 75, 10000) is None
+    assert estimated_efficiency(None, 70, 75, 25000) is None
+    assert estimated_efficiency(40, 70, None, 25000) is None
+
+
 def test_replay_measured_tibber_vs_frozen_ems():
     trial, inputs = example()
     run = freeze(trial, inputs, T, 0, ())

@@ -15,6 +15,14 @@ test("gaps are excluded, negative costs don't produce negative bar widths",()=>{
   expect(text).toContain("more with EMS");
   expect(text).toContain("1 excluded");
   expect(text).not.toContain("trial-track");
+  const sessions = [valid, {...valid,departure:"2026-12-20T13:00:00Z",measured_eur:40,reason:"gap"},
+    {...valid,departure:"2026-12-21T13:00:00Z",measured_eur:40,planned_eur:null}];
+  const summary=renderToStaticMarkup(<CarTrial page={1} data={{
+    enabled:true,plan:null,soc:null,parallel:{...config,sessions}
+  }}/>);
+  expect(summary).toContain("0 / 1 departures");
+  expect(summary).toContain("2 excluded");
+  expect(summary).toContain("more with EMS");
 });
 test("clear distinction between declaration and connection",()=>{
   setLangForTests("nl");

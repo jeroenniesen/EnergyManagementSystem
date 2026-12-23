@@ -11,7 +11,7 @@ NOT change its path, so the middleware still guards it — keep the path in that
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -80,6 +80,7 @@ async def gather_car_plan(
     ctx: AppContext, now: datetime, trip: NextTrip | None = None,
     *, proposal: tuple[str, str | None] | None = None,
     trial_inputs: dict | None = None,
+    preview=None,
 ) -> dict:
     """The EV feature's main read (design 2026-07-12): when to plug in the car to meet the
     weekly minimum-charge schedule as cheaply as possible. Advisory only — never commands
@@ -234,10 +235,12 @@ async def gather_car_plan(
                 now=now, deadline=deadlines[0], settings=s, soc=soc, limits=limits,
                 prices=prices, solar=p50_map, projection=projection, load_by=ctx.car_load,
                 reading=reading, provisional=provisional_prices,
-                trial_inputs=trial_inputs,
+                trial_inputs=trial_inputs, preview=preview,
             )
         except Exception:
             logging.getLogger(__name__).exception("Car journey unavailable")
+    if preview is not None:
+        return extra
     return {
         **extra,
         "enabled": True,
@@ -280,7 +283,26 @@ def build_router(ctx: AppContext) -> APIRouter:
         return {"brands": car_brands(), "cars": [car_to_dict(c) for c in CARS]}
 
     @router.get("/api/car/plan")
-    async def car_plan(request: Request) -> dict:
+    async def car_plan(
+        request: Request, sun_pct: int | None = None, away: str = Query(default="", max_length=87)
+    ) -> dict:
+        if sun_pct is not None or away:
+            if sun_pct is None:
+                sun_pct = 100
+            if sun_pct not in (0, 50, 100, 125):
+                raise HTTPException(422, "Unsupported solar scenario")
+            try:
+                days = {date.fromisoformat(d) for d in away.split(",")} if away else set()
+            except ValueError as exc:
+                raise HTTPException(422, "Invalid local date") from exc
+            if len(days) > 8:
+                raise HTTPException(422, "Too many dates")
+            view = await gather_car_plan(
+                ctx, datetime.now(UTC), preview=(sun_pct, days, ctx.site_tz)
+            )
+            if not view.get("journey"):
+                raise HTTPException(409, "Refresh charging advice")
+            return view["journey"]
         result = await gather_car_plan(ctx, datetime.now(UTC))
         principal = request.scope.get("auth_principal")
         can_operate = principal is None or effective_rank(

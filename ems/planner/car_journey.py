@@ -79,6 +79,11 @@ def _slots(
                 "t1": b,
                 "dur": (b - a).total_seconds() / 3600,
                 "cap": cap,
+                "supply": (
+                    solar if q.get("pv_known", True) else None,
+                    house,
+                    batt if q.get("battery_known", True) else None,
+                ),
                 "s": s,
                 "first": max(s, lo) if cap else 0.0,
                 "buy": _num(q.get("buy")),
@@ -231,6 +236,7 @@ def journey(
         source = "solar" if grid <= EPS else "grid" if sol <= EPS else "mixed"
         delivered += e
         pw, prev = round(p * 1000), runs[-1] if runs else None
+        supply = [v * hours if v is not None else None for v in sl["supply"]]
         if (
             prev
             and prev["source"] == source
@@ -238,6 +244,11 @@ def journey(
             and abs((sl["t0"] - prev["end"]).total_seconds()) < 1
         ):
             prev.update(
+                duration=prev["duration"] + hours,
+                supply=[
+                    a + b if a is not None and b is not None else None
+                    for a, b in zip(prev["supply"], supply, strict=True)
+                ],
                 end=t1,
                 solar=prev["solar"] + sol,
                 grid=prev["grid"] + grid,
@@ -248,6 +259,8 @@ def journey(
             runs.append(
                 {
                     "start": sl["t0"],
+                    "duration": hours,
+                    "supply": supply,
                     "end": t1,
                     "source": source,
                     "power_w": pw,
@@ -267,6 +280,11 @@ def journey(
             "end": iso(r["end"]),
             "source": r["source"],
             "power_w": r["power_w"],
+            # Average reserved demand during the actual (possibly partial) charging window.
+            **{
+                name: round(v * 1000 / r["duration"]) if v is not None else None
+                for name, v in zip(("pv_w", "house_w", "battery_w"), r["supply"], strict=True)
+            },
             "phases": phases,
             "solar_kwh": round(r["solar"], 3),
             "grid_kwh": round(r["grid"], 3),

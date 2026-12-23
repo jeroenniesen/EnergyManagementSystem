@@ -30,6 +30,7 @@
 .ride-readout :is(span,button) { display:inline-grid; place-items:center; background:var(--panel);
  border:1px solid var(--line); border-radius:32px; font-size:.9rem; padding:9px 16px; }
 .ride-between,.ride-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+.ride-actions { margin-bottom:16px; }
 .ride-actions button { flex:auto; display:flex; align-items:center; justify-content:center; gap:8px;
  border:1px solid var(--line); border-radius:24px; background:color-mix(in srgb,var(--text) 8%,transparent); padding:8px 12px; }
 .ride-level { position:relative; height:9px; margin:12px 0 20px; background:var(--line); border-radius:8px; }
@@ -51,4 +52,28 @@
 @media (prefers-reduced-motion:reduce) {
   .ride .scene.running .moving { animation:none; }
   .ride .scene .art *, .ride-level i { transition:none; }
+}
+.ride-tabs{max-width:540px;margin:0 auto 16px}
+:is(.ride,.ride-tabs).trial-options button,.ride .trial-options button,.ride .away-day{min-height:44px;background:transparent;color:var(--text);border:1px solid transparent;border-radius:20px;flex:1;padding:5px;font:inherit;cursor:pointer}
+.ride-tabs button[aria-pressed=true],.ride .trial-options button[aria-pressed=true],.ride .away-day {color:var(--accent);border-color:var(--line);background:var(--panel);font-weight:600}
+.ride .ride-mode{max-width:240px;margin:12px auto}
+.ride-curve{position:relative;display:flex;margin:8px 0 16px}
+.ride-curve svg{position:absolute;width:100%;height:60px;pointer-events:none}
+.ride-curve button{position:relative;flex:1;min-width:0;background:transparent;border-radius:12px;border:1px solid transparent;padding:62px 0 6px;display:grid;align-content:space-between;font-size:.94rem}
+.ride-curve small{font-size:.77rem;line-height:1.35}
+.ride-curve i{position:absolute;left:50%;transform:translate(-50%,-50%);height:11px;width:11px;border:2px solid var(--accent);background:var(--panel);border-radius:50%}
+.ride-curve button[aria-pressed=true] i {background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 25%,transparent)}
+.ride .flow-pin{cursor:default}
+.ride-forecast{display:grid;gap:8px;min-width:0}
+.ride .ride-forecast .trial-options{flex-wrap:wrap;font-size:.875rem}
+.ride-forecast h3{margin:8px 0}
+.ride .flow-scene{max-width:400px}
+.trial-session-list{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr))}
+.trial-session-list button{display:grid;padding:12px;text-align:start}
+.ev-trial progress{accent-color:var(--accent);width:100%}
+@media (width<520px){
+ .ride-tabs button,.ride .trial-options button{font-size:.84rem}
+ .ride-list button{gap:6px;padding:10px 4px}
+ .ride .flow-pin{font-size:.69rem;padding:4px}
+ .ride .flow-pin svg{width:12px}
 }

@@ -12,9 +12,13 @@ Laat Slim laden bij Tibber aanstaan. Kies in EMS hetzelfde vertrek en hetzelfde 
 
 ## Volg je laadbeurt onder Auto
 
+- **Laadplan** toont de verwachte accustand bij vertrek. Tik op een laadmoment in de grafiek of de lijst en kies **Huis** om te zien hoeveel stroom EMS dan voor huis, thuisaccu en auto verwacht. Een streepje betekent dat EMS het vermogen niet betrouwbaar kan schatten.
+- Onder **Wat als de zon verandert?** kun je de verwachte opwek variëren. Kies een laadmoment en geef aan dat de auto die dag van 08.00 tot 18.00 uur weg is. EMS berekent dan opnieuw welke momenten overblijven. **Herstel verwachting** brengt je terug naar het actuele advies. Deze keuzes veranderen je weekschema, meldingen en proefplan niet. Ook **Nu laden bekijken** is alleen een voorbeeld.
 - **Proefplan** laat zien hoe EMS zou laden. Zodra de auto is aangesloten en er een volledig plan is, legt EMS dat vóór de eerste laadstap vast. Kies 0%, 50% of 125% van de verwachte zon om te zien wat er zou veranderen. Met 100% zie je weer het vastgelegde plan. De proef houdt rekening met de ruimte die nodig is voor je huis en thuisaccu.
 - **Controle** toont de laatste controle door EMS en het moment van het laatste Tibber-contact. Bij een accustand ouder dan een kwartier wacht EMS op een nieuwe meting. Je hoeft geen percentage in te vullen. Na afloop kun je de metingen van de laadpaal en de aparte autometer naast elkaar leggen.
-- **Vergelijk** opent bij het laatste vertrek. Je ziet wanneer EMS het doel voor het eerst bevestigd zag. De twee tijdlijnen lopen over dezelfde periode. Kies **Tijden** voor de afzonderlijke laadmomenten of **Recente vertrekken** voor het totaal van maximaal vier vertrekken. Het kostenverschil is een schatting. Tibber heeft het laden aangestuurd.
+- **Vergelijk** laat je één vertrek of de recente vertrekken bekijken. Per vertrek zie je wanneer EMS het doel voor het eerst bevestigd zag. De twee tijdlijnen lopen over dezelfde periode. Kies **Tijden** voor de afzonderlijke laadmomenten of **Recente vertrekken** voor het totaal van maximaal vier vertrekken. Het kostenverschil is een schatting. Tibber heeft het laden aangestuurd.
+
+Bij een vergelijkbaar vertrek met minstens tien procentpunt extra lading schat EMS het laadrendement. EMS deelt de geschatte toename van de energie in de auto door de gemeten energie van de laadpaal. De ingestelde accucapaciteit en de afronding van het autopercentage beïnvloeden dit getal. Onmogelijke waarden blijven weg. EMS past het ingestelde rendement niet automatisch aan.
 
 Een gebruiker met bedieningsrechten ziet een eventuele Joulo-vergoeding apart bij de echte laadbeurt. EMS koppelt de registratie pas nadat de laadsessie is afgesloten en het tijdvak en de hoeveelheid overeenkomen. Meerdere registraties kunnen samen één laadbeurt vormen. De vergoeding telt nooit mee in het verschil tussen de plannen.
 

@@ -29,3 +29,6 @@ dialog.bo{width:min(980px,96vw);max-height:92dvh;overflow:auto;overscroll-behavi
 .bo-chart b{color:var(--accent-text)}
 .bo [aria-busy=true] .bo-preview{opacity:.6}
 @media(max-width:740px){dialog.bo{padding-inline:12px}.bo-layout{grid-template-columns:1fr}.bo-list{display:flex;flex-wrap:wrap;gap:6px;background:none;border-radius:0}.bo-list button{font-size:.9rem;width:auto;flex:auto;border-radius:14px;padding:8px 10px}.bo-list small{display:none}.bo-layout>div{gap:8px}}
+.bo-moments{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bo-moments button[aria-pressed=true]{background:var(--selected);border-color:var(--accent-text)}
+.bo-moments svg{width:16px;height:16px}

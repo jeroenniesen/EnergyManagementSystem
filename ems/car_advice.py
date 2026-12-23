@@ -30,6 +30,7 @@ def advice(
     reading,
     provisional=False,
     trial_inputs=None,
+    preview=None,
 ):
     ready = deadline["ready_by"].astimezone(UTC)
     now = now.astimezone(UTC)
@@ -85,6 +86,10 @@ def advice(
                 solar_w=max(0, solar.get(t, 0)),
                 house_w=max(0, p.load_w if p else loads[t]),
                 battery_w=max(0, -p.battery_w) if p else 0,
+                # Never count projected discharge as headroom for the EV.
+                # It may be suspended during charging, so its flow is uncertain.
+                battery_known=p is not None and p.battery_w <= 0,
+                pv_known=t in solar,
             )
         )
     inputs = dict(
@@ -99,6 +104,17 @@ def advice(
         grid_limit_w=int(grid) if grid else None,
         quarters=quarters,
     )
+    version = sha256(repr(inputs | {"now": first}).encode()).hexdigest()[:16]
+    if preview is not None:
+        # Only the requesting client sees this alternative. No settings, frozen
+        # evidence, plug-in reminders or battery decisions consume this branch.
+        sun, away, zone = preview
+        variant = []
+        for q in quarters:
+            local = q["start"].astimezone(zone)
+            absent = local.date() in away and 8 <= local.hour < 18
+            variant.append(q | {"solar_w": q["solar_w"] * sun / 100, "blocked": absent})
+        return {"version": version, "option": journey(**(inputs | {"quarters": variant}))}
     plan = journey(**inputs)
     if trial_inputs is not None:
         # The shadow pass receives only the frozen, normalized planning inputs.
@@ -106,7 +122,9 @@ def advice(
     return {
         "recommended": plan,
         "immediate": journey(**inputs, immediate=True),
-        "version": sha256(repr(inputs | {"now": first}).encode()).hexdigest()[:16],
+        "version": version,
+        "simulation": True,
+        "efficiency": inputs["efficiency"],
         "battery_may_supply_car": (
             not settings.get("control.hold_battery_when_car_charging", True)
             or settings.get("control.car_charging_battery_mode") == "static_discharge"

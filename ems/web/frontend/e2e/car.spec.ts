@@ -572,7 +572,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await input.fill("900");
     await expect(page.getByTestId("car-mode-watts-warning")).toBeVisible();
     await expect(page.getByTestId("car-mode-watts-warning")).toContainText(
-      "the extra feeds the car from the battery, which is your choice");
+      "Meer dan je huis nu verbruikt. Een deel kan naar de auto gaan.");
     await expect(input).toBeFocused();
     expect(posts).toBe(0);
     await expect(page.getByTestId("car-save")).toBeEnabled();
@@ -635,6 +635,7 @@ test("journey preview shows the selected charge and never sends commands", async
   const body = fullPlanBody();
   body.soc.stale = false;
   const journey = {
+    version: "original", simulation: true, efficiency: 0.9,
     "recommended": {
       "ready_by": "2026-06-30T07:30:00+02:00",
       "status": "planned",
@@ -648,7 +649,7 @@ test("journey preview shows the selected charge and never sends commands", async
         {
           "start": "2026-06-29T14:00:00+02:00",
           "end": "2026-06-29T15:00:00+02:00",
-          "power_w": 4000,
+          "power_w": 4000, pv_w: 5000, house_w: 700, battery_w: 300, solar_kwh: 4, grid_kwh: 0,
           "source": "solar",
           "end_pct": 60,
           "cost_eur": 0
@@ -656,7 +657,7 @@ test("journey preview shows the selected charge and never sends commands", async
         {
           "start": "2026-06-30T02:00:00+02:00",
           "end": "2026-06-30T04:15:00+02:00",
-          "power_w": 9259,
+          "power_w": 9259, pv_w: 0, house_w: 450, battery_w: null, solar_kwh: 0, grid_kwh: 20.83,
           "source": "grid",
           "end_pct": 80,
           "cost_eur": 2.1
@@ -691,7 +692,16 @@ test("journey preview shows the selected charge and never sends commands", async
   };
   await page.route("**/api/car/plan", route => route.fulfill({ json: {
     ...body, journey, time_zone: "Europe/Amsterdam", next_trip_supported: true,
+    parallel:{declared:true,tracking:false,source:"tibber",sessions:[]},
   }}));
+  await page.route(/\/api\/car\/plan\?/,route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const away=params.get("away")==="2026-06-29";
+    return route.fulfill({ json: {
+      version:params.get("sun_pct")==="125"?"expired":"original",
+      option:{...journey.recommended,grid_kwh:away?25:23,solar_kwh:away?0:2,cost_eur:4.5},
+    }});
+  });
   await mockCars(page);
   await page.goto("/");
   await page.getByTestId("nav-car").click();
@@ -709,6 +719,22 @@ test("journey preview shows the selected charge and never sends commands", async
     expect(await ride.evaluate(e => e.scrollWidth <= e.clientWidth+1)).toBe(true);
     if (process.env.EMS_RIDE_SHOTS) await ride.screenshot({path: process.env.EMS_RIDE_SHOTS + width + ".png"});
   }
+  await ride.locator(".ride-mode button").last().click();
+  await expect(ride.locator(".flow-home")).toContainText("700 W");
+  await ride.locator(".ride-mode button").first().click();
+  await ride.getByRole("button",{name:"Minder",exact:true}).click();
+  await expect(ride).toContainText("net 23 kWh");
+  await ride.locator(".away-day").first().click();
+  await expect(ride).toContainText("net 25 kWh");
+  await ride.getByRole("button",{name:"Meer",exact:true}).click();
+  await expect(ride).toContainText("Voorbeeld niet beschikbaar");
+  await expect(ride).not.toContainText("net 25 kWh");
+  await ride.getByRole("button",{name:"Herstel verwachting"}).click();
+  await ride.getByRole("button",{name:"Vergelijk",exact:true}).click();
+  await expect(ride).toContainText("Nog geen vergelijking");
+  await ride.getByRole("button",{name:"Controle",exact:true}).click();
+  await expect(ride).toContainText("Praktijkproef");
+  await ride.getByRole("button",{name:"Laadplan",exact:true}).click();
   await ride.locator(".ride-actions button[aria-pressed]").click();
   await expect(ride.locator(".ride-list button")).toHaveCount(3);
   expect(writes).toEqual([]);

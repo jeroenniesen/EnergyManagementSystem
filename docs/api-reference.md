@@ -193,6 +193,17 @@ The default is the last completed Monday–Sunday week.
   calculation as the morning push. Advice includes ISO start and end times, the site time zone,
   estimated savings against an average remaining moment, assumed cycle energy, and whether
   expected solar surplus contributed. Missing or fixed-backup prices suppress advice.
+- `GET /api/car/plan` includes `journey.simulation`, a version and the configured charging
+  efficiency when charge advice is available. The optional window fields `pv_w`, `house_w`
+  and `battery_w` describe average generation and demand during that window, in watts.
+  Unknown PV and uncertain home battery demand are null. Display unknown grid flow if
+  any required input is missing.
+- `GET /api/car/plan?sun_pct=50&away=2026-06-18,2026-06-19` returns only `{version, option}`.
+  Use 0, 50, 100 or 125 percent of the original PV forecast. The optional comma-separated
+  list excludes 08:00–18:00 in the home time zone on up to eight dates. A request with
+  only dates assumes 100 percent. A client must match the version to the current journey
+  before displaying the result. Unavailable advice returns 409 and invalid parameters
+  return 422. Simulations leave the schedule, trial evidence and reminders unchanged.
 - `GET /api/car/next-trip?ready_by=…&min_pct=…` previews a single departure with the existing
   advisory planner. `PUT /api/car/next-trip` saves the same fields after a new feasibility
   check. `DELETE` restores the weekly schedule. Writes require OPERATE. The departure must
