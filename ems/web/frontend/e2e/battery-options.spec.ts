@@ -31,6 +31,12 @@ test("night plan saves only after confirmation and reconciles stale settings", a
   const button = (name:string)=>dialog.getByRole("button",{name,exact:true});
   await dialog.getByRole("button",{name:/Elke nacht vol/}).click();
   await expect(dialog).toContainText("Doel · 100%");
+  const plot = dialog.locator(".bo-chart");
+  await plot.getByRole("button", {name:"01:00"}).click();
+  await expect(plot).toContainText("Laden uit het net");
+  await plot.getByRole("slider").press("End");
+  await expect(plot).toContainText("Einde nachtplan");
+  expect(posts).toBe(0);
   await button("Opslaan").click();
   expect(posts).toBe(0);
   await button("Bevestigen").click();

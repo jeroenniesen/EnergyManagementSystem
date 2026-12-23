@@ -249,6 +249,9 @@ def test_json_serializable_and_shape():
             "start",
             "end",
             "source",
+            "pv_w",
+            "battery_w",
+            "house_w",
             "power_w",
             "phases",
             "solar_kwh",
@@ -277,4 +280,4 @@ def test_immediate_partial_solar_slot_does_not_wait_for_surplus():
     qs = quarters(n=1, solar_w=2000)
     plan = run(qs, max_w=6000, target_pct=50.5, immediate=True)
     assert at(plan["finish_at"]) == T0 + timedelta(minutes=3)
-    assert plan["grid_kwh"] == pytest.approx(.2)
+    assert plan["grid_kwh"] == pytest.approx(0.2)

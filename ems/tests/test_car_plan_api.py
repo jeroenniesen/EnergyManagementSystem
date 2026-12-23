@@ -428,3 +428,26 @@ def test_optional_installation_diagnostic_does_not_break_plan(tmp_path, monkeypa
         assert "installation_check" not in body
         assert body["enabled"] is False
         assert body["plan"] is None
+
+
+def test_solar_preview_is_a_read_only_alternative(tmp_path):
+    with TestClient(_app(tmp_path)) as client:
+        route = "/api/car/plan"
+        assert client.get(route+"?sun_pct=50").status_code == 409
+        assert client.get(route+"?sun_pct=-1").status_code == 422
+        assert client.get(route+"?sun_pct=50&away=bad").status_code == 422
+        client.post("/api/settings", json={
+            "ev.advice_enabled": True, "ev.schedule": json.dumps(_all_days_enabled()),
+            "ev.car_id": "tesla-model-y-long-range", "ev.battery_kwh": 75.0,
+        })
+        client.post("/api/car/soc", json={"pct": 35})
+        saved = client.get("/api/settings").json()["values"]
+        before = client.get(route).json()["journey"]
+        assert before["simulation"]
+        example = client.get(route+"?sun_pct=0&away=2026-06-18").json()
+        assert set(example) == {"version", "option"}
+        assert example["option"]["solar_kwh"] == 0
+        assert example["version"] == before["version"]
+        assert client.get(route + "?away=2026-06-18").status_code == 200
+        assert client.get("/api/settings").json()["values"] == saved
+        assert client.get(route).json()["journey"]["version"] == before["version"]

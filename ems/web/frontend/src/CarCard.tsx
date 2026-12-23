@@ -87,6 +87,7 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  car?: { brand?: string; model?: string } | null;
   tibber_vehicle?: VehicleReading;
   installation_check?: import("./InstallationCheck").Check;
   charging_costs?: import("./ChargingCosts").Report;

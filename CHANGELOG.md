@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-23
+
+- In Car on the web, iPhone and iPhone Duo, select a charge to see the
+  expected battery level, cost and power flows at home. Try different solar
+  forecasts or mark a day away from 08:00 to 18:00. These previews leave
+  your schedule and the recorded trial unchanged. Tibber stays in control.
+- Compare recent departures and check which measurements counted. When
+  enough energy was delivered, EMS estimates charging efficiency from the
+  meter and battery readings. See the [charging trial guide](docs/tibber-laadproef.md).
+- Jump to charging periods in the home battery chart and compare the selected
+  time with the current plan. Car settings explain when a change takes effect.
+
 ## [0.36.0] - 2026-12-22
 
 - In Car on the web, iPhone and iPhone Duo, compare actual charging under

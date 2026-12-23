@@ -127,3 +127,38 @@ def test_single_phase_reserves_load_and_marks_grid_cost_assumptions():
     assert not result["battery_may_supply_car"]
     settings["control.car_charging_battery_mode"] = "static_discharge"
     assert calculate(settings=settings)["battery_may_supply_car"]
+
+
+def test_solar_and_absence_are_isolated_read_only_previews():
+    zone = ZoneInfo("Europe/Amsterdam")
+    args = {
+        "solar": {NOW + i * Q: 3000 for i in range(4)},
+        "prices": [(NOW + i * Q, 0.3) for i in range(4)],
+    }
+    base = calculate(**args)
+    cloudy = calculate(**args, preview=(0, set(), zone))
+    away = calculate(**args, preview=(125, {NOW.date()}, zone))
+    assert base["recommended"]["grid_kwh"] == 0
+    assert cloudy["option"]["grid_kwh"] == 2
+    assert away["option"]["status"] == "shortfall"
+    assert away["version"] == cloudy["version"] == base["version"]
+    assert calculate(**args) == base
+
+
+def test_window_uses_duration_weighted_power_and_preserves_unknown_reservations():
+    home = [
+        SimpleNamespace(start=NOW + i * Q, load_w=300 + i * 100, battery_w=-400) for i in range(4)
+    ]
+    plan = calculate(
+        limits=ChargingLimits(3, 1, 1.38),
+        projection={"projected": home},
+        deadline={"ready_by": NOW + 4 * Q, "min_pct": 56},
+    )
+    window = plan["recommended"]["windows"][0]
+    assert window["house_w"] == 438  # 15 minutes at 400 W, 9 at 500 W
+    assert window["battery_w"] == 400
+    for point in home:
+        point.battery_w = 500
+    discharging = calculate(projection={"projected": home})
+    assert discharging["recommended"]["windows"][0]["battery_w"] is None
+    assert calculate()["recommended"]["windows"][0]["battery_w"] is None

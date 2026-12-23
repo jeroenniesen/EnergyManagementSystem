@@ -24,6 +24,9 @@ struct CarView: View {
     @State private var installationOpen = false
     @State private var rideSelection = "now"
     @State private var compareNow = false
+    @State private var scenario = RideScenario()
+    @State private var trialTab = 1
+    @State private var showHouse = false
     @State private var editsNextTrip = false
     @State private var showSchedule = false
 
@@ -53,6 +56,7 @@ struct CarView: View {
         return RideCard(journey: journey, car: carPlan, soc: soc, theme: theme,
                         editable: carPlan.nextTripSupported == true && carPlan.canOperate != false
                             && dashboardStore.client != nil && dashboardStore.connectionRoute != .away,
+                        scenario: $scenario, trialTab: $trialTab, showHouse: $showHouse,
                         selection: $rideSelection, compare: $compareNow, edit: $editsNextTrip)
     }
 
@@ -93,6 +97,9 @@ struct CarView: View {
                                         }
                                     }
                                     .id("car.ride")
+                                    .task(id: scenario.key(ride.journey, dashboardStore.connectionRevision)) {
+                                        await simulate(ride.journey)
+                                    }
                                 }
                                 panes {
                                     chargingPlan(showTrip: table == nil)
@@ -121,6 +128,9 @@ struct CarView: View {
             .onChange(of: carPlan.journey?.recommended.readyBy) { _, _ in
                 rideSelection = "now"
                 compareNow = false
+                scenario = RideScenario()
+                trialTab = 1
+                showHouse = false
             }
             .emsDemoBanner()
             .navigationTitle("Car")
@@ -147,6 +157,27 @@ struct CarView: View {
             .refreshable {
                 if store.client != nil { await store.refresh() }
             }
+        }
+    }
+
+    @MainActor private func simulate(_ journey: CarJourney) async {
+        let key = scenario.key(journey, dashboardStore.connectionRevision)
+        guard scenario.active, journey.simulation == true else { return }
+        scenario.forecast = nil
+        scenario.failed = false
+        guard let client = dashboardStore.client, !dashboardStore.demoSessionActive else {
+            scenario.failed = true
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        guard !Task.isCancelled else { return }
+        let result = try? await client.previewCharging(sun: scenario.sun, away: scenario.away)
+        guard !Task.isCancelled, let current = carPlan.journey,
+              key == scenario.key(current, dashboardStore.connectionRevision) else { return }
+        if let result, result.version == current.version {
+            scenario.forecast = result
+        } else {
+            scenario.failed = true
         }
     }
 
@@ -418,9 +449,13 @@ private struct CarModeCard: View {
                 .accessibilityLabel("Special battery behaviour while the car charges")
             }
 
+            if store.mode.holdEnabled {
+                Label(LocalizedStringKey(store.mode.mode.title), systemImage: "checkmark.circle")
+                    .font(.subheadline.bold()).foregroundStyle(themeColor(theme.accent))
+            }
             Text(store.mode.holdEnabled
-                ? LocalizedStringKey("The battery follows the selected mode while the car charges.")
-                : LocalizedStringKey("Off. The battery follows the regular plan while the car charges."))
+                ? goalText("Als je een andere modus kiest, slaat EMS die direct op.", "Choosing a different mode saves it immediately.")
+                : goalText("Je thuisaccu volgt het gewone plan. Aanzetten activeert direct de opgeslagen modus.", "Your home battery follows its regular plan. Switching on immediately activates the saved mode."))
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
@@ -472,7 +507,7 @@ private struct CarModeCard: View {
                 }
             }
             if let houseLoadW, Double(store.mode.dischargeW) > houseLoadW {
-                Text("Above your home's usual draw — the extra feeds the car from the battery, which is your choice.")
+                Text(goalText("Meer dan je huis nu verbruikt. Een deel kan naar de auto gaan.", "Above current home use. Some battery power may go to the car."))
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.warningText))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1098,17 +1133,40 @@ private struct DepartureEstimate: View {
 }
 
 // Keep interaction state above DuoViewport so a fold or rotation preserves the preview.
+private struct RideScenario {
+    var sun = 100
+    var away: [String] = []
+    var forecast: CarJourney.Forecast?
+    var failed = false
+    var active: Bool { sun != 100 || !away.isEmpty }
+    func key(_ journey: CarJourney, _ revision: Int) -> String {
+        [String(revision), journey.version ?? "", String(sun), away.joined(separator: ",")].joined(separator: "/")
+    }
+}
+
 private struct RideCard: View {
     let journey: CarJourney
     let car: CarPlanSnapshot
     let soc: Double
     let theme: EMSTheme
     let editable: Bool
+    @Binding var scenario: RideScenario
+    @Binding var trialTab: Int
+    @Binding var showHouse: Bool
     @Binding var selection: String
     @Binding var compare: Bool
     @Binding var edit: Bool
 
-    private var option: CarJourney.Option { compare ? journey.immediate : journey.recommended }
+    private var option: CarJourney.Option {
+        if compare { return journey.immediate }
+        if scenario.active, let sample = scenario.forecast, sample.version == journey.version {
+            return sample.option
+        }
+        return journey.recommended
+    }
+    private var focus: CarJourney.Window? {
+        selected ?? (selection == "departure" ? option.windows.last : option.windows.first)
+    }
     private var selected: CarJourney.Window? { option.windows.first { $0.start == selection } }
     private var preview: Bool { selected != nil || selection == "departure" }
     private var level: Double { selected?.endPct ?? (preview ? option.endPct : soc) }
@@ -1123,27 +1181,45 @@ private struct RideCard: View {
     private func money(_ value: Double?) -> String { value?.formatted(.currency(code: "EUR")) ?? "—" }
 
     private var title: String {
-        if journey.limited == true && option.status == "shortfall" {
-            return String(localized: "Charging is currently limited")
+        if option.status == "shortfall" {
+            return pct(option.endPct) + goalText(" bij vertrek in plaats van ", " at departure instead of ") + pct(option.targetPct)
         }
         switch option.status {
         case "met": return String(localized: "Ready to leave")
-        case "shortfall": return String(localized: "You may miss your target")
         case "incomplete": return String(localized: "Your plan is incomplete")
-        default: return String(localized: "Your charging plan")
+        default:
+            if let finish = option.finishAt {
+                return pct(option.targetPct) + goalText(" · verwacht ", " · expected ") + time(finish)
+            }
+            return String(localized: "Your charging plan")
         }
     }
 
     private var subtitle: String {
         if journey.limited == true && option.status == "shortfall" {
-            return String(localized: "At this limit you can reach") + " " + pct(option.endPct)
+            return goalText("Het laadvermogen is nu beperkt.", "Charging power is currently limited.")
         }
-        if let finish = option.finishAt { return String(localized: "Estimated ready") + " · " + time(finish) }
         switch option.status {
         case "met": return String(localized: "No charging needed.")
         case "shortfall": return String(localized: "Set a lower target or leave later.")
         default: return String(localized: "Some information is missing.")
         }
+    }
+
+    private var explanation: String {
+        if !scenario.active, option.status == "planned", journey.immediate.status == "planned",
+           journey.pricesComplete == true, let now = journey.immediate.costEur,
+           let later = option.costEur, now - later >= 0.01 {
+            return goalText("Met deze laadmomenten kost de netstroom naar schatting ", "At these times, grid power costs an estimated ")
+                + money(now - later)
+                + goalText(" minder dan bij direct laden. Gemiste terugleververgoeding telt hierin niet mee.",
+                           " less than charging immediately. This excludes forgone export earnings.")
+        }
+        if option.windows.first?.source == "solar" {
+            return goalText("Bij de eerste laadstap is er na verbruik van huis en thuisaccu nog genoeg zon voor de auto.",
+                            "At the first charge, there is enough solar left for the car after home and battery demand.")
+        }
+        return String(localized: "We reserve power for your home and battery first, then compare charging costs with export earnings.")
     }
 
     private func source(_ w: CarJourney.Window) -> String {
@@ -1168,15 +1244,28 @@ private struct RideCard: View {
     }
 
     private var guidance: String {
-        if car.parallel?.declared == true {
-            return goalText("EMS rekent mee. Stel je vertrekdoel ook in Tibber in.",
-                            "EMS simulates. Set your departure goal in Tibber too.")
+        if scenario.active {
+            if scenario.failed { return goalText("Voorbeeld niet beschikbaar. Je ziet het basisplan.", "Preview unavailable. Showing the base plan.") }
+            if scenario.forecast?.version != journey.version {
+                return goalText("Voorbeeld berekenen… Je ziet nog het basisplan.", "Calculating… Still showing the base plan.")
+            }
+            return goalText("Rekenvoorbeeld. Je vertrek en de laadregeling blijven gelijk.", "What-if only. Departure and charging controls are unchanged.")
         }
-        if compare { return String(localized: "Preview only. Start charging yourself at the charger.") }
-        if journey.limited == true { return String(localized: "The charger is limiting power. We use that lower limit.") }
+        if compare { return goalText("Zo vroeg mogelijk laden. Dit is alleen een voorbeeld.", "Earliest possible charge. Preview only.") }
+        if car.parallel?.declared == true {
+            if state == "unplugged", !option.windows.isEmpty {
+                return goalText("Sluit de auto nu aan en controleer je vertrekdoel in Tibber.",
+                                "Plug in now and check your departure goal in Tibber.")
+            }
+            return option.status == "met"
+                ? String(localized: "No charging needed.")
+                : goalText("Controleer je vertrekdoel in Tibber. De tijden hieronder zijn een schatting van EMS.",
+                           "Check your departure goal in Tibber. The times below are EMS estimates.")
+        }
         if let first = option.windows.first, state == "unplugged" {
             return String(localized: "Plug in before") + " " + time(first.start)
         }
+        if journey.limited == true { return String(localized: "The charger is limiting power. We use that lower limit.") }
         return String(localized: "Advice only. You control the charger.")
     }
 
@@ -1186,16 +1275,19 @@ private struct RideCard: View {
 
     var hero: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(connection + " · " + (car.parallel?.declared == true
+            let model = [car.car?.brand, car.car?.model].compactMap { $0 }.joined(separator: " ")
+            Label((model.isEmpty ? "" : model + " · ") + connection + " · " + (car.parallel?.declared == true
                 ? goalText("Tibber stuurt · EMS rekent mee", "Tibber controls · EMS simulates")
                 : String(localized: "Advice only")), systemImage: "bolt.car")
                 .font(.subheadline)
             Text(title).font(.title2.bold()).accessibilityIdentifier("car.trip")
-            Text(subtitle).font(.subheadline)
+            Text(String(localized: "Departure") + " · " + time(option.readyBy)).font(.subheadline)
+            if option.status != "planned" { Text(subtitle).font(.subheadline) }
+            if option.status != "met" || scenario.active || compare { Text(guidance).font(.footnote) }
             illustration
-            levelBar
+            if option.windows.isEmpty { levelBar }
+            else { RideCurve(option: option, soc: soc, zone: zone, selection: $selection) }
             actions
-            Text(guidance).font(.footnote)
             costs
             if journey.batteryMaySupplyCar == true {
                 Text("Grid cost assumes no power from the home battery.").font(.caption)
@@ -1211,10 +1303,29 @@ private struct RideCard: View {
         calendar.timeZone = zone
         let hour = calendar.component(.hour, from: ISOTimestamp.parse(stamp) ?? Date())
         return VStack {
+            if showHouse, preview, let focus, focus.houseW != nil {
+                RideHouseView(window: focus, theme: theme)
+                Text(goalText("Gemiddeld volgens EMS", "EMS average forecast") + " · " + time(focus.start) + " – " + time(focus.end))
+                    .font(.caption).accessibilityIdentifier("car.journey.window")
+            } else {
             RideScene(night: selected?.source != "solar" && !(7..<19).contains(hour),
                       connected: preview || state == "charging" || state == "connected",
                       running: selected != nil || (!preview && state == "charging"))
                 .frame(maxWidth: 620)
+            }
+            if focus?.houseW != nil {
+                Picker(goalText("Weergave", "View"), selection: Binding(
+                    get: { showHouse && preview },
+                    set: { house in
+                        showHouse = house
+                        if house, !preview, let focus { selection = focus.start }
+                    }
+                )) {
+                    Text(goalText("Auto", "Car")).tag(false)
+                    Text(goalText("Huis", "Home")).tag(true)
+                }.pickerStyle(.segmented).frame(maxWidth: 240)
+                    .accessibilityIdentifier("car.journey.scene")
+            }
             Group {
                 if preview {
                     Button { selection = "now" } label: {
@@ -1263,6 +1374,7 @@ private struct RideCard: View {
             if journey.recommended.status != "met" {
                 Button {
                     compare.toggle()
+                    scenario = RideScenario()
                     selection = "now"
                 } label: {
                     Label(compare ? "Back to plan" : "Preview charging now", systemImage: "bolt")
@@ -1279,6 +1391,9 @@ private struct RideCard: View {
         let total = option.gridKwh + option.solarKwh
         return DisclosureGroup {
             if let latest = option.latestStart { Text(String(localized: "Latest start") + " · " + time(latest)) }
+            if let efficiency = journey.efficiency {
+                Text(goalText("Ingesteld laadrendement ", "Configured efficiency ") + efficiency.formatted(.percent))
+            }
             Text("Grid costs exclude forgone export earnings.")
             if journey.solarComplete != true { Text("Missing solar forecasts are excluded.") }
             if journey.homeComplete != true { Text("Home battery forecast incomplete.") }
@@ -1298,14 +1413,23 @@ private struct RideCard: View {
     var timeline: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let comparison = car.parallel {
-                CarComparisonPanel(data: comparison, car: car, stale: false)
+                CarComparisonPanel(data: comparison, car: car, stale: false,
+                                   parentTab: comparison.declared ? $trialTab : nil)
                 Divider()
             }
+            if car.parallel?.declared != true || trialTab == 1 { schedule }
+        }
+        .padding(16)
+        .carCardBackground(theme)
+    }
+
+    private var schedule: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Until departure").font(.headline).accessibilityIdentifier("car.journey.timeline")
             if journey.pricesComplete != true { Text("Some prices are still unknown.").font(.footnote) }
             row("now", String(localized: "Now"), connection, soc, "clock")
             ForEach(option.windows) { window in
-                row(window.id, source(window), time(window.start) + " – " + time(window.end),
+                row(window.id, source(window), windowDetail(window),
                     window.endPct, window.source == "solar" ? "sun.max" : "bolt")
             }
             row("departure", String(localized: "Departure"), time(option.readyBy), option.endPct, "flag")
@@ -1315,13 +1439,27 @@ private struct RideCard: View {
                     .font(.subheadline.bold())
             } else if compare {
                 Text("This shows the earliest charging within your home limits.").font(.footnote)
-            } else {
-                Text("We reserve power for your home and battery first, then compare charging costs with export earnings.")
-                    .font(.footnote)
+            } else if option.status != "met" {
+                Text(explanation).font(.footnote)
+            }
+            if journey.simulation == true, !compare, option.status != "met" {
+                RideWhatIf(zone: zone, window: focus, scenario: $scenario, selection: $selection)
+                if scenario.active {
+                    if scenario.forecast?.version == journey.version, !scenario.failed {
+                        let grid = option.gridKwh.formatted(.number.precision(.fractionLength(0...1)))
+                        Text(pct(option.endPct) + " / " + pct(option.targetPct) + goalText(" bij vertrek · net ", " at departure · grid ") + grid + " kWh · " + money(option.costEur))
+                            .font(.subheadline.bold())
+                    } else { Text(guidance).font(.footnote) }
+                }
             }
         }
-        .padding(16)
-        .carCardBackground(theme)
+    }
+
+    private func windowDetail(_ window: CarJourney.Window) -> String {
+        let span = time(window.start) + " – " + time(window.end)
+        guard let grid = window.gridKwh, let sun = window.solarKwh else { return span }
+        let energy = (grid + sun).formatted(.number.precision(.fractionLength(0...2)))
+        return span + "\n" + energy + " kWh · " + money(window.costEur)
     }
 
     private func row(_ key: String, _ label: String, _ detail: String, _ value: Double, _ icon: String) -> some View {
@@ -1388,7 +1526,14 @@ private struct CarComparisonPanel: View {
     let car: CarPlanSnapshot
     let stale: Bool
     @State private var selected: String?
-    @State private var tab = 0
+    var parentTab: Binding<Int>? = nil
+    @State private var standalone = 0
+    private var tab: Int {
+        get { parentTab?.wrappedValue ?? standalone }
+        nonmutating set {
+            if let parentTab { parentTab.wrappedValue = newValue } else { standalone = newValue }
+        }
+    }
     private var connections: Bool { tab == 2 }
     private var one: CarComparison.Session? {
         data.sessions.first { $0.id == (selected ?? data.sessions.first?.id) }
@@ -1451,6 +1596,10 @@ private struct CarComparisonPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let parentTab {
+                TrialChoices(labels: [goalText("Laadplan","Charge plan"),goalText("Vergelijk","Compare"),goalText("Controle","Checks")],
+                             selection: Binding(get: { [1,0,2][parentTab.wrappedValue] }, set: { parentTab.wrappedValue = [1,0,2][$0] }))
+            } else {
             ViewThatFits(in: .horizontal) {
                 HStack { heading; Spacer(); toggle }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading) { heading; toggle }
@@ -1459,14 +1608,22 @@ private struct CarComparisonPanel: View {
                 Text(goalText("Tibber stuurt het laden · EMS kijkt mee","Tibber controls charging · EMS observes"))
                     .font(.footnote).foregroundStyle(.secondary)
                 TrialChoices(labels: [goalText("Vergelijk","Compare"), goalText("Proefplan","Trial plan"),
-                                      goalText("Controle","Checks")], selection: $tab)
+                                      goalText("Controle","Checks")], selection: $standalone)
+            }
             }
             if connections {
+                if data.declared { trialProgress }
                 setup
                 checks
             } else if data.declared && tab == 1 {
                 if let plan = data.active {
-                    TrialPreview(plan: plan, time: time, amount: amount).id(plan.start)
+                    if parentTab != nil {
+                        DisclosureGroup(goalText("Proefplan","Trial plan")) {
+                            TrialPreview(plan: plan, time: time, amount: amount).id(plan.start)
+                        }
+                    } else {
+                        TrialPreview(plan: plan, time: time, amount: amount).id(plan.start)
+                    }
                 } else {
                     Text(goalText("EMS legt het proefplan vast vóór de eerste laadstap. Daarna kun je hier de zonverwachting variëren.",
                                   "EMS saves the plan before charging starts. Then you can explore how sunlight changes the plan."))
@@ -1491,6 +1648,8 @@ private struct CarComparisonPanel: View {
                     }
                 } else if !rows.isEmpty {
                     totals
+                } else if one != nil {
+                    Text(goalText("Niet meegeteld. De kosten zijn nog niet compleet.", "Excluded. Cost data is incomplete."))
                 }
                 if let one, car.chargingCosts != nil, !stale { TrialReward(bill: one.receipt) }
                 if data.declared && !data.sessions.isEmpty {
@@ -1504,6 +1663,15 @@ private struct CarComparisonPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("car.parallel")
+    }
+    private var trialProgress: some View {
+        let count = min(3,data.sessions.filter { $0.comparable }.count)
+        return VStack(alignment: .leading,spacing: 8) {
+            Text(goalText("Praktijkproef","Field trial") + " · \(count)/3").font(.headline)
+            ProgressView(value: Double(count), total: 3)
+            Text(goalText("Alleen vergelijkbare vertrekken tellen mee. Tibber blijft het laden regelen, ook na drie metingen.",
+                          "Only comparable departures count. Tibber stays in control even after three readings.")).font(.footnote)
+        }
     }
     private var heading: some View {
         Text(connections ? goalText("Koppelingen", "Connections") : goalText("Vergelijk met Tibber", "Compare with Tibber"))
@@ -1521,6 +1689,13 @@ private struct CarComparisonPanel: View {
             if !connected {
                 Text(goalText("Controleer op de EMS-server het adres, het token en de leesmodus van de laadpaal.",
                               "Check the address, token and read-only mode on the EMS server."))
+            }
+            if data.declared {
+                DisclosureGroup(goalText("Aansluitherinnering", "Plug-in reminder")) {
+                    Text(goalText("Met meldingen aan kan EMS je vanaf drie uur voor het eerste berekende laadmoment herinneren aan de kabel. Tibber bepaalt de werkelijke start.",
+                                  "With notifications enabled, EMS can remind you to plug in from three hours before its first suggested charge. Tibber determines the actual start."))
+                        .font(.footnote)
+                }
             }
             if data.source == "tibber", let vehicle = car.tibberVehicle {
                 TibberVehicleReading(value: vehicle, checkAge: true)
@@ -1565,6 +1740,9 @@ private struct CarComparisonPanel: View {
                 if let n = bill.transactions { Text(n.formatted() + goalText(" registraties"," records")).font(.footnote) }
                 TrialReward(bill: bill)
             }
+            if let pct = row.efficiencyPct {
+                LabeledContent(goalText("Geschat laadrendement", "Estimated charging efficiency"), value: pct.formatted() + "%")
+            }
             if let key = row.reason { Text(reason(key)).font(.footnote) }
         }
     }
@@ -1596,9 +1774,15 @@ private struct CarComparisonPanel: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(diff == 0 ? goalText("Gelijke kosten", "Same cost")
                 : abs(diff).formatted(.currency(code: "EUR")) + " " + direction).font(.title2.bold())
+            Text(goalText("Schatting voor huis en auto. Tibber stuurde het laden.", "Estimated for home and car. Tibber controlled charging.")).font(.footnote)
             if let one, let start = one.start {
+                if let pct = one.efficiencyPct {
+                    Text(goalText("Geschat laadrendement ", "Estimated charging efficiency ") + pct.formatted() + "%").font(.footnote)
+                }
                 TrialMoments(row: one, start: start, time: time, amount: amount).id(one.departure)
             } else {
+                let wins = rows.filter { ($0.measuredEur ?? 0) > ($0.plannedEur ?? 0) }.count
+                Text(goalText("EMS goedkoper bij ", "EMS cheaper for ") + "\(wins) / \(rows.count)" + goalText(" vertrekken", " departures"))
                 track(goalText("Tibber · gemeten verbruik", "Tibber · actual use"), measured, peak, .blue)
                 track(goalText("EMS · simulatie", "EMS · simulation"), planned, peak, .mint)
             }
@@ -2007,5 +2191,125 @@ private struct TrialReward: View {
                 Text(goalText("Nog geen bevestigde vergoeding.","No confirmed reward yet."))
             }
         }.font(.footnote).padding(12).background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct RideHouseView: View {
+    let window: CarJourney.Window
+    let theme: EMSTheme
+    @State private var detail: EnergyFlow.Channel?
+    @AppStorage("energy.motion") private var motion = true
+    var body: some View {
+        HomeScene(power: EnergyFlow(window: window), date: ISOTimestamp.parse(window.start) ?? Date(),
+                  sky: nil, theme: theme, motion: motion, live: false,
+                  detail: $detail, playing: .constant(false))
+            .frame(maxWidth: 420)
+    }
+}
+
+private struct RideCurve: View {
+    let option: CarJourney.Option
+    let soc: Double
+    let zone: TimeZone
+    @Binding var selection: String
+
+    private var moments: [CarJourney.Window?] {
+        let windows = option.windows
+        let index = windows.firstIndex { $0.id == selection } ?? (selection == "departure" ? windows.count-1 : 0)
+        let start = max(0, min(index - 1, windows.count - 4))
+        var points = [nil] + windows.dropFirst(start).prefix(3).map { Optional($0) }
+        if windows.count > 3 { points.append(windows.last) }
+        return points
+    }
+
+    private func tick(_ moment: CarJourney.Window?) -> String {
+        guard let moment, let date = ISOTimestamp.parse(moment.end) else { return goalText("Nu","Now") }
+        return date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).hour().minute())
+    }
+
+    var body: some View {
+        let points = moments
+        let low = min(soc,90)
+        let range = max(10, (points.last.flatMap { $0 }?.endPct ?? soc) - low)
+        let levels = points.map { 52 - 42 * (($0?.endPct ?? soc)-low)/range }
+        let active = selection == "departure" ? option.windows.last?.id : option.windows.first { $0.id == selection }?.id
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(points.indices, id: \.self) { i in
+                let moment = points[i]
+                let chosen = active == moment?.id
+                Button {
+                    selection = moment?.id ?? "now"
+                } label: {
+                    VStack(spacing: 3) {
+                        Color.clear.frame(height: 60)
+                        Text(tick(moment)).font(.caption).foregroundStyle(.secondary)
+                        Text(EnergyFlow.batteryPercent(moment?.endPct ?? soc)).font(.subheadline.bold())
+                    }.frame(maxWidth: .infinity).padding(.bottom, 6)
+                    .background(.tint.opacity(chosen ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .overlay(alignment: .top) {
+            Canvas { ctx,size in
+                var path = Path()
+                for (i,y) in levels.enumerated() {
+                    let p = CGPoint(x: size.width * (Double(i)+0.5) / Double(levels.count), y: y)
+                    if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
+                    let radius: Double = active == points[i]?.id ? 6 : 3.5
+                    ctx.fill(Path(ellipseIn: CGRect(x:p.x-radius,y:y-radius,width:radius*2,height:radius*2)),with:.color(.accentColor))
+                }
+                ctx.stroke(path,with:.color(.accentColor),lineWidth:2)
+            }.frame(height:60).allowsHitTesting(false)
+        }
+        .monospacedDigit()
+    }
+}
+
+private struct RideWhatIf: View {
+    let zone: TimeZone
+    let window: CarJourney.Window?
+    @Binding var scenario: RideScenario
+    @Binding var selection: String
+    private let sunshine = [0,50,100,125]
+    private var days: [String] {
+        var days = scenario.away
+        if let date = window.flatMap({ ISOTimestamp.parse($0.start) }) {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier:"en_US_POSIX")
+            formatter.timeZone = zone
+            formatter.dateFormat = "yyyy-MM-dd"
+            let key = formatter.string(from: date)
+            if !days.contains(key) { days.append(key) }
+        }
+        return days
+    }
+    private func change(sun: Int, away: [String]) {
+        guard scenario.sun != sun || scenario.away != away else { return }
+        selection = "now"
+        scenario = RideScenario(sun:sun,away:away)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Text(goalText("Wat als de zon verandert?", "What if the sunshine changes?")).font(.headline)
+            TrialChoices(labels: [goalText("Geen","None"),goalText("Minder","Less"),
+                                  goalText("Verwacht","Expected"),goalText("Meer","More")],
+                         selection: Binding(get: { sunshine.firstIndex(of:scenario.sun) ?? 2 },
+                                            set: { change(sun:sunshine[$0],away:scenario.away) }))
+            Text(String(scenario.sun) + goalText("% van de voorspelde opwek","% of forecast generation")).font(.caption)
+            ForEach(days, id: \.self) { day in
+                let absent = scenario.away.contains(day)
+                Button(day + " · " + (absent ? goalText("Toch thuis","Restore availability") :
+                                     goalText("Weg van 08:00 tot 18:00","Away from 08:00 to 18:00"))) {
+                    change(sun:scenario.sun,away:absent ? scenario.away.filter { $0 != day } : scenario.away + [day])
+                }.frame(minHeight: 44)
+            }
+            if scenario.active {
+                Button(goalText("Herstel verwachting","Reset forecast")) { change(sun:100,away:[]) }
+            }
+        }.font(.subheadline)
     }
 }

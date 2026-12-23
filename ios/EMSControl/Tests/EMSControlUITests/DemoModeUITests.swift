@@ -1622,8 +1622,13 @@ final class DemoModeUITests: XCTestCase {
             shot.name = "Journey-\(pose)"
             shot.lifetime = .keepAlways
             add(shot)
+            let mode = app.segmentedControls["car.journey.scene"]
+            XCTAssertTrue(mode.waitForExistence(timeout: 5))
+            mode.buttons["Home"].tap()
+            XCTAssertTrue(app.staticTexts["car.journey.window"].waitForExistence(timeout: 4))
+            mode.buttons["Car"].tap()
             preview.tap()
-            XCTAssertTrue(app.staticTexts["Preview only. Start charging yourself at the charger."].waitForExistence(timeout: 4))
+            XCTAssertTrue(app.staticTexts["Earliest possible charge. Preview only."].waitForExistence(timeout: 4))
             preview.tap()
             XCTAssertTrue(app.staticTexts["Advice only. You control the charger."].waitForExistence(timeout: 4))
         }

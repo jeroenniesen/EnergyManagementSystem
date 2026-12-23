@@ -1005,6 +1005,24 @@ final class APIClientTests: XCTestCase {
         )
     }
 
+    func testCarPreviewIsReadOnlyAndFlowsBalance() async throws {
+        let json = #"""
+        {"version":"abc","option":{"status":"planned","ready_by":"tomorrow","end_pct":80,
+         "target_pct":80,"solar_kwh":2,"grid_kwh":0,"windows":[
+         {"start":"a","end":"b","power_w":2000,"source":"solar","end_pct":79,"pv_w":3000,"house_w":700,"battery_w":300},
+         {"start":"b","end":"c","power_w":3000,"source":"grid","end_pct":80,"pv_w":0,"house_w":700}]}}
+        """#
+        let transport = RecordingTransport(data: Data(json.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "test", transport: transport)
+        let result = try await client.previewCharging(sun: 50, away: ["2026-06-18"])
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(transport.lastRequest?.url?.query, "sun_pct=50&away=2026-06-18")
+        let house = EnergyFlow(window: result.option.windows[0])
+        XCTAssertEqual(house.solar, -3000)
+        XCTAssertEqual(house.grid, 0)
+        XCTAssertNil(EnergyFlow(window: result.option.windows[1]).grid)
+    }
+
     func testFetchCarPlanUsesExpectedPathAndAuthorizationHeader() async throws {
         let transport = RecordingTransport(data: carPlanFullJSON())
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, token: "abc123", transport: transport)

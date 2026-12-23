@@ -27,14 +27,19 @@ type Comparison = { nightly_full?:boolean; saved: Saved; active: Choice; revisio
 const money = (x: number) => x.toLocaleString(tr("nl-NL","en-IE"), {style:"currency",currency:"EUR"});
 const same = (a: Saved, b: Saved) => a.mode === b.mode && a.value === b.value && a.advice === b.advice && a.reserve === b.reserve;
 const copy = (p: Saved): Saved => ({mode:p.mode, value:p.value, advice:p.advice, reserve:p.reserve});
-function Graph({ points, current }: { points: Point[]; current?: Point[] }) {
+export function Graph({ points, current }: { points: Point[]; current?: Point[] }) {
   const [index, setIndex] = useState(points.length-1);
   const at = Math.min(points.length-1,index);
   const p = points[at];
   const x = (i: number) => 100*i/(points.length-1);
   const price = Math.max(.001,...points.map(t => Math.abs(t.price ?? 0)));
   const line = (series: Point[]) => series.map((t,i) => x(i)+","+(96-.89*t.pct)).join(" ");
-  const compare = current?.length === points.length && current.some((t,i) => t.pct !== points[i].pct);
+  const compare = current?.length === points.length && current.every((t,i)=>t.time===points[i].time) && current.some((t,i) => t.pct !== points[i].pct);
+  const action = at===points.length-1 ? tr("Einde nachtplan","End of night plan")
+    : p.buy ? tr("Laden uit het net","Charging from the grid")
+    : points[at+1].pct<p.pct ? tr("De accu levert stroom","Battery supplies power")
+    : points[at+1].pct>p.pct ? tr("De accu laadt","Battery charges") : tr("Accustand blijft gelijk","Battery level unchanged");
+  const starts=points.flatMap((t,i)=>t.buy&&!points[i-1]?.buy?[i]:[]);
   return <div className="bo-chart">
     <div className="bo-row"><small>{tr("Batterij","Battery")}{compare && tr(" · - - huidig"," · - - current")}{tr(" · ▥ prijs", " · ▥ price")}</small>
       <b>{p.time} · {Math.round(p.pct)}% {p.price != null && " · "+money(p.price)+"/kWh"}</b></div>
@@ -51,9 +56,16 @@ function Graph({ points, current }: { points: Point[]; current?: Point[] }) {
         <path d={"M"+x(at)+" 0 v111"} stroke="var(--text)" vectorEffect="non-scaling-stroke"/>
       </svg>
       <input type="range" min={0} max={points.length-1} value={at} aria-label={tr("Tijd","Time")}
-        aria-valuetext={p.time+" · "+p.pct+"%"} onChange={e=>setIndex(+e.target.value)}/>
+        aria-valuetext={p.time+" · "+Math.round(p.pct)+"% · "+action} onChange={e=>setIndex(+e.target.value)}/>
     </div>
     <div className="bo-row">{Array.from(new Set([0,.25,.5,.75,1].map(f=>Math.round((points.length-1)*f)))).map(i=><small key={i}>{points[i].time}</small>)}</div>
+    <div className="bo-row"><b>{action}</b>
+      {compare && <small>{tr("Huidig plan","Current plan")} · {Math.round(current[at].pct)}%</small>}
+    </div>
+    {starts.length>0 && <div className="bo-moments">{Array.from(new Set([...starts,points.length-1])).map(i=>
+      <button key={i} type="button" aria-pressed={i===at} onClick={()=>setIndex(i)}>
+        <Icon name={i===points.length-1?"flag":"bolt"}/>{points[i].time}
+      </button>)}</div>}
   </div>;
 }
 
@@ -73,7 +85,7 @@ function Preview({data, draft}: {data: Comparison; draft: Saved}) {
   return <section className="bo-preview">
     <div className="bo-hero"><div>{data.trial && <small><b>{tr("Proefplan · niet actief","Trial · inactive")}</b></small>}{tr("Om 07.00 uur","At 07:00")}<strong>{p.pct==null?"—":p.pct+"%"}</strong>
       {c.pct!=null && (data.trial || c.pct!==p.pct) && <div>{tr("Huidig plan","Current plan")} · {c.pct}%</div>}
-      {p.soc!=null && <small>{tr("Nu","Now")} · {Math.round(p.soc)}%</small>}</div>
+      {p.soc!=null && <small>{tr("Nu","Now")} · {Math.floor(p.soc)}%</small>}</div>
       <img src={night} alt=""/></div>
     <div className="bo-content">
       {goal && <b>{tr("Je eenmalige doel gaat voor","Your one-time goal takes priority")} · {goal.pct}% · {goal.time}</b>}
@@ -90,7 +102,7 @@ function Preview({data, draft}: {data: Comparison; draft: Saved}) {
       })[draft.mode]}</p>}
       {p.points && p.points.length>1 && <Graph points={p.points} current={c.points} />}
       {p.cost!=null && <div className="bo-row"><div>{tr("Uit het net laden","Grid charging")}<h3>{p.kwh} kWh</h3></div>
-        <div>{tr("Laadkosten","Charging cost")}<h3>{money(p.cost)}</h3>{delta!==0 && <small>{money(Math.abs(delta))} {delta>0?tr("meer","more"):tr("minder","less")}</small>}</div></div>}
+        <div>{tr("Laadkosten","Charging cost")}<h3>{money(p.cost)}</h3>{delta!==0 && <small>{money(Math.abs(delta))} {delta>0?tr("meer dan nu gepland","more than the current plan"):tr("minder dan nu gepland","less than the current plan")}</small>}</div></div>}
     </div>
   </section>;
 }
@@ -203,8 +215,11 @@ export default function BatteryEditor({ close, onSaved, winter }: OptionsProps &
         {data.history.map(h=><button type="button" key={h.at} disabled={saving||pending} onClick={()=>choose(h)}>
           {new Date(h.at).toLocaleString()} · {summary(h)} ›</button>)}</details>}
     </div><div aria-busy={loading}>
-      <Preview data={data} draft={pick}/>
-      {data.trial && <p className="bo-notice">{tr("Proefplan. De batterij blijft werken volgens","Trial plan. The battery continues using")} {name(data.active)}.</p>}
+      {loading && <small role="status">{tr("Nieuwe voorspelling berekenen…","Updating forecast…")}</small>}
+      <div style={{visibility:loading||pending?"hidden":"visible"}}>
+        <Preview data={data} draft={pick}/>
+      </div>
+      {!loading && !pending && data.trial && <p className="bo-notice">{tr("Proefplan. De batterij blijft werken volgens","Trial plan. The battery continues using")} {name(data.active)}.</p>}
       {!data.editable && <p>{tr("Alleen lezen. Opslaan vereist beheerdersrechten.","Read only. Saving requires administrator access.")}</p>}
       {state==="saved" && <div className="bo-row" role="status">{data.trial ? tr("Proefplan bewaard","Trial saved") : tr("Opgeslagen op de Mac mini","Saved on the Mac mini")}
         {data.history[0] && <button type="button" onClick={()=>choose(data.history[0])}>{tr("Herstel","Restore")}</button>}</div>}

@@ -149,6 +149,7 @@ function SessionsTable({ sessions }: { sessions: Session[] | null }) {
 // nesting a real <input> inside a <button> would be invalid HTML. Space/Enter select the focused
 // card for free (native button semantics); arrows move + select, roving-tabindex style.
 function CarModeSection({
+  saved,
   carMode,
   onToggleHold,
   onSelectMode,
@@ -158,6 +159,7 @@ function CarModeSection({
   error,
   disabled = false,
 }: {
+  saved: CarModeState;
   carMode: CarModeState;
   onToggleHold: (next: boolean) => void;
   onSelectMode: (next: CarChargingMode) => void;
@@ -225,10 +227,10 @@ function CarModeSection({
         </label>
       </div>
       <p className="settings-group-hint">
+        {saved.holdEnabled && <b>{modeTitle(saved.mode)}{saved.mode==="static_discharge" && " · "+saved.dischargeW+" W"}<br/></b>}
         {carMode.holdEnabled
-          ? tr("Tijdens het laden volgt de thuisbatterij de gekozen modus.", "The battery follows the mode you pick below whenever the car is charging.")
-          : tr("Uit · De normale planning blijft actief. Zet de schakelaar aan om de gekozen modus toe te passen.",
-              "Off — the planner runs exactly as it would with no car; the battery is untouched. Turn this on to apply the mode you pick below.")}
+          ? tr("De schakelaar werkt direct. Een andere modus of een ander vermogen geldt na opslaan.", "The switch takes effect immediately. Save to apply mode or power changes.")
+          : tr("Je thuisaccu volgt het gewone plan. Aanzetten activeert direct de opgeslagen modus.", "Your home battery follows its regular plan. Switching on immediately activates the saved mode.")}
       </p>
 
       <div className="car-mode-options" role="radiogroup" aria-label={tr("Tijdens het laden van de auto", "While the car charges")}>
@@ -287,8 +289,7 @@ function CarModeSection({
                   </div>
                   {showWattsWarning && (
                     <p className="car-mode-warning" data-testid="car-mode-watts-warning">
-                      Above your home&apos;s usual draw — the extra feeds the car from the battery,
-                      which is your choice.
+                      {tr("Meer dan je huis nu verbruikt. Een deel kan naar de auto gaan.", "Above current home use. Some battery power may go to the car.")}
                     </p>
                   )}
                 </div>
@@ -629,6 +630,7 @@ export function CarView({
       {/* (b) Home-battery behaviour while the car charges. Mode and wattage are a draft in the
           save bar below; the master switch still posts on its own. */}
       <CarModeSection
+        saved={carMode}
         carMode={{
           holdEnabled: carMode.holdEnabled,
           mode: batteryDraft.mode,
@@ -655,10 +657,10 @@ export function CarView({
           {onOpenSettings ? (
             <button type="button" className="link-inline" data-testid="car-config-settings-link"
               onClick={onOpenSettings}>
-              {tr("Beheer → Instellingen → Auto", "Manage → Settings → Car")}
+              {tr("Instellingen → Auto en laden", "Settings → Car and charging")}
             </button>
           ) : (
-            <span>{tr("Beheer → Instellingen → Auto", "Manage → Settings → Car")}</span>
+            <span>{tr("Instellingen → Auto en laden", "Settings → Car and charging")}</span>
           )}
           .
         </p>

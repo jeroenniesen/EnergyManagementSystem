@@ -2228,9 +2228,18 @@ public struct ChargerReading: Codable, Equatable, Sendable {
 }
 
 public struct CarJourney: Codable, Equatable, Sendable {
+    public let simulation: Bool?
+    public let version: String?
+    public let efficiency: Double?
+    public struct Forecast: Decodable, Sendable {
+        public let version: String
+        public let option: Option
+    }
     public struct Window: Codable, Equatable, Sendable, Identifiable {
         public var id: String { start }
         public let start, end, source: String
+        public let pvW, houseW, batteryW, solarKwh, gridKwh: Double?
+        public let phases: Int?
         public let powerW, endPct: Double
         public let costEur: Double?
     }
@@ -2276,6 +2285,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let departure: String
         public let target: Double
         public let reason: String?
+        public let efficiencyPct: Double?
         public let measuredEur, plannedEur, measuredKwh, plannedKwh: Double?
         public let measuredSolar, plannedSolar: Double?
         public let measuredStart, plannedStart: String?

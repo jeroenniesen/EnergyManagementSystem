@@ -50,6 +50,18 @@ public struct EnergyFlow: Sendable, Equatable {
         }
     }
 
+    public init(window: CarJourney.Window) {
+        home = window.houseW
+        solar = window.pvW.map { -$0 }
+        car = window.powerW
+        battery = window.batteryW
+        if let pv = window.pvW, let home, let battery {
+            grid = pv - home - battery - window.powerW
+        } else {
+            grid = nil
+        }
+    }
+
     public init(example: GoalPriceExample.Moment) {
         solar = -example.solarW
         grid = -example.gridW
