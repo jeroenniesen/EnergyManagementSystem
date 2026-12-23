@@ -435,6 +435,8 @@ def test_solar_preview_is_a_read_only_alternative(tmp_path):
         route = "/api/car/plan"
         assert client.get(route+"?sun_pct=50").status_code == 409
         assert client.get(route+"?sun_pct=-1").status_code == 422
+        assert client.get(route+"?earlier=90").status_code == 422
+        assert client.get(route+"?earlier=60").status_code == 409
         assert client.get(route+"?sun_pct=50&away=bad").status_code == 422
         client.post("/api/settings", json={
             "ev.advice_enabled": True, "ev.schedule": json.dumps(_all_days_enabled()),
@@ -448,6 +450,15 @@ def test_solar_preview_is_a_read_only_alternative(tmp_path):
         assert set(example) == {"version", "option"}
         assert example["option"]["solar_kwh"] == 0
         assert example["version"] == before["version"]
+        ready = datetime.fromisoformat(before["recommended"]["ready_by"])
+        for shift in (60, 120):
+            shifted = ready - timedelta(minutes=shift)
+            response = client.get(route + f"?sun_pct=50&earlier={shift}")
+            if shifted <= datetime.now(UTC):
+                assert response.status_code == 409
+            else:
+                assert response.json()["version"] == before["version"]
+                assert datetime.fromisoformat(response.json()["option"]["ready_by"]) == shifted
         assert client.get(route + "?away=2026-06-18").status_code == 200
         assert client.get("/api/settings").json()["values"] == saved
         assert client.get(route).json()["journey"]["version"] == before["version"]

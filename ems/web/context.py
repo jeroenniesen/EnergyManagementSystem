@@ -108,6 +108,7 @@ class AppContext:
     vehicle: VehicleMonitor | None = None
     car_projection: Callable[[], Awaitable[dict | None]] | None = None
     car_load: Callable[[list[datetime]], dict] | None = None
+    charge_profile: Callable[[datetime], dict] | None = None
     charger_snapshot: Callable[[datetime, dict], dict] | None = None
     house_layout: Layout | None = None
     house_observations: dict | None = None

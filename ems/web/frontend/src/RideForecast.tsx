@@ -10,10 +10,15 @@ type Moment = Option["windows"][number];
 
 export function useForecast(plan:JourneyData) {
   const [sun,change] = useState(100);
+  const [earlier,shift] = useState(0);
   const [away,exclude] = useState<string[]>([]);
   const [response,set] = useState<{key:string;option?:Option}>();
-  const variant = sun!==100 || away.length>0;
+  const deadline=Date.parse(plan.recommended.ready_by);
+  const minutes=plan.earlier_supported && deadline-earlier*60000>Date.now()?earlier:0;
+  useEffect(()=>{if(earlier!==minutes)shift(0)},[earlier,minutes]);
+  const variant = minutes!==0 || sun!==100 || away.length>0;
   const query = new URLSearchParams({sun_pct:String(sun),away:away.join(",")});
+  if(minutes)query.set("earlier",String(minutes));
   const key = variant && plan.simulation ? query.toString()+"#"+plan.version : "";
   useEffect(()=>{
     if (!key) return;
@@ -21,6 +26,10 @@ export function useForecast(plan:JourneyData) {
     const [params,version]=key.split("#");
     const timer=setTimeout(()=>apiFetch("/api/car/plan?"+params,{signal:controller.signal,cache:"no-store"})
       .then(async r=>{
+        if(r.status===409 && params.includes("earlier=") && !controller.signal.aborted){
+          shift(0);
+          return;
+        }
         if(!r.ok) throw Error();
         const result=await r.json();
         if(result.version!==version || !result.option) throw Error();
@@ -31,8 +40,8 @@ export function useForecast(plan:JourneyData) {
   },[key]);
   const loading=!!key && response?.key!==key;
   const option=key && response?.key===key ? response.option : undefined;
-  const reset=()=>{change(100);exclude([]);set(undefined)};
-  return {sun,change,away,exclude,variant,loading,option,reset};
+  const reset=()=>{change(100);shift(0);exclude([]);set(undefined)};
+  return {earlier:minutes,shift,canShift:plan.earlier_supported,deadline:plan.recommended.ready_by,sun,change,away,exclude,variant,loading,option,reset};
 }
 
 export function ForecastControls({forecast:f,day,update}:{forecast:ReturnType<typeof useForecast>;day?:string;update:()=>void}){
@@ -44,6 +53,13 @@ export function ForecastControls({forecast:f,day,update}:{forecast:ReturnType<ty
         {[tr("Geen","None"),tr("Minder","Less"),tr("Verwacht","Expected"),tr("Meer","More")][i]}
       </button>)}</div>
     <small>{f.sun}% {tr("van de voorspelde opwek","of forecast generation")}</small>
+    {f.canShift && <>
+      <strong>{tr("Eerder vertrekken?","Leaving earlier?")}</strong>
+      <div className="trial-options">{[0,60,120].map(n=><button key={n} aria-pressed={f.earlier===n}
+        disabled={n!==0 && Date.parse(f.deadline)-n*60000<=Date.now()} onClick={()=>{update();f.shift(n)}}>
+        {n?"−"+n/60+tr(" uur"," h"):tr("Volgens plan","As planned")}</button>)}</div>
+      <small>{tr("Alleen een voorbeeld. Je vertrek blijft hetzelfde.","Preview only. Your departure is unchanged.")}</small>
+    </>}
     {days.map(date=><button key={date} className="away-day" aria-pressed={f.away.includes(date)}
       onClick={()=>{update(); f.exclude(f.away.includes(date)?f.away.filter(a=>a!==date):[...f.away,date])}}>
       {new Date(date+"T12:00:00Z").toLocaleDateString(locale(),{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"})}

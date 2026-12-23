@@ -1542,7 +1542,10 @@ final class DemoModeUITests: XCTestCase {
           "windows":[{"start":"2026-06-29T13:00:00Z","end":"2026-06-29T15:00:00Z","solar":true}]},
           {"sun_pct":0,"complete":false,"windows":[],"generation_kwh":0,"home_kwh":0,
           "battery_kwh":0,"solar_kwh":0,"grid_kwh":15}]},
+         "profile":{"days":28,"minimum":5,"review_minimum":10,"samples":1,"sessions":2,"departures":1,
+          "comparable":1,"session_kwh":44,"active_w":9500,"efficiency_pct":89,"learned":false,"review":false},
          "sessions":[{"start":"2026-06-27T18:00:00Z","departure":"2026-06-28T05:00:00Z","target":80,
+          "matched":true,"age_days":9,"assumptions":{"personal":false,"assumed_w":11000,"efficiency":0.9},
           "measured_eur":7.6,"planned_eur":7.2,"charger_kwh":38,"measured_kwh":38,"planned_kwh":38,
           "measured_start":"2026-06-27T20:00:00Z","planned_start":"2026-06-28T00:00:00Z",
           "measured_solar":0,"planned_solar":0,"reached":"2026-06-28T04:30:00Z",
@@ -1582,11 +1585,21 @@ final class DemoModeUITests: XCTestCase {
                 let key = app.buttons[title].firstMatch
                 guard key.waitForExistence(timeout: 6) else { return XCTFail(pose + " " + title) }
                 key.tap()
+                if title == "Checks" {
+                    XCTAssertTrue(app.staticTexts["Learning about your car"].firstMatch.waitForExistence(timeout: 4), pose)
+                }
                 if title == "0%" {
                     XCTAssertTrue(app.staticTexts["Target out of reach in this scenario"].firstMatch.waitForExistence(timeout: 3), pose)
                 }
             }
-            XCTAssertTrue(app.buttons["Times"].firstMatch.exists, pose)
+            let departure = app.buttons["trial.departure.2026-06-28T05:00:00Z"].firstMatch
+            XCTAssertTrue(departure.waitForExistence(timeout: 4), pose)
+            app.buttons["7 days"].firstMatch.tap()
+            XCTAssertTrue(departure.waitForNonExistence(timeout: 3), pose)
+            app.buttons["14 days"].firstMatch.tap()
+            XCTAssertTrue(departure.waitForExistence(timeout: 4), pose)
+            departure.tap()
+            XCTAssertTrue(app.buttons["Times"].firstMatch.waitForExistence(timeout: 4), pose)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "Trial-" + pose
             shot.lifetime = .keepAlways

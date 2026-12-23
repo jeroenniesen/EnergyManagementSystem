@@ -171,7 +171,7 @@ struct CarView: View {
         }
         try? await Task.sleep(for: .milliseconds(200))
         guard !Task.isCancelled else { return }
-        let result = try? await client.previewCharging(sun: scenario.sun, away: scenario.away)
+        let result = try? await client.previewCharging(sun: scenario.sun, away: scenario.away, earlier: scenario.earlier)
         guard !Task.isCancelled, let current = carPlan.journey,
               key == scenario.key(current, dashboardStore.connectionRevision) else { return }
         if let result, result.version == current.version {
@@ -1135,12 +1135,13 @@ private struct DepartureEstimate: View {
 // Keep interaction state above DuoViewport so a fold or rotation preserves the preview.
 private struct RideScenario {
     var sun = 100
+    var earlier = 0
     var away: [String] = []
     var forecast: CarJourney.Forecast?
     var failed = false
-    var active: Bool { sun != 100 || !away.isEmpty }
+    var active: Bool { earlier != 0 || sun != 100 || !away.isEmpty }
     func key(_ journey: CarJourney, _ revision: Int) -> String {
-        [String(revision), journey.version ?? "", String(sun), away.joined(separator: ",")].joined(separator: "/")
+        [String(revision), journey.version ?? "", String(sun), String(earlier), away.joined(separator: ",")].joined(separator: "/")
     }
 }
 
@@ -1288,6 +1289,18 @@ private struct RideCard: View {
             if option.windows.isEmpty { levelBar }
             else { RideCurve(option: option, soc: soc, zone: zone, selection: $selection) }
             actions
+            if car.parallel?.profile != nil, let watts = journey.assumedW, let efficiency = journey.efficiency {
+                Button { trialTab = 2 } label: {
+                    LabeledContent {
+                        Text((watts / 1000).formatted(.number.precision(.fractionLength(0...2))) + " kW · " + efficiency.formatted(.percent.precision(.fractionLength(0...1))))
+                    } label: {
+                        Text(journey.personal == true ? goalText("Je eigen laadprofiel","Your charging profile")
+                             : goalText("Voorlopige schatting","Preliminary estimate"))
+                    }
+                    .font(.subheadline).frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+            }
             costs
             if journey.batteryMaySupplyCar == true {
                 Text("Grid cost assumes no power from the home battery.").font(.caption)
@@ -1392,7 +1405,7 @@ private struct RideCard: View {
         return DisclosureGroup {
             if let latest = option.latestStart { Text(String(localized: "Latest start") + " · " + time(latest)) }
             if let efficiency = journey.efficiency {
-                Text(goalText("Ingesteld laadrendement ", "Configured efficiency ") + efficiency.formatted(.percent))
+                Text((journey.personal == true ? goalText("Geschat laadrendement ", "Estimated efficiency ") : goalText("Ingesteld laadrendement ", "Configured efficiency ")) + efficiency.formatted(.percent))
             }
             Text("Grid costs exclude forgone export earnings.")
             if journey.solarComplete != true { Text("Missing solar forecasts are excluded.") }
@@ -1443,7 +1456,7 @@ private struct RideCard: View {
                 Text(explanation).font(.footnote)
             }
             if journey.simulation == true, !compare, option.status != "met" {
-                RideWhatIf(zone: zone, window: focus, scenario: $scenario, selection: $selection)
+                RideWhatIf(zone: zone, window: focus, deadline: journey.earlierSupported == true ? ISOTimestamp.parse(journey.recommended.readyBy) : nil, scenario: $scenario, selection: $selection)
                 if scenario.active {
                     if scenario.forecast?.version == journey.version, !scenario.failed {
                         let grid = option.gridKwh.formatted(.number.precision(.fractionLength(0...1)))
@@ -1528,6 +1541,8 @@ private struct CarComparisonPanel: View {
     @State private var selected: String?
     var parentTab: Binding<Int>? = nil
     @State private var standalone = 0
+    @State private var period = 28
+    private var sessions: [CarComparison.Session] { data.history(days: period) }
     private var tab: Int {
         get { parentTab?.wrappedValue ?? standalone }
         nonmutating set {
@@ -1536,10 +1551,13 @@ private struct CarComparisonPanel: View {
     }
     private var connections: Bool { tab == 2 }
     private var one: CarComparison.Session? {
-        data.sessions.first { $0.id == (selected ?? data.sessions.first?.id) }
+        sessions.first { $0.id == (selected ?? (data.profile == nil ? sessions.first?.id : nil)) }
     }
     private var rows: [CarComparison.Session] {
-        (one.map { [$0] } ?? data.sessions).filter { $0.comparable }
+        (one.map { [$0] } ?? comparableSessions).filter { $0.comparable }
+    }
+    private var comparableSessions: [CarComparison.Session] {
+        sessions.filter { $0.comparable && (data.profile == nil || $0.matched == true) }
     }
     private func time(_ iso: String) -> String {
         guard let date = ISOTimestamp.parse(iso) else { return "—" }
@@ -1612,7 +1630,8 @@ private struct CarComparisonPanel: View {
             }
             }
             if connections {
-                if data.declared { trialProgress }
+                if let profile = data.profile { ChargeProfileView(profile: profile) }
+                else if data.declared { trialProgress }
                 setup
                 checks
             } else if data.declared && tab == 1 {
@@ -1629,8 +1648,33 @@ private struct CarComparisonPanel: View {
                                   "EMS saves the plan before charging starts. Then you can explore how sunlight changes the plan."))
                 }
             } else {
-                if !data.sessions.isEmpty { picker }
+                if data.profile != nil, !data.sessions.isEmpty {
+                    TrialPeriodPicker(period: $period, selected: $selected)
+                    if sessions.isEmpty {
+                        Text(goalText("Geen vertrekken voor deze installatie in deze periode. Kijk ook in het archief.",
+                                      "No departures for this installation in this period. Check the archive too."))
+                    }
+                }
+                if !sessions.isEmpty {
+                    picker
+                    if one == nil, data.profile != nil {
+                        TrialHistoryList(sessions: sessions, selected: $selected, time: time, period: period)
+                    }
+                }
                 if let one {
+                    if let start = one.startPct, let end = one.levelPct {
+                        Text(start.formatted() + "% → " + end.formatted() + "%").font(.subheadline)
+                    }
+                    if let assumptions = one.assumptions {
+                        let kw = (assumptions.assumedW / 1000).formatted(.number.precision(.fractionLength(0...2)))
+                        let efficiency = assumptions.efficiency.formatted(.percent.precision(.fractionLength(0...1)))
+                        LabeledContent(assumptions.personal ? goalText("Plan met eigen profiel", "Plan with personal profile")
+                                       : goalText("Plan met instellingen", "Plan with configured values"),
+                                       value: kw + " kW · " + efficiency)
+                    }
+                    if let power = one.activeW {
+                        LabeledContent(goalText("Laadvermogen", "Charging power"), value: (power / 1000).formatted(.number.precision(.fractionLength(0...2))) + " kW")
+                    }
                     if let reached = one.reached {
                         Text(goalText("Eerst bevestigd ", "First confirmed ") + time(reached)).font(.footnote)
                     }
@@ -1652,16 +1696,17 @@ private struct CarComparisonPanel: View {
                     Text(goalText("Niet meegeteld. De kosten zijn nog niet compleet.", "Excluded. Cost data is incomplete."))
                 }
                 if let one, car.chargingCosts != nil, !stale { TrialReward(bill: one.receipt) }
-                if data.declared && !data.sessions.isEmpty {
-                    let count = data.sessions.filter { $0.comparable }.count
-                    Text("\(count) " + goalText("van", "of") + " \(data.sessions.count) " + goalText("vergeleken", "compared")
-                         + " · \(data.sessions.count - count) " + goalText("uitgesloten", "excluded"))
+                if data.declared && !sessions.isEmpty {
+                    let count = comparableSessions.count
+                    Text("\(count) " + goalText("van", "of") + " \(sessions.count) " + goalText("vergeleken", "compared")
+                         + " · \(sessions.count - count) " + goalText("uitgesloten", "excluded"))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             Text(status).font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("car.parallel")
     }
     private var trialProgress: some View {
@@ -1752,7 +1797,7 @@ private struct CarComparisonPanel: View {
             get: { one?.id ?? "" }, set: { selected = $0 }
         )) {
             Text(goalText("Recente vertrekken", "Recent departures")).tag("")
-            ForEach(data.sessions) { s in
+            ForEach(sessions) { s in
                 Text(time(s.departure) + " · " + s.target.formatted() + "%" + (s.comparable ? "" : " (—)")).tag(s.id)
             }
         }.pickerStyle(.menu)
@@ -2029,6 +2074,13 @@ private struct TrialChoices: View {
             HStack(spacing: 4) { buttons }.fixedSize(horizontal: true, vertical: false)
             HStack(spacing: 2) { buttons }.controlSize(.small).font(.footnote)
                 .fixedSize(horizontal: true, vertical: false)
+            if labels.count == 4 {
+                Grid(horizontalSpacing: 6, verticalSpacing: 4) {
+                    GridRow { choice(0); choice(1) }
+                    GridRow { choice(2); choice(3) }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
             VStack(alignment: .leading, spacing: 2) { buttons }
         }
         .font(.subheadline)
@@ -2036,14 +2088,15 @@ private struct TrialChoices: View {
         .buttonBorderShape(.capsule)
     }
     private var buttons: some View {
-        ForEach(labels.indices, id: \.self) { i in
-            Button { selection = i } label: {
-                Text(labels[i]).fixedSize(horizontal: false, vertical: true).frame(minHeight: 36)
-            }
-            .tint(i == selection ? Color.accentColor : Color.primary)
-            .fontWeight(i == selection ? .semibold : .regular)
-            .accessibilityAddTraits(i == selection ? .isSelected : [])
+        ForEach(labels.indices, id: \.self) { choice($0) }
+    }
+    private func choice(_ i: Int) -> some View {
+        Button { selection = i } label: {
+            Text(labels[i]).fixedSize(horizontal: false, vertical: true).frame(minHeight: 36)
         }
+        .tint(i == selection ? Color.accentColor : Color.primary)
+        .fontWeight(i == selection ? .semibold : .regular)
+        .accessibilityAddTraits(i == selection ? .isSelected : [])
     }
 }
 
@@ -2271,6 +2324,7 @@ private struct RideCurve: View {
 private struct RideWhatIf: View {
     let zone: TimeZone
     let window: CarJourney.Window?
+    let deadline: Date?
     @Binding var scenario: RideScenario
     @Binding var selection: String
     private let sunshine = [0,50,100,125]
@@ -2286,10 +2340,15 @@ private struct RideWhatIf: View {
         }
         return days
     }
-    private func change(sun: Int, away: [String]) {
-        guard scenario.sun != sun || scenario.away != away else { return }
+    private var shifts: [Int] {
+        guard let deadline else { return [0] }
+        return [0, 60, 120].filter { $0 == 0 || deadline.timeIntervalSinceNow > Double($0 * 60) }
+    }
+    private func change(sun: Int, away: [String], earlier: Int? = nil) {
+        let shift = earlier ?? scenario.earlier
+        guard scenario.sun != sun || scenario.away != away || shift != scenario.earlier else { return }
         selection = "now"
-        scenario = RideScenario(sun:sun,away:away)
+        scenario = RideScenario(sun:sun, earlier:shift, away:away)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -2300,6 +2359,18 @@ private struct RideWhatIf: View {
                          selection: Binding(get: { sunshine.firstIndex(of:scenario.sun) ?? 2 },
                                             set: { change(sun:sunshine[$0],away:scenario.away) }))
             Text(String(scenario.sun) + goalText("% van de voorspelde opwek","% of forecast generation")).font(.caption)
+            if deadline != nil {
+                let shifts = self.shifts
+                if shifts.count > 1 {
+                    Text(goalText("Eerder vertrekken?", "Leaving earlier?")).font(.headline)
+                    TrialChoices(labels: shifts.map { $0 == 0 ? goalText("Volgens plan","As planned") :
+                        "−" + String($0 / 60) + goalText(" uur"," h") },
+                        selection: Binding(get: { shifts.firstIndex(of: scenario.earlier) ?? 0 },
+                                           set: { change(sun: scenario.sun, away: scenario.away, earlier: shifts[$0]) }))
+                    Text(goalText("Alleen een voorbeeld. Je vertrek blijft hetzelfde.",
+                                  "Preview only. Your departure is unchanged.")).font(.caption)
+                }
+            }
             ForEach(days, id: \.self) { day in
                 let absent = scenario.away.contains(day)
                 Button(day + " · " + (absent ? goalText("Toch thuis","Restore availability") :
@@ -2308,8 +2379,126 @@ private struct RideWhatIf: View {
                 }.frame(minHeight: 44)
             }
             if scenario.active {
-                Button(goalText("Herstel verwachting","Reset forecast")) { change(sun:100,away:[]) }
+                Button(goalText("Herstel verwachting","Reset forecast")) { change(sun:100,away:[],earlier:0) }
             }
         }.font(.subheadline)
+        .onChange(of: shifts, initial: true) { _, available in
+            if !available.contains(scenario.earlier) {
+                change(sun: scenario.sun, away: scenario.away, earlier: 0)
+            }
+        }
+    }
+}
+
+private struct TrialHistoryList: View {
+    let sessions: [CarComparison.Session]
+    @Binding var selected: String?
+    let time: (String) -> String
+    let period: Int
+    @State private var offset = 0
+
+    private func outcome(_ row: CarComparison.Session) -> String {
+        guard row.comparable, let actual = row.measuredEur, let plan = row.plannedEur else {
+            return goalText("Niet meegeteld", "Excluded")
+        }
+        if actual == plan { return goalText("Gelijk", "Equal") }
+        let amount = abs(actual - plan).formatted(.currency(code: "EUR"))
+        return amount + " · " + (actual > plan ? "EMS" : "Tibber") + goalText(" goedkoper", " cheaper")
+    }
+
+    var body: some View {
+        let start = offset < sessions.count ? offset : 0
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(sessions.dropFirst(start).prefix(4)) { row in
+                Button { selected = row.id } label: {
+                    LabeledContent(time(row.departure), value: outcome(row))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("trial.departure." + row.id)
+            }
+            if sessions.count > 4 {
+                HStack {
+                    Button(goalText("Nieuwer", "Newer")) { offset = start - 4 }.disabled(start == 0)
+                    Spacer()
+                    Text("\(start / 4 + 1) / \((sessions.count + 3) / 4)")
+                    Spacer()
+                    Button(goalText("Ouder", "Older")) { offset = start + 4 }.disabled(start + 4 >= sessions.count)
+                }
+            }
+        }.font(.subheadline)
+        .onChange(of: period) { _, _ in offset = 0 }
+    }
+}
+
+private struct TrialPeriodPicker: View {
+    @Binding var period: Int
+    @Binding var selected: String?
+    private let choices = [7, 14, 28, 0]
+
+    var body: some View {
+        TrialChoices(labels: choices.map { $0 == 0 ? goalText("Archief","Archive")
+            : String($0) + goalText(" dagen"," days") },
+            selection: Binding(get: { choices.firstIndex(of: period) ?? 2 },
+                               set: { period = choices[$0]; selected = "" }))
+        if period == 0 {
+            Text(goalText("Ook eerdere installaties staan hier. Alleen de huidige installatie telt mee voor het totaal.",
+                          "Includes older installations. Only the current installation counts towards totals."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct ChargeProfileView: View {
+    let profile: CarComparison.Profile
+
+    private func power(_ watts: Double) -> String {
+        (watts / 1000).formatted(.number.precision(.fractionLength(0...2))) + " kW"
+    }
+
+    var body: some View {
+        let p = profile
+        VStack(alignment: .leading, spacing: 10) {
+            Text(p.learned ? goalText("Je eigen laadprofiel", "Your charging profile")
+                 : goalText("We leren je auto kennen", "Learning about your car")).font(.headline)
+            Text(String(p.days) + goalText(" dagen", " days") + " · " + String(p.sessions)
+                 + goalText(" laadbeurten", " charger sessions") + " · " + p.sessionKwh.formatted() + " kWh")
+            if let wall = p.wallKwh, let pack = p.packKwh, wall > 0 {
+                Text(goalText("Voor je profiel", "For your profile") + " · " + wall.formatted()
+                     + goalText(" kWh uit de laadpaal → circa ", " kWh from the charger → about ")
+                     + pack.formatted() + goalText(" kWh in de accu", " kWh in the battery")).font(.footnote)
+            }
+            Text(String(p.comparable) + " / " + String(p.departures)
+                 + goalText(" vertrekken vergelijkbaar", " comparable departures"))
+            ProgressView(value: Double(min(p.samples,p.minimum)), total: Double(max(1,p.minimum))) {
+                Text(String(p.samples) + goalText(" bruikbaar voor je profiel", " usable for your profile"))
+            }
+            if let efficiency = p.efficiencyPct, let watts = p.activeW {
+                LabeledContent(goalText("Geschat rendement", "Estimated efficiency"), value: efficiency.formatted() + "%")
+                LabeledContent(goalText("Typisch vermogen", "Typical power"), value: power(watts))
+            }
+            if !p.learned {
+                Text(goalText("Tot ", "Until ") + String(p.minimum)
+                     + goalText(" bruikbare metingen gebruiken we je instellingen.", " usable readings, we use your settings."))
+            }
+            DisclosureGroup(goalText("Welke metingen tellen mee?", "Which readings count?")) {
+                Text(goalText("Alleen vergelijkbare vertrekken met minimaal 10 procentpunt erbij en voldoende actieve laadtijd. We wegen het rendement naar geladen energie. Wachttijd telt niet mee voor het vermogen.",
+                              "Only comparable departures with a gain of at least 10 percentage points and sufficient active charging time. Efficiency is energy-weighted. Power excludes idle time."))
+                if let low = p.lowW, let high = p.highW {
+                    Text(goalText("Medianen per laadbeurt", "Session medians") + " · " + power(low) + " – " + power(high))
+                }
+                Text(goalText("Een lage meting kan meerdere oorzaken hebben. De laadpaal bewaakt de aansluiting.",
+                              "Low readings can have several causes. The charger manages load balancing."))
+            }
+            Text((p.review ? goalText("Genoeg gegevens voor evaluatie","Enough data for review")
+                  : goalText("Nog aan het meten","Still collecting data")) + " · "
+                 + String(p.comparable) + "/" + String(p.reviewMinimum)).bold()
+            Text(goalText("Tibber blijft sturen. EMS neemt het laden nooit automatisch over.",
+                          "Tibber stays in control. EMS never takes over automatically."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
+        .padding(14)
+        .background(.tint.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("car.chargingProfile")
     }
 }

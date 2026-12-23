@@ -351,6 +351,7 @@ class HouseholdTrial:
                 self._snapshot = snapshot
                 if evidence is not None and result and inputs and car.get("journey"):
                     evidence.update(inputs=inputs, reserved=reserved(inputs, projection),
+                                    personal=car["journey"].get("personal", False),
                                     revision=car.get("trip_revision"),
                                     existing=car["journey"]["recommended"],
                                     source=(car.get("soc") or {}).get("source"))

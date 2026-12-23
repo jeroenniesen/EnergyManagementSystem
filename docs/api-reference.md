@@ -193,8 +193,11 @@ The default is the last completed Monday–Sunday week.
   calculation as the morning push. Advice includes ISO start and end times, the site time zone,
   estimated savings against an average remaining moment, assumed cycle energy, and whether
   expected solar surplus contributed. Missing or fixed-backup prices suppress advice.
-- `GET /api/car/plan` includes `journey.simulation`, a version and the configured charging
-  efficiency when charge advice is available. The optional window fields `pv_w`, `house_w`
+- `GET /api/car/plan` includes `journey.simulation`, a version, the charging efficiency,
+  `assumed_w` and `personal` when charge advice is available. The personal estimate is
+  confined to the simulation and frozen comparison. It requires declared Tibber Smart
+  Charging and a fresh connected charger. The current charger and wiring limits always
+  cap the estimate. The schedule, control loop and reminders keep their original inputs. The optional window fields `pv_w`, `house_w`
   and `battery_w` describe average generation and demand during that window, in watts.
   Unknown PV and uncertain home battery demand are null. Display unknown grid flow if
   any required input is missing.
@@ -203,7 +206,26 @@ The default is the last completed Monday–Sunday week.
   list excludes 08:00–18:00 in the home time zone on up to eight dates. A request with
   only dates assumes 100 percent. A client must match the version to the current journey
   before displaying the result. Unavailable advice returns 409 and invalid parameters
-  return 422. Simulations leave the schedule, trial evidence and reminders unchanged.
+  return 422. Clients seeing `journey.earlier_supported` can add `earlier=60` or `earlier=120`
+  to move the preview departure one or two hours earlier, also without a solar change.
+  Zero keeps the original time. A departure already in the past returns 409.
+  Simulations leave the schedule, trial evidence and reminders unchanged.
+- With declared Tibber Smart Charging, operators get `parallel.profile` and up to 64
+  departures. Readers retain four departures. Only the latest four include detailed
+  timelines and, for operators, available receipts. The archive can include legacy or
+  unmatched installations. Filter on `matched` and `0 <= age_days < days` for rolling
+  periods of 7, 14 or 28 days. The local installation fingerprint is never sent. The
+  optional `assumptions` on a departure describe the original simulation before charging.
+- The profile uses a rolling 28-day window. Completed charger sessions are counted
+  separately from verified departures. Learning requires five comparable departures
+  from the same vehicle and installation, each with a confirmed goal, at least ten
+  percentage points gained, no active charging after the last battery reading, estimated
+  efficiency within 70–100%, and at least three active intervals totalling ten minutes.
+  Efficiency is weighted by energy. Typical power is the median of time-weighted
+  session medians above 150 W. Ten comparable departures plus a usable profile enable
+  review only. Neither threshold authorizes control or implies savings.
+- Before a downgrade, back up trial data with the local store. Older servers using
+  strict record validation can discard newer checkpoints and comparison fields.
 - `GET /api/car/next-trip?ready_by=…&min_pct=…` previews a single departure with the existing
   advisory planner. `PUT /api/car/next-trip` saves the same fields after a new feasibility
   check. `DELETE` restores the weekly schedule. Writes require OPERATE. The departure must

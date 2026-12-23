@@ -12,6 +12,8 @@ type Scenario = {
 };
 type Active = {start:string; departure:string; soc:number; target:number; restored:boolean; reached?:string|null; scenarios:Scenario[]};
 type Session = {
+  assumptions?:{personal:boolean;assumed_w:number;efficiency:number}|null;
+  age_days?:number; matched?:boolean; active_w?:number|null; start_pct?:number|null;
   efficiency_pct?:number|null;
   start?:string|null; reached?:string|null; level_at?:string|null; level_pct?:number|null; restored?:boolean;
   measured_windows?:Span[]|null; planned_windows?:Span[]|null; charger_kwh?:number|null;
@@ -22,7 +24,14 @@ type Session = {
   measured_solar: number | null; planned_solar: number | null;
   measured_start: string | null; planned_start: string | null;
 };
+type Profile = {
+  days:number; minimum:number; review_minimum:number; departures:number; comparable:number;
+  wall_kwh?:number; pack_kwh?:number;
+  samples:number; sessions:number; session_kwh:number; efficiency_pct:number|null;
+  active_w:number|null; low_w:number|null; high_w:number|null; learned:boolean; review:boolean;
+};
 export type Parallel = {
+  profile?:Profile;
   active?:Active|null;
   source: string; declared: boolean; tracking: boolean; meter: boolean;
   needs_read_only?: boolean; reader: boolean; balancing: boolean; fuse?: string; sessions: Session[];
@@ -44,8 +53,33 @@ function Amount({label, value, max}: {label:string; value:number; max:number}) {
   return <div><div className="ride-between"><span>{label}</span><strong>{money(value)}</strong></div>
     {max>0 && <div className="trial-track"><i style={{width:100*value/max+"%"}}/></div>}</div>;
 }
+const kw = (value:number|null)=>value==null?"—":(value/1000).toLocaleString(locale(),{maximumFractionDigits:2})+" kW";
+function ChargingProfile({p}:{p:Profile}) {
+  const title=p.learned?tr("Je eigen laadprofiel","Your charging profile"):tr("We leren je auto kennen","Learning about your car");
+  return <section className="trial-note">
+    <div className="ride-between"><strong>{title}</strong><small>{p.days} {tr("dagen","days")}</small></div>
+    <div>{p.sessions} {tr("afgeronde laadbeurten","completed charger sessions")} · {kwh(p.session_kwh)}</div>
+    <small>{p.comparable} / {p.departures} {tr("vertrekken vergelijkbaar","comparable departures")} · {p.samples} {tr("bruikbaar voor je profiel","usable for your profile")}</small>
+    {!!p.wall_kwh && p.pack_kwh!=null && <small>{tr("Voor je profiel","For your profile")} · {kwh(p.wall_kwh)} {tr("uit de laadpaal → circa ","from the charger → about ")}{kwh(p.pack_kwh)} {tr("in de accu","in the battery")}</small>}
+    <progress max={p.minimum} value={Math.min(p.samples,p.minimum)} aria-label={title}/>
+    {p.samples>0 && <div className="profile-pair">
+      <div><small>{tr("Geschat rendement","Estimated efficiency")}</small><strong>{p.efficiency_pct?.toLocaleString(locale())}%</strong></div>
+      <div><small>{tr("Typisch vermogen","Typical power")}</small><strong>{kw(p.active_w)}</strong></div>
+    </div>}
+    {!p.learned && <small>{tr("Tot ","Until ")}{p.minimum}{tr(" bruikbare metingen gebruiken we je instellingen."," usable readings, we use your settings.")}</small>}
+    <details><summary>{tr("Welke metingen tellen mee?","Which readings count?")}</summary>
+      <p>{tr("Alleen vergelijkbare vertrekken met minimaal 10 procentpunt erbij en voldoende actieve laadtijd. We wegen het rendement naar geladen energie. Wachttijd telt niet mee voor het vermogen.","Only comparable departures with a gain of at least 10 percentage points and sufficient active charging time. Efficiency is energy-weighted. Power excludes idle time.")}</p>
+      {p.samples>0 && <p>{tr("Medianen per laadbeurt","Session medians")} · {kw(p.low_w)} – {kw(p.high_w)}</p>}
+      <p>{tr("Een lage meting kan meerdere oorzaken hebben. De laadpaal bewaakt de aansluiting.","Low readings can have several causes. The charger manages load balancing.")}</p>
+    </details>
+    <strong>{p.review?tr("Genoeg gegevens voor evaluatie","Enough data for review"):tr("Nog aan het meten","Still collecting data")} · {p.comparable}/{p.review_minimum}</strong>
+    <small>{tr("Tibber blijft sturen. EMS neemt het laden nooit automatisch over.","Tibber stays in control. EMS never takes over automatically.")}</small>
+  </section>;
+}
 export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;settings?:()=>void;page?:number;open?:(n:number)=>void;frozen?:boolean}) {
   const [detail,choose] = useState<string|null>(page?"":null);
+  const [period,periodChange] = useState(28);
+  const [offset,setOffset] = useState(0);
   const [inner,select] = useState(0);
   const tab=page===1?0:page===2?2:inner;
   const setTab=(v:number)=>open?open(v===1?0:v===0?1:2):select(v);
@@ -55,8 +89,13 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
   const p=data.parallel;
   if (!p) return null;
   const when=(s:string)=>new Date(s).toLocaleString(locale(),{timeZone:data.time_zone, weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-  const one=p.sessions.find(r=>r.departure===(detail??p.sessions[0]?.departure));
-  const rows=(one?[one]:p.sessions).filter(r=>!r.reason && r.measured_eur!=null && r.planned_eur!=null);
+  const sessions=p.profile?p.sessions.filter(r=>period===0 ||
+    (r.matched && r.age_days!=null && r.age_days>=0 && r.age_days<period)):p.sessions;
+  const start=offset<sessions.length?offset:0;
+  const one=sessions.find(r=>r.departure===(detail??(!p.profile?sessions[0]?.departure:undefined)));
+  const priced=(r:Session)=>!r.reason && r.measured_eur!=null && r.planned_eur!=null;
+  const comparable=sessions.filter(r=>(!p.profile || r.matched) && priced(r));
+  const rows=one?[one].filter(priced):comparable;
   const tibber=rows.reduce((v,r)=>v+r.measured_eur!,0);
   const ems=rows.reduce((v,r)=>v+r.planned_eur!,0);
   const max=Math.min(tibber,ems)<0?0:Math.max(tibber,ems);
@@ -77,7 +116,6 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
     : p.tracking ? tr("Proef loopt tot vertrek.", "Trial running until departure.")
     : tr("Wachten op een volledig plan vóór de laadstart.", "Waiting for a complete plan before charging starts.");
   if(frozen) return p.active?<Preview key={p.active.start} plan={p.active} when={when}/>:null;
-  const comparable=p.sessions.filter(r=>!r.reason && r.measured_eur!=null && r.planned_eur!=null);
   const wins=comparable.filter(r=>r.measured_eur!>r.planned_eur!).length;
   return <section className="ev-trial" aria-label={tr("Laadproef","Charging trial")}>
     <div className="ride-between">
@@ -91,7 +129,7 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
     {p.declared && tab===1 ? p.active ? <Preview key={p.active.start} plan={p.active} when={when}/> :
       <p>{tr("EMS legt het plan vast vóór de eerste laadstap. Daarna kun je hier zien wat meer of minder zon zou betekenen.","EMS saves the plan before charging starts. Then you can explore how sunlight changes the plan.")}</p>
     : links ? <>
-      {p.declared && <div className="trial-note"><strong>{tr("Praktijkproef","Field trial")} · {Math.min(3,comparable.length)}/3</strong>
+      {p.profile ? <ChargingProfile p={p.profile}/> : p.declared && <div className="trial-note"><strong>{tr("Praktijkproef","Field trial")} · {Math.min(3,comparable.length)}/3</strong>
         <progress value={Math.min(3,comparable.length)} max={3} aria-label={tr("Vergelijkbare vertrekken","Comparable departures")}/>
         <span>{needed}</span>
         <small>{tr("Alleen vergelijkbare vertrekken tellen mee. Tibber blijft het laden regelen, ook na drie metingen.","Only comparable departures count. Tibber remains in control even after three readings.")}</small></div>}
@@ -118,17 +156,30 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
         <p>{tr("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.","After departure, see when your car charged and when EMS would have charged.")}</p>
         <button onClick={()=>setTab(1)}>{tr("Bekijk proefplan","View trial plan")}</button></>}
-      {p.sessions.length>0 && !one && <div className="trial-session-list">
-        {p.sessions.map(s=><button key={s.departure} onClick={()=>choose(s.departure)}>
+      {p.profile && p.sessions.length>0 && <>
+        <Choices labels={["7","14","28"].map(n=>n+tr(" dagen"," days")).concat(tr("Archief","Archive"))}
+          index={[7,14,28,0].indexOf(period)} select={i=>{periodChange([7,14,28,0][i]);choose("");setOffset(0)}}/>
+        {!sessions.length && <small>{tr("Geen vertrekken voor deze installatie in deze periode. Kijk ook in het archief.","No departures for this installation in this period. Check the archive too.")}</small>}
+        {!period && <small>{tr("Ook eerdere installaties staan hier. Alleen de huidige installatie telt mee voor het totaal.","Includes older installations. Only the current installation counts towards totals.")}</small>}
+      </>}
+      {sessions.length>0 && !one && <div className="trial-session-list">
+        {sessions.slice(start,start+4).map(s=><button key={s.departure} onClick={()=>choose(s.departure)}>
           <span>{when(s.departure)} · {s.target}%</span><small>{s.reason?reason(s.reason):
             s.measured_eur==null || s.planned_eur==null?"—":s.measured_eur===s.planned_eur?tr("Gelijk","Equal"):
             money(Math.abs(s.measured_eur-s.planned_eur))+" · "+(s.measured_eur>s.planned_eur?"EMS":"Tibber")+" "+tr("goedkoper","cheaper")}</small>
         </button>)}
       </div>}
-      {p.sessions.length>0 && <select aria-label={tr("Vertrek","Departure")} value={one?.departure??""} onChange={e=>choose(e.target.value)}>
+      {sessions.length>4 && !one && <div className="ride-between">
+        <button disabled={!start} onClick={()=>setOffset(start-4)}>{tr("Nieuwer","Newer")}</button>
+        <small>{1+start/4} / {Math.ceil(sessions.length/4)}</small>
+        <button disabled={start+4>=sessions.length} onClick={()=>setOffset(start+4)}>{tr("Ouder","Older")}</button>
+      </div>}
+      {sessions.length>0 && <select aria-label={tr("Vertrek","Departure")} value={one?.departure??""} onChange={e=>choose(e.target.value)}>
         <option value="">{tr("Recente vertrekken","Recent departures")}</option>
-        {p.sessions.map(s=><option key={s.departure} value={s.departure}>{when(s.departure)} · {s.target}% {s.reason?"(—)":""}</option>)}
+        {sessions.map(s=><option key={s.departure} value={s.departure}>{when(s.departure)} · {s.target}% {s.reason?"(—)":""}</option>)}
       </select>}
+      {one?.start_pct!=null && one.level_pct!=null && <small>{one.start_pct}% → {one.level_pct}%{one.active_w!=null?" · "+kw(one.active_w):""}</small>}
+      {one?.assumptions && <small>{one.assumptions.personal?tr("Plan met eigen profiel","Plan with personal profile"):tr("Plan met instellingen","Plan with configured values")} · {kw(one.assumptions.assumed_w)} · {one.assumptions.efficiency.toLocaleString(locale(),{style:"percent",maximumFractionDigits:1})}</small>}
       {one?.reached && <small>{tr("Eerst bevestigd","First confirmed")} · {when(one.reached)}</small>}
       {rows.length>0 && <>
         <strong className="trial-total">{!diff?tr("Gelijke kosten","Same cost"):money(Math.abs(diff))+" "+(diff>0?tr("lager met EMS","less with EMS"):tr("hoger met EMS","more with EMS"))}</strong>
@@ -154,9 +205,9 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {one?.reason && <p>{tr("Niet meegeteld. ","Excluded. ")}{reason(one.reason)} {one.reason==="energy" && "Tibber "+kwh(one.measured_kwh)+" · EMS "+kwh(one.planned_kwh)}</p>}
       {one?.reason && <button onClick={()=>setTab(2)}>{tr("Controleer metingen","Check readings")}</button>}
       {one && data.charging_costs && <Reward row={one}/>}
-      {p.declared && p.sessions.length>0 && <small>{comparable.length} {tr("van","of")} {p.sessions.length} {tr("vergeleken","compared")} · {p.sessions.length-comparable.length} {tr("uitgesloten","excluded")}</small>}
+      {p.declared && sessions.length>0 && <small>{comparable.length} {tr("van","of")} {sessions.length} {tr("vergeleken","compared")} · {sessions.length-comparable.length} {tr("uitgesloten","excluded")}</small>}
     </>}
-    {(!links||!p.declared) && <small role="status">{needed}</small>}
+    {(!links||!p.declared||p.profile) && <small role="status">{needed}</small>}
   </section>;
 }
 
