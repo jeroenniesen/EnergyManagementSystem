@@ -10,7 +10,6 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -559,15 +558,29 @@ def test_only_the_two_newest_database_copies_stay(tmp_path: Path):
 
 
 # --- channels ------------------------------------------------------------------------------------
-def test_quiet_channel_waits_a_week_and_is_remembered(tmp_path: Path):
-    old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-    remote, shas = _seed_tagged_remote(tmp_path, dates={"c1": old, "c2": None, "c3": None})
-    install = _clone_install_at(tmp_path, remote, shas["c1"])
+def _releases(tmp_path: Path, *rows: tuple[str, int, bool]) -> str:
+    """A `file://` copy of GitHub's release list: (tag, days out, pre-release)."""
+    now = datetime.now(UTC)
+    body = json.dumps([
+        {"tag_name": tag, "draft": False, "prerelease": pre,
+         "published_at": (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        for tag, days, pre in rows])
+    (tmp_path / "releases.json?per_page=100").write_text(body)
+    (tmp_path / "releases.json").write_text(body)
+    return (tmp_path / "releases.json").as_uri()
 
-    proc = _upgrade(install, "--channel", "quiet")
+
+def test_quiet_channel_waits_a_week_and_is_remembered(tmp_path: Path):
+    # The commits are old; only the release list tells that v0.2.0 came out two days ago.
+    old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+    remote, shas = _seed_tagged_remote(tmp_path, dates={"c1": old, "c2": old, "c3": old})
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    api = _releases(tmp_path, ("v0.2.0", 2, False), ("v0.1.0", 9, False))
+
+    proc = _upgrade(install, "--channel", "quiet", EMS_RELEASES_API=api)
     assert proc.returncode == 0, proc.stderr
     assert "Already on v0.1.0" in proc.stdout
-    assert "channel quiet" in _upgrade(install).stdout
+    assert "channel quiet" in _upgrade(install, EMS_RELEASES_API=api).stdout
     assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
     assert _upgrade(install, "--channel=direct").returncode == 0
     assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c2"]
@@ -630,16 +643,35 @@ def test_failed_package_upgrade_goes_back_without_git(tmp_path: Path):
 def test_quiet_channel_without_git_picks_the_newest_release_of_a_week_old(tmp_path: Path):
     url, install = _published(tmp_path), _install_without_git(tmp_path)
 
-    def release(tag, days, **kw):
-        at = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return {"tag_name": tag, "published_at": at, "draft": False, "prerelease": False, **kw}
-
-    api = tmp_path / "releases.json"
-    api.write_text(json.dumps([
-        release("v0.10.0", 2), release("v0.2.0", 8), release("v0.1.9", 20),
-        release("v0.9.0", 30, prerelease=True)]))
-    # curl ignores a query on file:// only when the name contains it.
-    shutil.copy(api, tmp_path / "releases.json?per_page=100")
-    proc = _upgrade(install, "--channel", "quiet", EMS_REPO_URL=url, EMS_RELEASES_API=api.as_uri())
+    api = _releases(tmp_path, ("v0.10.0", 2, False), ("v0.2.0", 8, False), ("v0.1.9", 20, False),
+                    ("v0.9.0", 30, True))
+    proc = _upgrade(install, "--channel", "quiet", EMS_REPO_URL=url, EMS_RELEASES_API=api)
     assert proc.returncode == 0, proc.stderr
     assert (install / "RELEASE").read_text() == "v0.2.0\n", proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("a, b, older", [
+    ("v0.3.0-rc.1", "v0.3.0", True), ("v0.3.0", "v0.3.0-rc.1", False), ("v0.9.0", "v0.10.0", True),
+    ("v0.10.0", "v0.9.0", False), ("v1.0.0", "v1.0.0", False), ("v0.2.0", "v0.3.0-rc.1", True)])
+def test_release_order(a: str, b: str, older: bool):
+    text = (REPO / "scripts" / "upgrade.sh").read_text()
+    function = text[text.index("older_release() {"):]
+    function = function[:function.index("\n}\n") + 3]
+    proc = subprocess.run(
+        ["bash", "-euc", f"{function}\nif older_release {a} {b}; then echo yes; fi"],
+        capture_output=True, text=True, check=True)
+    assert (proc.stdout == "yes\n") is older
+
+
+def test_the_configured_database_is_copied_and_the_backup_is_private(tmp_path: Path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    elsewhere = tmp_path / "my data" / "ems.sqlite"
+    _make_db(elsewhere, note="elsewhere")
+    with open(install / "config.yaml", "a") as f:
+        f.write(f"history:\n  db_path: {elsewhere}   # external drive\n")
+    proc = _upgrade(install)
+    assert proc.returncode == 0, proc.stderr
+    copy = next((install / "ems/data/upgrade-backups").glob("*/ems.sqlite"))
+    assert _note(copy) == "elsewhere"
+    assert copy.parent.stat().st_mode & 0o077 == 0

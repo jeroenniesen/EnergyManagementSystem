@@ -10,7 +10,7 @@ from ems.notify import is_push_worthy
 from ems.runtime import heartbeat
 from ems.runtime.heartbeat import seconds_since_progress, snapshot, touch_control, touch_recorder
 from ems.sources.mock import MockSource
-from ems.web.api import _run_control_silence_check, create_app
+from ems.web.api import _open_control_silence, _run_control_silence_check, create_app
 
 
 def setup_function() -> None:
@@ -119,13 +119,38 @@ def test_one_notification_per_silence_and_one_when_control_is_back() -> None:
         async def send(self, key, title, body, **kw):
             sent.append((key, kw["dedupe_key"]))
 
-    state = {"since": None}
+    state = {"since": None, "restored": True}
     now = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 
     async def run():
         for silent in (None, 60, 899, 950, 1250, 30, 60):
-            await _run_control_silence_check(silent, _Notifier(), now, state, threshold_s=900)
+            await _run_control_silence_check(
+                silent, _Notifier(), now, state, threshold_s=900, completed=True)
 
     asyncio.run(run())
     assert [k for k, _ in sent] == ["watchdog_control_silent", "watchdog_control_back"]
     assert is_push_worthy(sent[0][0]) and is_push_worthy(sent[1][0])
+
+
+def test_a_restart_closes_the_silence_only_after_a_finished_round() -> None:
+    start = "2026-12-24T11:45+00:00"
+    rows = [{"key": "watchdog_control_silent", "dedupe_key": f"watchdog_control_silent:{start}"}]
+    assert _open_control_silence(rows) == start
+    assert _open_control_silence(
+        [*rows, {"key": "watchdog_control_back", "dedupe_key": f"watchdog_control_back:{start}"}]
+    ) is None
+    sent = []
+
+    class _Notifier:
+        async def send(self, key, title, body, **kw):
+            sent.append(kw["dedupe_key"])
+
+    async def run(completed):
+        await _run_control_silence_check(
+            20, _Notifier(), datetime(2026, 12, 24, 12, 20, tzinfo=UTC),
+            {"since": start}, threshold_s=900, completed=completed)
+
+    asyncio.run(run(False))
+    assert sent == []
+    asyncio.run(run(True))
+    assert sent == [f"watchdog_control_back:{start}"]

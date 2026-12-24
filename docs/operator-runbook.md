@@ -91,7 +91,8 @@ stops before changing anything when there is no room for the copy; `--no-db-back
 
 **From the app:** Manage → System → Backup downloads a copy, and restores a daily backup or an
 uploaded file at the next restart. The restored EMS starts in watch-only without a go-live stamp;
-accounts, tokens and paired phones stay as they are now. The replaced database is kept as
+accounts, tokens and paired phones stay as they are now. A prepared restore expires after an hour,
+can be cancelled, and is dropped when EMS stopped before the battery was on automatic. The replaced database is kept as
 `backups/before-restore-<time>.sqlite` until the next restore. The steps below are for when the app
 does not start, or to restore the accounts too.
 

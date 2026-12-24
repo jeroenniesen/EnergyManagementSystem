@@ -5,7 +5,7 @@ import { apiFetch } from "./auth";
 import { tr } from "./i18n";
 
 type Backup = { name: string; bytes: number; made_at: string };
-type Overview = { backups: Backup[]; free_bytes: number };
+type Overview = { backups: Backup[]; free_bytes: number; prepared?: boolean };
 type Phase = "idle" | "confirm" | "preparing" | "restarting" | "manual" | "waiting" | "timeout";
 
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
@@ -51,6 +51,7 @@ export function Backups({ pollMs = 2000 }: { pollMs?: number }) {
       if (!alive.current) return;
       setData(body);
       setName((current) => current || body.backups[0]?.name || "");
+      if (body.prepared) setPhase((current) => (current === "idle" ? "waiting" : current));
     } catch {
       /* the card stays hidden; the rest of the page has its own message when EMS is unreachable */
     }
@@ -134,6 +135,23 @@ export function Backups({ pollMs = 2000 }: { pollMs?: number }) {
     }
   }
 
+  async function cancel() {
+    setError(null);
+    try {
+      const r = await apiFetch("/api/backups/restore", { method: "DELETE" });
+      if (r.ok) setPhase("idle");
+      else setError(failure(null));
+    } catch {
+      setError(failure(null));
+    }
+  }
+
+  const cancelButton = (
+    <button type="button" className="btn-ghost" onClick={() => void cancel()} data-testid="backup-cancel">
+      {tr("Niet terugzetten", "Do not restore")}
+    </button>
+  );
+
   if (!data) return null;
   const chosen = file?.name ?? name;
   return (
@@ -210,20 +228,26 @@ export function Backups({ pollMs = 2000 }: { pollMs?: number }) {
         <div role="status">
           <p>
             {tr(
-              "De back-up staat klaar, maar EMS stuurt de batterij nu aan en kan nog niet herstarten. Zet de batterij op automatisch of probeer het over een paar minuten opnieuw. Na een uur vervalt de klaargezette back-up.",
-              "The backup is ready, but EMS is controlling the battery and cannot restart yet. Set the battery to automatic or try again in a few minutes. The prepared backup expires after an hour.",
+              "Er staat een back-up klaar. EMS zet hem terug bij de eerstvolgende herstart binnen een uur. Lukt herstarten niet, dan stuurt EMS de batterij nu aan: zet de batterij op automatisch of probeer het over een paar minuten opnieuw.",
+              "A backup is ready. EMS restores it at the next restart within an hour. If restarting does not work, EMS is controlling the battery now: set the battery to automatic or try again in a few minutes.",
             )}
           </p>
-          <button type="button" className="btn-primary" onClick={() => void restart().catch(() => setError(failure(null)))}>
-            {tr("Nu herstarten", "Restart now")}
-          </button>
+          <div className="export-links">
+            <button type="button" className="btn-primary" onClick={() => void restart().catch(() => setError(failure(null)))}>
+              {tr("Nu herstarten", "Restart now")}
+            </button>
+            {cancelButton}
+          </div>
         </div>
       )}
       {phase === "manual" && (
-        <p role="status">
-          {tr("De back-up staat klaar. Herstart EMS binnen een uur met", "The backup is ready. Restart EMS within an hour with")}{" "}
-          <code>./scripts/restart.sh</code>.
-        </p>
+        <div role="status">
+          <p>
+            {tr("De back-up staat klaar. Herstart EMS binnen een uur met", "The backup is ready. Restart EMS within an hour with")}{" "}
+            <code>./scripts/restart.sh</code>.
+          </p>
+          {cancelButton}
+        </div>
       )}
       {phase === "timeout" && (
         <p role="alert">

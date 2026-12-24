@@ -1529,8 +1529,10 @@ def validate_settings(
             continue
         if key == "history.second_backup_folder":
             text = str(result or "").strip()
-            if text and not (os.path.isabs(text) and os.path.isdir(text)):
-                errors[key] = "enter the full path of a folder that exists"
+            # Format only: this also runs on stored values at boot, and a drive that is not
+            # connected then must stay configured. Saving checks that the folder exists.
+            if text and not os.path.isabs(text):
+                errors[key] = "enter the full path of the folder"
                 continue
             clean[key] = text
             continue

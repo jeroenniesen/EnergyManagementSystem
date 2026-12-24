@@ -92,6 +92,7 @@ from ems.planner.summer import SummerConfig
 from ems.planner.trading import trading_config_from_settings
 from ems.planner.validator import PlanValidation
 from ems.price_quality import PriceHorizonStatus, validate_price_horizon
+from ems.runtime.heartbeat import touch_control
 from ems.sources.battery import BatteryWriteUnconfirmed, intent_to_mode
 from ems.tariffs import setting_price_includes_all_fees
 
@@ -1769,6 +1770,8 @@ class ControlService:
         self._tick_outcome: str | None = None
         try:
             records = self._enrich_decision_reason(now, self._control_tick_body(now))
+            # Only here: a round that raised did not steer the battery, and must count as silence.
+            touch_control()
             return records
         finally:
             latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -1857,11 +1860,6 @@ class ControlService:
             outcomes.get("idempotent", 0),
             outcomes.get("dry_run", 0),
         )
-        try:
-            from ems.runtime.heartbeat import touch_control
-            touch_control()
-        except Exception:
-            pass
 
     def _planned_grid_charge_minutes(self, now: datetime) -> float:
         """Minutes of the plan slot covering `now` when that slot is a grid-charge, else 0.

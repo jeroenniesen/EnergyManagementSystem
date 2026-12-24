@@ -215,11 +215,25 @@ run_python() {
 # ---------------------------------------------------------------------------
 # 1. Backup
 # ---------------------------------------------------------------------------
-DB="$DATA_DIR/ems.sqlite"
+# The first `key: value` with this key in config.yaml, without quotes and comment.
+yaml_value() {
+  sed -nE "s/^[[:space:]]+$1:[[:space:]]*(.*)$/\1/p" "$CONFIG" 2>/dev/null | head -n 1 \
+    | sed -E 's/[[:space:]]+#.*$//; s/^["'"'"']//; s/["'"'"'][[:space:]]*$//; s/[[:space:]]+$//'
+}
+
+# Where EMS keeps its database: EMS_DB_PATH, else history.db_path in config.yaml (like ems/config.py).
+DB="${EMS_DB_PATH:-}"
+[ -n "$DB" ] || DB="$(yaml_value db_path)"
+DB="${DB:-ems/data/ems.sqlite}"
+case "$DB" in /*) ;; *) DB="$TARGET/$DB" ;; esac
 
 # A consistent copy of the live database, for when the new version changes it and then fails.
 backup_database() {
-  if [ "$DB_BACKUP" = 0 ] || [ ! -s "$DB" ]; then
+  if [ "$DB_BACKUP" = 0 ]; then
+    return 0
+  fi
+  if [ ! -s "$DB" ]; then
+    warn "No database at $DB, so there is nothing to copy"
     return 0
   fi
   # Older copies first: they may be what fills the disk. The newest one stays.
@@ -327,7 +341,17 @@ roll_back() {
     done
     cp -p "$BACKUP_DIR/ems.sqlite" "$DB" || return 1
   fi
-  run_install
+  # An older install.sh only asks localhost, and calls EMS on another address (web.bind) down.
+  run_install || { [ "$NO_RESTART" = 0 ] && ems_answers; }
+}
+
+ems_answers() {
+  local port bind
+  port="$(yaml_value port)"
+  bind="${EMS_WEB_BIND:-}"
+  [ -n "$bind" ] || bind="$(yaml_value bind)"
+  case "$bind" in ""|0.0.0.0|::) return 1 ;; *:*) bind="[$bind]" ;; esac
+  curl -gfsS --max-time 5 "http://$bind:${port:-8080}/health/live" >/dev/null 2>&1
 }
 
 run_install() {
@@ -340,6 +364,7 @@ run_install() {
 
 backup_files() {
   mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR"  # config, tokens and the whole history
   local manifest="$BACKUP_DIR/MANIFEST.txt"
   {
     echo "ems_upgrade_backup $TS"
@@ -597,20 +622,13 @@ restore_dirty_tree_after_merge() {
 }
 
 # Newest stable release tag known locally (after a fetch --tags); empty when there is none.
-# On the quiet channel only tags that are at least QUIET_DAYS old count.
 latest_local_release_tag() {
-  if [ "$CHANNEL" = "quiet" ]; then
-    local before
-    before=$(( $(date +%s) - QUIET_DAYS * 86400 ))
-    git for-each-ref --sort=-v:refname --format='%(refname:short) %(creatordate:unix)' 'refs/tags/v[0-9]*' \
-      | awk -v before="$before" '$1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && $2 <= before { print $1; exit }'
-    return 0
-  fi
   git tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null \
     | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
 }
 
-# Newest stable release from GitHub (for installs without git): follow the /releases/latest
+# Newest stable release from GitHub (for installs without git, and for the quiet channel: a tag does
+# not tell when its release came out). Quiet: from the list of releases. Direct: follow the /releases/latest
 # redirect, which needs no API token and no JSON parser. Empty when no release is published.
 latest_remote_release_tag() {
   local url tag
@@ -683,10 +701,14 @@ update_via_git() {
     git fetch --tags --force origin
     local tag="$REF"
     if [ "$MODE" = "release" ]; then
-      tag="$(latest_local_release_tag)"
+      if [ "$CHANNEL" = "quiet" ]; then
+        tag="$(latest_remote_release_tag)"
+      else
+        tag="$(latest_local_release_tag)"
+      fi
     fi
     if [ -z "$tag" ] && [ "$CHANNEL" = "quiet" ]; then
-      ok "No release has been out for $QUIET_DAYS days yet: rebuilding only"
+      ok "No release has been out for $QUIET_DAYS days yet, or the list could not be read: rebuilding only"
       return 0
     fi
     if [ -n "$tag" ]; then
@@ -752,8 +774,14 @@ update_via_git() {
 
 # True when release tag $1 is older than $2.
 older_release() {
-  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" \
-    | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${1#v}" ]
+  local a="${1#v}" b="${2#v}"
+  [ "$a" != "$b" ] || return 1
+  if [ "${a%%-*}" = "${b%%-*}" ]; then
+    # 1.2.0-rc.1 comes before 1.2.0; two pre-releases of the same version are not compared.
+    [ "$a" != "${a%%-*}" ] && [ "$b" = "${b%%-*}" ]
+    return
+  fi
+  [ "$(printf '%s\n%s\n' "${a%%-*}" "${b%%-*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${a%%-*}" ]
 }
 
 # Download the package that belongs to a release and check it against its SHA256SUMS.

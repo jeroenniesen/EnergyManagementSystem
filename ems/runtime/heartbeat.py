@@ -23,6 +23,7 @@ _lock = threading.Lock()
 _last_progress_mono: float = time.monotonic()
 # None until a control loop is started: an install without one is not silent.
 _last_control_mono: float | None = None
+_control_completed = False  # a round finished since the control loop started
 _last_control_at: str | None = None
 _last_recorder_at: str | None = None
 _watchdog_started = False
@@ -30,9 +31,10 @@ _watchdog_started = False
 
 def expect_control() -> None:
     """A control loop starts now: count its silence from this moment."""
-    global _last_control_mono
+    global _last_control_mono, _control_completed
     with _lock:
         _last_control_mono = time.monotonic()
+        _control_completed = False
 
 
 def control_silence() -> float | None:
@@ -41,12 +43,20 @@ def control_silence() -> float | None:
         return None if _last_control_mono is None else time.monotonic() - _last_control_mono
 
 
+def control_completed() -> bool:
+    """Whether a control round finished since the loop started: right after a start, a short silence
+    is not yet proof that control works."""
+    with _lock:
+        return _control_completed
+
+
 def touch_control() -> None:
-    global _last_progress_mono, _last_control_at, _last_control_mono
+    global _last_progress_mono, _last_control_at, _last_control_mono, _control_completed
     with _lock:
         _last_progress_mono = time.monotonic()
         if _last_control_mono is not None:
             _last_control_mono = _last_progress_mono
+            _control_completed = True
         _last_control_at = datetime.now(UTC).isoformat()
 
 

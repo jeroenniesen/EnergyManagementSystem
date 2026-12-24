@@ -27,6 +27,8 @@ from ems.control.go_live import (
     OPERATIONAL_KEY,
     WATCH_ONLY_KEY,
 )
+from ems.domain import PhysicalMode
+from ems.storage.control_state import ControlStateStore
 from ems.storage.history import LATEST_SCHEMA_VERSION
 
 _log = logging.getLogger("ems.storage")
@@ -53,6 +55,27 @@ def _staged(db_path: str) -> Path:
     return Path(f"{db_path}.restore")
 
 
+def prepared(db_path: str) -> bool:
+    """Whether a restore waits for the next start."""
+    try:
+        return time.time() - _staged(db_path).stat().st_mtime <= MAX_STAGED_SECONDS
+    except OSError:
+        return False
+
+
+def cancel(db_path: str) -> None:
+    _staged(db_path).unlink(missing_ok=True)
+
+
+def _battery_left_on_automatic(db_path: str) -> bool:
+    """Whether EMS stopped with the battery on automatic. After a hard exit it can still be charging
+    or discharging, and the restored EMS only watches: nothing would ever end that."""
+    state = ControlStateStore(db_path).load()
+    # An unreadable state proves nothing, so it counts as "not on automatic".
+    return isinstance(state, dict) and state.get("last_confirmed_action") in (
+        None, PhysicalMode.AUTO.value)
+
+
 def check(path: str | Path) -> None:
     """Raise `NotRestorable` unless `path` is an intact EMS database of a known schema."""
     try:
@@ -75,7 +98,7 @@ def check(path: str | Path) -> None:
 
 def _keep_access(db: sqlite3.Connection, live_path: str) -> None:
     db.isolation_level = None  # ATTACH cannot run inside a transaction
-    db.execute("ATTACH DATABASE ? AS live", (f"file:{live_path}?mode=ro",))
+    db.execute("ATTACH DATABASE ? AS live", (f"file:{live_path}?mode=rw",))
     db.execute("BEGIN")
     live = dict(db.execute("SELECT name, sql FROM live.sqlite_master WHERE type='table'"))
     for table in _ACCESS_TABLES:
@@ -135,6 +158,13 @@ def apply_pending(db_path: str) -> bool:
             _log.warning("restore: ignored a backup that was prepared over an hour ago")
             target.unlink()
             return False
+        if not _battery_left_on_automatic(db_path):
+            _log.warning("restore: cancelled, EMS stopped before the battery was on automatic")
+            target.unlink()
+            return False
+        # Again, now that nothing else writes: access may have been revoked since `stage`.
+        with closing(sqlite3.connect(f"file:{target}", uri=True, timeout=30.0)) as db:
+            _keep_access(db, db_path)
         backups = Path(db_path).parent / "backups"
         backups.mkdir(exist_ok=True)
         earlier = list(backups.glob("before-restore-*"))

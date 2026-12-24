@@ -1132,3 +1132,22 @@ class _Mem:
 
     def _delete_key(self, key: str) -> None:
         self.values.pop(key, None)
+
+
+def test_a_round_that_fails_counts_as_silence(monkeypatch):
+    from ems.control import service as service_module
+
+    svc, _ctx = _service(_controlling_controller())
+    touched = []
+    monkeypatch.setattr(service_module, "touch_control", lambda: touched.append(1))
+    monkeypatch.setattr(svc, "_control_tick_body", lambda now: [])
+    svc.control_tick(NOW)
+    assert touched == [1]
+
+    def broken(now):
+        raise RuntimeError("planner bug")
+
+    monkeypatch.setattr(svc, "_control_tick_body", broken)
+    with pytest.raises(RuntimeError):
+        svc.control_tick(NOW)
+    assert touched == [1]

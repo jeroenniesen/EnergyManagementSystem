@@ -3,6 +3,7 @@
 GET  /api/backups                  the daily copies, free disk space, the prepared restore
 GET  /api/backups/download         a fresh copy of the database
 POST /api/backups/restore          {name} prepare one of the daily copies
+DELETE /api/backups/restore        drop a prepared restore
 POST /api/backups/restore/upload   prepare an uploaded copy (raw body)
 
 A prepared restore takes effect at the restart after it (`ems/storage/restore.py`), always in
@@ -68,6 +69,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                 if _DAILY.fullmatch(p.name)
             ],
             "free_bytes": shutil.disk_usage(folder).free,
+            "prepared": restore.prepared(ctx.store.db_path),
         }
 
     @router.get("/api/backups")
@@ -127,6 +129,13 @@ def build_router(ctx: AppContext) -> APIRouter:
             return _refuse(409, "in_progress")
         async with busy:
             return await _prepare(request, source)
+
+    @router.delete("/api/backups/restore")
+    async def cancel_restore(request: Request) -> Response:
+        if denied := _denied(request):
+            return denied
+        await asyncio.to_thread(restore.cancel, ctx.store.db_path)
+        return JSONResponse({"prepared": False})
 
     @router.post("/api/backups/restore/upload")
     async def restore_upload(request: Request) -> Response:

@@ -12,7 +12,9 @@ import secrets
 import shutil
 import signal
 import sqlite3
+import threading
 import time
+from concurrent.futures import Future
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -318,8 +320,10 @@ def _task_died(name: str):
 
 
 def _prune_backups(folder: str, keep: int) -> int:
-    """Keep the newest `keep` snapshots by name (ems-YYYYMMDD sorts chronologically)."""
-    existing = sorted(glob.glob(os.path.join(folder, "ems-*.sqlite")))
+    """Keep the newest `keep` snapshots by name (ems-YYYYMMDD sorts chronologically). Only EMS's own
+    daily names: the owner may keep other copies in the second folder."""
+    existing = sorted(p for p in glob.glob(os.path.join(folder, "ems-*.sqlite"))
+                      if re.fullmatch(r"ems-\d{8}\.sqlite", os.path.basename(p)))
     stale = existing[:-keep]
     for path in stale:
         os.remove(path)
@@ -343,6 +347,39 @@ def _copy_to_second_folder(snapshot: str, folder: str, keep: int) -> None:
                 os.remove(part)
             raise
     _prune_backups(folder, keep)
+
+
+_SECOND_COPY_SECONDS = 900.0
+_second_copies: dict[str, threading.Thread] = {}
+
+
+async def _second_copy(snapshot: str, folder: str, keep: int) -> None:
+    """`_copy_to_second_folder` on a thread of its own with a time limit. A network drive can hang
+    instead of fail; that must neither pass in silence nor use up the shared threads that control
+    needs, so a copy that still hangs is not started again."""
+    running = _second_copies.get(folder)
+    if running is not None and running.is_alive():
+        raise TimeoutError("the previous copy to this folder still hangs")
+    result: Future[None] = Future()
+
+    def work() -> None:
+        try:
+            _copy_to_second_folder(snapshot, folder, keep)
+        except BaseException as exc:
+            error: BaseException | None = exc
+        else:
+            error = None
+        if not result.set_running_or_notify_cancel():
+            return  # nobody waits any more
+        if error is not None:
+            result.set_exception(error)
+        else:
+            result.set_result(None)
+
+    thread = threading.Thread(target=work, name="ems-second-backup", daemon=True)
+    _second_copies[folder] = thread
+    thread.start()
+    await asyncio.wait_for(asyncio.wrap_future(result), timeout=_SECOND_COPY_SECONDS)
 
 
 async def _run_backup(store: HistoryStore, db_path: str, keep: int,
@@ -393,7 +430,7 @@ async def _run_backup(store: HistoryStore, db_path: str, keep: int,
     state["second_ok"] = None
     if second_folder:
         try:
-            await asyncio.to_thread(_copy_to_second_folder, dest, second_folder, keep)
+            await _second_copy(dest, second_folder, keep)
             state["second_ok"] = True
         except Exception as exc:
             state["second_ok"] = False
@@ -493,12 +530,23 @@ async def _run_store_health_check(
     )
 
 
+def _open_control_silence(rows: list[dict[str, Any]]) -> str | None:
+    """The start of a control silence that was reported but not closed, from the stored
+    notifications: the restart that ends it also empties the memory of it."""
+    def starts(key: str) -> set[str]:
+        return {str(r.get("dedupe_key") or "").partition(":")[2]
+                for r in rows if r.get("key") == key} - {""}
+
+    return max(starts("watchdog_control_silent") - starts("watchdog_control_back"), default=None)
+
+
 async def _run_control_silence_check(
     silent_s: float | None, notifier: Notifier | None, now: datetime, state: dict[str, Any],
-    *, threshold_s: float,
+    *, threshold_s: float, completed: bool,
 ) -> None:
     """One notification when control has been silent for `threshold_s` while the rest of EMS runs,
-    and one when it is back. `silent_s` None = no control loop, nothing to watch."""
+    and one when it is back. `silent_s` None = no control loop, nothing to watch. `completed`: a
+    round has finished in this process, so a short silence means that control works."""
     if notifier is None or silent_s is None:
         return
     since = state.get("since")
@@ -511,7 +559,7 @@ async def _run_control_silence_check(
             "controleer daarna de stand van de batterij.",
             dedupe_key=f"watchdog_control_silent:{since}", push_even_if_store_fails=True,
         )
-    elif silent_s < threshold_s and since is not None:
+    elif silent_s < threshold_s and since is not None and completed:
         state["since"] = None
         await notifier.send(
             "watchdog_control_back", "EMS stuurt de batterij weer aan",
@@ -1564,7 +1612,7 @@ def create_app(
     # in memory (not the store's dedupe) so it stays robust even when the store is the dead thing.
     _store_unhealthy_state: dict[str, Any] = {"alerted_date": None}
     _disk_state: dict[str, Any] = {"free_bytes": None, "low": None, "alerted": False}
-    _control_silence_state: dict[str, Any] = {"since": None}
+    _control_silence_state: dict[str, Any] = {"since": None, "restored": False}
     # Notification outbox (B-20): built from the SAME history store + the live settings cache, so
     # a just-saved ntfy url/topic applies to the very next send without a restart. None when no
     # store is configured (e.g. some unit tests) — _run_backup treats a None notifier as a no-op.
@@ -3501,10 +3549,17 @@ def create_app(
             except Exception:
                 _log.exception("disk check failed; retry next cycle (fail-safe)")
             try:
-                from ems.runtime.heartbeat import control_silence
+                from ems.runtime.heartbeat import control_completed, control_silence
+                if not _control_silence_state["restored"]:
+                    _control_silence_state["since"] = _open_control_silence(
+                        await store.notifications_between(
+                            (_now_utc() - timedelta(days=30)).isoformat(),
+                            "2100-01-01T00:00:00+00:00", limit=500))
+                    _control_silence_state["restored"] = True
                 await _run_control_silence_check(
                     control_silence(), notifier, datetime.now(UTC), _control_silence_state,
-                    threshold_s=max(900.0, 3 * control_cycle_seconds))
+                    threshold_s=max(900.0, 3 * control_cycle_seconds),
+                    completed=control_completed())
             except Exception:
                 _log.exception("control silence check failed; retry next cycle (fail-safe)")
             try:
@@ -7488,6 +7543,17 @@ def create_app(
             if away_err:
                 return JSONResponse({"detail": "invalid settings",
                                      "errors": {"away.end": away_err}}, status_code=422)
+        folder = clean.get("history.second_backup_folder")
+        if folder and folder != settings_cache.get("history.second_backup_folder"):
+            try:
+                there = await asyncio.wait_for(asyncio.to_thread(os.path.isdir, folder), timeout=5)
+            except TimeoutError:
+                there = False
+            if not there:
+                return JSONResponse(
+                    {"detail": "invalid settings",
+                     "errors": {"history.second_backup_folder": "this folder does not exist"}},
+                    status_code=422)
         # In-app go-live: lifting a watch-only floor (Watch only OFF / control ON) is the step
         # config.yaml used to guard. Refuse it unless an admin session asks AND readiness passes.
         # The safer direction is never gated. Shared by both POST settings paths.

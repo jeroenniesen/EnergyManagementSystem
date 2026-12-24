@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+import threading
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -13,12 +14,19 @@ from fastapi.testclient import TestClient
 
 from ems.authn import hash_password
 from ems.control.go_live import GO_LIVE_STAMP_KEY, LIVE_WATCH_SINCE_KEY
+from ems.control.mode_controller import ModeController
+from ems.domain import PhysicalMode
+from ems.lifecycle import Lifecycle
+from ems.settings import effective_settings
+from ems.sources.battery import MockBatteryDriver
 from ems.sources.mock import MockSource
 from ems.storage import restore
 from ems.storage.audit import AuditStore
 from ems.storage.auth import AuthStore
+from ems.storage.control_state import ControlStateStore
 from ems.storage.history import HistoryStore
 from ems.storage.settings import SettingsStore
+from ems.web import api as api_module
 from ems.web.api import _run_backup, _run_disk_check, create_app
 
 
@@ -179,6 +187,31 @@ def test_a_failed_swap_keeps_the_current_database(tmp_path, monkeypatch):
     assert _settings(live)["battery.purchase_eur"] == 20.0
 
 
+def test_access_revoked_after_preparing_stays_revoked(tmp_path):
+    live = _database(tmp_path / "ems.sqlite", users=("admin", "lost"))
+    restore.stage(_backup(tmp_path, users=("admin", "lost")), live)
+    with sqlite3.connect(live) as con:
+        con.execute("DELETE FROM users WHERE username = 'lost'")
+    con.close()
+    assert restore.apply_pending(live) is True
+    assert _rows(live, "SELECT username FROM users") == [("admin",)]
+
+
+@pytest.mark.parametrize("mode, applied", [(PhysicalMode.CHARGE, False), (PhysicalMode.AUTO, True)])
+def test_a_crash_while_charging_cancels_the_restore(tmp_path, mode, applied):
+    live = _database(tmp_path / "ems.sqlite", price=20.0)
+    restore.stage(_backup(tmp_path, price=10.0), live)
+    controller = ModeController(
+        MockBatteryDriver(), Lifecycle(dry_run=False), dry_run=False,
+        on_state_change=(state := ControlStateStore(live)).save)
+    state.init()
+    controller.last_confirmed_action = mode
+    controller._persist()
+    assert restore.apply_pending(live) is applied
+    assert _settings(live)["battery.purchase_eur"] == (10.0 if applied else 20.0)
+    assert not restore.prepared(live)
+
+
 # --- API -----------------------------------------------------------------------------------------
 @pytest.fixture
 def api(tmp_path):
@@ -205,7 +238,9 @@ def test_download_then_upload_the_same_file(api):
 
     up = client.post("/api/backups/restore/upload", headers=h, content=r.content)
     assert up.status_code == 200 and up.json()["prepared"] is True
-    assert (tmp_path / "ems.sqlite.restore").exists()
+    assert client.get("/api/backups", headers=h).json()["prepared"] is True
+    assert client.delete("/api/backups/restore", headers=h).status_code == 200
+    assert client.get("/api/backups", headers=h).json()["prepared"] is False
     assert list((tmp_path / "backups").glob(".transfer-*")) == []
     bad = client.post("/api/backups/restore/upload", headers=h, content=b"no database")
     assert bad.status_code == 422 and bad.json()["reason"] == "damaged"
@@ -260,11 +295,13 @@ def test_second_folder_gets_a_copy_and_rotates(tmp_path):
     second = tmp_path / "usb"
     second.mkdir()
     (second / "photo.jpg").write_text("mine")
+    (second / "ems-2024-12-24.sqlite").write_text("a download the owner keeps here")
     for day in ("20250101", "20250102"):
         (second / f"ems-{day}.sqlite").write_text("old")
     assert _run_daily(store, notifier, str(second))["second_ok"] is True
     today = f"ems-{datetime.now(UTC):%Y%m%d}.sqlite"
-    assert sorted(p.name for p in second.iterdir()) == ["ems-20250102.sqlite", today, "photo.jpg"]
+    assert sorted(p.name for p in second.iterdir()) == [
+        "ems-2024-12-24.sqlite", "ems-20250102.sqlite", today, "photo.jpg"]
     assert notifier.sent == []
 
 
@@ -274,6 +311,30 @@ def test_a_disconnected_drive_is_reported_and_not_recreated(tmp_path):
     state = _run_daily(store, notifier, str(tmp_path / "gone"))
     assert state["last_backup_ok"] is True and state["second_ok"] is False
     assert notifier.sent == ["backup_failed"] and not (tmp_path / "gone").exists()
+
+
+def test_a_hanging_drive_is_reported_and_not_tried_again(tmp_path, monkeypatch):
+    store, notifier = HistoryStore(str(tmp_path / "ems.sqlite")), _Notifier()
+    asyncio.run(store.init())
+    release, started = threading.Event(), []
+    monkeypatch.setattr(api_module, "_SECOND_COPY_SECONDS", 0.05)
+    monkeypatch.setattr(api_module, "_copy_to_second_folder",
+                        lambda *a: (started.append(1), release.wait(5)))
+    try:
+        assert _run_daily(store, notifier, "/nas")["second_ok"] is False
+        assert _run_daily(store, notifier, "/nas")["second_ok"] is False
+    finally:
+        release.set()
+    assert started == [1] and notifier.sent == ["backup_failed"] * 2
+
+
+def test_a_missing_folder_is_refused_on_save_but_stays_configured(api):
+    client, headers, tmp_path = api
+    key, h = "history.second_backup_folder", headers()
+    r = client.post("/api/settings", headers=h, json={key: str(tmp_path / "gone")})
+    assert r.status_code == 422 and key in r.json()["errors"]
+    assert client.post("/api/settings", headers=h, json={key: str(tmp_path)}).status_code == 200
+    assert effective_settings({key: "/Volumes/unplugged"})[key] == "/Volumes/unplugged"
 
 
 def test_low_disk_space_notifies_once_until_there_is_room_again(tmp_path, monkeypatch):

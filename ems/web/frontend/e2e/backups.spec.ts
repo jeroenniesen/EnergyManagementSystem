@@ -30,8 +30,22 @@ async function confirmRestore(
 test("restoring asks first and explains a battery that is busy", async ({ page }) => {
   const calls = await confirmRestore(page, { status: 200, json: { prepared: true } },
     { status: 409, json: { reason: "last_action_not_auto" } });
-  await expect(page.getByTestId("backups")).toContainText("kan nog niet herstarten");
+  await expect(page.getByTestId("backups")).toContainText("Lukt herstarten niet");
   expect(calls).toEqual([`restore ${JSON.stringify({ name: "ems-20261223.sqlite" })}`, "restart"]);
+});
+
+test("a prepared restore is shown after a reload and can be dropped", async ({ page }) => {
+  let dropped = false;
+  await page.route("**/api/backups", route => route.fulfill({ json: { ...overview, prepared: true } }));
+  await page.route("**/api/backups/restore", route => {
+    dropped = route.request().method() === "DELETE";
+    return route.fulfill({ json: { prepared: false } });
+  });
+  await page.goto("/#manage/system");
+  await expect(page.getByTestId("backups")).toContainText("Er staat een back-up klaar");
+  await page.getByTestId("backup-cancel").click();
+  await expect(page.getByTestId("backup-restore")).toBeVisible();
+  expect(dropped).toBe(true);
 });
 
 test("a backup that cannot be restored says why and does not restart", async ({ page }) => {
