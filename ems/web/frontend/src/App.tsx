@@ -1,3 +1,4 @@
+import "./screenStyles";
 import { batteryPercent } from "./format";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
@@ -61,8 +62,7 @@ import { Onboarding } from "./Onboarding";
 import { HomeMoreNest } from "./HomeMoreNest";
 import { OverrideCard } from "./Override";
 import { CarCard, type CarPlanResp } from "./CarCard";
-import { CarView } from "./Car";
-import { Manage, type ManageTab, UserAccount } from "./Manage";
+import type { ManageTab } from "./Manage";
 import {
   readSessionFlag,
   SETUP_AUTO_OPENED_KEY,
@@ -79,9 +79,8 @@ import { GoLiveNudge } from "./GoLive";
 import { shouldNudgeGoLive } from "./goLiveModel";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
-import { ChatPanel } from "./ChatPanel";
-import { TradingView } from "./Trading";
-import { Insights, type Period as InsightsPeriod } from "./Insights";
+import type { Period as InsightsPeriod } from "./Insights";
+import { ScreenBoundary } from "./ScreenBoundary";
 import type { Report } from "./reportTypes";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
@@ -184,6 +183,13 @@ type AlertsResp = { data_quality: string; alerts: AlertItem[] };
 // view because the weekly schedule changes often and car config/insight was scattered before.
 const HomeGuide = lazy(() => import("./HomeGuide"));
 const PersonalDay = lazy(() => import("./BatteryDay"));
+// Screens beyond Today load when someone opens them, so the first visit stays small.
+const Manage = lazy(() => import("./Manage").then(m => ({ default: m.Manage })));
+const UserAccount = lazy(() => import("./Manage").then(m => ({ default: m.UserAccount })));
+const CarView = lazy(() => import("./Car").then(m => ({ default: m.CarView })));
+const Insights = lazy(() => import("./Insights").then(m => ({ default: m.Insights })));
+const TradingView = lazy(() => import("./Trading").then(m => ({ default: m.TradingView })));
+const ChatPanel = lazy(() => import("./ChatPanel").then(m => ({ default: m.ChatPanel })));
 
 type ViewName = "day" | "dashboard" | "insights" | "opportunities" | "car" | "chat" | "trading" | "manage" | "setup";
 // A route is the top-level view plus, for "manage", which sub-tab is showing. The manage tab is
@@ -1585,6 +1591,8 @@ export function App() {
 
       </div>
       </div>}
+      {/* Setup is a Manage tab: one key for both, or focus and drafts would be lost on switching. */}
+      <ScreenBoundary key={view === "setup" ? "manage" : view === "opportunities" ? "insights" : view}>
       {(view === "manage" || view === "setup") && !canManage && (
         <UserAccount tab={manageTab} user={auth.user} />
       )}
@@ -1649,6 +1657,7 @@ export function App() {
         <CarView onOpenSettings={canManage ? () => navigate("manage", "settings", "ev") : undefined}
           canOperate={canOperate} />
       )}
+      </ScreenBoundary>
 
       {view === "dashboard" && (
         <>

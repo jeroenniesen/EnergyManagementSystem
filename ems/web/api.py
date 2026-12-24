@@ -23,7 +23,6 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
@@ -254,6 +253,7 @@ from ems.web.authz import (
 from ems.web.battery_day import build_day
 from ems.web.charge_goal import charge_goal
 from ems.web.context import AppContext, history_row_cap
+from ems.web.delivery import AppFiles, Compression
 from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
 from ems.web.nightly import nightly_message, nightly_projection
 from ems.web.ratelimit import FixedWindowRateLimiter
@@ -2525,6 +2525,8 @@ def create_app(
                         scope["auth_principal"] = principal
             await self.app(scope, receive, send)
 
+    # Innermost, so auth, timing and CSP all wrap the compressed response.
+    app.add_middleware(Compression)
     app.add_middleware(_AccessMiddleware)
     # Perf timing (B-80): pure ASGI; wraps every /api/ request — including
     # 401s from the auth gate above — so a slow auth path is visible too.
@@ -8132,6 +8134,6 @@ def create_app(
     if static_dir is not None:
         dist = Path(static_dir)
         if (dist / "index.html").exists():
-            app.mount("/", StaticFiles(directory=dist, html=True), name="spa")
+            app.mount("/", AppFiles(directory=dist, html=True), name="spa")
 
     return app
