@@ -36,6 +36,8 @@ WD_LABEL="com.jeroenniesen.ems.watchdog"
 WD_PLIST="$HOME/Library/LaunchAgents/$WD_LABEL.plist"
 PORT="$(grep -E '^[[:space:]]*port:' config.yaml | head -1 | grep -oE '[0-9]+' || echo 8080)"
 FOREGROUND=0; START=1
+# How long the new version may take to answer. A database migration runs before the first answer.
+START_WAIT="${EMS_START_WAIT:-180}"
 for a in "$@"; do case "$a" in --foreground) FOREGROUND=1;; --no-start) START=0;; esac; done
 
 say() { printf '\033[1;36m▸ %s\033[0m\n' "$*"; }
@@ -136,6 +138,14 @@ say "Syncing the Python environment (uv will fetch Python 3.12 if needed)…"
 mkdir -p ems/data   # SQLite history + UI settings live here (gitignored)
 
 START_CMD=("$UV" run python -m ems.main)
+
+# Which process answers on the port now. The old one can keep answering for a few seconds while it
+# shuts down; that must not count as the new version being up.
+boot_id() {
+  curl -fsS --max-time 5 "http://127.0.0.1:$PORT/health/live" 2>/dev/null \
+    | sed -nE 's/.*"boot_id" *: *"([^"]+)".*/\1/p' || true
+}
+OLD_BOOT="$(boot_id)"
 
 if [ "$START" = "0" ]; then
   say "Setup complete (not started). Run: ${START_CMD[*]}"; exit 0
@@ -268,8 +278,10 @@ fi
 
 # 5. Wait for health + report --------------------------------------------------------------------
 say "Waiting for the app to come up…"
-for _ in $(seq 1 40); do
-  if curl -fsS "http://127.0.0.1:$PORT/health/live" >/dev/null 2>&1; then
+_deadline=$((SECONDS + START_WAIT))
+while [ "$SECONDS" -lt "$_deadline" ]; do
+  NEW_BOOT="$(boot_id)"
+  if [ -n "$NEW_BOOT" ] && [ "$NEW_BOOT" != "$OLD_BOOT" ]; then
     if [ "$OS" = "Darwin" ]; then
       LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || echo "")"
       LOCAL_LABEL="On this Mac"

@@ -5,12 +5,17 @@ arming snapshot / verify / merge-missing are exercised here so CI catches drift 
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
+import tarfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -193,6 +198,16 @@ def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     )
 
 
+def _make_db(path: Path, *, version: int = 1, note: str = "before") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE t (note TEXT)")
+    db.execute("INSERT INTO t VALUES (?)", (note,))
+    db.execute(f"PRAGMA user_version = {version}")
+    db.commit()
+    db.close()
+
+
 def _seed_minimal_install(root: Path, *, upgrade_body: str, config_body: str) -> None:
     """Bare-bones tree that upgrade.sh's git path can drive (stub install.sh)."""
     (root / "scripts").mkdir(parents=True, exist_ok=True)
@@ -281,7 +296,8 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     (install / "config.yaml").write_text(live_cfg, encoding="utf-8")
     sentinel = install / "ems" / "data" / "ems.sqlite"
     sentinel.parent.mkdir(parents=True, exist_ok=True)
-    sentinel.write_bytes(b"sqlite-sentinel")
+    _make_db(sentinel)
+    before = sentinel.read_bytes()
 
     (install / "scripts" / "upgrade.sh").write_text(dirty_local, encoding="utf-8")
     _git(install, "add", "scripts/upgrade.sh")
@@ -311,7 +327,7 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     restored = yaml.safe_load((install / "config.yaml").read_text(encoding="utf-8"))
     assert restored["dev"]["mode"] == "live"
     assert restored["control"]["dry_run"] is False
-    assert sentinel.read_bytes() == b"sqlite-sentinel"
+    assert sentinel.read_bytes() == before
     assert (install / "config.yaml").read_text(encoding="utf-8") == live_cfg
 
     # Conflicted stash pop must not leave UU / <<<<<<< for install.sh (Grok #453).
@@ -339,7 +355,9 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     )
 
 
-def _seed_tagged_remote(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+def _seed_tagged_remote(
+    tmp_path: Path, *, install_body: str | None = None, dates: dict[str, str | None] | None = None,
+) -> tuple[Path, dict[str, str]]:
     """A remote with two releases, one pre-release and unreleased work on main.
 
     c1 = v0.1.0, c2 = v0.2.0 (newest stable), c3 = main tip tagged v0.3.0-rc.1.
@@ -358,11 +376,16 @@ def _seed_tagged_remote(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         upgrade_body="#!/usr/bin/env bash\necho placeholder\n",
         config_body="dev:\n  mode: mock\ncontrol:\n  dry_run: true\n",
     )
+    if install_body is not None:
+        (work / "scripts" / "install.sh").write_text(install_body, encoding="utf-8")
     shas: dict[str, str] = {}
     for name, tag in (("c1", "v0.1.0"), ("c2", "v0.2.0"), ("c3", "v0.3.0-rc.1")):
         (work / "VERSION.txt").write_text(f"{name}\n", encoding="utf-8")
         _git(work, "add", "-A")
-        _git(work, "commit", "-m", name)
+        at = (dates or {}).get(name)
+        subprocess.run(
+            ["git", "commit", "-qm", name], cwd=work, check=True,
+            env={**os.environ, **({"GIT_COMMITTER_DATE": at} if at else {})})
         _git(work, "tag", tag)
         shas[name] = _git(work, "rev-parse", "HEAD").stdout.strip()
     _git(work, "push", "origin", "main", "--tags")
@@ -439,3 +462,184 @@ def test_upgrade_sh_ref_pins_a_release_and_branch_follows_main(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c3"]
     assert _git(install, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+
+
+# --- a failed upgrade puts the previous version back ---------------------------------------------
+_FAILING_INSTALL = """#!/usr/bin/env bash
+if [ "$(cat VERSION.txt)" = "c2" ]; then
+  {extra}
+  echo "new version does not start" >&2; exit 1
+fi
+echo "started $(cat VERSION.txt) $*" >> ems/data/starts.txt
+"""
+
+
+def _release_that_fails(tmp_path: Path, *, extra: str = ":") -> tuple[Path, dict[str, str]]:
+    remote, shas = _seed_tagged_remote(
+        tmp_path, install_body=_FAILING_INSTALL.replace("{extra}", extra))
+    return _clone_install_at(tmp_path, remote, shas["c1"]), shas
+
+
+def _upgrade(install: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(REPO / "scripts" / "upgrade.sh"), *args], cwd=str(install),
+        env={**_UPGRADE_ENV, "EMS_DIR": str(install), **env},
+        capture_output=True, text=True, check=False)
+
+
+def _note(path: Path) -> str:
+    db = sqlite3.connect(path)
+    try:
+        return db.execute("SELECT note FROM t").fetchone()[0]
+    finally:
+        db.close()
+
+
+def test_failed_upgrade_restores_code_config_dashboard_and_local_changes(tmp_path: Path):
+    install, shas = _release_that_fails(
+        tmp_path, extra="echo broken > ems/web/static/dist/index.html")
+    dist = install / "ems" / "web" / "static" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("old dashboard")
+    _make_db(install / "ems" / "data" / "ems.sqlite")
+    script = install / "scripts" / "upgrade.sh"
+    script.write_text(script.read_text() + "# mine\n")
+    config = (install / "config.yaml").read_text()
+
+    proc = _upgrade(install)
+
+    assert proc.returncode == 1
+    assert "The previous version is back" in proc.stderr
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
+    assert _git(install, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+    assert (install / "config.yaml").read_text() == config
+    assert (dist / "index.html").read_text() == "old dashboard"
+    assert script.read_text().endswith("# mine\n")
+    assert (install / "ems/data/starts.txt").read_text() == "started c1 \n"
+
+
+@pytest.mark.parametrize("migrated", [True, False])
+def test_failed_upgrade_restores_the_database_only_after_a_schema_change(tmp_path, migrated):
+    change = "UPDATE t SET note='after'" + ("; PRAGMA user_version = 2" if migrated else "")
+    install, _ = _release_that_fails(tmp_path, extra=(
+        f'{sys.executable} -c "import sqlite3; d=sqlite3.connect(\'ems/data/ems.sqlite\'); '
+        f'd.executescript(\\"{change}\\"); d.commit()"'))
+    db = install / "ems" / "data" / "ems.sqlite"
+    _make_db(db)
+
+    assert _upgrade(install).returncode == 1
+    assert _note(db) == ("before" if migrated else "after")
+    if migrated:
+        kept = next((install / "ems/data/upgrade-backups").glob("*/ems.after-failed-*.sqlite"))
+        assert _note(kept) == "after"
+
+
+def test_a_database_that_cannot_be_copied_stops_the_upgrade(tmp_path: Path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    (install / "ems" / "data").mkdir(parents=True, exist_ok=True)
+    (install / "ems" / "data" / "ems.sqlite").write_bytes(b"not a database" * 100)
+
+    proc = _upgrade(install)
+    assert proc.returncode == 1 and "Nothing was changed" in proc.stderr
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
+    assert _upgrade(install, "--no-db-backup").returncode == 0
+
+
+def test_only_the_two_newest_database_copies_stay(tmp_path: Path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    _make_db(install / "ems" / "data" / "ems.sqlite")
+    root = install / "ems" / "data" / "upgrade-backups"
+    for stamp in ("20250101T000000Z", "20250201T000000Z", "20250301T000000Z"):
+        _make_db(root / stamp / "ems.sqlite")
+    assert _upgrade(install).returncode == 0
+    left = sorted(p.parent.name for p in root.glob("*/ems.sqlite"))
+    assert len(left) == 2 and left[0] == "20250301T000000Z"
+
+
+# --- channels ------------------------------------------------------------------------------------
+def test_quiet_channel_waits_a_week_and_is_remembered(tmp_path: Path):
+    old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+    remote, shas = _seed_tagged_remote(tmp_path, dates={"c1": old, "c2": None, "c3": None})
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+
+    proc = _upgrade(install, "--channel", "quiet")
+    assert proc.returncode == 0, proc.stderr
+    assert "Already on v0.1.0" in proc.stdout
+    assert "channel quiet" in _upgrade(install).stdout
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
+    assert _upgrade(install, "--channel=direct").returncode == 0
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c2"]
+    assert _upgrade(install, "--channel", "nightly").returncode == 1
+
+
+# --- without git: the release package, checked ----------------------------------------------------
+def _published(tmp_path: Path, *, version: str = "v0.2.0", install_body: str = "echo ok\n") -> str:
+    """A `file://` copy of the GitHub release downloads."""
+    name = f"ems-{version}"
+    tree = tmp_path / "pkg" / name
+    _seed_minimal_install(tree, upgrade_body="echo new\n", config_body="dev:\n  mode: mock\n")
+    (tree / "VERSION.txt").write_text("c2\n")
+    (tree / "RELEASE").write_text(version + "\n")
+    (tree / "scripts" / "install.sh").write_text("#!/usr/bin/env bash\n" + install_body)
+    out = tmp_path / "repo" / "releases" / "download" / version
+    out.mkdir(parents=True)
+    with tarfile.open(out / f"{name}.tar.gz", "w:gz") as tar:
+        tar.add(tree, arcname=name)
+    digest = hashlib.sha256((out / f"{name}.tar.gz").read_bytes()).hexdigest()
+    (out / "SHA256SUMS").write_text(f"{digest}  {name}.tar.gz\n")
+    return (tmp_path / "repo").as_uri()
+
+
+def _install_without_git(tmp_path: Path) -> Path:
+    install = tmp_path / "install"
+    _seed_minimal_install(install, upgrade_body="echo old\n", config_body="dev:\n  mode: live\n")
+    (install / "RELEASE").write_text("v0.1.0\n")
+    return install
+
+
+def test_release_package_is_checked_and_installed_without_git(tmp_path: Path):
+    url, install = _published(tmp_path), _install_without_git(tmp_path)
+    proc = _upgrade(install, "--ref", "v0.2.0", EMS_REPO_URL=url)
+    assert proc.returncode == 0, proc.stderr
+    assert (install / "RELEASE").read_text() == "v0.2.0\n"
+    assert "mode: live" in (install / "config.yaml").read_text()
+
+
+def test_a_wrong_checksum_changes_nothing(tmp_path: Path):
+    url, install = _published(tmp_path), _install_without_git(tmp_path)
+    sums = tmp_path / "repo/releases/download/v0.2.0/SHA256SUMS"
+    sums.write_text("0" * 64 + "  ems-v0.2.0.tar.gz\n")
+    proc = _upgrade(install, "--ref", "v0.2.0", EMS_REPO_URL=url)
+    assert proc.returncode == 1 and "does not match its checksum" in proc.stderr
+    assert (install / "RELEASE").read_text() == "v0.1.0\n"
+    assert "mode: live" in (install / "config.yaml").read_text()
+
+
+def test_failed_package_upgrade_goes_back_without_git(tmp_path: Path):
+    url = _published(tmp_path, install_body="exit 1\n")
+    install = _install_without_git(tmp_path)
+    proc = _upgrade(install, "--ref", "v0.2.0", EMS_REPO_URL=url)
+    assert proc.returncode == 1 and "The previous version is back" in proc.stderr
+    assert (install / "RELEASE").read_text() == "v0.1.0\n"
+    assert (install / "VERSION.txt").read_text() == "v1\n"
+    assert "mode: live" in (install / "config.yaml").read_text()
+
+
+def test_quiet_channel_without_git_picks_the_newest_release_of_a_week_old(tmp_path: Path):
+    url, install = _published(tmp_path), _install_without_git(tmp_path)
+
+    def release(tag, days, **kw):
+        at = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"tag_name": tag, "published_at": at, "draft": False, "prerelease": False, **kw}
+
+    api = tmp_path / "releases.json"
+    api.write_text(json.dumps([
+        release("v0.10.0", 2), release("v0.2.0", 8), release("v0.1.9", 20),
+        release("v0.9.0", 30, prerelease=True)]))
+    # curl ignores a query on file:// only when the name contains it.
+    shutil.copy(api, tmp_path / "releases.json?per_page=100")
+    proc = _upgrade(install, "--channel", "quiet", EMS_REPO_URL=url, EMS_RELEASES_API=api.as_uri())
+    assert proc.returncode == 0, proc.stderr
+    assert (install / "RELEASE").read_text() == "v0.2.0\n", proc.stdout + proc.stderr
