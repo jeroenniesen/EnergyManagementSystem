@@ -1,5 +1,7 @@
 # HEMS Product Roadmap — cutting electricity + gas + CO₂
 
+See the [agreed roadmap for phases 50–59](roadmap-50-59.md) for the next product milestones.
+
 *Product-owner synthesis, 2026-07-01. Built from four research streams: a codebase audit and three
 market/domain studies (NL gas/heating, EV + carbon data, NL regulation + competitive landscape).
 Confidence tags: **high** = official/primary; **medium** = corroborated commercial; **low** = inferred.*

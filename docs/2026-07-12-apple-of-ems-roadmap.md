@@ -1,5 +1,7 @@
 # The Apple of Energy Management Systems — design roadmap (2026-07-12)
 
+The [product roadmap for phases 50–59](roadmap-50-59.md) records the current priorities and how households will evaluate them.
+
 What "Apple" actually means here is not aesthetics. It is a promise: **plug it in and the home
 gets cheaper and cleaner, with one glance to trust it and zero manuals.** Every phase below is
 judged against that promise with a measurable bar. The audit companion:

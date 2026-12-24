@@ -1,5 +1,7 @@
 # De eerste week met EMS
 
+Dit document werkt de eerste drie fasen van de [vastgestelde roadmap voor fase 50 t/m 59](roadmap-50-59.md) uit.
+
 Fase 50 voegt op web en iOS de knop **Wegwijs** toe naast **Mijn dag** op het scherm **Vandaag**. De bewoner kiest zelf wanneer die de uitleg opent. Bestaande installaties doorlopen geen nieuwe verplichte stappen. De gids leest bestaande gegevens. Tibber blijft ingesteld voor slim laden waar dat al zo was. De gids geeft geen opdrachten aan de auto, laadpaal of thuisaccu.
 
 ## Fase 50 · Wat moet een bewoner kunnen?
