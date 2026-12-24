@@ -1,7 +1,7 @@
 import { batteryPercent } from "./format";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { MyDay, measuredTitle } from "./MyDay";
+import { MyDay, measuredTitle, actionReason } from "./MyDay";
 import { currentFlows } from "./energyFlow";
 import { AcceptInvite } from "./AcceptInvite";
 import { apiFetch, setUnauthorizedHandler } from "./auth";
@@ -668,7 +668,7 @@ export function App() {
     : view === "setup" ? "manage"
     : view === "manage" && manageTab === "audit" ? "day" : view;
   const [carSummary, setCarSummary] = useState<CarPlanResp | null>(null);
-  const nextTrip = carSummary?.enabled && !carSummary.paused_for_away && carSummary.soc && !carSummary.soc.stale
+  const nextTrip = !error && carSummary?.enabled && !carSummary.skip_today?.active && !carSummary.needs_anchor && !carSummary.paused_for_away && carSummary.soc && !carSummary.soc.stale
     ? carSummary.plan?.deadlines[0] : undefined;
   const planRef = useRef<HTMLDivElement>(null);
   const todayRef = useRef<HTMLDivElement>(null);
@@ -1385,6 +1385,7 @@ export function App() {
           canPreview={!!status}
           compare={preview => status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
           moment={home && <MomentCard />}
+          trip={home && !error && carSummary?.enabled ? { data:carSummary, open:()=>navigate("car"), prioritize:band==="ok" && actLine.calm } : undefined}
           facts={
             <div className="energy-facts">
               {status && (
@@ -1413,9 +1414,9 @@ export function App() {
             <HeroSkySection tone={heroTone} band={band}>
               <div className="hero-control-row">
                 <BatteryRing
-                  socPct={status?.soc_pct}
+                  socPct={preview.frame ? preview.frame.soc : status?.soc_pct}
                   reservePct={batteryPlan?.reserve_soc_pct}
-                  caption={preview.frame ? tr("Nu", "Now") : ringCaption}
+                  caption={preview.frame ? (preview.frame.kind === "measured" ? tr("Gemeten", "Recorded") : tr("Verwacht", "Forecast")) : ringCaption}
                 />
                 <button
                   type="button"
@@ -1423,7 +1424,7 @@ export function App() {
                   data-testid="control-pill"
                   aria-haspopup="dialog"
                   aria-label={BAND_COPY.pillAria(controlModeLabel(controlMode))}
-                  onClick={() => setControlOpen(true)}
+                  onClick={() => {preview.setPlaying(false); preview.setPicked(null); setControlOpen(true);}}
                 >
                   <Icon name="battery-tower" className="control-pill-icon" />
                   <span className="control-pill-mode">{controlModeLabel(controlMode)}</span>
@@ -1454,6 +1455,15 @@ export function App() {
               </p>}
               {synthesis && synthesis !== actLine.text && (band !== "ok" || !actLine.calm) &&
                 <p className="hero-synthesis" data-testid="hero-synthesis">{synthesis}</p>}
+              {preview.frame && band === "ok" && actLine.calm && (
+                <p className="hero-synthesis" data-testid="preview-reason">
+                  {preview.frame.kind === "forecast" && preview.frame.action
+                    ? actionReason(preview.frame.action, preview.frame.price, preview.livePrice)
+                    : preview.frame.kind === "measured"
+                      ? tr("Eerder gemeten. Kies Nu om terug te gaan.", "Recorded earlier. Choose Now to return.")
+                      : tr("Verwachting op basis van het huidige plan.", "Forecast based on the current plan.")}
+                </p>
+              )}
               {(actLine.calm || confidence?.level === "high" || trustMarkers.length > 0) &&
                 <details className="hero-why">
                   <summary>{preview.frame ? tr("Waarom nu?", "Why now?") : tr("Waarom?", "Why?")}</summary>
@@ -1484,7 +1494,7 @@ export function App() {
                 }}
                 meter={status} freshness={freshness} preview={preview} goal={goal} chartHere={chartHere}
                 progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
-                editGoal={() => setControlOpen(true)}
+                editGoal={() => {preview.setPlaying(false); preview.setPicked(null); setControlOpen(true);}}
                 simulated={home.simulated || status.dev_mode !== "live"}/>}
               {demoActive && (
                 <div className="hero-demo-cta" data-testid="demo-cta">

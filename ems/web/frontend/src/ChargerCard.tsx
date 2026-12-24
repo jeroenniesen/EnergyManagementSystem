@@ -27,6 +27,7 @@ export function useReadingAge(reading?: ChargerReading) {
     ? Date.now() - reading.age_s * 1000 : Date.parse(reading?.observed_at ?? ""), [reading]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (!reading) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 10000);
     return () => clearInterval(timer);

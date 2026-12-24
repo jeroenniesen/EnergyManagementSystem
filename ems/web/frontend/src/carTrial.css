@@ -39,3 +39,10 @@
 .ride .ride-profile{border-radius:16px;min-height:44px;background:color-mix(in srgb,var(--accent) 8%,transparent);padding:10px 12px;color:var(--accent);border:0;font:inherit;width:100%;text-align:start}
 .ride .ride-profile strong{font-size:.92em}
 .ev-trial button:disabled{opacity:.52}
+
+.ev-trial .trial-result {
+  display:grid;gap:6px;border-radius:16px;padding:16px;
+  background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel));
+}
+.trial-result strong {font-size:1.15rem}
+.trial-result span {line-height:1.4}

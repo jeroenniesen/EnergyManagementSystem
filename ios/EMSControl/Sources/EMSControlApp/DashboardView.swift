@@ -249,6 +249,7 @@ struct DashboardView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if shallow, let alert = primaryAlert(in: snapshot) { alertPreview(alert) }
+                        carAttention(snapshot)
                         currentState(snapshot, separateDetail: true, part: .timeline, showStatus: shallow)
                         selection(channel, time, snapshot)
                         if let change = snapshot.exportChange, change.isVisibleOnHome {
@@ -326,6 +327,7 @@ struct DashboardView: View {
             .padding(.leading, 32).padding(.trailing, 16).padding(.vertical, 16)
         } trailing: {
             VStack(alignment: .leading, spacing: 8) {
+                carAttention(snapshot)
                 selection(channel, time, snapshot)
                 if energyFrames.count > 1 {
                     FlowTimeBar(frames: energyFrames, goal: snapshot.batteryPlan.graph.chargeGoal, selected: energyTime) {
@@ -368,9 +370,30 @@ struct DashboardView: View {
         .animation(EMSMotion.disclosure(reduceMotion), value: channel)
     }
 
+    // A confirmed issue belongs before the timeline. Keep the existing route and show it only once.
+    private func needsCarAttention(_ snapshot: MobileDashboardSnapshot) -> Bool {
+        let car = snapshot.carPlan
+        guard !dashboardStore.isStale, car.enabled, car.pausedForAway != true else { return false }
+        switch car.departureState {
+        case .plug, .check, .short: return true
+        case .waiting: return car.tibberVehicle != nil || car.journey != nil
+        default: return false
+        }
+    }
+
+    @ViewBuilder private func carAttention(_ snapshot: MobileDashboardSnapshot) -> some View {
+        if needsCarAttention(snapshot) {
+            carLink(snapshot.carPlan, wide: true)
+                .dashboardCard(theme)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(themeColor(theme.warningText)).frame(width: 4).padding(.vertical, 16)
+                }
+        }
+    }
+
     private func schedule(_ snapshot: MobileDashboardSnapshot) -> some View {
         VStack(spacing: 0) {
-            if snapshot.carPlan.enabled {
+            if snapshot.carPlan.enabled && !needsCarAttention(snapshot) {
                 carLink(snapshot.carPlan, wide: true)
                 Divider().padding(.leading, 49)
             }
@@ -464,6 +487,7 @@ struct DashboardView: View {
         if let alert = primaryAlert(in: snapshot) {
             alertPreview(alert)
         }
+        carAttention(snapshot)
         currentState(snapshot, separateDetail: separateDetail, limit: limit)
         // Older servers omit this additive field.
         if let change = snapshot.exportChange, change.isVisibleOnHome {
@@ -646,7 +670,7 @@ struct DashboardView: View {
                                comparingSteps = false
                                energyTime = $0
                            }), detail: $energyChannel,
-                           editGoal: { showsBatteryControl = true }, playing: $energyPlaying)
+                           editGoal: openLiveControl, playing: $energyPlaying)
         }
     }
 
@@ -814,10 +838,14 @@ struct DashboardView: View {
         #endif
     }
 
+    private func openLiveControl() {
+        energyPlaying = false
+        energyTime = nil
+        showsBatteryControl = true
+    }
+
     private func controlPill(manual: Bool) -> some View {
-        Button {
-            showsBatteryControl = true
-        } label: {
+        Button(action: openLiveControl) {
             let mode = Text(manual ? "control.pill.manual" : "control.pill.auto")
                 .foregroundStyle(themeColor(theme.text))
             let action = Text("control.pill.action").foregroundStyle(themeColor(theme.accent))
@@ -920,7 +948,7 @@ struct DashboardView: View {
             Text("Scheduled").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 planLink(snapshot)
-                if snapshot.carPlan.enabled {
+                if snapshot.carPlan.enabled && !needsCarAttention(snapshot) {
                     Divider().padding(.leading, 49)
                     carLink(snapshot.carPlan)
                 }
@@ -940,14 +968,16 @@ struct DashboardView: View {
     }
 
     private func carLink(_ car: CarPlanSnapshot, wide: Bool = false) -> some View {
-        let departure = wide && car.pausedForAway != true
-            ? car.plan?.deadlines.first?.readyBy.flatMap(ISOTimestamp.parse) : nil
+        let stamp = car.journey?.recommended.readyBy ?? car.plan?.deadlines.first?.readyBy
+        let departure = (wide || car.journey != nil) && car.pausedForAway != true && car.skipToday?.active != true && !dashboardStore.isStale
+            ? stamp.flatMap(ISOTimestamp.parse) : nil
         let summary = carSummary(car, showsDeparture: departure != nil)
         let zone = car.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
         return Button { openCar(summary.destination) } label: {
             if let departure {
                 let time = departure.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute())
-                DashboardRow(symbol: "car", title: LocalizedStringKey(time), subtitle: summary.subtitle,
+                let target = car.journey.map { " · " + percent($0.recommended.targetPct) } ?? ""
+                DashboardRow(symbol: "car", title: LocalizedStringKey(time + target), subtitle: summary.subtitle,
                              eyebrow: "Next departure")
                     .frame(minHeight: 80)
                     .contentShape(Rectangle())
@@ -1023,10 +1053,14 @@ struct DashboardView: View {
     }
 
     private func carSummary(_ plan: CarPlanSnapshot, showsDeparture: Bool) -> (subtitle: String, destination: CarDashboardDestination) {
+        if dashboardStore.isStale { return (String(localized: "Waiting for fresh data."), .plan) }
         if plan.pausedForAway == true {
             return (String(localized: "away.carPaused"), .plan)
         }
-        if let source = plan.tibberVehicle, plan.needsAnchor == true || plan.soc?.stale == true {
+        if plan.skipToday?.active == true {
+            return (goalText("Laadadvies voor vandaag overgeslagen", "Charging advice skipped for today"), .plan)
+        }
+        if let source = plan.tibberVehicle, plan.departureState == .waiting {
             let waiting = ["waiting", "older", "offline", "limited", "current"].contains(source.status ?? "")
             return (waiting ? goalText("Wachten op Tibber", "Waiting for Tibber")
                             : goalText("Controleer je Tibber-koppeling", "Check your Tibber connection"), .battery)
@@ -1039,6 +1073,9 @@ struct DashboardView: View {
         }
         if plan.soc?.stale == true {
             return (String(localized: "Update car battery level"), .battery)
+        }
+        if !dashboardStore.isStale, let headline = plan.departureHeadline {
+            return (headline, .plan)
         }
         guard let chargingPlan = plan.plan, let deadline = chargingPlan.deadlines.first else {
             return (String(localized: "No charging plan yet."), .plan)
@@ -3112,7 +3149,7 @@ struct CarPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if let vehicle = carPlan.tibberVehicle {
-                if vehicle.status != "current" || carPlan.needsAnchor == true {
+                if vehicle.status != "current" || carPlan.departureState == .waiting {
                     TibberVehicleReading(value: vehicle)
                 }
             } else if let issue = carPlan.vehicleIssue {
@@ -3128,8 +3165,12 @@ struct CarPanel: View {
 
             if carPlan.pausedForAway == true {
                 Text("away.carPaused").font(.footnote)
-            } else if carPlan.needsAnchor == true {
+            } else if carPlan.skipToday?.active == true && carPlan.needsAnchor == true {
+                Text(goalText("Laadadvies voor vandaag overgeslagen", "Charging advice skipped for today")).font(.footnote)
+            } else if carPlan.needsAnchor == true || (carPlan.tibberVehicle != nil && carPlan.departureState == .waiting) {
                 if carPlan.tibberVehicle != nil {
+                    Text(goalText("Zonder actuele accustand kan EMS je vertrekdoel nog niet beoordelen.", "EMS needs a recent battery reading to check your departure target."))
+                        .font(.subheadline)
                     Button {
                         showCarSettings = true
                     } label: {

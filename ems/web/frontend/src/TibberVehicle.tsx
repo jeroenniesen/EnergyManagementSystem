@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
-import { tr } from "./i18n";
+import { locale, tr } from "./i18n";
 import "./TibberVehicle.css";
 
 const redirect = "http://localhost:8080/tibber-return.html";
@@ -54,15 +54,15 @@ function message(code: string) {
   }
 }
 
-function time(value: string) {
-  return new Date(value).toLocaleString(undefined, {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
+function time(value: string, timeZone?: string) {
+  return new Date(value).toLocaleString(locale(), {timeZone,day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
 }
 
-export function TibberReading({value}: {value: VehicleReading}) {
+export function TibberReading({value,zone}: {value: VehicleReading; zone?:string}) {
   const current = value.status === "current";
   return <div className="tv-reading">
     <div className="hh-line"><strong>{value.pct != null ? value.pct + "% · " : ""}{current || value.pct == null ? "Tibber" : tr("Laatst bekend", "Last known")}</strong>
-      {value.reported_at && <small>{tr("Tibber-contact", "Tibber contact")} · {time(value.reported_at)}</small>}</div>
+      {value.reported_at && <small>{tr("Tibber-contact", "Tibber contact")} · {time(value.reported_at, zone)}</small>}</div>
     {!current && <span>{message(value.status)}</span>}
     {value.estimated_pct != null && <span className="tv-estimate">{tr("Schatting met Peblar", "Peblar estimate")} · {value.estimated_pct}%</span>}
   </div>;
