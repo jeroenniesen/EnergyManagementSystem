@@ -8,7 +8,7 @@ import json
 import logging
 import sqlite3
 from collections import defaultdict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import UTC, datetime, timedelta
 
 import aiosqlite
@@ -645,6 +645,8 @@ class HistoryStore:
         # (e.g. raw inserted, derived not yet). This is a narrow, pre-existing-in-spirit risk — the
         # previous per-call-connection design avoided it via full connection isolation — judged
         # acceptable here given reporting reads are windowed aggregates, not per-row invariants.
+        # Outcome of the last full `integrity_check` (daily maintenance); None = not run yet.
+        self.last_integrity_ok: bool | None = None
         self._db: aiosqlite.Connection | None = None
         self._connect_lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
@@ -1020,14 +1022,40 @@ class HistoryStore:
         return os.path.getsize(dest_path)
 
     def integrity_probe(self) -> bool:
-        """Return whether the on-disk SQLite database passes a read-only integrity check."""
-        try:
-            with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, timeout=2.0) as db:
-                row = db.execute("PRAGMA integrity_check").fetchone()
-            return bool(row and row[0] == "ok")
-        except (OSError, sqlite3.DatabaseError):
-            _log.warning("history integrity probe failed", exc_info=True)
+        """Cheap storage health for request paths: the file opens, its schema is readable, and the
+        last full check (`integrity_check`, daily maintenance) did not find damage.
+
+        The full PRAGMA reads every page (about 1 s on a 180 MB database), so it must never run
+        per request: the dashboard asks for this on every poll."""
+        if self.last_integrity_ok is False:
             return False
+        try:
+            with closing(sqlite3.connect(
+                f"file:{self.db_path}?mode=ro", uri=True, timeout=2.0,
+            )) as db:
+                db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            return True
+        except (OSError, sqlite3.DatabaseError):
+            _log.warning("history storage probe failed", exc_info=True)
+            return False
+
+    def integrity_check(self) -> bool | None:
+        """Full read-only `PRAGMA integrity_check`, remembered for `integrity_probe`. Blocking:
+        call it off the event loop. None = could not run (a busy file is not a damaged one)."""
+        try:
+            with closing(sqlite3.connect(
+                f"file:{self.db_path}?mode=ro", uri=True, timeout=30.0,
+            )) as db:
+                row = db.execute("PRAGMA integrity_check(1)").fetchone()
+            ok = bool(row and row[0] == "ok")
+        except sqlite3.OperationalError:
+            _log.warning("history integrity check could not run", exc_info=True)
+            return None
+        except sqlite3.DatabaseError:
+            _log.error("history integrity check failed", exc_info=True)
+            ok = False
+        self.last_integrity_ok = ok
+        return ok
 
     async def db_stats(self) -> dict:
         """Cheap size/row diagnostics for the System page (page_count×page_size = DB bytes; the

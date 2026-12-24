@@ -363,6 +363,29 @@ async def _run_backup(store: HistoryStore, db_path: str, keep: int,
             )
 
 
+async def _run_integrity_check(store: HistoryStore, notifier: Notifier | None = None) -> bool:
+    """Daily full database check, off the event loop. False only when damage was found: the caller
+    then skips the backup, so rotation cannot replace good snapshots with damaged ones. Reuses the
+    `store_unhealthy` key, which every client already routes. Never raises."""
+    try:
+        ok = await asyncio.to_thread(store.integrity_check)
+    except Exception:
+        _log.warning("history integrity check errored (non-fatal)", exc_info=True)
+        return True
+    if ok is not False:
+        return True
+    if notifier is not None:
+        await notifier.send(
+            "store_unhealthy", "Database beschadigd",
+            "De dagelijkse controle vond een fout in de database van EMS. EMS bewaart de "
+            "bestaande back-ups en maakt voorlopig geen nieuwe. Zet de laatste goede back-up "
+            "terug.",
+            dedupe_key=f"store_integrity:{datetime.now(UTC):%Y-%m-%d}",
+            push_even_if_store_fails=True,
+        )
+    return False
+
+
 async def _run_store_health_check(
     recorder: Recorder | None, notifier: Notifier | None, now: datetime, tz,
     state: dict[str, Any], *, threshold: int = 10,
@@ -1810,6 +1833,9 @@ def create_app(
             except Exception as exc:
                 _log.warning("history maintenance failed (%s: %s); retrying next cycle",
                              type(exc).__name__, exc)
+            # Full integrity check once a day; request paths only use the cheap probe.
+            if not await _run_integrity_check(store, notifier):
+                continue
             # Backup is its OWN best-effort step (never raises): a failed backup must not skip the
             # retention/WAL work above, nor vice-versa. Runs after maintain() so it snapshots the
             # freshly-checkpointed DB.
@@ -3969,6 +3995,7 @@ def create_app(
             # a silently-failing backup is visible alongside DB size. Copied out of the loop's box.
             if storage is not None:
                 storage["backup"] = dict(_backup_state)
+                storage["integrity_ok"] = store.last_integrity_ok
                 # 18:00 canonical-forecast job status (design §4.3) — a dead job is otherwise
                 # invisible until a gap shows up in forecasts.csv or the accuracy surfaces.
                 storage["canonical_forecast"] = dict(_canonical_forecast_state)
