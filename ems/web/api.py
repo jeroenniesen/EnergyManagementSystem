@@ -11,6 +11,7 @@ import re
 import secrets
 import signal
 import sqlite3
+import time
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -1154,6 +1155,7 @@ def _uslot_totals(slots: list[dict]) -> dict:
 # v3 = export credited via the configurable feed-in model (B-05), not always the full spot price.
 # v6 = B-36 savings breakdown. #131 (EMS vs AUTO) is per-request only — do NOT bump for it.
 _FINANCE_CALC_VERSION = 6  # B-36 savings breakdown (solar / avoided-expensive / battery)
+_VS_AUTO_REUSE_SECONDS = 900.0  # how long replayed completed days are reused (90-day comparison)
 
 
 # The car-charging discharge-session constants + the PURE decision helpers (`_decide_car_command`,
@@ -2757,6 +2759,20 @@ def create_app(
     # I2: the restart handler + tests reach the control brain's outstanding-write registry and the
     # idle-and-safe read through here (the single owner of the command-fence snapshot).
     app.state.control_service = control
+
+    async def _warm_live(now: datetime) -> None:
+        """Refresh the coalesced meter/battery reads in a worker thread. Coroutines call this before
+        the synchronous helpers below (`_current_soc`, `_battery_reachable`, …), which then answer
+        from that cache. Without it an offline battery freezes the event loop, and with it the
+        whole app, for as long as the read takes. Never raises."""
+        def _read() -> None:
+            control.current_sample(now)
+            control.current_towers(now)
+        try:
+            await asyncio.to_thread(_read)
+        except Exception:
+            _log.debug("live read warm-up failed (non-fatal)", exc_info=True)
+
     _effective_intent = control.effective_intent
     _current_plan = control.current_plan
     _plan_with_recovery = control.plan_with_recovery
@@ -3109,6 +3125,7 @@ def create_app(
         except Exception:
             _log.warning("B-75: typical-solar lookup failed (non-fatal)", exc_info=True)
 
+        await _warm_live(now)
         car_plan_resp = await gather_car_plan(ctx, now)
         car_charging_now = _car_charging(now)
         monitor = getattr(app.state, "charger", None)
@@ -3260,7 +3277,7 @@ def create_app(
         # resulting catch-up through the side-effect path without rebuilding or re-diagnosing it.
         if catch is None:
             return
-        soc = _current_soc(plan_now)
+        soc = await asyncio.to_thread(_current_soc, plan_now)
         if soc is None:
             return  # unknown SoC (#134) — skip recovery side effects rather than invent 0%
         await _run_recovery(
@@ -4384,6 +4401,8 @@ def create_app(
                 _log.exception("Could not update charge goal")
 
     async def _settle_must_charge(now: datetime) -> None:
+        if must_charge_box.get("rec") is not None:
+            await _warm_live(now)
         async with goal_lock:
             await _settle_locked(now)
 
@@ -4450,6 +4469,7 @@ def create_app(
         async with goal_lock:
             if not must_charge_box.get("rec"):
                 return
+            await _warm_live(now)
             await _settle_locked(now)
             last = (must_charge_box.get("progress") or {}).get("updated")
             if last and (now - datetime.fromisoformat(last)).total_seconds() < 45:
@@ -4524,6 +4544,7 @@ def create_app(
 
     @app.post("/api/override/must-charge")
     async def set_must_charge(request: Request, body: dict | None = None) -> JSONResponse:
+        await _warm_live(_now_utc())
         async with goal_lock:
             return await _save_goal(request, body)
 
@@ -4857,6 +4878,7 @@ def create_app(
         """
         del request  # auth via middleware
         now = datetime.now(UTC)
+        await _warm_live(now)
         block = _test_battery_block_reason(now)
         if block is not None:
             return JSONResponse({"ok": False, "detail": block}, status_code=409)
@@ -5260,6 +5282,7 @@ def create_app(
         offline. REDACTED — only planning knobs + non-identifying values; never IPs/tokens/location.
         Download from the System tab."""
         now = datetime.now(UTC)
+        await _warm_live(now)
         # Warm load profile before plan/reason so the bundle matches /api/battery-plan (#84).
         await _forward_projection()
         pp = _current_plan()
@@ -5997,6 +6020,7 @@ def create_app(
         /api/energy-story so the plan sentence, graph and diagnostics cannot drift apart.
         """
         now = _now_utc()
+        await _warm_live(now)
         reserve_pct = _effective_floor_soc()
         quality = _data_quality(now)
         # Plan confidence (B-68): pure synthesis over signals already gathered elsewhere — the
@@ -6123,7 +6147,7 @@ def create_app(
             fp["projected"], fp["price_by"], fp["need"], fp["deadline"]
         )
         _intent, reason, _override_active, _target_soc, _power_w, validation, _car_action = (
-            _effective_intent(fp["now"])
+            await asyncio.to_thread(_effective_intent, fp["now"])
         )
         # Export ON → planned discharge_for_load slots are full-speed (max-power DISCHARGE).
         # Active car cover is bounded house-load DISCHARGE — keep Nu as zelfconsumptie/`discharge`.
@@ -7042,81 +7066,101 @@ def create_app(
             days.append(_with_provisional(data, has_rollup=has_rollup))
         return days
 
+    # Completed days of the rolling comparison: replaying 89 of them takes about 0.3 s and the
+    # dashboard asks every 10 s, while their outcome barely changes. Kept for a short while, so a
+    # late price backfill still lands; any setting that enters the sum is part of the key.
+    vs_auto_done: dict[str, Any] = {"key": None, "at": 0.0, "sum": None}
+    vs_auto_lock = asyncio.Lock()
+
     async def _vs_auto_rolling(self_days: int, now_local: datetime) -> dict | None:
-        """Per-request EMS-vs-AUTO over the last `self_days` local days (default 90).
+        """EMS-vs-AUTO over the last `self_days` local days (default 90).
 
         Uses the same `day_vs_auto` helper hung from `_finance_window`; never writes
-        `daily_finance`. Returns None when no day could be simulated."""
+        `daily_finance`. Completed days come from `vs_auto_done`, today is always recomputed.
+        Returns None when no day could be simulated."""
         if store is None or self_days <= 0:
             return None
+        today = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
         end = (now_local + timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
         start = end - timedelta(days=self_days)
-        q_end = min(end, now_local + timedelta(minutes=1))
-        limit = history_row_cap((end - start).total_seconds(), _sample_cadence_seconds())
-        raw = await store.raw_between(
-            start.astimezone(UTC).isoformat(),
-            q_end.astimezone(UTC).isoformat(),
-            limit=limit,
-        )
-        price_rows = await store.prices_between(
-            start.astimezone(UTC).isoformat(),
-            end.astimezone(UTC).isoformat(),
-        )
-        raw_by_day = raw_rows_by_local_day(raw, start, end, site_tz)
-        price_by_day = price_rows_by_local_day(price_rows, start, end, site_tz)
-        degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
-        fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
-        includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
-        import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
-        export_fee = float(settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0))
-        batt_kw = {
+        tariff = {
+            "degradation_eur_per_kwh": float(
+                settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
+            "energy_tax_eur_per_kwh": float(
+                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
+            "fixed_feed_in_eur_per_kwh": float(
+                settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
+            "price_includes_all_fees": bool(
+                settings_cache.get("grid_fees.price_includes_all_fees", False)),
+            "import_fee_eur_per_kwh": float(
+                settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0)),
+            "export_fee_eur_per_kwh": float(
+                settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0)),
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
             "max_discharge_w": float(settings_cache.get("battery.max_discharge_w", 4000.0)),
             "min_reserve_soc": float(settings_cache.get("battery.min_reserve_soc", 10.0)),
         }
 
-        def _sum() -> dict | None:
-            saved = 0.0
-            auto_cost = 0.0
-            n = 0
-            cur = start
-            while cur < end and cur <= now_local:
-                day_label = cur.date().isoformat()
-                day_raw = raw_by_day.get(day_label, [])
-                if day_raw:
-                    vs = day_vs_auto(
-                        day_raw, price_by_day.get(day_label, []), day=day_label,
-                        degradation_eur_per_kwh=degradation,
-                        export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
-                        **batt_kw,
-                    )
-                    if vs.saved_vs_auto_eur is not None:
-                        saved += vs.saved_vs_auto_eur
-                        auto_cost += vs.auto_cost_eur or 0.0
-                        n += 1
-                cur += timedelta(days=1)
-            if n == 0:
-                return None
-            return {
-                "saved_eur": round(saved, 2),
-                "auto_cost_eur": round(auto_cost, 2),
-                "days_simulated": n,
-                "days_window": self_days,
-                "label": "gesimuleerd",
-                "note": VS_AUTO_MODEL_NOTE,
-            }
+        async def _add(lo: datetime, hi: datetime, so_far: tuple[float, float, int]):
+            q_hi = min(hi, now_local + timedelta(minutes=1))
+            raw = await store.raw_between(
+                lo.astimezone(UTC).isoformat(), q_hi.astimezone(UTC).isoformat(),
+                limit=history_row_cap((hi - lo).total_seconds(), _sample_cadence_seconds()),
+            )
+            price_rows = await store.prices_between(
+                lo.astimezone(UTC).isoformat(), hi.astimezone(UTC).isoformat(),
+            )
 
-        return await asyncio.to_thread(_sum)
+            def _sum() -> tuple[float, float, int]:
+                raw_by_day = raw_rows_by_local_day(raw, lo, hi, site_tz)
+                price_by_day = price_rows_by_local_day(price_rows, lo, hi, site_tz)
+                saved, auto_cost, n = so_far
+                cur = lo
+                while cur < hi and cur <= now_local:
+                    day_label = cur.date().isoformat()
+                    day_raw = raw_by_day.get(day_label, [])
+                    if day_raw:
+                        vs = day_vs_auto(
+                            day_raw, price_by_day.get(day_label, []), day=day_label,
+                            export_price_model=_day_export_model(day_label, export_model),
+                            **tariff,
+                        )
+                        if vs.saved_vs_auto_eur is not None:
+                            saved += vs.saved_vs_auto_eur
+                            auto_cost += vs.auto_cost_eur or 0.0
+                            n += 1
+                    cur += timedelta(days=1)
+                return saved, auto_cost, n
+
+            return await asyncio.to_thread(_sum)
+
+        # The model per day matters, not just the setting: the end of net metering is a date.
+        models = tuple(
+            _day_export_model((start + timedelta(days=i)).date().isoformat(), export_model)
+            for i in range(self_days)
+        )
+        key = (start, today, models, tuple(tariff.items()))
+        async with vs_auto_lock:  # single-flight: several open screens share one replay
+            if (vs_auto_done["key"] != key
+                    or time.monotonic() - vs_auto_done["at"] > _VS_AUTO_REUSE_SECONDS):
+                done = await _add(start, today, (0.0, 0.0, 0)) if start < today else (0.0, 0.0, 0)
+                vs_auto_done.update(key=key, at=time.monotonic(), sum=done)
+            done = vs_auto_done["sum"]
+        saved, auto_cost, n = await _add(today, end, done)
+        if n == 0:
+            return None
+        return {
+            "saved_eur": round(saved, 2),
+            "auto_cost_eur": round(auto_cost, 2),
+            "days_simulated": n,
+            "days_window": self_days,
+            "label": "gesimuleerd",
+            "note": VS_AUTO_MODEL_NOTE,
+        }
 
     async def finance(
         period: str = Query(default="day", pattern="^(day|week|month|year)$"),
@@ -7341,7 +7385,7 @@ def create_app(
                                 "control."},
                     status_code=403,
                 )
-            readiness = _go_live_readiness(_now_utc())
+            readiness = await asyncio.to_thread(_go_live_readiness, _now_utc())
             if not readiness.ready:
                 return JSONResponse(
                     {"detail": "go_live_not_ready",

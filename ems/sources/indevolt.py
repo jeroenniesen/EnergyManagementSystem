@@ -22,6 +22,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -240,6 +241,8 @@ class IndevoltClusterReader:
         self._cache_seconds = cache_seconds
         self._clock = clock or _time.monotonic
         self._cache: tuple[float, list[TowerReading]] | None = None
+        # One device read at a time: a second caller waits for it and reuses the result.
+        self._read_lock = threading.Lock()
 
     def read_installation(self, addresses: list[str] | None = None) -> dict | None:
         from ems.sources.battery_installation import indevolt_tower, installation
@@ -290,21 +293,39 @@ class IndevoltClusterReader:
                             self._role_cache.get(client.ip), online=True, mode=mode,
                             power_magnitude_w=magnitude)
 
-    def read_towers(self) -> list[TowerReading]:
-        # Serve a recent snapshot if one is within the coalescing window (eases load on the shared
-        # device); otherwise read every tower once and cache it.
-        now = self._clock()
-        if self._cache is not None and now - self._cache[0] < self._cache_seconds:
+    def _cached_towers(self) -> list[TowerReading] | None:
+        """The snapshot to serve instead of a device read, or None when a read is needed."""
+        if self._cache is None:
+            return None
+        # A recent snapshot is reused (eases load on the shared device).
+        if self._clock() - self._cache[0] < self._cache_seconds:
             return self._cache[1]
         # F1: while a battery write sequence (+ its settle tail) is landing on the device's single
         # embedded HTTP server, do NOT add a read — serve the last cached value even if it is now
-        # stale (the write path shares this quiesce per master). If there is no cache yet we have
-        # nothing to serve, so fall through to a real read.
-        if self._cache is not None and self._quiesce.reads_suppressed():
+        # stale (the write path shares this quiesce per master). Without a cache there is nothing
+        # to serve, so that case does a real read.
+        if self._quiesce.reads_suppressed():
             return self._cache[1]
-        towers = [self._read_one(c) for c in self._clients]
-        self._cache = (now, towers)
-        return towers
+        return None
+
+    def read_towers(self) -> list[TowerReading]:
+        cached = self._cached_towers()
+        if cached is not None:
+            return cached
+        with self._read_lock:
+            cached = self._cached_towers()
+            if cached is not None:
+                return cached
+            # Towers are separate devices: read them side by side, so two offline towers cost one
+            # timeout instead of two. Stamp AFTER the read: an outage outlasts the window, and
+            # stamping before it made the next caller in the same cycle wait all over again.
+            if len(self._clients) > 1:
+                with ThreadPoolExecutor(max_workers=len(self._clients)) as pool:
+                    towers = list(pool.map(self._read_one, self._clients))
+            else:
+                towers = [self._read_one(c) for c in self._clients]
+            self._cache = (self._clock(), towers)
+            return towers
 
     def read_power_soc(self) -> tuple[float, float]:
         online = [t for t in self.read_towers() if t.online and t.soc_pct is not None]
