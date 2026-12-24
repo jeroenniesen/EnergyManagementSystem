@@ -8,6 +8,7 @@ import { RecentWeek } from "./RecentWeek";
 import { GoalProgress, type Progress } from "./GoalProgress";
 import "./batteryDay.css";
 import { HouseholdPlan, type Trial } from "./HouseholdPlan";
+import { whenVisible } from "./pollVisible";
 
 type Moment = { minute: number; time: string; kind: string };
 type Point = Moment & { soc: number | null; price: number | null };
@@ -275,6 +276,7 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
     const abort=new AbortController();
     setError(false);setLoaded(null);
     let timer: number | undefined;
+    let stopWaiting=()=>{};
     function load() {
       apiFetch("/api/battery-day?day="+(yesterday?"yesterday":"today")+"&language="+lang,{signal:abort.signal})
       .then(async r=>{if(!r.ok)throw Error();return await r.json();})
@@ -282,11 +284,11 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
         if(!result.points?.length||!Array.isArray(result.events))throw Error();
         if(abort.signal.aborted)return;
         setLoaded({day:result,yesterday});
-        if(!yesterday) timer=window.setTimeout(load,300_000);
+        if(!yesterday) timer=window.setTimeout(()=>{stopWaiting=whenVisible(load);},300_000);
       }).catch(()=>{if(!abort.signal.aborted)setError(true);});
     }
     load();
-    return ()=>{abort.abort();window.clearTimeout(timer);};
+    return ()=>{abort.abort();window.clearTimeout(timer);stopWaiting();};
   },[lang,yesterday,attempt,revision,!!close]);
   const unavailable=<div role="status" className="bd-unavailable">
     <strong>{tr("Nog geen actueel energieplan","No current energy plan")}</strong>

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { openInsightsDetail } from "./insights-nav";
 
 test("one-off departure requires a preview, supports cancel and reloads the plan", async ({page})=>{

@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // UX review PR 6 — "Jouw zet vandaag": cheapest 2 h window for a flexible appliance run.
 // Dashboard alignment: the advice comes from the server (/api/appliance-tip?horizon=24h, the

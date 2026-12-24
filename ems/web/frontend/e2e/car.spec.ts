@@ -1,7 +1,8 @@
 // The Car view (feat/ux-batch-3): the dedicated top-level tab assembling the full car-charging
 // card, the weekly-schedule editor + car picker (moved here from Settings), and the charging-
 // sessions history table. Also covers the dashboard's COMPACT car card and its link into this view.
-import { type Page, expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // A full car-charging plan, anchored to "now" (floored to the 15-min grid, matching the card's own
 // timeline math) so the mocked slots/deadlines land inside the 48h window whenever the suite runs.

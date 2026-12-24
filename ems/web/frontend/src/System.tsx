@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { Backups } from "./Backups";
+import { MeterCheck } from "./MeterCheck";
 import { DecisionReasonDetails } from "./DecisionReasonDetails";
 import type { DecisionReason } from "./decisionWhy";
 import { modeBlockRecovery } from "./controlArming";
@@ -13,6 +14,7 @@ import {
   INTELLIGENCE_COPY,
   SYSTEM_OVERALL,
 } from "./labels";
+import { pollVisible } from "./pollVisible";
 
 // Manage sub-tabs a System-page action line can jump to (kept local rather than importing
 // Manage's ManageTab — Manage.tsx already imports FROM this file, so re-importing its type here
@@ -380,11 +382,10 @@ export function SystemView({
         if (alive) setErr(String(e));
       }
     }
-    load();
-    const id = setInterval(load, 10000);
+    const stop = pollVisible(load, 10000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -402,11 +403,10 @@ export function SystemView({
         // best-effort — the panel simply stays hidden
       }
     }
-    load();
-    const id = setInterval(load, 30000);
+    const stop = pollVisible(load, 30000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -424,11 +424,10 @@ export function SystemView({
         // best-effort — the panel simply stays hidden
       }
     }
-    load();
-    const id = setInterval(load, 30000);
+    const stop = pollVisible(load, 30000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -727,6 +726,8 @@ export function SystemView({
           <DecisionReasonDetails reason={diag.decision_reason} />
         </div>
       )}
+
+      <MeterCheck />
 
       <Backups />
 

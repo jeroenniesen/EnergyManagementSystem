@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Apply & restart UX (I3, spec §B.4). The capability + pending flag are server-computed on
 // GET /api/auth/me (I2) — mocked here so every scenario is deterministic and never depends on the

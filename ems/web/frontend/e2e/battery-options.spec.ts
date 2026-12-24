@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("night plan saves only after confirmation and reconciles stale settings", async ({page}) => {
   let saved = { mode:"auto", value:0, reserve:2, advice:false };

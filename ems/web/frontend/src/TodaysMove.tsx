@@ -9,6 +9,7 @@ import { apiFetch } from "./auth";
 import { eur } from "./format";
 import { locale, localized } from "./i18n";
 import { moveIcs, type Move } from "./moveWindow";
+import { pollVisible } from "./pollVisible";
 
 const REFRESH_MS = 15 * 60 * 1000;
 const DONE_KEY = "ems.move.done";
@@ -121,23 +122,14 @@ export function useTodaysMove(): TodaysMoveState {
           if (alive && v) setAdvice(v.advice ?? null);
         })
         .catch(() => undefined);
-    void load();
-    const fetchId = window.setInterval(load, REFRESH_MS);
+    const stopFetch = pollVisible(load, REFRESH_MS);
     // Re-evaluate every minute, and immediately when the tab/PWA comes back, so a window that has
     // started or passed never lingers as advice.
-    const tickId = window.setInterval(() => setNow(new Date()), 60 * 1000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        setNow(new Date());
-        void load();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisible);
+    const stopTick = pollVisible(() => setNow(new Date()), 60 * 1000);
     return () => {
       alive = false;
-      window.clearInterval(fetchId);
-      window.clearInterval(tickId);
-      document.removeEventListener("visibilitychange", onVisible);
+      stopFetch();
+      stopTick();
     };
   }, []);
   const move = useMemo(() => (advice === undefined ? null : moveFromAdvice(advice, now)), [advice, now]);

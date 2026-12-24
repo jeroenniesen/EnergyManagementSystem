@@ -316,49 +316,33 @@ export function BatteryControlSheet({
   );
 }
 
-/** Polls the two manual-control endpoints while the dashboard shows, for the pill and the sheet. */
-export function useControlState(enabled: boolean, refreshKey: number): ControlState {
-  const [state, setState] = useState<ControlState>({
+type Answer = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** What /api/override and /api/override/must-charge last said. A new object per refresh, so a card
+ * that showed its own answer in between is corrected by the next one. */
+export type LiveControl = { override?: Answer; mustCharge?: Answer };
+
+/** The state behind the pill and the sheet. The dashboard refresh delivers `live`. */
+export function controlState({ override, mustCharge }: LiveControl): ControlState {
+  const state: ControlState = {
     overrideActive: false, holdActive: false, holdSecondsLeft: 0, chargeActive: false, chargeTarget: null,
-  });
-  useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    async function load() {
-      const next: Partial<ControlState> = {};
-      try {
-        const r = await apiFetch("/api/override");
-        if (r.ok) {
-          const b = await r.json();
-          next.overrideActive = !!b.active;
-          next.holdActive = !!b.active && b.intent === "hold_reserve";
-          next.holdSecondsLeft = Number(b.seconds_remaining) || 0;
-        }
-      } catch { /* keep the last known state */ }
-      try {
-        const r = await apiFetch("/api/override/must-charge");
-        if (r.ok) {
-          const b = await r.json();
-          // A charge-now that waits for its moment is stored ("scheduled") but not yet "active";
-          // older servers only send target_soc while it engages.
-          next.chargeTarget = typeof b.target_soc === "number" ? b.target_soc : null;
-          next.deadline = b.deadline_hhmm ?? null;
-          next.priceLimit = b.price_limit;
-          next.notifyRisk = b.notify_risk;
-          next.notifySuccess = b.notify_success;
-          next.targetMet = b.target_met === true && b.keep_until_deadline === true;
-          next.warning = b.unreachable_reason || b.warning || null;
-          next.chargeActive = !!b.active || !!b.scheduled || next.chargeTarget != null;
-        }
-      } catch { /* keep the last known state */ }
-      if (alive) setState((s) => ({ ...s, ...next }));
-    }
-    load();
-    const id = setInterval(load, 10000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [enabled, refreshKey]);
+  };
+  if (override) {
+    state.overrideActive = !!override.active;
+    state.holdActive = !!override.active && override.intent === "hold_reserve";
+    state.holdSecondsLeft = Number(override.seconds_remaining) || 0;
+  }
+  if (mustCharge) {
+    // A charge-now that waits for its moment is stored ("scheduled") but not yet "active";
+    // older servers only send target_soc while it engages.
+    state.chargeTarget = typeof mustCharge.target_soc === "number" ? mustCharge.target_soc : null;
+    state.deadline = mustCharge.deadline_hhmm ?? null;
+    state.priceLimit = mustCharge.price_limit;
+    state.notifyRisk = mustCharge.notify_risk;
+    state.notifySuccess = mustCharge.notify_success;
+    state.targetMet = mustCharge.target_met === true && mustCharge.keep_until_deadline === true;
+    state.warning = mustCharge.unreachable_reason || mustCharge.warning || null;
+    state.chargeActive = !!mustCharge.active || !!mustCharge.scheduled || state.chargeTarget != null;
+  }
   return state;
 }

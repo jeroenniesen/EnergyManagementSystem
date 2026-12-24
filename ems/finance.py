@@ -27,6 +27,12 @@ plain-language parts that sum to it (wear included in each discharged kWh):
 - `battery_contribution_eur` — residual (unmatched discharge / rounding) so the three sum to
   `saved_eur`
 
+**Meter readings instead of snapshots.** With `meter_quarters` the grid energy of a quarter comes
+from the P1 registers, which also see what happens between two samples. The net difference with the
+snapshots is house load the samples missed, so it lands in the baseline too. A quarter without a
+register answer, or with less than half of it sampled, keeps the snapshots. Battery energy always
+comes from the snapshots: the battery has no meter. `day_vs_auto` stays on snapshots on both sides.
+
 Attribution uses a same-day FIFO of priced charge packets (solar-first vs grid), matching the
 energy-flow solar-first intuition. Comparison baseline stays "without a battery".
 
@@ -42,6 +48,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -50,7 +57,7 @@ from ems.economics import EconomicSnapshot
 from ems.retrospect import _floor, _mean, _parse
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.tariffs import TariffPolicy
-from ems.timeseries import observed_segments
+from ems.timeseries import ObservedSegment, observed_segments
 
 # Ephemeral vs-AUTO fields attached to a finance day dict for the API response only. MUST be
 # stripped before any `daily_finance` upsert so a simulation never lands in the long-horizon store
@@ -94,6 +101,8 @@ class DayFinance:
     battery_contribution_eur: float | None = None
     import_cost_eur: float | None = None
     export_credit_eur: float | None = None
+    # Share of the sampled time whose grid energy came from the meter readings (0 = snapshots).
+    meter_coverage: float = 0.0
 
     def to_dict(self) -> dict:
         def r2(x: float | None) -> float | None:
@@ -103,6 +112,7 @@ class DayFinance:
             "day": self.day, "has_data": self.has_data,
             "price_coverage": round(self.price_coverage, 3),
             "sample_coverage": round(self.sample_coverage, 3),
+            "meter_coverage": round(self.meter_coverage, 3),
             "grid_cost_eur": r2(self.grid_cost_eur),
             "import_cost_eur": r2(self.import_cost_eur),
             "export_credit_eur": r2(self.export_credit_eur),
@@ -117,6 +127,35 @@ class DayFinance:
             "avoided_expensive_eur": r2(self.avoided_expensive_eur),
             "battery_contribution_eur": r2(self.battery_contribution_eur),
         }
+
+
+@dataclass(frozen=True)
+class _MeterFix:
+    """How one quarter's snapshots differ from the meter registers."""
+
+    net_w: float  # constant power that makes the quarter's net energy match
+    both_ways_kwh_per_s: float  # import AND export the snapshots did not see, per sampled second
+
+
+def _meter_fixes(
+    segments: list[ObservedSegment], quarters: Mapping[datetime, tuple[float, float]],
+) -> dict[datetime, _MeterFix]:
+    by_quarter: dict[datetime, list[ObservedSegment]] = defaultdict(list)
+    for segment in segments:
+        by_quarter[_floor(segment.start)].append(segment)
+    out: dict[datetime, _MeterFix] = {}
+    for quarter, parts in by_quarter.items():
+        meter = quarters.get(quarter)
+        seconds = sum(s.duration_seconds for s in parts)
+        if meter is None or seconds < 450.0:
+            continue
+        net_kwh = sum(s.values["grid_power_w"] * s.duration_seconds for s in parts) / 3.6e6
+        net_w = (meter[0] - meter[1] - net_kwh) * 3.6e6 / seconds
+        seen_import = sum(
+            max(0.0, s.values["grid_power_w"] + net_w) * s.duration_seconds for s in parts
+        ) / 3.6e6
+        out[quarter] = _MeterFix(net_w, (meter[0] - seen_import) / seconds)
+    return out
 
 
 @dataclass
@@ -142,10 +181,14 @@ def day_finance(
     window_end: datetime | None = None,
     sample_interval_seconds: float = 900.0,
     max_hold_seconds: float | None = None,
+    meter_quarters: Mapping[datetime, tuple[float, float]] | None = None,
 ) -> DayFinance:
     """One day's finance from raw samples (`ts`, `grid_power_w`, `battery_power_w`, optional
     `solar_power_w`; the caller windows the rows to the local day) and stored price slots
     (`start_ts`, `eur_per_kwh`).
+
+    `meter_quarters` (`meter_counters.quarter_grid_energy`) replaces the grid energy of the
+    quarters it covers; None keeps every quarter on the snapshots.
 
     `export_price_model` (+ `energy_tax_eur_per_kwh` / `fixed_feed_in_eur_per_kwh`) picks how
     exported energy is valued (see module docstring / `economics.export_value`); the default
@@ -192,14 +235,24 @@ def day_finance(
         import_fee_eur_per_kwh=0.0 if price_includes_all_fees else import_fee_eur_per_kwh,
         export_fee_eur_per_kwh=export_fee_eur_per_kwh,
     )
+    fixes = _meter_fixes(segments, meter_quarters) if meter_quarters else {}
+    metered_seconds = 0.0
     for segment in segments:
+        fix = fixes.get(_floor(segment.start))
         grid_w = segment.values["grid_power_w"]
+        both_ways_kwh = 0.0
+        if fix is not None:
+            grid_w += fix.net_w
+            both_ways_kwh = fix.both_ways_kwh_per_s * segment.duration_seconds
+            metered_seconds += segment.duration_seconds
         batt_w = segment.values["battery_power_w"]  # + discharge / − charge
         solar_w = max(0.0, segment.values["solar_power_w"])
         hours = segment.duration_seconds / 3600.0
         observed_seconds += segment.duration_seconds
-        imp += max(0.0, grid_w) * hours / 1000.0
-        exp += max(0.0, -grid_w) * hours / 1000.0
+        import_kwh = max(0.0, grid_w) * hours / 1000.0 + both_ways_kwh
+        export_kwh = max(0.0, -grid_w) * hours / 1000.0 + both_ways_kwh
+        imp += import_kwh
+        exp += export_kwh
         dis += max(0.0, batt_w) * hours / 1000.0
         chg += max(0.0, -batt_w) * hours / 1000.0
         price = price_by.get(_floor(segment.start))
@@ -218,9 +271,9 @@ def day_finance(
         # Import costs the full price; export earns the feed-in VALUE (full price under saldering,
         # less post-2027 — may even be negative). Same credit in both worlds so `saved` stays fair.
         credit = snapshot.export_credit(price)
-        cost += (max(0.0, grid_w) * import_price - max(0.0, -grid_w) * credit) * hours / 1000.0
-        import_cost += max(0.0, grid_w) * import_price * hours / 1000.0
-        export_credit += max(0.0, -grid_w) * credit * hours / 1000.0
+        cost += import_kwh * import_price - export_kwh * credit
+        import_cost += import_kwh * import_price
+        export_credit += export_kwh * credit
         baseline_w = grid_w + batt_w  # the meter with the battery removed
         base_cost += (max(0.0, baseline_w) * import_price
                       - max(0.0, -baseline_w) * credit) * hours / 1000.0
@@ -263,6 +316,7 @@ def day_finance(
                 residual_benefit += remaining * (import_price - degradation_eur_per_kwh)
 
     coverage = priced_seconds / observed_seconds if observed_seconds else 0.0
+    meter_coverage = metered_seconds / observed_seconds if observed_seconds else 0.0
     # DST-safe window length: subtract in UTC so a spring-forward / fall-back local day is 23 h /
     # 25 h (92 / 100 quarters), not a naive 24 h wall-clock difference.
     window_seconds = max(
@@ -289,10 +343,39 @@ def day_finance(
             battery_contribution_eur=battery_contribution,
             import_cost_eur=import_cost,
             export_credit_eur=export_credit,
+            meter_coverage=meter_coverage,
         )
     # No priced slots at all → can't compute money figures; report energy only.
     return DayFinance(day, bool(segments), coverage, sample_coverage,
-                      None, None, None, None, imp, exp, chg, dis)
+                      None, None, None, None, imp, exp, chg, dis,
+                      meter_coverage=meter_coverage)
+
+
+METER_CHECK_DAYS = 7
+
+
+def meter_check_day(samples: DayFinance, meter: DayFinance, energy: Mapping | None) -> dict:
+    """One completed day: money from the snapshots, from the meter readings, and the registers.
+
+    `ok` means the readings explain the day: nearly every quarter has one and import and export
+    are within 0.5% (or 0.05 kWh) of the registers' own day totals."""
+    registers = energy if energy and energy.get("energy_source") == "counters" else None
+
+    def close(value: float, key: str) -> bool:
+        total = float((registers or {}).get(key) or 0.0)
+        return abs(value - total) <= max(0.005 * total, 0.05)
+
+    ok = (registers is not None and meter.meter_coverage >= 0.95
+          and close(meter.grid_import_kwh, "grid_import_kwh")
+          and close(meter.grid_export_kwh, "grid_export_kwh"))
+    keep = ("grid_import_kwh", "grid_export_kwh", "grid_cost_eur", "saved_eur")
+    was, now = samples.to_dict(), meter.to_dict()
+    return {
+        "day": meter.day, "ok": ok, "meter_coverage": now["meter_coverage"],
+        "samples": {k: was[k] for k in keep}, "meter": {k: now[k] for k in keep},
+        "registers": None if registers is None else {
+            k: registers[k] for k in ("grid_import_kwh", "grid_export_kwh")},
+    }
 
 
 def _clamp(value: float, low: float, high: float) -> float:

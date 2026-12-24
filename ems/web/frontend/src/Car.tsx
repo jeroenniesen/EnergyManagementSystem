@@ -47,6 +47,7 @@ import {
   type CarsResp,
   defaultSchedule,
 } from "./ev";
+import { pollVisible } from "./pollVisible";
 
 type Values = Record<string, number | boolean | string>;
 // The three settings the Car view owns (moved out of the Settings "Car" section): the picker sets
@@ -422,11 +423,10 @@ export function CarView({
           /* best-effort — the cards just render without the live figure */
         });
     }
-    load();
-    const id = setInterval(load, 30000);
+    const stop = pollVisible(load, 30000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 

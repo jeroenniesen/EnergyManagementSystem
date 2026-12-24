@@ -20,10 +20,13 @@ Safety rules (a counter is never trusted blindly):
   implausible (a swapped meter or a role change with a higher register), and so is a window
   total above it.
 
+:func:`quarter_grid_energy` answers the same question per quarter-hour, for the money figures.
+
 Reporting-only: nothing here feeds the planner or battery control.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable, Mapping
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
@@ -176,6 +179,58 @@ def delta(
     if d < 0.0 or d > MAX_KW * hours:
         return None
     return d
+
+
+def _boundary_values(
+    series: list[tuple[datetime, float]], bounds: list[datetime]
+) -> list[float | None]:
+    """`value_at` for many ascending instants; None too where a step around it is implausible."""
+    times = [ts for ts, _ in series]
+    out: list[float | None] = []
+    for t in bounds:
+        i = bisect_left(times, t)
+        if i < len(series) and times[i] == t:
+            out.append(series[i][1])
+            continue
+        if i == 0 or i == len(series):
+            out.append(None)
+            continue
+        out.append(value_at(series[i - 1:i + 1], t))
+    return out
+
+
+def quarter_grid_energy(
+    p1_rows: Iterable[Mapping[str, object]], start: datetime, end: datetime
+) -> dict[datetime, tuple[float, float]]:
+    """``{quarter start (UTC): (import kWh, export kWh)}`` for the quarters of [start, end) that
+    the P1 registers can answer. Same trust rules as :func:`delta`, applied per quarter, so one
+    bad reading costs a quarter and not the day."""
+    rows = list(p1_rows)
+    first, last = start.astimezone(UTC), end.astimezone(UTC)
+    bounds = [first]
+    while bounds[-1] < last:
+        bounds.append(bounds[-1] + timedelta(minutes=15))
+    registers: list[list[float | None]] = []
+    for field in ("import_kwh", "export_kwh"):
+        series = _series(rows, field)
+        # Quarters touched by a step no connection can deliver, or a register that went back.
+        bad: set[int] = set()
+        for (t0, a), (t1, b) in zip(series, series[1:], strict=False):
+            limit = MAX_KW * (t1 - t0).total_seconds() / 3600.0 + STEP_SLACK_KWH
+            if b < a or b - a > limit:
+                lo = int((t0 - first).total_seconds() // 900)
+                hi = int((t1 - first).total_seconds() // 900)
+                bad.update(range(max(lo, 0), min(hi, len(bounds) - 1) + 1))
+        values = _boundary_values(series, bounds)
+        registers.append([
+            None if i in bad or lo_v is None or hi_v is None else hi_v - lo_v
+            for i, (lo_v, hi_v) in enumerate(zip(values, values[1:], strict=False))
+        ])
+    return {
+        bounds[i]: (imp, exp)
+        for i, (imp, exp) in enumerate(zip(*registers, strict=True))
+        if imp is not None and exp is not None
+    }
 
 
 def window_energy(

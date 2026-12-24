@@ -25,6 +25,7 @@ import { apiFetch } from "./auth";
 import { Icon } from "./icons";
 import { locale, localized, tr } from "./i18n";
 import { type AwayStatus, vacationTitle } from "./VacationCard";
+import { whenVisible } from "./pollVisible";
 
 const CAR_AWAY = localized({
   nl: { text: "Geen laadadvies terwijl je weg bent. EMS bedient de auto nooit." },
@@ -309,6 +310,7 @@ export function CarCard({
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
+    let stopWaiting = () => {};
     let observing = false;
     let pending: AbortController | undefined;
     function load() {
@@ -328,7 +330,9 @@ export function CarCard({
         })
         .finally(() => {
           clearTimeout(timeout);
-          if (alive) timer = setTimeout(load, observing ? 30000 : REFRESH_MS);
+          if (alive) {
+            timer = setTimeout(() => { stopWaiting = whenVisible(load); }, observing ? 30000 : REFRESH_MS);
+          }
         });
     }
     load();
@@ -336,6 +340,7 @@ export function CarCard({
       alive = false;
       pending?.abort();
       clearTimeout(timer);
+      stopWaiting();
     };
   }, [revision, compact, tripChange]);
 

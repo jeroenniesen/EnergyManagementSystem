@@ -4,6 +4,7 @@ import { apiFetch } from "./auth";
 import { GoalPreview } from "./GoalProgress";
 import { localized } from "./i18n";
 import { MUST_CHARGE_OVERRIDE, humanize } from "./labels";
+import type { LiveControl } from "./BatteryControlSheet";
 
 type OverrideState = {
   intent: string | null;
@@ -211,7 +212,9 @@ function endsAt(minutes: number): string {
 export function OverrideCard({
   dataQuality,
   canOperate = true,
+  live,
 }: {
+  live?: LiveControl;
   dataQuality?: string;
   // Reader read-only mode (auth slice 2 web): manual override is an OPERATE-tier action
   // (design §5) — a reader would get 403 from the API, so the controls are hidden here rather
@@ -231,34 +234,14 @@ export function OverrideCard({
   const [mcBusy, setMcBusy] = useState(false);
   const [mcErr, setMcErr] = useState<string | null>(null);
 
+  // The dashboard refresh keeps the countdown current and flips an expired override back to
+  // "following plan". A part that failed keeps the last known state.
   useEffect(() => {
-    let alive = true;
-    async function load() {
-      try {
-        const r = await apiFetch("/api/override");
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const b = await r.json();
-        if (alive) setState(b);
-      } catch {
-        // A failed poll shouldn't blank the card; keep the last known state.
-      }
-      try {
-        const r = await apiFetch("/api/override/must-charge");
-        if (!r.ok) return;
-        const b = (await r.json()) as MustChargeState;
-        if (alive) setMustCharge(b);
-      } catch {
-        // Must-charge is additive; a failed poll keeps the mode-override card usable.
-      }
-    }
-    load();
-    // Re-poll so the countdown stays current and an expired override flips back to "following plan".
-    const id = setInterval(load, 10000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, []);
+    if (live?.override) setState(live.override as OverrideState);
+  }, [live?.override]);
+  useEffect(() => {
+    if (live?.mustCharge) setMustCharge(live.mustCharge as MustChargeState);
+  }, [live?.mustCharge]);
 
   async function apply(payload: { intent: string | null; minutes?: number }) {
     setBusy(true);

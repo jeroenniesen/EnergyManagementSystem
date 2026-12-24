@@ -30,7 +30,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from ems import export_package as expkg
-from ems import moments, saldering
+from ems import meter_counters, moments, saldering
 from ems.activity import describe, upcoming
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
@@ -126,9 +126,11 @@ from ems.energy_flow import build_daily_flows, charge_kind
 from ems.enough_until import enough_until
 from ems.ev_advisor import advise_charge_window
 from ems.finance import (
+    METER_CHECK_DAYS,
     VS_AUTO_MODEL_NOTE,
     day_finance,
     day_vs_auto,
+    meter_check_day,
     price_rows_by_local_day,
     raw_rows_by_local_day,
     strip_vs_auto_ephemeral,
@@ -270,6 +272,7 @@ from ems.web.routes.car import gather_car_plan
 from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
+from ems.web.routes.dashboard_refresh import build_router as build_dashboard_refresh_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -7015,6 +7018,21 @@ def create_app(
         )
         return {"advice": advice}
 
+    def _tariff_args() -> dict[str, Any]:
+        """The price and wear settings every money calculation uses, except the export model."""
+        def number(key: str, default: float) -> float:
+            return float(settings_cache.get(key, default))
+
+        return {
+            "degradation_eur_per_kwh": number("planner.degradation_eur_per_kwh", 0.05),
+            "energy_tax_eur_per_kwh": number("prices.energy_tax_eur_per_kwh", ETAX_2027),
+            "fixed_feed_in_eur_per_kwh": number("prices.fixed_feed_in_eur_per_kwh", 0.01),
+            "price_includes_all_fees": bool(
+                settings_cache.get("grid_fees.price_includes_all_fees", False)),
+            "import_fee_eur_per_kwh": number("grid_fees.import_fee_eur_per_kwh", 0.0),
+            "export_fee_eur_per_kwh": number("grid_fees.export_fee_eur_per_kwh", 0.0),
+        }
+
     def _attach_vs_auto(
         day_label: str, data: dict, raw: list[dict], price_rows: list[dict],
     ) -> dict:
@@ -7027,27 +7045,10 @@ def create_app(
             max_charge_w=float(settings_cache.get("battery.max_charge_w", 4000.0)),
             max_discharge_w=float(settings_cache.get("battery.max_discharge_w", 4000.0)),
             min_reserve_soc=_effective_floor_soc(),
-            degradation_eur_per_kwh=float(
-                settings_cache.get("planner.degradation_eur_per_kwh", 0.05)
-            ),
             export_price_model=_day_export_model(day_label, str(
                 settings_cache.get("prices.export_price_model", "spot_minus_tax")
             )),
-            energy_tax_eur_per_kwh=float(
-                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)
-            ),
-            fixed_feed_in_eur_per_kwh=float(
-                settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)
-            ),
-            price_includes_all_fees=bool(
-                settings_cache.get("grid_fees.price_includes_all_fees", False)
-            ),
-            import_fee_eur_per_kwh=float(
-                settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0)
-            ),
-            export_fee_eur_per_kwh=float(
-                settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0)
-            ),
+            **_tariff_args(),
         )
         out = dict(data)
         out.update(vs.to_ephemeral_dict())
@@ -7085,6 +7086,67 @@ def create_app(
                 raise
             _log.warning("daily_finance memo write skipped (transient DB contention): %s", exc)
 
+    async def _meter_quarters(
+        start: datetime, end: datetime,
+    ) -> dict[datetime, tuple[float, float]]:
+        """Grid energy per quarter from the P1 registers over [start, end)."""
+        rows = await store.meter_counters_between(
+            (start - meter_counters.LOOKAROUND).astimezone(UTC).isoformat(),
+            (end + meter_counters.LOOKAROUND).astimezone(UTC).isoformat())
+        return await asyncio.to_thread(
+            meter_counters.quarter_grid_energy,
+            [r for r in rows if r["meter"] == "p1"], start, end)
+
+    async def _meter_check() -> dict:
+        """The last seven completed days, computed from the snapshots and from the meter readings,
+        next to the registers themselves. Tells an owner whether switching is safe."""
+        now_local = _now_utc().astimezone(site_tz)
+        today = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=METER_CHECK_DAYS)
+        out: dict[str, Any] = {
+            "active": bool(settings_cache.get("history.money_from_meter")), "days": []}
+        if store is not None:
+            lo, hi = start.astimezone(UTC).isoformat(), today.astimezone(UTC).isoformat()
+            cadence = _sample_cadence_seconds()
+            raw = await store.raw_between(
+                lo, hi, limit=history_row_cap((today - start).total_seconds(), cadence))
+            prices = await store.prices_between(lo, hi)
+            quarters = await _meter_quarters(start, today)
+            energy = {d["date"]: d for d in await store.daily_energy_between(
+                start.date().isoformat(), today.date().isoformat())}
+            model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
+            tariff = {
+                **_tariff_args(),
+                "sample_interval_seconds": cadence, "max_hold_seconds": 2 * cadence,
+            }
+
+            def _compare() -> list[dict]:
+                raw_by_day = raw_rows_by_local_day(raw, start, today, site_tz)
+                price_by_day = price_rows_by_local_day(prices, start, today, site_tz)
+                days = []
+                for day, rows in raw_by_day.items():
+                    begin = datetime.combine(
+                        date_cls.fromisoformat(day), datetime.min.time(), site_tz)
+
+                    def compute(basis: dict | None, *, day=day, rows=rows, begin=begin):
+                        return day_finance(
+                            rows, price_by_day[day], day=day, meter_quarters=basis,
+                            export_price_model=_day_export_model(day, model),
+                            window_start=begin, window_end=begin + timedelta(days=1), **tariff)
+
+                    days.append(meter_check_day(
+                        compute(None), compute(quarters), energy.get(day)))
+                return days
+
+            out["days"] = await asyncio.to_thread(_compare)
+        out["ready"] = len(out["days"]) == METER_CHECK_DAYS and all(d["ok"] for d in out["days"])
+        return out
+
+    @app.get("/api/diagnostics/meter-check")
+    async def meter_check() -> dict:
+        """Compare the money figures from power samples with the meter readings (read-only)."""
+        return await _meter_check()
+
     async def _ensure_day_finance(day_local: date_cls) -> dict:
         """Compute (or return the current-version cached) finance rollup for one LOCAL day,
         persisting it once the day is completed. Shared by `/api/finance` (called per day of the
@@ -7096,13 +7158,8 @@ def create_app(
         cur = datetime(day_local.year, day_local.month, day_local.day, tzinfo=site_tz)
         nxt = cur + timedelta(days=1)
         completed = nxt <= now_local
-        degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
-        fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
-        includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
-        import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
-        export_fee = float(settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0))
+        tariff = _tariff_args()
         q_end = min(nxt, now_local + timedelta(minutes=1))
         day_limit = history_row_cap((nxt - cur).total_seconds(), _sample_cadence_seconds())
         raw = await store.raw_between(cur.astimezone(UTC).isoformat(),
@@ -7124,14 +7181,11 @@ def create_app(
             # (purged after retention). Keep the cached row byte-for-byte; vs-AUTO stays absent.
             if cached_data is not None and not raw:
                 return _with_provisional(dict(cached_data), has_rollup=True)
-        f = day_finance(raw, price_rows, day=day_label,
-                        degradation_eur_per_kwh=degradation,
+        quarters = (await _meter_quarters(cur, q_end)
+                    if settings_cache.get("history.money_from_meter") else None)
+        f = day_finance(raw, price_rows, day=day_label, meter_quarters=quarters,
                         export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
+                        **tariff,
                         window_start=cur, window_end=q_end,
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
@@ -7165,14 +7219,17 @@ def create_app(
         cached_by_day = {c["day"]: c["data"] for c in cached}
         raw_by_day = raw_rows_by_local_day(raw, start, end, site_tz)
         price_by_day = price_rows_by_local_day(price_rows, start, end, site_tz)
+        quarters = None
+        if settings_cache.get("history.money_from_meter"):
+            # Only the days that are computed below; a stored day keeps its amounts.
+            todo = [d for d in sorted(raw_by_day) if raw_by_day[d]
+                    and (cached_by_day.get(d) or {}).get("calc_v") != _FINANCE_CALC_VERSION]
+            if todo:
+                lo = datetime.combine(date_cls.fromisoformat(todo[0]), datetime.min.time(), site_tz)
+                quarters = await _meter_quarters(lo, q_end)
 
-        degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
-        fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
-        includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
-        import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
-        export_fee = float(settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0))
+        tariff = _tariff_args()
         batt_kw = {
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
@@ -7202,14 +7259,10 @@ def create_app(
                     has_rollup = True
                 else:
                     f = day_finance(
-                        day_raw, day_prices,
-                        day=day_label, degradation_eur_per_kwh=degradation,
+                        day_raw, day_prices, meter_quarters=quarters,
+                        day=day_label,
                         export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
+                        **tariff,
                         window_start=cur, window_end=min(nxt, q_end),
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds(),
@@ -7221,14 +7274,8 @@ def create_app(
                 if day_raw:
                     vs = day_vs_auto(
                         day_raw, day_prices, day=day_label,
-                        degradation_eur_per_kwh=degradation,
                         export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
-                        **batt_kw,
+                        **tariff, **batt_kw,
                     )
                     data.update(vs.to_ephemeral_dict())
                 out.append((day_label, data, needs_upsert, has_rollup))
@@ -7264,18 +7311,7 @@ def create_app(
         start = end - timedelta(days=self_days)
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
         tariff = {
-            "degradation_eur_per_kwh": float(
-                settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
-            "energy_tax_eur_per_kwh": float(
-                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
-            "fixed_feed_in_eur_per_kwh": float(
-                settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
-            "price_includes_all_fees": bool(
-                settings_cache.get("grid_fees.price_includes_all_fees", False)),
-            "import_fee_eur_per_kwh": float(
-                settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0)),
-            "export_fee_eur_per_kwh": float(
-                settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0)),
+            **_tariff_args(),
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
             "max_discharge_w": float(settings_cache.get("battery.max_discharge_w", 4000.0)),
@@ -8306,6 +8342,7 @@ def create_app(
     app.include_router(build_plan_router(ctx, plan_service))
     app.include_router(build_report_router(ctx, report_service))
     app.include_router(build_verification_router(ctx, verification_service))
+    app.include_router(build_dashboard_refresh_router())
     app.include_router(build_diagnostics_router(ctx, diagnostics_service))
 
     # Unknown /api/* paths must return a JSON 404 — NOT fall through to the SPA catch-all
