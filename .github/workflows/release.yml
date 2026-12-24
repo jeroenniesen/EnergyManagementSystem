@@ -98,6 +98,11 @@ jobs:
     needs: check-version
     uses: ./.github/workflows/ci.yml
 
+  web-ui:
+    name: Browser tests on the release commit
+    needs: check-version
+    uses: ./.github/workflows/web-ui.yml
+
   package:
     name: Build the macOS/Linux package
     needs: check-version
@@ -130,7 +135,7 @@ jobs:
 
   reserve-tag:
     name: Tag verified commit for relay rollout
-    needs: [check-version, ci, package]
+    needs: [check-version, ci, web-ui, package]
     if: github.event_name == 'workflow_dispatch' && inputs.relay_first
     runs-on: ubuntu-latest
     permissions:
@@ -160,10 +165,11 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [check-version, ci, package, relay-before-publish]
+    needs: [check-version, ci, web-ui, package, relay-before-publish]
     if: >-
       !cancelled() && needs.check-version.result == 'success' &&
-      needs.ci.result == 'success' && needs.package.result == 'success' &&
+      needs.ci.result == 'success' && needs.web-ui.result == 'success' &&
+      needs.package.result == 'success' &&
       (!inputs.relay_first || needs.relay-before-publish.result == 'success')
     runs-on: ubuntu-latest
     permissions:

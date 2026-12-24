@@ -5,6 +5,14 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- The dashboard and its pages open faster. EMS sends compressed files, and
+  your browser keeps them until the next update.
+- EMS keeps responding when your battery is offline, and a control round no
+  longer runs out of time while waiting for it.
+- EMS checks the whole database once a day instead of on every refresh. If it
+  finds damage, you get a notification and your existing backups are kept.
+- Selecting a time on the home timeline no longer moves the page.
+
 ## [0.40.0] - 2026-12-24
 
 - Open Guide on Today to check your meters, see who controls charging and

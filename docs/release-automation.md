@@ -26,16 +26,15 @@ start another release or move a tag already deployed to production.
 Relay deploy (for a release tag) and TestFlight can also be run on their own from Actions, e.g.
 to retry after a failed step.
 
-## Web UI tests on demand
+## Web UI tests
 
-Go to **Actions → Web UI (Playwright) → Run workflow**, select a branch and start the run.
-To test a release tag, use `gh workflow run web-ui.yml --ref <tag>` for a tag that
-contains this workflow. The job builds the selected revision and runs the Chromium
-suite with mock data and isolated databases. It does not publish a release or upload an app.
+Every release runs the full Chromium suite on the release commit, next to CI. A release with a
+failing browser test is not published. Pull requests and pushes to main do not run it; they build
+the web interface, run its unit tests (Vitest) and check the bundle size.
 
-Pull requests, pushes to main and releases still build the web interface and check the
-bundle size. They do not install Playwright browsers or run the UI suite. The manual
-run is independent of CI and does not block a merge or release.
+To run it on any branch, go to **Actions → Web UI (Playwright) → Run workflow**, select a branch
+and start the run. For a release tag, use `gh workflow run web-ui.yml --ref <tag>`. The job builds
+the selected revision and uses mock data and isolated databases.
 
 ## The package (zip / tar.gz)
 

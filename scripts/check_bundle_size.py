@@ -2,8 +2,9 @@
 """Bundle-size gate for the EMS web dashboard (SPEC §9.1 / B-44).
 
 Stdlib-only (no npm/node dependency, so it runs the same way in CI or
-locally): gzips the built SPA's JS entry assets and fails if their
-combined gzip size exceeds the budget.
+locally): gzips the JS that index.html loads on the first visit (the entry
+and its preloads) and fails if their combined gzip size exceeds the budget.
+Screens that load on demand are listed, not counted.
 
 Build the frontend first, then run from the repo root:
 
@@ -17,6 +18,7 @@ Budget: initial JS bundle <= 300 KB gzipped (SPEC §9.1: "initial bundle
 from __future__ import annotations
 
 import gzip
+import re
 import sys
 from pathlib import Path
 
@@ -44,11 +46,18 @@ def main() -> int:
         return 2
 
     print("Bundle-size gate (SPEC §9.1: initial JS <= 300 KB gzipped)")
+    index = DIST_ASSETS.parent / "index.html"
+    first = set(re.findall(r"/assets/([^\"']+\.js)", index.read_text()))
+    if not first & {path.name for path in js_files}:
+        print(f"error: {index} loads none of the built .js assets", file=sys.stderr)
+        return 2
     total = 0
     for path in js_files:
         size = gzip_size(path)
-        total += size
-        print(f"  {path.name}: {size / 1024:.1f} KB gz (raw {path.stat().st_size / 1024:.1f} KB)")
+        initial = path.name in first
+        total += size if initial else 0
+        print(f"  {'initial  ' if initial else 'on demand'} {path.name}: {size / 1024:.1f} KB gz "
+              f"(raw {path.stat().st_size / 1024:.1f} KB)")
 
     budget_kb = BUDGET_BYTES / 1024
     total_kb = total / 1024
