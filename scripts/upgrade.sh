@@ -837,7 +837,8 @@ update_via_tarball() {
   if [ -d "$tmp/ems/web/frontend/src" ]; then rm -rf "$TARGET/ems/web/frontend/src"; fi
   side_step_config
   if command -v rsync >/dev/null 2>&1; then
-    rsync -a \
+    # --checksum: by default rsync skips a file of the same size and time, such as VERSION.
+    rsync -a --checksum \
       --exclude config.yaml \
       --exclude ems/data/ \
       --exclude .git/ \
