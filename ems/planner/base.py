@@ -81,22 +81,22 @@ def stale_meter_projection_model(
     solar_w_by = {f.start: float(f.p50_w) for f in request.forecast}
     load_w_by = dict(request.load_w_by) if request.load_w_by is not None else {}
     if request.adaptive_cfg is not None:
-        cfg = request.adaptive_cfg
+        adaptive = request.adaptive_cfg
         model = BatteryModel(
-            usable_kwh=cfg.usable_kwh,
-            max_charge_w=cfg.max_charge_w,
-            max_discharge_w=cfg.max_charge_w,
-            round_trip_efficiency=cfg.round_trip_efficiency,
+            usable_kwh=adaptive.usable_kwh,
+            max_charge_w=adaptive.max_charge_w,
+            max_discharge_w=adaptive.max_charge_w,
+            round_trip_efficiency=adaptive.round_trip_efficiency,
             reserve_soc_pct=base_reserve_soc_pct,
         )
         return model, solar_w_by, load_w_by
     if request.strategy == "summer":
-        cfg = request.summer_cfg
+        summer = request.summer_cfg
         model = BatteryModel(
-            usable_kwh=cfg.usable_kwh,
-            max_charge_w=cfg.max_charge_w,
-            max_discharge_w=cfg.max_charge_w,
-            round_trip_efficiency=cfg.round_trip_efficiency,
+            usable_kwh=summer.usable_kwh,
+            max_charge_w=summer.max_charge_w,
+            max_discharge_w=summer.max_charge_w,
+            round_trip_efficiency=summer.round_trip_efficiency,
             reserve_soc_pct=base_reserve_soc_pct,
         )
         return model, solar_w_by, load_w_by

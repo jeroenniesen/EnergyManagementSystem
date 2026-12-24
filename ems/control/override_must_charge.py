@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from ems.planner.must_charge import GEEN_STURING
@@ -97,7 +98,7 @@ def from_stored(raw: dict | None) -> MustChargeOverride | None:
     if not raw:
         return None
     try:
-        target = float(raw.get(KEY_TARGET))
+        target = float(raw.get(KEY_TARGET, ""))
         deadline = datetime.fromisoformat(str(raw.get(KEY_DEADLINE)))
         created = datetime.fromisoformat(str(raw.get(KEY_CREATED)))
         expires = datetime.fromisoformat(str(raw.get(KEY_EXPIRES)))
@@ -107,7 +108,7 @@ def from_stored(raw: dict | None) -> MustChargeOverride | None:
         return None
     if not (0.0 <= target <= 100.0):
         return None
-    limit = raw.get(KEY_LIMIT)
+    limit: Any = raw.get(KEY_LIMIT)
     return MustChargeOverride(
         price_limit=limit if type(limit) in (float, int) and 0 < limit <= 2 else None,
         target_soc=target, deadline=deadline, created=created, expires=expires,

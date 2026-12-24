@@ -172,7 +172,7 @@ def clamp_grid_charge(
     if cap <= 0 or not plan.slots:
         return plan
     unknown = already_bought_today_kwh is None
-    if unknown:
+    if already_bought_today_kwh is None:
         _log.warning(
             "daily grid-charge counter unknown — not charging from the grid (cap %.3g kWh "
             "treated as reached)",

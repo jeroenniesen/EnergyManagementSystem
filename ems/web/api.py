@@ -49,6 +49,7 @@ from ems.battery_limits import can_plan_must_charge
 from ems.battery_profile import BatteryTopology, normalize_tower_ips
 from ems.calibration import attach_solar
 from ems.cars import by_id as car_by_id
+from ems.caught_errors import CAUGHT_ERRORS
 from ems.clock import Clock, SystemClock
 from ems.confidence import plan_confidence
 from ems.config import yaml_forces_watch_only
@@ -4233,6 +4234,7 @@ def create_app(
             "storage_write_retries": lock_status["storage_write_retries"],
             # F-48 / #342: sampled days past noon that still lack an energy+finance rollup.
             "rollup_missing_count": len(rollup_gaps),
+            "caught_errors": CAUGHT_ERRORS.snapshot(),
         }
 
     @app.get("/api/charge-need")

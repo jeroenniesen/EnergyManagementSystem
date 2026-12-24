@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "./auth";
 import { Backups } from "./Backups";
 import { MeterCheck } from "./MeterCheck";
+import { locale, tr } from "./i18n";
 import { DecisionReasonDetails } from "./DecisionReasonDetails";
 import type { DecisionReason } from "./decisionWhy";
 import { modeBlockRecovery } from "./controlArming";
@@ -59,6 +60,11 @@ type Diag = {
   control_loop?: ControlLoopCounters | null;
   // B-74 / #84 slice 2: same DecisionReason object as /api/battery-plan `reason`.
   decision_reason?: DecisionReason | null;
+  caught_errors?: {
+    since: string;
+    total: number;
+    parts: { part: string; count: number; last_type: string; last_at: string }[];
+  } | null;
 };
 type IncidentRollup = {
   total: number;
@@ -713,6 +719,29 @@ export function SystemView({
             We collect more history before calling a forecast dependable. Detailed measurements
             are available in the export package.
           </p>
+        </div>
+      )}
+
+      {!!diag.caught_errors?.parts.length && (
+        <div className="diag" data-testid="caught-errors">
+          <span className="metric-label">{tr("Opgevangen fouten", "Caught errors")}</span>
+          <p className="settings-group-hint">
+            {tr(
+              `EMS ving ${diag.caught_errors.total} fouten op en ging door. Een enkele fout is normaal. Loopt één onderdeel snel op, dan werkt daar iets niet. De telling begint opnieuw als EMS herstart.`,
+              `EMS caught ${diag.caught_errors.total} errors and carried on. A few are normal. If one part climbs fast, something there does not work. The count starts again when EMS restarts.`,
+            )}
+          </p>
+          <ul className="health-ops">
+            {diag.caught_errors.parts.slice(0, 8).map((p) => (
+              <li className="health-ops-row" key={p.part}>
+                <span className="health-ops-label">{p.part}</span>
+                <span className="health-ops-value">
+                  {p.count} × · {tr("laatst", "last")} {p.last_type},{" "}
+                  {new Date(p.last_at).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

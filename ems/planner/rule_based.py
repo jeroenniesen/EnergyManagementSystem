@@ -18,6 +18,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from typing import cast
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent
@@ -764,8 +765,8 @@ def _plan_group_buys(
             if kind == 1:
                 # The window setpoint excludes later sun: if the sun comes first, the
                 # setpoint is simply met sooner.
-                energy = min(capacity_kwh, energy + credit(last_end, item[0]))
-                last_end = item[-1]
+                energy = min(capacity_kwh, energy + credit(last_end, cast(list, item)[0]))
+                last_end = cast(list, item)[-1]
             if kind == 0:
                 add = min(added, len(item) * slot_kwh, max(0.0, capacity_kwh - energy))
                 for t in item:
@@ -930,7 +931,7 @@ def _plan_winter(
     if load_w_by is not None and discharge_set:
         avail_now_kwh = max(0.0, (soc_pct - reserve_soc_pct) / 100.0 * usable_kwh)
         need_dc = sum(
-            _slot_need_dc(need_load, d, max_discharge_w=max_discharge_w, eta=eta)
+            _slot_need_dc(cast(dict, need_load), d, max_discharge_w=max_discharge_w, eta=eta)
             for d in discharge_set
         )
         n_est = (
@@ -996,7 +997,7 @@ def _plan_winter(
         ceiling_of = _ceiling_fn(cfg)
         price_at = {p.start: price_of(p) for p in horizon}
         need_by = {
-            d: _slot_need_dc(need_load, d, max_discharge_w=max_discharge_w, eta=eta)
+            d: _slot_need_dc(cast(dict, need_load), d, max_discharge_w=max_discharge_w, eta=eta)
             for d in discharge_set
         }
         later_peaks = discharge_set - sizing_peaks

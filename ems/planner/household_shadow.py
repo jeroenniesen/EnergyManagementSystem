@@ -10,6 +10,7 @@ Bounded by `Session` (<= WEEK_QUARTERS) and the planner's own transition/state l
 import hashlib
 import json
 from dataclasses import replace
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from ems.joint_shadow import (
@@ -22,7 +23,7 @@ from ems.joint_shadow import (
     compare,
 )
 from ems.planner.car_journey import journey
-from ems.planner.joint import STEP, UNIT, _utc
+from ems.planner.joint import STEP, UNIT, Demand, _utc
 
 SCHEMA = 1
 
@@ -53,13 +54,15 @@ def evaluate_reserved(inputs: dict, *, solar_floor_pct: int = 60) -> dict:
             }
         )
     result = {}
-    for mode, flags in (
+    modes: tuple[tuple[str, dict[str, Any]], ...] = (
         ("economic", {}),
         ("solar_first", {"solar_first": True}),
         ("immediate", {"immediate": True}),
-    ):
+    )
+    stress_inputs: dict[str, Any] = inputs | {"quarters": low}
+    for mode, flags in modes:
         base = journey(**inputs, **flags, include_export=True)
-        stress = journey(**(inputs | {"quarters": low}), **flags, include_export=True)
+        stress = journey(**stress_inputs, **flags, include_export=True)
         result[mode] = base | {"low_pv_status": stress["status"], "low_pv_cost": stress["cost_eur"]}
     return result
 
@@ -103,7 +106,7 @@ def _snapshot(s: Session, pct: int = 100) -> Session:
     """The session as known before the horizon: observed := forecast (PV scaled), no meters."""
     rows = []
     for r in s.quarters:
-        f = replace(r.forecast, solar=tuple(w * pct // 100 for w in r.forecast.solar))
+        f = replace(r.forecast, solar=cast(Any, tuple(w * pct // 100 for w in r.forecast.solar)))
         rows.append(Quarter(forecast=f, observed=f, advice_car_w=0, advice_home_w=0))
     return s.model_copy(update={"quarters": tuple(rows)})
 
@@ -125,7 +128,7 @@ def _candidate(snap: Session, low: Session, economic: bool):
         }
     if result.status != "feasible":  # "conditional" relies on unobserved relief: never assumed
         return out, None
-    deadlines = [_utc(d.deadline) for d in (snap.car, snap.battery)]
+    deadlines = [_utc(d.deadline) for d in (cast(Demand, snap.car), snap.battery)]
     if (
         min(deadlines) < _utc(snap.quarters[0].forecast.start)
         or max(deadlines) > _utc(snap.quarters[-1].forecast.start) + STEP
@@ -187,16 +190,18 @@ def _timeline(s: Session, profile: Session, result, stressed: dict, zone: ZoneIn
     """Merge equal consecutive quarters. Levels stop once delivery depends on uncertain PV."""
     forecast = [r.forecast for r in profile.quarters]
     first_day = forecast[0].start.astimezone(zone).date()
-    phases = {sum(p): sum(w > 0 for w in p) for p in profile.car.levels}
+    car = cast(Demand, profile.car)  # a trial always has a car
+    phases = {sum(p): sum(w > 0 for w in p) for p in car.levels}
     risky = {a["at"] for a in stressed.get("alerts", ())}
-    c, b = s.car.stored_wh * UNIT, s.battery.stored_wh * UNIT
+    c, b = cast(Demand, s.car).stored_wh * UNIT, s.battery.stored_wh * UNIT
     reliable = True
-    blocks, keys = [], []
+    blocks: list[dict] = []
+    keys: list = []
     intents = _intent(result, forecast)
     for q, step, intent in zip(forecast, result.plan.steps, intents, strict=True):
         start = _utc(q.start)
         charge, supply = max(0, step.battery_w), max(0, -step.battery_w)
-        c += step.car_w * profile.car.efficiency_permille
+        c += step.car_w * car.efficiency_permille
         b += charge * s.battery.efficiency_permille
         b -= (supply * 1_000_000 + s.discharge_efficiency - 1) // s.discharge_efficiency
         reasons = [CAR_REASON[intent["strategy"]]] if step.car_w else []
