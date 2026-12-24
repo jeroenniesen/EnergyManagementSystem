@@ -4,6 +4,12 @@ Users install and upgrade to **tagged releases**, never to whatever is on `main`
 `scripts/bootstrap.sh` (first install) and `scripts/upgrade.sh` (every upgrade) pick the newest
 published release; `main` is the development branch.
 
+## Release cadence
+
+Group related phases into one release. Review and merge each pull request when its checks
+pass. Once the group is ready, run the release workflow once for the combined changes.
+The full Playwright suite must pass on that release commit before publication.
+
 ## Version scheme
 
 [Semantic Versioning](https://semver.org): tags `vMAJOR.MINOR.PATCH`, e.g. `v0.1.0`.
