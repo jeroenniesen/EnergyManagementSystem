@@ -10,6 +10,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
     let paired: Bool
     var section: DaySection = .all
     @Binding var editing: Bool
+    let showGuide: () -> Void
     @ViewBuilder let timeline: () -> Timeline
     @ViewBuilder let advice: () -> Advice
     @ViewBuilder let savings: () -> Savings
@@ -41,23 +42,32 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
     }
 
     private var heading: some View {
-        HStack {
-            Button { router.openDay() } label: {
-                HStack(spacing: 5) { Text("My day"); Image(systemName: "chevron.right").font(.caption) }
-                    .font(.headline).frame(minHeight: 44)
-            }.accessibilityIdentifier("personal.openDay")
-            Spacer()
-            Button {
-                withAnimation(EMSMotion.disclosure(reduceMotion)) { editing.toggle() }
-            } label: {
-                Text(editing ? "Done" : "Customize")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .emsControlSurface(theme, interactive: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("myDay.customize")
+        ViewThatFits(in: .horizontal) {
+            HStack { headingLinks }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading) { headingLinks }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var headingLinks: some View {
+        Button { router.openDay() } label: {
+            HStack(spacing: 5) { Text("My day"); Image(systemName: "chevron.right").font(.caption) }
+                .font(.headline).frame(minHeight: 44)
+        }.accessibilityIdentifier("personal.openDay")
+        Button(goalText("Wegwijs", "Guide"), action: showGuide)
+            .font(.subheadline.weight(.semibold))
+            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityIdentifier("myDay.guide")
+        Button {
+            withAnimation(EMSMotion.disclosure(reduceMotion)) { editing.toggle() }
+        } label: {
+            Text(editing ? "Done" : "Customize")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .emsControlSurface(theme, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("myDay.customize")
     }
 
     private var remainingCards: some View {
@@ -151,7 +161,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
     }
 
     private var summary: some View {
-        let hour = Calendar.current.component(.hour, from: store.demoSessionActive ? snapshot.generatedAt : Date())
+        let hour = HomeWeek.calendar(snapshot.carPlan).component(.hour, from: store.demoSessionActive ? snapshot.generatedAt : Date())
         let evening = hour >= 18 || hour < 5
         let greeting: LocalizedStringKey = evening ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon"
         let plan = snapshot.batteryPlan

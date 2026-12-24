@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { DayCurve, useEnergyPreview, type EnergyPreview } from "./EnergyHome";
 import type { Frame } from "./energyFlow";
 import type { CarPlanResp } from "./CarCard";
+import { homeHour } from "./homeWeek";
 import { DepartureLink, readiness } from "./departureStatus";
 import { useReadingAge } from "./ChargerCard";
 import { apiFetch } from "./auth";
@@ -267,6 +268,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
 }
 
 export function MyDay(props: DayData & {
+  guide?: () => void; zone?: string;
   move?: DashboardMove|null; openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
   trip?: {data: CarPlanResp; open: () => void; prioritize: boolean};
   compare?: (preview: EnergyPreview) => ReactNode;
@@ -288,7 +290,7 @@ export function MyDay(props: DayData & {
   }
   const names = { summary: tr("Dagoverzicht", "Day summary"), decisions: tr("Besluiten", "Decisions"),
     advice: tr("Advies", "Advice"), savings: tr("Maandoverzicht", "Monthly summary") };
-  const hour = new Date().getHours();
+  const hour = homeHour(props.zone);
   const morning = hour >= 5 && hour < 12;
   const evening = hour >= 18 || hour < 5;
   const solar = props.story?.recent_review?.matched_solar;
@@ -347,6 +349,7 @@ export function MyDay(props: DayData & {
         {!urgent && departure}
         {props.moment}
         <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
+          {props.guide && <button className="day-glass" type="button" aria-haspopup="dialog" onClick={props.guide}>{tr("Wegwijs","Guide")}</button>}
           <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>
             {editing ? tr("Gereed", "Done") : tr("Pas aan", "Customize")}</button></div>
         {editing && <div className="day-panel day-editor">

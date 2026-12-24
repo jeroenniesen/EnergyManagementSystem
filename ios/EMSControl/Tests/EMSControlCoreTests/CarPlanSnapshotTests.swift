@@ -5,6 +5,43 @@ import XCTest
 // GET /api/car/plan is progressive (see ems/tests/test_car_plan_api.py): `enabled:false`,
 // `needs_anchor`, `needs_schedule`, and the full plan. All four must decode tolerantly.
 final class CarPlanSnapshotTests: XCTestCase {
+    func testHomeWeekUsesMatchingDaysAndPreservesLosses() throws {
+        let days = try JSONDecoder.ems.decode([FinanceDay].self, from: Data(#"""
+        [
+          {"day":"2026-03-28","has_data":true,"grid_cost_eur":10},
+          {"day":"2026-03-29","has_data":false,"grid_cost_eur":20,"saved_eur":0},
+          {"day":"2026-03-30","has_data":true,"grid_cost_eur":0,"saved_eur":-0.35,"provisional":true,"price_coverage":0.6}
+        ]
+        """#.utf8))
+        let week = HomeWeek(days)
+        XCTAssertEqual(week.count, 1)
+        XCTAssertEqual(week.grid, 0)
+        XCTAssertEqual(week.saved, -0.35)
+        XCTAssertTrue(week.provisional)
+        XCTAssertTrue(week.partial)
+        XCTAssertNil(HomeWeek(Array(days.prefix(2))).saved)
+        XCTAssertNil(HomeWeek([]).grid)
+    }
+
+    func testHomeWeekArrivalEvidenceUsesSiteMidnightAndVisibleTrips() throws {
+        let car = try decode(#"""
+        {"enabled":true,"time_zone":"Europe/Amsterdam","parallel":{
+          "declared":true,"tracking":true,"source":"tibber","balancing":true,"meter":true,"reader":true,
+          "sessions":[
+            {"matched":true,"departure":"2026-03-28T23:10:00Z","reached":"2026-03-28T23:10:00Z","target":80},
+            {"matched":true,"departure":"2026-03-29T05:00:00Z","reached":"2026-03-29T05:10:00Z","target":75},
+            {"matched":false,"departure":"2026-03-29T05:00:00Z","target":80},
+            {"matched":true,"departure":"2026-03-29T06:00:00Z","target":80},
+            {"matched":true,"departure":"2026-03-28T22:59:00Z","target":80}
+          ]}}
+        """#)
+        let now = try XCTUnwrap(ISOTimestamp.parse("2026-03-29T05:30:00Z"))
+        let trips = HomeWeek.departures(car, dates: ["2026-03-29"], now: now)
+        XCTAssertEqual(HomeWeek.calendar(car).component(.hour, from: now), 7)
+        XCTAssertEqual(trips.map { $0.onTime }, [false, true])
+        XCTAssertEqual(trips.first?.target, 75)
+    }
+
     func testSkippedDepartureDoesNotRequestANewReading() throws {
         let skipped = try decode(#"{"enabled":true,"needs_anchor":true,"skip_today":{"active":true}}"#)
         XCTAssertEqual(skipped.skipToday?.active, true)

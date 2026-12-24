@@ -32,6 +32,7 @@ struct DashboardView: View {
     @State private var energyPlaying = false
     @State private var revealHouse = 0
     @State private var editingDay = false
+    @State private var guidePresented = false
     // A timeline tap shows the explanation below the rows. The chart and the
     // explicit house link show it with the illustration instead.
     @State private var comparingSteps = false
@@ -144,6 +145,12 @@ struct DashboardView: View {
                         Label("Settings", systemImage: "gearshape")
                     }
                     .accessibilityIdentifier("dashboard.settings")
+                }
+            }
+            .sheet(isPresented: $guidePresented) {
+                HomeGuide(manual: dashboardStore.snapshot?.decision.overrideActive == true || chargeNowSet) {
+                    guidePresented = false
+                    openCar(.plan)
                 }
             }
             .sheet(isPresented: $showsSettings) {
@@ -422,7 +429,7 @@ struct DashboardView: View {
                              paired: Bool = false, section: DaySection = .all, showsHouse: Bool = true) -> some View {
         DashboardPanel {
             MyDayView(snapshot: snapshot, manual: snapshot.decision.overrideActive || chargeNowSet, theme: theme,
-                      paired: paired, section: section, editing: $editingDay) {
+                      paired: paired, section: section, editing: $editingDay, showGuide: { guidePresented = true }) {
                 batteryTimeline(snapshot, showsHouse: showsHouse).dashboardCard(theme)
             } advice: {
                 washTip

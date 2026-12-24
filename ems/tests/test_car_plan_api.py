@@ -53,6 +53,7 @@ def test_plan_disabled_returns_enabled_false(tmp_path):
         body = c.get("/api/car/plan").json()
     assert body["installation_check"]["target"] == "charger"
     assert body["enabled"] is False
+    assert body["time_zone"] == "Europe/Amsterdam"
     assert body["plan"] is None
     assert body["soc"] is None
     assert body["skip_today"]["active"] is False
@@ -66,6 +67,7 @@ def test_enabled_without_anchor_needs_anchor(tmp_path):
     assert body["plan"] is None
     assert body["soc"] is None
     assert body["needs_anchor"] is True
+    assert body["time_zone"] == "Europe/Amsterdam"
     assert body["car_meter_configured"] is False
 
 

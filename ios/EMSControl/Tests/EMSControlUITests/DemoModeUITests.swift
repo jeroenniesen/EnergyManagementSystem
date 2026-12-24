@@ -3,6 +3,50 @@ import UIKit
 
 final class DemoModeUITests: XCTestCase {
     @MainActor
+    func testHomeGuide() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let guide = app.buttons["myDay.guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 12))
+        for _ in 0..<4 where !guide.isHittable { app.swipeUp() }
+        guide.tap()
+        let topic = app.buttons["guide.topic"].firstMatch
+        XCTAssertTrue(topic.waitForExistence(timeout: 6))
+        capturePage(app, name: "GuideStart")
+        for page in ["Today", "Your week"] {
+            topic.tap()
+            let choice = app.buttons[page].firstMatch
+            guard choice.waitForExistence(timeout: 4) else { return XCTFail(page) }
+            choice.tap()
+            if page == "Your week" {
+                XCTAssertTrue(app.staticTexts["The last seven days"].firstMatch.waitForExistence(timeout: 5))
+                let coverage = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "1/7 days with amounts"))
+                XCTAssertTrue(coverage.firstMatch.waitForExistence(timeout: 5))
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(app.staticTexts["The last seven days"].firstMatch.waitForExistence(timeout: 5))
+                XCTAssertTrue(coverage.firstMatch.waitForExistence(timeout: 5))
+                if app.frame.width >= 800 && app.frame.height < 500 {
+                    XCTAssertTrue(coverage.firstMatch.frame.intersects(app.frame))
+                }
+                let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                landscape.name = "GuideLandscape"
+                landscape.lifetime = .keepAlways
+                add(landscape)
+                XCUIDevice.shared.orientation = .portrait
+                XCTAssertTrue(topic.waitForExistence(timeout: 5))
+                XCTAssertTrue(coverage.firstMatch.waitForExistence(timeout: 5))
+            }
+            capturePage(app, name: "Guide" + page)
+        }
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testBatteryProgramsAcrossPoses() {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"

@@ -323,6 +323,8 @@ def build_router(ctx: AppContext) -> APIRouter:
             return view["journey"]
         now = datetime.now(UTC)
         result = await gather_car_plan(ctx, now, personal=True)
+        # Today uses the installation's calendar even without a car or a schedule.
+        result["time_zone"] = str(ctx.site_tz)
         principal = request.scope.get("auth_principal")
         can_operate = principal is None or effective_rank(
             principal.role, principal.kind, principal.token_tier
