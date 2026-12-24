@@ -301,7 +301,7 @@ final class DemoModeUITests: XCTestCase {
 
     @MainActor
     private func capturePage(_ app: XCUIApplication, name: String) {
-        let image = XCTAttachment(screenshot: app.screenshot())
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -759,6 +759,13 @@ final class DemoModeUITests: XCTestCase {
         swatch.tap()
         XCTAssertTrue(swatch.isSelected)
         capturePage(app,name:"Persoonlijk huis")
+        let paint = app.buttons["Lak Blauw"].firstMatch
+        for _ in 0..<3 where !paint.isHittable { app.swipeUp() }
+        XCTAssertTrue(paint.isHittable)
+        paint.tap()
+        XCTAssertTrue(paint.isSelected)
+        XCTAssertTrue(swatch.isSelected)
+        capturePage(app,name:"Persoonlijke auto")
         let cancel = app.buttons["house.cancelArt"].firstMatch
         for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
         XCTAssertTrue(cancel.isHittable)
@@ -1734,6 +1741,9 @@ final class DemoModeUITests: XCTestCase {
         for (pose, flags) in poses {
             let orientation: UIDeviceOrientation = pose == "Open" || pose == "Book" ? .landscapeLeft : .portrait
             app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            if pose == "Open" || pose == "Tabletop" {
+                app.launchArguments += ["-ems.art.v1", pose == "Open" ? "4124" : "0235"]
+            }
             XCUIDevice.shared.orientation = orientation
             app.launch()
             XCUIDevice.shared.orientation = orientation

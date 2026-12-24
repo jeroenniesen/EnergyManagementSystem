@@ -71,7 +71,7 @@ export function HouseDrawing({ flows, time, includeCar=true }: { flows: Flows; t
   const { phase, cloudFraction } = useSky(time == null ? undefined : new Date(time));
   const value = useArt();
   return <>
-        {artValues(value) ? <PersonalHouse value={value} night={phase!=="day"} car={includeCar}/> : <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
+        {artValues(value) ? <PersonalHouse value={value} phase={phase} clouds={cloudFraction??0} car={includeCar}/> : <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
           style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />}
         <svg viewBox="0 0 400 252" aria-hidden="true">
           {channels.filter(c=>includeCar || c.key!=="car").map((c) => (

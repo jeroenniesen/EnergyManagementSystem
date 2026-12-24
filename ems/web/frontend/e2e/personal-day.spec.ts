@@ -11,6 +11,18 @@ test("appearance preview, cancellation and a personal late day never change cont
   await editor.locator("select").first().selectOption("1");
   await editor.locator("fieldset").first().locator("button").nth(1).click();
   expect(await editor.locator(".own-house").evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(110);
+  const model = editor.locator("select").nth(1);
+  for (const index of [0,1,3,4,2]) {
+    await model.selectOption(String(index));
+    await expect(editor.locator(".car-sample")).toHaveCount(index===4 ? 0 : 1);
+    const images = editor.locator(".art-preview image");
+    await expect(images).toHaveCount(index===4 ? 2 : 4);
+    await images.evaluateAll(nodes => Promise.all(nodes.map(node => {
+      const file = new Image();
+      file.src = (node as SVGImageElement).href.baseVal;
+      return file.decode();
+    })));
+  }
   await page.setViewportSize({width:950,height:700});
   await editor.getByRole("button",{name:/Bewaar uiterlijk|Save appearance/}).click();
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem("ems.art.v1"))).toBe("1122");

@@ -49,6 +49,12 @@ De bestaande navigatie blijft behouden. Je past het uiterlijk aan bij Mijn huis 
 - **Waarom kostte de thuisaccu extra geld?** Open de kostenuitleg bij een negatief resultaat. Netkosten, slijtage en de schatting zonder accu komen uit dezelfde dagberekening. Verwar dit bedrag niet met een voorspeld prijsvoordeel.
 - **Ik vertrek eerder.** De geplande tijd blijft intact. De simulatie toont het gekozen tijdstip in huistijd. Wie Tibber gebruikt, wijzigt het echte vertrek bij Tibber.
 
+### Tweede visuele controle van huis en auto
+
+De eerste gepersonaliseerde woning oogde vlak naast het bestaande huis. De vier auto's leken op uitgerekte versies van dezelfde tekening. De nieuwe woningtypen hebben een eigen gevelindeling, dak en tuin. De gevelkleur laat kozijnen, schaduw en raamlicht intact. De hatchback, fastback, crossover en SUV verschillen in daklijn, glas, wielbasis en verlichting. Mijn huis toont de gekozen auto ook groot bij de lakkeuze. Dezelfde tekening verschijnt op de oprit en bij de laadpaal.
+
+De vergelijkingsbeelden van de webcomponent zijn bekeken in Chromium en WebKit. Controleer bij wijzigingen ook het verschil tussen de gekozen kleur in daglicht en bij schemering, het vrije zicht op de voordeur en de positie van de kabel. De illustraties voor web en iOS worden gedeeld. Voer vanuit `ems/web/frontend` de opdracht `node scripts/render-house.mjs --personal` uit om de illustraties voor eigen keuzes opnieuw te maken. Het origineel blijft onafhankelijk beschikbaar.
+
 ### Nog in de praktijk te toetsen
 
 Gebruik de taken van fase 54 zonder hulp van de ontwerper. Controleer op een fysiek toestel de leesbaarheid bij grote tekst, VoiceOver, haptiek en het wisselen van schermstand tijdens het bewerken. Meet begrip, terugkeer en betaalbereidheid afzonderlijk. Er zijn geen deelnemers benaderd en er is geen live laadproef gestart.
