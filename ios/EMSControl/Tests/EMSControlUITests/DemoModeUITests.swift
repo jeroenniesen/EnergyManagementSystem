@@ -3,6 +3,68 @@ import UIKit
 
 final class DemoModeUITests: XCTestCase {
     @MainActor
+    func testHomeGuide() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        let guide = app.buttons["myDay.guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 12))
+        for _ in 0..<4 where !guide.isHittable { app.swipeUp() }
+        guide.tap()
+        let topic = app.buttons["guide.topic"].firstMatch
+        XCTAssertTrue(topic.waitForExistence(timeout: 6))
+        capturePage(app, name: "GuideStart")
+        for page in ["Today", "Your week"] {
+            topic.tap()
+            let choice = app.buttons[page].firstMatch
+            guard choice.waitForExistence(timeout: 4) else { return XCTFail(page) }
+            choice.tap()
+            if page == "Your week" {
+                XCTAssertTrue(app.staticTexts["The last seven days"].firstMatch.waitForExistence(timeout: 5))
+                let coverage = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "1/7 days with amounts"))
+                XCTAssertTrue(coverage.firstMatch.waitForExistence(timeout: 5))
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(app.staticTexts["The last seven days"].firstMatch.waitForExistence(timeout: 5))
+                XCTAssertTrue(coverage.firstMatch.waitForExistence(timeout: 5))
+                if app.frame.width >= 800 && app.frame.height < 500 {
+                    XCTAssertTrue(coverage.firstMatch.frame.intersects(app.frame))
+                }
+                let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                landscape.name = "GuideLandscape"
+                landscape.lifetime = .keepAlways
+                add(landscape)
+                XCUIDevice.shared.orientation = .portrait
+                XCTAssertTrue(topic.waitForExistence(timeout: 5))
+                XCTAssertTrue(coverage.firstMatch.waitForExistence(timeout: 5))
+                let review = app.buttons["week.review"].firstMatch
+                XCTAssertTrue(review.waitForExistence(timeout: 5))
+                for _ in 0..<4 where !review.isHittable { app.swipeUp() }
+                review.tap()
+                let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week.day.'")).firstMatch
+                XCTAssertTrue(day.waitForExistence(timeout: 6))
+                day.tap()
+                XCTAssertTrue(day.isSelected)
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(day.waitForExistence(timeout: 5))
+                XCTAssertTrue(day.isSelected)
+                let details = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                details.name = "WeekReviewLandscape"
+                details.lifetime = .keepAlways
+                add(details)
+                app.buttons["week.done"].firstMatch.tap()
+                XCUIDevice.shared.orientation = .portrait
+                XCTAssertTrue(topic.waitForExistence(timeout: 5))
+            }
+            capturePage(app, name: "Guide" + page)
+        }
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testBatteryProgramsAcrossPoses() {
         let app = XCUIApplication()
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
@@ -1692,6 +1754,65 @@ final class DemoModeUITests: XCTestCase {
             shot.name = "Peblar-\(pose)"
             shot.lifetime = .keepAlways
             add(shot)
+        }
+    }
+
+    @MainActor
+    func testWeekReviewNarrowCover() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UITestDivision", "-UITestNarrowPane"]
+        app.launch()
+        let insights = tabButton(app, "Inzichten")
+        XCTAssertTrue(insights.waitForExistence(timeout: 10))
+        insights.tap()
+        let review = app.buttons["week.review"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 6))
+        review.tap()
+        let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week.day.'")).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 6))
+        day.tap()
+        XCTAssertTrue(day.isSelected)
+        let grid = app.descendants(matching: .any)["week.grid"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(grid.frame.minY, day.frame.maxY)
+        app.buttons["week.done"].firstMatch.tap()
+    }
+
+    @MainActor
+    func testWeekReviewAcrossDivisions() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        for horizontal in [false, true] {
+            XCUIDevice.shared.orientation = horizontal ? .portrait : .landscapeLeft
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                   "-UITestDivision", horizontal ? "-UITestHorizontal" : "-UITestOffset"]
+            app.launch()
+            let insights = tabButton(app, "Insights")
+            XCTAssertTrue(insights.waitForExistence(timeout: 10))
+            insights.tap()
+            let review = app.buttons["week.review"].firstMatch
+            XCTAssertTrue(review.waitForExistence(timeout: 6))
+            review.tap()
+            let layout = horizontal ? "week.tabletop" : "week.columns"
+            XCTAssertTrue(app.descendants(matching: .any)[layout].firstMatch.waitForExistence(timeout: 6))
+            let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week.day.'")).firstMatch
+            XCTAssertTrue(day.waitForExistence(timeout: 5))
+            day.tap()
+            XCTAssertTrue(day.isSelected)
+            let breakdown = app.descendants(matching: .any)["week.grid"].firstMatch
+            XCTAssertTrue(breakdown.waitForExistence(timeout: 4))
+            if horizontal {
+                XCTAssertLessThan(day.frame.maxY, breakdown.frame.minY)
+            } else {
+                XCTAssertLessThan(day.frame.maxX, breakdown.frame.minX)
+            }
+            app.buttons["week.done"].firstMatch.tap()
+            app.terminate()
         }
     }
 

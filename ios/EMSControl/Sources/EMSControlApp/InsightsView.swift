@@ -112,6 +112,7 @@ struct InsightsView: View {
     }
 
     @ViewBuilder private var amounts: some View {
+        WeekReviewButton()
         if store.report?.flows.hasData == true {
             bill
             if let report = store.report { actBlock(report: report) }

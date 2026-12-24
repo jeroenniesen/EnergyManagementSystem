@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-24
+
+- Open Guide on Today to check your meters, see who controls charging and
+  find out when a connection needs attention on web, iPhone and iPhone Duo.
+- Open Your week in detail in Insights or Guide and select a day to see how
+  purchases, exports and estimated battery wear affect savings. Missing
+  readings and provisional amounts are marked separately.
+- In Car history, review a departure and compare measured charging with the
+  EMS plan saved before charging. New comparable sessions include quarter-hour
+  details for users with control access. Simulated savings and estimated Joulo
+  rewards stay separate from home battery savings. Tibber Smart Charging
+  continues to control charging where enabled.
+
 ## [0.39.0] - 2026-12-24
 
 - Today shows when your next departure needs attention. EMS distinguishes

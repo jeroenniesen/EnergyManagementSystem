@@ -1,6 +1,7 @@
 import { batteryPercent } from "./format";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
+import type { GuidePage } from "./HomeGuide";
 import { MyDay, measuredTitle, actionReason } from "./MyDay";
 import { currentFlows } from "./energyFlow";
 import { AcceptInvite } from "./AcceptInvite";
@@ -181,6 +182,7 @@ type AlertsResp = { data_quality: string; alerts: AlertItem[] };
 // The nav restructure (feat/ux-batch-3): five top-level views. Settings/System/Audit are no longer
 // top-level — they are sub-tabs of "manage" (see Manage.tsx + `ManageTab`). "car" is a first-class
 // view because the weekly schedule changes often and car config/insight was scattered before.
+const HomeGuide = lazy(() => import("./HomeGuide"));
 const PersonalDay = lazy(() => import("./BatteryDay"));
 
 type ViewName = "day" | "dashboard" | "insights" | "opportunities" | "car" | "chat" | "trading" | "manage" | "setup";
@@ -667,6 +669,7 @@ export function App() {
   const navSection = view === "trading" || view === "opportunities" ? "insights"
     : view === "setup" ? "manage"
     : view === "manage" && manageTab === "audit" ? "day" : view;
+  const [guide, setGuide] = useState<GuidePage | null>(null);
   const [carSummary, setCarSummary] = useState<CarPlanResp | null>(null);
   const nextTrip = !error && carSummary?.enabled && !carSummary.skip_today?.active && !carSummary.needs_anchor && !carSummary.paused_for_away && carSummary.soc && !carSummary.soc.stale
     ? carSummary.plan?.deadlines[0] : undefined;
@@ -1368,8 +1371,16 @@ export function App() {
         />
       )}
       {view === "dashboard" && <div ref={todayRef} tabIndex={-1} className={!error && home ? "energy-layout" : undefined}>
+      <Suspense fallback={null}>
+          {!error && guide && <HomeGuide page={guide} change={setGuide}
+            car={carSummary?.enabled ? carSummary : undefined} siteZone={carSummary?.time_zone}
+            grid={flows?.grid} battery={batteryFlow} solar={flows?.solar} soc={status?.soc_pct}
+            dryRun={!(status?.live_writing ?? (status?.dry_run === false))} manual={controlMode.kind !== "auto"}
+            settings={canManage ? vehicle => navigate("manage", "settings", vehicle ? "ev" : "overview") : undefined}
+            openCar={()=>{setGuide(null);navigate("car")}}/>}
+      </Suspense>
       {!error && (
-        <MyDay move={todaysMove.move} openDay={() => navigate("day")}
+        <MyDay guide={()=>setGuide("start")} zone={carSummary?.time_zone} move={todaysMove.move} openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}

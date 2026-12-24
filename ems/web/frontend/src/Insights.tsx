@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "./auth";
 import { BatteryCyclesCard } from "./BatteryCycles";
 import { WeekDigest } from "./WeekDigest";
+import { ReviewButton } from "./ReviewButton";
 import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection, useFinance } from "./FinanceSection";
 import { eur, eurDigits, eurWhole } from "./format";
@@ -534,6 +535,7 @@ export function Insights({
       <div className="insights-head">
         <div>
           <p className="card-sub">{T.sub}</p>
+          <ReviewButton/>
         </div>
         <div className="period-picker" role="group" aria-label={T.periodAria}>
           {PERIODS.map((p) => (

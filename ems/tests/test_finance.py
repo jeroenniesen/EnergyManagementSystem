@@ -50,6 +50,14 @@ def _prices(price_by_hour):
     return out
 
 
+def test_review_import_and_export_only_use_priced_intervals():
+    rows = _rows([(0, 1, 2000, 0), (1, 1, -1000, 0), (2, 1, 4000, 0)])
+    day = day_finance(rows, _prices({0: 0.30, 1: -0.10}), day="2026-06-28").to_dict()
+    assert day["import_cost_eur"] == 0.60
+    assert day["export_credit_eur"] == -0.10
+    assert day["grid_cost_eur"] == 0.70
+
+
 def test_arbitrage_day_costs_and_savings():
     # 01:00-02:00 grid-charge 4 kW at €0.10; 19:00-21:00 battery serves 2 kW load at €0.40.
     rows = _rows([(1, 1, 4000.0, -4000.0), (19, 2, 0.0, 2000.0)])

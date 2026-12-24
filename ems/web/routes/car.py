@@ -300,7 +300,7 @@ def build_router(ctx: AppContext) -> APIRouter:
     @router.get("/api/car/plan")
     async def car_plan(
         request: Request, sun_pct: int | None = None, away: str = Query(default="", max_length=87),
-        earlier: int = 0,
+        earlier: int = 0, review: bool = False,
     ) -> dict:
         if earlier not in (0, 60, 120):
             raise HTTPException(422, "Unsupported departure change")
@@ -323,6 +323,8 @@ def build_router(ctx: AppContext) -> APIRouter:
             return view["journey"]
         now = datetime.now(UTC)
         result = await gather_car_plan(ctx, now, personal=True)
+        # Today uses the installation's calendar even without a car or a schedule.
+        result["time_zone"] = str(ctx.site_tz)
         principal = request.scope.get("auth_principal")
         can_operate = principal is None or effective_rank(
             principal.role, principal.kind, principal.token_tier
@@ -361,7 +363,8 @@ def build_router(ctx: AppContext) -> APIRouter:
                 **({"profile": profile} if declared and can_operate
                    and (profile := _optional_profile(ctx, now)) else {}),
                 **(comparison.summary(result.get("charging_costs"), now=now,
-                                      scope=installation(ctx, charger), archive=can_operate)
+                                      scope=installation(ctx, charger), archive=can_operate,
+                                      review=review and can_operate)
                    if declared
                    else {"tracking": False, "sessions": []}),
             }

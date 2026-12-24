@@ -92,6 +92,8 @@ class DayFinance:
     solar_self_use_eur: float | None = None
     avoided_expensive_eur: float | None = None
     battery_contribution_eur: float | None = None
+    import_cost_eur: float | None = None
+    export_credit_eur: float | None = None
 
     def to_dict(self) -> dict:
         def r2(x: float | None) -> float | None:
@@ -102,6 +104,8 @@ class DayFinance:
             "price_coverage": round(self.price_coverage, 3),
             "sample_coverage": round(self.sample_coverage, 3),
             "grid_cost_eur": r2(self.grid_cost_eur),
+            "import_cost_eur": r2(self.import_cost_eur),
+            "export_credit_eur": r2(self.export_credit_eur),
             "battery_cost_eur": r2(self.battery_cost_eur),
             "baseline_cost_eur": r2(self.baseline_cost_eur),
             "saved_eur": r2(self.saved_eur),
@@ -175,7 +179,7 @@ def day_finance(
 
     imp = exp = chg = dis = 0.0  # full-day physical energy (always reported)
     dis_priced = 0.0             # discharge over PRICED slots only → wear inside `saved`
-    cost = base_cost = 0.0
+    cost = base_cost = import_cost = export_credit = 0.0
     priced_seconds = 0.0
     observed_seconds = 0.0
     solar_self_use = 0.0
@@ -215,6 +219,8 @@ def day_finance(
         # less post-2027 — may even be negative). Same credit in both worlds so `saved` stays fair.
         credit = snapshot.export_credit(price)
         cost += (max(0.0, grid_w) * import_price - max(0.0, -grid_w) * credit) * hours / 1000.0
+        import_cost += max(0.0, grid_w) * import_price * hours / 1000.0
+        export_credit += max(0.0, -grid_w) * credit * hours / 1000.0
         baseline_w = grid_w + batt_w  # the meter with the battery removed
         base_cost += (max(0.0, baseline_w) * import_price
                       - max(0.0, -baseline_w) * credit) * hours / 1000.0
@@ -281,6 +287,8 @@ def day_finance(
             solar_self_use_eur=solar_self_use,
             avoided_expensive_eur=avoided_expensive,
             battery_contribution_eur=battery_contribution,
+            import_cost_eur=import_cost,
+            export_credit_eur=export_credit,
         )
     # No priced slots at all → can't compute money figures; report energy only.
     return DayFinance(day, bool(segments), coverage, sample_coverage,

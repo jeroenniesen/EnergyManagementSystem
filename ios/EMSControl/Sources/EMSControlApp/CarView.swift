@@ -1656,7 +1656,23 @@ private struct RideCable: Shape {
     }
 }
 
+func comparisonReason(_ key: String) -> String {
+    switch key {
+    case "limit": return goalText("De netgrens zou worden overschreden.", "Grid limit would be exceeded.")
+    case "energy": return goalText("De geladen hoeveelheden verschillen.", "Different amounts delivered.")
+    case "goal": return goalText("Vertrekdoel niet bevestigd.", "Departure goal unconfirmed.")
+    case "battery": return goalText("De thuisbatterij leverde stroom tijdens het laden.", "Home battery discharged while charging.")
+    case "price": return goalText("Tarieven ontbreken.", "Missing prices.")
+    case "changed": return goalText("Aansluiting of doel gewijzigd.", "Connection or goal changed.")
+    default: return goalText("Metingen ontbreken of wijken af.", "Incomplete or inconsistent readings.")
+    }
+}
+
 private struct CarComparisonPanel: View {
+    @Environment(DashboardStore.self) private var dashboard
+    private var reviewNow: Date {
+        dashboard.demoSessionActive ? dashboard.snapshot?.generatedAt ?? Date() : Date()
+    }
     let data: CarComparison
     let car: CarPlanSnapshot
     let stale: Bool
@@ -1728,17 +1744,6 @@ private struct CarComparisonPanel: View {
         return data.tracking ? goalText("Proef loopt tot vertrek.", "Trial running until departure.")
             : goalText("Wachten op een volledig plan vóór de laadstart.", "Waiting for a complete plan before charging starts.")
     }
-    private func reason(_ key: String) -> String {
-        switch key {
-        case "limit": return goalText("De netgrens zou worden overschreden.", "Grid limit would be exceeded.")
-        case "energy": return goalText("De geladen hoeveelheden verschillen.", "Different amounts delivered.")
-        case "goal": return goalText("Vertrekdoel niet bevestigd.", "Departure goal unconfirmed.")
-        case "battery": return goalText("De thuisbatterij leverde stroom tijdens het laden.", "Home battery discharged while charging.")
-        case "price": return goalText("Tarieven ontbreken.", "Missing prices.")
-        case "changed": return goalText("Aansluiting of doel gewijzigd.", "Connection or goal changed.")
-        default: return goalText("Metingen ontbreken of wijken af.", "Incomplete or inconsistent readings.")
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1790,6 +1795,10 @@ private struct CarComparisonPanel: View {
                     }
                 }
                 if let one {
+                    if one.matched == true, data.declared, car.timeZone.flatMap(TimeZone.init(identifier:)) != nil,
+                       let stamp = ISOTimestamp.parse(one.departure), stamp <= reviewNow {
+                        WeekReviewButton(departure: one.departure)
+                    }
                     if let start = one.startPct, let end = one.levelPct {
                         Text(start.formatted() + "% → " + end.formatted() + "%").font(.subheadline)
                     }
@@ -1803,7 +1812,7 @@ private struct CarComparisonPanel: View {
                     Button(goalText("Bekijk proefplan","View trial plan")) { tab = 1 }
                 }
                 if let reasonKey = one?.reason {
-                    Text(goalText("Niet meegeteld. ", "Excluded. ") + reason(reasonKey))
+                    Text(goalText("Niet meegeteld. ", "Excluded. ") + comparisonReason(reasonKey))
                     Button(goalText("Controleer metingen","Check readings")) { tab = 2 }
                     if reasonKey == "energy" {
                         Text("Tibber " + amount(one?.measuredKwh) + " · EMS " + amount(one?.plannedKwh))
@@ -1920,7 +1929,7 @@ private struct CarComparisonPanel: View {
             if let pct = row.efficiencyPct {
                 LabeledContent(goalText("Geschat laadrendement", "Estimated charging efficiency"), value: pct.formatted() + "%")
             }
-            if let key = row.reason { Text(reason(key)).font(.footnote) }
+            if let key = row.reason { Text(comparisonReason(key)).font(.footnote) }
         }
     }
 

@@ -4,6 +4,7 @@ import type { CarPlanResp } from "./CarCard";
 import { useReadingAge } from "./ChargerCard";
 import { TibberReading } from "./TibberVehicle";
 import "./carTrial.css";
+import { ReviewButton } from "./ReviewButton";
 
 type Span = {start:string; end:string; solar:boolean};
 type Scenario = {
@@ -11,7 +12,13 @@ type Scenario = {
   home_kwh:number; battery_kwh:number; generation_kwh:number; solar_kwh:number; grid_kwh:number;
 };
 type Active = {start:string; departure:string; soc:number; target:number; restored:boolean; reached?:string|null; scenarios:Scenario[]};
-type Session = {
+export type ReviewQuarter = {
+  start:string; end:string; buy:number; sell:number; home_net_kwh:number;
+  measured_kwh:number; planned_kwh:number; measured_eur:number; planned_eur:number;
+  measured_priced_kwh:number; planned_priced_kwh:number;
+};
+export type Session = {
+  quarters?:ReviewQuarter[]|null;
   assumptions?:{personal:boolean;assumed_w:number;efficiency:number}|null;
   age_days?:number; matched?:boolean; active_w?:number|null; start_pct?:number|null;
   efficiency_pct?:number|null;
@@ -36,7 +43,7 @@ export type Parallel = {
   source: string; declared: boolean; tracking: boolean; meter: boolean;
   needs_read_only?: boolean; reader: boolean; balancing: boolean; fuse?: string; sessions: Session[];
 };
-function reason(key: string) {
+export function reason(key: string) {
   switch(key) {
     case "limit": return tr("Het proefplan zou de netgrens overschrijden.", "The trial would exceed the grid limit.");
     case "energy": return tr("De geladen hoeveelheden verschillen.", "Different amounts of energy delivered.");
@@ -183,6 +190,8 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       </select>}
       {one && <div className="trial-result" aria-live="polite">
       <strong>{when(one.departure)} · {tr("doel","target")} {one.target}%</strong>
+      {one.matched && p.declared && data.time_zone && Date.parse(one.departure)<=Date.now() &&
+        <ReviewButton departure={one.departure} zone={data.time_zone}/>}
       {!one.reached && <span>{tr("Vertrekdoel niet bevestigd","Departure target unconfirmed")}</span>}
       {one.reached && <span>{Date.parse(one.reached)<=Date.parse(one.departure)
         ? tr("Doel op tijd bevestigd","Target confirmed in time")

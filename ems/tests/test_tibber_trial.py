@@ -72,6 +72,21 @@ def test_replay_measured_tibber_vs_frozen_ems():
     r = score(run, rows(), 1000)
     assert r["measured_kwh"] == r["planned_kwh"] == 1
     assert (r["measured_eur"], r["planned_eur"]) == (0.48, 0.25)
+    first, second = r["quarters"]
+    assert first["measured_kwh"] == pytest.approx(1)
+    assert first["planned_kwh"] == 0
+    assert first["buy"] == 0.4
+    assert first["measured_eur"] == pytest.approx(0.5)
+    assert second["measured_eur"] == pytest.approx(-0.025)
+    assert second["planned_eur"] == pytest.approx(0.15)
+    archive = ParallelTrial([dict(r, installation="a" * 64)])
+    for mode, read, scope, visible in [
+        (False, True, "a", False), (True, False, "a", False),
+        (True, True, "b", False), (True, True, "a", True),
+    ]:
+        view = archive.summary(now=at(35), scope=scope * 64, archive=read, review=mode)
+        row = view["sessions"][0]
+        assert ("quarters" in row) is visible
     assert r["planned_solar"] == 0.25 and r["measured_solar"] == 0
     run["rates"][T] = (0.01, 0.01)
     r = score(run, rows(), 1000)
@@ -173,6 +188,10 @@ def test_reprices_common_volume_and_rejects_negative_ev_meter():
     r = score(run, rows(), 1000)
     assert r["reason"] is None
     assert r["planned_kwh"] == pytest.approx(1.04)
+    assert r["quarters"][1]["planned_kwh"] == pytest.approx(1.04)
+    assert r["quarters"][1]["planned_priced_kwh"] == pytest.approx(1.0)
+    assert r["quarters"][1]["home_net_kwh"] == pytest.approx(-0.25)
+    assert sum(q["planned_eur"] for q in r["quarters"]) == pytest.approx(0.25)
     assert r["planned_eur"] == 0.25
     data = rows()
     data[-1]["ev_power_w"] = -1
@@ -385,12 +404,14 @@ def test_frozen_plan_between_quarters_restores_identical_windows():
 
 
 @pytest.mark.parametrize("role,visible", [("reader", False), ("user", True)])
-def test_receipt_requires_operate_permission(tmp_path, role, visible):
+def test_receipt_requires_operate_permission(tmp_path, role, visible, monkeypatch):
     from ems.charger_monitor import Monitor
     from ems.storage.settings import SettingsStore
     from ems.tests.test_car_plan_api import _skip_today_auth_app
 
     app, username, password = _skip_today_auth_app(tmp_path, "trial", role)
+    monkeypatch.setattr("ems.web.routes.car.installation", lambda *_: "b" * 64)
+    evidence = score(freeze(*example(), T, 0, ()), rows(), 1000)["quarters"]
 
     async def seed():
         settings = SettingsStore(str(tmp_path / "ems.sqlite"))
@@ -407,6 +428,8 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible):
                     departure=at(30).isoformat(),
                     target=80,
                     plug_start=T.isoformat(),
+                    installation="b" * 64,
+                    quarters=evidence,
                     charger_kwh=1.0,
                 )
             ]
@@ -435,5 +458,28 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible):
         assert ("receipt" in row) == visible
         assert ("charging_costs" in payload) == visible
         assert "plug_start" not in row
+        assert "quarters" not in row
+        review = client.get(
+            "/api/car/plan?review=true",
+            headers={"Authorization": f"Bearer {login.json()['token']}"},
+        )
+        (detail,) = review.json()["parallel"]["sessions"]
+        assert ("quarters" in detail) == visible
+        assert "installation" not in detail
         if visible:
             assert row["receipt"]["fee"] == 44
+
+
+def test_daily_departures_keep_all_seven_breakdowns_only_in_review():
+    record = score(freeze(*example(), T, 0, ()), rows(), 1000)
+    trial = ParallelTrial()
+    storage = AsyncMock()
+    for i in range(7):
+        end = at(30) + timedelta(days=i)
+        row = dict(record, departure=end.isoformat(), installation="b" * 64)
+        asyncio.run(trial.finish(storage, row))
+    restored = ParallelTrial(trial.recent)
+    view = restored.summary(now=at(7 * 1440), scope="b" * 64, review=True)
+    assert len(view["sessions"]) == 7
+    assert all(len(s["quarters"]) == 2 for s in view["sessions"])
+    assert all("quarters" not in s for s in restored.summary()["sessions"])

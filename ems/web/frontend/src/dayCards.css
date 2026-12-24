@@ -16,7 +16,7 @@
 .day-week summary{cursor:pointer;color:var(--accent-text)}
 .my-day { margin-bottom:16px; overflow-wrap:anywhere; }
 .day-heading, .day-editor > div, .day-values, .my-day-periods {display:flex;align-items:center;gap:8px}
-.day-heading {justify-content:space-between;margin-bottom:8px}
+.day-heading {justify-content:space-between;margin-bottom:8px;flex-wrap:wrap}
 .day-heading strong {font-size:1.04rem}
 .day-panel {background:var(--panel);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow);margin-bottom:14px}
 .day-summary {background:linear-gradient(112deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel))}
