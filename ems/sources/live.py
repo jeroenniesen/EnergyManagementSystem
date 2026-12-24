@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
 from ems.domain import MeterCounter, RawSample
@@ -140,14 +141,8 @@ class LiveSource:
             payloads[role] = payload
             return payload
 
-        attempt("grid", lambda: grid_w(read_p1()))
-        if self.solar is not None:
-            solar_meter = self.solar
-            attempt("solar", lambda: solar_w(read_meter("solar", solar_meter)))
-        if self.car is not None:
-            car_meter = self.car
-            attempt("ev", lambda: ev_w(read_meter("car", car_meter)))
-        if self.battery is not None:
+        def read_battery() -> None:
+            assert self.battery is not None
             try:
                 power_w, soc = self.battery.read_power_soc()
                 self._last["battery"] = power_w
@@ -156,13 +151,32 @@ class LiveSource:
             except Exception as exc:
                 _log.warning("battery read failed (%s: %s); battery/soc not fresh",
                              type(exc).__name__, exc)
+
+        # Every device on its own thread: they answer independently, so offline devices cost one
+        # timeout together instead of one each, and the readings lie closer together in time.
+        # Each task writes only its own signals.
+        reads: list[Callable[[], None]] = [
+            lambda: attempt("grid", lambda: grid_w(read_p1())),
+        ]
+        if self.solar is not None:
+            solar_meter = self.solar
+            reads.append(
+                lambda: attempt("solar", lambda: solar_w(read_meter("solar", solar_meter))))
+        if self.car is not None:
+            car_meter = self.car
+            reads.append(lambda: attempt("ev", lambda: ev_w(read_meter("car", car_meter))))
+        if self.battery is not None:
+            reads.append(read_battery)
+        with ThreadPoolExecutor(max_workers=len(reads)) as pool:
+            for done in [pool.submit(read) for read in reads]:
+                done.result()
         # Gas is best-effort and NOT a tracked freshness signal (SPEC/CO2 backlog B-02): a paired
         # gas meter surfaces its cumulative m3 reading on the P1 payload, but its absence/failure
         # must never age grid/solar/ev/battery/soc or block the sample.
         gas_value: float | None = None
         try:
-            payload = p1_payload if p1_payload is not None else self.p1.read()
-            gas_value = gas_m3(payload)
+            # P1 did not answer: no gas this cycle. Asking again only waits out a second timeout.
+            gas_value = gas_m3(p1_payload) if p1_payload is not None else None
         except Exception as exc:
             _log.warning("gas signal read failed (%s: %s); reporting no gas reading",
                          type(exc).__name__, exc)

@@ -108,10 +108,10 @@ test("trial preserves the plan across postures, with separate actual ERE and no 
   }
   await click("Terug naar het vaste plan");
   await expect(panel).toContainText("1,75");
-  await click("Controle");
+  await click("Meetgegevens");
   await expect(panel).toContainText("Laatst bekend");
   await expect(panel).toContainText("2 registraties");
-  await click("Vergelijk");
+  await click("Terugblik");
   await expect(panel).toContainText("0,60");
   expect(writes).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import "./screenStyles";
 import { batteryPercent } from "./format";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
@@ -61,8 +62,7 @@ import { Onboarding } from "./Onboarding";
 import { HomeMoreNest } from "./HomeMoreNest";
 import { OverrideCard } from "./Override";
 import { CarCard, type CarPlanResp } from "./CarCard";
-import { CarView } from "./Car";
-import { Manage, type ManageTab, UserAccount } from "./Manage";
+import type { ManageTab } from "./Manage";
 import {
   readSessionFlag,
   SETUP_AUTO_OPENED_KEY,
@@ -79,9 +79,8 @@ import { GoLiveNudge } from "./GoLive";
 import { shouldNudgeGoLive } from "./goLiveModel";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
-import { ChatPanel } from "./ChatPanel";
-import { TradingView } from "./Trading";
-import { Insights, type Period as InsightsPeriod } from "./Insights";
+import type { Period as InsightsPeriod } from "./Insights";
+import { ScreenBoundary } from "./ScreenBoundary";
 import type { Report } from "./reportTypes";
 import { OutcomeTiles, type TileFreshness } from "./OutcomeTiles";
 import { PlanStory } from "./PlanStory";
@@ -89,7 +88,7 @@ import { homeSummary } from "./scoreCopy";
 import { MomentCard } from "./MomentCard";
 import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
 import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
-import { EnergyHome, FlowComparison } from "./EnergyHome";
+import { EnergyHome, FlowComparison, type EnergyPreview } from "./EnergyHome";
 import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
@@ -184,6 +183,13 @@ type AlertsResp = { data_quality: string; alerts: AlertItem[] };
 // view because the weekly schedule changes often and car config/insight was scattered before.
 const HomeGuide = lazy(() => import("./HomeGuide"));
 const PersonalDay = lazy(() => import("./BatteryDay"));
+// Screens beyond Today load when someone opens them, so the first visit stays small.
+const Manage = lazy(() => import("./Manage").then(m => ({ default: m.Manage })));
+const UserAccount = lazy(() => import("./Manage").then(m => ({ default: m.UserAccount })));
+const CarView = lazy(() => import("./Car").then(m => ({ default: m.CarView })));
+const Insights = lazy(() => import("./Insights").then(m => ({ default: m.Insights })));
+const TradingView = lazy(() => import("./Trading").then(m => ({ default: m.TradingView })));
+const ChatPanel = lazy(() => import("./ChatPanel").then(m => ({ default: m.ChatPanel })));
 
 type ViewName = "day" | "dashboard" | "insights" | "opportunities" | "car" | "chat" | "trading" | "manage" | "setup";
 // A route is the top-level view plus, for "manage", which sub-tab is showing. The manage tab is
@@ -1232,6 +1238,18 @@ export function App() {
   // #314: one chip. Idle tooltip is the latest /api/decision reason; grace copy is separate.
   const writingChip = liveWritingChip(status, decision?.reason ?? null);
 
+  // Shown under the time picker, never above it: a line that appears while someone drags through
+  // the day would push the house and the picker away from under their finger.
+  const previewReason = (preview: EnergyPreview) => preview.frame && band === "ok" && actLine.calm && (
+    <p className="hero-synthesis" data-testid="preview-reason">
+      {preview.frame.kind === "forecast" && preview.frame.action
+        ? actionReason(preview.frame.action, preview.frame.price, preview.livePrice)
+        : preview.frame.kind === "measured"
+          ? tr("Eerder gemeten. Kies Nu om terug te gaan.", "Recorded earlier. Choose Now to return.")
+          : tr("Verwachting op basis van het huidige plan.", "Forecast based on the current plan.")}
+    </p>
+  );
+
   return (
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
@@ -1394,7 +1412,10 @@ export function App() {
             setInsightsPeriod("month");
           }} />}
           canPreview={!!status}
-          compare={preview => status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
+          compare={preview => <>
+            {previewReason(preview)}
+            {status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
+          </>}
           moment={home && <MomentCard />}
           trip={home && !error && carSummary?.enabled ? { data:carSummary, open:()=>navigate("car"), prioritize:band==="ok" && actLine.calm } : undefined}
           facts={
@@ -1466,15 +1487,6 @@ export function App() {
               </p>}
               {synthesis && synthesis !== actLine.text && (band !== "ok" || !actLine.calm) &&
                 <p className="hero-synthesis" data-testid="hero-synthesis">{synthesis}</p>}
-              {preview.frame && band === "ok" && actLine.calm && (
-                <p className="hero-synthesis" data-testid="preview-reason">
-                  {preview.frame.kind === "forecast" && preview.frame.action
-                    ? actionReason(preview.frame.action, preview.frame.price, preview.livePrice)
-                    : preview.frame.kind === "measured"
-                      ? tr("Eerder gemeten. Kies Nu om terug te gaan.", "Recorded earlier. Choose Now to return.")
-                      : tr("Verwachting op basis van het huidige plan.", "Forecast based on the current plan.")}
-                </p>
-              )}
               {(actLine.calm || confidence?.level === "high" || trustMarkers.length > 0) &&
                 <details className="hero-why">
                   <summary>{preview.frame ? tr("Waarom nu?", "Why now?") : tr("Waarom?", "Why?")}</summary>
@@ -1507,6 +1519,7 @@ export function App() {
                 progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
                 editGoal={() => {preview.setPlaying(false); preview.setPicked(null); setControlOpen(true);}}
                 simulated={home.simulated || status.dev_mode !== "live"}/>}
+              {chartHere && previewReason(preview)}
               {demoActive && (
                 <div className="hero-demo-cta" data-testid="demo-cta">
                   <span>
@@ -1578,6 +1591,8 @@ export function App() {
 
       </div>
       </div>}
+      {/* Setup is a Manage tab: one key for both, or focus and drafts would be lost on switching. */}
+      <ScreenBoundary key={view === "setup" ? "manage" : view === "opportunities" ? "insights" : view}>
       {(view === "manage" || view === "setup") && !canManage && (
         <UserAccount tab={manageTab} user={auth.user} />
       )}
@@ -1642,6 +1657,7 @@ export function App() {
         <CarView onOpenSettings={canManage ? () => navigate("manage", "settings", "ev") : undefined}
           canOperate={canOperate} />
       )}
+      </ScreenBoundary>
 
       {view === "dashboard" && (
         <>

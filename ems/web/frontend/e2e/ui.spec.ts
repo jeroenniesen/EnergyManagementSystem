@@ -791,7 +791,8 @@ test.describe("EMS dashboard", () => {
         // flows sit collapsed in "Energie in detail".
         insights: { cards: 3, charts: 0, badges: 0, numbers: 10 },
         manage: { cards: 1, charts: 0, badges: 0, numbers: 0 },
-        car: { cards: 4, charts: 0, badges: 0, numbers: 1 },
+        // 4 → 2: battery mode and schedule sit in the collapsed "Laadinstellingen" (v0.39.0).
+        car: { cards: 2, charts: 0, badges: 0, numbers: 0 },
         chat: { cards: 1, charts: 0, badges: 1, numbers: 0 },
       } as const;
       const targets = {
@@ -842,7 +843,7 @@ test.describe("EMS dashboard", () => {
 
       await page.goto("/#car");
       await expect(page.locator('[data-testid="car-card"], [data-testid="car-card-disabled"]')).toBeVisible();
-      await inventory("car", { card: 4 });
+      await inventory("car", { card: 2 });
 
       await page.goto("/#chat");
       await inventory("chat", { card: 1, subordinate: 0 });

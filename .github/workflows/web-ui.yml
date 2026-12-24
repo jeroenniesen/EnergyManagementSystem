@@ -1,7 +1,10 @@
 name: Web UI (Playwright)
 
+# By hand on any branch, and as a gate in release.yml: a release with a failing browser test is not
+# published. Not on every PR (#645): the full suite takes several minutes.
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

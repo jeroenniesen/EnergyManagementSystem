@@ -627,3 +627,48 @@ def test_cached_finance_without_raw_is_never_overwritten_with_empty(tmp_path):
     assert after == sentinel  # byte-for-byte — no empty overwrite, no vs_auto keys persisted
     assert after.get("has_data") is True
     assert "saved_vs_auto_eur" not in after
+
+
+def test_rolling_vs_auto_reuses_completed_days_but_not_today_or_old_tariffs(tmp_path, monkeypatch):
+    # The dashboard asks every 10 s: completed days are replayed once, today every time, and a
+    # changed tariff replays everything.
+    import ems.web.api as api
+
+    db = str(tmp_path / "ems.sqlite")
+    today = datetime.now(UTC).astimezone(AMS).replace(hour=0, minute=0, second=0, microsecond=0)
+    stamps = [today - timedelta(days=d) + timedelta(hours=h) for d in (2, 1) for h in (11, 12, 13)]
+    stamps.append(today)
+
+    async def seed():
+        store = HistoryStore(db)
+        await store.init()
+        for ts in stamps:
+            iso = ts.astimezone(UTC).isoformat()
+            raw = RawSample(grid_power_w=2000.0, solar_power_w=500.0, battery_power_w=0.0,
+                            ev_power_w=0.0, soc_pct=50.0)
+            await store.record(iso, raw, reconstruct(raw))
+            await store.upsert_price_slots([(iso, 0.30)])
+        await store.close()
+
+    asyncio.run(seed())
+    app = _econ_app(db)
+    days: list[str] = []
+    real = api.day_vs_auto
+
+    def counting(*args, **kwargs):
+        days.append(kwargs["day"])
+        return real(*args, **kwargs)
+
+    past = [(today - timedelta(days=d)).date().isoformat() for d in (2, 1)]
+    now_day = today.date().isoformat()
+    with TestClient(app) as c:
+        monkeypatch.setattr(api, "day_vs_auto", counting)
+        first = c.get("/api/finance?period=day").json()["vs_auto"]
+        assert set(past) <= set(days) and now_day in days
+        days.clear()
+        assert c.get("/api/finance?period=day").json()["vs_auto"] == first
+        assert not set(past) & set(days) and now_day in days
+        days.clear()
+        app.state.application_context.settings["planner.degradation_eur_per_kwh"] = 0.5
+        c.get("/api/finance?period=day")
+        assert set(past) <= set(days)

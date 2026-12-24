@@ -118,6 +118,10 @@ jobs:
         # floated axe to 4.14 mid-flight and broke a11y on OutcomeTiles (PR #303).
         run: npm ci --no-audit --no-fund
 
+      - name: Unit tests (Vitest)
+        working-directory: ems/web/frontend
+        run: npm test
+
       - name: Build the SPA
         working-directory: ems/web/frontend
         run: npm run build
