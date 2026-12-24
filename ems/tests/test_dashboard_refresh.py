@@ -1,6 +1,8 @@
 """One request for the whole dashboard (review point 11)."""
 from __future__ import annotations
 
+import asyncio
+import time
 from datetime import date
 from zoneinfo import ZoneInfo
 
@@ -64,6 +66,30 @@ def test_one_broken_part_leaves_the_rest(client, monkeypatch):
     monkeypatch.setattr(dashboard_refresh, "_ask", broken)
     parts = client.get(URL).json()["parts"]
     assert parts["plan"] == {"status": 500} and "data" in parts["dashboard"]
+
+
+def test_a_slow_part_does_not_hold_back_the_rest(client, monkeypatch):
+    from ems.web.routes import dashboard_refresh
+
+    ask, asked = dashboard_refresh._ask, []
+
+    async def slow(request, path, query):
+        asked.append(path)
+        if path == "/api/battery":
+            await asyncio.sleep(3)
+        return await ask(request, path, query)
+
+    monkeypatch.setattr(dashboard_refresh, "_ask", slow)
+    monkeypatch.setattr(dashboard_refresh, "PART_TIMEOUT_S", 0.8)
+    began = time.monotonic()
+    parts = client.get(URL).json()["parts"]
+    assert time.monotonic() - began < 2.5
+    assert parts["battery"] == {"pending": True} and "data" in parts["dashboard"]
+    # The browser is already asking for it, so the server does not start it again.
+    asked.clear()
+    params = {"day": date.today().isoformat(), "have": "battery:wait"}
+    parts = client.get(URL, params=params).json()["parts"]
+    assert parts["battery"] == {"pending": True} and "/api/battery" not in asked
 
 
 def test_a_bad_day_is_refused(client):

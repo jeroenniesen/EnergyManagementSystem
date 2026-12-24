@@ -20,8 +20,9 @@ export function part<T>(
   };
 }
 
-/** `GET /api/dashboard/refresh`: a part without `data` is unchanged, one without `hash` failed. */
-export type RefreshAnswer = { parts: Record<string, { hash?: string; data?: unknown }> };
+/** `GET /api/dashboard/refresh`: a part without `data` is unchanged, one without `hash` failed,
+ * and a `pending` one takes too long to wait for. */
+export type RefreshAnswer = { parts: Record<string, { hash?: string; data?: unknown; pending?: boolean }> };
 
 type GetJson = (url: string, init?: RequestInit) => Promise<unknown>;
 
@@ -38,17 +39,17 @@ export function dashboardRefresh(
   { getJson, day, alive }: { getJson: GetJson; day: () => string; alive: () => boolean },
 ): () => Promise<void> {
   const shown = new Map<string, { hash: string; data: unknown }>();
+  const waiting = new Set<string>(); // slow parts, asked at their own endpoint
   let first = true;
   let bundled = true;
   let busy = false;
 
-  function askEach() {
-    for (const p of parts) {
-      getJson(p.url())
-        .then((value) => { if (alive()) p.apply(value); })
-        .catch((error) => { if (alive()) p.failed(error); });
-    }
+  function ask(p: DashboardPart) {
+    return getJson(p.url())
+      .then((value) => { if (alive()) p.apply(value); })
+      .catch((error) => { if (alive()) p.failed(error); });
   }
+  const askEach = () => { for (const p of parts) void ask(p); };
 
   return async () => {
     if (first || !bundled) {
@@ -58,7 +59,10 @@ export function dashboardRefresh(
     }
     if (busy) return;
     busy = true;
-    const have = [...shown].map(([key, value]) => `${key}:${value.hash}`).join(",");
+    const have = [
+      ...[...shown].filter(([key]) => !waiting.has(key)).map(([key, value]) => `${key}:${value.hash}`),
+      ...[...waiting].map((key) => `${key}:wait`),
+    ].join(",");
     let answer: RefreshAnswer;
     try {
       answer = await getJson(
@@ -77,6 +81,13 @@ export function dashboardRefresh(
     if (!alive()) return;
     for (const p of parts) {
       const got = answer.parts[p.key];
+      if (got?.pending) {
+        if (!waiting.has(p.key)) {
+          waiting.add(p.key);
+          void ask(p).finally(() => waiting.delete(p.key));
+        }
+        continue;
+      }
       if (got?.hash && "data" in got) shown.set(p.key, { hash: got.hash, data: got.data });
       const value = got?.hash ? shown.get(p.key) : undefined;
       if (value) {

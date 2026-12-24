@@ -47,6 +47,31 @@ describe("dashboardRefresh", () => {
     expect(t.need.mock.calls.at(-1)?.[0]).toBe(2);
   });
 
+  it("asks a slow part separately, once, and shows the rest", async () => {
+    let done: (value: unknown) => void = () => undefined;
+    let slow = false;
+    const t = setup((url) => {
+      if (url === "/api/charge-need") return slow ? new Promise((resolve) => { done = resolve; }) : 0;
+      return url.startsWith("/api/dashboard/refresh")
+        ? { parts: { plan: { hash: "a1", data: 1 }, need: { pending: true } } } : 0;
+    });
+    await t.refresh();
+    await flush();
+    slow = true;
+    t.urls.length = 0;
+    await t.refresh();
+    await t.refresh();
+    expect(t.plan).toHaveBeenLastCalledWith(1);
+    expect(t.needFailed).not.toHaveBeenCalled();
+    expect(t.urls.filter((u) => u === "/api/charge-need")).toHaveLength(1);
+    expect(t.urls.at(-1)).toContain(encodeURIComponent("need:wait"));
+    done(7);
+    await flush();
+    expect(t.need).toHaveBeenLastCalledWith(7);
+    await t.refresh();
+    expect(t.urls.filter((u) => u === "/api/charge-need")).toHaveLength(2);
+  });
+
   it("tells only the part that failed", async () => {
     const t = setup((url) => (url.startsWith("/api/dashboard/refresh")
       ? { parts: { plan: { hash: "a1", data: 1 }, need: { status: 204 } } }

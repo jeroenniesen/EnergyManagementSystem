@@ -277,6 +277,9 @@ def day_finance(
         baseline_w = grid_w + batt_w  # the meter with the battery removed
         base_cost += (max(0.0, baseline_w) * import_price
                       - max(0.0, -baseline_w) * credit) * hours / 1000.0
+        # What the samples missed in both directions is not the battery's doing: the same amount
+        # stands on both sides, so it never shows up as a saving or a loss.
+        base_cost += both_ways_kwh * (import_price - credit)
         dis_kwh = max(0.0, batt_w) * hours / 1000.0
         chg_kwh = max(0.0, -batt_w) * hours / 1000.0
         dis_priced += dis_kwh

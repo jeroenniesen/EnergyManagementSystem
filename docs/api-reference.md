@@ -191,7 +191,9 @@ The default is the last completed Monday–Sunday week.
 
 - `GET /api/dashboard/refresh?day=YYYY-MM-DD&have=part:hash,…` answers eleven dashboard endpoints
   in one request. Each part runs as its own internal request with the caller's headers, so access
-  rules are those of the endpoint. A part whose hash matches `have` comes back without `data`. The separate
+  rules are those of the endpoint. A part whose hash matches `have` comes back without `data`.
+  A part that takes longer than 1.5 s comes back as `pending`; ask its endpoint and send
+  `part:wait` until that answers. The separate
   endpoints stay available; the iPhone app uses those.
 - `GET /api/diagnostics/meter-check` returns `active`, `ready` and `days`: the last seven completed
   days calculated from power samples and from the P1 counters. `ready` means they agree on all

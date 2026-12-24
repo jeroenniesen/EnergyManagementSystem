@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
+from ems.clock import FrozenClock
 from ems.finance import day_finance
 from ems.meter_counters import quarter_grid_energy
 from ems.sources.mock import MockSource
@@ -56,6 +57,14 @@ def test_import_and_export_in_one_quarter_are_both_counted():
     assert f.import_cost_eur == pytest.approx(0.03)
     assert f.export_credit_eur == pytest.approx(0.002)
     assert f.grid_cost_eur == pytest.approx(f.import_cost_eur - f.export_credit_eur)
+    assert f.saved_eur == pytest.approx(0.0)  # the battery did nothing
+
+
+@pytest.mark.parametrize("quarter", [(0.10, 0.04), (0.05, 0.01), (0.0, 0.08)])
+def test_an_idle_battery_never_saves_or_costs_anything(quarter):
+    f = _finance(_rows([800.0, -900.0, 500.0]), {T0: quarter},
+                 export_price_model="fixed", fixed_feed_in_eur_per_kwh=0.05)
+    assert f.saved_eur == pytest.approx(0.0)
 
 
 def test_battery_saving_survives_a_meter_that_agrees():
@@ -135,7 +144,7 @@ def home(tmp_path):
     return store, today
 
 
-def _client(store, **settings):
+def _client(store, clock=None, **settings):
     prefs = SettingsStore(store.db_path)
 
     async def save():
@@ -146,7 +155,7 @@ def _client(store, **settings):
     asyncio.run(save())
     return TestClient(create_app(
         MockSource(), dry_run=True, dev_mode="mock", tz=ZoneInfo("UTC"), store=store,
-        settings_store=prefs, **NO_HISTORY_PURGE))
+        settings_store=prefs, clock=clock, **NO_HISTORY_PURGE))
 
 
 def test_comparison_says_when_it_is_ready(home):
@@ -172,3 +181,34 @@ def test_switch_changes_new_days_and_keeps_stored_ones(home):
         assert shown[day]["grid_import_kwh"] == 10.56 and shown[day]["meter_coverage"] == 1.0
         one = client.get(f"/api/finance?period=day&date={older}").json()["days"][0]
         assert one["grid_import_kwh"] == 9.6
+
+
+def test_a_day_is_not_stored_before_its_last_reading(home):
+    """Just after midnight the last quarter has no closing reading yet."""
+    store, today = home
+    day = (today - timedelta(days=1)).date().isoformat()
+
+    async def rows():
+        return await store.daily_finance_between(day, today.date().isoformat())
+
+    async def last_reading(present):
+        async with store._write_conn() as db:
+            if present:
+                await db.execute(
+                    "INSERT INTO meter_counters (ts, meter, import_kwh, export_kwh) "
+                    "VALUES (?, 'p1', ?, 7)", (today.isoformat(), 1000 + 0.11 * 9 * 288 / 3))
+            else:
+                await db.execute("DELETE FROM meter_counters WHERE ts >= ?", (today.isoformat(),))
+            await db.commit()
+
+    asyncio.run(last_reading(False))
+    # The rollup at startup would store the day; here only the page asks for it.
+    with _client(store, clock=FrozenClock(today + timedelta(minutes=1)),
+                 **{"history.money_from_meter": True}) as client:
+        for period in ("day", "month"):
+            asked = client.get(f"/api/finance?period={period}&date={day}").json()["days"]
+            assert next(d for d in asked if d["day"] == day)["provisional"] is True
+        assert asyncio.run(rows()) == []
+        asyncio.run(last_reading(True))
+        client.get(f"/api/finance?period=day&date={day}")
+        assert asyncio.run(rows())[0]["data"]["meter_coverage"] == 1.0

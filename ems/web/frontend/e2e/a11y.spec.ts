@@ -121,10 +121,7 @@ test.describe("WCAG 2.1 AA accessibility gate", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Switch to System sub-tab.
-    const systemTab = page.getByTestId("manage-tab-system");
-    if (await systemTab.isVisible().catch(() => false)) {
-      await systemTab.click();
-    }
+    await page.getByTestId("manage-tab-system").click();
     await page.waitForSelector("[data-testid='system']");
     await checkA11y(page);
   });

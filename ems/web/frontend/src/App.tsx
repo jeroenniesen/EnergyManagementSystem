@@ -1075,6 +1075,8 @@ export function App() {
       else setStrategy(prev);
       // Settings below the card holds its own copy of strategy.mode: remount it so it re-reads.
       setSettingsRevision((n) => n + 1);
+      // Drops a dashboard refresh that started before the change and still holds the old strategy.
+      setControlRevision((n) => n + 1);
     } catch {
       setStrategy(prev); // revert on any failure
     } finally {
@@ -1741,7 +1743,7 @@ export function App() {
                 the season strategy in Beheer (dashboard redesign 2026-12-13). */}
             {status && (
               <HomeMoreNest kind="manual" label={HOME_MORE_NEST.manual}>
-                <OverrideCard live={liveControl} dataQuality={alertsData?.data_quality} canOperate={canOperate} />
+                <OverrideCard live={liveControl} onChanged={() => setControlRevision((n) => n + 1)} dataQuality={alertsData?.data_quality} canOperate={canOperate} />
               </HomeMoreNest>
             )}
             {status && (

@@ -34,6 +34,10 @@ _PARTS: dict[str, tuple[str, str]] = {
     "override": ("/api/override", ""),
     "must_charge": ("/api/override/must-charge", ""),
 }
+# A part that takes longer, such as a battery that does not answer, comes back as "pending": the
+# browser asks its endpoint separately and says so with `part:wait` until that answer is in.
+PART_TIMEOUT_S = 1.5
+WAIT = "wait"
 # Not for a part: it must answer in full and uncompressed.
 _SKIP_HEADERS = frozenset({b"accept-encoding", b"if-none-match", b"if-modified-since", b"range"})
 
@@ -86,6 +90,17 @@ async def _part(request: Request, key: str, day: str, have: str | None) -> bytes
 
 def build_router() -> APIRouter:
     router = APIRouter()
+    late: set[asyncio.Task[bytes]] = set()
+
+    async def in_time(request: Request, key: str, day: str, have: str | None) -> bytes:
+        if have == WAIT:
+            return b'{"pending":true}'
+        task = asyncio.create_task(_part(request, key, day, have))
+        late.add(task)
+        task.add_done_callback(late.discard)
+        # Not cancelled when late: an endpoint may be in the middle of storing something.
+        done, _ = await asyncio.wait({task}, timeout=PART_TIMEOUT_S)
+        return task.result() if done else b'{"pending":true}'
 
     @router.get("/api/dashboard/refresh")
     async def dashboard_refresh(
@@ -94,10 +109,11 @@ def build_router() -> APIRouter:
         have: str = Query(default="", max_length=400),
     ) -> Response:
         """All dashboard reads in one answer. `have` is `part:hash,…` of what is on screen;
-        an unchanged part comes back without `data`, a failed one without `hash`."""
+        an unchanged part comes back without `data`, a failed one without `hash`,
+        and one that is still working as `pending`."""
         known = dict(item.split(":", 1) for item in have.split(",") if ":" in item)
         parts = await asyncio.gather(
-            *(_part(request, key, day, known.get(key)) for key in _PARTS))
+            *(in_time(request, key, day, known.get(key)) for key in _PARTS))
         # The parts are JSON already; joining them saves parsing and writing everything again.
         body = b",".join(
             json.dumps(key).encode() + b":" + value

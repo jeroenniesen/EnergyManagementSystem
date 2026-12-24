@@ -6526,10 +6526,12 @@ def create_app(
         out["ready"] = len(out["days"]) == METER_CHECK_DAYS and all(d["ok"] for d in out["days"])
         return out
 
-    @app.get("/api/diagnostics/meter-check")
-    async def meter_check() -> dict:
-        """Compare the money figures from power samples with the meter readings (read-only)."""
-        return await _meter_check()
+    def _finance_settled(day_end: datetime, quarters: dict | None) -> bool:
+        """May a completed day be stored for good? The reading that closes its last quarter only
+        comes in after midnight; the 00:10 rollup stores the day also without it."""
+        return (quarters is None
+                or (day_end - timedelta(minutes=15)).astimezone(UTC) in quarters
+                or _now_utc() >= day_end + timedelta(minutes=10))
 
     async def _ensure_day_finance(day_local: date_cls) -> dict:
         """Compute (or return the current-version cached) finance rollup for one LOCAL day,
@@ -6574,10 +6576,11 @@ def create_app(
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
         f["calc_v"] = _FINANCE_CALC_VERSION
-        if completed:
+        settled = completed and _finance_settled(nxt, quarters)
+        if settled:
             await _persist_daily_finance(day_label, f)
         return _with_provisional(
-            _attach_vs_auto(day_label, f, raw, price_rows), has_rollup=completed,
+            _attach_vs_auto(day_label, f, raw, price_rows), has_rollup=settled,
         )
 
     async def _finance_window(start: datetime, end: datetime, now_local: datetime) -> list[dict]:
@@ -6653,8 +6656,7 @@ def create_app(
                     ).to_dict()
                     f["calc_v"] = _FINANCE_CALC_VERSION
                     data = f
-                    needs_upsert = completed
-                    has_rollup = completed
+                    needs_upsert = has_rollup = completed and _finance_settled(nxt, quarters)
                 if day_raw:
                     vs = day_vs_auto(
                         day_raw, day_prices, day=day_label,
@@ -7729,7 +7731,8 @@ def create_app(
     app.include_router(build_verification_router(ctx, verification_service))
     app.include_router(build_battery_plan_router(battery_plan_deps))
     app.include_router(build_dashboard_refresh_router())
-    app.include_router(build_diagnostics_router(ctx, diagnostics_service))
+    app.include_router(build_diagnostics_router(
+        ctx, diagnostics_service, meter_check=_meter_check))
 
     # Unknown /api/* paths must return a JSON 404 — NOT fall through to the SPA catch-all
     # below (which would serve index.html with a 200, silently breaking API clients).

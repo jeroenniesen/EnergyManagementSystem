@@ -213,8 +213,11 @@ export function OverrideCard({
   dataQuality,
   canOperate = true,
   live,
+  onChanged,
 }: {
   live?: LiveControl;
+  // After a successful change: a refresh that started before it must not put the old state back.
+  onChanged?: () => void;
   dataQuality?: string;
   // Reader read-only mode (auth slice 2 web): manual override is an OPERATE-tier action
   // (design §5) — a reader would get 403 from the API, so the controls are hidden here rather
@@ -264,6 +267,7 @@ export function OverrideCard({
       } else {
         setState(b);
         setIntent("");
+        onChanged?.();
       }
     } catch (e) {
       setErr(String(e));
@@ -296,6 +300,7 @@ export function OverrideCard({
         throw new Error(b.detail ?? `HTTP ${r.status}`);
       } else {
         setMustCharge(b);
+        onChanged?.();
       }
     } catch (e) {
       setMcErr(String(e));
@@ -312,6 +317,7 @@ export function OverrideCard({
       const b = await r.json();
       if (!r.ok) throw new Error(b.detail ?? `HTTP ${r.status}`);
       setMustCharge(b);
+      onChanged?.();
     } catch (e) {
       setMcErr(String(e));
     } finally {
