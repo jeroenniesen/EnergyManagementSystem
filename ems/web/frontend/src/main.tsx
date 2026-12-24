@@ -11,18 +11,16 @@ import { applyTheme, readStoredTheme } from "./theme";
 // Apply the cached theme synchronously, before React paints, to avoid a wrong-theme flash.
 applyTheme(readStoredTheme());
 
-// After an upgrade, a page that was already open asks for screen files that no longer exist. Load the
-// new version once; a second failure within a minute is a real outage and shows in ScreenBoundary.
-window.addEventListener("vite:preloadError", (event) => {
+// After an upgrade, a page that was already open asks for screen files that no longer exist: load the
+// new version. Only when EMS answers, because reloading during an outage would replace the running app
+// with the browser's error page; ScreenBoundary then shows the message. At most once a minute.
+window.addEventListener("vite:preloadError", () => {
   const key = "ems.reloadedForNewVersion";
-  try {
-    if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 60_000) return;
+  void fetch("/health/live", { cache: "no-store" }).then((r) => {
+    if (!r.ok || Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 60_000) return;
     sessionStorage.setItem(key, String(Date.now()));
-  } catch {
-    return; // no storage, no way to prevent a reload loop
-  }
-  event.preventDefault();
-  location.reload();
+    location.reload();
+  }).catch(() => { /* EMS unreachable, or no storage to prevent a reload loop */ });
 });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

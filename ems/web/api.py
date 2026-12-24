@@ -365,15 +365,18 @@ async def _run_backup(store: HistoryStore, db_path: str, keep: int,
 
 
 async def _run_integrity_check(store: HistoryStore, notifier: Notifier | None = None) -> bool:
-    """Daily full database check, off the event loop. False only when damage was found: the caller
-    then skips the backup, so rotation cannot replace good snapshots with damaged ones. Reuses the
-    `store_unhealthy` key, which every client already routes. Never raises."""
+    """Daily full database check, off the event loop. False when damage was found, now or by the
+    last check that could run: the caller then skips the backup, so rotation cannot replace good
+    snapshots with damaged ones. Reuses the `store_unhealthy` key, which every client already
+    routes. Never raises."""
     try:
         ok = await asyncio.to_thread(store.integrity_check)
     except Exception:
         _log.warning("history integrity check errored (non-fatal)", exc_info=True)
-        return True
-    if ok is not False:
+        ok = None
+    if ok is None:
+        return store.last_integrity_ok is not False
+    if ok:
         return True
     if notifier is not None:
         await notifier.send(

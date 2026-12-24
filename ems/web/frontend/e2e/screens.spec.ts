@@ -24,3 +24,15 @@ test("a page from before an upgrade loads the new version by itself", async ({ p
   await expect(page.getByTestId("car-view")).toBeVisible();
   expect(blocked).toBeGreaterThan(1);
 });
+
+test("an outage while opening a screen keeps the app on the page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("nav-car")).toBeVisible();
+  await page.evaluate(() => { (window as { samePage?: boolean }).samePage = true; });
+  await page.route("**/assets/Car-*.js", route => route.abort());
+  await page.route("**/health/live", route => route.abort());
+  await page.getByTestId("nav-car").click();
+  await expect(page.getByTestId("screen-failed")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as { samePage?: boolean }).samePage)).toBe(true);
+});

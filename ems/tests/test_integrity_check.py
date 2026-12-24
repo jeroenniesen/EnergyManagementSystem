@@ -71,3 +71,30 @@ def test_a_check_that_cannot_run_is_not_damage(tmp_path):
     assert asyncio.run(_run_integrity_check(store, notifier)) is True
     assert store.last_integrity_ok is None
     assert notifier.sent == []
+
+
+def _failing_check(monkeypatch, code):
+    class _Db:
+        def execute(self, _sql):
+            exc = sqlite3.OperationalError("cannot run")
+            exc.sqlite_errorcode = code
+            raise exc
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: _Db())
+
+
+def test_an_unreadable_disk_counts_as_damage(tmp_path, monkeypatch):
+    store, notifier = _store(tmp_path), _Notifier()
+    _failing_check(monkeypatch, sqlite3.SQLITE_IOERR_READ)
+    assert asyncio.run(_run_integrity_check(store, notifier)) is False
+    assert [k for k, _ in notifier.sent] == ["store_unhealthy"]
+
+
+def test_known_damage_keeps_blocking_backups_when_a_later_check_cannot_run(tmp_path, monkeypatch):
+    store, notifier = _store(tmp_path, damaged=True), _Notifier()
+    assert asyncio.run(_run_integrity_check(store, notifier)) is False
+    _failing_check(monkeypatch, sqlite3.SQLITE_BUSY)
+    assert asyncio.run(_run_integrity_check(store, notifier)) is False

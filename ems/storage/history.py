@@ -1041,16 +1041,21 @@ class HistoryStore:
 
     def integrity_check(self) -> bool | None:
         """Full read-only `PRAGMA integrity_check`, remembered for `integrity_probe`. Blocking:
-        call it off the event loop. None = could not run (a busy file is not a damaged one)."""
+        call it off the event loop. None = could not run (a busy file is not a damaged one);
+        a file the disk cannot read back counts as damage."""
         try:
             with closing(sqlite3.connect(
                 f"file:{self.db_path}?mode=ro", uri=True, timeout=30.0,
             )) as db:
                 row = db.execute("PRAGMA integrity_check(1)").fetchone()
             ok = bool(row and row[0] == "ok")
-        except sqlite3.OperationalError:
-            _log.warning("history integrity check could not run", exc_info=True)
-            return None
+        except sqlite3.OperationalError as exc:
+            # The low byte is the primary code; the rest says which kind of I/O error it was.
+            if ((exc.sqlite_errorcode or 0) & 0xFF) != sqlite3.SQLITE_IOERR:
+                _log.warning("history integrity check could not run", exc_info=True)
+                return None
+            _log.error("history integrity check hit a disk error", exc_info=True)
+            ok = False
         except sqlite3.DatabaseError:
             _log.error("history integrity check failed", exc_info=True)
             ok = False
