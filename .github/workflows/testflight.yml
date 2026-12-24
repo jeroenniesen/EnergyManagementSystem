@@ -98,6 +98,23 @@ jobs:
             exit 1
           fi
 
+      # Run before provisioning. Use a disposable device because the test clears
+      # the simulated server. A skipped or renamed test must also stop the upload.
+      - name: Verify Duo cold launch (Release)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl create "EMS-Duo-${GITHUB_RUN_ID}" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max)
+          trap 'xcrun simctl delete "$device"' EXIT
+          xcodebuild test -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:EMSControlUITests/DemoModeUITests/testDuoDashboardColdLaunch \
+            -resultBundlePath "$RUNNER_TEMP/DuoLaunch.xcresult" CODE_SIGNING_ALLOWED=NO
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/DuoLaunch.xcresult" |
+            python3 -c 'import json, sys
+          if json.load(sys.stdin)["passedTests"] != 1:
+              sys.exit("The Duo cold launch test did not run successfully")'
+
       - name: Write API key
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
