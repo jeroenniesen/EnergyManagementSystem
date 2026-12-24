@@ -5,6 +5,7 @@ import Foundation
 public struct HomeWeek: Sendable {
     public let count: Int
     public let grid: Double?
+    public let buy, credit, wear, baseline: Double?
     public let saved: Double?
     public let provisional: Bool
     public let partial: Bool
@@ -14,18 +15,23 @@ public struct HomeWeek: Sendable {
         let week = days.suffix(7)
         let priced = week.filter { $0.hasData && $0.gridCostEur?.isFinite == true && $0.savedEur?.isFinite == true }
         func sum(_ key: KeyPath<FinanceDay, Double?>) -> Double? {
-            guard !priced.isEmpty else { return nil }
+            guard !priced.isEmpty, priced.allSatisfy({ $0[keyPath: key]?.isFinite == true }) else { return nil }
             return (priced.compactMap { $0[keyPath: key] }.reduce(0, +) * 100).rounded() / 100
         }
         dates = Set(week.map(\.day))
         count = priced.count
         grid = sum(\.gridCostEur)
+        buy = sum(\.importCostEur)
+        credit = sum(\.exportCreditEur)
+        wear = sum(\.batteryCostEur)
+        baseline = sum(\.baselineCostEur)
         saved = sum(\.savedEur)
         provisional = priced.contains { $0.provisional == true }
         partial = priced.contains { ($0.priceCoverage ?? 1) < 1 || ($0.sampleCoverage ?? 1) < 1 }
     }
 
     public struct Departure: Sendable {
+        public let session: CarComparison.Session
         public let time: Date
         public let target: Double
         public let confirmed: Date?
@@ -53,7 +59,7 @@ public struct HomeWeek: Sendable {
             guard row.matched == true, let time = ISOTimestamp.parse(row.departure), time <= now,
                   dates.contains(dateKey(time, calendar: calendar)) else { return nil }
             let first = row.reached.flatMap(ISOTimestamp.parse).flatMap { $0 <= now ? $0 : nil }
-            return Departure(time: time, target: row.target, confirmed: first)
+            return Departure(session: row, time: time, target: row.target, confirmed: first)
         }.sorted { $0.time > $1.time }
     }
 }

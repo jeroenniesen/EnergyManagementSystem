@@ -64,6 +64,7 @@
 		A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E410739D2A3710496D0625 /* DashboardView.swift */; };
 		45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A941161F704741AAA5292F /* MyDayView.swift */; };
 		B8162F772EE641AE9F641C4A /* HomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8A941161F704741AAA5292F /* HomeGuide.swift */; };
+		C9162F772EE641AE9F641C4A /* WeekReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9A941161F704741AAA5292F /* WeekReview.swift */; };
 		FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */; };
 		715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */; };
 		FE798E8F41F9BB658DC98D17 /* GoalProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */; };
@@ -224,6 +225,7 @@
 		78E410739D2A3710496D0625 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		90A941161F704741AAA5292F /* MyDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
 		B8A941161F704741AAA5292F /* HomeGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeGuide.swift; sourceTree = "<group>"; };
+		C9A941161F704741AAA5292F /* WeekReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekReview.swift; sourceTree = "<group>"; };
 		B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDaySheet.swift; sourceTree = "<group>"; };
 		DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdPlanView.swift; sourceTree = "<group>"; };
 		B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalProgressView.swift; sourceTree = "<group>"; };
@@ -426,6 +428,7 @@
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
 				90A941161F704741AAA5292F /* MyDayView.swift */,
 				B8A941161F704741AAA5292F /* HomeGuide.swift */,
+				C9A941161F704741AAA5292F /* WeekReview.swift */,
 				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
 				DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */,
 				B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */,
@@ -769,6 +772,7 @@
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
 				45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */,
 				B8162F772EE641AE9F641C4A /* HomeGuide.swift in Sources */,
+				C9162F772EE641AE9F641C4A /* WeekReview.swift in Sources */,
 				FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */,
 				715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */,
 				FE798E8F41F9BB658DC98D17 /* GoalProgressView.swift in Sources */,

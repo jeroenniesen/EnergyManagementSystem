@@ -8,7 +8,7 @@ from datetime import UTC, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from ems.charge_profile import MAX_RECORDS, active_median, installation, profile
 from ems.charger_monitor import MAX_AGE
@@ -26,6 +26,26 @@ from ems.trial_evidence import (
 ACTIVE_KEY = "car.tibber.active.v1"
 KEY = "car.tibber.comparisons.v1"
 GAP = timedelta(minutes=7)
+# A seven-day plan may begin partway into a quarter. Two such spans cover
+# a rolling review week even if its first departure started a week earlier.
+MAX_QUARTERS = 7 * 96 + 1
+
+
+class Quarter(BaseModel):
+    """Aggregated evidence from the original scoring pass, never reconstructed."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    start: AwareDatetime
+    end: AwareDatetime
+    buy: float
+    sell: float
+    home_net_kwh: float
+    measured_kwh: float
+    planned_kwh: float
+    measured_priced_kwh: float
+    planned_priced_kwh: float
+    measured_eur: float
+    planned_eur: float
 
 
 class Result(BaseModel):
@@ -55,6 +75,7 @@ class Result(BaseModel):
     restored: bool = False
     measured_windows: list[Span] | None = None
     planned_windows: list[Span] | None = None
+    quarters: list[Quarter] | None = Field(default=None, max_length=MAX_QUARTERS)
 
 
 def result(run, reason=None, **values):
@@ -199,11 +220,24 @@ def score(run, rows, delivered_wh):
     # since a change from export to import also changes the tariff.
     common = min(energy)
     lanes = [[], []]
+    buckets = {}
     for a, until, factor, base, car, planned, buy, sell, sun in intervals:
+        key = floor(a)
+        if key not in buckets:
+            buckets[key] = dict(start=a, buy=buy, sell=sell, home_net_kwh=0.0)
+        bucket = buckets[key]
+        bucket["home_net_kwh"] += base * factor
+        bucket["end"] = until
         for i, watts in enumerate((car, planned)):
             power = watts * common / energy[i]
             net = base + power
-            cost[i] += factor * net * (buy if net >= 0 else sell)
+            amount = factor * net * (buy if net >= 0 else sell)
+            cost[i] += amount
+            lane = "planned" if i else "measured"
+            bucket[lane + "_eur"] = bucket.get(lane + "_eur", 0) + amount
+            bucket[lane + "_kwh"] = bucket.get(lane + "_kwh", 0) + factor * watts
+            priced = lane + "_priced_kwh"
+            bucket[priced] = bucket.get(priced, 0) + factor * power
             direct = min(power, max(0, -base), max(0, sun))
             solar[i] += factor * direct
             if watts > 150 and len(lanes[i]) <= 96:
@@ -225,6 +259,7 @@ def score(run, rows, delivered_wh):
         planned_kwh=forecast,
         measured_eur=cents(cost[0]),
         planned_eur=cents(cost[1]),
+        quarters=list(buckets.values()) if len(buckets) <= MAX_QUARTERS else None,
         measured_solar=solar[0],
         planned_solar=solar[1],
         measured_windows=lanes[0] if len(lanes[0]) <= 96 else None,
@@ -270,7 +305,7 @@ class ParallelTrial:
             self.recent, now, installation(ctx, monitor), getattr(monitor, "archive", ())
         )
 
-    def summary(self, report=None, *, now=None, scope=None, archive=True):
+    def summary(self, report=None, *, now=None, scope=None, archive=True, review=False):
         run = self.active
         active = None
         if run and run["epoch"] is not None:
@@ -286,10 +321,13 @@ class ParallelTrial:
             if now is not None:
                 row["age_days"] = (now - stamp(row["departure"])).days
                 row["matched"] = bool(origin and origin == scope)
-            if len(sessions) >= 4:
+            details = review and archive and row.get("matched")
+            if not details:
+                row.pop("quarters", None)
+            if len(sessions) >= 4 and not details:
                 row.pop("measured_windows", None)
                 row.pop("planned_windows", None)
-            elif report:
+            elif report and len(sessions) < 4:
                 row["receipt"] = receipt(row, report)
             row.pop("plug_start", None)
             sessions.append(row)
@@ -460,6 +498,13 @@ class ParallelTrial:
             record,
             *(r for r in self.recent if stamp(r["departure"]) != stamp(record["departure"])),
         ][:MAX_RECORDS]
+        # Older sessions keep their original totals. Do not retain an unbounded
+        # second time series or include it in regular dashboard polling.
+        remaining = 2 * MAX_QUARTERS
+        for index, row in enumerate(recent):
+            remaining -= len(row.get("quarters") or ())
+            if remaining < 0 and row.get("quarters"):
+                recent[index] = dict(row, quarters=None)
         await storage.set_many({KEY: recent}, remove=(ACTIVE_KEY,))
         self.recent = recent
         self.active = None

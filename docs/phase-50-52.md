@@ -35,7 +35,7 @@ Noteer 1 bij zelfstandig succes, 0 na hulp of een fout en laat niet-toepasselijk
 
 ## Fase 51 · Bedragen kunnen narekenen
 
-Voorbereiding voor de volgende uitwerking. Laat vanuit een bedrag de datum, meetperiode en berekening zien. Vandaag geeft de actie, Mijn dag verklaart het besluit, Inzichten vergelijkt periodes en de assistent legt dezelfde cijfers in gewone taal uit.
+Open **Inzichten → Je week in detail** of **Vandaag → Wegwijs → Je week**. Kies een dag in de grafiek of open de weekberekening. **Hoe is dit berekend?** toont inkoop en teruglevering als beide bedragen voor alle meegetelde dagen beschikbaar zijn. Oudere opgeslagen dagtotalen kunnen die uitsplitsing missen. EMS laat deze bedragen intact. Een afrondingsverschil staat apart.
 
 - De gids gebruikt `GET /api/finance?period=week&rolling=true`. Van de laatste zeven huisdatums tellen voor beide totalen alleen dagen mee met `has_data` en zowel `grid_cost_eur` als `saved_eur`. Tel de afgeronde dagbedragen op. Laat voorlopige dagen en gedeeltelijke dekking zichtbaar. Reken een gat nooit door als nul.
 - [Dagberekening](../ems/finance.py) vergelijkt dezelfde geprijsde perioden met hetzelfde verbruik en dezelfde zon zonder thuisaccu. Teruglevering is al verrekend. Slijtage telt één keer per geleverde kWh. Vaste kosten vallen weg in het verschil. Voorbeeld met fictieve bedragen. € 2,25 zonder accu min € 0,38 netkosten en € 0,05 slijtage geeft € 1,82 geschat voordeel. € 1,75 min € 2,00 en € 0,10 geeft € 0,35 extra kosten.
@@ -44,7 +44,13 @@ Voorbereiding voor de volgende uitwerking. Laat vanuit een bedrag de datum, meet
 
 ## Fase 52 · Wat gebeurde er bij het laden?
 
-Voorbereiding voor een vergelijking met praktijkmetingen. Gebruik uitsluitend het [plan dat vooraf vastlag](../ems/tibber_trial.py) en de bijbehorende gemeten sessie. Een achteraf herberekend plan mag geen eerdere voorspelling vervangen. De gemeten sessie alleen vertelt niet welke planning Tibber gebruikte.
+Kies een zichtbaar vertrek in de week of open **Auto → Terugblik → Bekijk in de week** voor een geselecteerde sessie. De week eindigt dan op de lokale vertrekdatum. EMS gebruikt het [plan dat vooraf vastlag](../ems/tibber_trial.py) en de bijbehorende gemeten sessie. De gemeten sessie alleen vertelt niet welke planning Tibber gebruikte. Tibber blijft verantwoordelijk voor het laden.
+
+**Vergelijk de laaduren** toont de oorspronkelijke hoeveelheden en de kWh waarmee de twee bedragen zijn berekend. EMS gebruikt voor beide patronen het kleinste totale laadvolume en houdt het overige nettoverbruik van de woning per meetinterval gelijk. De som van de kosten over de onderliggende meetintervallen bepaalt het kwartierbedrag. Binnen één kwartier kan het huis zowel afnemen als terugleveren.
+
+De normale dashboardaanvraag bevat geen kwartierdetails. Alleen met bedieningsrechten geeft `GET /api/car/plan?review=true` deze terug voor de bijpassende installatie. Nieuwe vergelijkbare sessies delen een lokaal budget van 1.346 kwartieren, met maximaal 673 per sessie. Als de details ontbreken toont EMS de beschikbare tijdvakken of een melding. EMS reconstrueert oude ritten niet. De Joulo-schatting bij een rit bevestigt geen uitbetaling en telt niet mee als besparing.
+
+### Praktijkcontrole
 
 - Kijk per installatie naar gekoppelde, zichtbare sessies met een verstreken vertrek op een van de zeven huisdatums. Beperkte lezers kunnen een korter archief zien. Dagbedragen en vertrekzekerheid hebben een eigen noemer.
 - Toon doel, oorspronkelijk vertrek, eerste tijdige bevestiging en eventuele ontbrekende metingen. Een eerste bevestiging na de deadline laat de accustand bij vertrek open. De huidige registratie verwerkt metingen tot het einde van de sessie. Onderzoek apart of een latere bevestiging beschikbaar is. Ken geen fictieve tijd toe.

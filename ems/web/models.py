@@ -257,6 +257,8 @@ class ReportResponse(APIResponseModel):
 
 
 class FinanceDay(APIResponseModel):
+    import_cost_eur: float | None = None
+    export_credit_eur: float | None = None
     day: str | None = None
     has_data: bool | None = None
     price_coverage: float | None = None

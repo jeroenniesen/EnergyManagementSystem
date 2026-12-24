@@ -5,6 +5,22 @@ import XCTest
 // GET /api/car/plan is progressive (see ems/tests/test_car_plan_api.py): `enabled:false`,
 // `needs_anchor`, `needs_schedule`, and the full plan. All four must decode tolerantly.
 final class CarPlanSnapshotTests: XCTestCase {
+    func testReviewRequiresACompleteSplitAndKeepsSignedCredits() throws {
+        let days = try JSONDecoder.ems.decode([FinanceDay].self, from: Data(#"""
+        [
+          {"day":"2026-03-28","has_data":true,"grid_cost_eur":2,"import_cost_eur":1.95,"export_credit_eur":-0.05,"battery_cost_eur":0.1,"baseline_cost_eur":1.75,"saved_eur":-0.35},
+          {"day":"2026-03-29","has_data":true,"grid_cost_eur":0,"saved_eur":0}
+        ]
+        """#.utf8))
+        let first = HomeWeek([days[0]])
+        XCTAssertEqual(first.buy, 1.95)
+        XCTAssertEqual(first.credit, -0.05)
+        XCTAssertEqual(first.baseline, 1.75)
+        XCTAssertEqual(first.wear, 0.1)
+        XCTAssertNil(HomeWeek(days).buy)
+        XCTAssertEqual(HomeWeek(days).saved, -0.35)
+    }
+
     func testHomeWeekUsesMatchingDaysAndPreservesLosses() throws {
         let days = try JSONDecoder.ems.decode([FinanceDay].self, from: Data(#"""
         [
@@ -28,7 +44,8 @@ final class CarPlanSnapshotTests: XCTestCase {
         {"enabled":true,"time_zone":"Europe/Amsterdam","parallel":{
           "declared":true,"tracking":true,"source":"tibber","balancing":true,"meter":true,"reader":true,
           "sessions":[
-            {"matched":true,"departure":"2026-03-28T23:10:00Z","reached":"2026-03-28T23:10:00Z","target":80},
+            {"matched":true,"departure":"2026-03-28T23:10:00Z","reached":"2026-03-28T23:10:00Z","target":80,
+             "quarters":[{"start":"2026-03-28T23:00:00Z","end":"2026-03-28T23:10:00Z","buy":0.3,"sell":0.2,"measured_kwh":1,"planned_kwh":1,"measured_eur":0.42,"planned_eur":0.42}]},
             {"matched":true,"departure":"2026-03-29T05:00:00Z","reached":"2026-03-29T05:10:00Z","target":75},
             {"matched":false,"departure":"2026-03-29T05:00:00Z","target":80},
             {"matched":true,"departure":"2026-03-29T06:00:00Z","target":80},
@@ -40,6 +57,8 @@ final class CarPlanSnapshotTests: XCTestCase {
         XCTAssertEqual(HomeWeek.calendar(car).component(.hour, from: now), 7)
         XCTAssertEqual(trips.map { $0.onTime }, [false, true])
         XCTAssertEqual(trips.first?.target, 75)
+        XCTAssertNil(trips.first?.session.quarters)
+        XCTAssertEqual(trips.last?.session.quarters?.first?.measuredKwh, 1)
     }
 
     func testSkippedDepartureDoesNotRequestANewReading() throws {

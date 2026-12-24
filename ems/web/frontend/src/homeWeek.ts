@@ -4,6 +4,10 @@ export type WeekDay = {
   day: string;
   has_data: boolean;
   grid_cost_eur?: number | null;
+  import_cost_eur?: number | null;
+  export_credit_eur?: number | null;
+  baseline_cost_eur?: number | null;
+  battery_cost_eur?: number | null;
   saved_eur?: number | null;
   provisional?: boolean;
   price_coverage?: number | null;
@@ -40,7 +44,7 @@ export function confirmedTrips(trial: Parallel | undefined, dates: Set<string>, 
     if (!row.matched || !(departure <= now) || !dates.has(homeDate(departure, zone))) return [];
     const first = row.reached ? new Date(row.reached) : null;
     const confirmed = first && first <= now ? first : null;
-    return [{departure, confirmed, target:row.target, onTime:!!confirmed && confirmed <= departure}];
+    return [{session:row, departure, confirmed, target:row.target, onTime:!!confirmed && confirmed <= departure}];
   }).sort((a,b) => b.departure.getTime() - a.departure.getTime());
 }
 
@@ -48,9 +52,10 @@ export function homeWeek(days: WeekDay[]) {
   // Both figures must cover exactly the same days. Round the sum of daily cents.
   const week = days.slice(-7);
   const priced = week.filter(d => d.has_data && Number.isFinite(d.grid_cost_eur) && Number.isFinite(d.saved_eur));
-  const sum = (field:"grid_cost_eur"|"saved_eur") => priced.length
+  const sum = (field:"grid_cost_eur"|"saved_eur"|"import_cost_eur"|"export_credit_eur"|"baseline_cost_eur"|"battery_cost_eur") => priced.length && priced.every(d=>Number.isFinite(d[field]))
     ? Math.round(priced.reduce((n,d) => n + d[field]!, 0)*100)/100 : null;
   return {count:priced.length, grid:sum("grid_cost_eur"), saved:sum("saved_eur"),
+    buy:sum("import_cost_eur"), credit:sum("export_credit_eur"), wear:sum("battery_cost_eur"), baseline:sum("baseline_cost_eur"),
     partial:priced.some(d=>(d.price_coverage ?? 1)<1 || (d.sample_coverage ?? 1)<1),
     provisional:priced.some(d=>d.provisional), dates:new Set(week.map(d=>d.day))};
 }

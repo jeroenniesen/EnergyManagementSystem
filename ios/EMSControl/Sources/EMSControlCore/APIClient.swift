@@ -211,8 +211,8 @@ public struct APIClient: Sendable {
         return try await get("api/car/plan?" + (query.percentEncodedQuery ?? ""), as: CarJourney.Forecast.self)
     }
 
-    public func fetchCarPlan() async throws -> CarPlanSnapshot {
-        var plan = try await get("api/car/plan", as: CarPlanSnapshot.self)
+    public func fetchCarPlan(review: Bool = false) async throws -> CarPlanSnapshot {
+        var plan = try await get(review ? "api/car/plan?review=true" : "api/car/plan", as: CarPlanSnapshot.self)
         plan.charger?.receivedAt = Date()
         plan.installationCheck?.receivedAt = Date()
         return plan
@@ -261,8 +261,9 @@ public struct APIClient: Sendable {
         try await get("api/savings/since-install", as: SinceInstallSnapshot.self)
     }
 
-    public func recentWeek() async throws -> FinanceSnapshot {
-        try await get("api/finance?period=week&rolling=true", as: FinanceSnapshot.self)
+    public func recentWeek(ending: Date? = nil, calendar: Calendar = .current) async throws -> FinanceSnapshot {
+        let anchor = ending.map { "&date=" + HomeWeek.dateKey($0, calendar: calendar) } ?? ""
+        return try await get("api/finance?period=week&rolling=true" + anchor, as: FinanceSnapshot.self)
     }
 
     public func fetchFinance(period: InsightsPeriod = .day, anchor: String? = nil) async throws -> FinanceSnapshot {

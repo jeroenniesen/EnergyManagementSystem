@@ -11,6 +11,7 @@ import { Icon, type IconName } from "./icons";
 import day from "./assets/home/day.webp";
 import night from "./assets/home/night.webp";
 import "./homeGuide.css";
+import { ReviewButton } from "./ReviewButton";
 
 export type GuidePage = "start" | "roles" | "today" | "help" | "week";
 type Props = {
@@ -59,7 +60,7 @@ function Week({car}:{car?:CarPlanResp}) {
   if(days === undefined)return <p role="status">{tr("Week ophalen…","Loading week…")}</p>;
   if(days === null)return <><p role="status">{tr("Week niet beschikbaar.","Week unavailable.")}</p>
     <button onClick={()=>retry(n=>n+1)}>{tr("Opnieuw proberen","Retry")}</button></>;
-  return <GuideWeek days={days} car={car}/>;
+  return <><GuideWeek days={days} car={car}/><ReviewButton/></>;
 }
 
 export default function HomeGuide({page,change,car,grid,battery,solar,soc,dryRun,manual,settings,openCar,siteZone}:Props) {

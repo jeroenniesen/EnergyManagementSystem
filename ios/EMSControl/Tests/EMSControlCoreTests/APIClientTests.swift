@@ -1060,6 +1060,9 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(response.plan?.deadlines.first?.minPct, 80)
         XCTAssertEqual(response.car?.id, "tesla-model-y-long-range")
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/car/plan")
+        XCTAssertNil(transport.lastRequest?.url?.query)
+        _ = try await client.fetchCarPlan(review: true)
+        XCTAssertEqual(transport.lastRequest?.url?.query, "review=true")
         XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
         XCTAssertEqual(transport.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer abc123")
     }

@@ -2088,6 +2088,7 @@ public struct FinanceSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct FinanceDay: Codable, Equatable, Identifiable, Sendable {
+    public var importCostEur, exportCreditEur: Double?
     public let day: String
     public let hasData: Bool
     public let priceCoverage: Double?
@@ -2276,6 +2277,13 @@ public struct CarJourney: Codable, Equatable, Sendable {
 }
 
 public struct CarComparison: Codable, Equatable, Sendable {
+    public struct Quarter: Codable, Equatable, Sendable, Identifiable {
+        public var homeNetKwh: Double?
+        public var measuredPricedKwh, plannedPricedKwh: Double?
+        public let start, end: String
+        public let buy, sell, measuredKwh, plannedKwh, measuredEur, plannedEur: Double
+        public var id: String { start }
+    }
     public struct Profile: Codable, Equatable, Sendable {
         public let days, minimum, reviewMinimum, departures, comparable, samples, sessions: Int
         public let wallKwh, packKwh: Double?
@@ -2334,6 +2342,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let start, reached, levelAt: String?
         public let levelPct, chargerKwh: Double?
         public let measuredWindows, plannedWindows: [Span]?
+        public var quarters: [Quarter]?
         public let restored: Bool?
         public let receipt: Receipt?
         public var comparable: Bool { reason == nil && measuredEur != nil && plannedEur != nil }

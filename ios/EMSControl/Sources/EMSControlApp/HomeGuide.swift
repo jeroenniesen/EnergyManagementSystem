@@ -162,6 +162,7 @@ private struct GuideContent: View {
                     next(.today)
                 case .week:
                     GuideWeek(car: car).id(store.connectionRevision)
+                    WeekReviewButton()
                 }
             }
         }

@@ -1,11 +1,47 @@
 import { afterEach, expect, test } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Parallel } from "./CarTrial";
+import type { Parallel, Session } from "./CarTrial";
+import { Bill, Comparison, WeekContent } from "./WeekReview";
 import { confirmedTrips, homeHour, homeWeek } from "./homeWeek";
 import { setLangForTests } from "./i18n";
 import HomeGuide, { GuideWeek } from "./HomeGuide";
 
 afterEach(()=>setLangForTests("nl"));
+
+test("show signed credits, losses and incomplete historical splits",()=>{
+  const day={day:"2026-03-29",has_data:true,baseline_cost_eur:1.75,grid_cost_eur:2,
+    import_cost_eur:1.95,export_credit_eur:-0.05,battery_cost_eur:0.1,saved_eur:-0.35};
+  const html=renderToStaticMarkup(<Bill days={[day]}/>);
+  expect(html).toContain("extra kosten");
+  expect(html).toContain("−€ 0,05");
+  expect(html).not.toContain("Afrondingsverschil");
+  const legacy={...day,day:"2026-03-30",export_credit_eur:null};
+  expect(homeWeek([day,legacy])).toMatchObject({credit:null,saved:-0.7});
+  const noCar=renderToStaticMarkup(<WeekContent data={{days:[day,legacy],car:{enabled:false,soc:null,plan:null}}}/>);
+  expect(noCar).not.toContain("Tibber");
+  expect(noCar).toContain("uitsplitsing");
+});
+
+test("show the frozen comparison separately from a reward and skip unsupported comparisons",()=>{
+  const session={departure:"2026-03-29T05:00:00Z",target:80,reason:null,
+    reached:"2026-03-29T05:01:00Z",measured_eur:1.1,planned_eur:0.9,receipt:{fee:44},
+    quarters:[{start:"2026-03-29T04:45:00Z",end:"2026-03-29T05:00:00Z",
+      buy:0.3312,sell:-0.05,home_net_kwh:0.5,measured_kwh:1,planned_kwh:1.04,
+      measured_priced_kwh:1,planned_priced_kwh:1,measured_eur:0.5,planned_eur:0.5}]} as Session;
+  const html=renderToStaticMarkup(<Comparison r={session} zone="Europe/Amsterdam"/>);
+  expect(html).toContain("Stand bij vertrek onbekend");
+  expect(html).toContain("0,20 goedkoper");
+  expect(html).toContain("0,3312");
+  expect(html).toContain("1,04 kWh");
+  expect(html).toContain("1 kWh / 1 kWh");
+  const future=renderToStaticMarkup(<Comparison r={{...session,reached:"2099-01-01T04:30:00Z"}} zone="Europe/Amsterdam"/>);
+  expect(future).not.toContain("Eerst bevestigd");
+  expect(html).toContain("0,44");
+  const excluded=renderToStaticMarkup(<Comparison r={{...session,reason:"limit"}} zone="Europe/Amsterdam"/>);
+  expect(excluded).toContain("netgrens");
+  expect(excluded).not.toContain("goedkoper");
+  expect(excluded).not.toContain("0,3312");
+});
 
 const now = new Date("2026-03-29T05:30:00Z");
 const zone = "Europe/Amsterdam";
