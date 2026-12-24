@@ -16,6 +16,8 @@
 
 Zie de [uitwerking van fase 50 t/m 52](phase-50-52.md), het [scoreblad voor de gebruiksproef](phase-50-pilot.csv) en de [installatiecheck voor de Peblar](peblar-commissioning.md).
 
+Vervolg na v0.40.0 · De [laadproef van fase 53](phase-53.md) en de [voorbereiding van de verkoopproef](phase-54-pilot.md) lopen parallel. De simulatie stuurt geen apparaten aan. De beslissing over de laadregelaar blijft apart.
+
 ## Van dagelijks gebruik naar een zelfstandig huishouden
 
 | Fase | Wat we gaan maken | Hoe we het toetsen |
@@ -25,6 +27,15 @@ Zie de [uitwerking van fase 50 t/m 52](phase-50-52.md), het [scoreblad voor de g
 | **57 · Proactieve assistent** | De assistent verklaart afwijkend verbruik, laadkeuzes en tegenvallende besparingen. Een bewoner kan een eerder vertrek verkennen. | Volg elk antwoord terug naar metingen en berekeningen. Test ook ontbrekende gegevens en controleer dat een verkenning geen opdracht uitvoert. |
 | **58 · Apple-ecosysteem** | Widgets voor begin- en toegangsscherm, Live Activities, Dynamic Island op geschikte toestellen, Siri, App Intents, Apple Watch en interactieve meldingen. | Open vanuit elk ondersteund oppervlak de juiste rit of het juiste doel. Controleer actualiteit, toegangsrechten en privacy op een vergrendeld toestel. |
 | **59 · Installatie zonder technische kennis** | De bewoner controleert vooraf de compatibiliteit, ontdekt ondersteunde apparaten en bevestigt uitgelezen instellingen in Mijn huis. Merkspecifieke adapters, zelfdiagnose en begeleid herstel ondersteunen de installatie. | Laat een nieuwe gebruiker een ondersteunde installatie afronden, een onderbroken koppeling hervatten en een ontbrekend apparaat handmatig toevoegen. Test ook een huis zonder laadpaal. |
+
+### Fase 56 · Mijn huis en mijn auto herkennen
+
+Later inplannen bij de visuele afwerking. Dit heeft geen prioriteit voor de laadproef of de verkoopproef.
+
+- **Huis** · Kies uit appartement, rijtjeshuis, rijtjeshuis (hoek), vrijstaand (klein), vrijstaand (middel) en vrijstaand (groot). Kies de kleur van het huis afzonderlijk.
+- **Auto** · Kies klein, middel, groot of extra groot en een eigen autokleur. Gebruik dezelfde auto op de oprit en op de autopagina.
+- **Ontwerprichting** · Verken een eigen, eventueel abstractere illustratiestijl met de personalisatie in Tibber als referentie. Toon het resultaat direct in een voorbeeld en bied de huidige illustratie als standaard aan.
+- **Acceptatie** · De keuze geldt voor web, iOS en alle Duo-standen. Controleer dag en nacht, contrast, animaties en aansluitpunten van de energiestromen. Houd de visuele keuze los van de technische huisconfiguratie, het voertuigmodel, de capaciteit en de laadplanning. Een huishouden zonder auto houdt een passend beeld.
 
 ## Kwaliteitsdoelen
 
