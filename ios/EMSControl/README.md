@@ -48,10 +48,14 @@ Run the dashboard tests in Release on a dedicated iOS 27.1+ simulator before sen
 a build to TestFlight. The Release simulator app uses the Duo's 1008 KiB main stack.
 The default simulator stack hid a crash while SwiftUI built the house and timeline.
 Device builds use the system default. The tests clear the simulator's saved server.
+The cold launch test starts in landscape twice, once with the shared house card
+and once with a custom card order. Both launches must run on a wide simulator.
+Rotating a running app can miss this crash.
 
 ```bash
 xcodebuild -project EMSControl.xcodeproj -scheme EMSControl -configuration Release \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro Max' -parallel-testing-enabled NO \
+  -only-testing:EMSControlUITests/DemoModeUITests/testDuoDashboardColdLaunch \
   -only-testing:EMSControlUITests/DemoModeUITests/testHouseFollowsBatterySteps \
   -only-testing:EMSControlUITests/DemoModeUITests/testOpenDuoHouseAndDayShareOneCard \
   -only-testing:EMSControlUITests/DemoModeUITests/testTabletopKeepsViewsAndControlsAcrossTheFold test

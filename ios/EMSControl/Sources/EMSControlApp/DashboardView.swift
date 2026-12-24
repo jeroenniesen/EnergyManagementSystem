@@ -273,31 +273,40 @@ struct DashboardView: View {
         case let .columns(columns):
             ScrollView {
                 VStack(spacing: 16) {
+                    // Keep the house and each column in separate view bodies. Building
+                    // both column values here exhausts the Duo stack on a cold launch,
+                    // even when the house in the leading column is hidden.
                     if decisionsAtHome {
-                        wideHouse(snapshot, columns: columns, channel: channel, time: time)
+                        DashboardPanel {
+                            wideHouse(snapshot, columns: columns, channel: channel, time: time)
+                        }
                     }
                     columns.arrange {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if !decisionsAtHome {
-                                houseStatus(snapshot, separateDetail: true)
-                            } else if let change = snapshot.exportChange, change.isVisibleOnHome {
-                                SalderingCard(change: change, theme: theme).dashboardCard(theme)
+                        DashboardPanel {
+                            VStack(alignment: .leading, spacing: 16) {
+                                if !decisionsAtHome {
+                                    houseStatus(snapshot, separateDetail: true)
+                                } else if let change = snapshot.exportChange, change.isVisibleOnHome {
+                                    SalderingCard(change: change, theme: theme).dashboardCard(theme)
+                                }
+                                priceNow
+                                systemLink
+                                dayGlance(snapshot, collapsible: energyFrames.count > 1)
                             }
-                            priceNow
-                            systemLink
-                            dayGlance(snapshot, collapsible: energyFrames.count > 1)
+                            .padding(.leading, 16)
+                            .padding(.trailing, 8)
                         }
-                        .padding(.leading, 16)
-                        .padding(.trailing, 8)
                     } trailing: {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if !decisionsAtHome { selection(channel, time, snapshot) }
-                            momentCard
-                            personalDay(snapshot, wide: true, section: decisionsAtHome ? .remaining : .all)
-                            schedule(snapshot)
+                        DashboardPanel {
+                            VStack(alignment: .leading, spacing: 14) {
+                                if !decisionsAtHome { selection(channel, time, snapshot) }
+                                momentCard
+                                personalDay(snapshot, wide: true, section: decisionsAtHome ? .remaining : .all)
+                                schedule(snapshot)
+                            }
+                            .padding(.leading, 8)
+                            .padding(.trailing, 16)
                         }
-                        .padding(.leading, 8)
-                        .padding(.trailing, 16)
                     }
                 }
                 .padding(.vertical, 12)

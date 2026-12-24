@@ -1877,6 +1877,31 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertGreaterThan(element("chat.question.field").frame.minY, element("chat.guidance").frame.minY)
     }
 
+    // Launch directly into columns. Rotating after the first render can hide a
+    // stack overflow because Swift has already resolved some of the view types.
+    @MainActor
+    func testDuoDashboardColdLaunch() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        for sharedCard in [true, false] {
+            let order = sharedCard ? "decisions,summary,advice,savings" : "summary,decisions,advice,savings"
+            app.launchArguments = ["-UITestingReset", "-UITestDivision", "-ems.dashboard.myDay.v1", order,
+                                   sharedCard ? "-UITestFlat" : "-UITestOffset"]
+            app.launch()
+            XCTAssertTrue(app.buttons["energy.solar"].waitForExistence(timeout: 12))
+            guard app.frame.width >= 800 else { throw XCTSkip("Requires a wide landscape phone.") }
+            let elements = app.descendants(matching: .any)
+            XCTAssertTrue(elements["dashboard.duo.columns"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertEqual(elements["dashboard.duo.housePlan"].firstMatch.exists, sharedCard)
+            XCTAssertTrue(app.buttons["dashboard.system"].exists)
+            XCTAssertTrue(app.buttons["dashboard.plan"].exists)
+            app.terminate()
+        }
+    }
+
     @MainActor
     func testOpenDuoHouseAndDayShareOneCard() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
