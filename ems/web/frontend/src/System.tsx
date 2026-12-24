@@ -723,7 +723,7 @@ export function SystemView({
       )}
 
       {!!diag.caught_errors?.parts.length && (
-        <div className="diag" data-testid="caught-errors">
+        <div className="model-health" data-testid="caught-errors">
           <span className="metric-label">{tr("Opgevangen fouten", "Caught errors")}</span>
           <p className="settings-group-hint">
             {tr(

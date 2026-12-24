@@ -34,6 +34,7 @@ build-backend = "hatchling.build"
 files = [
     "ems/control", "ems/planner", "ems/domain.py",
     "ems/finance.py", "ems/meter_counters.py", "ems/runtime/heartbeat.py", "ems/storage/restore.py",
+    "ems/caught_errors.py", "ems/web/plan_view.py", "ems/web/routes/battery_plan.py",
     "ems/web/routes/dashboard_refresh.py",
 ]
 follow_imports = "silent"

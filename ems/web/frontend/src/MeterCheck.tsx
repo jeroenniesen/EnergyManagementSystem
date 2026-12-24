@@ -39,7 +39,7 @@ export function MeterCheck() {
   const good = check.days.filter((d) => d.ok).length;
 
   return (
-    <div className="diag" data-testid="meter-check">
+    <div className="model-health" data-testid="meter-check">
       <span className="metric-label">{tr("Bedragen uit meterstanden", "Money from meter readings")}</span>
       <p className="settings-group-hint">
         {check.active
@@ -56,8 +56,8 @@ export function MeterCheck() {
       </p>
       <details>
         <summary>{tr("Vergelijk per dag", "Compare per day")}</summary>
-        <div className="table-scroll" tabIndex={0} role="region" aria-label={tr("Vergelijking per dag", "Comparison per day")}>
-          <table className="audit-table">
+        <div className="chart-table-scroll" tabIndex={0} role="region" aria-label={tr("Vergelijking per dag", "Comparison per day")}>
+          <table className="meter-check-table">
             <thead>
               <tr>
                 <th>{tr("Dag", "Day")}</th>
