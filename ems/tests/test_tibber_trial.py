@@ -274,6 +274,7 @@ def test_restart_in_sqlite_without_another_forecast(tmp_path, event):
         restored = ParallelTrial(active=(await store.all())[ACTIVE_KEY])
         assert restored.active and not restored.summary()["tracking"]
         monitor.connection_epoch = 1
+        monitor.trial_recorded = False
         monitor.at = None
         await restored.tick(ctx, monitor, store, at(6), None, {})
         assert restored.restoring
@@ -303,6 +304,7 @@ def test_restart_in_sqlite_without_another_forecast(tmp_path, event):
             await restored.tick(ctx, monitor, store, at(i), None, {})
             if event == "normal" and i == 10:
                 assert restored.summary()["active"]["restored"]
+                assert monitor.trial_recorded
         state = await store.all()
         await store.close()
         assert ACTIVE_KEY not in state
@@ -456,6 +458,7 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible, monkeypatc
         payload = response.json()
         (row,) = payload["parallel"]["sessions"]
         assert ("profile" in payload["parallel"]) == visible
+        assert ("capture" in payload["parallel"]) == visible
         if visible:
             assert "evaluation" in payload["parallel"]["profile"]
         assert ("receipt" in row) == visible

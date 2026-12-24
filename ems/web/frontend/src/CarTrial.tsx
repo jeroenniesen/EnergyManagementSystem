@@ -42,7 +42,9 @@ type Profile = {
   samples:number; sessions:number; session_kwh:number; efficiency_pct:number|null;
   active_w:number|null; low_w:number|null; high_w:number|null; learned:boolean; review:boolean;
 };
+type Copy = {nl:string; en:string};
 export type Parallel = {
+  capture?: {code:string; summary:Copy; guide:Copy};
   profile?:Profile;
   active?:Active|null;
   source: string; declared: boolean; tracking: boolean; meter: boolean;
@@ -91,14 +93,23 @@ function ChargingReview({report:r}:{report:Evaluation}) {
     </>}
   </details>;
 }
+export function TrialProgress({p}:{p:Profile}) {
+  const title=tr("Vergelijkbare vertrekken","Comparable departures");
+  return <label className="capture-progress">{title} · {p.comparable}/{p.review_minimum}
+    <progress max={p.review_minimum} value={Math.min(p.comparable,p.review_minimum)} aria-label={title}/>
+  </label>;
+}
 function ChargingProfile({p}:{p:Profile}) {
   const title=p.learned?tr("Je eigen laadprofiel","Your charging profile"):tr("We leren je auto kennen","Learning about your car");
   return <section className="trial-note">
     <div className="ride-between"><strong>{title}</strong><small>{p.days} {tr("dagen","days")}</small></div>
     <div>{p.sessions} {tr("afgeronde laadbeurten","completed charger sessions")} · {kwh(p.session_kwh)}</div>
-    <small>{p.comparable} / {p.departures} {tr("vertrekken vergelijkbaar","comparable departures")} · {p.samples} {tr("bruikbaar voor je profiel","usable for your profile")}</small>
+    <TrialProgress p={p}/>
+    {p.departures>p.comparable && <small>{p.departures-p.comparable} {tr("uitgesloten","excluded")}</small>}
     {!!p.wall_kwh && p.pack_kwh!=null && <small>{tr("Voor je profiel","For your profile")} · {kwh(p.wall_kwh)} {tr("uit de laadpaal → circa ","from the charger → about ")}{kwh(p.pack_kwh)} {tr("in de accu","in the battery")}</small>}
-    <progress max={p.minimum} value={Math.min(p.samples,p.minimum)} aria-label={title}/>
+    <label className="capture-progress">{tr("Profielmetingen","Profile readings")} · {p.samples}/{p.minimum}
+      <progress max={p.minimum} value={Math.min(p.samples,p.minimum)} aria-label={tr("Profielmetingen","Profile readings")}/>
+    </label>
     {p.samples>0 && <div className="profile-pair">
       <div><small>{tr("Geschat rendement","Estimated efficiency")}</small><strong>{p.efficiency_pct?.toLocaleString(locale())}%</strong></div>
       <div><small>{tr("Typisch vermogen","Typical power")}</small><strong>{kw(p.active_w)}</strong></div>
@@ -109,7 +120,7 @@ function ChargingProfile({p}:{p:Profile}) {
       {p.samples>0 && <p>{tr("Medianen per laadbeurt","Session medians")} · {kw(p.low_w)} – {kw(p.high_w)}</p>}
       <p>{tr("Een lage meting kan meerdere oorzaken hebben. De laadpaal bewaakt de aansluiting.","Low readings can have several causes. The charger manages load balancing.")}</p>
     </details>
-    <strong>{p.review?tr("Genoeg gegevens voor evaluatie","Enough data for review"):tr("Nog aan het meten","Still collecting data")} · {p.comparable}/{p.review_minimum}</strong>
+    <strong>{p.review?tr("Genoeg gegevens voor evaluatie","Enough data for review"):tr("Nog aan het meten","Still collecting data")}</strong>
     {p.evaluation && p.departures>0 && <ChargingReview report={p.evaluation}/>}
     <small>{tr("Tibber blijft sturen. EMS neemt het laden nooit automatisch over.","Tibber stays in control. EMS never takes over automatically.")}</small>
   </section>;
@@ -191,7 +202,10 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {(one??p.sessions[0]) && <Meters row={one??p.sessions[0]} when={when} label={c?.label}/>}
       {settings && <button type="button" onClick={settings}>{tr("Auto-instellingen","Car settings")}</button>}
     </> : <>
-      {p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
+      {p.declared && !p.sessions.length && ["started","unseen","ended"].includes(p.capture?.code??"") ? <>
+        <p>{tr("Alleen vooraf vastgelegde plannen tellen mee.","Only plans saved before charging count.")}</p>
+        <button type="button" onClick={()=>setTab(2)}>{tr("Bekijk meetgegevens","View readings")}</button>
+      </> : p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
         <p>{tr("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.","After departure, see when your car charged and when EMS would have charged.")}</p>
         <button onClick={()=>setTab(1)}>{tr("Bekijk proefplan","View trial plan")}</button></>}
       {p.profile && p.sessions.length>0 && <>
@@ -257,7 +271,7 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {one && data.charging_costs && <Reward row={one}/>}
       {p.declared && sessions.length>0 && <small>{comparable.length} {tr("van","of")} {sessions.length} {tr("vergeleken","compared")} · {sessions.length-comparable.length} {tr("uitgesloten","excluded")}</small>}
     </>}
-    {(!p.declared || tab!==0 || !page) && (!links||!p.declared||p.profile) && <small role="status">{needed}</small>}
+    {!p.capture && (!p.declared || tab!==0 || !page) && (!links||!p.declared||p.profile) && <small role="status">{needed}</small>}
   </section>;
 }
 

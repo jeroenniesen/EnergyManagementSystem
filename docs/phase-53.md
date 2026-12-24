@@ -22,6 +22,17 @@ Deel alleen de geaggregeerde uitkomst en de statuscodes van de installatiecheck 
 
 Gebruik de bestaande installatiecheck in Auto. Controleer de automatische accustand, de aparte autometer, de laadpaal, de lokale lastverdeling en de administratie. Een limiet die nog nooit is waargenomen telt niet als bewijs dat begrenzing goed werkt. Onderzoek een normale nacht, zonoverschot, gelijktijdige vraag van de thuisaccu, eerdere vertrektijd en meetuitval. Leg per situatie vast wat ontbrak. Hanteer geen succespercentage zonder noemer en vul ontbrekende ritten niet achteraf in.
 
+### Registratie bij aansluiten
+
+De bestaande laadpaalmonitor leest normaal om de 30 seconden. Bij de eerste bruikbare meting van een aangesloten, wachtende auto vraagt hij de achtergrondtaak direct om een berekening. Ook een verse automatische accustand kan die berekening starten. De normale controle om de vijf minuten blijft bestaan. Het huisarchief behoudt zijn eigen ritme. De autopagina hoeft niet open te staan.
+
+- De monitor moet eerst een losgekoppelde auto met betrouwbare tellerstand hebben gezien. Als EMS pas na het aansluiten start, kan een stilstaande laadpaal ook een pauze aangeven. Dan wacht de vergelijking op de volgende aansluiting. Een al vastgelegd plan kan via het bestaande herstelpad worden hervat.
+- Als het laden al begon tussen twee metingen, kan de sessie buiten de vergelijking vallen. De actuele status staat bovenaan Auto en in de installatiecheck. Bij een gemiste start onthoudt EMS de laatst waargenomen belemmering voor die aansluiting maximaal 24 uur in het geheugen. Een succesvolle registratie, vervangen monitor of herstart beëindigt die melding. Oude sessies worden niet achteraf ingevuld.
+- Meetgegevens toont afzonderlijk het aantal vergelijkbare vertrekken en het aantal bruikbare profielmetingen. Het aantal fysieke laadbeurten kan hoger zijn. De installatiecheck gebruikt dezelfde drempels. De kostendetails daar blijven beperkt tot de laatste drie geldige vergelijkingen van deze installatie binnen het meetvenster.
+- Bij een onbekende laadgroep vraagt de installatiecheck om de stroom per fase in Mijn huis te controleren. Die melding verhindert de vergelijking op zichzelf niet. Tibber blijft verantwoordelijk voor het laden en de laadpaal bewaakt de lokale vermogensgrenzen.
+
+Controleer na de gebundelde update bij een gewone rit de volgorde **Wachten op aansluiten → Auto aangesloten → Proefplan vastgelegd → Terugblik**. Het tussenbericht kan zo kort zichtbaar zijn dat je direct de bevestiging ziet. Laat Tibber en de kabel ongemoeid als EMS de start heeft gemist.
+
 ## 53.3 · Laadpaal en Joulo
 
 Behoud de uitleesadapter, de instelling van de lokale begrenzing, de backoffice en de sessieautorisatie. Vraag vóór een toekomstige schrijftest bevestiging van de beheerder over lokale sturing, vrijgave en ondersteuning van de gebruikte firmware. Vergelijk bij een afgeronde sessie de teller van de laadpaal, de autometer en de registratie bij Joulo. Controleer bij een onderbreking ook op dubbele registratie. Zonder bevestiging blijft de proef alleen-lezen. Zie [Joulo en de Peblar](fase-39-joulo.md).

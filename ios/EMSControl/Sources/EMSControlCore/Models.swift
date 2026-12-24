@@ -2297,6 +2297,11 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let efficiencyPct, activeW, lowW, highW: Double?
         public let learned, review: Bool
     }
+    public struct Capture: Codable, Equatable, Sendable {
+        public let code: String
+        public let summary, guide: InstallationCheck.Copy
+    }
+    public var capture: Capture?
     public let profile: Profile?
     public func history(days: Int) -> [Session] {
         guard days > 0, profile != nil else { return sessions }
@@ -2405,6 +2410,7 @@ public struct InstallationCheck: Codable, Equatable, Sendable {
     public let checkedAt, connection, target: String
     public let validFor: Double
     public let night, declared: Bool
+    public var circuitUnconfirmed: Bool?
     public let vehicle, heading, hint: Copy
     public let session: Item?
     public let departure: Copy?

@@ -17,6 +17,7 @@ final class APIClientTests: XCTestCase {
     func testChargingProfilePeriodsAndArchive() throws {
         let json = #"""
         {"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":false,"meter":true,
+        "capture":{"code":"started","summary":{"nl":"Laden","en":"Charging"},"guide":{"nl":"Geen plan","en":"No plan"}},
         "reader":true,"balancing":true,"profile":{"days":28,"review_minimum":10,"minimum":5,
         "samples":5,"comparable":7,"departures":8,"sessions":11,"session_kwh":105.2,"active_w":8500,
         "evaluation":{"confirmed":7,"below":0,"unknown":1,"compared":7,"cheaper":3,"dearer":2,
@@ -31,6 +32,8 @@ final class APIClientTests: XCTestCase {
         let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
         let data = try XCTUnwrap(car.parallel)
         XCTAssertEqual(data.sessions.first?.assumptions?.assumedW, 7200)
+        XCTAssertEqual(data.capture?.code, "started")
+        XCTAssertEqual(data.capture?.guide.en, "No plan")
         XCTAssertEqual(data.profile?.activeW, 8500)
         XCTAssertEqual(data.profile?.reviewMinimum, 10)
         XCTAssertEqual(data.profile?.evaluation?.plannedCents, 350)

@@ -618,7 +618,7 @@ export function CarView({
 
   return (
     <section className="car-workspace" data-testid="car-view" data-density-surface="car">
-      <InstallationCheck data={summary?.installation_check} refresh={() => tripChanged(n=>n+1)} />
+      <InstallationCheck data={summary?.installation_check} parallel={summary?.parallel} refresh={() => tripChanged(n=>n+1)} />
       {waiting && summary.tibber_vehicle && <section className="ride-settings" aria-live="polite">
         <strong>{tr("Zonder actuele accustand kan EMS je vertrekdoel nog niet beoordelen.", "EMS needs a recent battery reading to check your departure target.")}</strong>
         <TibberReading value={summary.tibber_vehicle} zone={summary.time_zone}/>

@@ -60,3 +60,12 @@ test("profile counts sessions separately and filters out unrelated or old depart
   expect(review({compared:0,planned_cents:null,excluded:{gap:1}})).toContain("No cost comparison yet");
   expect(review({excluded:{gap:1}})).toContain("1 × Incomplete or inconsistent readings");
 });
+
+test("a missed capture never suggests an available plan",()=>{
+  setLangForTests("en");
+  const capture={code:"started",summary:{nl:"Laden",en:"Already charging"},guide:{nl:"Geen plan",en:"No trial"}};
+  const html=render({...config,capture});
+  expect(html).toContain("Only plans saved before charging count");
+  expect(html).not.toContain("View trial plan");
+  expect(html).not.toContain("Waiting for a complete plan");
+});

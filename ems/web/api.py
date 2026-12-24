@@ -2067,6 +2067,14 @@ def create_app(
                 with suppress(asyncio.CancelledError, Exception):
                     await charger_task
 
+        def request_capture():
+            _app.state.ev_comparison.request_capture(settings_cache, _app.state.charger)
+
+        def observe_start(monitor, now, unknown):
+            if (settings_cache.get("ev.tibber_smart_charging")
+                    and settings_cache.get("ev.advice_enabled")):
+                _app.state.ev_comparison.observe_start(monitor, now, unknown)
+
         async def replace_charger(values, initial=None):
             nonlocal charger_task, report_task, charger_stop
             charger = configured_monitor(
@@ -2080,6 +2088,9 @@ def create_app(
             if charger and initial:
                 charger.latest, charger.at = initial
             _app.state.charger = charger
+            if charger:
+                charger.on_connected = request_capture
+                charger.on_start = observe_start
             _app.state.charge_report = report
             ctx.charger_snapshot = charger.snapshot if charger else None
             charger_task = asyncio.create_task(charger.run(charger_stop)) if charger else None
@@ -2090,6 +2101,7 @@ def create_app(
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
         if ctx.vehicle and _app.state.installation_live:
             ctx.vehicle.attach(settings_store.db_path, lambda: _app.state.charger)
+            ctx.vehicle.on_level = request_capture
         vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
         control_task = None
         if not dry_run and controller is not None:
@@ -6287,10 +6299,13 @@ def create_app(
             if comparison.active:
                 delay = min(delay, 15 if comparison.restoring else 60)
             try:
-                await asyncio.wait_for(stop.wait(), timeout=max(1, delay))
-                return
+                # This task is cancelled on shutdown. Coalesce plug and fresh SoC
+                # signals in the same writer without changing the archive cadence.
+                await asyncio.wait_for(comparison.wake.wait(), timeout=max(1, delay))
             except TimeoutError:
                 pass
+            triggered = comparison.wake.is_set()
+            comparison.wake.clear()
             forecast_due = asyncio.get_running_loop().time() >= next_forecast
             if forecast_due:
                 next_forecast = asyncio.get_running_loop().time() + 300
@@ -6302,23 +6317,41 @@ def create_app(
                     await comparison.tick(ctx, app.state.charger, override_store, now, None, {
                         "interrupted": override_box["ov"].active(now),
                     })
-                if not forecast_due:
+                monitor = app.state.charger
+                if not forecast_due and not (
+                    triggered and not continuing and monitor and monitor.awaiting_charge
+                ):
                     continue
                 if override_box["ov"].active(now):
+                    comparison.skip("override", monitor, now)
                     continue
+                epoch = getattr(monitor, "connection_epoch", None)
                 projection = await _forward_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
-                if (trial and projection and hasattr(store, "record_household")
-                        and not override_box["ov"].active(_now_utc())
-                        and _data_quality(now) == "complete"
-                        and not getattr(price_source, "serving_fixed_backup", False)):
-                    from ems.household_review import archive
-                    await archive(store, site_tz, projection, trial, evidence, _now_utc(),
-                                  projection["solar_slots"])
-                    if not continuing:
-                        await comparison.tick(
-                            ctx, app.state.charger, override_store, _now_utc(), trial, evidence)
+                if monitor is not app.state.charger:
+                    continue
+                if override_box["ov"].active(_now_utc()):
+                    comparison.skip("override", monitor, now)
+                elif _data_quality(now) != "complete":
+                    comparison.skip("quality", monitor, now)
+                elif getattr(price_source, "serving_fixed_backup", False):
+                    comparison.skip("prices", monitor, now)
+                elif not trial or not projection:
+                    comparison.skip("forecast", monitor, now)
+                elif hasattr(store, "record_household"):
+                    if not continuing and epoch == getattr(monitor, "connection_epoch", None):
+                        try:
+                            await comparison.tick(
+                                ctx, monitor, override_store, _now_utc(), trial, evidence
+                            )
+                        except Exception:
+                            comparison.skip("error", monitor, _now_utc())
+                            _log.warning("Car comparison unavailable", exc_info=True)
+                    if forecast_due:
+                        from ems.household_review import archive
+                        await archive(store, site_tz, projection, trial, evidence, _now_utc(),
+                                      projection["solar_slots"])
             except Exception:
                 _log.warning("Household trial skipped", exc_info=True)
 

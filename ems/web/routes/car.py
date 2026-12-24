@@ -379,6 +379,15 @@ def build_router(ctx: AppContext) -> APIRouter:
                 except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                     logging.getLogger(__name__).warning("EV charging review unavailable")
 
+            if parallel and declared:
+                from ems import trial_capture
+                try:
+                    code = trial_capture.reason(result, charger, comparison, datetime.now(UTC))
+                    missed = comparison.missed_reason(charger, datetime.now(UTC))
+                    parallel["capture"] = trial_capture.describe(code, missed)
+                except Exception:
+                    logging.getLogger(__name__).warning("EV trial status unavailable")
+
             # An optional diagnostic must never take down the existing plan.
             try:
                 result["installation_check"] = installation_check(

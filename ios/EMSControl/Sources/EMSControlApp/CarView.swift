@@ -115,6 +115,14 @@ struct CarView: View {
                                 let columns = layout.columns
                                 let panes = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
                                     ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                                if let comparison = carPlan.parallel, comparison.declared,
+                                   let capture = comparison.capture, !dashboardStore.isStale {
+                                    TrialCaptureBanner(capture: capture, profile: comparison.profile,
+                                                       check: carPlan.installationCheck) {
+                                        installationOpen = true
+                                    }
+                                    .padding(.horizontal, 12)
+                                }
                                 if let ride {
                                     Group {
                                         if table != nil {
@@ -1805,6 +1813,11 @@ private struct CarComparisonPanel: View {
                     if parentTab == nil, let reached = one.reached {
                         Text(goalText("Eerst bevestigd ", "First confirmed ") + time(reached)).font(.footnote)
                     }
+                } else if data.declared && data.sessions.isEmpty &&
+                            ["started", "unseen", "ended"].contains(data.capture?.code ?? "") {
+                    Text(goalText("Alleen vooraf vastgelegde plannen tellen mee.",
+                                  "Only plans saved before charging count."))
+                    Button(goalText("Bekijk meetgegevens", "View readings")) { tab = 2 }
                 } else if data.declared && data.sessions.isEmpty {
                     Text(goalText("Nog geen vergelijking", "No comparison yet")).font(.headline)
                     Text(goalText("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.",
@@ -1842,7 +1855,7 @@ private struct CarComparisonPanel: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if !data.declared || tab != 0 || parentTab == nil {
+            if data.capture == nil && (!data.declared || tab != 0 || parentTab == nil) {
                 Text(status).font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -2646,6 +2659,61 @@ private struct ChargingReviewView: View {
     }
 }
 
+private struct TrialCaptureBanner: View {
+    let capture: CarComparison.Capture
+    let profile: CarComparison.Profile?
+    let check: InstallationCheck?
+    let open: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 10)) { clock in
+            if let check, !check.isCurrent(at: clock.date) {
+                Button(goalText("Installatiecheck vernieuwen", "Refresh installation check"), action: open)
+                    .frame(minHeight: 44)
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(goalText(capture.summary.nl, capture.summary.en)).font(.subheadline.bold())
+                    Text(goalText(capture.guide.nl, capture.guide.en))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let profile {
+                        TrialProgress(profile: profile, banner: true)
+                    }
+                    if let check {
+                        Button(action: open) {
+                            Label(goalText("Installatiecheck", "Installation check"), systemImage: "checklist")
+                                .font(.subheadline.bold()).frame(minHeight: 44)
+                        }
+                        if let issue = check.items.first(where: { $0.status == "warn" && $0.id != "trial" })
+                            ?? check.items.first(where: { $0.id == "balance" && check.circuitUnconfirmed == true }) {
+                            Text(goalText(issue.summary.nl, issue.summary.en)).font(.footnote)
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+                .frame(maxWidth: 620, alignment: .leading)
+                .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("car.capture")
+            }
+        }
+    }
+}
+
+private struct TrialProgress: View {
+    let profile: CarComparison.Profile
+    var banner = false
+    var body: some View {
+        let p = profile
+        ProgressView(value: Double(min(p.comparable, p.reviewMinimum)), total: Double(max(1, p.reviewMinimum))) {
+            Text(goalText("Vergelijkbare vertrekken", "Comparable departures")
+                 + " · " + String(p.comparable) + "/" + String(p.reviewMinimum))
+                .font(.footnote.monospacedDigit())
+        }
+        .accessibilityIdentifier(banner ? "car.trial.departures" : "car.profile.departures")
+    }
+}
+
 private struct ChargeProfileView: View {
     let profile: CarComparison.Profile
 
@@ -2665,10 +2733,14 @@ private struct ChargeProfileView: View {
                      + goalText(" kWh uit de laadpaal → circa ", " kWh from the charger → about ")
                      + pack.formatted() + goalText(" kWh in de accu", " kWh in the battery")).font(.footnote)
             }
-            Text(String(p.comparable) + " / " + String(p.departures)
-                 + goalText(" vertrekken vergelijkbaar", " comparable departures"))
+            TrialProgress(profile: p)
+            if p.departures > p.comparable {
+                Text(String(p.departures - p.comparable) + goalText(" uitgesloten", " excluded"))
+            }
             ProgressView(value: Double(min(p.samples,p.minimum)), total: Double(max(1,p.minimum))) {
-                Text(String(p.samples) + goalText(" bruikbaar voor je profiel", " usable for your profile"))
+                Text(goalText("Profielmetingen", "Profile readings") + " · "
+                     + String(p.samples) + "/" + String(p.minimum))
+                    .font(.footnote.monospacedDigit())
             }
             if let efficiency = p.efficiencyPct, let watts = p.activeW {
                 LabeledContent(goalText("Geschat rendement", "Estimated efficiency"), value: efficiency.formatted() + "%")
@@ -2688,8 +2760,7 @@ private struct ChargeProfileView: View {
                               "Low readings can have several causes. The charger manages load balancing."))
             }
             Text((p.review ? goalText("Genoeg gegevens voor evaluatie","Enough data for review")
-                  : goalText("Nog aan het meten","Still collecting data")) + " · "
-                 + String(p.comparable) + "/" + String(p.reviewMinimum)).bold()
+                  : goalText("Nog aan het meten","Still collecting data"))).bold()
             if let report = p.evaluation, p.departures > 0 {
                 ChargingReviewView(report: report)
             }

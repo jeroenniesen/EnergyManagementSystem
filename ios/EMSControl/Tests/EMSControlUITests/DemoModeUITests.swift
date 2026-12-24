@@ -1604,6 +1604,8 @@ final class DemoModeUITests: XCTestCase {
           "windows":[{"start":"2026-06-29T13:00:00Z","end":"2026-06-29T15:00:00Z","solar":true}]},
           {"sun_pct":0,"complete":false,"windows":[],"generation_kwh":0,"home_kwh":0,
           "battery_kwh":0,"solar_kwh":0,"grid_kwh":15}]},
+         "capture":{"code":"saved","summary":{"nl":"Proefplan vastgelegd","en":"Trial plan saved"},
+                    "guide":{"nl":"Tibber regelt het laden.","en":"Tibber controls charging."}},
          "profile":{"days":28,"minimum":5,"review_minimum":10,"samples":1,"sessions":2,"departures":1,
           "evaluation":{"confirmed":1,"below":0,"unknown":0,"compared":1,"cheaper":1,"dearer":0,
           "measured_cents":760,"planned_cents":720,"excluded":{}},
@@ -1639,6 +1641,8 @@ final class DemoModeUITests: XCTestCase {
             }
             XCTAssertTrue(rotated, pose)
             car.tap()
+            XCTAssertTrue(app.staticTexts["Trial plan saved"].firstMatch.waitForExistence(timeout: 5), pose)
+            XCTAssertTrue(app.progressIndicators["car.trial.departures"].firstMatch.exists, pose)
             if (pose == "Book" || pose == "Open") && app.frame.width >= 850 {
                 let left = app.buttons["car.journey.compare"].firstMatch
                 let right = app.buttons["Trial plan"].firstMatch
