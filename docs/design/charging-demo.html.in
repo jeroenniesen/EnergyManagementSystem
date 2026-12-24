@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EMS · Jouw laadweek</title>
+<style>
+/*SCENE*/
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0e191c;--fg:#f1f8f6;--low:#b0c4c5;--mint:#64e3bb;--sun:#ffca73;--blue:#8dc5fd;--line:#ffffff1a;--card:#1b2c30}
+body{margin:0;background:#0a1316;color:var(--fg);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit;cursor:pointer;background:#ffffff0b;border:1px solid var(--line);border-radius:14px;min-height:44px;padding:8px 14px}
+button:hover,select:hover{background:#ffffff14}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,34px);line-height:1.13;letter-spacing:-.04em}h2{font-size:20px;letter-spacing:-.025em}
+small,.sub,p{font-size:14px;color:var(--low)}strong{font-weight:620}.green{color:var(--mint)}
+header,nav,.row,.pair,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin:auto;max-width:1160px;padding:20px 16px}
+.logo{font-size:20px;letter-spacing:-.65px}.logo b{color:var(--mint)}
+select{font-size:14px}
+main{width:min(1128px,100%);margin:0 auto 28px;background:var(--bg);border:1px solid var(--line);border-radius:32px;padding:clamp(12px,2vw,24px);container-type:inline-size}
+nav{padding:0 2px 18px;font-size:15px}
+.pill{display:inline-flex;align-items:center;gap:7px;background:#64e3bb12;color:var(--mint);padding:6px 12px;border-radius:22px;font-size:14px;font-weight:600}
+.pill:before{content:"";height:7px;width:7px;background:currentColor;border-radius:50%}
+.ride{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:24px;overflow:hidden;background:var(--card);border:1px solid var(--line)}
+.left,.right{min-width:0;padding:clamp(16px,2.4cqw,28px)}
+.left{background:linear-gradient(165deg,#314859,#1b3337 62%,#1a2e32);display:flex;flex-direction:column;gap:12px}
+.right{display:grid;align-content:start;gap:16px}
+.ride .scene{margin:0;flex:0 1 auto}
+.level{font-size:26px;letter-spacing:-.04em}
+.meter{height:8px;border-radius:7px;background:#091b23;overflow:hidden;position:relative}
+.meter i,.meter b{position:absolute;height:100%;left:0;top:0;background:var(--mint);border-radius:10px}
+.meter b{background:#65dcbf44;width:80%}
+.meter i{transition:width .32s ease}
+.meter:after{content:"";position:absolute;left:80%;background:#fff;width:2px;height:100%}
+.tabs{display:flex;gap:4px;padding:4px;border-radius:15px;background:#0d1e22}
+.tabs button{flex:1 1 0;padding:6px;font-size:14px;background:none;border:0;border-radius:11px;min-height:40px;color:var(--low)}
+.tabs button[aria-pressed=true]{background:#325155;color:#fff;box-shadow:0 1px 5px #0002;font-weight:600}
+#week{display:flex;flex-direction:column;gap:4px}
+.step{position:relative;display:grid;grid-template-columns:24px 1fr auto;align-items:center;text-align:left;gap:10px;width:100%;border:1px solid transparent;background:none;padding:9px 10px}
+.step small{display:block;font-size:13px}.step strong{font-size:15px}.step b{font-size:14px}
+.step[aria-pressed=true]{background:#67e9c412;border-color:#64e3bb66}
+.step i{display:flex;align-items:center;justify-content:center;height:25px;border-radius:9px;font-style:normal;color:var(--sun);background:#ffd26417;font-size:19px}
+.step.grid i{color:var(--blue);background:#96caff18}.step.home i{color:var(--mint);background:#52dcb818}
+.blurb{background:#0b1c2244;border-radius:16px;padding:15px;display:grid;gap:5px;margin-top:auto}
+.blurb p{min-height:40px}.pair{align-items:flex-start;gap:6px}.pair span{display:grid;gap:1px}.pair b{font-size:18px}
+.bar{display:flex;gap:3px;height:7px;margin:6px 0}.bar i{border-radius:6px}
+details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--mint);padding:8px 0;font-weight:600}details p{margin:6px 0 10px}
+footer{padding-top:16px}footer p{max-width:65ch}footer button{color:var(--mint);font-weight:600}
+dialog{background:var(--card);color:inherit;border:1px solid var(--line);border-radius:22px;width:min(460px,94%);padding:22px}dialog::backdrop{background:#010a0dad;backdrop-filter:blur(8px)}
+dialog p{margin:14px 0}dialog select{width:100%;margin:6px 0}dialog option,header option{background:var(--bg)}
+dialog button{width:100%;margin-top:10px}dialog .primary{background:var(--mint);color:#082321;font-weight:650}
+main[data-pose=phone]{max-width:402px}main[data-pose=cover]{max-width:340px}main[data-pose=wide]{max-width:895px}
+main[data-pose=portrait]{max-width:695px}main[data-pose=book],main[data-pose=open]{max-width:950px}
+main[data-pose=table]{max-width:740px}
+main:is([data-pose=table],[data-pose=portrait]) .ride{grid-template-columns:1fr}
+main:is([data-pose=table],[data-pose=book]) .ride{gap:26px;background:#071013;border:0}
+main:is([data-pose=table],[data-pose=book]) :is(.left,.right){border-radius:19px;background-color:var(--card)}
+main[data-pose=table] .scene{max-height:150px}main[data-pose=table] .art{max-height:150px}
+@container(max-width:710px){.ride{grid-template-columns:1fr}.left,.right{padding:16px}.tabs button{font-size:13px}.step{padding:8px 5px;gap:7px}.step strong{font-size:14px}.pair b{font-size:16px}footer button{width:100%}nav{gap:8px}.pill{font-size:12px}h1{font-size:25px}}
+@media(max-width:510px){header{padding:12px}main{border:0;border-radius:16px}header .logo{font-size:17px}header select{max-width:54%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<header><div class="logo"><b>EMS</b> · Laadproef</div><select id="device" aria-label="Schermstand">
+<option value="web">Web</option><option value="phone">iPhone · staand</option><option value="wide">iPhone · liggend</option><option value="cover">Duo · dicht</option><option value="portrait">Duo · open staand</option><option value="open">Duo · open liggend</option><option value="book">Duo · boekstand</option><option value="table">Duo · tafelstand</option></select></header>
+<main data-pose="web">
+<nav><strong>Auto　<span class="sub">/　Rekenvoorbeeld</span></strong><span class="pill">Tibber regelt het laden</span></nav>
+<section class="ride">
+<div class="left">
+<div class="row"><small>Zaterdag 10 juli · 07.00 uur</small><strong class="green">Doel 80%</strong></div>
+<h1 id="headline"></h1>
+<p id="lead"></p>
+<div class="scene" id="scene"><!--CAR--></div>
+<div class="row"><span id="when"></span><strong class="level" id="soc"></strong></div>
+<div class="meter"><b></b><i id="fill"></i></div>
+<div class="row"><small>Start 53%</small><small id="home"></small></div>
+<div class="blurb" aria-live="polite"><strong id="verdict"></strong><p id="why"></p></div>
+</div>
+<div class="right">
+<div class="row"><h2>Jouw laadweek</h2><select aria-label="Zonverwachting" id="sun"><option value="5">5 zonnige dagen</option><option selected value="2">2 zonnige dagen</option><option value="0">Geen zon</option></select></div>
+<div class="tabs"><button id="cheap">Laagste kosten</button><button id="pv">Meeste eigen zon</button></div>
+<div><div class="pair"><span><small>Eigen zon</small><b id="solar"></b></span><span><small>Stroomnet</small><b id="grid"></b></span><span><small>Huis incl. auto</small><b id="cost"></b></span></div>
+<div class="bar"><i style="background:var(--sun)" id="gold"></i><i style="background:var(--blue)" id="blue"></i></div></div>
+<div><div class="row"><strong>Bekijk een stap</strong><small id="picked" class="green" aria-live="polite"></small></div><div id="week"></div></div>
+<details><summary>Waarom dit plan?</summary><p id="trade"></p><p>We vergelijken twee plannen voor hetzelfde huis over vijf dagen. Beide houden rekening met de thuisaccu en de terugleververgoeding. De bedragen zijn zonder ERE. Dit is geen vergelijking met een gemeten Tibber-sessie.</p><p>De voorbeeldauto heeft 60 kWh bruikbare capaciteit. We rekenen met 96% laadrendement en veronderstellen dat de auto aangesloten blijft. Het voorbeeld gebruikt vooraf bevestigde laadprofielen.</p></details>
+</div>
+</section>
+<footer><p>Alleen een simulatie. Je instellingen en de koppeling met Joulo blijven zoals ze zijn.</p><button id="practice">Overstap oefenen　›</button></footer>
+</main>
+<dialog id="dialog" aria-labelledby="dialogTitle"><small>Oefening · geen verbinding met apparaten</small>
+<h2 id="dialogTitle">Wie regelt het laden?</h2>
+<p>Probeer wat er zou gebeuren. Wissel hier van situatie zonder je echte laadplan te veranderen.</p>
+<label>Voorbeeldsituatie<select id="issue">
+<option value="tibber">Tibber regelt het laden nog</option>
+<option value="measure">De accustand ontbreekt</option>
+<option value="limit">Begrenzing niet bevestigd</option>
+<option value="joulo">Joulo nog niet gecontroleerd</option>
+<option value="ready">Alle controles in de oefening geslaagd</option></select></label>
+<div class="blurb" aria-live="polite"><strong id="state"></strong><p id="message"></p></div>
+<button id="advance" class="primary" hidden></button><button id="stop" hidden>Verbinding laten wegvallen</button>
+<button id="close">Oefening sluiten</button></dialog>
+<script>
+const data=/*DATA*/null;
+const el=id=>document.getElementById(id);
+const put=(key,value)=>el(key).textContent=value;
+const days=['Ma','Di','Wo','Do','Vr','Za','Zo'];
+const number=x=>x.toLocaleString('nl-NL',{maximumFractionDigits:3});
+const money=x=>(x/100).toLocaleString('nl-NL',{currency:'EUR',style:'currency'});
+let solar=false;
+function draw(){
+ const options=data[el('sun').value],plan=options[+solar],gap=options[1].price-options[0].price;
+ for(const id of ['cheap','pv'])el(id).setAttribute('aria-pressed',(id==='pv')===solar);
+ put('headline',plan.grid===0?'Met de zon naar 80%':plan.solar===0?'Laden in de goedkope nachturen':'Eerst de zon, dan het net');
+ put('lead',plan.grid===0?'Vrijdagmiddag al op niveau. Zaterdagochtend kun je vertrekken.':'In dit voorbeeld haalt de auto het doel precies op tijd.');
+ put('solar',number(plan.solar/1000)+' kWh');put('grid',number(plan.grid/1000)+' kWh');put('cost',money(plan.price));
+ const ratio=plan.solar/(plan.grid+plan.solar);
+ el('gold').style.flex=ratio;el('blue').style.flex=1-ratio;
+ put('trade',(gap>0?'Met meer eigen zon kost deze week '+money(gap)+' extra. De auto laadt dan op één fase. Voor het resterende deel zijn ook duurdere uren nodig.':'Beide voorkeuren leiden deze week tot dezelfde kosten.')+' Voor dit plan rekent EMS met '+plan.phases+(plan.phases===1?' fase.':' fasen.'));
+ put('verdict',gap>0?(solar?money(gap)+' extra voor meer eigen zon':money(gap)+' goedkoper dan maximaal op zon'):'Beide keuzes kosten evenveel');
+ put('why',gap>0?(solar?'Je gebruikt meer eigen stroom. Door het lagere laadvermogen begin je eerder met bijladen uit het net.':'Met drie fasen past de hele lading in de goedkope nachturen. Kies ‘Meeste eigen zon’ om het verschil te zien.'):plan.solar?'Je eigen zon levert genoeg voor de hele rit. De thuisaccu krijgt maandag ook de geplande 1,5 kWh.':'Zonder zon gebruikt de auto in beide plannen dezelfde goedkope uren.');
+ el('week').replaceChildren();
+ plan.rows.forEach((s,i)=>{
+ const b=document.createElement('button');b.className='step '+s.mode;
+ const desc={home:['⌂','Thuisaccu laden'],solar:['☀','Auto op zon'],grid:['↯','Auto op netstroom']}[s.mode];
+ b.innerHTML='<i aria-hidden="true">'+desc[0]+'</i><span><strong>'+desc[1]+'</strong><small>'+days[s.day]+' '+s.begin+' – '+s.end+'</small></span><b>'+number(s.wh/1000)+' kWh</b>';
+ b.onclick=()=>pick(i);el('week').append(b);
+ });
+ pick(plan.rows.length-1)
+}
+function pick(i){
+
+ const s=data[el('sun').value][+solar].rows[i];
+ [...el('week').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+ put('picked',s.mode==='home'?'Thuisaccu naar '+number(s.home)+'%':'Auto naar '+number(s.car)+'%');
+ put('when',days[s.day]+' '+s.end+' · Auto');put('soc',number(s.car)+'%');put('home','Thuisaccu '+number(s.home)+'%');
+ el('fill').style.width=s.car+'%';el('scene').dataset.sky=s.mode==='grid'?'night':'day';el('scene').className='scene '+(s.mode==='home'?'off':'running');
+}
+el('device').onchange=e=>document.querySelector('main').dataset.pose=e.target.value;
+el('sun').onchange=draw;el('cheap').onclick=()=>{solar=false;draw()};el('pv').onclick=()=>{solar=true;draw()};
+const checks={
+ tibber:['Tibber blijft aan zet','Zolang een andere planner actief is, kan EMS de regeling niet overnemen.'],
+ measure:['Wacht op de auto','Zonder een recente automatische accustand kan EMS het vertrekdoel niet beoordelen.'],
+ limit:['Controleer de laadpaal','We moeten nog testen of de lokale begrenzing ook bij gelijktijdig laden van de thuisaccu blijft werken.'],
+ joulo:['Eerst de verrekening controleren','De beheerder moet lokale sturing toestaan. Controleer ook een volledige laadsessie bij Joulo.'],
+ ready:['Nog geen regelaar actief in de oefening','De auto is gekoppeld, de laadpaal bewaakt de aansluiting en de vorige regelaar is bevestigd uit.','Proef met EMS starten','ems'],
+ ems:['EMS regelt de oefenrit','De laadpaal bewaakt de stroomgrens. Bij terugkeer controleren we eerst of EMS alle beperkingen heeft vrijgegeven.','Terugkeer oefenen','release'],
+ lost:['Regeling onbekend','Er is geen bevestiging van de laadpaal. We beloven geen laadtijd en starten geen tweede regelaar.','Verbinding en status herstellen','release'],
+ release:['Vrijgave bevestigd in de oefening','De laadpaal bevestigt dat de EMS-limiet is vervallen. Nu kan de vorige planner terugkomen.','Tibber in de oefening hervatten','back'],
+ back:['Tibber regelt de oefenrit weer','De oefening is klaar. In het echt is de regeling de hele tijd ongewijzigd gebleven.']
+};
+function state(k){
+ const [title,msg,button,next]=checks[k];put('state',title);put('message',msg);
+ el('advance').hidden=!next;put('advance',button||'');el('advance').onclick=()=>state(next);el('stop').hidden=k!=='ems';
+ el('issue').disabled=['ems','lost','release'].includes(k);
+ el('issue').parentElement.hidden=['ems','lost','release','back'].includes(k)
+}
+el('practice').onclick=()=>{el('issue').value='tibber';state('tibber');el('dialog').showModal()};
+el('issue').onchange=e=>state(e.target.value);el('stop').onclick=()=>state('lost');el('close').onclick=()=>el('dialog').close();
+draw();
+</script></html>

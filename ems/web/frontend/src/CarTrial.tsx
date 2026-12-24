@@ -31,7 +31,12 @@ export type Session = {
   measured_solar: number | null; planned_solar: number | null;
   measured_start: string | null; planned_start: string | null;
 };
+type Evaluation = {
+  confirmed:number; below:number; unknown:number; compared:number; cheaper:number; dearer:number;
+  measured_cents:number|null; planned_cents:number|null; excluded:Record<string,number>;
+};
 type Profile = {
+  evaluation?:Evaluation;
   days:number; minimum:number; review_minimum:number; departures:number; comparable:number;
   wall_kwh?:number; pack_kwh?:number;
   samples:number; sessions:number; session_kwh:number; efficiency_pct:number|null;
@@ -61,6 +66,31 @@ function Amount({label, value, max}: {label:string; value:number; max:number}) {
     {max>0 && <div className="trial-track"><i style={{width:100*value/max+"%"}}/></div>}</div>;
 }
 const kw = (value:number|null)=>value==null?"—":(value/1000).toLocaleString(locale(),{maximumFractionDigits:2})+" kW";
+function ChargingReview({report:r}:{report:Evaluation}) {
+  const measured=r.measured_cents, planned=r.planned_cents;
+  const delta=measured!=null && planned!=null ? measured-planned : null;
+  return <details>
+    <summary>{tr("Wat als EMS had geladen?", "What if EMS had charged?")}</summary>
+    <p>{tr("Accustand in de laatste 15 minuten voor vertrek","Battery level in the last 15 minutes before departure")}</p>
+    <div className="ride-between">{tr("Doel bevestigd","Target confirmed")}<strong>{r.confirmed}</strong></div>
+    <div className="ride-between">{tr("Laatste meting onder doel","Last reading below target")}<strong>{r.below}</strong></div>
+    <div className="ride-between">{tr("Onbekend","Unknown")}<strong>{r.unknown}</strong></div>
+    {delta!=null && measured!=null && planned!=null ? <>
+      <p><strong>{delta===0 ? tr("Hetzelfde bedrag","Same cost") : money(Math.abs(delta)/100) +
+        (delta>0 ? tr(" lager in het proefplan"," less in the trial plan") : tr(" hoger in het proefplan"," more in the trial plan"))}</strong></p>
+      <div className="ride-between">{tr("Vertrekken vergeleken","Departures compared")}<strong>{r.compared}</strong></div>
+      <div className="ride-between">{tr("Gemeten laadpatroon","Measured charging")}<strong>{money(measured/100)}</strong></div>
+      <div className="ride-between">{tr("EMS-proefplan","EMS trial plan")}<strong>{money(planned/100)}</strong></div>
+      <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper}{tr(" · duurder bij "," · more expensive for ")}{r.dearer}</p>
+      <small>{tr("Geschatte kosten voor het hele huis bij evenveel laden, zonder ERE. Het verschil is een simulatie.",
+                 "Estimated whole-home costs for equal charging volumes, excluding ERE. The difference is simulated.")}</small>
+    </> : <p>{tr("Nog geen kostenvergelijking","No cost comparison yet")}</p>}
+    {Object.keys(r.excluded).length>0 && <>
+      <p><strong>{tr("Buiten de kostenvergelijking","Excluded from costs")}</strong></p>
+      {Object.entries(r.excluded).map(([key,count])=><p key={key}>{count} × {reason(key)}</p>)}
+    </>}
+  </details>;
+}
 function ChargingProfile({p}:{p:Profile}) {
   const title=p.learned?tr("Je eigen laadprofiel","Your charging profile"):tr("We leren je auto kennen","Learning about your car");
   return <section className="trial-note">
@@ -80,6 +110,7 @@ function ChargingProfile({p}:{p:Profile}) {
       <p>{tr("Een lage meting kan meerdere oorzaken hebben. De laadpaal bewaakt de aansluiting.","Low readings can have several causes. The charger manages load balancing.")}</p>
     </details>
     <strong>{p.review?tr("Genoeg gegevens voor evaluatie","Enough data for review"):tr("Nog aan het meten","Still collecting data")} · {p.comparable}/{p.review_minimum}</strong>
+    {p.evaluation && p.departures>0 && <ChargingReview report={p.evaluation}/>}
     <small>{tr("Tibber blijft sturen. EMS neemt het laden nooit automatisch over.","Tibber stays in control. EMS never takes over automatically.")}</small>
   </section>;
 }

@@ -1605,6 +1605,8 @@ final class DemoModeUITests: XCTestCase {
           {"sun_pct":0,"complete":false,"windows":[],"generation_kwh":0,"home_kwh":0,
           "battery_kwh":0,"solar_kwh":0,"grid_kwh":15}]},
          "profile":{"days":28,"minimum":5,"review_minimum":10,"samples":1,"sessions":2,"departures":1,
+          "evaluation":{"confirmed":1,"below":0,"unknown":0,"compared":1,"cheaper":1,"dearer":0,
+          "measured_cents":760,"planned_cents":720,"excluded":{}},
           "comparable":1,"session_kwh":44,"active_w":9500,"efficiency_pct":89,"learned":false,"review":false},
          "sessions":[{"start":"2026-06-27T18:00:00Z","departure":"2026-06-28T05:00:00Z","target":80,
           "matched":true,"age_days":9,"assumptions":{"personal":false,"assumed_w":11000,"efficiency":0.9},
@@ -1649,6 +1651,15 @@ final class DemoModeUITests: XCTestCase {
                 key.tap()
                 if title == "Readings" {
                     XCTAssertTrue(app.staticTexts["Learning about your car"].firstMatch.waitForExistence(timeout: 4), pose)
+                    let review = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "What if EMS had charged?")).firstMatch
+                    XCTAssertTrue(review.waitForExistence(timeout: 4), pose)
+                    if pose == "Phone" {
+                        review.tap()
+                        let costs = app.descendants(matching: .any)
+                            .matching(NSPredicate(format: "label CONTAINS %@", "Measured charging")).firstMatch
+                        XCTAssertTrue(costs.waitForExistence(timeout: 4))
+                        review.tap()
+                    }
                 }
                 if title == "0%" {
                     XCTAssertTrue(app.staticTexts["Target out of reach in this scenario"].firstMatch.waitForExistence(timeout: 3), pose)

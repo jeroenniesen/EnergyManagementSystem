@@ -19,6 +19,8 @@ final class APIClientTests: XCTestCase {
         {"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":false,"meter":true,
         "reader":true,"balancing":true,"profile":{"days":28,"review_minimum":10,"minimum":5,
         "samples":5,"comparable":7,"departures":8,"sessions":11,"session_kwh":105.2,"active_w":8500,
+        "evaluation":{"confirmed":7,"below":0,"unknown":1,"compared":7,"cheaper":3,"dearer":2,
+            "measured_cents":312,"planned_cents":350,"excluded":{"gap":1}},
         "efficiency_pct":89.1,"learned":true,"review":false},"sessions":[
         {"departure":"a","target":80,"age_days":6,"matched":true,
          "assumptions":{"personal":true,"assumed_w":7200,"efficiency":0.91}},
@@ -31,6 +33,8 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(data.sessions.first?.assumptions?.assumedW, 7200)
         XCTAssertEqual(data.profile?.activeW, 8500)
         XCTAssertEqual(data.profile?.reviewMinimum, 10)
+        XCTAssertEqual(data.profile?.evaluation?.plannedCents, 350)
+        XCTAssertEqual(data.profile?.evaluation?.excluded["gap"], 1)
         XCTAssertEqual(data.history(days: 7).count, 1)
         XCTAssertEqual(data.history(days: 14).count, 2)
         XCTAssertEqual(data.history(days: 28).count, 3)

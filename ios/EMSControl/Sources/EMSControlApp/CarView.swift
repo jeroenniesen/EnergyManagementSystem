@@ -2595,6 +2595,57 @@ private struct TrialPeriodPicker: View {
     }
 }
 
+private struct ChargingReviewView: View {
+    let report: CarComparison.Evaluation
+
+    private func money(_ cents: Double) -> String {
+        (cents / 100).formatted(.currency(code: "EUR"))
+    }
+
+    private var outcome: String {
+        guard let measured = report.measuredCents, let planned = report.plannedCents else {
+            return goalText("Nog geen kostenvergelijking", "No cost comparison yet")
+        }
+        let delta = Double(measured) - Double(planned)
+        if delta == 0 { return goalText("Hetzelfde bedrag", "Same cost") }
+        return money(abs(delta)) + (delta > 0
+            ? goalText(" lager in het proefplan", " less in the trial plan")
+            : goalText(" hoger in het proefplan", " more in the trial plan"))
+    }
+
+    var body: some View {
+        DisclosureGroup(goalText("Wat als EMS had geladen?", "What if EMS had charged?")) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(goalText("Accustand in de laatste 15 minuten voor vertrek",
+                              "Battery level in the last 15 minutes before departure")).bold()
+                LabeledContent(goalText("Doel bevestigd", "Target confirmed"), value: String(report.confirmed))
+                LabeledContent(goalText("Laatste meting onder doel", "Last reading below target"), value: String(report.below))
+                LabeledContent(goalText("Onbekend", "Unknown"), value: String(report.unknown))
+                Divider()
+                Text(outcome).font(.headline)
+                if let measured = report.measuredCents, let planned = report.plannedCents {
+                    LabeledContent(goalText("Vertrekken vergeleken", "Departures compared"), value: String(report.compared))
+                    LabeledContent(goalText("Gemeten laadpatroon", "Measured charging"), value: money(Double(measured)))
+                    LabeledContent(goalText("EMS-proefplan", "EMS trial plan"), value: money(Double(planned)))
+                    Text(goalText("Proefplan goedkoper bij ", "Trial cheaper for ") + String(report.cheaper)
+                         + goalText(" · duurder bij ", " · more expensive for ") + String(report.dearer))
+                    Text(goalText("Geschatte kosten voor het hele huis bij evenveel laden, zonder ERE. Het verschil is een simulatie.",
+                                  "Estimated whole-home costs for equal charging volumes, excluding ERE. The difference is simulated."))
+                }
+                if !report.excluded.isEmpty {
+                    Text(goalText("Buiten de kostenvergelijking", "Excluded from costs")).bold()
+                    ForEach(report.excluded.keys.sorted(), id: \.self) { key in
+                        Text(String(report.excluded[key] ?? 0) + " × " + comparisonReason(key))
+                    }
+                }
+            }
+            .font(.subheadline)
+            .padding(.vertical, 8)
+        }
+        .accessibilityIdentifier("car.chargingReview")
+    }
+}
+
 private struct ChargeProfileView: View {
     let profile: CarComparison.Profile
 
@@ -2639,6 +2690,9 @@ private struct ChargeProfileView: View {
             Text((p.review ? goalText("Genoeg gegevens voor evaluatie","Enough data for review")
                   : goalText("Nog aan het meten","Still collecting data")) + " · "
                  + String(p.comparable) + "/" + String(p.reviewMinimum)).bold()
+            if let report = p.evaluation, p.departures > 0 {
+                ChargingReviewView(report: report)
+            }
             Text(goalText("Tibber blijft sturen. EMS neemt het laden nooit automatisch over.",
                           "Tibber stays in control. EMS never takes over automatically."))
                 .font(.footnote).foregroundStyle(.secondary)

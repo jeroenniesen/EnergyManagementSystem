@@ -2284,7 +2284,13 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let buy, sell, measuredKwh, plannedKwh, measuredEur, plannedEur: Double
         public var id: String { start }
     }
+    public struct Evaluation: Codable, Equatable, Sendable {
+        public let confirmed, below, unknown, compared, cheaper, dearer: Int
+        public let measuredCents, plannedCents: Int?
+        public let excluded: [String: Int]
+    }
     public struct Profile: Codable, Equatable, Sendable {
+        public var evaluation: Evaluation?
         public let days, minimum, reviewMinimum, departures, comparable, samples, sessions: Int
         public let wallKwh, packKwh: Double?
         public let sessionKwh: Double

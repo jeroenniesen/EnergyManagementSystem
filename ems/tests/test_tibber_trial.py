@@ -411,6 +411,7 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible, monkeypatc
 
     app, username, password = _skip_today_auth_app(tmp_path, "trial", role)
     monkeypatch.setattr("ems.web.routes.car.installation", lambda *_: "b" * 64)
+    monkeypatch.setattr("ems.tibber_trial.installation", lambda *_: "b" * 64)
     evidence = score(freeze(*example(), T, 0, ()), rows(), 1000)["quarters"]
 
     async def seed():
@@ -455,6 +456,8 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible, monkeypatc
         payload = response.json()
         (row,) = payload["parallel"]["sessions"]
         assert ("profile" in payload["parallel"]) == visible
+        if visible:
+            assert "evaluation" in payload["parallel"]["profile"]
         assert ("receipt" in row) == visible
         assert ("charging_costs" in payload) == visible
         assert "plug_start" not in row
