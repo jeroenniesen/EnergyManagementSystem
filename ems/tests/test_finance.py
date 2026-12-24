@@ -632,7 +632,13 @@ def test_cached_finance_without_raw_is_never_overwritten_with_empty(tmp_path):
 def test_rolling_vs_auto_reuses_completed_days_but_not_today_or_old_tariffs(tmp_path, monkeypatch):
     # The dashboard asks every 10 s: completed days are replayed once, today every time, and a
     # changed tariff replays everything.
+    from unittest.mock import AsyncMock
+
     import ems.web.api as api
+
+    # Startup rollups also call day_vs_auto for past days, independently of the
+    # dashboard cache. Only count work triggered by the requests below.
+    monkeypatch.setattr(api, "catch_up_rollups", AsyncMock())
 
     db = str(tmp_path / "ems.sqlite")
     today = datetime.now(UTC).astimezone(AMS).replace(hour=0, minute=0, second=0, microsecond=0)

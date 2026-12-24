@@ -72,6 +72,7 @@ import {
   type SetupChecklistLike,
 } from "./setupFlow";
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
+import { PersonalAdvice, usePersonalAdvice, UsageNote } from "./PersonalAdvice";
 import { PriceNow, usePrices } from "./PriceNow";
 import { UsageToday, useUsageToday } from "./UsageToday";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
@@ -652,6 +653,7 @@ export function App() {
   const todaysMove = useTodaysMove();
   const [weekAnswer,setWeekAnswer] = useState("");
   const prices = usePrices();
+  const personal = usePersonalAdvice(prices?.personal_day);
   const usageToday = useUsageToday();
   const [report, setReport] = useState<Report | null>(null);
   const emptyFreshness = (): TileFreshness => ({ updatedAt: null, stale: true });
@@ -907,10 +909,10 @@ export function App() {
       // show measuring (—) instead of inventing a number.
       fill(
         `/api/finance?period=day&date=${todayStr()}`,
-        (v: { totals?: { saved_eur: number | null; grid_cost_eur?: number | null } }) => {
+        (v: { totals?: { saved_eur: number | null; grid_cost_eur?: number | null; baseline_cost_eur?: number | null; battery_cost_eur?: number | null } }) => {
           const eurVal = v?.totals?.saved_eur;
           setGridCostToday(v?.totals?.grid_cost_eur ?? null);
-          setSavedToday(eurVal == null ? { status: "measuring" } : { status: "measured", eur: eurVal });
+          setSavedToday(eurVal == null ? { status: "measuring" } : { status: "measured", eur: eurVal, baseline:v.totals?.baseline_cost_eur, wear:v.totals?.battery_cost_eur });
           setTileFreshness((current) => ({
             ...current,
             finance: eurVal == null ? current.finance : { updatedAt: Date.now(), stale: false },
@@ -1398,15 +1400,16 @@ export function App() {
             openCar={()=>{setGuide(null);navigate("car")}}/>}
       </Suspense>
       {!error && (
-        <MyDay guide={()=>setGuide("start")} zone={carSummary?.time_zone} move={todaysMove.move} openDay={() => navigate("day")}
+        <MyDay guide={()=>setGuide("start")} zone={carSummary?.time_zone} usageNote={<UsageNote state={personal}/>} move={personal.custom ? null : todaysMove.move} openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}
           manual={controlMode.kind !== "auto"}
           dryRun={!(status?.live_writing ?? (status?.dry_run === false))}
+          bill={savedToday?.status==="measured" ? {grid:gridCostToday,baseline:savedToday.baseline,wear:savedToday.wear} : undefined}
           measured={!tileFreshness.finance.stale && savedToday?.status === "measured" ? savedToday.eur : null}
           expected={dayPlanStale || priceFallbackActive ? null : money?.expectedToday ?? null}
-          advice={<TodaysMove {...todaysMove} />}
+          advice={<PersonalAdvice state={personal}><TodaysMove {...todaysMove} /></PersonalAdvice>}
           savings={<MoneyCard summary={money} onOpen={() => {
             navigate("insights");
             setInsightsPeriod("month");

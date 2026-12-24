@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-24
+
+- Today lets you adjust laundry advice for a day or remember weekday and weekend
+  routines on this device. The personal estimate uses grid prices for one wash.
+  The original solar-aware advice remains available.
+- See how last hour's home use compares with similar days, excluding car charging.
+  Extra battery costs include a breakdown of grid costs and wear when measured.
+- Personalise the house, paint and car in My home on the web or iPhone. The
+  original illustration stays the default. Appearance never changes a device.
+- Car shows whether a comparison was recorded before charging and what to check
+  when it was missed. Explore earlier departures without changing Tibber. The
+  installation check separates usable readings from comparable departures.
+
 - The dashboard and its pages open faster. EMS sends compressed files, and
   your browser keeps them until the next update.
 - EMS keeps responding when your battery is offline, and a control round no

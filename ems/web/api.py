@@ -2098,6 +2098,14 @@ def create_app(
                 with suppress(asyncio.CancelledError, Exception):
                     await charger_task
 
+        def request_capture():
+            _app.state.ev_comparison.request_capture(settings_cache, _app.state.charger)
+
+        def observe_start(monitor, now, unknown):
+            if (settings_cache.get("ev.tibber_smart_charging")
+                    and settings_cache.get("ev.advice_enabled")):
+                _app.state.ev_comparison.observe_start(monitor, now, unknown)
+
         async def replace_charger(values, initial=None):
             nonlocal charger_task, report_task, charger_stop
             charger = configured_monitor(
@@ -2111,6 +2119,9 @@ def create_app(
             if charger and initial:
                 charger.latest, charger.at = initial
             _app.state.charger = charger
+            if charger:
+                charger.on_connected = request_capture
+                charger.on_start = observe_start
             _app.state.charge_report = report
             ctx.charger_snapshot = charger.snapshot if charger else None
             charger_task = asyncio.create_task(charger.run(charger_stop)) if charger else None
@@ -2121,6 +2132,7 @@ def create_app(
         ctx.vehicle = configured_vehicle(dev_mode, settings_cache)
         if ctx.vehicle and _app.state.installation_live:
             ctx.vehicle.attach(settings_store.db_path, lambda: _app.state.charger)
+            ctx.vehicle.on_level = request_capture
         vehicle_task = asyncio.create_task(ctx.vehicle.run(stop)) if ctx.vehicle else None
         control_task = None
         if not dry_run and controller is not None:
@@ -3619,7 +3631,7 @@ def create_app(
         response_model=DashboardResponse,
         response_model_exclude_unset=True,
     )
-    def dashboard_snapshot(api_version: int = Query(default=1, ge=1)) -> dict:
+    def dashboard_snapshot(request: Request, api_version: int = Query(default=1, ge=1)) -> dict:
         """Return one timestamped dashboard snapshot for clients that need a coherent read."""
         if api_version != 1:
             raise HTTPException(status_code=406, detail="unsupported dashboard api version")
@@ -3630,7 +3642,7 @@ def create_app(
             "freshness": freshness_snapshot(),
         }
         degraded_sections: list[str] = []
-        for name, producer in (("prices", prices), ("alerts", alerts_endpoint)):
+        for name, producer in (("prices", lambda: prices(request)), ("alerts", alerts_endpoint)):
             try:
                 sections[name] = producer()
             except Exception:
@@ -3662,8 +3674,35 @@ def create_app(
             **({"away": away} if away is not None else {}),  # vacation mode (additive)
         }
 
+    def _personal_day(request: Request, slots, now: datetime, serving_backup: bool) -> dict | None:
+        # Same read access as the dashboard for signed-in household members.
+        # Legacy deployments may allow guests to see prices without a token.
+        if auth_store is None and not _authorized(request):
+            return None
+        # Keep the optional briefing independent of live prices and every control path.
+        try:
+            from ems import vacation
+            from ems.personal_day import personal_day
+
+            day = personal_day(db_path=getattr(store, "db_path", None), slots=slots,
+                               now=now, zone=site_tz, backup=serving_backup)
+            day["zone"] = str(site_tz)
+            absence = vacation.window(settings_cache)
+            for part in (day, day["tomorrow"]):
+                local_day = date_cls.fromisoformat(part["day"])
+                part["weekend"] = local_day.weekday() >= 5
+                part["away"] = bool(absence and absence[0] <= local_day <= absence[1])
+                if part["away"]:
+                    part["windows"] = {}
+            if day["away"]:
+                day["usage"] = None
+        except Exception as exc:
+            _log.debug("Personal day unavailable (%s)", type(exc).__name__)
+            return None
+        return day
+
     @app.get("/api/prices")
-    def prices() -> dict:
+    def prices(request: Request) -> dict:
         if price_source is None:
             return {
                 "currency": "EUR",
@@ -3680,6 +3719,7 @@ def create_app(
         # backup tariff — it is a stand-in, not a market signal.
         tiers = {} if serving_backup else tier_by_start(slots, site_tz)
         return {
+            "personal_day": _personal_day(request, slots, now, serving_backup),
             "currency": "EUR",
             "resolution": "quarter_hourly",
             "current_eur_per_kwh": current_price(slots, now),
@@ -6343,10 +6383,13 @@ def create_app(
             if comparison.active:
                 delay = min(delay, 15 if comparison.restoring else 60)
             try:
-                await asyncio.wait_for(stop.wait(), timeout=max(1, delay))
-                return
+                # This task is cancelled on shutdown. Coalesce plug and fresh SoC
+                # signals in the same writer without changing the archive cadence.
+                await asyncio.wait_for(comparison.wake.wait(), timeout=max(1, delay))
             except TimeoutError:
                 pass
+            triggered = comparison.wake.is_set()
+            comparison.wake.clear()
             forecast_due = asyncio.get_running_loop().time() >= next_forecast
             if forecast_due:
                 next_forecast = asyncio.get_running_loop().time() + 300
@@ -6358,23 +6401,41 @@ def create_app(
                     await comparison.tick(ctx, app.state.charger, override_store, now, None, {
                         "interrupted": override_box["ov"].active(now),
                     })
-                if not forecast_due:
+                monitor = app.state.charger
+                if not forecast_due and not (
+                    triggered and not continuing and monitor and monitor.awaiting_charge
+                ):
                     continue
                 if override_box["ov"].active(now):
+                    comparison.skip("override", monitor, now)
                     continue
+                epoch = getattr(monitor, "connection_epoch", None)
                 projection = await _forward_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
-                if (trial and projection and hasattr(store, "record_household")
-                        and not override_box["ov"].active(_now_utc())
-                        and _data_quality(now) == "complete"
-                        and not getattr(price_source, "serving_fixed_backup", False)):
-                    from ems.household_review import archive
-                    await archive(store, site_tz, projection, trial, evidence, _now_utc(),
-                                  projection["solar_slots"])
-                    if not continuing:
-                        await comparison.tick(
-                            ctx, app.state.charger, override_store, _now_utc(), trial, evidence)
+                if monitor is not app.state.charger:
+                    continue
+                if override_box["ov"].active(_now_utc()):
+                    comparison.skip("override", monitor, now)
+                elif _data_quality(now) != "complete":
+                    comparison.skip("quality", monitor, now)
+                elif getattr(price_source, "serving_fixed_backup", False):
+                    comparison.skip("prices", monitor, now)
+                elif not trial or not projection:
+                    comparison.skip("forecast", monitor, now)
+                elif hasattr(store, "record_household"):
+                    if not continuing and epoch == getattr(monitor, "connection_epoch", None):
+                        try:
+                            await comparison.tick(
+                                ctx, monitor, override_store, _now_utc(), trial, evidence
+                            )
+                        except Exception:
+                            comparison.skip("error", monitor, _now_utc())
+                            _log.warning("Car comparison unavailable", exc_info=True)
+                    if forecast_due:
+                        from ems.household_review import archive
+                        await archive(store, site_tz, projection, trial, evidence, _now_utc(),
+                                      projection["solar_slots"])
             except Exception:
                 _log.warning("Household trial skipped", exc_info=True)
 

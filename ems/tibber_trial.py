@@ -274,6 +274,8 @@ class ParallelTrial:
 
     def __init__(self, saved=None, active=None):
         self.lock = asyncio.Lock()
+        self.wake = asyncio.Event()
+        self.skipped = self.missed = None
         self.active = None
         self.recent = []
         if isinstance(saved, list):
@@ -292,6 +294,38 @@ class ParallelTrial:
                     self.active = run
             except (ValueError, OverflowError):
                 logging.getLogger(__name__).warning("Invalid car trial checkpoint ignored")
+
+    def request_capture(self, settings, monitor):
+        if (
+            not self.active and monitor and monitor.awaiting_charge
+            and settings.get("ev.tibber_smart_charging") and settings.get("ev.advice_enabled")
+        ):
+            self.wake.set()
+
+    def observe_start(self, monitor, now, unknown):
+        # Keep a reason, never an invented departure or a price.
+        if not self.active and not monitor.trial_recorded:
+            reason = "unseen" if unknown else self.last_skip(monitor, now) or "started"
+            self.missed = (monitor, reason, now)
+
+    def missed_reason(self, monitor, now):
+        if self.missed:
+            source, reason, at = self.missed
+            if source is monitor and timedelta(0) <= now - at < timedelta(hours=24):
+                return reason
+        return None
+
+    def skip(self, reason, monitor, now):
+        if not self.active and monitor and getattr(monitor, "awaiting_charge", False):
+            self.skipped = (reason, monitor, monitor.connection_epoch, now)
+
+    def last_skip(self, monitor, now):
+        if self.skipped:
+            reason, source, epoch, at = self.skipped
+            if (source is monitor and epoch == monitor.connection_epoch
+                    and timedelta(0) <= now - at <= GAP):
+                return reason
+        return None
 
     @property
     def restoring(self):
@@ -338,6 +372,7 @@ class ParallelTrial:
             if storage:
                 await storage.delete(ACTIVE_KEY)
             self.active = None
+            self.skipped = self.missed = None
 
     async def tick(self, ctx, monitor, storage, now, trial, evidence):
         async with self.lock:
@@ -374,6 +409,9 @@ class ParallelTrial:
                 await self.finish(storage, result(run, "gap"))
             return
         if not run and (not trial or not evidence.get("inputs")):
+            notice = (trial or {}).get("notice")
+            self.skip(notice if notice in ("soc", "paused", "departure") else "forecast",
+                      monitor, now)
             return
         revision = (await ctx.store.car_trip_state())[1]
         layout = getattr(ctx, "house_layout", None)
@@ -407,14 +445,24 @@ class ParallelTrial:
                 or not level
                 or snap["state"] != "connected"
                 or snap.get("session_wh")
+                or not getattr(monitor, "awaiting_charge", True)
                 or not (settings.get("meters.car_ip") or "").strip()
                 or level["soc_pct"] != inputs["soc_pct"]
                 or evidence.get("source") != level["source"]
-                or self.known(inputs["deadline"])
             ):
+                self.skip("soc" if not level else "changed", monitor, now)
+                return
+            if self.known(inputs["deadline"]):
+                self.skip("known", monitor, now)
                 return
             run = freeze(trial, inputs, stamp(trial["as_of"]), meter, identity)
             if not run or not timedelta(0) <= now - run["start"] <= GAP:
+                reason = "provisional" if trial["provisional"] else "plan"
+                if not inputs.get("grid_limit_w"):
+                    reason = "fuse"
+                elif trial.get("uncertain_supply"):
+                    reason = "battery"
+                self.skip(reason, monitor, now)
                 return
             run.update(
                 installation=installation(ctx, monitor),
@@ -467,7 +515,11 @@ class ParallelTrial:
             run.update(last=now, latest=meter, epoch=monitor.connection_epoch)
             await storage.set_many({ACTIVE_KEY: checkpoint(run)})
             self.active = run
+            monitor.trial_recorded = True
+            self.skipped = self.missed = None
             return
+        # A restored checkpoint can reach departure on its first validated tick.
+        monitor.trial_recorded = True
         if (
             not run.get("level_at")
             or end - run["level_at"] > timedelta(minutes=15)

@@ -162,11 +162,56 @@ def test_prices_endpoint_returns_slots_and_current(local_iso, expected_slots, mo
     assert len(b["slots"]) == expected_slots
     assert b["current_eur_per_kwh"] is not None
     # Dashboard alignment: additive tier fields, consistent with the price now.
+    personal = b["personal_day"]
+    assert personal["zone"] == str(tz)
+    assert personal["tomorrow"]["day"] > personal["day"]
+    assert not personal["away"]
     assert b["tier_basis"] == "day_quartiles"
     assert all(s["tier"] in ("cheap", "normal", "expensive") for s in b["slots"])
     assert b["now"]["eur_per_kwh"] == b["current_eur_per_kwh"]
     assert b["now"]["tier"] in ("cheap", "normal", "expensive")
     assert b["bands"] and {band["tier"] for band in b["bands"]} >= {"cheap", "expensive"}
+
+
+def test_personal_windows_respect_vacation_and_keep_original_prices(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from ems import personal_day
+    from ems.sources.prices import MockPriceSource
+
+    tz = ZoneInfo("Europe/Amsterdam")
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock",
+                     price_source=MockPriceSource(tz), tz=tz)
+    client = TestClient(app)
+    day = datetime.now(tz).date().isoformat()
+    app.state.application_context.settings.update({"away.start": day, "away.end": day})
+    body = client.get("/api/prices").json()
+    assert body["personal_day"]["away"] is True
+    assert body["personal_day"]["windows"] == {}
+    assert body["personal_day"]["usage"] is None
+    assert body["personal_day"]["tomorrow"]["away"] is False
+    monkeypatch.setattr(personal_day, "personal_day", lambda **kw: 1 / 0)
+    degraded = client.get("/api/prices").json()
+    assert degraded["personal_day"] is None
+    assert degraded["slots"] == body["slots"]
+
+
+def test_legacy_price_guest_does_not_get_household_briefing():
+    from zoneinfo import ZoneInfo
+
+    from ems.sources.prices import MockPriceSource
+
+    tz = ZoneInfo("Europe/Amsterdam")
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock", web_auth_token="owner",
+                     price_source=MockPriceSource(tz), tz=tz)
+    client = TestClient(app)
+    guest = client.get("/api/prices").json()
+    assert guest["slots"] and guest["personal_day"] is None
+    snapshot = client.get("/api/dashboard").json()
+    assert snapshot["prices"]["slots"] and not snapshot["prices"].get("personal_day")
+    owner = client.get("/api/prices", headers={"Authorization": "Bearer owner"}).json()
+    assert owner["personal_day"]["zone"] == str(tz)
 
 
 def test_prices_endpoint_without_source():

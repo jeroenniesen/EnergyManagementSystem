@@ -441,7 +441,9 @@ struct DashboardView: View {
                       paired: paired, section: section, editing: $editingDay, showGuide: { guidePresented = true }) {
                 batteryTimeline(snapshot, showsHouse: showsHouse).dashboardCard(theme)
             } advice: {
-                washTip
+                PersonalAdvice(data:dashboardStore.isStale ? nil : dashboardStore.priceOverview?.personalDay, theme:theme) {
+                    washTip
+                }
             } savings: {
                 savingsSection(snapshot, wide: wide)
             } schedule: {

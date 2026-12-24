@@ -268,7 +268,8 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
 }
 
 export function MyDay(props: DayData & {
-  guide?: () => void; zone?: string;
+  guide?: () => void; zone?: string; usageNote?: ReactNode;
+  bill?: {grid?:number|null; baseline?:number|null; wear?:number|null};
   move?: DashboardMove|null; openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
   trip?: {data: CarPlanResp; open: () => void; prioritize: boolean};
   compare?: (preview: EnergyPreview) => ReactNode;
@@ -315,6 +316,7 @@ export function MyDay(props: DayData & {
           el?.querySelector("button")?.focus({preventScroll:true});
         }}>{tr("Wasmoment","Laundry")} · {time(props.move.start.toISOString())} · ≈ {eur(props.move.savingEur)} ›</button>}
       {props.plan?.graph?.goal_progress && <GoalReceipt p={props.plan.graph.goal_progress}/>}
+      {props.usageNote}
       {evening && <button className="day-glass" onClick={props.openDay}>{tr("Bekijk mijn dag en week","Review my day and week")} ›</button>}
       {props.measured != null && <div className="day-values">
         <div>{extra ? tr("Extra kosten tot nu toe", "Extra cost so far") : tr("Bespaard tot nu toe", "Saved so far")}
@@ -323,7 +325,14 @@ export function MyDay(props: DayData & {
         </div>
       </div>}
       {(props.measured != null || estimate != null) && <details className="day-money">
-        <summary>{tr("Berekening en prijsvoordeel", "Calculation and price benefit")}</summary>
+        <summary>{extra?tr("Waarom extra kosten?", "Why the extra cost?"):tr("Berekening en prijsvoordeel", "Calculation and price benefit")}</summary>
+        {extra && props.bill?.grid!=null && props.bill.baseline!=null && props.bill.wear!=null && <>
+          <p>{tr("Netkosten","Grid cost")} {amount(props.bill.grid)} · {tr("slijtage","wear")} {amount(props.bill.wear)}
+            {" · "}{tr("zonder accu","without battery")} {amount(props.bill.baseline)}</p>
+          <p>{props.bill.grid>props.bill.baseline
+            ?tr("De netkosten liggen al boven de schatting zonder accu.","Grid costs already exceed the estimate without a battery.")
+            :tr("Het voordeel op je netkosten dekt de geschatte slijtage nog niet.","The grid savings do not yet cover estimated wear.")}</p>
+        </>}
         {estimate != null && <strong>{tr("Geschat prijsvoordeel", "Estimated price benefit")} · {amount(estimate)}</strong>}
         <p>{tr("We vergelijken je kosten vandaag met hetzelfde huis zonder batterij. We tellen batterijslijtage mee. Laden kost nu geld. Het voordeel kan later komen.",
                "We compare today’s costs, including battery wear, with the same home without a battery. Charging costs money now and can pay off later.")}</p>

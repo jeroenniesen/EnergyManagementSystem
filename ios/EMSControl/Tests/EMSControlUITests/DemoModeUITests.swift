@@ -301,7 +301,7 @@ final class DemoModeUITests: XCTestCase {
 
     @MainActor
     private func capturePage(_ app: XCUIApplication, name: String) {
-        let image = XCTAttachment(screenshot: app.screenshot())
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -730,6 +730,47 @@ final class DemoModeUITests: XCTestCase {
         let circuit = app.textFields["installation.ev.circuit_a"].firstMatch
         if !circuit.waitForExistence(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(circuit.waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testPersonalIllustration() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        openHomeSettings(app)
+        let house = app.buttons["settings.house"]
+        XCTAssertTrue(house.waitForExistence(timeout:8))
+        house.tap()
+        let editor = app.buttons["house.appearance"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout:8))
+        editor.tap()
+        let toggle = app.switches["house.customArt"].firstMatch
+        if !toggle.waitForExistence(timeout:2) { editor.swipeUp(velocity:.slow) }
+        XCTAssertTrue(toggle.waitForExistence(timeout:5),app.debugDescription)
+        if toggle.value as? String != "1" {
+            toggle.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5)).tap()
+        }
+        let swatch = app.buttons["Gevel Terracotta"].firstMatch
+        XCTAssertTrue(swatch.waitForExistence(timeout:5))
+        if !swatch.isHittable { app.swipeUp() }
+        swatch.tap()
+        XCTAssertTrue(swatch.isSelected)
+        capturePage(app,name:"Persoonlijk huis")
+        let paint = app.buttons["Lak Blauw"].firstMatch
+        for _ in 0..<3 where !paint.isHittable { app.swipeUp() }
+        XCTAssertTrue(paint.isHittable)
+        paint.tap()
+        XCTAssertTrue(paint.isSelected)
+        XCTAssertTrue(swatch.isSelected)
+        capturePage(app,name:"Persoonlijke auto")
+        let cancel = app.buttons["house.cancelArt"].firstMatch
+        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        XCTAssertFalse(swatch.exists)
     }
 
     @MainActor
@@ -1604,7 +1645,11 @@ final class DemoModeUITests: XCTestCase {
           "windows":[{"start":"2026-06-29T13:00:00Z","end":"2026-06-29T15:00:00Z","solar":true}]},
           {"sun_pct":0,"complete":false,"windows":[],"generation_kwh":0,"home_kwh":0,
           "battery_kwh":0,"solar_kwh":0,"grid_kwh":15}]},
+         "capture":{"code":"saved","summary":{"nl":"Proefplan vastgelegd","en":"Trial plan saved"},
+                    "guide":{"nl":"Tibber regelt het laden.","en":"Tibber controls charging."}},
          "profile":{"days":28,"minimum":5,"review_minimum":10,"samples":1,"sessions":2,"departures":1,
+          "evaluation":{"confirmed":1,"below":0,"unknown":0,"compared":1,"cheaper":1,"dearer":0,
+          "measured_cents":760,"planned_cents":720,"excluded":{}},
           "comparable":1,"session_kwh":44,"active_w":9500,"efficiency_pct":89,"learned":false,"review":false},
          "sessions":[{"start":"2026-06-27T18:00:00Z","departure":"2026-06-28T05:00:00Z","target":80,
           "matched":true,"age_days":9,"assumptions":{"personal":false,"assumed_w":11000,"efficiency":0.9},
@@ -1637,6 +1682,8 @@ final class DemoModeUITests: XCTestCase {
             }
             XCTAssertTrue(rotated, pose)
             car.tap()
+            XCTAssertTrue(app.staticTexts["Trial plan saved"].firstMatch.waitForExistence(timeout: 5), pose)
+            XCTAssertTrue(app.progressIndicators["car.trial.departures"].firstMatch.exists, pose)
             if (pose == "Book" || pose == "Open") && app.frame.width >= 850 {
                 let left = app.buttons["car.journey.compare"].firstMatch
                 let right = app.buttons["Trial plan"].firstMatch
@@ -1649,6 +1696,15 @@ final class DemoModeUITests: XCTestCase {
                 key.tap()
                 if title == "Readings" {
                     XCTAssertTrue(app.staticTexts["Learning about your car"].firstMatch.waitForExistence(timeout: 4), pose)
+                    let review = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "What if EMS had charged?")).firstMatch
+                    XCTAssertTrue(review.waitForExistence(timeout: 4), pose)
+                    if pose == "Phone" {
+                        review.tap()
+                        let costs = app.descendants(matching: .any)
+                            .matching(NSPredicate(format: "label CONTAINS %@", "Measured charging")).firstMatch
+                        XCTAssertTrue(costs.waitForExistence(timeout: 4))
+                        review.tap()
+                    }
                 }
                 if title == "0%" {
                     XCTAssertTrue(app.staticTexts["Target out of reach in this scenario"].firstMatch.waitForExistence(timeout: 3), pose)
@@ -1685,6 +1741,9 @@ final class DemoModeUITests: XCTestCase {
         for (pose, flags) in poses {
             let orientation: UIDeviceOrientation = pose == "Open" || pose == "Book" ? .landscapeLeft : .portrait
             app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            if pose == "Open" || pose == "Tabletop" {
+                app.launchArguments += ["-ems.art.v1", pose == "Open" ? "4124" : "0235"]
+            }
             XCUIDevice.shared.orientation = orientation
             app.launch()
             XCUIDevice.shared.orientation = orientation

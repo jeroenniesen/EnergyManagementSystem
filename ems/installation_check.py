@@ -210,6 +210,9 @@ def _balance(settings, c, requested_ma):
                 number(settings["ev.circuit_a"], " A", 0),
             )
         )
+    else:
+        facts.append(fact(text("Laadgroep per fase", "Circuit per phase"),
+                          text("Niet bevestigd", "Unconfirmed")))
     if c and requested_ma is not None:
         facts.append(fact(text("Gevraagd", "Requested"), number(requested_ma / 1000, " A")))
     if c.get("limit_ma") is not None:
@@ -406,9 +409,11 @@ def _session(c, last, row, active, when, online):
 
 def _trial(data, declared, level):
     trial = data.get("parallel") or {}
+    profile = trial.get("profile")
     rows = [
         r
         for r in trial.get("sessions", [])
+        if not profile or (r.get("matched") and 0 <= r.get("age_days", -1) < profile["days"])
         if not r.get("reason")
         and r.get("measured_eur") is not None
         and r.get("planned_eur") is not None
@@ -483,6 +488,27 @@ def _trial(data, declared, level):
         summary = text("Proefplan vastgelegd", "Trial plan recorded")
     else:
         summary = text(f"{len(rows)} van 3 ritten vergeleken", f"{len(rows)} of 3 trips compared")
+    if declared and profile:
+        facts[0:1] = [
+            fact(text("Vergelijkbare vertrekken", "Comparable departures"),
+                 text(f"{profile['comparable']} / {profile['review_minimum']}")),
+            fact(text("Profielmetingen", "Profile readings"),
+                 text(f"{profile['samples']} / {profile['minimum']}")),
+        ]
+        if rows:
+            facts.insert(2, fact(text("Recente ritten voor kosten", "Recent trips priced"),
+                                 text(str(len(rows)))))
+        verdict = "ok" if profile["review"] else "wait"
+        summary = text("Genoeg gegevens" if profile["review"] else "Nog aan het meten",
+                       "Enough data" if profile["review"] else "Still collecting data")
+        if capture := trial.get("capture"):
+            summary, guide = capture["summary"], capture["guide"]
+            if capture["code"] in ("meter", "fuse", "access", "reader", "source", "link",
+                                    "charger", "counter", "error",
+                                    "departure", "disabled"):
+                verdict = "warn"
+            elif capture["code"] != "saved":
+                verdict = "wait"
     check = item("trial", text("EMS en Tibber", "EMS and Tibber"), verdict, summary, guide, facts)
     return check, len(rows)
 
@@ -528,9 +554,20 @@ def installation_check(data, settings, cache, now, zone, *, requested_ma=None):
         trial,
     ]
     session = _session(c, last, row, active, when, report.get("status") == "online")
+    capture = (data.get("parallel") or {}).get("capture")
+    unconfirmed = declared and "ev.circuit_a" in settings and not settings["ev.circuit_a"]
+    if unconfirmed:
+        balance = next((i for i in items if i["id"] == "balance"), None)
+        if balance and balance["status"] != "warn":
+            balance.update(status="wait",
+                           summary=text("Laadgroep onbekend", "Charger circuit unknown"),
+                           guide=text("Controleer de laadgroep per fase bij Mijn huis.",
+                                      "Check the charger circuit current per phase in My home."))
     issue = next((i for i in items if i["status"] == "warn"), None)
     if issue:
         target, heading, hint = issue["id"], issue["summary"], issue["guide"]
+    elif capture:
+        target, heading, hint = "trial", capture["summary"], capture["guide"]
     elif (
         not declared
         or not data["enabled"]
@@ -580,6 +617,7 @@ def installation_check(data, settings, cache, now, zone, *, requested_ma=None):
         vehicle=text(f"{model.brand} {model.model}") if model else text("Jouw auto", "Your car"),
         connection=c["state"] if live else "unknown",
         declared=declared,
+        circuit_unconfirmed=unconfirmed,
         items=items,
         target=target,
         session=session,
