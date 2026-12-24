@@ -12,6 +12,21 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 - EMS checks the whole database once a day instead of on every refresh. If it
   finds damage, you get a notification and your existing backups are kept.
 - Selecting a time on the home timeline no longer moves the page.
+- Under Manage > System you can download a backup of all your data and restore
+  an earlier one. After a restore EMS only watches until you switch control
+  back on. Users and paired phones stay as they are.
+- Add a second backup folder in Settings, for example on a USB drive. EMS warns
+  you when a copy fails or when the disk is almost full.
+- You get a notification when EMS still runs but has stopped controlling the
+  battery. In Settings you can also let EMS restart itself in that case.
+- An upgrade that does not start puts the previous version back. EMS copies the
+  database first and checks downloaded packages. This works from the next
+  upgrade on, because the current upgrade still runs the old script.
+- Choose when you get new versions: `./scripts/upgrade.sh --channel quiet`
+  waits until a release has been out for a week. Existing installs keep getting
+  the newest release.
+- The database grows much more slowly: a solar forecast is only stored when it
+  changes.
 
 ## [0.40.0] - 2026-12-24
 

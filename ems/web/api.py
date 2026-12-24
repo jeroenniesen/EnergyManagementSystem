@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import signal
 import sqlite3
 import time
@@ -261,6 +262,7 @@ from ems.web.routes.accuracy import build_router as build_accuracy_router
 from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
 from ems.web.routes.auth import build_router as build_auth_router
 from ems.web.routes.automation_bounds import build_router as build_automation_bounds_router
+from ems.web.routes.backups import build_router as build_backups_router
 from ems.web.routes.car import build_router as build_car_router
 from ems.web.routes.car import gather_car_plan
 from ems.web.routes.consumers import build_router as build_consumers_router
@@ -315,8 +317,37 @@ def _task_died(name: str):
     return _cb
 
 
+def _prune_backups(folder: str, keep: int) -> int:
+    """Keep the newest `keep` snapshots by name (ems-YYYYMMDD sorts chronologically)."""
+    existing = sorted(glob.glob(os.path.join(folder, "ems-*.sqlite")))
+    stale = existing[:-keep]
+    for path in stale:
+        os.remove(path)
+    return len(existing) - len(stale)
+
+
+def _copy_to_second_folder(snapshot: str, folder: str, keep: int) -> None:
+    """Copy today's snapshot to the owner's second folder. The folder is never created: a missing
+    one usually means that the drive is not connected, and a folder made in its place would fill
+    the first disk with copies that protect nothing."""
+    if not os.path.isabs(folder) or not os.path.isdir(folder):
+        raise FileNotFoundError(f"second backup folder is not there: {folder}")
+    dest = os.path.join(folder, os.path.basename(snapshot))
+    if not os.path.exists(dest):
+        part = f"{dest}.part"
+        try:
+            shutil.copyfile(snapshot, part)
+            os.replace(part, dest)
+        except BaseException:
+            if os.path.exists(part):
+                os.remove(part)
+            raise
+    _prune_backups(folder, keep)
+
+
 async def _run_backup(store: HistoryStore, db_path: str, keep: int,
-                      state: dict[str, Any], notifier: Notifier | None = None) -> None:
+                      state: dict[str, Any], notifier: Notifier | None = None,
+                      *, second_folder: str = "") -> None:
     """Once-per-maintenance-cycle online DB backup + rotation (SPEC §11 durability). Writes
     `<db_dir>/backups/ems-YYYYMMDD.sqlite` (one snapshot per UTC day; skipped if today's already
     exists, so restarts don't re-snapshot), then prunes so only the newest `keep` snapshots remain
@@ -342,13 +373,9 @@ async def _run_backup(store: HistoryStore, db_path: str, keep: int,
             state["last_backup_ok"] = True
             state["last_backup_size"] = size
             _log.info("history backup: wrote %s (%d bytes)", dest, size)
-        # Rotate: keep the newest `keep` by name (ems-YYYYMMDD sorts chronologically). Runs every
-        # cycle even when today's snapshot was skipped, so an in-day restart still trims backlog.
-        existing = sorted(glob.glob(os.path.join(backups_dir, "ems-*.sqlite")))
-        stale = existing[:-keep]
-        for path in stale:
-            os.remove(path)
-        state["backups_kept"] = len(existing) - len(stale)
+        # Runs every cycle even when today's snapshot was skipped, so an in-day restart still trims
+        # the backlog.
+        state["backups_kept"] = _prune_backups(backups_dir, keep)
     except Exception as exc:
         state["last_backup_ts"] = now.isoformat()
         state["last_backup_ok"] = False
@@ -362,6 +389,46 @@ async def _run_backup(store: HistoryStore, db_path: str, keep: int,
                 "kijk dan of er genoeg schijfruimte is.",
                 dedupe_key=f"backup_failed:{now:%Y-%m-%d}",
             )
+        return
+    state["second_ok"] = None
+    if second_folder:
+        try:
+            await asyncio.to_thread(_copy_to_second_folder, dest, second_folder, keep)
+            state["second_ok"] = True
+        except Exception as exc:
+            state["second_ok"] = False
+            _log.warning("second backup copy failed (%s: %s)", type(exc).__name__, exc)
+            if notifier is not None:
+                await notifier.send(
+                    "backup_failed", "Tweede back-up mislukt",
+                    "De dagelijkse back-up is gelukt, maar EMS kon hem niet naar de tweede map "
+                    "kopiëren. Kijk of de schijf is aangesloten en of de map bestaat.",
+                    dedupe_key=f"backup_failed:second:{now:%Y-%m-%d}",
+                )
+
+
+async def _run_disk_check(
+    db_path: str, notifier: Notifier | None, state: dict[str, Any],
+) -> None:
+    """One notification when the disk is nearly full, armed again once there is clearly more room.
+    Below 1 GB, or too little for two copies of the database, a backup or an upgrade can fail, and
+    a full disk stops the recording itself."""
+    folder = os.path.dirname(db_path) or "."
+    size = os.path.getsize(db_path) if os.path.exists(db_path) else 0
+    limit = max(1024 ** 3, 2 * size)
+    free = shutil.disk_usage(folder).free
+    state["free_bytes"], state["low"] = free, free < limit
+    if free >= 1.25 * limit:
+        state["alerted"] = False
+    elif free < limit and not state.get("alerted") and notifier is not None:
+        state["alerted"] = True
+        await notifier.send(
+            "watchdog_disk_low", "Bijna geen schijfruimte meer",
+            f"Er is nog {round(free / 1024 ** 2)} MB vrij op de schijf van EMS. Maak ruimte vrij. "
+            "Is de schijf vol, dan kan EMS geen metingen en back-ups meer opslaan.",
+            dedupe_key=f"watchdog_disk_low:{datetime.now(UTC):%Y-%m-%d}",
+            push_even_if_store_fails=True,
+        )
 
 
 async def _run_integrity_check(store: HistoryStore, notifier: Notifier | None = None) -> bool:
@@ -1478,7 +1545,7 @@ def create_app(
     # silently-failing backup is VISIBLE. Mutated in place by _run_backup in the maintenance loop.
     _backup_state: dict[str, Any] = {
         "last_backup_ts": None, "last_backup_ok": None,
-        "last_backup_size": None, "backups_kept": 0,
+        "last_backup_size": None, "backups_kept": 0, "second_ok": None,
     }
     # Last 18:00 canonical-forecast job outcome (design §4.3), surfaced in /api/diagnostics
     # alongside the backup state — the job is otherwise invisible when dead (a gap only shows up
@@ -1496,6 +1563,7 @@ def create_app(
     # Store-health escalation (B-49): in-memory per-day dedupe for the `store_unhealthy` alert. Kept
     # in memory (not the store's dedupe) so it stays robust even when the store is the dead thing.
     _store_unhealthy_state: dict[str, Any] = {"alerted_date": None}
+    _disk_state: dict[str, Any] = {"free_bytes": None, "low": None, "alerted": False}
     _control_silence_state: dict[str, Any] = {"since": None}
     # Notification outbox (B-20): built from the SAME history store + the live settings cache, so
     # a just-saved ntfy url/topic applies to the very next send without a restart. None when no
@@ -1876,6 +1944,8 @@ def create_app(
                 "backup",
                 _run_backup(
                     store, store.db_path, history_backup_keep, _backup_state, notifier,
+                    second_folder=str(
+                        settings_cache.get("history.second_backup_folder") or "").strip(),
                 ),
                 budget_key="maintenance.backup",
             )
@@ -3427,6 +3497,10 @@ def create_app(
             except Exception:
                 _log.exception("store-health check failed; retry next cycle (fail-safe)")
             try:
+                await _run_disk_check(store.db_path, notifier, _disk_state)
+            except Exception:
+                _log.exception("disk check failed; retry next cycle (fail-safe)")
+            try:
                 from ems.runtime.heartbeat import control_silence
                 await _run_control_silence_check(
                     control_silence(), notifier, datetime.now(UTC), _control_silence_state,
@@ -4059,6 +4133,7 @@ def create_app(
             # a silently-failing backup is visible alongside DB size. Copied out of the loop's box.
             if storage is not None:
                 storage["backup"] = dict(_backup_state)
+                storage["disk"] = {k: _disk_state[k] for k in ("free_bytes", "low")}
                 storage["integrity_ok"] = store.last_integrity_ok
                 # 18:00 canonical-forecast job status (design §4.3) — a dead job is otherwise
                 # invisible until a gap shows up in forecasts.csv or the accuracy surfaces.
@@ -8091,7 +8166,7 @@ def create_app(
                   build_notify_router, build_export_router, build_accuracy_router,
                   build_whatif_router, build_reserve_advice_router, build_push_router,
                   build_remote_router, build_payback_router, build_cycles_router,
-                  build_suppliers_router, build_tibber_router):
+                  build_suppliers_router, build_tibber_router, build_backups_router):
         app.include_router(build(ctx))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(

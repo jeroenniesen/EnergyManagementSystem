@@ -31,6 +31,7 @@ from ems.storage.auth import AuthStore
 from ems.storage.cache import CacheStore
 from ems.storage.control_state import ControlStateStore
 from ems.storage.history import HistoryStore
+from ems.storage.restore import apply_pending as apply_pending_restore
 from ems.storage.settings import SettingsStore
 from ems.web.api import create_app
 from ems.web_bind import (
@@ -56,6 +57,8 @@ def build_app():
     if not db_path.is_absolute():
         db_path = _REPO_ROOT / db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    # A backup the owner chose to restore, before anything opens the database.
+    apply_pending_restore(str(db_path))
     store = HistoryStore(str(db_path))
     settings_store = SettingsStore(str(db_path))
     override_store = SettingsStore(str(db_path), table="runtime_state")

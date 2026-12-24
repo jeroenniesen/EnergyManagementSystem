@@ -12,6 +12,7 @@ Everything here is pure (no I/O) so it is trivially unit-testable.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -463,6 +464,14 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "battery — it falls back to the battery's own self-use. Keep this at or above the "
         "read interval so a single coalesced read doesn't look stale.",
         min=300.0, max=3600.0, step=60.0, unit="s", slider=True, advanced=True,
+    ),
+    SettingsField(
+        "history.second_backup_folder", "Second backup folder", "text", "", "control",
+        help="Optional. EMS also puts its daily backup in this folder, for example on a USB drive "
+        "or a network drive, so a broken disk does not take your history with it. Give the full "
+        "path of a folder that exists. EMS keeps the same number of copies there and tells you "
+        "when a copy fails.",
+        advanced=True,
     ),
     SettingsField(
         "control.restart_when_silent", "Restart EMS when control stops", "bool", False, "control",
@@ -1515,6 +1524,13 @@ def validate_settings(
             text = str(result or "").strip()
             if text and not ID_RE.match(text):
                 errors[key] = "unknown supplier id"
+                continue
+            clean[key] = text
+            continue
+        if key == "history.second_backup_folder":
+            text = str(result or "").strip()
+            if text and not (os.path.isabs(text) and os.path.isdir(text)):
+                errors[key] = "enter the full path of a folder that exists"
                 continue
             clean[key] = text
             continue

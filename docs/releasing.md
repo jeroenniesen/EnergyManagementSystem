@@ -64,7 +64,15 @@ published as a release is safe to move.
 | `./scripts/upgrade.sh` / `make upgrade` | the latest release |
 | `./scripts/upgrade.sh --ref v0.1.0` | that release (also a pre-release) |
 | `./scripts/upgrade.sh --branch main` | the tip of `main` (development) |
+| `./scripts/upgrade.sh --channel quiet` | the newest release that has been out for 7 days (remembered) |
 | `EMS_REF=v0.1.0` or `EMS_REF=main` | the same, for the `curl \| bash` one-liners |
+
+New installs start on the **quiet** channel (`ems/data/update-channel`); installs from before the
+channels existed have no such file and stay on **direct**. `--ref` and `--branch` ignore the channel,
+so an urgent fix can always be installed at once with `--ref vX.Y.Z`.
+
+Installs without git download `ems-vX.Y.Z.tar.gz` and check it against the release's `SHA256SUMS`.
+That catches a broken or swapped file, not a compromised GitHub account.
 
 A release checkout is a detached HEAD on the tag; `git describe --tags` shows the installed
 version. An install that already runs code newer than the latest release (because it followed

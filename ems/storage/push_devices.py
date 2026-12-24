@@ -39,7 +39,7 @@ WEEKLY_KEYS = frozenset({"weekly_digest"})
 URGENT_KEYS = frozenset({
     "battery_down", "battery_up", "p1_down", "p1_up", "store_unhealthy", "backup_failed",
     "battery_not_following", "battery_following_again", "ev_plug_in", "charge_blocked_by_cap",
-    "watchdog_control_silent", "watchdog_control_back",
+    "watchdog_disk_low", "watchdog_control_silent", "watchdog_control_back",
 })  # recoveries too: an outage push at night must not wait for its all-clear until morning
 # Only true while it happens: in quiet hours these are skipped (the in-app copy stays), not held.
 SKIP_IN_QUIET_KEYS = frozenset({
