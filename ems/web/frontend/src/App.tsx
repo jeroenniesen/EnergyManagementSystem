@@ -89,7 +89,7 @@ import { homeSummary } from "./scoreCopy";
 import { MomentCard } from "./MomentCard";
 import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
 import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
-import { EnergyHome, FlowComparison } from "./EnergyHome";
+import { EnergyHome, FlowComparison, type EnergyPreview } from "./EnergyHome";
 import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
 import { Advanced } from "./Advanced";
@@ -1232,6 +1232,18 @@ export function App() {
   // #314: one chip. Idle tooltip is the latest /api/decision reason; grace copy is separate.
   const writingChip = liveWritingChip(status, decision?.reason ?? null);
 
+  // Shown under the time picker, never above it: a line that appears while someone drags through
+  // the day would push the house and the picker away from under their finger.
+  const previewReason = (preview: EnergyPreview) => preview.frame && band === "ok" && actLine.calm && (
+    <p className="hero-synthesis" data-testid="preview-reason">
+      {preview.frame.kind === "forecast" && preview.frame.action
+        ? actionReason(preview.frame.action, preview.frame.price, preview.livePrice)
+        : preview.frame.kind === "measured"
+          ? tr("Eerder gemeten. Kies Nu om terug te gaan.", "Recorded earlier. Choose Now to return.")
+          : tr("Verwachting op basis van het huidige plan.", "Forecast based on the current plan.")}
+    </p>
+  );
+
   return (
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
@@ -1394,7 +1406,10 @@ export function App() {
             setInsightsPeriod("month");
           }} />}
           canPreview={!!status}
-          compare={preview => status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
+          compare={preview => <>
+            {previewReason(preview)}
+            {status && flows && <FlowComparison live={flows} meter={status} preview={preview} />}
+          </>}
           moment={home && <MomentCard />}
           trip={home && !error && carSummary?.enabled ? { data:carSummary, open:()=>navigate("car"), prioritize:band==="ok" && actLine.calm } : undefined}
           facts={
@@ -1466,15 +1481,6 @@ export function App() {
               </p>}
               {synthesis && synthesis !== actLine.text && (band !== "ok" || !actLine.calm) &&
                 <p className="hero-synthesis" data-testid="hero-synthesis">{synthesis}</p>}
-              {preview.frame && band === "ok" && actLine.calm && (
-                <p className="hero-synthesis" data-testid="preview-reason">
-                  {preview.frame.kind === "forecast" && preview.frame.action
-                    ? actionReason(preview.frame.action, preview.frame.price, preview.livePrice)
-                    : preview.frame.kind === "measured"
-                      ? tr("Eerder gemeten. Kies Nu om terug te gaan.", "Recorded earlier. Choose Now to return.")
-                      : tr("Verwachting op basis van het huidige plan.", "Forecast based on the current plan.")}
-                </p>
-              )}
               {(actLine.calm || confidence?.level === "high" || trustMarkers.length > 0) &&
                 <details className="hero-why">
                   <summary>{preview.frame ? tr("Waarom nu?", "Why now?") : tr("Waarom?", "Why?")}</summary>
@@ -1507,6 +1513,7 @@ export function App() {
                 progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
                 editGoal={() => {preview.setPlaying(false); preview.setPicked(null); setControlOpen(true);}}
                 simulated={home.simulated || status.dev_mode !== "live"}/>}
+              {chartHere && previewReason(preview)}
               {demoActive && (
                 <div className="hero-demo-cta" data-testid="demo-cta">
                   <span>

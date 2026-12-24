@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 
 import {
   batteryChecklistOutcome,
@@ -14,6 +14,16 @@ import {
   SETUP_P1_IP_KEY,
   SETUP_STEP_STORAGE_KEY,
 } from "./setupFlow";
+
+// Vitest runs in Node, which has no sessionStorage.
+beforeAll(() => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+    removeItem: (key: string) => { store.delete(key); },
+  });
+});
 
 describe("setupFlow (#291)", () => {
   test("buildBatteryLinkPayload includes P1 when settings P1 is empty", () => {

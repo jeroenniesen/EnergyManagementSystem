@@ -109,8 +109,8 @@ test.describe("Car view", () => {
 
     // (c) the sessions history table, formatted "day time–time · kWh · avg kW".
     const row = page.getByTestId("car-session-row").first();
-    await expect(row).toContainText("9.5 kWh");
-    await expect(row).toContainText("avg 3.2 kW");
+    await expect(row).toContainText("9,5 kWh");
+    await expect(row).toContainText("gem. 3,2 kW");
   });
 
   test("the sessions table shows an honest empty state", async ({ page }) => {
@@ -121,7 +121,7 @@ test.describe("Car view", () => {
     await page.goto("/");
     await page.getByTestId("nav-car").click();
     await expect(page.getByTestId("car-sessions-empty")).toContainText(
-      "No charging sessions detected in the last 14 days");
+      "Geen laadsessies gemeten in de afgelopen 14 dagen.");
   });
 
   test("shows the 7-day weekly schedule editor (moved from Settings)", async ({ page }) => {
