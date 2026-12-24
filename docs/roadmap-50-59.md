@@ -1,6 +1,6 @@
 # EMS-productroadmap · fase 50 t/m 59
 
-**Vastgesteld op 24 december 2026.** De fasenummers, volgorde en doelen hieronder zijn het uitgangspunt voor productbeslissingen tot en met fase 59. De status geeft de stand bij vaststelling aan. Opleverdata en releases volgen per fase.
+**Vastgesteld op 24 december 2026.** De fasenummers, volgorde en doelen hieronder zijn het uitgangspunt voor productbeslissingen tot en met fase 59. De status geeft de stand bij vaststelling aan. We bundelen verwante fasen in één release.
 
 ## Van eerste gebruik naar aantoonbare waarde
 
@@ -18,6 +18,12 @@ Zie de [uitwerking van fase 50 t/m 52](phase-50-52.md), het [scoreblad voor de g
 
 Vervolg na v0.40.0 · De [laadproef van fase 53](phase-53.md) en de [voorbereiding van de verkoopproef](phase-54-pilot.md) lopen parallel. De simulatie stuurt geen apparaten aan. De beslissing over de laadregelaar blijft apart.
 
+## Gezamenlijke release van fase 53–57
+
+De beoogde bundel bevat de laadvergelijking, de voorbereiding van de verkoopproef en de persoonlijke dagervaring. Tibber blijft de auto aansturen. Praktijkresultaten, betaald gebruik en een overstap naar EMS zijn afzonderlijke beslissingen.
+
+Beoordeel elk zichtbaar ontwerp vanuit [UI/UX en de bewoner](ontwerpreview.md) en herhaal beide beoordelingen na de bouw. Bekijk het [interactieve ontwerp](design/ems-persoonlijk.html) en de [eerste bevindingen](design/review-55-57.md). Dit is de ontwerpfase voor 55–57.
+
 ## Van dagelijks gebruik naar een zelfstandig huishouden
 
 | Fase | Wat we gaan maken | Hoe we het toetsen |
@@ -30,7 +36,7 @@ Vervolg na v0.40.0 · De [laadproef van fase 53](phase-53.md) en de [voorbereidi
 
 ### Fase 56 · Mijn huis en mijn auto herkennen
 
-Later inplannen bij de visuele afwerking. Dit heeft geen prioriteit voor de laadproef of de verkoopproef.
+Neem personalisatie mee in het gezamenlijke ontwerp voor fase 55–57. De illustratie blijft optioneel.
 
 - **Huis** · Kies uit appartement, rijtjeshuis, rijtjeshuis (hoek), vrijstaand (klein), vrijstaand (middel) en vrijstaand (groot). Kies de kleur van het huis afzonderlijk.
 - **Auto** · Kies klein, middel, groot of extra groot en een eigen autokleur. Gebruik dezelfde auto op de oprit en op de autopagina.
