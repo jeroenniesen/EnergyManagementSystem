@@ -598,6 +598,27 @@ final class APIClientTests: XCTestCase {
     }
 
     // Dashboard alignment: "Stroom nu" from the same /api/prices fetch as the wash advice.
+    func testPersonalDayUsesHomeEveningAndExpiresWithoutChangingPrices() throws {
+        let json = #"""
+        {"personal_day":{"zone":"Europe/Amsterdam","generated_at":"2026-07-10T15:59:00Z",
+         "day":"2026-07-10","weekend":false,"away":false,
+         "windows":{"late":{"start":"2026-07-10T16:30:00Z","end":"2026-07-10T18:30:00Z","cost":0.2,"baseline":0.23,"saving":0.03}},
+         "tomorrow":{"day":"2026-07-11","weekend":true,"away":true,"windows":{}}}}
+        """#
+        let prices = try JSONDecoder.ems.decode(PriceOverview.self, from:Data(json.utf8))
+        let personal = try XCTUnwrap(prices.personalDay)
+        let now = try XCTUnwrap(ISOTimestamp.parse(personal.generatedAt))
+        XCTAssertEqual(personal.target(at:now)?.windows["late"]?.cost,0.2)
+        XCTAssertEqual(personal.target(at:now.addingTimeInterval(60))?.away,true)
+        XCTAssertNil(personal.target(at:now.addingTimeInterval(1200)))
+        let holiday = json.replacingOccurrences(of: #""away":false"#, with: #""away":true"#)
+        let paused = try JSONDecoder.ems.decode(PriceOverview.self, from:Data(holiday.utf8))
+        XCTAssertEqual(paused.personalDay?.target(at:now.addingTimeInterval(60))?.day,personal.day)
+        let old = try JSONDecoder.ems.decode(PriceOverview.self,from:Data(#"{"slots":[],"personal_day":{}}"#.utf8))
+        XCTAssertNil(old.personalDay)
+        XCTAssertEqual(old.slots?.count,0)
+    }
+
     func testPriceOverviewStatusUsesServerTiersAndBands() async throws {
         let start = Date(timeIntervalSince1970: 1_797_026_400) // a quarter-hour boundary
         let iso = { (offset: Int) in start.addingTimeInterval(Double(offset) * 900).ISO8601Format() }

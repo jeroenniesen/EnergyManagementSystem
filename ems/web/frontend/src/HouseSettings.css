@@ -130,7 +130,7 @@
   justify-content: flex-start;
   text-align: left;
 }
-.hh-wrap svg {
+.hh-wrap svg:not(.own-house) {
   color: var(--accent-text);
   width: 20px;
   height: 20px;

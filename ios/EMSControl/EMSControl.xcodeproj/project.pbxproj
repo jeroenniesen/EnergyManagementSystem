@@ -63,6 +63,8 @@
 		A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE34CB449C6E2540E29A004B /* NotificationsModels.swift */; };
 		A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E410739D2A3710496D0625 /* DashboardView.swift */; };
 		45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A941161F704741AAA5292F /* MyDayView.swift */; };
+		5447B436A087A63FBD5B4D8F /* PersonalAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */; };
+		8BF1701D790C85F7AEA48325 /* PersonalArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */; };
 		B8162F772EE641AE9F641C4A /* HomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8A941161F704741AAA5292F /* HomeGuide.swift */; };
 		C9162F772EE641AE9F641C4A /* WeekReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9A941161F704741AAA5292F /* WeekReview.swift */; };
 		FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */; };
@@ -224,6 +226,8 @@
 		716232216B24CA0C82B2306F /* BatteryOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryOptions.swift; sourceTree = "<group>"; };
 		78E410739D2A3710496D0625 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		90A941161F704741AAA5292F /* MyDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
+		AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalAdvice.swift; sourceTree = "<group>"; };
+		A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalArt.swift; sourceTree = "<group>"; };
 		B8A941161F704741AAA5292F /* HomeGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeGuide.swift; sourceTree = "<group>"; };
 		C9A941161F704741AAA5292F /* WeekReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekReview.swift; sourceTree = "<group>"; };
 		B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDaySheet.swift; sourceTree = "<group>"; };
@@ -427,6 +431,8 @@
 				378862CC33548C4C96596B8A /* ConnectionView.swift */,
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
 				90A941161F704741AAA5292F /* MyDayView.swift */,
+				AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */,
+				A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */,
 				B8A941161F704741AAA5292F /* HomeGuide.swift */,
 				C9A941161F704741AAA5292F /* WeekReview.swift */,
 				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
@@ -771,6 +777,8 @@
 				54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */,
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
 				45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */,
+				5447B436A087A63FBD5B4D8F /* PersonalAdvice.swift in Sources */,
+				8BF1701D790C85F7AEA48325 /* PersonalArt.swift in Sources */,
 				B8162F772EE641AE9F641C4A /* HomeGuide.swift in Sources */,
 				C9162F772EE641AE9F641C4A /* WeekReview.swift in Sources */,
 				FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */,

@@ -44,7 +44,7 @@ export function useForecast(plan:JourneyData) {
   return {earlier:minutes,shift,canShift:plan.earlier_supported,deadline:plan.recommended.ready_by,sun,change,away,exclude,variant,loading,option,reset};
 }
 
-export function ForecastControls({forecast:f,day,update}:{forecast:ReturnType<typeof useForecast>;day?:string;update:()=>void}){
+export function ForecastControls({forecast:f,day,update,zone,tibber}:{forecast:ReturnType<typeof useForecast>;day?:string;zone?:string;tibber?:boolean;update:()=>void}){
   const days = day && !f.away.includes(day) ? [...f.away,day] : f.away;
   return <div className="ride-forecast">
     <h3>{tr("Wat als de zon verandert?","What if the sunshine changes?")}</h3>
@@ -58,6 +58,8 @@ export function ForecastControls({forecast:f,day,update}:{forecast:ReturnType<ty
       <div className="trial-options">{[0,60,120].map(n=><button key={n} aria-pressed={f.earlier===n}
         disabled={n!==0 && Date.parse(f.deadline)-n*60000<=Date.now()} onClick={()=>{update();f.shift(n)}}>
         {n?"−"+n/60+tr(" uur"," h"):tr("Volgens plan","As planned")}</button>)}</div>
+      {f.earlier>0&&<strong role="status">{tr("Voorbeeld","Preview")} · {new Date(Date.parse(f.deadline)-f.earlier*60000).toLocaleString(locale(),{timeZone:zone,weekday:"short",hour:"2-digit",minute:"2-digit"})}
+        {tibber&&tr(" · Pas je echte vertrek aan in Tibber."," · Change your actual departure in Tibber.")}</strong>}
       <small>{tr("Alleen een voorbeeld. Je vertrek blijft hetzelfde.","Preview only. Your departure is unchanged.")}</small>
     </>}
     {days.map(date=><button key={date} className="away-day" aria-pressed={f.away.includes(date)}

@@ -22,7 +22,7 @@ Vervolg na v0.40.0 · De [laadproef van fase 53](phase-53.md) en de [voorbereidi
 
 De beoogde bundel bevat de laadvergelijking, de voorbereiding van de verkoopproef en de persoonlijke dagervaring. Tibber blijft de auto aansturen. Praktijkresultaten, betaald gebruik en een overstap naar EMS zijn afzonderlijke beslissingen.
 
-Beoordeel elk zichtbaar ontwerp vanuit [UI/UX en de bewoner](ontwerpreview.md) en herhaal beide beoordelingen na de bouw. Bekijk het [interactieve ontwerp](design/ems-persoonlijk.html) en de [eerste bevindingen](design/review-55-57.md). Dit is de ontwerpfase voor 55–57.
+Beoordeel elk zichtbaar ontwerp vanuit [UI/UX en de bewoner](ontwerpreview.md) en herhaal beide beoordelingen na de bouw. Bekijk het [interactieve ontwerp](design/ems-persoonlijk.html) en de [eerste bevindingen](design/review-55-57.md). De [bouwreview](design/review-55-57.md#controle-van-de-gebouwde-versie-voor-v0410) beschrijft de uitwerking in v0.41.0 en de open praktijkproeven.
 
 ## Van dagelijks gebruik naar een zelfstandig huishouden
 

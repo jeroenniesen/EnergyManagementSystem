@@ -198,7 +198,7 @@ struct TimelineHouse: View {
     var body: some View {
         Group {
             if let art = EnergyHomeView.illustration(at: date, sky: sky) {
-                Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+                ArtImage(image:art, date:date, sky:sky, includeCar:includeCar)
                     .overlay { EnergyWires(power: power, motion: false, theme: theme, includeCar: includeCar) }
             } else {
                 Image(systemName: "house.fill").font(.title)
@@ -436,7 +436,7 @@ struct HomeScene: View {
         let phase = SkyPhase.at(Date(), sunrise: sky?.sunrise.flatMap(ISOTimestamp.parse),
                                 sunset: sky?.sunset.flatMap(ISOTimestamp.parse))
         let clouds = live && phase == .day ? min(1, max(0, (sky?.cloudCover ?? 0) / 100)) : 0
-        return Image(uiImage: art).resizable().aspectRatio(400.0 / 252, contentMode: .fit)
+        return ArtImage(image:art, date:date, sky:sky, includeCar:includeCar)
             .saturation(1 - clouds * 0.38).brightness(-clouds * 0.08)
             .accessibilityHidden(true)
             .overlay {

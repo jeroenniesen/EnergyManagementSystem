@@ -1586,7 +1586,7 @@ private struct RideCard: View {
                 Text(explanation).font(.footnote)
             }
             if journey.simulation == true, !compare, option.status != "met" {
-                RideWhatIf(zone: zone, window: focus, deadline: journey.earlierSupported == true ? ISOTimestamp.parse(journey.recommended.readyBy) : nil, scenario: $scenario, selection: $selection)
+                RideWhatIf(tibber:car.parallel?.declared == true, zone: zone, window: focus, deadline: journey.earlierSupported == true ? ISOTimestamp.parse(journey.recommended.readyBy) : nil, scenario: $scenario, selection: $selection)
                 if scenario.active {
                     if scenario.forecast?.version == journey.version, !scenario.failed {
                         let grid = option.gridKwh.formatted(.number.precision(.fractionLength(0...1)))
@@ -1635,8 +1635,7 @@ struct RideScene: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Image(night ? "Ridenight" : "Rideday")
-            .resizable().aspectRatio(640.0 / 277, contentMode: .fit)
+        ArtImage(image: UIImage(named:night ? "Ridenight" : "Rideday") ?? UIImage(), rideNight:night)
             .overlay {
                 if connected {
                     RideCable().stroke(Color(red: 0.08, green: 0.17, blue: 0.21), lineWidth: 6)
@@ -2476,6 +2475,7 @@ private struct RideCurve: View {
 }
 
 private struct RideWhatIf: View {
+    let tibber: Bool
     let zone: TimeZone
     let window: CarJourney.Window?
     let deadline: Date?
@@ -2521,6 +2521,13 @@ private struct RideWhatIf: View {
                         "−" + String($0 / 60) + goalText(" uur"," h") },
                         selection: Binding(get: { shifts.firstIndex(of: scenario.earlier) ?? 0 },
                                            set: { change(sun: scenario.sun, away: scenario.away, earlier: shifts[$0]) }))
+                    if scenario.earlier > 0, let deadline {
+                        let shift = deadline.addingTimeInterval(-Double(scenario.earlier * 60))
+                        Text(shift,format:Date.FormatStyle(timeZone:zone).weekday().hour().minute()).bold()
+                        if tibber {
+                            Text(goalText("Pas je echte vertrek aan in Tibber.","Change your actual departure in Tibber.")).font(.subheadline)
+                        }
+                    }
                     Text(goalText("Alleen een voorbeeld. Je vertrek blijft hetzelfde.",
                                   "Preview only. Your departure is unchanged.")).font(.caption)
                 }

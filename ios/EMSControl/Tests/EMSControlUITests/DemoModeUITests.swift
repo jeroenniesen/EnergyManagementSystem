@@ -733,6 +733,40 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testPersonalIllustration() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        openHomeSettings(app)
+        let house = app.buttons["settings.house"]
+        XCTAssertTrue(house.waitForExistence(timeout:8))
+        house.tap()
+        let editor = app.buttons["house.appearance"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout:8))
+        editor.tap()
+        let toggle = app.switches["house.customArt"].firstMatch
+        if !toggle.waitForExistence(timeout:2) { editor.swipeUp(velocity:.slow) }
+        XCTAssertTrue(toggle.waitForExistence(timeout:5),app.debugDescription)
+        if toggle.value as? String != "1" {
+            toggle.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5)).tap()
+        }
+        let swatch = app.buttons["Gevel Terracotta"].firstMatch
+        XCTAssertTrue(swatch.waitForExistence(timeout:5))
+        if !swatch.isHittable { app.swipeUp() }
+        swatch.tap()
+        XCTAssertTrue(swatch.isSelected)
+        capturePage(app,name:"Persoonlijk huis")
+        let cancel = app.buttons["house.cancelArt"].firstMatch
+        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        XCTAssertFalse(swatch.exists)
+    }
+
+    @MainActor
     func testHouseSettings() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }

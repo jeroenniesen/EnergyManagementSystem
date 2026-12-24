@@ -21,6 +21,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
     @AppStorage("ems.dashboard.myDay.v1") private var stored = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var preferences = AdvicePreferences()
     private var layout: DayLayout { DayLayout(stored) }
     private var summaryInOverview: Bool {
         layout.order.first(where: { $0 != .decisions && !layout.hidden.contains($0) }) == .summary
@@ -169,6 +170,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
             Text(greeting).font(.headline)
             if !store.isStale, !store.demoSessionActive, (5..<12).contains(hour),
                !layout.hidden.contains(.advice),
+               !preferences.custom(store.priceOverview?.personalDay,at:Date()),
                case let .wait(start, _, saving)? = store.washAdvice(at: Date()).advice {
                 Button {
                     router.openNotification(key: "appliance_tip")
@@ -209,6 +211,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
                     Text(clock(start) + " · " + timelineCopy(block.action).0).font(.subheadline.bold())
                 }
             }
+            if !store.isStale { UsageNote(data:store.priceOverview?.personalDay) }
             let saved = store.isStale ? nil : snapshot.finance.totals.savedEur
             let extra = (saved ?? 0) < 0
             let estimate = store.isStale || paused || manual || snapshot.status.pricesKind == "fixed_backup"
@@ -220,7 +223,8 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if saved != nil || estimate != nil {
-                DisclosureGroup(goalText("Berekening en prijsvoordeel", "Calculation and price benefit")) {
+                DisclosureGroup(extra ? goalText("Waarom extra kosten?", "Why the extra cost?") : goalText("Berekening en prijsvoordeel", "Calculation and price benefit")) {
+                    if extra { ExtraCostReason(totals:snapshot.finance.totals) }
                     if let estimate {
                         value(goalText("Geschat prijsvoordeel", "Estimated price benefit"), estimate, color: .primary)
                     }

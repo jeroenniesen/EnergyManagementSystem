@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
+import { CustomRide } from "./PersonalArt";
 import vehicle from "./vehicle.svg?raw";
 import { TrialProgress, type Parallel } from "./CarTrial";
 import "./installationCheck.css";
@@ -41,7 +42,7 @@ function Overview({data, select}: {data: Check; select: (id: string)=>void}) {
       <div className="ride-between"><h3>{copy(data.vehicle)}</h3>
         <span className="ic-state">{copy(data.items[0].summary)}</span></div>
       <div className={"scene" + (data.connection === "charging" ? " running" : connected ? "" : " off")}
-        data-sky={data.night ? "night" : "day"} dangerouslySetInnerHTML={{__html:art}}/>
+        data-sky={data.night ? "night" : "day"} ><CustomRide original={art}/></div>
       <div className="ic-metrics">{data.metrics.map((m,i)=><div key={m.label.en}>
         {copy(m.label)}{i===2 && data.departure && " · " + copy(data.departure)}
         <strong>{copy(m.value)}</strong>

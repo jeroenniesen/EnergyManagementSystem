@@ -93,6 +93,7 @@ public struct WashAdvicePrices: Decodable, Sendable {
 /// advice uses. Every field is optional: an older server without tiers still yields the price,
 /// just without labels, and an unknown tier string is ignored instead of failing the decode.
 public struct PriceOverview: Decodable, Equatable, Sendable {
+    public let personalDay: DailyAdvice?
     struct Slot: Decodable, Equatable, Sendable {
         let start: String
         let eurPerKwh: Double?
@@ -117,10 +118,11 @@ public struct PriceOverview: Decodable, Equatable, Sendable {
         servingFixedBackup = try? container.decodeIfPresent(Bool.self, forKey: .servingFixedBackup)
         slots = try? container.decodeIfPresent([Slot].self, forKey: .slots)
         bands = try? container.decodeIfPresent([Band].self, forKey: .bands)
+        personalDay = try? container.decodeIfPresent(DailyAdvice.self, forKey: .personalDay)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case servingFixedBackup, slots, bands
+        case servingFixedBackup, slots, bands, personalDay
     }
 
     /// The price status at `now`, computed on the device so it flips with each quarter-hour
@@ -2866,5 +2868,46 @@ public struct DynamicCodingKey: CodingKey, Sendable {
     public init?(intValue: Int) {
         self.stringValue = "\(intValue)"
         self.intValue = intValue
+    }
+}
+
+/// Optional read-only advice from the shared prices response. Device choices never leave the app.
+public struct DailyAdvice: Decodable, Equatable, Sendable {
+    public struct Window: Decodable, Equatable, Sendable {
+        public let start, end: String
+        public let cost, baseline, saving: Double
+    }
+    public struct Day: Decodable, Equatable, Sendable {
+        public let day: String
+        public let weekend, away: Bool
+        public let windows: [String:Window]
+    }
+    public struct Usage: Decodable, Equatable, Sendable {
+        public let actual, typical: Double
+        public let samples: Int
+        public let unusual: Bool
+        public let start, end: String
+    }
+    public let day, generatedAt, zone: String
+    public let weekend, away: Bool
+    public let windows: [String:Window]
+    public let tomorrow: Day
+    public let usage: Usage?
+
+    public func target(at now: Date) -> Day? {
+        guard let timestamp = ISOTimestamp.parse(generatedAt), let home = TimeZone(identifier:zone),
+              (-60..<1020).contains(now.timeIntervalSince(timestamp)) else { return nil }
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.timeZone = home
+        guard calendar.isDate(timestamp,inSameDayAs:now) else { return nil }
+        if !away && calendar.component(.hour,from:now) >= 18 { return tomorrow }
+        return Day(day:day,weekend:weekend,away:away,windows:windows)
+    }
+
+    public func time(_ iso: String) -> String {
+        guard let date = ISOTimestamp.parse(iso), let home = TimeZone(identifier:zone) else { return "—" }
+        var format = Date.FormatStyle(date:.omitted,time:.shortened)
+        format.timeZone = home
+        return date.formatted(format)
     }
 }

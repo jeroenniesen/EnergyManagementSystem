@@ -1,0 +1,6 @@
+.personal-advice{display:grid;min-width:0;gap:6px;align-content:start}
+.personal-advice>div[role=status],.personal-advice .routine[open]{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px}
+.personal-advice summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--accent-text);font-weight:550}
+.personal-advice p,.personal-advice small{color:var(--muted);font-size:.91em;line-height:1.45}
+.personal-advice select,.personal-advice .routine button{display:block;width:100%;margin-block:8px;min-height:44px;padding:8px;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.personal-advice details{min-width:0}

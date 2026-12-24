@@ -29,3 +29,26 @@ De beoordeling bestaat uit een ontwerpinspectie en een taakdoorloop door de ontw
 - Een automatische axe-controle op Vandaag, de oude meting en Uiterlijk gaf geen meldingen voor de geselecteerde WCAG 2 A/AA- en 2.1 AA-regels. Handmatige controle met VoiceOver en native bediening blijft open.
 - De schermen zijn responsieve voorbeelden in een browser. Ze simuleren breedtes en paneelindeling. Native iOS, echte scharnierposities, beweging, haptiek, alle vertalingen, echte prijzen en meetupdates moeten na de bouw worden getoetst.
 - Nog te beoordelen in de [verkoopproef](../phase-54-pilot.md) zijn begrip binnen vijf seconden, zelfstandig herstel, prijsbegrip en terugkeer na een week. Laat de deelnemer vooraf voorspellen wat 06.30 uur kiezen doet. Als die een echte wijziging verwacht, herzie de bediening en probeer de taak opnieuw.
+
+## Controle van de gebouwde versie voor v0.41.0
+
+De bestaande navigatie blijft behouden. Je past het uiterlijk aan bij Mijn huis en het wasadvies bij de advieskaart op Vandaag. De instellingen gelden voor de huidige browser of app. De installatie van de bewoner verandert niet. In de autoweergave blijven de beschikbare verschuivingen van één en twee uur leidend. Het vertrek van 06.30 uur uit het ontwerp was een voorbeeld.
+
+### UI/UX-review
+
+- Een bestaande CSS-regel voor pictogrammen verkleinde de illustratie in de webinstellingen tot 20 pixels. Na correctie was het voorbeeld 172 pixels hoog bij 390 pixels schermbreedte. De browsertest controleert de minimale hoogte. Aanpassen, wisselen van schermbreedte, bewaren en annuleren zijn doorlopen.
+- De selectie van een kleur heeft een ring en een naam. Het oorspronkelijke huis blijft beschikbaar. Bij een eigen illustratie blijven gemeten energiestromen en de status van de laadkabel afzonderlijke lagen. Een verborgen auto verwijdert geen echte metingen.
+- De native app gebruikt aparte schermonderdelen voor de tekening en de persoonlijke tip. De bestaande Release-test voor de Duo-koude start en de test voor de verschillende standen van Mijn huis zijn uitgevoerd op de simulator.
+- De nieuwe browserproef controleert een persoonlijke kaart op zes breedtes van 320 tot 1440 pixels. De eerdere 300 combinaties gelden alleen voor het prototype.
+
+### Taakdoorloop door de ontwerper
+
+- **Ik kom pas na het werk thuis.** Kies na het werk, controleer de raming, onthoud de keuze en vernieuw. De voorkeur blijft voor hetzelfde soort dag bewaard. Een uitzondering geldt voor de getoonde datum in de tijdzone van het huis. Vanaf 18.00 uur gaat de keuze over morgen.
+- **Ik wil weten wat ik bespaar.** Het persoonlijke advies rekent met één was van 1 kWh over twee uur. De vergelijking gebruikt het gemiddelde van de resterende volledig geprijsde startmomenten van die dag tussen 07.00 en 22.00 uur. De oorspronkelijke tip met eigen zon en stille uren gebruikt andere aannames en blijft afzonderlijk toegankelijk. Geen automatische start en geen wijziging van de meldingen.
+- **Waarom gebruikte ik meer stroom?** Vergelijk het laatste volledige uur met hetzelfde uur op eerdere werkdagen of weekenddagen binnen 28 dagen. De auto blijft buiten de vergelijking. Minder dan vier geschikte dagen, meetgaten en onbetrouwbare waarden beperken de uitleg. Er wordt geen veroorzaker verzonnen.
+- **Waarom kostte de thuisaccu extra geld?** Open de kostenuitleg bij een negatief resultaat. Netkosten, slijtage en de schatting zonder accu komen uit dezelfde dagberekening. Verwar dit bedrag niet met een voorspeld prijsvoordeel.
+- **Ik vertrek eerder.** De geplande tijd blijft intact. De simulatie toont het gekozen tijdstip in huistijd. Wie Tibber gebruikt, wijzigt het echte vertrek bij Tibber.
+
+### Nog in de praktijk te toetsen
+
+Gebruik de taken van fase 54 zonder hulp van de ontwerper. Controleer op een fysiek toestel de leesbaarheid bij grote tekst, VoiceOver, haptiek en het wisselen van schermstand tijdens het bewerken. Meet begrip, terugkeer en betaalbereidheid afzonderlijk. Er zijn geen deelnemers benaderd en er is geen live laadproef gestart.

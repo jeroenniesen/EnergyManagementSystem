@@ -3631,7 +3631,7 @@ def create_app(
         response_model=DashboardResponse,
         response_model_exclude_unset=True,
     )
-    def dashboard_snapshot(api_version: int = Query(default=1, ge=1)) -> dict:
+    def dashboard_snapshot(request: Request, api_version: int = Query(default=1, ge=1)) -> dict:
         """Return one timestamped dashboard snapshot for clients that need a coherent read."""
         if api_version != 1:
             raise HTTPException(status_code=406, detail="unsupported dashboard api version")
@@ -3642,7 +3642,7 @@ def create_app(
             "freshness": freshness_snapshot(),
         }
         degraded_sections: list[str] = []
-        for name, producer in (("prices", prices), ("alerts", alerts_endpoint)):
+        for name, producer in (("prices", lambda: prices(request)), ("alerts", alerts_endpoint)):
             try:
                 sections[name] = producer()
             except Exception:
@@ -3674,8 +3674,35 @@ def create_app(
             **({"away": away} if away is not None else {}),  # vacation mode (additive)
         }
 
+    def _personal_day(request: Request, slots, now: datetime, serving_backup: bool) -> dict | None:
+        # Same read access as the dashboard for signed-in household members.
+        # Legacy deployments may allow guests to see prices without a token.
+        if auth_store is None and not _authorized(request):
+            return None
+        # Keep the optional briefing independent of live prices and every control path.
+        try:
+            from ems import vacation
+            from ems.personal_day import personal_day
+
+            day = personal_day(db_path=getattr(store, "db_path", None), slots=slots,
+                               now=now, zone=site_tz, backup=serving_backup)
+            day["zone"] = str(site_tz)
+            absence = vacation.window(settings_cache)
+            for part in (day, day["tomorrow"]):
+                local_day = date_cls.fromisoformat(part["day"])
+                part["weekend"] = local_day.weekday() >= 5
+                part["away"] = bool(absence and absence[0] <= local_day <= absence[1])
+                if part["away"]:
+                    part["windows"] = {}
+            if day["away"]:
+                day["usage"] = None
+        except Exception as exc:
+            _log.debug("Personal day unavailable (%s)", type(exc).__name__)
+            return None
+        return day
+
     @app.get("/api/prices")
-    def prices() -> dict:
+    def prices(request: Request) -> dict:
         if price_source is None:
             return {
                 "currency": "EUR",
@@ -3692,6 +3719,7 @@ def create_app(
         # backup tariff — it is a stand-in, not a market signal.
         tiers = {} if serving_backup else tier_by_start(slots, site_tz)
         return {
+            "personal_day": _personal_day(request, slots, now, serving_backup),
             "currency": "EUR",
             "resolution": "quarter_hourly",
             "current_eur_per_kwh": current_price(slots, now),

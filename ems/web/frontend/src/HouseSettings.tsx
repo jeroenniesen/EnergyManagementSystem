@@ -2,6 +2,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { apiFetch } from "./auth";
 import { Icon, type IconName } from "./icons";
 import { tr, locale } from "./i18n";
+import { ArtEditor, PersonalHouse, artValues, useArt } from "./PersonalArt";
 import house from "./assets/home/day.webp";
 import "./HouseSettings.css";
 import { AddDevice } from "./HouseDevices";
@@ -211,6 +212,11 @@ function reviewText(k: string) {
     )[k] || k
   );
 }
+function HousePreview(){
+  const value=useArt()
+  return artValues(value)?<PersonalHouse value={value}/>:<img src={house} alt="" />
+}
+
 function Household({
   snapshot: s,
   savedFuse,
@@ -613,8 +619,9 @@ function Household({
                   : tr("Geen meting", "No reading")}
               </small>
             </div>
-            <img src={house} alt="" />
+            <HousePreview/>
           </div>
+          <ArtEditor source={house}/>
           {editable &&
             screen !== "add" &&
             saved.peblar &&

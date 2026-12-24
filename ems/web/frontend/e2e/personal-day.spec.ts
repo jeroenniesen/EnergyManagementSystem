@@ -1,0 +1,43 @@
+import {expect,test} from "@playwright/test";
+
+test("appearance preview, cancellation and a personal late day never change control",async({page})=>{
+  const writes:string[]=[];
+  page.on("request",r=>{if(r.method()!=="GET"&&/\/api\/(car|peblar|settings|house|override)/.test(r.url()))writes.push(r.url())});
+  await page.setViewportSize({width:390,height:900});
+  await page.goto("/#manage/settings/house");
+  const editor=page.locator(".art-editor");
+  await editor.locator("summary").click();
+  await editor.getByRole("button",{name:/Zelf kiezen|Custom/}).click();
+  await editor.locator("select").first().selectOption("1");
+  await editor.locator("fieldset").first().locator("button").nth(1).click();
+  expect(await editor.locator(".own-house").evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(110);
+  await page.setViewportSize({width:950,height:700});
+  await editor.getByRole("button",{name:/Bewaar uiterlijk|Save appearance/}).click();
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem("ems.art.v1"))).toBe("1122");
+  await editor.getByRole("button",{name:/Standaard|Original/}).click();
+  await editor.getByRole("button",{name:/Annuleer|Cancel/}).click();
+  await expect(editor.locator(".own-house")).toBeVisible();
+  await page.clock.setFixedTime(new Date("2026-07-10T10:00:00Z"));
+  await page.route("**/api/prices",async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    data.personal_day={generated_at:"2026-07-10T10:00:00Z",zone:"Europe/Amsterdam",day:"2026-07-10",away:false,weekend:false,
+      windows:{late:{start:"2026-07-10T16:00:00Z",end:"2026-07-10T18:00:00Z",cost:0.21,baseline:0.24,saving:0.03}},
+      tomorrow:{day:"2026-07-11",windows:{},away:false,weekend:true}};
+    await route.fulfill({response,json:data});
+  });
+  await page.goto("/");await page.reload();
+  await expect(page.locator(".flow-scene .own-house").first()).toBeVisible();
+  const advice=page.locator(".personal-advice").first();
+  await advice.locator(".routine summary").click();
+  await advice.locator("select").selectOption("late");
+  await expect(advice.getByRole("status")).toContainText(/0[.,]21/);
+  await advice.getByRole("button",{name:/Onthoud|Remember/}).click();
+  await page.reload();
+  await expect(advice.getByRole("status")).toContainText(/0[.,]21/);
+  for (const width of [320,390,680,820,1024,1440]){
+    await page.setViewportSize({width,height:900});
+    expect(await advice.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy();
+  }
+  expect(writes).toEqual([]);
+});
