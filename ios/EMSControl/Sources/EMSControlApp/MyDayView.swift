@@ -154,8 +154,6 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
         let hour = Calendar.current.component(.hour, from: store.demoSessionActive ? snapshot.generatedAt : Date())
         let evening = hour >= 18 || hour < 5
         let greeting: LocalizedStringKey = evening ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon"
-        let amounts = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) :
-            AnyLayout(HStackLayout(alignment: .top, spacing: 10))
         let plan = snapshot.batteryPlan
         return VStack(alignment: .leading, spacing: 10) {
             Text(greeting).font(.headline)
@@ -205,15 +203,17 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
             let extra = (saved ?? 0) < 0
             let estimate = store.isStale || paused || manual || snapshot.status.pricesKind == "fixed_backup"
                 ? nil : snapshot.savings.todayEur
-            amounts {
+            if let saved {
                 value(extra ? goalText("Extra kosten tot nu toe", "Extra cost so far")
-                            : goalText("Bespaard tot nu toe", "Saved so far"),
-                      saved.map { abs($0) }, color: .primary)
-                value(goalText("Geschat prijsvoordeel", "Estimated price benefit"), estimate,
-                      color: (estimate ?? 0) > 0 ? themeColor(theme.accent) : .primary)
+                            : goalText("Bespaard tot nu toe", "Saved so far"), abs(saved), color: .primary)
+                Text(goalText("Berekend uit metingen en een schatting zonder thuisaccu", "Based on readings and an estimate without a home battery"))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             if saved != nil || estimate != nil {
-                DisclosureGroup(goalText("Hoe lees ik deze bedragen?", "What do these amounts mean?")) {
+                DisclosureGroup(goalText("Berekening en prijsvoordeel", "Calculation and price benefit")) {
+                    if let estimate {
+                        value(goalText("Geschat prijsvoordeel", "Estimated price benefit"), estimate, color: .primary)
+                    }
                     Text(goalText("We vergelijken je kosten vandaag met hetzelfde huis zonder batterij. We tellen batterijslijtage mee. Laden kost nu geld. Het voordeel kan later komen.",
                                   "We compare today’s costs, including battery wear, with the same home without a battery. Charging costs money now and can pay off later."))
                     Text(goalText("Het prijsvoordeel is een aparte schatting voor goedkoop laden en later gebruiken. Tel de bedragen niet bij elkaar op.",

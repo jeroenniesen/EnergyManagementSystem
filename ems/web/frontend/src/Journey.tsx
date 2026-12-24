@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import type { CarPlanResp } from "./CarCard";
 import { useReadingAge } from "./ChargerCard";
 import { RideHouse, ChargeCurve, useForecast, ForecastControls } from "./RideForecast";
+import { readiness, departureTitle } from "./departureStatus";
 import { CarTrial } from "./CarTrial";
 import { SettingsTrip } from "./SettingsTrip";
 import vehicle from "./vehicle.svg?raw";
@@ -58,7 +59,7 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
   const soc = data.soc!.soc_pct;
   const current = w?.end_pct ?? (departure ? option.end_pct : soc);
   const state = data.charger?.state;
-  const { fresh } = useReadingAge(data.charger);
+  const { fresh, measured } = useReadingAge(data.charger);
   const live = fresh && !data.charger?.warning && ["charging","connected","unplugged"].includes(state ?? "");
   const connected = live && state !== "unplugged";
   const charging = connected && state === "charging";
@@ -81,17 +82,23 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
   const tibber = data.parallel?.declared;
   const focus=w??(departure?option.windows.at(-1):first);
   const day=focus && new Date(focus.start).toLocaleDateString("sv-SE",{timeZone});
+  const stateNow = readiness(data, fresh);
+  const example = immediate || f.variant;
+  const tibberReminder = tibber ? tr(" Controleer je vertrekdoel in Tibber.", " Check your departure target in Tibber.") : "";
   const guidance = f.variant ? f.loading ? tr("Voorbeeld berekenen… Je ziet nog het basisplan.","Calculating… Still showing the base plan.")
     : !f.option ? tr("Voorbeeld niet beschikbaar. Je ziet het basisplan.","Preview unavailable. Showing the base plan.")
     : tr("Rekenvoorbeeld. Je vertrek en de laadregeling blijven gelijk.","What-if only. Departure and charging controls are unchanged.")
     : immediate ? tr("Zo vroeg mogelijk laden. Dit is alleen een voorbeeld.","Earliest possible charge. Preview only.")
-    : tibber && first && live && !connected ? tr("Sluit de auto nu aan en controleer je vertrekdoel in Tibber.", "Plug in now and check your departure goal in Tibber.")
-    : tibber ? tr("Controleer je vertrekdoel in Tibber. De tijden hieronder zijn een schatting van EMS.", "Check your departure goal in Tibber. The times below are EMS estimates.")
+    : stateNow === "check" ? tr("De laadpaal bevestigt de aansluiting niet. Het plan geldt alleen als je auto is aangesloten.", "No confirmed connection from your charger. This estimate assumes your car is plugged in.") + tibberReminder
+    : stateNow === "plug" ? (first
+        ? tr("Sluit de auto aan vóór ", "Plug in before ") + when(first.start) + "."
+        : tr("De kabel is los. Na aansluiten werkt EMS de schatting bij.", "Your car is unplugged. EMS will update the estimate when you plug in."))
+      + tibberReminder
+    : tibber ? tr("EMS schat de laadtijden. Controleer je vertrekdoel in Tibber.", "EMS estimates these times. Check your departure target in Tibber.")
     : plan.limited && fresh ? tr("De laadpaal begrenst nu het vermogen. We rekenen met die lagere grens.", "Your charger is limiting power. The estimate uses that lower limit.")
-    : first && live && !connected ? tr("Sluit de auto aan vóór ", "Plug in before ") + when(first.start)
     : tr("EMS geeft advies. Je bedient zelf de laadpaal.", "Advice only. You control the charger.");
   const model=[data.car?.brand,data.car?.model].filter(Boolean).join(" ");
-  const titleText=option.status==="shortfall" ? pct(option.end_pct)+tr(" bij vertrek in plaats van "," at departure instead of ")+pct(option.target_pct)
+  const titleText = !example && stateNow ? departureTitle(stateNow, data) : option.status==="shortfall" ? pct(option.end_pct)+tr(" bij vertrek in plaats van "," at departure instead of ")+pct(option.target_pct)
     : option.status==="planned" && option.finish_at
     ? pct(option.target_pct)+" · "+tr("verwacht ","expected ")+when(option.finish_at)
     : title;
@@ -109,16 +116,22 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
   const activeTab=tibber?tab:0;
   return <div data-testid="journey">
     {tibber && <div className="ride-tabs trial-options">
-      {[tr("Laadplan","Charge plan"),tr("Vergelijk","Compare"),tr("Controle","Checks")].map((t,i)=>
+      {[tr("Volgende rit","Next trip"),tr("Terugblik","History"),tr("Meetgegevens","Readings")].map((t,i)=>
         <button key={i} aria-pressed={i===tab} onClick={()=>open(i)}>{t}</button>)}
     </div>}
-    {activeTab!==0 && <CarTrial data={data} settings={settings} page={tab} open={open}/>}
+    {/* Keep the history picker mounted when switching between trips and readings. */}
+    {tibber && <CarTrial data={data} settings={settings} page={activeTab} open={open}/>}
     <div hidden={activeTab!==0}>
     <section className="ride">
     <div className="ride-hero">
-      <small><Icon name="car"/> {model && model+" · "}{status} · {tibber ? tr("Tibber stuurt · EMS rekent mee","Tibber controls · EMS simulates") : tr("Alleen advies", "Advice only")}</small>
-      <h2>{titleText}</h2>
-      <small>{tr("Vertrek","Departure")} · {when(option.ready_by)}</small>
+      <small><Icon name="car"/> {model && model+" · "}{status} · {tibber ? tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates") : tr("Alleen advies", "Advice only")}</small>
+      <h2 aria-live="polite">{example && tr("Voorbeeld · ", "Preview · ")}{titleText}</h2>
+      <small>{tr("Vertrek","Departure")} · {when(option.ready_by)} · {tr("doel", "target")} {pct(option.target_pct)}</small>
+      {timeZone && timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone &&
+        <small>{tr("Huistijd · ","Home time · ")}{timeZone}</small>}
+      {!example && stateNow==="check" && Number.isFinite(measured) &&
+        <small>{tr("Laatste signaal van de laadpaal · ", "Last charger signal · ")}{when(new Date(measured).toISOString())}</small>}
+      {!example && stateNow==="planned" && option.finish_at && <small>{tr("EMS verwacht het doel rond ", "EMS estimates completion around ")}{when(option.finish_at)}</small>}
       {option.status!=="planned" && <div>{detail}</div>}
       {(option.status!=="met" || f.variant || immediate) && <p role="status">{guidance}</p>}
       {house && preview && focus?.house_w!=null ? <><RideHouse moment={focus}/><small>{tr("Gemiddeld volgens EMS","EMS average forecast")} · {when(focus.start)} – {when(focus.end)}</small></> : <>
@@ -137,12 +150,13 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       {!option.windows.length && <div className="ride-level"><i style={{width:pct(current)}}/><b style={{left:pct(option.target_pct)}}/></div>}
       <div className="ride-actions">
         {canEdit && data.next_trip_supported && <button aria-expanded={editing} onClick={()=>edit(!editing)}>
-          <Icon name="planner"/>{tr("Vertrek aanpassen","Edit departure")}</button>}
+          <Icon name="planner"/>{tibber ? tr("Vertrek in EMS aanpassen","Edit EMS departure") : tr("Vertrek aanpassen","Edit departure")}</button>}
         {plan.recommended.status !== "met" && <button aria-pressed={immediate} onClick={()=>{compare(!immediate);f.reset();select("now");}}>
-          <Icon name="bolt"/>{immediate ? tr("Terug naar plan", "Back to plan") : tr("Nu laden bekijken","Preview charging now")}</button>}
+          <Icon name="bolt"/>{immediate ? tr("Terug naar plan", "Back to plan") : tr("Wat als ik nu laad?","What if I charge now?")}</button>}
       </div>
+      {editing && tibber && <p>{tr("Je wijzigt alleen de berekening in EMS. Pas je vertrek ook aan in Tibber.", "Only the EMS estimate changes. Update your departure in Tibber as well.")}</p>}
       {editing && <SettingsTrip canEdit={canEdit} capacity={0} onSave={()=>{edit(false); refresh();}}/>}
-      <div className="ride-between"><span>{plan.battery_may_supply_car ? tr("Netkosten zonder thuisbatterij", "Grid cost without battery support") : tr("Netkosten", "Grid cost")} <strong>{amount(option.cost_eur)}</strong></span>
+      <div className="ride-between"><span>{plan.battery_may_supply_car ? tr("Netkosten zonder thuisbatterij", "Grid cost without battery support") : tr("Geschatte netkosten", "Estimated grid cost")} <strong>{amount(option.cost_eur)}</strong></span>
         <span>{tr("Eigen zon","Own solar")} <strong>{total ? pct(100*option.solar_kwh/total) : "—"}</strong></span></div>
       {tibber && data.parallel?.profile && <button className="ride-profile" onClick={()=>open(2)}>
         <span>{plan.personal?tr("Je eigen laadprofiel","Your charging profile"):tr("Voorlopige schatting","Preliminary estimate")}</span>
@@ -151,7 +165,7 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       <details><summary>{tr("Bekijk berekening","View estimate")}</summary>
         {plan.efficiency!=null && <p>{plan.personal?tr("Geschat laadrendement","Estimated efficiency"):tr("Ingesteld laadrendement","Configured efficiency")} · {Math.round(plan.efficiency*100)}%</p>}
         {option.latest_start && <p>{tr("Uiterlijk starten","Latest start")} · {when(option.latest_start)}</p>}
-        {option.grid_kwh.toFixed(2)} kWh {tr("net","grid")} + {option.solar_kwh.toFixed(2)} kWh {tr("zon","solar")}.
+        {option.grid_kwh.toLocaleString(locale(),{maximumFractionDigits:2})} kWh {tr("net","grid")} + {option.solar_kwh.toLocaleString(locale(),{maximumFractionDigits:2})} kWh {tr("zon","solar")}.
         {" "}{tr("Netkosten zijn exclusief gemiste terugleververgoeding.", "Grid costs exclude forgone export earnings.")}
         {!plan.solar_complete && tr(" Ontbrekende zon telt niet mee.", " Missing solar forecasts are excluded.")}
         {!plan.home_complete && tr(" De thuisbatterij is deels onbekend.", " Home battery forecast incomplete.")}
@@ -173,7 +187,7 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
           <span>{tr("Vertrek", "Departure")}<small>{when(option.ready_by)}</small></span>{pct(option.end_pct)}</button>
       </div>
       {option.status!=="met" && <div className="ride-why" aria-live="polite">{w ? <>
-        <strong>{source(w)} · {(w.power_w/1000).toFixed(1)} kW{w.phases?" · "+w.phases+"φ":""}</strong>
+        <strong>{source(w)} · {(w.power_w/1000).toLocaleString(locale(),{maximumFractionDigits:1})} kW{w.phases?" · "+w.phases+"φ":""}</strong>
         <p>{when(w.end)} · {pct(w.end_pct)} · {amount(w.cost_eur)}</p>
       </> : <><strong>{tr("Waarom dit plan?", "Why this plan?")}</strong>
         <p>{explanation}</p></>}</div>}

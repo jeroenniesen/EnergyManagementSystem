@@ -1581,11 +1581,11 @@ final class DemoModeUITests: XCTestCase {
                 XCTAssertTrue(right.waitForExistence(timeout: 6))
                 XCTAssertLessThan(left.frame.maxX, right.frame.minX, pose)
             }
-            for title in ["Trial plan","0%","Checks","Compare"] {
+            for title in ["Trial plan","0%","Readings","History"] {
                 let key = app.buttons[title].firstMatch
                 guard key.waitForExistence(timeout: 6) else { return XCTFail(pose + " " + title) }
                 key.tap()
-                if title == "Checks" {
+                if title == "Readings" {
                     XCTAssertTrue(app.staticTexts["Learning about your car"].firstMatch.waitForExistence(timeout: 4), pose)
                 }
                 if title == "0%" {
@@ -1594,12 +1594,17 @@ final class DemoModeUITests: XCTestCase {
             }
             let departure = app.buttons["trial.departure.2026-06-28T05:00:00Z"].firstMatch
             XCTAssertTrue(departure.waitForExistence(timeout: 4), pose)
+            XCTAssertFalse(app.staticTexts["car.trip"].exists, "History must not show the next trip")
+            app.buttons["trial.period"].firstMatch.tap()
             app.buttons["7 days"].firstMatch.tap()
             XCTAssertTrue(departure.waitForNonExistence(timeout: 3), pose)
+            app.buttons["trial.period"].firstMatch.tap()
             app.buttons["14 days"].firstMatch.tap()
             XCTAssertTrue(departure.waitForExistence(timeout: 4), pose)
             departure.tap()
             XCTAssertTrue(app.buttons["Times"].firstMatch.waitForExistence(timeout: 4), pose)
+            let confirmed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Target confirmed in time")).firstMatch
+            XCTAssertTrue(confirmed.waitForExistence(timeout: 4), pose)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "Trial-" + pose
             shot.lifetime = .keepAlways

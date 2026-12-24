@@ -120,3 +120,32 @@
 }
 .time-picks .step-preview:hover { background:var(--panel-2) }
 .day-panel .day-next { margin:12px 0 6px; color:var(--text); font-size:.95rem }
+
+.day-departure,.ride-settings {
+  color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:18px;
+  padding:14px 16px;font:inherit;min-width:0;overflow-wrap:anywhere;
+}
+.day-departure {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:start;cursor:pointer}
+.day-departure small,.day-values small,.ride-settings p {display:block;color:var(--muted);font-size:.875rem;line-height:1.45}
+.day-departure:is([data-state=plug],[data-state=short],[data-state=check],[data-state=waiting]) {
+  border-inline-start:4px solid #d99025; background:color-mix(in srgb,#d99025 9%,var(--panel));
+}
+.ride-settings {margin-block:14px}
+.ride-settings summary {min-height:44px;padding-block:10px;font-weight:600;cursor:pointer}
+.ride-settings .car-config {margin-top:16px}
+.day-departure {margin-block:0 12px}
+.energy-pair > .day-departure { margin:0; border-radius:var(--radius) var(--radius) 0 0 }
+@media (min-width:768px) {
+  .energy-pair:has(> .day-departure) { grid-template-rows:auto 1fr }
+  .energy-pair > .day-departure { grid-area:1/2; border-radius:0 var(--radius) 0 0 }
+  .energy-pair > .day-departure + .energy-hero { grid-area:1/1/3/2 }
+}
+.day-money strong {display:block;padding-block:6px}
+.ride-tabs {flex-wrap:wrap}
+.ride-tabs button {white-space:normal;overflow-wrap:normal}
+.ride-settings > summary {color:var(--accent-text)}
+.ride-tabs button[aria-pressed=true] {text-decoration:underline;text-underline-offset:4px}
+.ride-tabs button {min-height:44px}
+@media (prefers-reduced-motion:reduce) {
+  .ride .art :is(.moving,.moon,.stars,.clouds,.cable,.grove,#skyDisc,#evcar) {animation:none!important;transition:none!important}
+}

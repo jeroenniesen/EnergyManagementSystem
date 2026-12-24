@@ -33,6 +33,7 @@ import {
   clampDischargeW,
   showAboveHouseWarning,
 } from "./carBatteryDraft";
+import { TibberReading } from "./TibberVehicle";
 import { ChargerCard } from "./ChargerCard";
 import { ChargingCosts } from "./ChargingCosts";
 import { CarTrial } from "./CarTrial";
@@ -101,39 +102,36 @@ function carModeDesc(key: CarChargingMode, houseLoadW: number | null): string {
 type Session = { start: string; end: string; kwh: number; avg_kw: number; peak_kw: number };
 type SessionsResp = { sessions: Session[]; days: number };
 
-function dayTime(iso: string): string {
-  const d = new Date(iso);
-  const day = d.toLocaleDateString([], { weekday: "short" });
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  return `${day} ${time}`;
-}
-
-function hm(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-}
-
-function SessionsTable({ sessions }: { sessions: Session[] | null }) {
+function SessionsTable({ sessions, zone }: { sessions: Session[] | null; zone?: string }) {
+  const format = new Intl.DateTimeFormat(locale(), { weekday:"short", day:"numeric", month:"short",
+    hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZone:zone });
+  const interval = (s:Session) => {
+    const start = Date.parse(s.start), end = Date.parse(s.end);
+    if (!Number.isFinite(start)) return "—";
+    return end >= start ? format.formatRange(start, end) : format.format(start);
+  };
+  const amount = new Intl.NumberFormat(locale(), { minimumFractionDigits:1, maximumFractionDigits:1 });
   return (
     <div className="car-sessions" data-testid="car-sessions" data-density-kind="card">
       <span className="metric-label">{tr("Recente laadsessies", "Recent charging")}</span>
       <p className="settings-group-hint">
-        Charging sessions detected from your meter history over the last 14 days.
+        {tr("Gemeten door je laadmeter in de afgelopen 14 dagen.", "Charging sessions detected from your meter history over the last 14 days.")}
       </p>
       {sessions === null ? (
-        <div className="loading">Reading charging history…</div>
+        <div className="loading">{tr("Laadgeschiedenis ophalen…","Reading charging history…")}</div>
       ) : sessions.length === 0 ? (
         <p className="plan-reason" data-testid="car-sessions-empty">
-          No charging sessions detected in the last 14 days.
+          {tr("Geen laadsessies gemeten in de afgelopen 14 dagen.","No charging sessions detected in the last 14 days.")}
         </p>
       ) : (
         <ul className="car-sessions-list" data-testid="car-sessions-list">
           {sessions.map((s) => (
             <li key={s.start} className="car-session-row" data-testid="car-session-row">
               <span className="car-session-when">
-                {dayTime(s.start)}–{hm(s.end)}
+                {interval(s)}
               </span>
               <span className="car-session-stats">
-                {s.kwh.toFixed(1)} kWh · avg {s.avg_kw.toFixed(1)} kW
+                {amount.format(s.kwh)} kWh · {tr("gem.", "avg")} {amount.format(s.avg_kw)} kW
               </span>
             </li>
           ))}
@@ -345,6 +343,10 @@ export function CarView({
 }) {
   const [tripChange, tripChanged] = useState(0);
   const [summary, setSummary] = useState<CarPlanResp | null>(null);
+  const settings = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (summary?.needs_schedule && settings.current) settings.current.open = true;
+  }, [summary?.needs_schedule]);
   const [values, setValues] = useState<Values>({});
   const [edited, setEdited] = useState<Values>({});
   const [cars, setCars] = useState<CarModel[] | null>(null);
@@ -609,14 +611,24 @@ export function CarView({
   const scheduleValue = String(edited["ev.schedule"] ?? JSON.stringify(defaultSchedule()));
   const showSaveBar = canOperate && (dirty || status === "saved");
   const fieldsDisabled = status === "saving" || !canOperate;
+  const waiting = summary?.enabled && !summary.paused_for_away && !summary.skip_today?.active &&
+    (summary.needs_anchor || summary.soc?.stale || summary.soc?.soc_pct == null);
+  const journey = summary?.enabled && !summary.paused_for_away && !waiting && !summary.skip_today?.active
+    ? summary.journey : undefined;
 
   return (
     <section className="car-workspace" data-testid="car-view" data-density-surface="car">
       <InstallationCheck data={summary?.installation_check} refresh={() => tripChanged(n=>n+1)} />
-      {summary?.journey && summary.soc && !summary.soc.stale && !summary.skip_today?.active &&
-        <Journey key={summary.journey.recommended.ready_by} plan={summary.journey} data={summary}
+      {waiting && summary.tibber_vehicle && <section className="ride-settings" aria-live="polite">
+        <strong>{tr("Zonder actuele accustand kan EMS je vertrekdoel nog niet beoordelen.", "EMS needs a recent battery reading to check your departure target.")}</strong>
+        <TibberReading value={summary.tibber_vehicle} zone={summary.time_zone}/>
+        {onOpenSettings && <button type="button" className="strategy-more" onClick={onOpenSettings}>
+          {tr("Tibber-koppeling bekijken","View Tibber connection")} ›</button>}
+      </section>}
+      {summary && journey &&
+        <Journey key={journey.recommended.ready_by} plan={journey} data={summary}
           settings={onOpenSettings} canEdit={canOperate && summary.can_edit_departure !== false} refresh={()=>tripChanged(n=>n+1)}/>}
-      {summary?.parallel && (!summary.journey || !summary.soc || summary.soc.stale || summary.skip_today?.active) &&
+      {summary?.parallel && !journey &&
         <CarTrial data={summary} settings={onOpenSettings}/>}
       {summary?.charging_costs && <ChargingCosts report={summary.charging_costs} zone={summary.time_zone} declared={summary.parallel?.declared} />}
       <div className="car-planning">
@@ -627,6 +639,10 @@ export function CarView({
         needsLevel={!summary.tibber_vehicle && summary.enabled && !!(summary.needs_anchor || summary.soc?.stale)} />}
       <CarCard tripChange={tripChange} onSummary={setSummary} onOpenSettings={onOpenSettings} canOperate={canOperate} />
 
+      </div>
+      <details className="ride-settings" ref={settings}>
+      <summary>{tr("Laadinstellingen", "Charging settings")} · {tr("thuisaccu, auto en weekschema", "home battery, car and schedule")}</summary>
+      <p>{tr("De schakelaar werkt direct. Kies Opslaan om de modus of het schema te wijzigen.", "The switch takes effect immediately. Save to apply mode or schedule changes.")}</p>
       {/* (b) Home-battery behaviour while the car charges. Mode and wattage are a draft in the
           save bar below; the master switch still posts on its own. */}
       <CarModeSection
@@ -647,7 +663,6 @@ export function CarView({
         disabled={!canOperate || status === "saving"}
       />
 
-      </div>
       {/* (c) Config: car picker + weekly schedule, moved here from Settings. */}
       <div className="car-config" data-testid="car-config" data-density-kind="card">
         <span className="metric-label">{tr("Auto en weekschema", "Your car & weekly schedule")}</span>
@@ -666,7 +681,7 @@ export function CarView({
         </p>
 
         <div className="car-config-field" data-testid="car-config-picker">
-          <label className="field-label">Car</label>
+          <label className="field-label">{tr("Auto","Car")}</label>
           <CarPicker
             carId={String(edited["ev.car_id"] ?? "")}
             cars={cars ?? []}
@@ -729,14 +744,14 @@ export function CarView({
         </div>
         {!canOperate && (
           <p className="advisor-hint" data-testid="car-config-readonly-hint">
-            Changing your car or weekly schedule needs a &quot;user&quot; or &quot;admin&quot;
-            account.
+            {tr("Je hebt een gebruikers- of beheerdersaccount nodig om je auto of schema te wijzigen.", "Changing your car or weekly schedule needs a user or admin account.")}
           </p>
         )}
       </div>
 
+      </details>
       {/* (d) Charging-sessions history. */}
-      <SessionsTable sessions={sessions} />
+      <SessionsTable sessions={sessions} zone={summary?.time_zone} />
 
       {/* Sticky save bar (Settings pattern): car config and the battery-mode draft share one POST. */}
       {showSaveBar && (

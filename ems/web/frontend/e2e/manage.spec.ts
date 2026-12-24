@@ -301,6 +301,7 @@ test.describe("Settings section hash (#368)", () => {
     await expect(page).toHaveURL(/#setup$/);
 
     await page.goto("/#car");
+    await page.locator(".ride-settings > summary").click();
     await page.getByTestId("car-config-settings-link").click();
     await expect(page).toHaveURL(/#manage\/settings\/ev$/);
     await expect(page.getByTestId("group-ev")).toHaveAttribute("aria-current", "page");

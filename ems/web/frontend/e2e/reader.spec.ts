@@ -85,6 +85,7 @@ test.describe("reader read-only mode", () => {
     // Car: the "while the car charges" mode section and the picker/capacity/schedule config
     // section are each disabled as a whole, with ONE hint per section (not per input).
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
     await expect(page.getByTestId("car-mode-hold-toggle")).toBeDisabled();
     await expect(page.getByTestId("car-mode-readonly-hint")).toBeVisible();
     await expect(page.locator("#set-ev\\.battery_kwh")).toBeDisabled();

@@ -5,6 +5,35 @@ import XCTest
 // GET /api/car/plan is progressive (see ems/tests/test_car_plan_api.py): `enabled:false`,
 // `needs_anchor`, `needs_schedule`, and the full plan. All four must decode tolerantly.
 final class CarPlanSnapshotTests: XCTestCase {
+    func testSkippedDepartureDoesNotRequestANewReading() throws {
+        let skipped = try decode(#"{"enabled":true,"needs_anchor":true,"skip_today":{"active":true}}"#)
+        XCTAssertEqual(skipped.skipToday?.active, true)
+        XCTAssertNil(skipped.departureState)
+        XCTAssertNil(try decode(#"{"enabled":true,"paused_for_away":true}"#).departureState)
+        XCTAssertNil(CarPlanSnapshot.empty.departureState)
+        XCTAssertEqual(try decode(#"{"enabled":true,"needs_anchor":true}"#).departureState, .waiting)
+    }
+
+    func testReadinessPrioritizesEvidenceOverForecast() {
+        let cases: [(String, Double?, Bool, String?, DepartureReadiness)] = [
+            ("planned", 42, true, "connected", .planned),
+            ("planned", 42, true, "charging", .planned),
+            ("planned", 42, true, "unplugged", .plug),
+            ("planned", 42, true, nil, .check),
+            ("planned", 42, true, "fault", .check),
+            ("planned", 42, false, nil, .planned),
+            ("planned", nil, true, "connected", .waiting),
+            ("met", 82, true, "unplugged", .enough),
+            ("met", nil, true, "unplugged", .waiting),
+            ("shortfall", 60, true, "charging", .short),
+            ("incomplete", 42, true, "connected", .incomplete)
+        ]
+        for (status, current, charger, state, expected) in cases {
+            XCTAssertEqual(DepartureReadiness.evaluate(status: status, current: current, target: 80,
+                                                        hasCharger: charger, signal: state), expected)
+        }
+    }
+
     private func decode(_ json: String) throws -> CarPlanSnapshot {
         try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
     }

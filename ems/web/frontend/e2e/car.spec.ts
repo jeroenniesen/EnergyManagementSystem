@@ -93,6 +93,7 @@ test.describe("Car view", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
     await expect(page.getByTestId("car-view")).toBeVisible();
 
     // (a) the full card — windows + the 48h timeline are present (full, not compact).
@@ -135,6 +136,7 @@ test.describe("Car view", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
     await expect(page.getByTestId("ev-schedule-editor")).toBeVisible();
     // All 7 days render as a row (day name + an enable switch), not a raw JSON textbox. Every day
     // starts disabled (DEFAULT_SCHEDULE) — a disabled day shows the switch but NO min-%/ready-by
@@ -161,6 +163,7 @@ test.describe("Car view", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     const row = page.getByTestId("ev-schedule-row-mon");
     await expect(row).toBeVisible();
@@ -196,6 +199,7 @@ test.describe("Car view", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     // The Car view has its OWN sticky save bar; it only appears once something changes.
     await expect(page.getByTestId("car-save")).toHaveCount(0);
@@ -229,6 +233,7 @@ test.describe("Car view", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     const brandSelect = page.getByTestId("car-brand-select");
     const modelSelect = page.getByTestId("car-model-select");
@@ -373,6 +378,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     await expect(page.getByTestId("car-battery-mode")).toBeVisible();
     await expect(page.getByTestId("car-mode-hold-toggle")).toHaveAttribute("aria-checked", "true");
@@ -399,6 +405,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     await page.getByTestId("car-mode-only_charge").click();
     await expect(page.getByTestId("car-mode-only_charge")).toHaveAttribute("aria-checked", "true");
@@ -423,6 +430,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     await expect(page.getByTestId("car-mode-watts")).toHaveCount(0);
     await page.getByTestId("car-mode-static_discharge").click();
@@ -455,6 +463,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     await page.getByTestId("car-mode-static_discharge").click();
     await page.getByTestId("car-mode-watts-input").fill("1200");
@@ -486,6 +495,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     await page.getByTestId("car-mode-match_home_load").click();
 
@@ -530,6 +540,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     await page.getByTestId("car-mode-static_discharge").click();
     expect(posts).toBe(0);
@@ -558,6 +569,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     const input = page.getByTestId("car-mode-watts-input");
     await expect(input).toHaveValue("400");
@@ -587,6 +599,7 @@ test.describe("Car view — while the car charges (battery mode)", () => {
     await mockCars(page);
     await page.goto("/");
     await page.getByTestId("nav-car").click();
+    await page.locator(".ride-settings > summary").click();
 
     // Order matches CAR_MODE_ORDER: hold → only_charge → static_discharge → match_home_load.
     const hold = page.getByTestId("car-mode-hold");
@@ -730,11 +743,11 @@ test("journey preview shows the selected charge and never sends commands", async
   await expect(ride).toContainText("Voorbeeld niet beschikbaar");
   await expect(ride).not.toContainText("net 25 kWh");
   await ride.getByRole("button",{name:"Herstel verwachting"}).click();
-  await ride.getByRole("button",{name:"Vergelijk",exact:true}).click();
+  await ride.getByRole("button",{name:"Terugblik",exact:true}).click();
   await expect(ride).toContainText("Nog geen vergelijking");
-  await ride.getByRole("button",{name:"Controle",exact:true}).click();
+  await ride.getByRole("button",{name:"Meetgegevens",exact:true}).click();
   await expect(ride).toContainText("Praktijkproef");
-  await ride.getByRole("button",{name:"Laadplan",exact:true}).click();
+  await ride.getByRole("button",{name:"Volgende rit",exact:true}).click();
   await ride.locator(".ride-actions button[aria-pressed]").click();
   await expect(ride.locator(".ride-list button")).toHaveCount(3);
   expect(writes).toEqual([]);

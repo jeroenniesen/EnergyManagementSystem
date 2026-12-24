@@ -15,6 +15,8 @@
 // re-anchor form. The full variant (compact=false) is what the dedicated Car view renders.
 // The one write here (POST /api/car/soc, the manual SoC anchor) reuses the exact auth-header +
 // 401/422 handling pattern as OverrideCard's `apply()` (see Override.tsx).
+import { readiness, departureTitle } from "./departureStatus";
+import { useReadingAge } from "./ChargerCard";
 import { TibberReading, type VehicleReading } from "./TibberVehicle";
 import { useEffect, useState } from "react";
 
@@ -289,6 +291,7 @@ export function CarCard({
   const [planUnavailable, setPlanUnavailable] = useState(false);
   const [revision, refresh] = useState(0);
   const [data, setData] = useState<CarPlanResp | null>(null);
+  const { fresh: cableFresh } = useReadingAge(compact ? data?.charger : undefined);
   const [pctInput, setPctInput] = useState(50);
   const [editingAnchor, setEditingAnchor] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -307,8 +310,13 @@ export function CarCard({
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     let observing = false;
+    let pending: AbortController | undefined;
     function load() {
-      apiFetch("/api/car/plan")
+      // A hanging poll must not leave the previous trip on Today indefinitely.
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      apiFetch("/api/car/plan", {signal: controller.signal})
         .then((r) => (r.ok ? r.json() : null))
         .then((b) => {
           if (!alive) return;
@@ -319,12 +327,14 @@ export function CarCard({
           if (alive) { setPlanUnavailable(true); }
         })
         .finally(() => {
-          if (alive) timer = setTimeout(load, !compact && observing ? 30000 : REFRESH_MS);
+          clearTimeout(timeout);
+          if (alive) timer = setTimeout(load, observing ? 30000 : REFRESH_MS);
         });
     }
     load();
     return () => {
       alive = false;
+      pending?.abort();
       clearTimeout(timer);
     };
   }, [revision, compact, tripChange]);
@@ -518,7 +528,7 @@ export function CarCard({
             No EV meter is configured, so update the car level after driving or charging.
           </p>
         )}
-        <p className="override-hint">No weekly minimum charge level set yet.</p>
+        <p className="override-hint">{tr("Er is nog geen wekelijks laaddoel.", "No weekly minimum charge level set yet.")}</p>
         {onOpenCar ? (
           // Compact (dashboard): send them to the Car tab, whose schedule editor sets this.
           <button
@@ -527,12 +537,12 @@ export function CarCard({
             onClick={onOpenCar}
             data-testid="car-schedule-link"
           >
-            Set a weekly minimum in the Car tab →
+            {tr("Stel bij Auto een wekelijks laaddoel in", "Set a weekly minimum in the Car tab")} →
           </button>
         ) : (
           // Full (Car view): the schedule editor is right below this card — no link needed.
           <p className="override-hint" data-testid="car-schedule-below">
-            Set a weekly minimum in the schedule below.
+            {tr("Stel je minimum in bij Laadinstellingen → Weekschema.", "Set your minimum under Charging settings → Weekly schedule.")}
           </p>
         )}
         {carError}
@@ -546,7 +556,10 @@ export function CarCard({
   const nextDeadline = plan.deadlines[0];
   const hasJourney = !!data.journey && !soc.stale && !planUnavailable && !data.skip_today?.active;
   const Schedule = hasJourney && !compact ? "details" : "div";
-  const status = compact && hasJourney && data.journey?.recommended.status === "shortfall"
+  const signal = compact && hasJourney ? readiness(data, cableFresh) : null;
+  const status = signal === "plug" || signal === "check"
+    ? {cls:"car-tick-bad", badge:"badge-amber", label:departureTitle(signal, data)}
+    : compact && hasJourney && data.journey?.recommended.status === "shortfall"
     ? {cls:"car-tick-bad", badge:"badge-danger", label:tr("Doel in gevaar","Target at risk")}
     : deadlineStatus(nextDeadline);
   const { cells, startMs } = buildCells(Date.now(), plan.slots);

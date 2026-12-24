@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { DayCurve, useEnergyPreview, type EnergyPreview } from "./EnergyHome";
 import type { Frame } from "./energyFlow";
+import type { CarPlanResp } from "./CarCard";
+import { DepartureLink, readiness } from "./departureStatus";
+import { useReadingAge } from "./ChargerCard";
 import { apiFetch } from "./auth";
 import { GoalReceipt } from "./GoalProgress";
 import type { DashboardMove } from "./TodaysMove";
@@ -117,6 +120,14 @@ function actionCopy(action: string): [string, string] {
   }
 }
 
+export function actionReason(action:string, price?:number|null, current?:number|null) {
+  return price != null && current != null && action === "grid_charge" && price < current - 0.005
+    ? tr("Stroom is dan goedkoper dan nu. EMS wil die stroom bewaren voor later.", "Power costs less here than it does now. EMS plans to store it for later.")
+    : price != null && current != null && action === "discharge" && price > current + 0.005
+    ? tr("Stroom is dan duurder dan nu. Met de batterij hoef je minder in te kopen.", "Power costs more here than it does now. Stored energy reduces what you buy.")
+    : actionCopy(action)[1];
+}
+
 function Step({ when, title, why, live, children, preview, target, active, liveSoc }: {
   when: string; title: string; why?: string; live?: boolean; children?: ReactNode;
   preview?: EnergyPreview; target?: Frame | null; active?: boolean; liveSoc?: number | null;
@@ -217,17 +228,13 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
       {goal && <Step when={time(goal.deadline)} preview={preview} target={deadline} title={tr("Jouw laaddoel", "Your charge target") + " · " + goal.target_soc_pct + "%"}
         why={goalStatus(goal)} />}
       {!goal && next.map(block => {
-        const [title, description] = actionCopy(block.action);
+        const [title] = actionCopy(block.action);
         const frame = at(block.start);
         const target = frame?.action === block.action ? frame : undefined;
         const price = target?.price ?? story?.slots?.find(s =>
           Date.parse(s.start) === Date.parse(block.start) && s.action === block.action)?.eur_per_kwh;
         const current = story?.current_price_eur_per_kwh;
-        const why = price != null && current != null && block.action === "grid_charge" && price < current - 0.005
-          ? tr("Stroom is dan goedkoper dan nu. EMS wil die stroom bewaren voor later.", "Power costs less here than it does now. EMS plans to store it for later.")
-          : price != null && current != null && block.action === "discharge" && price > current + 0.005
-          ? tr("Stroom is dan duurder dan nu. Met de batterij hoef je minder in te kopen.", "Power costs more here than it does now. Stored energy reduces what you buy.")
-          : description;
+        const why = actionReason(block.action, price, current);
         const active = selected?.kind === "forecast" && selected.action === block.action
           && selected.time >= Date.parse(block.start) && selected.time < Date.parse(block.end);
         return <Step key={block.start} when={time(block.start)} preview={preview}
@@ -261,10 +268,16 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
 
 export function MyDay(props: DayData & {
   move?: DashboardMove|null; openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
+  trip?: {data: CarPlanResp; open: () => void; prioritize: boolean};
   compare?: (preview: EnergyPreview) => ReactNode;
   house?: (preview: EnergyPreview, chartHere: boolean) => ReactNode; canPreview: boolean; facts: ReactNode;
 }) {
   const preview = useEnergyPreview(props.story, props.goal);
+  const {trip} = props;
+  const {fresh} = useReadingAge(trip?.data.charger);
+  const state = trip ? readiness(trip.data, fresh) : null;
+  const urgent = trip?.prioritize && (state==="plug" || state==="check" || state==="short" || state==="waiting");
+  const departure = trip && <DepartureLink data={trip.data} state={state} open={trip.open}/>;
   const [prefs, setPrefs] = useState(() => {
     try { return preferences(localStorage.getItem(storageKey)); } catch { return defaults; }
   });
@@ -301,14 +314,15 @@ export function MyDay(props: DayData & {
         }}>{tr("Wasmoment","Laundry")} · {time(props.move.start.toISOString())} · ≈ {eur(props.move.savingEur)} ›</button>}
       {props.plan?.graph?.goal_progress && <GoalReceipt p={props.plan.graph.goal_progress}/>}
       {evening && <button className="day-glass" onClick={props.openDay}>{tr("Bekijk mijn dag en week","Review my day and week")} ›</button>}
-      <div className="day-values">
+      {props.measured != null && <div className="day-values">
         <div>{extra ? tr("Extra kosten tot nu toe", "Extra cost so far") : tr("Bespaard tot nu toe", "Saved so far")}
-          <strong>{amount(props.measured == null ? null : Math.abs(props.measured))}</strong></div>
-        <div>{tr("Geschat prijsvoordeel", "Estimated price benefit")}
-          <strong className={estimate != null && estimate > 0 ? "benefit" : undefined}>{amount(estimate)}</strong></div>
-      </div>
+          <strong>{amount(Math.abs(props.measured))}</strong>
+          <small>{tr("Berekend uit metingen en een schatting zonder thuisaccu", "Based on readings and an estimate without a home battery")}</small>
+        </div>
+      </div>}
       {(props.measured != null || estimate != null) && <details className="day-money">
-        <summary>{tr("Hoe lees ik deze bedragen?", "What do these amounts mean?")}</summary>
+        <summary>{tr("Berekening en prijsvoordeel", "Calculation and price benefit")}</summary>
+        {estimate != null && <strong>{tr("Geschat prijsvoordeel", "Estimated price benefit")} · {amount(estimate)}</strong>}
         <p>{tr("We vergelijken je kosten vandaag met hetzelfde huis zonder batterij. We tellen batterijslijtage mee. Laden kost nu geld. Het voordeel kan later komen.",
                "We compare today’s costs, including battery wear, with the same home without a battery. Charging costs money now and can pay off later.")}</p>
         <p>{tr("Het prijsvoordeel is een aparte schatting voor goedkoop laden en later gebruiken. Tel de bedragen niet bij elkaar op.",
@@ -326,9 +340,11 @@ export function MyDay(props: DayData & {
   const timelineFirst = visible[0] === "decisions" && !!props.house;
   return <div className="my-day" data-testid="my-day">
     <div className={props.house ? "energy-pair" : undefined}>
+      {urgent && departure}
       {props.house?.(preview, !chartInPlan)}
       <div className="energy-brief">
         {timelineFirst && cards[0]}
+        {!urgent && departure}
         {props.moment}
         <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
           <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>

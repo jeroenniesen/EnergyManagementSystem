@@ -2227,6 +2227,23 @@ public struct ChargerReading: Codable, Equatable, Sendable {
     }
 }
 
+/// Shared by the dashboard and the next trip. Cable state must never be inferred from watts.
+public enum DepartureReadiness: String, Sendable {
+    case waiting, enough, plug, check, short, incomplete, planned
+
+    public static func evaluate(status: String, current: Double?, target: Double,
+                                hasCharger: Bool, signal: String?) -> Self {
+        guard let current else { return .waiting }
+        if status == "met" { return .enough }
+        if hasCharger && current < target {
+            if signal == "unplugged" { return .plug }
+            if signal != "connected" && signal != "charging" { return .check }
+        }
+        if status == "shortfall" { return .short }
+        return status == "planned" ? .planned : .incomplete
+    }
+}
+
 public struct CarJourney: Codable, Equatable, Sendable {
     public let personal, earlierSupported: Bool?
     public let assumedW: Double?
@@ -2404,6 +2421,18 @@ public struct TibberVehicleStatus: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public struct SkipToday: Codable, Equatable, Sendable {
+        public let active: Bool
+    }
+    public var skipToday: SkipToday?
+    public var departureState: DepartureReadiness? {
+        guard enabled, pausedForAway != true, skipToday?.active != true else { return nil }
+        guard needsAnchor != true, soc?.stale == false, let current = soc?.socPct else { return .waiting }
+        guard let plan = journey?.recommended else { return nil }
+        let signal = charger.flatMap { $0.fresh(at: Date()) && $0.warning != true ? $0.state : nil }
+        return .evaluate(status: plan.status, current: current, target: plan.targetPct,
+                         hasCharger: charger != nil, signal: signal)
+    }
     public var tibberVehicle: TibberVehicleStatus?
     public var installationCheck: InstallationCheck?
     public var chargingCosts: ChargingCosts?

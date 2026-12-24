@@ -15,6 +15,34 @@ enum CarDashboardDestination: Hashable {
 //       saved through the same immediate-save path;
 //   (d) a compact detected-sessions history (GET /api/car/sessions) with an honest empty state.
 // Sections (b)–(d) are backed by CarStore; (a) reads DashboardStore.
+extension CarPlanSnapshot {
+    var departureHeadline: String? {
+        guard let departureState, let plan = journey?.recommended else { return nil }
+        switch departureState {
+        case .waiting: return goalText("Geen actuele accustand", "No recent battery reading")
+        case .enough: return goalText("Je vertrekdoel is gehaald", "Departure target reached")
+        case .plug: return goalText("Sluit je auto aan", "Plug in your car")
+        case .check: return goalText("Controleer de laadkabel", "Check the charging cable")
+        case .short: return goalText("Ongeveer ", "About ") + String(Int(plan.endPct.rounded(.down))) + goalText("% bij vertrek", "% at departure")
+        case .incomplete: return goalText("Je plan is nog niet compleet", "Your plan is incomplete")
+        case .planned:
+            return String(Int(plan.targetPct.rounded(.down))) + (charger == nil
+                ? goalText("% lijkt haalbaar als je aansluit", "% looks achievable if plugged in")
+                : goalText("% lijkt haalbaar voor vertrek", "% looks achievable by departure"))
+        }
+    }
+}
+
+private struct RideHistory {
+    var period = 28
+    var selected: String?
+    func session(_ data: CarComparison) -> CarComparison.Session? {
+        let sessions = data.history(days: period)
+        let id = selected ?? (data.profile == nil ? sessions.first?.id : nil)
+        return sessions.first { $0.id == id }
+    }
+}
+
 struct CarView: View {
     @Environment(DashboardStore.self) private var dashboardStore
     @Environment(\.colorScheme) private var colorScheme
@@ -26,6 +54,8 @@ struct CarView: View {
     @State private var compareNow = false
     @State private var scenario = RideScenario()
     @State private var trialTab = 1
+    @State private var history = RideHistory()
+    @State private var settingsOpen = false
     @State private var showHouse = false
     @State private var editsNextTrip = false
     @State private var showSchedule = false
@@ -51,13 +81,13 @@ struct CarView: View {
     }
 
     private var ride: RideCard? {
-        guard hasTrip, !dashboardStore.isStale, carPlan.soc?.stale == false,
+        guard hasTrip, !dashboardStore.isStale, carPlan.skipToday?.active != true, carPlan.soc?.stale == false,
               let journey = carPlan.journey, let soc = carPlan.soc?.socPct else { return nil }
         return RideCard(journey: journey, car: carPlan, soc: soc, theme: theme,
                         editable: carPlan.nextTripSupported == true && carPlan.canOperate != false
                             && dashboardStore.client != nil && dashboardStore.connectionRoute != .away,
                         scenario: $scenario, trialTab: $trialTab, showHouse: $showHouse,
-                        selection: $rideSelection, compare: $compareNow, edit: $editsNextTrip)
+                        selection: $rideSelection, compare: $compareNow, edit: $editsNextTrip, history: $history)
     }
 
     var body: some View {
@@ -112,7 +142,14 @@ struct CarView: View {
                             .onChange(of: dashboardDestination, initial: true) { _, destination in
                                 guard let destination else { return }
                                 if destination == .battery { editBatteryOnArrival = true }
-                                if destination == .schedule { showSchedule = true }
+                                if destination == .schedule { settingsOpen = true; showSchedule = true }
+                                if destination == .plan {
+                                    trialTab = 1
+                                    compareNow = false
+                                    rideSelection = "now"
+                                    scenario = RideScenario()
+                                    showHouse = false
+                                }
                                 if destination == .plan, ride != nil {
                                     proxy.scrollTo("car.ride", anchor: .top)
                                 } else {
@@ -129,7 +166,6 @@ struct CarView: View {
                 rideSelection = "now"
                 compareNow = false
                 scenario = RideScenario()
-                trialTab = 1
                 showHouse = false
             }
             .emsDemoBanner()
@@ -181,10 +217,24 @@ struct CarView: View {
         }
     }
 
+    private var needsReading: Bool {
+        carPlan.enabled && carPlan.pausedForAway != true && carPlan.departureState == .waiting
+    }
+
+    private var batteryPanel: some View {
+        CarPanel(
+            carPlan: carPlan, theme: theme,
+            showBatteryEditorOnArrival: $editBatteryOnArrival
+        )
+            .accessibilityIdentifier("car.tab.content")
+            .id(CarDashboardDestination.battery)
+    }
+
     private func chargingPlan(showTrip: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            if needsReading { batteryPanel }
             if ride == nil, let comparison = carPlan.parallel {
-                CarComparisonPanel(data: comparison, car: carPlan, stale: dashboardStore.isStale)
+                CarComparisonPanel(data: comparison, car: carPlan, stale: dashboardStore.isStale, sharedHistory: $history)
                     .padding(16).residentPanel(theme)
             }
             if let costs = carPlan.chargingCosts {
@@ -207,12 +257,7 @@ struct CarView: View {
                         TripOverview(car: carPlan, plan: plan, theme: theme)
                     }
                 }
-                CarPanel(
-                    carPlan: carPlan, theme: theme,
-                    showBatteryEditorOnArrival: $editBatteryOnArrival
-                )
-                    .accessibilityIdentifier("car.tab.content")
-                    .id(CarDashboardDestination.battery)
+                if !needsReading { batteryPanel }
                 if ride == nil, carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
                    dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
                     Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
@@ -238,7 +283,7 @@ struct CarView: View {
                     .font(.footnote)
                     .id(CarDashboardDestination.schedule)
             } else {
-                VStack(alignment: .leading, spacing: 12) {
+                DisclosureGroup(String(localized: "Charging settings"), isExpanded: $settingsOpen) {
                     ResidentPicker(title: String(localized: "Charging settings"), selection: $showSchedule,
                                    options: [false, true], theme: theme) { schedule in
                         schedule ? String(localized: "Schedule") : String(localized: "Home battery")
@@ -256,6 +301,7 @@ struct CarView: View {
                 .id(CarDashboardDestination.schedule)
             }
             CarSessionsCard(
+                zone: carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current,
                 sessions: store.sessions,
                 isLoading: store.isLoading && !store.loaded,
                 theme: theme
@@ -710,6 +756,7 @@ private enum CarScheduleTime {
 // MARK: - (d) Detected sessions
 
 private struct CarSessionsCard: View {
+    let zone: TimeZone
     let sessions: [CarSession]
     let isLoading: Bool
     let theme: EMSTheme
@@ -741,7 +788,7 @@ private struct CarSessionsCard: View {
             } else {
                 VStack(spacing: 8) {
                     ForEach(sessions) { session in
-                        CarSessionRow(session: session, theme: theme)
+                        CarSessionRow(zone: zone, session: session, theme: theme)
                     }
                 }
             }
@@ -753,6 +800,7 @@ private struct CarSessionsCard: View {
 }
 
 private struct CarSessionRow: View {
+    let zone: TimeZone
     let session: CarSession
     let theme: EMSTheme
 
@@ -776,10 +824,14 @@ private struct CarSessionRow: View {
     }
 
     private var range: String {
-        guard let start = ISOTimestamp.parse(session.start) else { return "Charging session" }
-        let startLabel = start.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-        if let end = ISOTimestamp.parse(session.end) {
-            return "\(startLabel)–\(end.formatted(.dateTime.hour().minute()))"
+        guard let start = ISOTimestamp.parse(session.start) else { return goalText("Laadsessie", "Charging session") }
+        var calendar = Calendar.current
+        calendar.timeZone = zone
+        let date = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).day().month(.abbreviated).hour().minute()
+        let startLabel = start.formatted(date)
+        if let end = ISOTimestamp.parse(session.end), end >= start {
+            let style = calendar.isDate(start, inSameDayAs: end) ? Date.FormatStyle(timeZone: zone).hour().minute() : date
+            return startLabel + "–" + end.formatted(style)
         }
         return startLabel
     }
@@ -787,7 +839,7 @@ private struct CarSessionRow: View {
     private var stats: String {
         let kwh = session.kwh.formatted(.number.precision(.fractionLength(0 ... 1)))
         let avg = session.avgKw.formatted(.number.precision(.fractionLength(0 ... 1)))
-        return "\(kwh) kWh · avg \(avg) kW"
+        return kwh + " kWh · " + goalText("gem. ", "avg ") + avg + " kW"
     }
 }
 
@@ -988,7 +1040,9 @@ private struct TripOverview: View {
                     Text(date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute()))
                         .font(.title.bold()).monospacedDigit()
                 }
-                if car.soc?.stale == true {
+                if dashboard.isStale {
+                    Label("Waiting for fresh data.", systemImage: "clock")
+                } else if car.soc?.stale == true {
                     Label("Update the battery level first.", systemImage: "clock.badge.exclamationmark")
                 } else {
                     if let soc = car.soc?.socPct {
@@ -1030,7 +1084,7 @@ private struct TripOverview: View {
             }
             Text("Local time at home. EMS advises and does not start the charger.")
                 .font(.footnote).foregroundStyle(themeColor(theme.muted))
-            if !plan.windows.isEmpty, car.soc?.stale != true {
+            if !dashboard.isStale, !plan.windows.isEmpty, car.soc?.stale != true {
                 DisclosureGroup {
                     horizonChart.padding(.top, 8)
                 } label: {
@@ -1157,6 +1211,7 @@ private struct RideCard: View {
     @Binding var selection: String
     @Binding var compare: Bool
     @Binding var edit: Bool
+    @Binding var history: RideHistory
 
     private var option: CarJourney.Option {
         if compare { return journey.immediate }
@@ -1182,6 +1237,7 @@ private struct RideCard: View {
     private func money(_ value: Double?) -> String { value?.formatted(.currency(code: "EUR")) ?? "—" }
 
     private var title: String {
+        if !scenario.active, !compare, let headline = car.departureHeadline { return headline }
         if option.status == "shortfall" {
             return pct(option.endPct) + goalText(" bij vertrek in plaats van ", " at departure instead of ") + pct(option.targetPct)
         }
@@ -1253,18 +1309,24 @@ private struct RideCard: View {
             return goalText("Rekenvoorbeeld. Je vertrek en de laadregeling blijven gelijk.", "What-if only. Departure and charging controls are unchanged.")
         }
         if compare { return goalText("Zo vroeg mogelijk laden. Dit is alleen een voorbeeld.", "Earliest possible charge. Preview only.") }
-        if car.parallel?.declared == true {
-            if state == "unplugged", !option.windows.isEmpty {
-                return goalText("Sluit de auto nu aan en controleer je vertrekdoel in Tibber.",
-                                "Plug in now and check your departure goal in Tibber.")
+        let tibber = car.parallel?.declared == true
+        let reminder = tibber ? goalText(" Controleer je vertrekdoel in Tibber.", " Check your departure target in Tibber.") : ""
+        if car.departureState == .check {
+            return goalText("De laadpaal bevestigt de aansluiting niet. Het plan geldt alleen als je auto is aangesloten.",
+                            "No confirmed connection from your charger. This estimate assumes your car is plugged in.") + reminder
+        }
+        if car.departureState == .plug {
+            if let first = option.windows.first {
+                return String(localized: "Plug in before") + " " + time(first.start) + "." + reminder
             }
+            return goalText("De kabel is los. Na aansluiten werkt EMS de schatting bij.",
+                            "Your car is unplugged. EMS will update the estimate when you plug in.") + reminder
+        }
+        if tibber {
             return option.status == "met"
                 ? String(localized: "No charging needed.")
                 : goalText("Controleer je vertrekdoel in Tibber. De tijden hieronder zijn een schatting van EMS.",
                            "Check your departure goal in Tibber. The times below are EMS estimates.")
-        }
-        if let first = option.windows.first, state == "unplugged" {
-            return String(localized: "Plug in before") + " " + time(first.start)
         }
         if journey.limited == true { return String(localized: "The charger is limiting power. We use that lower limit.") }
         return String(localized: "Advice only. You control the charger.")
@@ -1274,16 +1336,76 @@ private struct RideCard: View {
         VStack(spacing: 12) { hero; timeline }
     }
 
-    var hero: some View {
+    @ViewBuilder var hero: some View {
+        if let data = car.parallel, data.declared, trialTab != 1 {
+            reviewHeader(data)
+        } else {
+            tripHeader
+        }
+    }
+
+    private func reviewHeader(_ data: CarComparison) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if trialTab == 2 {
+                Label(goalText("Meetgegevens en koppelingen", "Readings and connections"), systemImage: "sensor")
+                    .font(.title2.bold())
+                Text(goalText("Tibber ingesteld voor slim laden. EMS rekent mee.", "Tibber selected for Smart Charging. EMS simulates."))
+            } else {
+                Label(goalText("Terugblik", "History"), systemImage: "clock.arrow.circlepath").font(.headline)
+                if let row = history.session(data) {
+                    if let departure = ISOTimestamp.parse(row.departure) {
+                        let stamp = departure.formatted(Date.FormatStyle(timeZone: zone).day().month(.abbreviated).hour().minute())
+                        Text(stamp + goalText(" · doel ", " · target ") + pct(row.target)).font(.title2.bold())
+                    }
+                    if let stamp = row.reached, let reached = ISOTimestamp.parse(stamp),
+                       let deadline = ISOTimestamp.parse(row.departure) {
+                        Text((reached <= deadline ? goalText("Doel op tijd bevestigd", "Target confirmed in time")
+                              : goalText("Pas na vertrek bevestigd", "First confirmed after departure")) + " · " + time(stamp))
+                    } else {
+                        Text(goalText("Vertrekdoel niet bevestigd", "Departure target unconfirmed"))
+                    }
+                } else {
+                    let rows = data.history(days: history.period)
+                    Text(goalText("Vergelijkbare ritten", "Comparable trips")).font(.title2.bold())
+                    let count = rows.filter { $0.comparable && (data.profile == nil || $0.matched == true) }.count
+                    Text(String(count) + " / " + String(rows.count))
+                        .font(.title.bold().monospacedDigit())
+                }
+                if let row = history.session(data), let stamp = ISOTimestamp.parse(row.departure) {
+                    let hour = Calendar(identifier: .gregorian).dateComponents(in: zone, from: stamp).hour ?? 12
+                    RideScene(night: hour < 7 || hour >= 19, connected: false, running: false)
+                        .frame(maxHeight: 145)
+                }
+                Text(goalText("De vergelijking is een simulatie voor huis en auto.", "This comparison simulates home and car costs."))
+                    .font(.subheadline)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).residentPanel(theme, prominent: true)
+    }
+
+    private var tripHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             let model = [car.car?.brand, car.car?.model].compactMap { $0 }.joined(separator: " ")
             Label((model.isEmpty ? "" : model + " · ") + connection + " · " + (car.parallel?.declared == true
-                ? goalText("Tibber stuurt · EMS rekent mee", "Tibber controls · EMS simulates")
+                ? goalText("Tibber ingesteld · EMS rekent mee", "Tibber selected · EMS simulates")
                 : String(localized: "Advice only")), systemImage: "bolt.car")
                 .font(.subheadline)
-            Text(title).font(.title2.bold()).accessibilityIdentifier("car.trip")
-            Text(String(localized: "Departure") + " · " + time(option.readyBy)).font(.subheadline)
+            Text((scenario.active || compare ? goalText("Voorbeeld · ", "Preview · ") : "") + title)
+                .font(.title2.bold()).accessibilityIdentifier("car.trip")
+            Text(String(localized: "Departure") + " · " + time(option.readyBy) + goalText(" · doel ", " · target ") + pct(option.targetPct)).font(.subheadline)
+            if !scenario.active, !compare, car.departureState == .planned, let finish = option.finishAt {
+                Text(goalText("EMS verwacht het doel rond ", "EMS estimates completion around ") + time(finish)).font(.footnote)
+            }
+            if zone.identifier != TimeZone.current.identifier {
+                Text(goalText("Huistijd · ", "Home time · ") + zone.identifier).font(.footnote)
+            }
             if option.status != "planned" { Text(subtitle).font(.subheadline) }
+            if !scenario.active, !compare, car.departureState == .check, let stamp = car.charger?.measurementDate {
+                Text(goalText("Laatste signaal van de laadpaal · ", "Last charger signal · ") +
+                     stamp.formatted(Date.FormatStyle(timeZone: zone).day().month(.abbreviated).hour().minute()))
+                    .font(.footnote)
+            }
             if option.status != "met" || scenario.active || compare { Text(guidance).font(.footnote) }
             illustration
             if option.windows.isEmpty { levelBar }
@@ -1381,7 +1503,7 @@ private struct RideCard: View {
         HStack {
             if editable {
                 Button { edit = true } label: {
-                    Label("Edit departure", systemImage: "calendar").frame(maxWidth: .infinity, minHeight: 34)
+                    Label(car.parallel?.declared == true ? goalText("Vertrek in EMS aanpassen", "Edit EMS departure") : String(localized: "Edit departure"), systemImage: "calendar").frame(maxWidth: .infinity, minHeight: 34)
                 }
             }
             if journey.recommended.status != "met" {
@@ -1390,7 +1512,7 @@ private struct RideCard: View {
                     scenario = RideScenario()
                     selection = "now"
                 } label: {
-                    Label(compare ? "Back to plan" : "Preview charging now", systemImage: "bolt")
+                    Label(compare ? String(localized: "Back to plan") : goalText("Wat als ik nu laad?", "What if I charge now?"), systemImage: "bolt")
                         .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .accessibilityIdentifier("car.journey.compare")
@@ -1427,7 +1549,7 @@ private struct RideCard: View {
         VStack(alignment: .leading, spacing: 8) {
             if let comparison = car.parallel {
                 CarComparisonPanel(data: comparison, car: car, stale: false,
-                                   parentTab: comparison.declared ? $trialTab : nil)
+                                   parentTab: comparison.declared ? $trialTab : nil, sharedHistory: $history)
                 Divider()
             }
             if car.parallel?.declared != true || trialTab == 1 { schedule }
@@ -1538,10 +1660,16 @@ private struct CarComparisonPanel: View {
     let data: CarComparison
     let car: CarPlanSnapshot
     let stale: Bool
-    @State private var selected: String?
     var parentTab: Binding<Int>? = nil
+    var sharedHistory: Binding<RideHistory>? = nil
+    @State private var localHistory = RideHistory()
+    private var history: Binding<RideHistory> { sharedHistory ?? $localHistory }
+    private var selected: String? {
+        get { history.wrappedValue.selected }
+        nonmutating set { history.wrappedValue.selected = newValue }
+    }
     @State private var standalone = 0
-    @State private var period = 28
+    private var period: Int { history.wrappedValue.period }
     private var sessions: [CarComparison.Session] { data.history(days: period) }
     private var tab: Int {
         get { parentTab?.wrappedValue ?? standalone }
@@ -1551,7 +1679,7 @@ private struct CarComparisonPanel: View {
     }
     private var connections: Bool { tab == 2 }
     private var one: CarComparison.Session? {
-        sessions.first { $0.id == (selected ?? (data.profile == nil ? sessions.first?.id : nil)) }
+        history.wrappedValue.session(data)
     }
     private var rows: [CarComparison.Session] {
         (one.map { [$0] } ?? comparableSessions).filter { $0.comparable }
@@ -1615,7 +1743,7 @@ private struct CarComparisonPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let parentTab {
-                TrialChoices(labels: [goalText("Laadplan","Charge plan"),goalText("Vergelijk","Compare"),goalText("Controle","Checks")],
+                TrialChoices(labels: [goalText("Volgende rit","Next trip"),goalText("Terugblik","History"),goalText("Meetgegevens","Readings")],
                              selection: Binding(get: { [1,0,2][parentTab.wrappedValue] }, set: { parentTab.wrappedValue = [1,0,2][$0] }))
             } else {
             ViewThatFits(in: .horizontal) {
@@ -1623,10 +1751,10 @@ private struct CarComparisonPanel: View {
                 VStack(alignment: .leading) { heading; toggle }
             }
             if data.declared {
-                Text(goalText("Tibber stuurt het laden · EMS kijkt mee","Tibber controls charging · EMS observes"))
+                Text(goalText("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates"))
                     .font(.footnote).foregroundStyle(.secondary)
-                TrialChoices(labels: [goalText("Vergelijk","Compare"), goalText("Proefplan","Trial plan"),
-                                      goalText("Controle","Checks")], selection: $standalone)
+                TrialChoices(labels: [goalText("Terugblik","History"), goalText("Proefplan","Trial plan"),
+                                      goalText("Meetgegevens","Readings")], selection: $standalone)
             }
             }
             if connections {
@@ -1649,7 +1777,7 @@ private struct CarComparisonPanel: View {
                 }
             } else {
                 if data.profile != nil, !data.sessions.isEmpty {
-                    TrialPeriodPicker(period: $period, selected: $selected)
+                    TrialPeriodPicker(period: history.period, selected: history.selected)
                     if sessions.isEmpty {
                         Text(goalText("Geen vertrekken voor deze installatie in deze periode. Kijk ook in het archief.",
                                       "No departures for this installation in this period. Check the archive too."))
@@ -1658,24 +1786,14 @@ private struct CarComparisonPanel: View {
                 if !sessions.isEmpty {
                     picker
                     if one == nil, data.profile != nil {
-                        TrialHistoryList(sessions: sessions, selected: $selected, time: time, period: period)
+                        TrialHistoryList(sessions: sessions, selected: history.selected, time: time, period: period)
                     }
                 }
                 if let one {
                     if let start = one.startPct, let end = one.levelPct {
                         Text(start.formatted() + "% → " + end.formatted() + "%").font(.subheadline)
                     }
-                    if let assumptions = one.assumptions {
-                        let kw = (assumptions.assumedW / 1000).formatted(.number.precision(.fractionLength(0...2)))
-                        let efficiency = assumptions.efficiency.formatted(.percent.precision(.fractionLength(0...1)))
-                        LabeledContent(assumptions.personal ? goalText("Plan met eigen profiel", "Plan with personal profile")
-                                       : goalText("Plan met instellingen", "Plan with configured values"),
-                                       value: kw + " kW · " + efficiency)
-                    }
-                    if let power = one.activeW {
-                        LabeledContent(goalText("Laadvermogen", "Charging power"), value: (power / 1000).formatted(.number.precision(.fractionLength(0...2))) + " kW")
-                    }
-                    if let reached = one.reached {
+                    if parentTab == nil, let reached = one.reached {
                         Text(goalText("Eerst bevestigd ", "First confirmed ") + time(reached)).font(.footnote)
                     }
                 } else if data.declared && data.sessions.isEmpty {
@@ -1695,6 +1813,18 @@ private struct CarComparisonPanel: View {
                 } else if one != nil {
                     Text(goalText("Niet meegeteld. De kosten zijn nog niet compleet.", "Excluded. Cost data is incomplete."))
                 }
+                if let one {
+                    if let assumptions = one.assumptions {
+                        let kw = (assumptions.assumedW / 1000).formatted(.number.precision(.fractionLength(0...2)))
+                        let efficiency = assumptions.efficiency.formatted(.percent.precision(.fractionLength(0...1)))
+                        LabeledContent(assumptions.personal ? goalText("Plan met eigen profiel", "Plan with personal profile")
+                                       : goalText("Plan met instellingen", "Plan with configured values"),
+                                       value: kw + " kW · " + efficiency)
+                    }
+                    if let power = one.activeW {
+                        LabeledContent(goalText("Laadvermogen", "Charging power"), value: (power / 1000).formatted(.number.precision(.fractionLength(0...2))) + " kW")
+                    }
+                }
                 if let one, car.chargingCosts != nil, !stale { TrialReward(bill: one.receipt) }
                 if data.declared && !sessions.isEmpty {
                     let count = comparableSessions.count
@@ -1703,7 +1833,9 @@ private struct CarComparisonPanel: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Text(status).font(.footnote).foregroundStyle(.secondary)
+            if !data.declared || tab != 0 || parentTab == nil {
+                Text(status).font(.footnote).foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -1817,9 +1949,9 @@ private struct CarComparisonPanel: View {
         let peak = min(measured, planned) < 0 ? 0 : max(measured, planned)
         let direction = diff > 0 ? goalText("lager met EMS", "less with EMS") : goalText("hoger met EMS", "more with EMS")
         return VStack(alignment: .leading, spacing: 12) {
-            Text(diff == 0 ? goalText("Gelijke kosten", "Same cost")
-                : abs(diff).formatted(.currency(code: "EUR")) + " " + direction).font(.title2.bold())
-            Text(goalText("Schatting voor huis en auto. Tibber stuurde het laden.", "Estimated for home and car. Tibber controlled charging.")).font(.footnote)
+            Text(goalText("Simulatie · ", "Simulation · ") + (diff == 0 ? goalText("Gelijke kosten", "Same cost")
+                : abs(diff).formatted(.currency(code: "EUR")) + " " + direction)).font(.title2.bold())
+            Text(goalText("Huis en auto samen. Het verschil telt niet mee als besparing.", "Home and car combined. This difference is not counted as savings.")).font(.footnote)
             if let one, let start = one.start {
                 if let pct = one.efficiencyPct {
                     Text(goalText("Geschat laadrendement ", "Estimated charging efficiency ") + pct.formatted() + "%").font(.footnote)
@@ -2403,7 +2535,7 @@ private struct TrialHistoryList: View {
         }
         if actual == plan { return goalText("Gelijk", "Equal") }
         let amount = abs(actual - plan).formatted(.currency(code: "EUR"))
-        return amount + " · " + (actual > plan ? "EMS" : "Tibber") + goalText(" goedkoper", " cheaper")
+        return goalText("Simulatie · ", "Simulation · ") + amount + " · " + (actual > plan ? "EMS" : "Tibber") + goalText(" goedkoper", " cheaper")
     }
 
     var body: some View {
@@ -2436,10 +2568,16 @@ private struct TrialPeriodPicker: View {
     private let choices = [7, 14, 28, 0]
 
     var body: some View {
-        TrialChoices(labels: choices.map { $0 == 0 ? goalText("Archief","Archive")
-            : String($0) + goalText(" dagen"," days") },
-            selection: Binding(get: { choices.firstIndex(of: period) ?? 2 },
-                               set: { period = choices[$0]; selected = "" }))
+        Picker(goalText("Periode", "Period"), selection: Binding(
+            get: { period }, set: { period = $0; selected = "" }
+        )) {
+            ForEach(choices, id: \.self) { days in
+                Text(days == 0 ? goalText("Archief", "Archive") : String(days) + goalText(" dagen", " days")).tag(days)
+            }
+        }
+        .pickerStyle(.menu)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("trial.period")
         if period == 0 {
             Text(goalText("Ook eerdere installaties staan hier. Alleen de huidige installatie telt mee voor het totaal.",
                           "Includes older installations. Only the current installation counts towards totals."))
