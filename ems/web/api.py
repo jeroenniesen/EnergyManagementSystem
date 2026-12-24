@@ -426,6 +426,33 @@ async def _run_store_health_check(
     )
 
 
+async def _run_control_silence_check(
+    silent_s: float | None, notifier: Notifier | None, now: datetime, state: dict[str, Any],
+    *, threshold_s: float,
+) -> None:
+    """One notification when control has been silent for `threshold_s` while the rest of EMS runs,
+    and one when it is back. `silent_s` None = no control loop, nothing to watch."""
+    if notifier is None or silent_s is None:
+        return
+    since = state.get("since")
+    if silent_s >= threshold_s and since is None:
+        state["since"] = since = (now - timedelta(seconds=silent_s)).isoformat(timespec="minutes")
+        await notifier.send(
+            "watchdog_control_silent", "EMS stuurt de batterij niet meer aan",
+            f"EMS draait nog, maar heeft al {round(silent_s / 60)} minuten geen regelronde "
+            "afgemaakt. De batterij kan in de laatste stand blijven staan. Herstart EMS en "
+            "controleer daarna de stand van de batterij.",
+            dedupe_key=f"watchdog_control_silent:{since}", push_even_if_store_fails=True,
+        )
+    elif silent_s < threshold_s and since is not None:
+        state["since"] = None
+        await notifier.send(
+            "watchdog_control_back", "EMS stuurt de batterij weer aan",
+            "De regelrondes lopen weer.",
+            dedupe_key=f"watchdog_control_back:{since}", push_even_if_store_fails=True,
+        )
+
+
 async def _run_detectors(
     store: HistoryStore | None,
     notifier: Notifier | None,
@@ -1469,6 +1496,7 @@ def create_app(
     # Store-health escalation (B-49): in-memory per-day dedupe for the `store_unhealthy` alert. Kept
     # in memory (not the store's dedupe) so it stays robust even when the store is the dead thing.
     _store_unhealthy_state: dict[str, Any] = {"alerted_date": None}
+    _control_silence_state: dict[str, Any] = {"since": None}
     # Notification outbox (B-20): built from the SAME history store + the live settings cache, so
     # a just-saved ntfy url/topic applies to the very next send without a restart. None when no
     # store is configured (e.g. some unit tests) — _run_backup treats a None notifier as a no-op.
@@ -2125,6 +2153,8 @@ def create_app(
         control_task = None
         if not dry_run and controller is not None:
             # Operational: applies AND audits the CONFIRMED mode change each cycle.
+            from ems.runtime.heartbeat import expect_control
+            expect_control()
             control_task = asyncio.create_task(_control_loop(stop))
             control_task.add_done_callback(_task_died("Control loop"))
         # Advisory decision audit — DRY-RUN ONLY (logs "would set" intent changes). In operational
@@ -2180,7 +2210,12 @@ def create_app(
         from ems.runtime.heartbeat import start_stall_watchdog, touch_recorder
         if recorder is not None:
             touch_recorder()
-        start_stall_watchdog(stall_seconds=float(stall_raw))
+        start_stall_watchdog(
+            stall_seconds=float(stall_raw),
+            # Without a supervisor an exit would end EMS instead of restarting it.
+            restart_on_control_silence=lambda: _is_supervised() and bool(
+                settings_cache.get("control.restart_when_silent", False)),
+        )
         # #501 remote listener: a second loopback socket behind the RemoteGate (deny by default).
         # A busy port is logged and skipped — remote access never stops local control.
         remote_listener = None
@@ -3391,6 +3426,13 @@ def create_app(
                     recorder, notifier, datetime.now(UTC), site_tz, _store_unhealthy_state)
             except Exception:
                 _log.exception("store-health check failed; retry next cycle (fail-safe)")
+            try:
+                from ems.runtime.heartbeat import control_silence
+                await _run_control_silence_check(
+                    control_silence(), notifier, datetime.now(UTC), _control_silence_state,
+                    threshold_s=max(900.0, 3 * control_cycle_seconds))
+            except Exception:
+                _log.exception("control silence check failed; retry next cycle (fail-safe)")
             try:
                 # #478: outages the external watchdog recorded while EMS was down → one in-app
                 # notification each (deduped; in-app only — the watchdog already pushed).

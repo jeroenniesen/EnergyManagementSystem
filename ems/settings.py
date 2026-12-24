@@ -464,6 +464,13 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "read interval so a single coalesced read doesn't look stale.",
         min=300.0, max=3600.0, step=60.0, unit="s", slider=True, advanced=True,
     ),
+    SettingsField(
+        "control.restart_when_silent", "Restart EMS when control stops", "bool", False, "control",
+        help="You always get a notification when EMS still runs but has not completed a control "
+        "round for 15 minutes. ON: EMS also restarts itself after 30 minutes. A restart does not "
+        "first return the battery to automatic; EMS takes over again after its startup checks.",
+        advanced=True,
+    ),
     # Main fuse must be user-confirmed (#197). Default fuse=unset keeps the conservative 1×25 W
     # ceiling for the validator without pretending the connection size is known — System shows a
     # CHECK until the household picks a common NL size or custom watts.
