@@ -5,7 +5,6 @@ const models = [
   {front:361, rear:182, roof:231, top:53, pillar:218, radius:37}, // city hatch
   {front:422, rear:245, roof:284, top:63, pillar:275, radius:39}, // fastback
   {front:436, rear:241, roof:288, top:47, pillar:272, radius:43}, // crossover
-  {front:463, rear:206, roof:316, top:38, pillar:295, radius:44}, // long SUV
 ];
 
 function wheel(x,y,r,spokes) {
@@ -26,16 +25,16 @@ function wheel(x,y,r,spokes) {
 }
 
 export function bodywork(size) {
+  if (size === 3) return largeSUV();
   const {front:f,rear:a,roof:b,top:t,pillar:p,radius:r}=models[size];
-  const suv=size===3, hatch=size===0;
+  const hatch=size===0;
   const y=192+(size>=2?4:0), belt=108+(p-220)*.16;
-  const tail = hatch||suv ? "M140 123Q146 109 157 96" : "M140 123Q140 110 176 96";
+  const tail = hatch ? "M140 123Q146 109 157 96" : "M140 123Q140 110 176 96";
   const arch = `M166 168Q171 119 205 121Q237 122 246 178L${f-44} ${y+6}Q${f-39} ${y-r-8} ${f} ${y-r-6}Q${f+39} ${y-r-3} ${f+46} ${y+11}`;
   const light = [
     '<path d="M17 154Q41 163 68 156L121 145" stroke="#1b3648" stroke-width="8"/><path d="M18 153Q40 161 61 157L121 144" stroke="#e2ffff" stroke-width="3"/>',
     '<path d="M6 144Q31 156 60 156Q35 168 17 155ZM96 149L130 139L120 151Z" fill="#122636"/><path d="M13 149Q27 156 50 157M102 149L125 143" stroke="#f3ffff" stroke-width="3"/>',
     '<path d="M5 145Q34 155 61 153L132 139 124 148 61 161Q24 164 5 145" fill="#152432"/><path d="M12 149Q36 157 62 155L127 142" stroke="#d4fcff" stroke-width="2.8"/><path d="M16 150L36 155M112 145L126 142" stroke="white" stroke-width="4"/>',
-    '<path d="M7 147Q36 157 62 153L132 140 126 151 64 163Q29 167 7 147Z" fill="#162939"/><path d="M14 150Q37 158 63 155L127 143" stroke="#e6ffff" stroke-width="3.3"/>'
   ][size];
   return `<g id="model" fill="none" stroke-linejoin="round" stroke-linecap="round">
     <ellipse cx="${(f+308)/2}" cy="199" rx="${(f-20)/2}" ry="33" transform="rotate(8 ${(f+308)/2} 199)" fill="url(#shadow)"/>
@@ -43,15 +42,15 @@ export function bodywork(size) {
     <ellipse cx="${f+96}" cy="182" rx="31" ry="36" fill="#101c26"/>
     <path d="${tail}C${a-30} ${t+17} ${a} ${t} ${b} ${t}C${b+69} ${t-4} ${b+81} ${t-9} ${f+38} 106L${f+97} 118Q${f+135} 125 ${f+135} 156L${f+133} 184Q${f+132} 196 ${f+110} 201L${f+50} 215L153 168Q134 165 136 139Z" class="paint" fill="url(#metal)"/>
     <!-- Swept side glass and continuous panoramic roof. -->
-    <path d="M${hatch||suv?157:177} 98C${a-22} ${t+11} ${a+2} ${t+1} ${b} ${t+3}C${b+31} ${t+8} ${f-63} 110 ${f-38} 133Q${p} ${belt-1} 166 100Z" fill="#081b28"/>
-    <path d="M${hatch||suv?166:194} 95Q${a} ${t+13} ${p-4} ${t+10}L${p-10} ${belt-7}Z" fill="url(#glass)"/>
+    <path d="M${hatch?157:177} 98C${a-22} ${t+11} ${a+2} ${t+1} ${b} ${t+3}C${b+31} ${t+8} ${f-63} 110 ${f-38} 133Q${p} ${belt-1} 166 100Z" fill="#081b28"/>
+    <path d="M${hatch?166:194} 95Q${a} ${t+13} ${p-4} ${t+10}L${p-10} ${belt-7}Z" fill="url(#glass)"/>
     <path d="M${p+5} ${t+10}Q${b+19} ${t+4} ${f-56} 124L${p+1} ${belt-5}Z" fill="url(#glass)"/>
     <path d="M${p+7} ${t+11}Q${b+20} ${t+8} ${f-75} 111L${p+29} ${belt-10}Z" fill="#c6edff" opacity=".14"/>
     <path d="M${a-18} ${t+13}Q${a+25} ${t-7} ${b+53} ${t-4}Q${b+87} ${t-2} ${f+38} 107L${f-37} 133C${f-85} 91 ${b+26} ${t+3} ${b-13} ${t+5}Z" fill="url(#glass)" stroke="#0a1c29" stroke-width="2.4"/>
     <path d="M${b-8} ${t+1}Q${b+61} ${t-6} ${b+75} ${t+9}L${f+3} 93L${f-35} 108Q${b+34} ${t+18} ${b-8} ${t+1}" fill="#b3d5eb" opacity=".16"/>
     <path d="M${f-18} 114L${f+32} 106L${b+76} ${t+9}Z" fill="#77b5d4" opacity=".12"/>
-    <path d="M${hatch||suv?157:176} 96Q${a-6} ${t-6} ${b} ${t+3}Q${b+25} ${t+5} ${f-48} 122" stroke="#bdd5e2" stroke-width="1.7" opacity=".85"/>
-    ${hatch||suv?`<path d="M${a-21} ${t+12}l32 -5 -25 11Z" fill="#132c37"/>`:""}
+    <path d="M${hatch?157:176} 96Q${a-6} ${t-6} ${b} ${t+3}Q${b+25} ${t+5} ${f-48} 122" stroke="#bdd5e2" stroke-width="1.7" opacity=".85"/>
+    ${hatch?`<path d="M${a-21} ${t+12}l32 -5 -25 11Z" fill="#132c37"/>`:""}
     <path d="M152 103C${p-32} 113 ${p} ${belt+5} ${f-36} 133L${f+37} 108L${f+85} 120L${f-42} 146L190 111Z" fill="url(#face)" class="paint"/>
     <path d="M158 105C${p} 116 ${f-96} 150 ${f-42} 142" stroke="#f7fcff" stroke-width="1.6" opacity=".68"/>
     <path d="M244 142Q${p+15} 179 ${f-38} 159L${f-47} 190L252 167Z" fill="#284059" opacity=".18"/>
@@ -76,7 +75,54 @@ export function bodywork(size) {
     </g>
     <path d="M140 115l37 -3 -12 10 -29 3Z" fill="#d7464d"/>
     <path d="M143 118L168 115" stroke="#ffcbc0" stroke-width="3"/>
-    ${wheel(206,161,r-3,[6,9,7,8][size])}${wheel(f,y,r,[6,9,7,8][size])}
+    ${wheel(206,161,r-3,[6,9,7][size])}${wheel(f,y,r,[6,9,7][size])}
+    <circle cx="158" cy="135" r="8" fill="#203845" stroke="#c7dce4" stroke-width="2"/>
+  </g>`;
+}
+
+// Upright three-row SUV. The greenhouse, shoulder, lamp signatures and
+// polygonal arches are independent of the lower three cars.
+function largeSUV() {
+  return `<g id="model" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="371" cy="199" rx="245" ry="38" transform="rotate(8 371 199)" fill="url(#shadow)"/>
+    <path d="M143 166L478 225 579 200 552 120 174 103Z" fill="#081721"/>
+    <ellipse cx="548" cy="182" rx="35" ry="39" fill="#0c1a28"/>
+    <path d="M135 152L139 86 153 38Q154 31 164 30L241 17 405 25Q419 26 429 35L505 91 583 108Q603 112 603 133L601 186Q599 194 587 198L507 218 151 170Z" fill="url(#metal)" class="paint"/>
+    <path d="M152 35L235 18 407 25 337 39Z" fill="url(#face)" class="paint"/>
+    <path d="M169 29L182 23 331 30 349 38M238 18L249 14 388 20 402 25" stroke="#1b303e" stroke-width="5"/>
+    <path d="M182 22L330 29M250 13L388 19" stroke="#8ca7b6" stroke-width="1.8"/>
+    <path d="M144 89L156 36 340 41Q353 42 362 52L417 115 358 111 225 94 180 78Z" fill="#081c29"/>
+    <path d="M159 68L165 40 222 44 221 82 193 71Z" fill="url(#glass)"/>
+    <path d="M232 45L295 48 298 97 231 88Z" fill="url(#glass)"/>
+    <path d="M305 49L337 50Q345 50 354 61L398 108 308 97Z" fill="url(#glass)"/>
+    <path d="M233 46L264 48 294 83 293 95 272 91ZM307 51L329 53 372 101 345 97Z" fill="#b9e6f4" opacity=".14"/>
+    <path d="M345 39L408 28Q418 28 429 38L506 92 416 115 361 54Z" fill="url(#glass)" stroke="#0c2130" stroke-width="4"/>
+    <path d="M356 43L406 34 469 78 418 97Z" fill="#afddea" opacity=".18"/>
+    <path d="M145 88L186 76 225 92 416 115 505 91 586 110 508 143 396 127 214 99Z" fill="url(#face)" class="paint"/>
+    <path d="M141 49L155 43 146 86 184 76 195 82 150 100 143 118 136 120Z" fill="#851e37"/>
+    <path d="M147 57L142 92 180 80M143 97L141 113" stroke="#ff6d68" stroke-width="4"/>
+    <path d="M194 83L230 96 396 119 431 113" stroke="#faffff" stroke-width="2.3" opacity=".8"/>
+    <path d="M227 97L244 117 248 163M302 102L304 178M402 117L405 135 397 159" stroke="#203e4c" stroke-width="1.5" opacity=".76"/>
+    <path d="M239 105l17 3M318 116l18 3" stroke="#20333f" stroke-width="4"/>
+    <path d="M255 146L280 164 373 177 400 153 390 189 252 170Z" fill="#233e54" opacity=".36"/>
+    <path d="M251 171L393 194" stroke="#bcd1de" stroke-width="3"/>
+    <path d="M377 107l-6 -15 20 3q9 1 11 11l-3 5Z" fill="url(#metal)" class="paint"/>
+    <path d="M374 104L401 110 409 115 398 116 375 110Z" fill="#102535"/>
+    <path d="M134 146L157 152 165 130 187 114 222 119 248 147 255 170 389 190 400 158 424 141 463 146 492 174 500 204 513 213 507 222 474 218 153 173 134 165Z" fill="#1c2f3c"/>
+    <path d="M152 163L167 128 188 115 222 120 247 147 254 174 390 195 401 158 425 142 462 146 491 174 500 206" stroke="#526877" stroke-width="3"/>
+    <path d="M256 178L388 199 382 204 260 184Z" fill="#8ea8b5"/>
+    <path d="M411 115L503 92 583 108 600 119 514 139Z" fill="url(#face)" class="paint"/>
+    <path d="M429 114L504 96 566 107 518 121Z" fill="#ffffff" opacity=".2"/>
+    <path d="M435 120L512 134 599 116Q610 131 601 185L594 197 511 219 496 206 491 168Z" fill="url(#metal)" class="paint"/>
+    <path d="M511 139L587 123 587 174 519 187Z" fill="#163345" opacity=".18"/>
+    <path d="M457 130L519 140 522 187 500 184 491 152ZM581 126L601 120 600 166 588 171Z" fill="#0b2233"/>
+    <path d="M464 134L499 140 502 151 511 154 513 179M581 128L594 126 592 142 597 145 595 163" stroke="#e0fbff" stroke-width="3.8"/>
+    <path d="M506 143l8 1M515 159v8M589 146v9" stroke="#bbf4ff" stroke-width="3.4"/>
+    <path d="M524 145L575 134M525 149L577 138" stroke="#d4edf9" stroke-width="2" stroke-dasharray="1 6" opacity=".7"/>
+    <path d="M504 189L525 193 593 179 603 172 600 192 589 202 517 220 500 215Z" fill="#132636"/>
+    <path d="M511 209L529 207 581 195 595 188 587 200 526 216Z" fill="#90a5b0"/>
+    <path d="M534 169l32 -7v10l-31 6Z" fill="#dbe7ee"/>
+    ${wheel(206,161,42,4)}${wheel(442,194,47,4)}
     <circle cx="158" cy="135" r="8" fill="#203845" stroke="#c7dce4" stroke-width="2"/>
   </g>`;
 }
