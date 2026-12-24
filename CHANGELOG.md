@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-24
+
+- Today shows when your next departure needs attention. EMS distinguishes
+  an unplugged car from a charger that has yet to confirm the connection.
+- Select a time on the home timeline to see the corresponding battery level,
+  energy flows and explanation. Opening battery controls returns you to now.
+- In Car, switch between Next trip, History and Readings. The iPhone Duo
+  shows the same departure on both sides. Charging settings are grouped together.
+- See when a target was first confirmed and which cost differences are
+  simulations. Tibber Smart Charging stays in control when you use it.
+
 ## [0.38.0] - 2026-12-23
 
 - Under Car on web, iPhone and iPhone Duo, preview leaving one or two hours
