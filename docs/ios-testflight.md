@@ -13,11 +13,14 @@ Workflow: [`.github/workflows/testflight.yml`](../.github/workflows/testflight.y
    (`DuoViewport.swift`) is compiled only with Swift 6.4.1+; v0.3.0 was built with Xcode 26.6 and
    showed on the Duo as a letterboxed iPhone app. App Store Connect needs at least the iOS 26 SDK
    (since 28 April 2026) and the iOS 27 SDK from April 2027.
-2. `xcodebuild archive` of the committed `ios/EMSControl/EMSControl.xcodeproj` (scheme
+2. Starts the Release app on a temporary wide simulator using the Duo stack limit.
+   The dashboard must open in both the shared and custom layouts. A failure or skip
+   stops the upload before signing. See [Dashboard cold launch](../ios/EMSControl/README.md#dashboard-cold-launch).
+3. `xcodebuild archive` of the committed `ios/EMSControl/EMSControl.xcodeproj` (scheme
    `EMSControl`, configuration `Release`). The build number is the UTC time as `yyDDDHHMM`
    (e.g. `263452130`) unless you type another one, so it only goes up whether the TestFlight or
    the Release workflow uploads; it applies to the app and both extensions.
-3. `xcodebuild -exportArchive` with `method = app-store-connect` and `destination = upload`,
+4. `xcodebuild -exportArchive` with `method = app-store-connect` and `destination = upload`,
    which uploads straight to App Store Connect. No fastlane, no altool.
 
 Signing is Xcode's automatic provisioning with an App Store Connect API key
