@@ -41,9 +41,11 @@ final class Phone: NSObject, WCSessionDelegate, ObservableObject {
             return
         }
         guard session.isReachable else { readings = []; busy = false; return }
-        session.sendMessageData(Data([1])) { [weak self] data in
+        // WatchConnectivity calls both handlers on its own queue. Explicit
+        // Sendable closures prevent inherited MainActor isolation at entry.
+        session.sendMessageData(Data([1])) { @Sendable [weak self] data in
             Task { @MainActor in self?.accept(data, request) }
-        } errorHandler: { [weak self] _ in
+        } errorHandler: { @Sendable [weak self] _ in
             Task { @MainActor in self?.accept(Data(), request) }
         }
     }

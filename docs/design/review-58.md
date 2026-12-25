@@ -63,3 +63,7 @@ Beide browsers doorliepen 573 controles per breedte en tekstgrootte bij 320, 390
 | Navigatie | Release-tests openen en sluiten beide doelen vanuit Auto en Mijn dag in de standaardindeling, met verschoven scheiding, tafelstand, smal venster en platte weergave. Demo geeft geen volgknop. De brede koude start is apart getoetst op de 16 Pro Max. |
 
 Dit is een taakdoorloop en simulatortest. Voor distributie zijn nog praktijkproeven nodig met fysieke Watch en iPhone, Siri in beide talen, VoiceOver, afgeschermde meldingen, dynamische tekst, echte APNs-bezorging en veroudering van een Live activiteit op het toegangsscherm.
+
+### Regressieproef op een gekoppelde Watch-simulator
+
+Koppel een Watch-simulator aan een aparte iPhone-simulator. Installeer op beide de Release-app en start EMS op de iPhone zonder verbonden huis. Start de Watch-app en wacht op het antwoord van de iPhone. Controleer dat de herstelknop verschijnt en dat de app na twintig seconden nog draait. Herhaal met de telefoon onbereikbaar. Deze proef vond een crash bij het binnengaan van de antwoordfunctie op de wachtrij van WatchConnectivity. Beide antwoordfuncties mogen op de achtergrond starten en geven het resultaat door aan de hoofdthread. Na de reparatie bleef het proces bij de eerste proef actief en was de herstelknop zichtbaar.
