@@ -101,11 +101,14 @@ jobs:
       # Run before provisioning. Use a disposable device because the test clears
       # the simulated server. A skipped or renamed test must also stop the upload.
       - name: Verify Duo cold launch (Release)
-        timeout-minutes: 15
+        timeout-minutes: 22
         run: |
           set -euo pipefail
           device=$(xcrun simctl create "EMS-Duo-${GITHUB_RUN_ID}" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max)
           trap 'xcrun simctl delete "$device"' EXIT
+          # Wait for the first simulator boot and data migration before XCTest
+          # attaches. The app itself still starts cold for each layout.
+          xcrun simctl bootstatus "$device" -b
           xcodebuild test -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:EMSControlUITests/DemoModeUITests/testDuoDashboardColdLaunch \
