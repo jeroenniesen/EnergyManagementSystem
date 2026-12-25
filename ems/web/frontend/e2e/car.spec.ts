@@ -721,6 +721,13 @@ test("journey preview shows the selected charge and never sends commands", async
   await page.getByTestId("nav-car").click();
   const ride = page.getByTestId("journey");
   await expect(ride).toBeVisible();
+  await expect(ride.locator("#evcar")).toHaveCount(1);
+  await page.evaluate(() => {
+    localStorage.setItem("ems.art.v1","4124");
+    window.dispatchEvent(new Event("ems.art.v1"));
+  });
+  await expect(ride.locator(".personal-car image")).toHaveCount(2);
+  await expect(ride.locator(".cable .moving")).toHaveCount(1);
   for (const width of [1150, 360, 730]) {
     await page.setViewportSize({width,height:900});
     await ride.locator(".ride-list button").nth(1).click();

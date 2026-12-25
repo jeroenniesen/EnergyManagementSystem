@@ -134,3 +134,19 @@ def test_live_power_does_not_imply_a_recorded_trial():
     assert snapshot()["heading"]["en"] == "No trial recorded yet"
     tracked = snapshot(parallel={"tracking": True, "fuse": "3x25"})
     assert tracked["heading"]["en"] == "Nothing to do right now"
+
+
+def test_capture_progress_and_unconfirmed_circuit_are_independent():
+    from ems.trial_capture import describe
+
+    parallel = dict(fuse="3x25", capture=describe("saved"), tracking=True, profile=dict(
+        days=28, comparable=2, samples=1, review_minimum=10, minimum=5, review=False
+    ))
+    check = snapshot(parallel=parallel, settings=SETTINGS | {"ev.circuit_a": 0})
+    assert checks(check)["balance"] == "wait"
+    assert check["heading"]["en"] == "Trial plan saved"
+    trial = next(i for i in check["items"] if i["id"] == "trial")
+    assert [f["value"]["en"] for f in trial["facts"]] == ["2 / 10", "1 / 5"]
+    assert trial["summary"]["en"] == "Trial plan saved"
+    complete = snapshot(parallel=parallel, settings=SETTINGS | {"ev.circuit_a": 16})
+    assert checks(complete)["balance"] == "ok"

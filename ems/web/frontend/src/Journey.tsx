@@ -7,6 +7,7 @@ import { RideHouse, ChargeCurve, useForecast, ForecastControls } from "./RideFor
 import { readiness, departureTitle } from "./departureStatus";
 import { CarTrial } from "./CarTrial";
 import { SettingsTrip } from "./SettingsTrip";
+import { CustomRide } from "./PersonalArt";
 import vehicle from "./vehicle.svg?raw";
 import "./vehicle.css";
 
@@ -138,7 +139,7 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       {/* Only the bundled, static illustration is injected. */}
       <div className={"scene" + (activity ? " running" : connected || departure ? "" : " off")}
         data-sky={!solar && (hour < 7 || hour >= 19) ? "night" : w?.source === "grid" ? "cloud" : "day"}
-        dangerouslySetInnerHTML={{ __html: vehicle }}/></>}
+        ><CustomRide original={vehicle}/></div></>}
       {focus?.house_w!=null && <div className="trial-options ride-mode">{[tr("Auto","Car"),tr("Huis","Home")].map((name,i)=><button key={i} aria-pressed={(house && preview)===!!i} onClick={()=>{setHouse(!!i);if(i && !preview) select(focus.start)}}>{name}</button>)}</div>}
       <div className="ride-readout" aria-live="polite">
         {preview ? <button onClick={()=>select("now")}>{tr("Terug naar nu", "Back to now")} · {when(w?.end ?? option.ready_by)}</button>
@@ -192,7 +193,7 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       </> : <><strong>{tr("Waarom dit plan?", "Why this plan?")}</strong>
         <p>{explanation}</p></>}</div>}
       {plan.simulation && !immediate && option.status!=="met" && <>
-        <ForecastControls forecast={f} day={day} update={()=>select("now")}/>
+        <ForecastControls forecast={f} zone={timeZone} tibber={tibber} day={day} update={()=>select("now")}/>
         {f.variant && <div role="status">{f.option ? pct(option.end_pct)+" / "+pct(option.target_pct)
           +tr(" bij vertrek · net ", " at departure · grid ")+option.grid_kwh.toLocaleString(locale(),{maximumFractionDigits:1})
           +" kWh · "+amount(option.cost_eur) : guidance}</div>}

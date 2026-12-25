@@ -47,4 +47,25 @@ test("profile counts sessions separately and filters out unrelated or old depart
   expect(html).toContain("in the battery");
   expect(html).toContain("1/10");
   expect(html).toContain("Tibber stays in control");
+  expect(html).not.toContain("What if EMS had charged?");
+  const evaluation={confirmed:1,below:0,unknown:0,compared:1,cheaper:0,dearer:1,
+    measured_cents:312,planned_cents:350,excluded:{}};
+  function review(changes:Partial<Omit<typeof evaluation,"planned_cents">> & {planned_cents?:number|null}) {
+    const profile={...parallel.profile,evaluation:{...evaluation,...changes}};
+    return renderToStaticMarkup(<CarTrial page={2} data={{enabled:true,plan:null,soc:null,parallel:{...parallel,profile}}}/>);
+  }
+  expect(review({})).toContain("more in the trial plan");
+  expect(review({planned_cents:312})).toContain("Same cost");
+  expect(review({planned_cents:280})).toContain("less in the trial plan");
+  expect(review({compared:0,planned_cents:null,excluded:{gap:1}})).toContain("No cost comparison yet");
+  expect(review({excluded:{gap:1}})).toContain("1 × Incomplete or inconsistent readings");
+});
+
+test("a missed capture never suggests an available plan",()=>{
+  setLangForTests("en");
+  const capture={code:"started",summary:{nl:"Laden",en:"Already charging"},guide:{nl:"Geen plan",en:"No trial"}};
+  const html=render({...config,capture});
+  expect(html).toContain("Only plans saved before charging count");
+  expect(html).not.toContain("View trial plan");
+  expect(html).not.toContain("Waiting for a complete plan");
 });

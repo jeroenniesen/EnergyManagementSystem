@@ -153,6 +153,13 @@ class Monitor:
         self.history = history
         self.ready = asyncio.Event()
         self.connection_epoch = 0
+        self.on_connected = None
+        self.on_start = None
+        # No observed plug edge at boot or after replacing a reader. A paused
+        # session can report zero watts and no session register.
+        self.charge_seen: bool | None = None
+        self.trial_recorded = False
+        self._plug_wh = None
         self.log = SessionLog()
         self.archive: list[dict] = []
         self._saved_archive: list[dict] = []
@@ -185,6 +192,15 @@ class Monitor:
                         self.archive.append(session)
                 self._saved_archive = archived
 
+    @property
+    def awaiting_charge(self) -> bool:
+        r = self.latest
+        return (
+            r.state == State.CONNECTED and self.charge_seen is False
+            and not r.warnings and not r.errors and r.total_wh is not None
+            and not (r.session_wh and self.log.matches(r.total_wh - r.session_wh))
+        )
+
     async def poll(self) -> None:
         if self.reader is None:
             return
@@ -195,11 +211,35 @@ class Monitor:
                 or self.at is None or (now - self.at).total_seconds() >= MAX_AGE
                 or (self.latest.total_wh is not None and sample.total_wh < self.latest.total_wh)):
             self.connection_epoch += 1
+        # A charging pause is not a new opportunity to register an ex-ante plan.
+        # Only a confirmed unplug resets observed charging, even after a read gap.
+        was_ready = self.at is not None and self.awaiting_charge
+        charged_before = self.charge_seen
+        if sample.state == State.UNPLUGGED and not sample.errors and not sample.warnings:
+            self.charge_seen = False if sample.total_wh is not None else None
+            self.trial_recorded = False
+            self._plug_wh = sample.total_wh
+        elif sample.state == State.CHARGING:
+            self.charge_seen = True
+        elif sample.state == State.CONNECTED and sample.total_wh is not None:
+            if (sample.power_w or 0) > 150 or (
+                self._plug_wh is not None and sample.total_wh > self._plug_wh + 1
+            ):
+                self.charge_seen = True
+            elif self._plug_wh is not None and sample.total_wh < self._plug_wh:
+                self.charge_seen = None
         self.latest = sample
         if sample.state in (State.UNKNOWN, State.OFFLINE):
             return
         self.at = now
         self.log.observe(sample, now)
+        try:
+            if self.on_connected and not was_ready and self.awaiting_charge:
+                self.on_connected()
+            if self.on_start and self.charge_seen and charged_before is not True:
+                self.on_start(self, now, charged_before is None)
+        except Exception:
+            _log.warning("Charger comparison signal unavailable")
         # Keep the existing three-row observation format readable by previous releases.
         seen = {r["end"] for r in self.log.recent}
         cutoff = now - timedelta(days=70)

@@ -17,8 +17,11 @@ final class APIClientTests: XCTestCase {
     func testChargingProfilePeriodsAndArchive() throws {
         let json = #"""
         {"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":false,"meter":true,
+        "capture":{"code":"started","summary":{"nl":"Laden","en":"Charging"},"guide":{"nl":"Geen plan","en":"No plan"}},
         "reader":true,"balancing":true,"profile":{"days":28,"review_minimum":10,"minimum":5,
         "samples":5,"comparable":7,"departures":8,"sessions":11,"session_kwh":105.2,"active_w":8500,
+        "evaluation":{"confirmed":7,"below":0,"unknown":1,"compared":7,"cheaper":3,"dearer":2,
+            "measured_cents":312,"planned_cents":350,"excluded":{"gap":1}},
         "efficiency_pct":89.1,"learned":true,"review":false},"sessions":[
         {"departure":"a","target":80,"age_days":6,"matched":true,
          "assumptions":{"personal":true,"assumed_w":7200,"efficiency":0.91}},
@@ -29,8 +32,12 @@ final class APIClientTests: XCTestCase {
         let car = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))
         let data = try XCTUnwrap(car.parallel)
         XCTAssertEqual(data.sessions.first?.assumptions?.assumedW, 7200)
+        XCTAssertEqual(data.capture?.code, "started")
+        XCTAssertEqual(data.capture?.guide.en, "No plan")
         XCTAssertEqual(data.profile?.activeW, 8500)
         XCTAssertEqual(data.profile?.reviewMinimum, 10)
+        XCTAssertEqual(data.profile?.evaluation?.plannedCents, 350)
+        XCTAssertEqual(data.profile?.evaluation?.excluded["gap"], 1)
         XCTAssertEqual(data.history(days: 7).count, 1)
         XCTAssertEqual(data.history(days: 14).count, 2)
         XCTAssertEqual(data.history(days: 28).count, 3)
@@ -591,6 +598,27 @@ final class APIClientTests: XCTestCase {
     }
 
     // Dashboard alignment: "Stroom nu" from the same /api/prices fetch as the wash advice.
+    func testPersonalDayUsesHomeEveningAndExpiresWithoutChangingPrices() throws {
+        let json = #"""
+        {"personal_day":{"zone":"Europe/Amsterdam","generated_at":"2026-07-10T15:59:00Z",
+         "day":"2026-07-10","weekend":false,"away":false,
+         "windows":{"late":{"start":"2026-07-10T16:30:00Z","end":"2026-07-10T18:30:00Z","cost":0.2,"baseline":0.23,"saving":0.03}},
+         "tomorrow":{"day":"2026-07-11","weekend":true,"away":true,"windows":{}}}}
+        """#
+        let prices = try JSONDecoder.ems.decode(PriceOverview.self, from:Data(json.utf8))
+        let personal = try XCTUnwrap(prices.personalDay)
+        let now = try XCTUnwrap(ISOTimestamp.parse(personal.generatedAt))
+        XCTAssertEqual(personal.target(at:now)?.windows["late"]?.cost,0.2)
+        XCTAssertEqual(personal.target(at:now.addingTimeInterval(60))?.away,true)
+        XCTAssertNil(personal.target(at:now.addingTimeInterval(1200)))
+        let holiday = json.replacingOccurrences(of: #""away":false"#, with: #""away":true"#)
+        let paused = try JSONDecoder.ems.decode(PriceOverview.self, from:Data(holiday.utf8))
+        XCTAssertEqual(paused.personalDay?.target(at:now.addingTimeInterval(60))?.day,personal.day)
+        let old = try JSONDecoder.ems.decode(PriceOverview.self,from:Data(#"{"slots":[],"personal_day":{}}"#.utf8))
+        XCTAssertNil(old.personalDay)
+        XCTAssertEqual(old.slots?.count,0)
+    }
+
     func testPriceOverviewStatusUsesServerTiersAndBands() async throws {
         let start = Date(timeIntervalSince1970: 1_797_026_400) // a quarter-hour boundary
         let iso = { (offset: Int) in start.addingTimeInterval(Double(offset) * 900).ISO8601Format() }

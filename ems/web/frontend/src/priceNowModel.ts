@@ -23,6 +23,7 @@ export type PriceNowBlock = {
 };
 
 export type PricesResponse = {
+  personal_day?: import("./PersonalAdvice").PersonalDayData;
   current_eur_per_kwh: number | null;
   serving_fixed_backup?: boolean;
   now?: PriceNowBlock | null;

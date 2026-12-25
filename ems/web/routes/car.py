@@ -369,7 +369,24 @@ def build_router(ctx: AppContext) -> APIRouter:
                    else {"tracking": False, "sessions": []}),
             }
         if can_operate:
+            from ems.charging_review import evaluate
             from ems.installation_check import installation_check
+
+            parallel = result.get("parallel")
+            if parallel and parallel.get("profile"):
+                try:
+                    parallel["profile"] = {**parallel["profile"], "evaluation": evaluate(parallel)}
+                except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                    logging.getLogger(__name__).warning("EV charging review unavailable")
+
+            if parallel and declared:
+                from ems import trial_capture
+                try:
+                    code = trial_capture.reason(result, charger, comparison, datetime.now(UTC))
+                    missed = comparison.missed_reason(charger, datetime.now(UTC))
+                    parallel["capture"] = trial_capture.describe(code, missed)
+                except Exception:
+                    logging.getLogger(__name__).warning("EV trial status unavailable")
 
             # An optional diagnostic must never take down the existing plan.
             try:

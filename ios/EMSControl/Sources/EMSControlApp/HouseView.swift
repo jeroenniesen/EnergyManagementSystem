@@ -283,10 +283,11 @@ struct HouseView: View {
                     }
                     Spacer()
                     if let image = EnergyHomeView.illustration(at: Date(), sky: nil) {
-                        Image(uiImage: image).resizable().scaledToFit().frame(maxWidth:175,maxHeight:116)
+                        ArtImage(image:image).frame(maxWidth:175,maxHeight:116)
                             .accessibilityHidden(true)
                     }
                 }.padding().background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius:18))
+                AppearanceSettings()
                 if let client = store.installationReadClient, client.usesDeviceAuthentication,
                    let url = installationWebLink(client.baseURL, fragment: "manage/settings/house") {
                     Link(destination: url) {

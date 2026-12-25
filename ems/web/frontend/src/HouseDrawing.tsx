@@ -1,3 +1,4 @@
+import { PersonalHouse, useArt, artValues } from "./PersonalArt";
 import { useEffect, useRef } from "react";
 import type { Channel, Flows } from "./energyFlow";
 import type { IconName } from "./icons";
@@ -68,9 +69,10 @@ function Wire({ channel, watts }: { channel: (typeof channels)[number]; watts: n
 
 export function HouseDrawing({ flows, time, includeCar=true }: { flows: Flows; time?: number; includeCar?: boolean }) {
   const { phase, cloudFraction } = useSky(time == null ? undefined : new Date(time));
+  const value = useArt();
   return <>
-        <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
-          style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />
+        {artValues(value) ? <PersonalHouse value={value} phase={phase} clouds={cloudFraction??0} car={includeCar}/> : <img src={{ day, dusk, dawn: dusk, night }[phase]} alt=""
+          style={cloudFraction ? { filter: `saturate(${1 - cloudFraction * .38}) brightness(${1 - cloudFraction * .12})` } : undefined} />}
         <svg viewBox="0 0 400 252" aria-hidden="true">
           {channels.filter(c=>includeCar || c.key!=="car").map((c) => (
             <Wire key={c.key} channel={c} watts={c.key === "battery" && Math.abs(flows.battery ?? Infinity) <= 50 ? 0 : flows[c.key]} />

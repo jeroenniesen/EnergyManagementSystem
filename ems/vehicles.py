@@ -47,6 +47,7 @@ class VehicleMonitor:
         self.name = None
         self.failed_since = None
         self.reader: VehicleReader | None = None
+        self.on_level = None
         self.latest: VehicleLevel | None = None
         self.key = "manual"
         self.model_id = None
@@ -161,6 +162,11 @@ class VehicleMonitor:
         charger = self.charger()
         if charger and abs((level.reported_at - datetime.now(UTC)).total_seconds()) <= 90:
             self.baseline = counter(charger, datetime.now(UTC), self.settings)
+        if self.on_level:
+            try:
+                self.on_level()
+            except Exception:
+                _log.warning("Vehicle comparison signal unavailable")
 
     def details(self, now):
         """For display only. Never feed an extrapolation into the scheduler or trial."""

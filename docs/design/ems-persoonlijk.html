@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMS · Een dag thuis · ontwerp 55–57</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#78ebc5;--dim:#b3c9c9;--line:#ffffff1a;--sun:#ffcf80;--tile:#1a3033;--ink:#f2faf8}
+body{margin:0;color:var(--ink);background:#091114;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;min-height:44px;cursor:pointer;color:inherit;background:#203438;border:1px solid var(--line);border-radius:15px;padding:8px 14px}
+button:hover,select:hover{border-color:var(--mint)}.link:hover{border-color:transparent;text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+button,header,nav,.line,.tools,.controls{display:flex;align-items:center;gap:10px}
+button{justify-content:center;font-weight:550}
+header,.line,.tools{justify-content:space-between}
+.tools,.controls,.line{flex-wrap:wrap}
+.tools{max-width:1160px;margin:12px auto;padding:0 12px;color:var(--dim);font-size:14px}
+.tools label{display:grid;gap:4px}
+.tools select{width:100%;padding:6px 12px;color:var(--ink)}
+.tools b{font-size:15px;color:var(--ink)}
+.tools button{align-self:end}
+#frame{margin:auto;max-width:100%;width:1140px;container-type:inline-size}
+#screen{background:#101f22;border:1px solid var(--line);border-radius:30px;overflow:hidden;font-size:16px}
+#screen.big{font-size:21px}
+header{padding:14px 24px;border-bottom:1px solid var(--line);background:#102023}
+.logo{font-size:1.13em;font-weight:700;letter-spacing:-.03em;display:flex;gap:8px;align-items:center}
+svg{display:block}
+.icon{width:21px;height:21px;flex-shrink:0}
+.logo .icon{color:var(--mint);width:26px;height:26px}
+nav{gap:4px}
+nav button,.link{background:none;border-color:transparent;color:var(--dim)}
+nav [aria-current],.link{color:var(--mint)}
+nav [aria-current]{background:#21403d}
+main{padding:clamp(14px,2.4cqw,30px)}
+h1,h2,h3,p{margin:0}h1,h2,h3{letter-spacing:-.035em;line-height:1.15;text-wrap:balance}
+h1{font-size:1.95em}h2{font-size:1.46em}h3{font-size:1.1em}
+p,small,.muted{color:var(--dim)}
+p{font-size:.96em;text-wrap:pretty}
+small{font-size:.85em}
+.intro{margin:0 0 20px;display:grid;gap:6px}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;border:1px solid var(--line);border-radius:24px;overflow:hidden;background:var(--tile)}
+.grid>*{min-width:0}
+.stack{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:clamp(17px,2.5cqw,30px)}
+.hero{background:radial-gradient(ellipse at 50% 43%,#365662,#223c46 62%,#1a3339);justify-content:space-between}
+.night .hero{background:radial-gradient(ellipse at 50% 43%,#364462,#1f3043 66%,#1b303a)}
+.art{position:relative;max-width:480px;align-self:center;width:100%;aspect-ratio:400/241;display:grid;align-items:center}
+.art>img,.art>svg{width:100%;display:block}
+.art>img{max-height:300px;object-fit:contain}
+.badge{font-size:.82em;display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--mint)}
+.gold{color:var(--sun)}
+.badge .icon{width:18px;height:18px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:10px}
+.metrics span{display:grid;gap:2px}
+.metrics strong{font-size:1.15em}
+.action{background:var(--mint);color:#082720;border:0}
+.tips{display:grid;gap:10px}.item{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:9px}
+.row{width:100%;text-align:left;justify-content:space-between;padding:12px;background:#ffffff05;gap:6px}
+.row span{display:grid;gap:3px}
+.row small{font-weight:400}
+.link{padding:6px 0;justify-content:flex-start;align-self:flex-start;text-align:left}
+.chart{display:flex;align-items:flex-end;gap:6px;height:74px;padding-top:6px}
+.chart i{border-radius:5px 5px 2px 2px;flex:1;background:#567476}
+.chart .hit{background:var(--sun)}
+.pair{display:flex;gap:8px;flex-wrap:wrap}
+.pair button{flex:1 1 auto;padding-inline:10px}
+[aria-pressed=true]{border-color:var(--mint);color:var(--mint);background:#20403c}
+fieldset .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(45px,1fr))}
+fieldset button{position:relative;padding:0!important}
+fieldset [aria-pressed=true]:after{content:"";position:absolute;width:29px;height:29px;border:2px solid var(--mint);border-radius:50%}
+.urgent{margin-top:5px;border-color:#ffc56c70;background:#3a3328;max-width:560px}
+.notice{color:var(--sun);display:flex;align-items:center;gap:8px}
+.dot{width:23px;height:23px;border:1px solid #ffffff80;border-radius:50%;background:var(--paint)}
+fieldset{padding:0;margin:0;border:0;min-width:0}
+legend{font-weight:600;padding:0;margin-bottom:8px}
+.stack select{width:100%}
+details{border-radius:16px;background:#0a1a1d66;padding:0 14px}
+summary{cursor:pointer;min-height:48px;line-height:1.45;padding:12px 0;font-weight:550;color:var(--mint)}
+details p{padding:0 0 14px}
+.callout{border-left:3px solid var(--sun);padding:4px 12px;color:var(--ink)}
+#status{color:var(--mint);font-size:.92em}
+#status:empty{display:none}
+footer{padding:12px;text-align:center;font-size:13px;color:var(--dim)}
+@media(prefers-reduced-motion:no-preference){.art{animation:appear .24s ease-out}button{transition:background .16s,border-color .16s}}
+@keyframes appear{from{opacity:.68}to{opacity:1}}
+@container(max-width:850px){
+ header{padding:10px 14px;flex-wrap:wrap;gap:5px}
+ nav{width:100%;order:3}nav button{flex:1;font-size:.88em;padding-inline:6px;gap:5px}
+ h1{font-size:1.6em}.intro{margin-bottom:14px}.grid{grid-template-columns:1fr 1fr}
+ .stack{gap:12px}.big .grid{grid-template-columns:1fr}
+}
+@container(max-width:679px){
+ .grid{grid-template-columns:1fr}.art{max-width:310px}
+ main{padding:12px}.stack{padding:16px}nav button{flex-direction:column;gap:3px;line-height:1.1;font-size:.8em}
+ .metrics{grid-template-columns:repeat(3,minmax(0,1fr));font-size:.9em}
+ .big .metrics{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}
+ .big nav{flex-wrap:wrap}.big nav button{min-width:46%}
+ .big .art{max-width:360px}.intro{margin-block:4px 14px}
+ h2{font-size:1.34em}#screen{border-radius:20px}
+}
+@container(max-width:370px){
+ nav{flex-wrap:wrap}nav button{font-size:.76em;flex-basis:45%;flex-direction:row}
+ .metrics{grid-template-columns:repeat(auto-fit,minmax(75px,1fr))}h1{font-size:1.45em}
+}
+@container(min-width:680px){
+ #screen[data-fold=book] .grid{grid-template-columns:1fr 1fr;gap:20px;background:#0c181b}
+ #screen[data-fold=book] .right{background:var(--tile)}
+}
+#screen[data-fold=table] .grid{grid-template-columns:1fr;gap:18px;background:#091518}
+#screen[data-fold=table] .right{background:var(--tile)}
+#screen[data-fold=table] .art{max-width:386px}
+.editing,.editing .grid{overflow:clip}
+.editing .hero{position:sticky;top:0;align-self:start;z-index:1}
+.editing .grid{background:linear-gradient(90deg,#1a3339 50%,var(--tile) 50%)}
+.editing .right{background:var(--tile)}
+@container(max-width:679px){
+ .editing .hero{padding-block:8px;gap:4px}
+ .editing .hero .art{max-width:205px}
+ .editing .hero h2,.editing .hero .badge{display:none}
+ .editing .hero p{font-size:.79em}
+}
+@media(max-height:550px){.editing .hero{position:static}}
+@media(max-width:600px){.tools{gap:6px}.controls{gap:6px}.controls label{flex:1 1 43%;min-width:0}.tools select{min-width:0}.tools label{display:flex;flex-direction:column}.tools button{flex:auto}}
+</style>
+<div class="tools">
+  <div><b>EMS · Ontwerp 55–57</b><br>Interactieve demo met voorbeeldgegevens</div>
+  <div class="controls">
+    <label>Scherm<select id="device">
+      <option value="1140">Web</option><option value="390">iPhone · staand</option>
+      <option value="844">iPhone · liggend</option><option value="365">Duo · dicht staand</option>
+      <option value="756">Duo · dicht liggend</option><option value="700">Duo · open staand</option>
+      <option value="982">Duo · open liggend</option><option value="900">Duo · boek</option>
+      <option value="780">Duo · tafel</option><option value="320">Duo · smal venster</option>
+    </select></label>
+    <label>Situatie<select id="moment">
+      <option value="day">Ochtend</option><option value="night">Avond</option>
+      <option value="stale">Oude autometing</option><option value="none">Zonder auto</option>
+    </select></label>
+    <button id="text" aria-pressed="false">Grote tekst</button>
+    <button id="reset">Opnieuw</button>
+  </div>
+</div>
+<div id="frame"><div id="screen"></div></div>
+<footer>Alleen een voorbeeld · Je keuzes blijven in dit venster · EMS stuurt geen apparaten aan</footer>
+<script>
+const $=id=>document.getElementById(id)
+const paths={
+ home:'M3 10 12 3 21 10V21H15V14H9V21H3Z',
+ bolt:'M13 2 4 14H11L10 22 20 9H13Z',
+ car:'M3 11 6 5H18L21 11V18H3ZM4 18V20M20 18V20M3 11H21M6 14H8M16 14H18',
+ sun:'M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5M17 12A5 5 0 1 0 7 12A5 5 0 1 0 17 12',
+ art:'M12 2 22 8 12 14 2 8ZM2 12 12 18 22 12M2 16 12 22 22 16',
+ next:'M9 5 16 12 9 19', ok:'M4 13 10 19 21 5', alert:'M12 4 22 21H2ZM12 10V14M12 17V18'
+}
+function icon(name){return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'}
+const homes=['Appartement','Rijtjeshuis','Rijtjeshuis (hoek)','Vrijstaand (klein)','Vrijstaand (middel)','Vrijstaand (groot)']
+const cars=['Klein','Middel','Groot','Extra groot']
+const paints={Zand:'#f3d9ae',Terracotta:'#da8469',Wit:'#edf5f2',Salie:'#8ebfa6',Blauw:'#76a5da',Grafiet:'#627382'}
+const initial={home:4,car:2,wall:'Zand',body:'Wit',original:true}
+let saved={...initial},draft={...saved},page='today',routine='free',early=false
+const mode=()=>$('moment').value
+const vehicle=()=>mode()!=='none'
+function scene(style){
+ const {home,car,wall,body,original}=style, dark=mode()==='night'
+ if(original && vehicle())return '<img alt="Standaardillustratie met huis en auto" src="../../ems/web/frontend/src/assets/home/'+(dark?'night':'day')+'.webp">'
+ const facade=paints[wall],paint=paints[body]
+ const windows=dark?'#ffcd82':'#406a78'
+ function building(x,y,w,h,fill,flats=false){
+   const rows=flats?4:h>65?2:1,cols=flats?4:3
+   const slots=Array.from({length:rows*cols},(_,i)=>'<rect x="'+(8+i%cols*(w-11)/cols)+'" y="'+(7+Math.floor(i/cols)*h/rows)+'" width="'+(w/cols-9)+'" height="'+(h/rows-13)+'" rx="1.5" fill="'+windows+'"/>').join('')
+   return `<g transform="translate(${x} ${y})">
+    <path d="M0 0l38 -19h${w}v${h}l-38 19H0Z" fill="${fill}"/>
+    <path d="M${w} 0l38 -19v${h}l-38 19Z" fill="#061c37" opacity=".34"/>
+    ${slots}
+    <path d="M-5 0l42 -22h${w+9}L${w+5} 0Z" fill="#577a86"/>
+    ${flats?'':`<path d="M-5 0l18 -36h${w+8}l-16 36Z" fill="#355b70"/>
+    <path d="M${w+5} 0l16 -36 25 14Z" fill="#2c485c"/>
+    <path d="M18 -6l11 -23h${w-32}l-11 23Z" fill="#173c57" stroke="#90bfd1"/>
+    <path d="M24 -17h${w-32}m-14 11 11 -23" stroke="#90bfd1"/>`}
+   </g>`
+ }
+ const w=[138,80,85,88,122,155][home],h=[121,79,79,60,78,94][home],x=179-w/2
+ const house=(home===1||home===2?building(x-w-2,154-h,w,h,'#7e9197'):'')+building(x,154-h,w,h,facade,home===0)+(home===1?building(x+w+2,154-h,w,h,'#7e9197'):'')
+ return `<svg role="img" aria-label="${homes[home]}, ${wall}${vehicle()?', auto '+cars[car]+' '+body:''}" viewBox="0 0 400 240">
+ <circle cx="85" cy="48" r="20" fill="${dark?'#b8e3fc':'#ffce78'}"/>
+ <path d="M20 157 226 92 384 156 177 223Z" fill="#0c202a"/>
+ <path d="M20 149 226 84 384 148 177 215Z" fill="#4a7871"/>
+ <path d="M188 164 287 123 362 156 262 187Z" fill="#95aba9"/>
+ ${house}
+ <path d="M57 159v-27m-8 9 8 6" stroke="#a57e65" stroke-width="4"/>
+ <ellipse cx="57" cy="122" rx="15" ry="29" fill="#439782"/>
+ <ellipse cx="75" cy="140" rx="10" ry="18" fill="#5caf91"/>
+ ${vehicle()?`<g transform="translate(287 175) scale(${[.65,.8,1,1.14][car]})">
+ <ellipse cx="0" cy="3" rx="53" ry="7" fill="#172f35" opacity=".5"/>
+ <path d="M-52 -7v-12l18 -4 17 -17h${28+car*4}l16 16 11 5v15H-50Z" fill="${paint}"/>
+ <path d="M-29 -23l14 -13h11v13ZM0 -36h${9+car*4}l13 13H0Z" fill="#284355"/>
+ <path d="M-51 -15h10m76 0h8" stroke="#fff4c8" stroke-width="4"/>
+ ${[-30,27].map(a=>'<circle cx="'+a+'" cy="-5" r="10" fill="#0c222d" stroke="#49606d"/><circle cx="'+a+'" cy="-5" r="5" fill="#aac1ca"/>').join('')}</g>`:''}</svg>`
+}
+function row(id,title,note,urgent=false){return `<button class="row ${urgent?'urgent':''}" data-do="${id}"><span>${title}<small>${note}</small></span>${icon('next')}</button>`}
+const badge=(name,label,warn=false)=>`<span class="badge ${warn?'gold':''}">${icon(name)}${label}</span>`
+const action=(id,label,style='action')=>`<button class="${style}" data-do="${id}">${label}</button>`
+const metrics=items=>'<div class="metrics">'+items.map(([a,b])=>`<span><small>${a}</small><strong>${b}</strong></span>`).join('')+'</div>'
+function panel(left,right){return `<div class="grid"><section class="stack hero">${left}</section><section class="stack right">${right}</section></div>`}
+const art=s=>'<div class="art">'+scene(s)+'</div>'
+function tip(){
+ const later=routine==='late',away=routine==='away',night=mode()==='night',when=night?'morgen':'vandaag'
+ const time=later?'18.00':'13.00',sv=later?'0,09':'0,38',unit=later?'0,29':'0,00'
+ const bars=[12,22,32,55,72,93,100,97,74,52,33,10]
+ return `${badge('sun',night?'Morgen · advies':'Vandaag · advies',true)}
+ <h2>${away?'Je bent weg':(later?'Zet je was aan':'Was op zonnestroom')+' om '+time}</h2>
+ ${away?'<p>We laten het wasadvies weg zolang je weg bent. Je energieoverzicht blijft beschikbaar.</p>':`
+ <p>${later?'Je bent pas vanaf 18.00 uur thuis. Dan is de verwachte stroomprijs lager dan om 20.00 uur.':'Rond het middaguur verwachten we genoeg zon voor één was.'}</p>
+ ${later?'':`<div><div class="chart" role="img" aria-label="Verwachte opwek ${when}, piek rond 13 uur">${bars.map((v,i)=>`<i class="${i===6?'hit':''}" style="height:${v}%"></i>`).join('')}</div>
+ <div class="line"><small>07.00</small><small class="gold">13.00 · zonpiek</small><small>18.00</small></div></div>`}
+ <details id="cost"><summary>Schatting · € ${sv} goedkoper dan om 20.00</summary>
+ <p>Raming voor ${when} bij een was van 1 kWh. Om 20.00 uur kost die € 0,38. Om ${time} uur rekenen we met € ${unit} ${later?'voor netstroom':'bij volledig eigen zon en € 0,00 terugleververgoeding'}. Het verschil is een schatting. De wasmachine start je zelf.</p></details>`}
+ ${page==='today'?action('advice','Pas het advies aan','link'):''}`
+}
+function dashboard(){
+ const dark=mode()==='night',stale=mode()==='stale'
+ return panel(`
+ <div class="line">${badge('home','Thuis · '+(dark?'21.00':'07.15'))}<small>Thuisaccu · ${dark?'45':'73'}%</small></div>
+ <h2>${dark?'Je accu levert stroom aan huis':'Je huis gebruikt nu zonnestroom'}</h2>
+ ${art(saved)}
+ ${metrics(dark?[['Huis','0,6 kW'],['Uit accu','0,6 kW'],['Van net','0 kW']]:[['Zon','1,4 kW'],['Huis','0,6 kW'],['Naar accu','0,8 kW']])}
+ `,`${vehicle() && !stale?row('car',dark?'Morgen om 08.00 uur · doel 80%':'Vertrekdoel van 80% bereikt',dark?'Nu 56% · Tibber regelt het laden':'Model Y · 82% om 07.14 · Tibber regelt het laden'):''}
+
+ ${dark?'<p>Vandaag gebruikte je 6,4 kWh eigen zonnestroom.</p>':''}
+ <div class="${(vehicle()&&!stale)||dark?'item':'tips'}">${tip()}</div>`)
+}
+function carPanel(){
+ const stale=mode()==='stale',night=mode()==='night'
+ const goal=early?'06.30':'08.00'
+ return panel(`${badge('car','Model Y · Tibber regelt het laden')}
+ <h2>${stale?'Huidige accustand onbekend':night?'Accu op 56% · doel 80%':'82% · vertrekdoel bereikt'}</h2>
+ ${art(saved)}
+ <p>${stale?'De laatste stand was 74% om 05.10 uur. Controleer de huidige stand in de Tesla-app.':night?'Gemeten om 20.59 uur. Je geplande vertrek is morgen om 08.00 uur.':'Gemeten om 07.14 uur. Je doel is 80% om 08.00 uur.'}</p>`,
+ stale?`${badge('alert','Meting verouderd',true)}<h2>Is de verbinding nog actief?</h2>
+ <p>Open in EMS Instellingen → Auto en laden → Tibber. Controleer daar wanneer EMS voor het laatst een nieuwe meting ontving.</p>
+ <p>EMS wacht op een nieuwe meting. Je hoeft geen percentage in te vullen.</p>${action('today','Terug naar Vandaag','link')}`:
+ night?`${badge('bolt','Rekenvoorbeeld · morgen')}<h2>Wat als ik eerder vertrek?</h2>
+ <div class="pair">${['08.00','06.30'].map((h,i)=>`<button data-do="time${i}" aria-pressed="${h===goal}">${h} uur</button>`).join('')}</div>
+ <p>Voor 80% om ${goal} uur is naar schatting 2 uur laden nodig. Bij ononderbroken laden zou de auto rond ${early?'04.30':'06.00'} uur moeten beginnen.</p>
+ <details id="math"><summary>Hoe schat EMS dat?</summary><p>24% van 75 kWh is 18 kWh. Bij gemiddeld 9 kW effectief laadvermogen duurt dat 2 uur. Als de laadpaal begrenst, duurt het langer.</p></details>
+ <p class="callout">Dit is alleen een berekening. Je vertrek blijft 08.00 uur.${early?' Pas het zelf aan in Tibber als je eerder weggaat.':''}</p>${action('today','Terug naar Vandaag','link')}`:
+ `${badge('ok','Doel bevestigd')}<h2>Je hoeft niets te doen</h2><p>Je auto heeft het ingestelde percentage gehaald. Het bereik voor je rit hangt ook af van de route en het weer.</p>
+ <details id="proof"><summary>Wat weet EMS over deze rit?</summary><p>EMS leest het accupercentage via Tibber. Een meting toont de stand van de auto. Het laadschema van Tibber is onbekend.</p></details>${action('today','Terug naar Vandaag','link')}`)
+}
+function advice(){
+ return panel(`${tip()}`,`<h2>Wanneer ben je thuis?</h2>
+ <p>Voor ${mode()==='night'?'morgen':'vandaag'} houdt EMS rekening met je keuze.</p>
+ ${[['free','De hele dag'],['late','Vanaf 18.00 uur'],['away','Ik ben weg']].map(([key,title])=>`<button data-do="${key}" aria-pressed="${routine===key}">${title}</button>`).join('')}
+ <p class="notice" role="status">${routine==='away'?'Het wasadvies is verborgen.':routine==='late'?'Nieuw advies om 18.00 uur.':'Wasadvies om 13.00 uur.'}</p>
+ <p>De apparaten houden hun eigen instellingen.</p>
+ ${action('today','Bekijk Vandaag')}`)
+}
+function choose(field,labels,title){
+ return `<label><strong>${title}</strong><select id="${field}">${labels.map((v,i)=>`<option value="${i}" ${draft[field]===i?'selected':''}>${v}</option>`).join('')}</select></label>`
+}
+function paint(field,label){
+ return `<fieldset><legend>${label} · ${draft[field]}</legend><div class="pair">${Object.entries(paints).map(([name,value])=>`<button data-do="${field}-${name}" aria-label="${label} ${name}" aria-pressed="${draft[field]===name}"><i class="dot" style="--paint:${value}"></i></button>`).join('')}</div></fieldset>`
+}
+function looks(){
+ return panel(`${badge('art','Voorbeeld')}<h2>${draft.original&&vehicle()?'Standaardillustratie':homes[draft.home]}</h2>${art(draft)}<p>Alleen de afbeelding verandert. Je instellingen voor energie en laden blijven gelijk.</p>`,
+ `<div class="pair">${vehicle()?'<button data-do="standard" aria-pressed="'+draft.original+'">Standaard</button><button data-do="custom" aria-pressed="'+!draft.original+'">Zelf kiezen</button>':''}</div>
+ ${draft.original&&vehicle()?'<p>Kies je eigen woning en kleur. Je kunt altijd terug naar deze illustratie.</p>':choose('home',homes,'Woning')+paint('wall','Gevel')+(vehicle()?choose('car',cars,'Auto')+paint('body','Lak'):'')}
+ ${action('save','Bewaar uiterlijk')}${action('undo','Annuleer','link')}`)
+}
+function render(focus='',note=''){
+ const night=mode()==='night',stale=mode()==='stale'
+ const title={today:stale?'Accustand auto onbekend':night?'Goedenavond, Jeroen':'Goedemorgen, Jeroen',car:'Auto',advice:'Mijn dag',looks:'Uiterlijk'}
+ const sub={today:stale?'Controleer voor vertrek de accustand in de Tesla-app.':night?'Je avondoverzicht en een vooruitblik op morgen.':'Je hoeft nu niets te doen.',car:'EMS kijkt mee met de accustand van je Model Y.',advice:'Een advies dat past bij jouw dag.',looks:'Geef je huis een eigen uitstraling.'}
+ const tabs=[['today','home','Vandaag'],['advice','sun','Mijn dag'],...(vehicle()?[['car','car','Auto']]:[]),['looks','art','Uiterlijk']]
+ const panelFn={today:dashboard,car:carPanel,advice,looks}
+ const screen=$('screen')
+ screen.classList.toggle('night',night)
+ screen.classList.toggle('editing',page==='looks')
+ const open=[...screen.querySelectorAll('details[open]')].map(e=>e.id)
+ screen.innerHTML=`<header><div class="logo">${icon('home')} EMS</div>
+ <nav aria-label="Voorbeeldpagina’s">${tabs.map(([k,i,label])=>`<button id="nav-${k}" data-do="${k}" ${k===page?'aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav>
+ <small>${night?'21.00':'07.15'} · Demo</small></header>
+ <main><div class="intro"><h1 id="heading" tabindex="-1">${title[page]}</h1><p>${sub[page]}</p>${page==='today'&&stale?row('car','Waarom ontbreekt de stand?','Laatste meting om 05.10 · Tibber regelt het laden',true):''}<div role="status" id="status"></div></div>${panelFn[page]()}</main>`
+ for(const id of open)if($(id))$(id).open=true
+ if(focus){
+  const target=$(focus)||screen.querySelector('[data-do="'+focus+'"]')
+  target?.focus({preventScroll:true})
+  if(target&&focus!=='heading'&&(target.getBoundingClientRect().bottom>innerHeight||target.getBoundingClientRect().top<0))target.scrollIntoView({block:'center'})
+ }
+ $('status').textContent=note
+}
+$('screen').onclick=e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ const k=b.dataset.do
+ if(['today','advice','car','looks','save','undo'].includes(k)){
+   if(k==='save'){if(!vehicle())draft.original=false;saved={...draft}}
+   if(page==='car'&&k!=='car')early=false
+   if(k==='undo')draft={...saved}
+   page=['save','undo'].includes(k)?'today':k
+   render('heading',k==='save'?'Uiterlijk bewaard in deze demo.':'')
+   if($('heading').getBoundingClientRect().top<0)$('frame').scrollIntoView()
+   return
+ }
+ if(k==='standard'||k==='custom')draft.original=k==='standard'
+ else if(k.includes('-')){const [key,value]=k.split('-');draft[key]=value}
+ else if(k.startsWith('time'))early=k==='time1'
+ else routine=k
+ render(k)
+}
+$('screen').onchange=e=>{const key=e.target.id;if(['home','car'].includes(key)){draft[key]=Number(e.target.value);render(key)}}
+function size(){
+ const width=$('device').value
+ $('frame').style.width=width+'px'
+ $('screen').dataset.fold=width==='780'?'table':width==='900'?'book':''
+}
+$('device').onchange=size
+$('moment').onchange=()=>{page='today';early=false;routine='free';render()}
+$('text').onclick=()=>$('text').setAttribute('aria-pressed',String($('screen').classList.toggle('big')))
+$('reset').onclick=()=>{saved={...initial};draft={...saved};$('moment').value='day';$('moment').onchange()}
+size();render()
+</script>
+</html>

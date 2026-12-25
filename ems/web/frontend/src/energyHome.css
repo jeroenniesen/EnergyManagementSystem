@@ -293,7 +293,7 @@
     gap: 6px;
     aspect-ratio: auto;
   }
-  .flow-scene > img {
+  .flow-scene > img, .flow-scene > svg.own-house {
     position: static;
     grid-column: 1/-1;
   }

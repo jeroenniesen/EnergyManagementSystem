@@ -76,7 +76,7 @@ export type PlanProvenance = {
 };
 
 export type SavedToday =
-  | { status: "measured"; eur: number }
+  | { status: "measured"; eur: number; baseline?: number | null; wear?: number | null }
   | { status: "measuring" };
 
 /** B-74 / #84 structured decision reason on /api/battery-plan (consumed by #85 waarom-UI). */
