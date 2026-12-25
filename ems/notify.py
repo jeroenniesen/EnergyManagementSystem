@@ -33,6 +33,8 @@ PUSH_KEYS: frozenset[str] = frozenset({
     "battery_down", "battery_up", "p1_down", "p1_up",  # device outage + recovery
     "battery_not_following", "battery_following_again",  # a tower ignores the command
     "store_unhealthy", "backup_failed",                # data at risk
+    "watchdog_disk_low",
+    "watchdog_control_silent", "watchdog_control_back",  # EMS runs, but stopped steering
     "ev_tibber_link",
     "ev_plug_in",                                      # plug the car in
     "charge_goal_risk", "charge_goal_reached",

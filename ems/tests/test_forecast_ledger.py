@@ -171,17 +171,19 @@ def test_ledger_canonical_between_filters_canonical_and_kind(tmp_path):
 
 def test_recorder_ledger_write_is_throttled_to_30_min(tmp_path):
     # Two sense cycles 5 min apart append the ledger only ONCE (the throttle); a third at +35 min
-    # crosses the interval and appends a second issue time. The legacy snapshot is unaffected.
+    # crosses the interval and appends the changed forecast as a second issue.
     store = HistoryStore(str(tmp_path / "ems.sqlite"))
     fresh = FreshnessTracker()
     fresh.register(*SIGNALS)
     t0 = datetime(2026, 7, 10, 10, 0, tzinfo=UTC)
     slots = [ForecastSlot(t0, 100.0, 200.0, 300.0)]
-    rec = Recorder(MockSource(), store, fresh, solar_forecast=_StubForecast(slots))
+    forecast = _StubForecast(slots)
+    rec = Recorder(MockSource(), store, fresh, solar_forecast=forecast)
 
     async def run():
         await store.init()
         await rec.sense_once(t0)
+        forecast._slots = [ForecastSlot(t0, 100.0, 250.0, 300.0)]
         await rec.sense_once(t0 + timedelta(minutes=5))
         after_two = await store.ledger_between("solar", *_WIDE)
         await rec.sense_once(t0 + timedelta(minutes=35))
@@ -193,6 +195,51 @@ def test_recorder_ledger_write_is_throttled_to_30_min(tmp_path):
     assert len(two) == 1
     issued = {r["issued_at"] for r in three}
     assert issued == {t0.isoformat(), (t0 + timedelta(minutes=35)).isoformat()}  # +35 crossed
+
+
+def test_an_unchanged_forecast_is_written_once(tmp_path):
+    # Slots leaving the horizon are not a change; a new value is, and stores the whole forecast.
+    store = HistoryStore(str(tmp_path / "ems.sqlite"))
+    fresh = FreshnessTracker()
+    fresh.register(*SIGNALS)
+    t0 = datetime(2026, 7, 10, 10, 0, tzinfo=UTC)
+    slots = [ForecastSlot(t0 + timedelta(minutes=15 * i), 100.0, 200.0, 300.0) for i in range(12)]
+    forecast = _StubForecast(slots)
+    rec = Recorder(MockSource(), store, fresh, solar_forecast=forecast)
+
+    async def run():
+        await store.init()
+        for i in range(4):
+            forecast._slots = slots[i * 3:]
+            await rec.sense_once(t0 + timedelta(minutes=45 * i))
+        same = await store.ledger_between("solar", *_WIDE)
+        forecast._slots = [*slots[9:11], ForecastSlot(slots[11].start, 100.0, 999.0, 1000.0)]
+        await rec.sense_once(t0 + timedelta(hours=3))
+        return same, await store.ledger_between("solar", *_WIDE)
+
+    same, changed = asyncio.run(run())
+    assert len(same) == 12
+    assert len(changed) == 15
+
+
+def test_a_restart_does_not_repeat_a_forecast_the_provider_issued_earlier(tmp_path):
+    store = HistoryStore(str(tmp_path / "ems.sqlite"))
+    t0 = datetime(2026, 7, 10, 10, 0, tzinfo=UTC)
+    issued = t0 - timedelta(hours=2)
+    forecast = _StubForecast([ForecastSlot(t0, 100.0, 200.0, 300.0)])
+    forecast.issued_at = issued
+
+    async def run():
+        await store.init()
+        for minutes in (0, 10):  # a new Recorder each time = a restart
+            fresh = FreshnessTracker()
+            fresh.register(*SIGNALS)
+            rec = Recorder(MockSource(), store, fresh, solar_forecast=forecast)
+            await rec.sense_once(t0 + timedelta(minutes=minutes))
+        return await store.ledger_between("solar", *_WIDE)
+
+    rows = asyncio.run(run())
+    assert [r["issued_at"] for r in rows] == [issued.isoformat()]
 
 
 def test_recorder_writes_ledger_only_snapshot_table_no_longer_written(tmp_path):

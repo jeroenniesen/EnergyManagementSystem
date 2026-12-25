@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { Backups } from "./Backups";
 import { DecisionReasonDetails } from "./DecisionReasonDetails";
 import type { DecisionReason } from "./decisionWhy";
 import { modeBlockRecovery } from "./controlArming";
@@ -726,6 +727,8 @@ export function SystemView({
           <DecisionReasonDetails reason={diag.decision_reason} />
         </div>
       )}
+
+      <Backups />
 
       <div className="export" data-testid="export">
         <span className="metric-label">Export &amp; replay</span>
