@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("the trial explains an immediate start and separates departures from readings", async ({ page }) => {
   const writes:string[] = [];
