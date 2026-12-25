@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { locale, localized } from "./i18n";
+import { pollVisible } from "./pollVisible";
 
 export type Pairing = {
   code: string;
@@ -306,11 +307,10 @@ export function RemotePhones({ scope = "all", onAvailable }: {
   const qrExpired = expiresAt !== null && Date.parse(expiresAt) <= now;
   useEffect(() => {
     if (!qr || qrExpired) return;
-    const t = window.setInterval(() => {
+    return pollVisible(() => {
       setNow(Date.now());
       void loadPhones();
-    }, 3000);
-    return () => window.clearInterval(t);
+    }, 3000, { now: false });
   }, [qr, qrExpired, loadPhones]);
 
   async function pair() {

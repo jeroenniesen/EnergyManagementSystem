@@ -39,7 +39,6 @@ EXPECTED_DIRECT_ROUTES = frozenset({
     ("GET", "/api/auth"),
     ("GET", "/api/battery"),
     ("GET", "/api/battery-day"),
-    ("GET", "/api/battery-plan"),
     ("GET", "/api/charge-need"),
     ("GET", "/api/dashboard"),
     ("GET", "/api/decision"),
@@ -97,6 +96,9 @@ EXTRACTED_GET_ROUTES = [
     "/api/plan",                    # plan
     "/api/plan-verification",       # verification
     "/api/diagnostics",             # diagnostics
+    "/api/diagnostics/meter-check",  # diagnostics
+    "/api/battery-plan",            # battery_plan
+    "/api/dashboard/refresh?day=2026-12-24",  # dashboard_refresh
     "/api/report",                  # report
     "/api/finance",                 # report
     "/api/savings",                 # report

@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // These two tests share the ONE hermetic webServer/DB for this file (see playwright.config.ts —
 // the DB is wiped once per run, not per test) and Playwright runs tests within a file in

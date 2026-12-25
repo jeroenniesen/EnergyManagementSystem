@@ -65,9 +65,12 @@ def max_buy_for_peak(peak_price: float, rte: float, deg: float, risk: float) -> 
 class _BuyCeilingCfg(Protocol):
     """PlannerConfig, AdaptiveConfig or SummerConfig: the three fields the ceiling reads."""
 
-    round_trip_efficiency: float
-    degradation_eur_per_kwh: float
-    risk_margin_eur_per_kwh: float
+    @property
+    def round_trip_efficiency(self) -> float: ...
+    @property
+    def degradation_eur_per_kwh(self) -> float: ...
+    @property
+    def risk_margin_eur_per_kwh(self) -> float: ...
 
 
 def max_buy_for_planner_config(peak_price: float, cfg: _BuyCeilingCfg) -> float:

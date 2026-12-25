@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { openKansen } from "./insights-nav";
 
 // UX review PR 5 — Kansen: ranked, simulated opportunities; nothing is written from this view.

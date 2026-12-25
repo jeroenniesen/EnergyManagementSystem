@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("personal cards persist, and history is requested only when opened", async ({ page }) => {
   let reads = 0;

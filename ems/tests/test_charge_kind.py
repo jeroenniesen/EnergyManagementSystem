@@ -19,7 +19,8 @@ from ems.sources.mock import MockSource
 from ems.sources.prices import MockPriceSource
 from ems.storage.history import HistoryStore
 from ems.storage.settings import SettingsStore
-from ems.web.api import _action_from_battery, create_app
+from ems.web.api import create_app
+from ems.web.plan_view import action_from_battery
 
 AMS = ZoneInfo("Europe/Amsterdam")
 
@@ -82,7 +83,7 @@ def test_charge_kind_golden_vs_legacy_92_and_100_quarters_with_negative_prices()
                 f"n={n} batt={batt} solar={solar} home={home}"
             )
             # API wrapper must stay wired to the shared helper.
-            assert _action_from_battery(batt, solar, home) == charge_kind(batt, solar, home)
+            assert action_from_battery(batt, solar, home) == charge_kind(batt, solar, home)
 
 
 def test_energy_story_past_actions_match_charge_kind_golden(tmp_path):

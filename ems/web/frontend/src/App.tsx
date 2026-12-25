@@ -1,6 +1,6 @@
 import "./screenStyles";
 import { batteryPercent } from "./format";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { GuidePage } from "./HomeGuide";
 import { MyDay, measuredTitle, actionReason } from "./MyDay";
@@ -87,7 +87,7 @@ import { PlanStory } from "./PlanStory";
 import { homeSummary } from "./scoreCopy";
 import { MomentCard } from "./MomentCard";
 import { SkyBackdrop, useSkyPhase } from "./SkyBackdrop";
-import { BatteryControlSheet, useControlState } from "./BatteryControlSheet";
+import { BatteryControlSheet, controlState, type LiveControl } from "./BatteryControlSheet";
 import { EnergyHome, FlowComparison, type EnergyPreview } from "./EnergyHome";
 import { BatteryRing } from "./BatteryRing";
 import { BAND_COPY, bandState, controlModeLabel, enoughUntilLabel, type ControlMode } from "./hemelband";
@@ -95,6 +95,8 @@ import { Advanced } from "./Advanced";
 import { parseAppHash, serialiseAppHash } from "./settingsRoute";
 import { isLang, locale, localized, tr, useI18n } from "./i18n";
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from "./theme";
+import { dashboardRefresh, part, type DashboardPart } from "./dashboardRefresh";
+import { pollVisible } from "./pollVisible";
 
 type Status = {
   dry_run: boolean;
@@ -634,6 +636,7 @@ export function App() {
   const [controlOpen, setControlOpen] = useState(false);
   const [dayVisit, setDayVisit] = useState(0);
   const [controlRevision, setControlRevision] = useState(0);
+  const [liveControl, setLiveControl] = useState<LiveControl>({});
   const [battery, setBattery] = useState<Battery | null>(null);
   // Which per-tower breakdown is open (if any): "soc" from the Battery level tile, "power" from the
   // Battery (power) tile. Both open the same modal, emphasising the metric you clicked.
@@ -813,100 +816,93 @@ export function App() {
     // for them and System runs its own poll. Avoids wasted load and a cross-tab error banner.
     if (view !== "dashboard" && view !== "day") return;
     let alive = true;
-    async function getJson(url: string) {
+    async function getJson(url: string, init?: RequestInit) {
       // Global 401 handler (Task 11): apiFetch clears the (now-invalid) token and notifies the
       // central handler (registered above), which re-resolves auth and falls back to <Login/>.
-      const r = await apiFetch(url);
+      const r = await apiFetch(url, init);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     }
-    // Each card updates as its own endpoint resolves — a slow/flaky one (e.g. the battery) never
-    // blocks or blanks the rest. Liveness hinges on /api/status: only its failure shows the banner.
-    function fill<T>(url: string, apply: (v: T) => void, failed?: () => void) {
-      getJson(url).then((v) => { if (alive) apply(v); }).catch(() => { if (alive) failed?.(); });
+    function fill<T>(url: string, apply: (v: T) => void) {
+      getJson(url).then((v) => { if (alive) apply(v as T); }).catch(() => undefined);
     }
-    function poll() {
-      const applyCore = (value: {
-        status: Status;
-        freshness: FreshnessMap;
-        alerts: AlertsResp;
-        device_health?: DeviceHealth | null;
-        away?: AwayStatus | null;
-        export_change?: ExportChange | null;
-      }) => {
-        unreachableRef.current = false;
-        setAway(value.away ?? null);
-        setExportChange(value.export_change ?? null);
-        setStatus(value.status);
-        setFreshness(value.freshness);
-        batteryFreshness.current = value.freshness.battery ?? null;
-        setAlertsData(value.alerts);
-        if (value.device_health) setDeviceHealth(value.device_health);
-        setError(null);
-        setLastReachableAt(Date.now());
-        setTileFreshness((current) => ({
-          ...current,
-          status: { updatedAt: Date.now(), stale: batteryFreshness.current === "stale" },
-        }));
-        if (value.freshness.battery === "stale" || value.freshness.battery === "missing") {
-          setTileFreshness((current) => ({ ...current, status: { ...current.status, stale: true } }));
-        }
-      };
-      getJson("/api/dashboard")
-        .then((value: {
-          status: Status;
-          freshness: FreshnessMap;
-          alerts: AlertsResp;
-          device_health?: DeviceHealth | null;
-          away?: AwayStatus | null;
-          export_change?: ExportChange | null;
-        }) => {
-          if (alive) applyCore(value);
+    // Liveness hinges on the snapshot and /api/status: only when both fail the banner shows.
+    const applyCore = (value: {
+      status: Status;
+      freshness: FreshnessMap;
+      alerts: AlertsResp;
+      device_health?: DeviceHealth | null;
+      away?: AwayStatus | null;
+      export_change?: ExportChange | null;
+    }) => {
+      unreachableRef.current = false;
+      setAway(value.away ?? null);
+      setExportChange(value.export_change ?? null);
+      setStatus(value.status);
+      setFreshness(value.freshness);
+      batteryFreshness.current = value.freshness.battery ?? null;
+      setAlertsData(value.alerts);
+      if (value.device_health) setDeviceHealth(value.device_health);
+      setError(null);
+      setLastReachableAt(Date.now());
+      setTileFreshness((current) => ({
+        ...current,
+        status: { updatedAt: Date.now(), stale: batteryFreshness.current === "stale" },
+      }));
+      if (value.freshness.battery === "stale" || value.freshness.battery === "missing") {
+        setTileFreshness((current) => ({ ...current, status: { ...current.status, stale: true } }));
+      }
+    };
+    // Older EMS servers do not expose the snapshot yet; retain the proven fan-out path.
+    function snapshotFailed(snapshotError?: unknown) {
+      getJson("/api/status")
+        .then((v) => {
+          if (alive) {
+            unreachableRef.current = false;
+            setStatus(v);
+            setError(null);
+            setLastReachableAt(Date.now());
+          }
         })
-        .catch((snapshotError) => {
-          // Older EMS servers do not expose the snapshot yet; retain the proven fan-out path.
-          getJson("/api/status")
-            .then((v) => {
-              if (alive) {
-                unreachableRef.current = false;
-                setStatus(v);
-                setError(null);
-                setLastReachableAt(Date.now());
-              }
-            })
-            .catch((e) => { if (alive) {
-              unreachableRef.current = true;
-              setError(String(e ?? snapshotError));
-              // Cold fail: leave lastReachableAt null → "Laatst bekend —" (never invent a time).
-              // Demote stale live state so old alerts/hero aren't shown as current under the banner.
-              setStatus(null);
-              setAlertsData(null);
-              setDecision(null);
-              setTileFreshness((current) => ({ ...current, status: { ...current.status, stale: true } }));
-            } });
-          fill("/api/freshness", (value: FreshnessMap) => {
-            setFreshness(value);
-            batteryFreshness.current = value.battery ?? null;
-          });
-          fill("/api/device-health", (value: DeviceHealth) => setDeviceHealth(value));
-          // Older servers / snapshot-unavailable: still fan out /api/alerts. Skip applying if
-          // status also failed (unreachable) so stale alerts never sit under the outage banner.
-          fill("/api/alerts", (value: AlertsResp) => {
-            if (!unreachableRef.current) setAlertsData(value);
-          });
-        });
-      fill("/api/energy-story?window=next", (v: EnergyStoryData) => { setStory(v); setDayStoryStale(false); }, () => setDayStoryStale(true));
-      fill("/api/battery-plan", (v: BatteryPlanData) => { setBatteryPlan(v); setDayPlanStale(false); }, () => setDayPlanStale(true));
-      fill("/api/strategy", (v: Strategy) => { if (!strategyPending.current) setStrategy(v); });
-      fill("/api/battery", setBattery);
-      fill("/api/decision", (v: Decision) => {
-        if (!unreachableRef.current) setDecision(v);
+        .catch((e) => { if (alive) {
+          unreachableRef.current = true;
+          setError(String(e ?? snapshotError));
+          // Cold fail: leave lastReachableAt null → "Laatst bekend —" (never invent a time).
+          // Demote stale live state so old alerts/hero aren't shown as current under the banner.
+          setStatus(null);
+          setAlertsData(null);
+          setDecision(null);
+          setTileFreshness((current) => ({ ...current, status: { ...current.status, stale: true } }));
+        } });
+      fill("/api/freshness", (value: FreshnessMap) => {
+        setFreshness(value);
+        batteryFreshness.current = value.battery ?? null;
       });
+      fill("/api/device-health", (value: DeviceHealth) => setDeviceHealth(value));
+      // Older servers / snapshot-unavailable: still fan out /api/alerts. Skip applying if
+      // status also failed (unreachable) so stale alerts never sit under the outage banner.
+      fill("/api/alerts", (value: AlertsResp) => {
+        if (!unreachableRef.current) setAlertsData(value);
+      });
+    }
+    // Every part of the dashboard: where it comes from and what to do with it.
+    const parts: DashboardPart[] = [
+      part("dashboard", "/api/dashboard", applyCore, snapshotFailed),
+      part("story", "/api/energy-story?window=next",
+        (v: EnergyStoryData) => { setStory(v); setDayStoryStale(false); }, () => setDayStoryStale(true)),
+      part("plan", "/api/battery-plan",
+        (v: BatteryPlanData) => { setBatteryPlan(v); setDayPlanStale(false); }, () => setDayPlanStale(true)),
+      part("strategy", "/api/strategy", (v: Strategy) => { if (!strategyPending.current) setStrategy(v); }),
+      part("battery", "/api/battery", setBattery),
+      part("decision", "/api/decision", (v: Decision) => {
+        if (!unreachableRef.current) setDecision(v);
+      }),
       // B-03b: the measured figure, not the old plan-estimate tile — never a fake €0.00. finance's
       // totals.saved_eur is null until a day of prices has been recorded, in which case OutcomeTiles
       // show measuring (—) instead of inventing a number.
-      fill(
-        `/api/finance?period=day&date=${todayStr()}`,
+      part(
+        "finance",
+        () => `/api/finance?period=day&date=${todayStr()}`,
         (v: { totals?: { saved_eur: number | null; grid_cost_eur?: number | null } }) => {
           const eurVal = v?.totals?.saved_eur;
           setGridCostToday(v?.totals?.grid_cost_eur ?? null);
@@ -917,13 +913,15 @@ export function App() {
           }));
         },
         () => setTileFreshness((current) => ({ ...current, finance: { ...current.finance, stale: true } })),
-      );
-      fill(
+      ),
+      part(
+        "charge_need",
         "/api/charge-need",
         (v: ChargeNeed) => setChargeNeed(isUsableChargeNeed(v) ? v : null),
         () => setChargeNeed(null),
-      );
-      fill(
+      ),
+      part(
+        "reserve",
         "/api/advisor/reserve",
         (v: { advice?: ReserveAdvice | null }) => {
           const a = v?.advice;
@@ -937,13 +935,19 @@ export function App() {
           );
         },
         () => setReserveAdvice(null),
-      );
-    }
-    poll();
-    const id = setInterval(poll, POLL_MS);
+      ),
+      part("override", "/api/override",
+        (v: object) => setLiveControl((live) => ({ ...live, override: { ...v } }))),
+      part("must_charge", "/api/override/must-charge",
+        (v: object) => setLiveControl((live) => ({ ...live, mustCharge: { ...v } }))),
+    ];
+    // First visit: each card fills as its own endpoint resolves, so a slow one never blocks the
+    // rest. After that one request brings every part that changed.
+    const refresh = dashboardRefresh(parts, { getJson, day: todayStr, alive: () => alive });
+    const stop = pollVisible(refresh, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, [view, controlRevision]);
 
@@ -1016,11 +1020,10 @@ export function App() {
             });
         });
     }
-    touchReachability();
-    const id = setInterval(touchReachability, POLL_MS);
+    const stop = pollVisible(touchReachability, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, [view]);
 
@@ -1049,11 +1052,10 @@ export function App() {
           .catch(() => { /* the card simply stays hidden; Settings still shows the same fields */ });
       }
     };
-    load();
-    const id = setInterval(load, POLL_MS);
+    const stop = pollVisible(load, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, [view, manageTab]);
 
@@ -1073,6 +1075,8 @@ export function App() {
       else setStrategy(prev);
       // Settings below the card holds its own copy of strategy.mode: remount it so it re-reads.
       setSettingsRevision((n) => n + 1);
+      // Drops a dashboard refresh that started before the change and still holds the old strategy.
+      setControlRevision((n) => n + 1);
     } catch {
       setStrategy(prev); // revert on any failure
     } finally {
@@ -1114,7 +1118,7 @@ export function App() {
   });
   const heroTone = priceFallbackActive ? "watching" : (home?.tone ?? "watching");
   // Hemelband (dashboard redesign phase 2): ring, control pill and one of six designed states.
-  const control = useControlState(view === "dashboard" || view === "day", controlRevision);
+  const control = useMemo(() => controlState(liveControl), [liveControl]);
   const flows = status ? currentFlows(status, freshness) : null;
   const batteryFlow = flows?.battery ?? null;
   const liveHeadline = home && /running the house/i.test(home.headline) && !home.simulated
@@ -1739,7 +1743,7 @@ export function App() {
                 the season strategy in Beheer (dashboard redesign 2026-12-13). */}
             {status && (
               <HomeMoreNest kind="manual" label={HOME_MORE_NEST.manual}>
-                <OverrideCard dataQuality={alertsData?.data_quality} canOperate={canOperate} />
+                <OverrideCard live={liveControl} onChanged={() => setControlRevision((n) => n + 1)} dataQuality={alertsData?.data_quality} canOperate={canOperate} />
               </HomeMoreNest>
             )}
             {status && (

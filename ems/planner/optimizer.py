@@ -335,7 +335,7 @@ def _build_plan(
     first_dis = next((k for k in range(n) if discharging[k]), None)
     first_charge = next((k for k in range(n) if steps[k].action == CHARGE), None)
     target_soc: float | None = None
-    deadline: datetime | None = None
+    deadline = None
     if first_charge is not None:
         stop = next_discharge(first_charge)
         upto = stop if stop is not None else n

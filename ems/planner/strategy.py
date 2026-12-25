@@ -417,9 +417,10 @@ def _clamp_shared_cycles(
 ) -> Plan:
     """Apply the one daily EFC budget on the seasonal plan that just ran."""
     if strategy == "summer" and adaptive_cfg is not None and load_w_by is not None:
-        src = adaptive_cfg
+        src: AdaptiveConfig | PlannerConfig = adaptive_cfg
         usable, watts, rte, zone = (
-            src.usable_kwh, src.max_charge_w, src.round_trip_efficiency, src.site_tz,
+            adaptive_cfg.usable_kwh, adaptive_cfg.max_charge_w,
+            adaptive_cfg.round_trip_efficiency, adaptive_cfg.site_tz,
         )
     elif strategy == "summer":
         src = winter_cfg
@@ -461,11 +462,11 @@ def _daily_cap_inputs(
 ) -> tuple[float | None, float, float, ZoneInfo]:
     """Cap, already-bought, AC kWh per slot and site tz for the planner that just ran."""
     if strategy == "summer" and adaptive_cfg is not None and load_w_by is not None:
-        cfg = adaptive_cfg
-        watts = cfg.max_charge_w
+        cfg: AdaptiveConfig | SummerConfig | PlannerConfig = adaptive_cfg
+        watts = adaptive_cfg.max_charge_w
     elif strategy == "summer":
         cfg = summer_cfg
-        watts = cfg.max_charge_w
+        watts = summer_cfg.max_charge_w
     elif adaptive_cfg is not None and load_w_by is not None:
         cfg = winter_cfg
         watts = adaptive_cfg.max_charge_w

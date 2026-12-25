@@ -15,6 +15,7 @@ import {
 } from "./tradingSteps";
 import { Icon } from "./icons";
 import { localized } from "./i18n";
+import { pollVisible } from "./pollVisible";
 
 const ADMIN_ONLY = localized({
   nl: { arm: "Alleen een beheerder kan handel inschakelen.", test: "Alleen een beheerder kan deze test starten." },
@@ -132,12 +133,12 @@ export function TradingView({ canOperate = true }: { canOperate?: boolean }) {
         if (alive) setErr(String(e));
       }
     })();
-    const id = setInterval(() => {
+    const stop = pollVisible(() => {
       if (alive) void load();
-    }, 15000);
+    }, 15000, { now: false });
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 

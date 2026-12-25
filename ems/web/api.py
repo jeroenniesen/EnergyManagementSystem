@@ -30,11 +30,10 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from ems import export_package as expkg
-from ems import moments, saldering
+from ems import meter_counters, moments, saldering
 from ems.activity import describe, upcoming
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
-    _matched_slots,
     forecast_error,
     recommend_solar_confidence,
 )
@@ -49,6 +48,7 @@ from ems.battery_limits import can_plan_must_charge
 from ems.battery_profile import BatteryTopology, normalize_tower_ips
 from ems.calibration import attach_solar
 from ems.cars import by_id as car_by_id
+from ems.caught_errors import CAUGHT_ERRORS
 from ems.clock import Clock, SystemClock
 from ems.confidence import plan_confidence
 from ems.config import yaml_forces_watch_only
@@ -122,13 +122,14 @@ from ems.device_health import build_device_health
 from ems.diagnostics import build_diagnostics, overall_status
 from ems.domain import BatteryIntent, IntelligenceState, PhysicalMode
 from ems.economics import EconomicSnapshot
-from ems.energy_flow import build_daily_flows, charge_kind
-from ems.enough_until import enough_until
+from ems.energy_flow import build_daily_flows
 from ems.ev_advisor import advise_charge_window
 from ems.finance import (
+    METER_CHECK_DAYS,
     VS_AUTO_MODEL_NOTE,
     day_finance,
     day_vs_auto,
+    meter_check_day,
     price_rows_by_local_day,
     raw_rows_by_local_day,
     strip_vs_auto_ephemeral,
@@ -136,10 +137,6 @@ from ems.finance import (
 from ems.freshness import FreshnessTracker
 from ems.household_trial import HouseholdTrial
 from ems.http_client import HttpRuntime, make_bytes_post, make_cloud_cover_get
-from ems.intelligence import (
-    estimate_evening_peak_coverage,
-    unavailable_peak_coverage,
-)
 from ems.load_model import reconstruct
 from ems.notify import Notifier
 from ems.planner import programs
@@ -257,19 +254,34 @@ from ems.web.battery_day import build_day
 from ems.web.charge_goal import charge_goal
 from ems.web.context import AppContext, history_row_cap
 from ems.web.delivery import AppFiles, Compression
-from ems.web.models import BatteryPlanResponse, DashboardResponse, StatusResponse
+from ems.web.models import DashboardResponse, StatusResponse
 from ems.web.nightly import nightly_message, nightly_projection
+from ems.web.plan_view import (
+    RECENT_HOURS,
+    action_from_battery,
+    action_from_intent,
+    chart_totals,
+    chart_verdict,
+    next_headline,
+    recent_review,
+    trust_markers,
+    uslot,
+    uslot_totals,
+)
 from ems.web.ratelimit import FixedWindowRateLimiter
 from ems.web.routes.accuracy import build_router as build_accuracy_router
 from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
 from ems.web.routes.auth import build_router as build_auth_router
 from ems.web.routes.automation_bounds import build_router as build_automation_bounds_router
 from ems.web.routes.backups import build_router as build_backups_router
+from ems.web.routes.battery_plan import BatteryPlanDeps, battery_plan
+from ems.web.routes.battery_plan import build_router as build_battery_plan_router
 from ems.web.routes.car import build_router as build_car_router
 from ems.web.routes.car import gather_car_plan
 from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
+from ems.web.routes.dashboard_refresh import build_router as build_dashboard_refresh_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -1150,9 +1162,6 @@ def _bounded_put(cache: dict, key, value, maxn: int) -> None:
 # on restart (so the first read after a restart is always fresh) and is intentionally brief.
 _LIVE_SAMPLE_COALESCE_SECONDS = 30.0
 
-# How much recorded history to show as "actuals" leading into the next-24h plan, so the operator can
-# see whether reality is following the plan ("am I on track?"). 3 hours = 12 quarter-hour slots.
-RECENT_HOURS = 3
 
 # Plan-provenance line (CLAUDE.md honesty ask): humanized forecast-source class names for
 # /api/battery-plan's `provenance.forecast_source`. Keyed on `type(solar_forecast).__name__` — an
@@ -1191,109 +1200,6 @@ _INTELLIGENCE_REASONS = {
 # The cluster per-tower mode LABEL→PhysicalMode map + the mode-FAMILY helpers (`_tower_family`,
 # `_commanded_family`) moved to ems/control/service.py (B-46, control domain). Imported at the top
 # and re-exported here so `_current_mode` and the closure-testing tests keep their import paths.
-
-# --- Unified energy-story slot/totals (shared by the past + next windows so they never drift) ---
-_INTENT_ACTION = {
-    "grid_charge_to_target": "grid_charge",
-    "discharge_for_load": "discharge",
-    "export_for_profit": "full_speed_discharge",
-    "hold_reserve": "hold",
-    "allow_self_consumption": "self_consume",
-}
-
-
-def _action_from_intent(
-    intent: object,
-    battery_w: float,
-    *,
-    allow_export_discharge: bool = False,
-) -> str:
-    """Map planner intent → homeowner action token for Nu/Now + energy-story slots.
-
-    `discharge_for_load` is always vendor AUTO self-consumption → `"discharge"`.
-    `export_for_profit` is deliberate max-power grid export → `"full_speed_discharge"`
-    (E-11 / SPEC §7.1). `allow_export_discharge` is retained for callers but no longer
-    promotes DISCHARGE_FOR_LOAD to full-speed export.
-    """
-    del allow_export_discharge  # kept for call-site compat; DFL is never promoted
-    action = _INTENT_ACTION.get(str(intent), "self_consume")
-    # In self-consumption the battery only ever charges from solar surplus (the vendor never
-    # grid-charges in this mode — that needs GRID_CHARGE_TO_TARGET), so a charging slot here is a
-    # SOLAR charge. Surface it as its own block instead of the generic "use solar first".
-    if action == "self_consume" and battery_w < -50.0:
-        return "solar_charge"
-    return action
-
-
-def _action_from_battery(battery_w: float, solar_w: float, load_w: float) -> str:
-    # What the battery actually did this slot (+discharge / −charge); a small dead-band = idle.
-    # A charge is split by its dominant source (grid import vs solar surplus), NOT by whether the
-    # grid happened to be importing for the house at the time. Shared with the Sankey (B-27).
-    if battery_w < -50.0:
-        return charge_kind(battery_w, solar_w, load_w)
-    if battery_w > 50.0:
-        return "discharge"
-    return "idle"
-
-
-def _matched_solar(recent: list[dict], forecast: dict[int, float]) -> dict | None:
-    """Compare only recorded quarters with a corresponding forecast, including real zeroes."""
-    pairs = [(slot["solar_w"], forecast[bucket]) for slot in recent
-             if (bucket := int(datetime.fromisoformat(slot["start"]).timestamp()) // 900)
-             in forecast]
-    if not pairs:
-        return None
-    return {
-        "samples": len(pairs),
-        "actual_kwh": round(sum(actual for actual, _ in pairs) / 4000, 2),
-        "forecast_kwh": round(sum(expected for _, expected in pairs) / 4000, 2),
-    }
-
-
-def _uslot(start, soc, grid, solar, batt, load, price, action) -> dict:
-    return {
-        "start": start.isoformat(),
-        "soc_pct": round(soc, 1) if soc is not None else None,
-        "grid_w": round(grid, 1), "solar_w": round(solar, 1), "battery_w": round(batt, 1),
-        "load_w": round(load, 1), "eur_per_kwh": price, "action": action,
-    }
-
-
-def _uslot_totals(slots: list[dict]) -> dict:
-    """Integrate the unified slots into kWh totals + cost + self-sufficiency (zero-order hold)."""
-    def kwh(power_w: float) -> float:
-        return power_w * 0.25 / 1000.0
-
-    imp = sum(kwh(max(0.0, s["grid_w"])) for s in slots)
-    exp = sum(kwh(max(0.0, -s["grid_w"])) for s in slots)
-    load = sum(kwh(s["load_w"]) for s in slots)
-    priced = [s for s in slots if s["eur_per_kwh"] is not None]
-    cost = sum(
-        (kwh(max(0.0, s["grid_w"])) - kwh(max(0.0, -s["grid_w"]))) * s["eur_per_kwh"]
-        for s in priced
-    )
-    ss = min(100.0, (load - imp) / load * 100.0) if load > 0 and load >= imp else None
-    cost_eur = round(cost, 2) + 0.0  # +0.0 collapses -0.0 to 0.0 (no "€-0.00")
-    socs = [s["soc_pct"] for s in slots if s["soc_pct"] is not None]
-    return {
-        "import_kwh": round(imp, 2), "export_kwh": round(exp, 2),
-        "solar_kwh": round(sum(kwh(s["solar_w"]) for s in slots), 2),
-        "charge_kwh": round(sum(kwh(max(0.0, -s["battery_w"])) for s in slots), 2),
-        # The charge total, split by source (grid top-up vs solar surplus) using the slot action.
-        "grid_charge_kwh": round(
-            sum(kwh(max(0.0, -s["battery_w"])) for s in slots if s["action"] == "grid_charge"), 2),
-        "solar_charge_kwh": round(
-            sum(kwh(max(0.0, -s["battery_w"])) for s in slots if s["action"] == "solar_charge"), 2),
-        "discharge_kwh": round(sum(kwh(max(0.0, s["battery_w"])) for s in slots), 2),
-        "load_kwh": round(load, 2),
-        "grid_cost_eur": cost_eur if priced else None,
-        "self_sufficiency_pct": round(ss, 1) if ss is not None else None,
-        "soc_start_pct": socs[0] if socs else None,
-        "soc_end_pct": socs[-1] if socs else None,
-        "soc_min_pct": min(socs) if socs else None,
-        "soc_max_pct": max(socs) if socs else None,
-    }
-
 
 # Bump when the finance math changes so completed-day rows cached under the OLD formula are
 # recomputed instead of served stale (finding 4). v2 = same-window wear (dis_priced) + price-gate;
@@ -3019,7 +2925,7 @@ def create_app(
         # Car-session DISCHARGE is house-load cover, not max-power export → never full_speed.
         car_cover = car_action is not None and car_action.action == "discharge"
         export = bool(settings_cache.get("control.allow_export_discharge")) and not car_cover
-        current_action = _action_from_intent(
+        current_action = action_from_intent(
             plan.slots[0].intent, float(plan.slots[0].power_w or 0.0),
             allow_export_discharge=export,
         )
@@ -4230,6 +4136,7 @@ def create_app(
             "storage_write_retries": lock_status["storage_write_retries"],
             # F-48 / #342: sampled days past noon that still lack an energy+finance rollup.
             "rollup_missing_count": len(rollup_gaps),
+            "caught_errors": CAUGHT_ERRORS.snapshot(),
         }
 
     @app.get("/api/charge-need")
@@ -5754,84 +5661,7 @@ def create_app(
                 "current_soc_pct": None, "reserve_soc_pct": reserve_pct,
                 "target_soc_pct": None, "target_kwh": None, "target_deadline": None,
                 "current_price_eur_per_kwh": None,
-                "slots": [], "totals": _uslot_totals([]), "headline": headline}
-
-    def _next_headline(totals: dict, need, grid_charge_kwh: float) -> str:
-        # IMPORTANT: only a GRID charge is a "top up". totals["charge_kwh"] also counts SOLAR
-        # charging the battery, which is not a grid top-up — using it would over-claim (the bug
-        # where the headline promised a top-up the plan didn't contain).
-        imp = totals["import_kwh"]
-        ss = totals["self_sufficiency_pct"]
-        peak = totals["soc_max_pct"]
-        if grid_charge_kwh > 0.1:
-            head = (f"Next 24h — top up {grid_charge_kwh:.1f} kWh from the grid toward the "
-                    f"{need.target_soc_pct:.0f}% plan target, then run the evening on battery.")
-        elif peak is not None:
-            head = (f"Next 24h — your solar fills the battery (peaking near {peak:.0f}%), then "
-                    "runs the evening on it — no grid charging.")
-        else:
-            head = "Next 24h — running on solar + battery; no grid charging."
-        head += f" Projected {imp:.1f} kWh imported"
-        head += f", {ss:.0f}% self-sufficient." if ss is not None else "."
-        return head
-
-    def _trust_markers(projected, totals: dict, reserve_pct: float, target_pct: float) -> list[str]:
-        """A few quiet, TRUE-only confirmations the plan is taking care of the home (emotional
-        review): reserve respected, on track for the target, no needless grid top-up, peak covered.
-        Only true markers are returned — no hype, no false positives."""
-        markers: list[str] = []
-        socs = [p.soc_pct for p in projected]
-        if socs and min(socs) >= reserve_pct - 1e-6:
-            markers.append("Reserve respected")
-        if socs and target_pct > 0 and socs[-1] >= target_pct - 1.0:
-            markers.append("On track for tonight's target")
-        # "No grid top-up needed" iff there's no GRID charge slot — NOT total charge (which counts
-        # solar filling the battery too).
-        if not any(p.intent is BatteryIntent.GRID_CHARGE_TO_TARGET for p in projected):
-            markers.append("No grid top-up needed")
-        if any(p.intent is BatteryIntent.DISCHARGE_FOR_LOAD for p in projected):
-            markers.append("Battery covers the evening peak")
-        return markers
-
-    def _slot_end_iso(slot: dict) -> str:
-        if end := slot.get("end"):
-            return end
-        try:
-            return (datetime.fromisoformat(slot["start"]) + timedelta(minutes=15)).isoformat()
-        except Exception:
-            _log.debug("slot end-time parse failed; using slot start (non-fatal)", exc_info=True)
-            return slot["start"]
-
-    def _action_blocks(slots: list[dict]) -> list[dict]:
-        blocks: list[dict] = []
-        for s in slots:
-            action = s["action"]
-            if blocks and blocks[-1]["action"] == action:
-                blocks[-1]["end"] = _slot_end_iso(s)
-                continue
-            blocks.append({"start": s["start"], "end": _slot_end_iso(s), "action": action})
-        return blocks
-
-    def _planned_charge_windows(slots: list[dict]) -> list[dict]:
-        """The windows the PLANNER actually grid-charges in (not a naive cheapest-percentile), so
-        the highlighted band on the chart always matches where the EMS really buys. Contiguous
-        `grid_charge` slots are merged; the band carries the min/max price it buys at. Windows with
-        no stored price are dropped (the chart needs numeric bounds)."""
-        windows: list[dict] = []
-        for s in slots:
-            if s.get("action") != "grid_charge":
-                continue
-            price = s.get("eur_per_kwh")
-            if windows and windows[-1]["end"] == s["start"]:
-                windows[-1]["end"] = _slot_end_iso(s)
-                if price is not None:
-                    lo, hi = windows[-1]["min_eur_per_kwh"], windows[-1]["max_eur_per_kwh"]
-                    windows[-1]["min_eur_per_kwh"] = price if lo is None else min(lo, price)
-                    windows[-1]["max_eur_per_kwh"] = price if hi is None else max(hi, price)
-                continue
-            windows.append({"start": s["start"], "end": _slot_end_iso(s),
-                            "min_eur_per_kwh": price, "max_eur_per_kwh": price})
-        return [w for w in windows if w["min_eur_per_kwh"] is not None]
+                "slots": [], "totals": uslot_totals([]), "headline": headline}
 
     async def _window_price_slots(start_iso: str, end_iso: str) -> list:
         """Prices for a PAST window. Uses persisted `price_slots` for slots the live feed no longer
@@ -5876,112 +5706,13 @@ def create_app(
         prices = await _window_price_slots(cutoff, now.isoformat())
         story = build_past_story(raw, der, prices, now)
         return [
-            _uslot(ps.start, ps.soc_pct, ps.grid_w, ps.solar_w, ps.battery_w, ps.load_w,
+            uslot(ps.start, ps.soc_pct, ps.grid_w, ps.solar_w, ps.battery_w, ps.load_w,
                    ps.eur_per_kwh,
                    # Split the charge by source using NON-EV (house-only) load: a concurrent car
                    # session must not crowd out the solar-vs-grid attribution (§4.5, retrospect).
-                   _action_from_battery(ps.battery_w, ps.solar_w, ps.non_ev_load_w))
+                   action_from_battery(ps.battery_w, ps.solar_w, ps.non_ev_load_w))
             for ps in story.slots
         ]
-
-    def _on_track(current_soc: float, need, totals: dict, grid_charge_kwh: float,
-                  reserve_pct: float) -> dict:
-        """Verdict derived from the ACTUAL plan (not a separate heuristic), so it can never claim a
-        top-up the plan doesn't contain. `need` is the committed plan target when present (#180),
-        else the advisory overnight ceiling — what matters is staying self-sufficient and above
-        reserve:
-          ahead       — the plan reaches the committed target;
-          on_track    — projected self-sufficient (≈no import) AND above reserve (even if below the
-                        target — that's fine, no grid power needed);
-          behind      — short AND either a grid top-up IS planned (say so, truthfully) or the
-                        home will import / dip toward reserve (don't promise a phantom top-up)."""
-        target = need.target_soc_pct
-        proj_min, proj_max = totals.get("soc_min_pct"), totals.get("soc_max_pct")
-        imp = totals.get("import_kwh")
-        above_reserve = proj_min is None or proj_min >= reserve_pct - 0.5
-        self_sufficient = imp is not None and imp < 0.1
-        if proj_max is not None and proj_max >= target - 0.5:
-            status = "ahead"
-            msg = f"On track — projected to reach the {target:.0f}% plan target."
-        elif self_sufficient and above_reserve:
-            status = "on_track"
-            msg = (f"On track — solar covers the home: projected self-sufficient and above the "
-                   f"{reserve_pct:.0f}% reserve. Below the {target:.0f}% plan target, but no grid "
-                   "power is needed.")
-        elif grid_charge_kwh > 0.05:
-            status = "behind"
-            msg = (f"Behind the {target:.0f}% target — EMS tops up {grid_charge_kwh:.1f} kWh from "
-                   "the grid in the cheapest window before the deadline.")
-        elif imp and imp > 0.05:
-            status = "behind"
-            msg = (f"Short of the {target:.0f}% target with no grid top-up planned — about "
-                   f"{imp:.1f} kWh will come from the grid.")
-        else:
-            status = "behind"
-            msg = (f"Short of the {target:.0f}% target — the battery may dip toward its "
-                   f"{reserve_pct:.0f}% reserve before morning.")
-        return {"status": status, "actual_soc_pct": round(current_soc, 1),
-                "target_soc_pct": round(target, 1), "deficit_kwh": round(need.deficit_kwh, 1),
-                "message": msg}
-
-    def _recent_review(recent: list[dict], fc_slots) -> dict | None:
-        """'Did the last few hours go as expected?' — actual solar produced vs the FORECAST for the
-        same slots (was the sun as predicted?) and what the battery actually did (in/out). Honest,
-        no hype. None when there's no recent history yet."""
-        if not recent:
-            return None
-        dh = 0.25 / 1000.0  # 15-min slot, W → kWh
-        solar_actual = sum(s["solar_w"] for s in recent) * dh
-        # Match the forecast to the actuals on the 15-min epoch bucket, NOT the ISO string — the two
-        # sources can carry different tz reps/precision for the same instant. timestamp() is
-        # tz-agnostic, so flooring to 900 s lines them up regardless.
-        def _bucket(dt: datetime) -> int:
-            return int(dt.timestamp()) // 900
-        fc_by = {_bucket(f.start): f.p50_w for f in fc_slots}
-        fc_vals = [fc_by[k] for s in recent
-                   if (k := _bucket(datetime.fromisoformat(s["start"]))) in fc_by]
-        solar_fc = sum(fc_vals) * dh if fc_vals else None
-        charged = sum(max(0.0, -s["battery_w"]) for s in recent) * dh
-        discharged = sum(max(0.0, s["battery_w"]) for s in recent) * dh
-        pct = round(solar_actual / solar_fc * 100) if solar_fc and solar_fc > 0.05 else None
-        head = f"Last {RECENT_HOURS}h: {solar_actual:.1f} kWh solar"
-        if pct is not None:
-            head += f" ({pct}% of the {solar_fc:.1f} kWh forecast)"
-        parts = [head]
-        if charged > 0.05 or discharged > 0.05:
-            parts.append(f"battery +{charged:.1f}/−{discharged:.1f} kWh")
-        return {
-            "hours": RECENT_HOURS,
-            "matched_solar": _matched_solar(recent, fc_by),
-            "solar_actual_kwh": round(solar_actual, 1),
-            "solar_forecast_kwh": round(solar_fc, 1) if solar_fc is not None else None,
-            "solar_pct_of_forecast": pct,
-            "battery_charged_kwh": round(charged, 1),
-            "battery_discharged_kwh": round(discharged, 1),
-            "message": "; ".join(parts) + ".",
-        }
-
-    def _chart_totals(fp, slots):
-        # Integrate only the minutes still available in an in-progress night slot.
-        if slots and "nightly" in fp:
-            first = fp["projected"][0].start.astimezone(UTC)
-            fraction = (fp["now"] - first) / timedelta(minutes=15)
-            if 0 < fraction < 1 and first.astimezone(site_tz).hour not in range(7, 23):
-                scaled = dict(slots[0])
-                for key in ("grid_w", "battery_w", "load_w", "solar_w"):
-                    scaled[key] *= 1 - fraction
-                return _uslot_totals([scaled, *slots[1:]])
-        return _uslot_totals(slots)
-
-    def _chart_verdict(fp, totals, grid_charge_kwh, reserve_pct):
-        verdict = _on_track(fp["current_soc"], fp["need"], totals, grid_charge_kwh, reserve_pct)
-        if night := fp.get("nightly"):
-            # A daytime peak cannot prove that the battery will be full at the deadline.
-            verdict["status"] = {"planned": "ahead", "limited": "behind"}.get(
-                night["state"], "unknown"
-            )
-            verdict["message"] = nightly_message(night)
-        return verdict
 
     async def _next_story(reserve_pct: float) -> dict:
         fp = await _chart_projection()
@@ -5990,9 +5721,9 @@ def create_app(
         price_by, need, deadline = fp["price_by"], fp["need"], fp["deadline"]
         export = bool(settings_cache.get("control.allow_export_discharge"))
         slots = [
-            _uslot(p.start, p.soc_pct, p.grid_w, p.solar_w, p.battery_w, p.load_w,
+            uslot(p.start, p.soc_pct, p.grid_w, p.solar_w, p.battery_w, p.load_w,
                    price_by.get(p.start),
-                   _action_from_intent(
+                   action_from_intent(
                        p.intent, p.battery_w, allow_export_discharge=export,
                    ))
             for p in fp["projected"]
@@ -6001,7 +5732,7 @@ def create_app(
         tier_by = fp.get("tier_by") or {}
         for slot, p in zip(slots, fp["projected"], strict=True):
             slot["price_tier"] = tier_by.get(p.start)
-        totals = _chart_totals(fp, slots)
+        totals = chart_totals(fp, slots, site_tz)
         # GRID top-up only — solar charging the battery (self-consume slots) must NOT count as a
         # top-up. The totals already split charge by source from the slot action.
         grid_charge_kwh = totals["grid_charge_kwh"]
@@ -6016,18 +5747,18 @@ def create_app(
             "current_price_eur_per_kwh": slots[0]["eur_per_kwh"] if slots else None,
             "slots": slots, "totals": totals,
             "headline": (nightly_message(fp["nightly"]) if "nightly" in fp
-                         else _next_headline(totals, need, grid_charge_kwh)),
+                         else next_headline(totals, need, grid_charge_kwh)),
             # Quiet, true-only trust markers (emotional review): proof the plan is doing right by
             # the home — never celebratory, only shown when genuinely true.
-            "trust_markers": [] if "nightly" in fp else _trust_markers(
+            "trust_markers": [] if "nightly" in fp else trust_markers(
                 fp["projected"], totals, reserve_pct, need.target_soc_pct,
             ),
             # "Am I on track?" — the last few hours of actuals on the same timeline + a verdict
             # DERIVED FROM THE PLAN (consistent with the chart) + a "did we do right" review.
             "recent_hours": RECENT_HOURS,
             "recent": recent,
-            "on_track": _chart_verdict(fp, totals, grid_charge_kwh, reserve_pct),
-            "recent_review": _recent_review(
+            "on_track": chart_verdict(fp, totals, grid_charge_kwh, reserve_pct),
+            "recent_review": recent_review(
                 recent, solar_forecast.slots() if solar_forecast is not None else []
             ),
         }
@@ -6099,377 +5830,33 @@ def create_app(
             "intelligence": _intelligence_status(),
         }
 
-    async def _evening_peak_coverage_for_plan(
-        fp: dict, planned_grid_topup_kwh: float,
-    ) -> dict:
-        """B-63 / #88: calibrated-band probability that the battery covers tonight's evening peak.
-
-        Reuses the load profile already learned inside `_forward_projection` (via
-        `_load_profile_box`) and the same 14-day canonical solar matches as forecast skill.
-        Fail-soft: any gather error returns an unavailable contract rather than breaking
-        `/api/battery-plan`. Never writes to the battery.
-        """
-        try:
-            if solar_forecast is None:
-                return unavailable_peak_coverage(reason="No solar forecast is available.")
-            profile = _load_profile_box.get("profile")
-            if profile is None:
-                return unavailable_peak_coverage(
-                    reason="Household load profile is not ready yet.",
-                )
-            now = fp["now"]
-            solar_matched: list[tuple[float, float, float, float]] = []
-            load_pairs: list[tuple[float, float]] = []
-            if store is not None:
-                start = now - timedelta(days=14)
-                limit = history_row_cap(
-                    (now - start).total_seconds(), _sample_cadence_seconds(),
-                )
-                raw = await store.raw_between(
-                    start.isoformat(), now.isoformat(), limit=limit,
-                )
-                forecasts = await store.ledger_canonical_between(
-                    "solar", start.isoformat(), now.isoformat(),
-                )
-                solar_matched = _matched_slots(forecasts, raw)
-                # In-sample relative errors vs the learned profile — enough to widen load bands
-                # from observed hour-of-day scatter until a dedicated held-out path is wired here.
-                for row in raw:
-                    ts = row.get("ts")
-                    if not isinstance(ts, str):
-                        continue
-                    try:
-                        dt = datetime.fromisoformat(ts)
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=UTC)
-                        if dt >= now:
-                            continue
-                        grid = float(row.get("grid_power_w", 0.0))
-                        solar = float(row.get("solar_power_w", 0.0))
-                        battery = float(row.get("battery_power_w", 0.0))
-                        ev = float(row.get("ev_power_w", 0.0))
-                        house = grid + solar + battery
-                        actual = house - (ev if ev > 200.0 else 0.0)
-                        if actual < 0.0:
-                            continue
-                        predicted = float(profile.expected_w(dt))
-                        load_pairs.append((actual, predicted))
-                    except (TypeError, ValueError):
-                        continue
-            # Only count planned top-up that lands before tonight's first evening-peak hour.
-            charge_before = 0.0
-            deadline = fp.get("deadline")
-            if deadline is not None and planned_grid_topup_kwh > 0:
-                local_deadline = deadline.astimezone(site_tz)
-                if local_deadline.hour <= 17:
-                    charge_before = float(planned_grid_topup_kwh)
-            coverage = estimate_evening_peak_coverage(
-                list(solar_forecast.slots()),
-                profile,
-                now=now,
-                tz=site_tz,
-                current_soc_pct=float(fp["current_soc"]),
-                reserve_soc_pct=_effective_floor_soc(),
-                usable_kwh=float(settings_cache["battery.usable_kwh"]),
-                round_trip_efficiency=float(
-                    settings_cache.get("planner.round_trip_efficiency", 0.90),
-                ),
-                planned_charge_kwh_before_peak=charge_before,
-                solar_matched=solar_matched,
-                load_actual_predicted=load_pairs,
-            )
-            return coverage.to_dict()
-        except Exception:
-            _log.warning("B-63: evening peak coverage failed (non-fatal)", exc_info=True)
-            return unavailable_peak_coverage(
-                reason="Peak coverage could not be estimated from current evidence.",
-            )
-
-    @app.get(
-        "/api/battery-plan",
-        response_model=BatteryPlanResponse,
-        response_model_exclude_unset=True,
+    battery_plan_deps = BatteryPlanDeps(
+        now_utc=_now_utc,
+        warm_live=_warm_live,
+        floor_soc=_effective_floor_soc,
+        data_quality=_data_quality,
+        solar_forecast_skill=_solar_forecast_skill,
+        freshness_ok=_freshness_ok,
+        battery_reachable=_battery_reachable,
+        chart_projection=_chart_projection,
+        must_charge_box=must_charge_box,
+        battery_model=_battery_model,
+        must_charge_watch_only=_must_charge_watch_only,
+        goal_graph=_goal_graph,
+        effective_intent=_effective_intent,
+        settings=settings_cache,
+        active_strategy=_active_strategy,
+        recent_actuals=_recent_actuals,
+        decision_reason=_decision_reason_dict,
+        goal_model=_goal_model,
+        provenance=_plan_provenance,
+        solar_forecast=solar_forecast,
+        load_profile_box=_load_profile_box,
+        store=store,
+        sample_cadence_seconds=_sample_cadence_seconds,
+        site_tz=site_tz,
+        price_horizon_status=lambda: control.price_horizon_status,
     )
-    async def battery_plan() -> dict:
-        """Homeowner-facing battery confidence contract: the answer first, then graph proof.
-
-        This deliberately reuses the same projection/story helpers as /api/energy-forecast and
-        /api/energy-story so the plan sentence, graph and diagnostics cannot drift apart.
-        """
-        now = _now_utc()
-        await _warm_live(now)
-        reserve_pct = _effective_floor_soc()
-        quality = _data_quality(now)
-        # Plan confidence (B-68): pure synthesis over signals already gathered elsewhere — the
-        # data-quality badge above, per-signal freshness, battery reachability (all no-extra-cost
-        # reuses of cached reads), plus the 14-day solar forecast skill (the one extra store read
-        # this endpoint takes on, shared with /api/accuracy via _solar_forecast_skill).
-        confidence = plan_confidence(
-            data_quality=quality,
-            forecast_skill=await _solar_forecast_skill(now),
-            freshness_ok=_freshness_ok(now),
-            battery_reachable=_battery_reachable(now),
-        )
-        fp = await _chart_projection()
-        if fp is None:
-            # Even without a forecast the saved deadline is still meaningful.
-            pending = charge_goal(
-                must_charge_box.get("rec"), {"now": _now_utc()}, _battery_model(),
-                watch_only=_must_charge_watch_only(), paused=True, warning=None,
-            )
-            empty_graph = {
-                **({"charge_goal": pending} if pending else {}),
-                **_goal_graph(now),
-                "forecast_soc": [], "actual_soc": [], "reserve_line": [],
-                "target_line": [], "planned_actions": [], "price_windows": [], "solar": [],
-            }
-            intent, plan_reason, override_active, _tgt, _pw, _val, _car = (
-                await asyncio.to_thread(_effective_intent, now)
-            )
-            if override_active and intent is not None:
-                export = bool(settings_cache.get("control.allow_export_discharge"))
-                ov_action = _action_from_intent(intent, 0.0, allow_export_discharge=export)
-                ov_reason = plan_reason or "manual override active"
-                return {
-                    "status": "ok",
-                    "summary": ov_reason,
-                    "current_action": ov_action,
-                    "current_reason": ov_reason,
-                    "window_start": now.isoformat(),
-                    "window_end": (now + timedelta(hours=24)).isoformat(),
-                    "current_soc_pct": None,
-                    "reserve_soc_pct": reserve_pct,
-                    "target_soc_pct": None,
-                    "target_deadline": None,
-                    "deviation": {"status": "missing", "message": "No forecast to compare yet."},
-                    "warnings": ["No plan is available yet — following manual override."],
-                    "graph": empty_graph,
-                    "confidence": confidence,
-                    "provenance": _plan_provenance(_active_strategy(now)),
-                    "reason": empty_decision_reason(
-                        summary=ov_reason, failsafe=False, action="proceed",
-                    ).to_dict(),
-                    "evening_peak_coverage": unavailable_peak_coverage(
-                        reason="No current plan or forecast is available.",
-                    ),
-                }
-            if quality == "price_fallback":
-                return {
-                    "status": "paused_safely",
-                    "summary": PRICE_FALLBACK_SAFETY_MESSAGE,
-                    "current_action": "paused",
-                    "current_reason": PRICE_FALLBACK_SAFETY_MESSAGE,
-                    "window_start": now.isoformat(),
-                    "window_end": (now + timedelta(hours=24)).isoformat(),
-                    "current_soc_pct": None,
-                    "reserve_soc_pct": reserve_pct,
-                    "target_soc_pct": None,
-                    "target_deadline": None,
-                    "deviation": {
-                        "status": "missing",
-                        "message": PRICE_FALLBACK_SAFETY_MESSAGE,
-                    },
-                    "warnings": [PRICE_FALLBACK_SAFETY_MESSAGE],
-                    "graph": empty_graph,
-                    "confidence": confidence,
-                    "provenance": _plan_provenance(_active_strategy(now)),
-                    "reason": empty_decision_reason(
-                        summary=PRICE_FALLBACK_SAFETY_MESSAGE,
-                        validator_code="no_live_prices",
-                        failsafe=True,
-                        safety_message=PRICE_FALLBACK_SAFETY_MESSAGE,
-                    ).to_dict(),
-                    "evening_peak_coverage": unavailable_peak_coverage(
-                        reason=PRICE_FALLBACK_SAFETY_MESSAGE,
-                    ),
-                }
-            horizon = control.price_horizon_status
-            incomplete = horizon is not None and not horizon.ok
-            empty_summary = (
-                f"Incomplete prices: {horizon.reason}" if incomplete
-                else "No current plan or forecast is available."
-            )
-            return {
-                "status": "paused_safely",
-                "summary": "Plan paused safely — no battery plan is available yet.",
-                "current_action": "paused",
-                "current_reason": empty_summary,
-                "window_start": now.isoformat(),
-                "window_end": (now + timedelta(hours=24)).isoformat(),
-                "current_soc_pct": None,
-                "reserve_soc_pct": reserve_pct,
-                "target_soc_pct": None,
-                "target_deadline": None,
-                "deviation": {"status": "missing", "message": "No forecast to compare yet."},
-                "warnings": ["No plan is available yet."],
-                "graph": empty_graph,
-                "confidence": confidence,
-                # No plan exists yet, so there is no plan.strategy to read back — resolve it fresh
-                # (idempotent: see _resolve_strategy/apply_hysteresis) just for the provenance line.
-                "provenance": _plan_provenance(_active_strategy(now)),
-                # B-74 / #84: structured reason always present (empty/paused shape).
-                "reason": empty_decision_reason(
-                    summary=empty_summary,
-                    validator_code="incomplete_prices" if incomplete else None,
-                    failsafe=True if incomplete else quality == "unsafe",
-                    safety_message=empty_summary if incomplete else None,
-                ).to_dict(),
-                # B-63 / #88: stable empty peak-coverage contract when there is no plan yet.
-                "evening_peak_coverage": unavailable_peak_coverage(
-                    reason="No current plan or forecast is available.",
-                ),
-            }
-
-        projected, price_by, need, deadline = (
-            fp["projected"], fp["price_by"], fp["need"], fp["deadline"]
-        )
-        _intent, reason, _override_active, _target_soc, _power_w, validation, _car_action = (
-            await asyncio.to_thread(_effective_intent, fp["now"])
-        )
-        # Export ON → planned discharge_for_load slots are full-speed (max-power DISCHARGE).
-        # Active car cover is bounded house-load DISCHARGE — keep Nu as zelfconsumptie/`discharge`.
-        car_cover = _car_action is not None and _car_action.action == "discharge"
-        export = bool(settings_cache.get("control.allow_export_discharge"))
-        slots = [
-            _uslot(p.start, p.soc_pct, p.grid_w, p.solar_w, p.battery_w, p.load_w,
-                   price_by.get(p.start),
-                   _action_from_intent(
-                       p.intent, p.battery_w, allow_export_discharge=export,
-                   ))
-            for p in projected
-        ]
-        totals = _chart_totals(fp, slots)
-        recent = await _recent_actuals(fp["now"])
-        grid_charge_kwh = totals["grid_charge_kwh"]
-
-        # "Are we on track?" is derived from the ACTUAL plan (same engine as the story line), NOT a
-        # compare of two actual SoC samples — so it measures the plan against target/reserve and
-        # cannot false-alarm or sit dead. current_action mirrors the first planned slot so the chip
-        # and the graph's action strip speak one vocabulary.
-        verdict = _chart_verdict(fp, totals, grid_charge_kwh, reserve_pct)
-        deviation = {
-            "status": "ok" if verdict["status"] in ("ahead", "on_track") else "behind_forecast",
-            "message": verdict["message"],
-            "actual_soc_pct": verdict["actual_soc_pct"],
-            "target_soc_pct": verdict["target_soc_pct"],
-        }
-        current_action = slots[0]["action"] if slots else "paused"
-        # Car cover is bounded house-load DISCHARGE — Nu/graph strip must not say full-speed.
-        if car_cover and slots and slots[0]["action"] == "full_speed_discharge":
-            slots[0] = {**slots[0], "action": "discharge"}
-            current_action = "discharge"
-
-        warnings: list[str] = []
-        if quality == "unsafe":
-            status = "data_stale"
-            summary = "Data stale — EMS is paused safely until critical inputs are fresh again."
-            current_action = "paused"
-            current_reason = reason or "Critical sensor, price or forecast data is stale."
-            warnings.append(current_reason)
-            deviation = {"status": "missing",
-                         "message": "Plan confidence is unavailable until fresh data returns."}
-        elif validation is not None and not validation.ok:
-            status = "paused_safely"
-            finding = (validation.findings[0].message if validation.findings
-                       else "Plan validation failed.")
-            summary = f"Paused safely — {finding}"
-            current_action = "paused"
-            current_reason = finding
-            warnings.append(finding)
-            deviation = {"status": "missing", "message": finding}
-        elif quality == "price_fallback":
-            status = "paused_safely"
-            summary = PRICE_FALLBACK_SAFETY_MESSAGE
-            current_action = "paused"
-            current_reason = PRICE_FALLBACK_SAFETY_MESSAGE
-            warnings.append(PRICE_FALLBACK_SAFETY_MESSAGE)
-            deviation = {
-                "status": "missing",
-                "message": PRICE_FALLBACK_SAFETY_MESSAGE,
-            }
-        elif night := fp.get("nightly"):
-            summary = verdict["message"]
-            current_reason = reason or summary
-            status = {"planned": "on_track", "limited": "behind_target"}.get(night["state"], "ok")
-            if verdict["status"] == "unknown":
-                deviation["status"] = "missing"
-            if night["state"] != "planned":
-                warnings.append(summary)
-        elif verdict["status"] == "behind" and grid_charge_kwh > 0.05:
-            status = "needs_topup"
-            summary = f"Needs top-up — {verdict['message']}"
-            current_reason = reason or "Grid top-up is planned to reach the battery target."
-        elif verdict["status"] == "behind":
-            status = "behind_target"
-            summary = f"Behind target — {verdict['message']}"
-            current_reason = reason or "The battery is short of the plan target."
-            warnings.append(verdict["message"])
-        else:
-            status = "on_track"
-            summary = _next_headline(totals, need, grid_charge_kwh)
-            current_reason = reason or "Battery is following the current plan."
-
-        # Factual gate outcomes from the same decide-path preview the control loop uses (#84).
-        # Canonical assembler — identical object as diagnostics / export / replay / audit.
-        structured = _decision_reason_dict(fp["now"])
-
-        # window_start must cover the recent ACTUAL history too, not just the forecast — otherwise
-        # the actual-SoC line falls entirely left of the plotted domain (finding #2). recent is
-        # oldest→now, slots is now→+24h, so the earliest sample is recent[0] when present.
-        start = (recent[0]["start"] if recent else
-                 (slots[0]["start"] if slots else fp["now"].isoformat()))
-        end = _slot_end_iso(slots[-1]) if slots else (fp["now"] + timedelta(hours=24)).isoformat()
-        # Prefer the plan header target when present so battery-plan /api/plan stay consistent.
-        plan_tgt = fp.get("plan_target_soc")
-        target = round(plan_tgt if plan_tgt is not None else need.target_soc_pct, 1)
-        reserve = round(reserve_pct, 1)
-        peak_coverage = await _evening_peak_coverage_for_plan(fp, grid_charge_kwh)
-        goal = charge_goal(
-            must_charge_box.get("rec"), fp, _goal_model(must_charge_box.get("rate_w")),
-            watch_only=_must_charge_watch_only(),
-            paused=_override_active or status in ("paused_safely", "data_stale"),
-            warning=must_charge_box.get("warning"),
-        )
-        return {
-            "status": status,
-            "summary": summary,
-            "current_action": current_action,
-            "current_reason": current_reason,
-            "window_start": start,
-            "window_end": end,
-            "current_soc_pct": round(fp["current_soc"], 1),
-            "reserve_soc_pct": reserve,
-            "target_soc_pct": target,
-            "target_deadline": deadline.isoformat() if deadline is not None else None,
-            "planned_grid_topup_kwh": round(grid_charge_kwh, 1),
-            "deviation": deviation,
-            "warnings": warnings,
-            "graph": {
-                **({"charge_goal": goal} if goal else {}),
-                **({"nightly": fp["nightly"]} if "nightly" in fp else {}),
-                **_goal_graph(now),
-                "forecast_soc": [{"ts": s["start"], "soc_pct": s["soc_pct"]} for s in slots],
-                "actual_soc": [{"ts": s["start"], "soc_pct": s.get("soc_pct")} for s in recent
-                               if s.get("soc_pct") is not None],
-                "reserve_line": [{"ts": start, "soc_pct": reserve},
-                                 {"ts": end, "soc_pct": reserve}],
-                "target_line": [{"ts": start, "soc_pct": target}, {"ts": end, "soc_pct": target}],
-                "planned_actions": _action_blocks(slots),
-                "price_windows": _planned_charge_windows(slots),
-                "solar": [{"ts": s["start"], "forecast_w": s["solar_w"],
-                           "actual_w": None} for s in slots],
-            },
-            "confidence": confidence,
-            "provenance": _plan_provenance(fp["strategy"]),
-            "reason": structured,
-            # B-63 / #88: calibrated-band probability that tonight's evening peak is covered.
-            "evening_peak_coverage": peak_coverage,
-            # Dashboard redesign phase 2: the ring's "genoeg tot" marker (additive, display only).
-            "enough_until": (
-                enough_until(slots, fp["current_soc"], reserve, end)
-                if status in ("on_track", "needs_topup", "behind_target") else None
-            ),
-        }
 
     async def _past_story(reserve_pct: float) -> dict:
         now = datetime.now(UTC)
@@ -6479,11 +5866,11 @@ def create_app(
         prices = await _window_price_slots(cutoff, now.isoformat()) if store is not None else []
         story = build_past_story(raw, der, prices, now)
         slots = [
-            _uslot(ps.start, ps.soc_pct, ps.grid_w, ps.solar_w, ps.battery_w, ps.load_w,
+            uslot(ps.start, ps.soc_pct, ps.grid_w, ps.solar_w, ps.battery_w, ps.load_w,
                    ps.eur_per_kwh,
                    # Split the charge by source using NON-EV (house-only) load: a concurrent car
                    # session must not crowd out the solar-vs-grid attribution (§4.5, retrospect).
-                   _action_from_battery(ps.battery_w, ps.solar_w, ps.non_ev_load_w))
+                   action_from_battery(ps.battery_w, ps.solar_w, ps.non_ev_load_w))
             for ps in story.slots
         ]
         if not slots:
@@ -6498,7 +5885,7 @@ def create_app(
             "target_deadline": None,
             # The latest recorded price (most recent slot).
             "current_price_eur_per_kwh": slots[-1]["eur_per_kwh"] if slots else None,
-            "slots": slots, "totals": _uslot_totals(slots), "headline": past_headline(story),
+            "slots": slots, "totals": uslot_totals(slots), "headline": past_headline(story),
         }
 
     household = HouseholdTrial()
@@ -6575,7 +5962,7 @@ def create_app(
             )
             actual = [
                 (s.start, s.soc_pct,
-                 _action_from_battery(s.battery_w, s.solar_w, s.non_ev_load_w))
+                 action_from_battery(s.battery_w, s.solar_w, s.non_ev_load_w))
                 for s in recorded.slots
             ]
             history = await store.plan_history_between(a, stop)
@@ -6589,7 +5976,7 @@ def create_app(
                 categories=(AUDIT_START, AUDIT_END, AUDIT_CANCEL, progress.AUDIT_CHANGE,
                             "battery_decision"),
             )
-        plan = await battery_plan() if day == "today" else None
+        plan = await battery_plan(battery_plan_deps) if day == "today" else None
         observations = []
         if store is not None and hasattr(store, "observations_between"):
             try:
@@ -7015,6 +6402,21 @@ def create_app(
         )
         return {"advice": advice}
 
+    def _tariff_args() -> dict[str, Any]:
+        """The price and wear settings every money calculation uses, except the export model."""
+        def number(key: str, default: float) -> float:
+            return float(settings_cache.get(key, default))
+
+        return {
+            "degradation_eur_per_kwh": number("planner.degradation_eur_per_kwh", 0.05),
+            "energy_tax_eur_per_kwh": number("prices.energy_tax_eur_per_kwh", ETAX_2027),
+            "fixed_feed_in_eur_per_kwh": number("prices.fixed_feed_in_eur_per_kwh", 0.01),
+            "price_includes_all_fees": bool(
+                settings_cache.get("grid_fees.price_includes_all_fees", False)),
+            "import_fee_eur_per_kwh": number("grid_fees.import_fee_eur_per_kwh", 0.0),
+            "export_fee_eur_per_kwh": number("grid_fees.export_fee_eur_per_kwh", 0.0),
+        }
+
     def _attach_vs_auto(
         day_label: str, data: dict, raw: list[dict], price_rows: list[dict],
     ) -> dict:
@@ -7027,27 +6429,10 @@ def create_app(
             max_charge_w=float(settings_cache.get("battery.max_charge_w", 4000.0)),
             max_discharge_w=float(settings_cache.get("battery.max_discharge_w", 4000.0)),
             min_reserve_soc=_effective_floor_soc(),
-            degradation_eur_per_kwh=float(
-                settings_cache.get("planner.degradation_eur_per_kwh", 0.05)
-            ),
             export_price_model=_day_export_model(day_label, str(
                 settings_cache.get("prices.export_price_model", "spot_minus_tax")
             )),
-            energy_tax_eur_per_kwh=float(
-                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)
-            ),
-            fixed_feed_in_eur_per_kwh=float(
-                settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)
-            ),
-            price_includes_all_fees=bool(
-                settings_cache.get("grid_fees.price_includes_all_fees", False)
-            ),
-            import_fee_eur_per_kwh=float(
-                settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0)
-            ),
-            export_fee_eur_per_kwh=float(
-                settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0)
-            ),
+            **_tariff_args(),
         )
         out = dict(data)
         out.update(vs.to_ephemeral_dict())
@@ -7085,6 +6470,69 @@ def create_app(
                 raise
             _log.warning("daily_finance memo write skipped (transient DB contention): %s", exc)
 
+    async def _meter_quarters(
+        start: datetime, end: datetime,
+    ) -> dict[datetime, tuple[float, float]]:
+        """Grid energy per quarter from the P1 registers over [start, end)."""
+        rows = await store.meter_counters_between(
+            (start - meter_counters.LOOKAROUND).astimezone(UTC).isoformat(),
+            (end + meter_counters.LOOKAROUND).astimezone(UTC).isoformat())
+        return await asyncio.to_thread(
+            meter_counters.quarter_grid_energy,
+            [r for r in rows if r["meter"] == "p1"], start, end)
+
+    async def _meter_check() -> dict:
+        """The last seven completed days, computed from the snapshots and from the meter readings,
+        next to the registers themselves. Tells an owner whether switching is safe."""
+        now_local = _now_utc().astimezone(site_tz)
+        today = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=METER_CHECK_DAYS)
+        out: dict[str, Any] = {
+            "active": bool(settings_cache.get("history.money_from_meter")), "days": []}
+        if store is not None:
+            lo, hi = start.astimezone(UTC).isoformat(), today.astimezone(UTC).isoformat()
+            cadence = _sample_cadence_seconds()
+            raw = await store.raw_between(
+                lo, hi, limit=history_row_cap((today - start).total_seconds(), cadence))
+            prices = await store.prices_between(lo, hi)
+            quarters = await _meter_quarters(start, today)
+            energy = {d["date"]: d for d in await store.daily_energy_between(
+                start.date().isoformat(), today.date().isoformat())}
+            model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
+            tariff = {
+                **_tariff_args(),
+                "sample_interval_seconds": cadence, "max_hold_seconds": 2 * cadence,
+            }
+
+            def _compare() -> list[dict]:
+                raw_by_day = raw_rows_by_local_day(raw, start, today, site_tz)
+                price_by_day = price_rows_by_local_day(prices, start, today, site_tz)
+                days = []
+                for day, rows in raw_by_day.items():
+                    begin = datetime.combine(
+                        date_cls.fromisoformat(day), datetime.min.time(), site_tz)
+
+                    def compute(basis: dict | None, *, day=day, rows=rows, begin=begin):
+                        return day_finance(
+                            rows, price_by_day[day], day=day, meter_quarters=basis,
+                            export_price_model=_day_export_model(day, model),
+                            window_start=begin, window_end=begin + timedelta(days=1), **tariff)
+
+                    days.append(meter_check_day(
+                        compute(None), compute(quarters), energy.get(day)))
+                return days
+
+            out["days"] = await asyncio.to_thread(_compare)
+        out["ready"] = len(out["days"]) == METER_CHECK_DAYS and all(d["ok"] for d in out["days"])
+        return out
+
+    def _finance_settled(day_end: datetime, quarters: dict | None) -> bool:
+        """May a completed day be stored for good? The reading that closes its last quarter only
+        comes in after midnight; the 00:10 rollup stores the day also without it."""
+        return (quarters is None
+                or (day_end - timedelta(minutes=15)).astimezone(UTC) in quarters
+                or _now_utc() >= day_end + timedelta(minutes=10))
+
     async def _ensure_day_finance(day_local: date_cls) -> dict:
         """Compute (or return the current-version cached) finance rollup for one LOCAL day,
         persisting it once the day is completed. Shared by `/api/finance` (called per day of the
@@ -7096,13 +6544,8 @@ def create_app(
         cur = datetime(day_local.year, day_local.month, day_local.day, tzinfo=site_tz)
         nxt = cur + timedelta(days=1)
         completed = nxt <= now_local
-        degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
-        fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
-        includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
-        import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
-        export_fee = float(settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0))
+        tariff = _tariff_args()
         q_end = min(nxt, now_local + timedelta(minutes=1))
         day_limit = history_row_cap((nxt - cur).total_seconds(), _sample_cadence_seconds())
         raw = await store.raw_between(cur.astimezone(UTC).isoformat(),
@@ -7124,22 +6567,20 @@ def create_app(
             # (purged after retention). Keep the cached row byte-for-byte; vs-AUTO stays absent.
             if cached_data is not None and not raw:
                 return _with_provisional(dict(cached_data), has_rollup=True)
-        f = day_finance(raw, price_rows, day=day_label,
-                        degradation_eur_per_kwh=degradation,
+        quarters = (await _meter_quarters(cur, q_end)
+                    if settings_cache.get("history.money_from_meter") else None)
+        f = day_finance(raw, price_rows, day=day_label, meter_quarters=quarters,
                         export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
+                        **tariff,
                         window_start=cur, window_end=q_end,
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
         f["calc_v"] = _FINANCE_CALC_VERSION
-        if completed:
+        settled = completed and _finance_settled(nxt, quarters)
+        if settled:
             await _persist_daily_finance(day_label, f)
         return _with_provisional(
-            _attach_vs_auto(day_label, f, raw, price_rows), has_rollup=completed,
+            _attach_vs_auto(day_label, f, raw, price_rows), has_rollup=settled,
         )
 
     async def _finance_window(start: datetime, end: datetime, now_local: datetime) -> list[dict]:
@@ -7165,14 +6606,17 @@ def create_app(
         cached_by_day = {c["day"]: c["data"] for c in cached}
         raw_by_day = raw_rows_by_local_day(raw, start, end, site_tz)
         price_by_day = price_rows_by_local_day(price_rows, start, end, site_tz)
+        quarters = None
+        if settings_cache.get("history.money_from_meter"):
+            # Only the days that are computed below; a stored day keeps its amounts.
+            todo = [d for d in sorted(raw_by_day) if raw_by_day[d]
+                    and (cached_by_day.get(d) or {}).get("calc_v") != _FINANCE_CALC_VERSION]
+            if todo:
+                lo = datetime.combine(date_cls.fromisoformat(todo[0]), datetime.min.time(), site_tz)
+                quarters = await _meter_quarters(lo, q_end)
 
-        degradation = float(settings_cache.get("planner.degradation_eur_per_kwh", 0.05))
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        energy_tax = float(settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027))
-        fixed_feed_in = float(settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01))
-        includes_all = bool(settings_cache.get("grid_fees.price_includes_all_fees", False))
-        import_fee = float(settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0))
-        export_fee = float(settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0))
+        tariff = _tariff_args()
         batt_kw = {
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
@@ -7202,33 +6646,22 @@ def create_app(
                     has_rollup = True
                 else:
                     f = day_finance(
-                        day_raw, day_prices,
-                        day=day_label, degradation_eur_per_kwh=degradation,
+                        day_raw, day_prices, meter_quarters=quarters,
+                        day=day_label,
                         export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
+                        **tariff,
                         window_start=cur, window_end=min(nxt, q_end),
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds(),
                     ).to_dict()
                     f["calc_v"] = _FINANCE_CALC_VERSION
                     data = f
-                    needs_upsert = completed
-                    has_rollup = completed
+                    needs_upsert = has_rollup = completed and _finance_settled(nxt, quarters)
                 if day_raw:
                     vs = day_vs_auto(
                         day_raw, day_prices, day=day_label,
-                        degradation_eur_per_kwh=degradation,
                         export_price_model=_day_export_model(day_label, export_model),
-                        energy_tax_eur_per_kwh=energy_tax,
-                        fixed_feed_in_eur_per_kwh=fixed_feed_in,
-                        price_includes_all_fees=includes_all,
-                        import_fee_eur_per_kwh=import_fee,
-                        export_fee_eur_per_kwh=export_fee,
-                        **batt_kw,
+                        **tariff, **batt_kw,
                     )
                     data.update(vs.to_ephemeral_dict())
                 out.append((day_label, data, needs_upsert, has_rollup))
@@ -7264,18 +6697,7 @@ def create_app(
         start = end - timedelta(days=self_days)
         export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
         tariff = {
-            "degradation_eur_per_kwh": float(
-                settings_cache.get("planner.degradation_eur_per_kwh", 0.05)),
-            "energy_tax_eur_per_kwh": float(
-                settings_cache.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
-            "fixed_feed_in_eur_per_kwh": float(
-                settings_cache.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
-            "price_includes_all_fees": bool(
-                settings_cache.get("grid_fees.price_includes_all_fees", False)),
-            "import_fee_eur_per_kwh": float(
-                settings_cache.get("grid_fees.import_fee_eur_per_kwh", 0.0)),
-            "export_fee_eur_per_kwh": float(
-                settings_cache.get("grid_fees.export_fee_eur_per_kwh", 0.0)),
+            **_tariff_args(),
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
             "max_discharge_w": float(settings_cache.get("battery.max_discharge_w", 4000.0)),
@@ -8009,7 +7431,8 @@ def create_app(
         if not category:
             try:
                 now = datetime.now(UTC)
-                future = upcoming(await battery_plan(), await gather_car_plan(ctx, now), now)
+                future = upcoming(
+                    await battery_plan(battery_plan_deps), await gather_car_plan(ctx, now), now)
             except Exception:
                 _log.warning("Activity forecast unavailable", exc_info=True)
         return {"entries": [describe(e) for e in entries], "upcoming": future,
@@ -8306,7 +7729,10 @@ def create_app(
     app.include_router(build_plan_router(ctx, plan_service))
     app.include_router(build_report_router(ctx, report_service))
     app.include_router(build_verification_router(ctx, verification_service))
-    app.include_router(build_diagnostics_router(ctx, diagnostics_service))
+    app.include_router(build_battery_plan_router(battery_plan_deps))
+    app.include_router(build_dashboard_refresh_router())
+    app.include_router(build_diagnostics_router(
+        ctx, diagnostics_service, meter_check=_meter_check))
 
     # Unknown /api/* paths must return a JSON 404 — NOT fall through to the SPA catch-all
     # below (which would serve index.html with a 200, silently breaking API clients).
