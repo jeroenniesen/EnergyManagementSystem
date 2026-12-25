@@ -67,8 +67,10 @@ class Recorder:
         self.invalid_reconstructions = 0
         self.last_reconstruction_flags: tuple[str, ...] = ()
         # In-instance throttle for the prediction-ledger nowcast append (see _LEDGER_MIN_INTERVAL).
-        # Not persisted: a restart simply writes one extra ledger row, which is harmless.
         self._last_ledger_write_at: datetime | None = None
+        # The forecast as last written: {target_start: (p10, p50, p90)}. Not persisted; after a
+        # restart the provider's own issue time makes the repeat a no-op (INSERT OR IGNORE).
+        self._last_ledger_forecast: dict[str, tuple[float, float, float]] = {}
 
     def health(self) -> dict:
         return {
@@ -146,10 +148,12 @@ class Recorder:
 
     async def _persist_forecast(self, now: datetime) -> None:
         """Append the current solar forecast to the exact-provenance prediction ledger (design
-        §4.2) with the TRUE `issued_at = now` (canonical=0 nowcast), throttled to
-        `_LEDGER_MIN_INTERVAL` — enough to preserve real issue-time provenance for nowcast
-        lead-times without letting a 5-min sense cadence bloat the ledger. Best-effort: a
-        forecast-source or store failure must never kill the sense cycle.
+        §4.2) as a canonical=0 nowcast, but only when it CHANGED since the last write: repeating an
+        unchanged forecast every 30 minutes used to fill most of the database. `issued_at` is the
+        provider's fetch time when that is newer than the last write, else `now`. Each write is
+        the whole forecast, because readers compare complete issues. Still throttled to
+        `_LEDGER_MIN_INTERVAL`. Best-effort: a forecast-source or store failure must never kill
+        the sense cycle.
 
         RETIRED (reconciliation iteration, design §3.3): this used to ALSO upsert the legacy
         date-keyed `forecast_snapshots` table every cycle. Every solar-accuracy reader now scores
@@ -169,16 +173,29 @@ class Recorder:
             stamp = issued if isinstance(issued, datetime) else now
             if slots or isinstance(issued, datetime):
                 self.freshness.mark("forecast", stamp)
-            if (self._last_ledger_write_at is None
-                    or (now - self._last_ledger_write_at) >= _LEDGER_MIN_INTERVAL):
-                issued_at = now.astimezone(UTC).isoformat()
-                source = type(self.solar_forecast).__name__
-                await self.store.ledger_append([
-                    (issued_at, "solar", s.start.astimezone(UTC).isoformat(),
-                     float(s.p10_w), float(s.p50_w), float(s.p90_w), source, None, None, 0)
-                    for s in slots
-                ])
-                self._last_ledger_write_at = now
+            if (self._last_ledger_write_at is not None
+                    and (now - self._last_ledger_write_at) < _LEDGER_MIN_INTERVAL):
+                return
+            forecast = {
+                s.start.astimezone(UTC).isoformat():
+                    (float(s.p10_w), float(s.p50_w), float(s.p90_w))
+                for s in slots
+            }
+            # Slots that passed drop out of the horizon; that alone is not a new forecast.
+            if all(self._last_ledger_forecast.get(k) == v for k, v in forecast.items()):
+                return
+            at = now
+            if isinstance(issued, datetime) and issued <= now and (
+                    self._last_ledger_write_at is None or issued > self._last_ledger_write_at):
+                at = issued
+            issued_at = at.astimezone(UTC).isoformat()
+            source = type(self.solar_forecast).__name__
+            await self.store.ledger_append([
+                (issued_at, "solar", start, *watts, source, None, None, 0)
+                for start, watts in forecast.items()
+            ])
+            self._last_ledger_write_at = now
+            self._last_ledger_forecast = forecast
         except Exception as exc:
             _log.warning("forecast persist failed (non-fatal): %s: %s", type(exc).__name__, exc)
 

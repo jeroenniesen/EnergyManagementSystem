@@ -18,7 +18,7 @@
 #   curl -fsSL .../bootstrap.sh | bash -s -- --foreground
 set -euo pipefail
 
-REPO_URL="https://github.com/jeroenniesen/EnergyManagementSystem"
+REPO_URL="${EMS_REPO_URL:-https://github.com/jeroenniesen/EnergyManagementSystem}"
 TARGET="${EMS_DIR:-$HOME/EnergyManagementSystem}"
 REF="${EMS_REF:-}"
 
@@ -70,18 +70,35 @@ if command -v git >/dev/null 2>&1; then
     git -C "$TARGET" checkout --quiet "$REF"
   fi
 else
-  # No git (rare on macOS) — fetch a snapshot tarball for a fresh install.
+  # No git (rare on macOS): a release comes as its own package, checked against SHA256SUMS.
   say "git not found — downloading ${REF} into ${TARGET}…"
+  work="$(mktemp -d "${TMPDIR:-/tmp}/ems-bootstrap.XXXXXX")"
   if is_version_tag "$REF"; then
-    archive="refs/tags/$REF"
+    file="ems-$REF.tar.gz"
+    curl -fsSL "$REPO_URL/releases/download/$REF/$file" -o "$work/$file"
+    curl -fsSL "$REPO_URL/releases/download/$REF/SHA256SUMS" -o "$work/SHA256SUMS"
+    want="$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$work/SHA256SUMS")"
+    if command -v sha256sum >/dev/null 2>&1; then
+      got="$(sha256sum "$work/$file" | cut -d' ' -f1)"
+    else
+      got="$(shasum -a 256 "$work/$file" | cut -d' ' -f1)"
+    fi
+    if [ -z "$want" ] || [ "$want" != "$got" ]; then
+      warn "The download does not match its checksum. Nothing was installed. Try again later."
+      exit 1
+    fi
   else
-    archive="refs/heads/$REF"
+    file="source.tar.gz"
+    curl -fsSL "$REPO_URL/archive/refs/heads/$REF.tar.gz" -o "$work/$file"
   fi
   mkdir -p "$TARGET"
-  curl -fsSL "$REPO_URL/archive/$archive.tar.gz" \
-    | tar -xz -C "$TARGET" --strip-components=1
+  tar -xzf "$work/$file" -C "$TARGET" --strip-components=1
+  rm -rf "$work"
 fi
 
 cd "$TARGET"
+# New installs get releases that have been out for a week (upgrade.sh --channel direct changes it).
+mkdir -p ems/data
+[ -f ems/data/update-channel ] || echo quiet > ems/data/update-channel
 say "Running the installer…"
 exec ./scripts/install.sh "$@"

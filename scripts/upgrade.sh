@@ -17,13 +17,16 @@
 #   • *.local.yaml / secrets.yaml / .env when present
 #
 # What it does
-#   1. Back up config (+ local secrets) under ems/data/upgrade-backups/<timestamp>/
+#   1. Back up config (+ local secrets), the database and the built dashboard under
+#      ems/data/upgrade-backups/<timestamp>/ (database copies: the newest two are kept)
 #   2. Update code (check out the latest release tag, or tarball) without clobbering that config
 #      — if the working tree has staged/unstaged tracked edits (e.g. a dirty
 #        scripts/upgrade.sh), stash or backup them first so ff-only merge can proceed,
 #        then restore/report leftovers. Never discards live config.yaml or ems/data/.
 #   3. Restore operator config.yaml; verify arming keys did not drift to mock
 #   4. Rebuild dashboard + sync Python env + restart LaunchAgent / systemd --user
+#   5. When the new version does not build or start: put the previous version back and start it
+#      (the database too, but only when the new version had already changed its schema)
 #
 # Flags
 #   --dry-run       Show the plan (backup path, pull/tar, restore, restart); change nothing
@@ -32,6 +35,10 @@
 #                   (operator values always win; rewrites yaml and drops comments)
 #   --ref REF       Install this release tag (e.g. v0.2.0) or branch instead of the latest release
 #   --branch NAME   Follow a branch (e.g. main) instead of releases: git fetch + ff-only merge
+#   --channel NAME  quiet: only releases that have been out for 7 days; direct: the newest release.
+#                   Remembered for the next upgrade. New installs start on quiet, installs from
+#                   before this option stay on direct. --ref and --branch ignore it.
+#   --no-db-backup  Skip the database copy (not enough disk space)
 #   --foreground    Passed through to install.sh
 #   --no-start      Alias of --no-restart (install.sh compatible)
 #
@@ -44,7 +51,11 @@
 # Tests:  uv run pytest ems/tests/test_upgrade_preserve.py
 set -euo pipefail
 
-REPO_URL="https://github.com/jeroenniesen/EnergyManagementSystem"
+REPO_URL="${EMS_REPO_URL:-https://github.com/jeroenniesen/EnergyManagementSystem}"
+RELEASES_API="${EMS_RELEASES_API:-https://api.github.com/repos/jeroenniesen/EnergyManagementSystem/releases}"
+QUIET_DAYS=7
+CHANNEL=""
+DB_BACKUP=1
 BRANCH="main"
 # What to install: "" = the latest stable release tag (default); a tag (vX.Y.Z) or a branch name
 # otherwise. A value that looks like a version tag is installed as a release; anything else is
@@ -53,6 +64,7 @@ REF="${EMS_REF:-}"
 DRY_RUN=0
 NO_RESTART=0
 MERGE_KEYS=0
+FOREGROUND=0
 INSTALL_ARGS=()
 # Dirty-tree autostash state — always set so `set -u` is safe even when unused.
 DIRTY_STASH_CREATED=0
@@ -65,7 +77,7 @@ warn() { printf '\033[1;33m! %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,45p' "$0" | sed 's/^# \?//'
+  sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \?//'
   exit 0
 }
 
@@ -75,7 +87,10 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1 ;;
     --no-restart|--no-start) NO_RESTART=1 ;;
     --merge-keys) MERGE_KEYS=1 ;;
-    --foreground) INSTALL_ARGS+=(--foreground) ;;
+    --foreground) FOREGROUND=1; INSTALL_ARGS+=(--foreground) ;;
+    --no-db-backup) DB_BACKUP=0 ;;
+    --channel) [ $# -ge 2 ] || die "--channel requires quiet or direct"; CHANNEL="$2"; shift ;;
+    --channel=*) CHANNEL="${1#--channel=}" ;;
     --branch|--ref)
       [ $# -ge 2 ] || die "$1 requires a value"
       REF="$2"
@@ -170,18 +185,186 @@ BACKUP_ROOT="$DATA_DIR/upgrade-backups"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="$BACKUP_ROOT/$TS"
 
+CHANNEL_FILE="$DATA_DIR/update-channel"
+CHANNEL_GIVEN="$CHANNEL"
+if [ -z "$CHANNEL" ] && [ -f "$CHANNEL_FILE" ]; then
+  CHANNEL="$(tr -d '[:space:]' < "$CHANNEL_FILE")"
+fi
+CHANNEL="${CHANNEL:-direct}"
+case "$CHANNEL" in
+  quiet|direct) ;;
+  *) die "Unknown channel '$CHANNEL': use --channel quiet or --channel direct" ;;
+esac
+
 case "$MODE" in
-  release) say "Upgrade target: $TARGET  (latest release)" ;;
+  release) say "Upgrade target: $TARGET  (latest release, channel $CHANNEL)" ;;
   tag)     say "Upgrade target: $TARGET  (release $REF)" ;;
   *)       say "Upgrade target: $TARGET  (branch=${BRANCH})" ;;
 esac
 [ "$DRY_RUN" = 1 ] && say "Dry-run — no files will change, no service restart"
 
+# The install's own Python when it is there, else the system's. Standard library only.
+run_python() {
+  if [ -x "$TARGET/.venv/bin/python" ]; then
+    "$TARGET/.venv/bin/python" "$@"
+  else
+    python3 "$@"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # 1. Backup
 # ---------------------------------------------------------------------------
+# The first `key: value` with this key in config.yaml, without quotes and comment.
+yaml_value() {
+  sed -nE "s/^[[:space:]]+$1:[[:space:]]*(.*)$/\1/p" "$CONFIG" 2>/dev/null | head -n 1 \
+    | sed -E 's/[[:space:]]+#.*$//; s/^["'"'"']//; s/["'"'"'][[:space:]]*$//; s/[[:space:]]+$//'
+}
+
+# Where EMS keeps its database: EMS_DB_PATH, else history.db_path in config.yaml (like ems/config.py).
+DB="${EMS_DB_PATH:-}"
+[ -n "$DB" ] || DB="$(yaml_value db_path)"
+DB="${DB:-ems/data/ems.sqlite}"
+case "$DB" in /*) ;; *) DB="$TARGET/$DB" ;; esac
+
+# A consistent copy of the live database, for when the new version changes it and then fails.
+backup_database() {
+  if [ "$DB_BACKUP" = 0 ]; then
+    return 0
+  fi
+  if [ ! -s "$DB" ]; then
+    warn "No database at $DB, so there is nothing to copy"
+    return 0
+  fi
+  # Older copies first: they may be what fills the disk. The newest one stays.
+  local old
+  # shellcheck disable=SC2012  # names are our own timestamps
+  ls -1d "$BACKUP_ROOT"/*/ems.sqlite 2>/dev/null | sort -r | tail -n +2 \
+    | while IFS= read -r old; do rm -f "$old"; done || true
+  local need free
+  need=$(( $(wc -c < "$DB") / 1024 + 1 ))
+  free="$(df -Pk "$DATA_DIR" | awk 'NR==2 {print $4}')"
+  if [ "$free" -lt $(( need * 2 + 512000 )) ]; then
+    die "Not enough free disk space for a safe upgrade: $(( free / 1024 )) MB free, $(( (need * 2 + 512000) / 1024 )) MB needed.
+  Nothing was changed. Free some space, or upgrade without a database copy: --no-db-backup"
+  fi
+  say "Copying the database..."
+  if run_python - "$DB" "$BACKUP_DIR/ems.sqlite" <<'PY'
+import sqlite3
+import sys
+
+source = sqlite3.connect(sys.argv[1], timeout=30)
+try:
+    source.execute("SELECT count(*) FROM sqlite_master")
+except sqlite3.DatabaseError as exc:
+    print(f"  {exc}", file=sys.stderr)
+    raise SystemExit(3)
+source.execute("VACUUM INTO ?", (sys.argv[2],))
+PY
+  then
+    ok "Database copied to $BACKUP_DIR/ems.sqlite"
+  else
+    rm -f "$BACKUP_DIR/ems.sqlite"
+    die "The database could not be copied, so this upgrade could not be undone. Nothing was changed.
+  Check it with: scripts/verify_backup.py. To upgrade anyway: --no-db-backup"
+  fi
+}
+
+# What a rollback needs besides config and database.
+PREV_SHA=""
+PREV_BRANCH=""
+backup_code() {
+  if [ -d "$TARGET/.git" ] && command -v git >/dev/null 2>&1; then
+    PREV_SHA="$(git rev-parse HEAD)"
+    PREV_BRANCH="$(git symbolic-ref --quiet --short HEAD || true)"
+    echo "previous_sha=$PREV_SHA" >> "$BACKUP_DIR/MANIFEST.txt"
+    git diff --binary HEAD -- . ':(exclude)config.yaml' > "$BACKUP_DIR/local-changes.patch" || true
+  else
+    ( cd "$TARGET" && tar -czf "$BACKUP_DIR/code.tar.gz" \
+        --exclude=./ems/data --exclude=./.venv --exclude=./.tools --exclude=./.git \
+        --exclude=node_modules . )
+  fi
+  if [ -f "$TARGET/ems/web/static/dist/index.html" ]; then
+    cp -R "$TARGET/ems/web/static/dist" "$BACKUP_DIR/dist"
+    # Lets install.sh use this dashboard again without Node or a network.
+    if [ -f "$TARGET/scripts/frontend-hash.sh" ]; then
+      bash "$TARGET/scripts/frontend-hash.sh" > "$BACKUP_DIR/dist/.prebuilt" || rm -f "$BACKUP_DIR/dist/.prebuilt"
+    fi
+  fi
+}
+
+schema_version() {
+  run_python -c 'import sqlite3, sys
+print(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("PRAGMA user_version").fetchone()[0])' \
+    "$1" 2>/dev/null || echo unknown
+}
+
+stop_service() {
+  if [ "$(uname -s)" = "Darwin" ]; then
+    launchctl unload "$HOME/Library/LaunchAgents/com.jeroenniesen.ems.plist" 2>/dev/null || true
+  else
+    systemctl --user stop smart-energy-manager.service 2>/dev/null || true
+  fi
+}
+
+# Put the previous version back after a failed build or start. Best-effort per step: a half
+# restored install that starts is better than none, and every original stays in $BACKUP_DIR.
+roll_back() {
+  warn "The new version did not build or start. Putting the previous version back..."
+  if [ "$NO_RESTART" = 0 ]; then stop_service; fi
+  if [ -n "$PREV_SHA" ]; then
+    if [ -n "$PREV_BRANCH" ]; then
+      git checkout --quiet --force -B "$PREV_BRANCH" "$PREV_SHA" || return 1
+    else
+      git checkout --quiet --force --detach "$PREV_SHA" || return 1
+    fi
+    if [ -s "$BACKUP_DIR/local-changes.patch" ]; then
+      git apply --whitespace=nowarn "$BACKUP_DIR/local-changes.patch" \
+        || warn "Your local code changes were not put back; they are in $BACKUP_DIR/local-changes.patch"
+    fi
+  else
+    # Files the new version added to the dashboard sources would make install.sh rebuild it.
+    rm -rf "$TARGET/ems/web/frontend/src"
+    tar -xzf "$BACKUP_DIR/code.tar.gz" -C "$TARGET" || return 1
+  fi
+  cp -p "$BACKUP_DIR/config.yaml" "$CONFIG" 2>/dev/null || true
+  if [ -d "$BACKUP_DIR/dist" ]; then
+    rm -rf "$TARGET/ems/web/static/dist"
+    cp -R "$BACKUP_DIR/dist" "$TARGET/ems/web/static/dist"
+  fi
+  if [ "$NO_RESTART" = 0 ] && [ -f "$BACKUP_DIR/ems.sqlite" ] \
+     && [ "$(schema_version "$DB")" != "$(schema_version "$BACKUP_DIR/ems.sqlite")" ]; then
+    warn "The new version had changed the database: putting back the copy from before the upgrade"
+    local part
+    for part in "" -wal -shm; do
+      if [ -f "$DB$part" ]; then mv "$DB$part" "$BACKUP_DIR/ems.after-failed-upgrade.sqlite$part"; fi
+    done
+    cp -p "$BACKUP_DIR/ems.sqlite" "$DB" || return 1
+  fi
+  # An older install.sh only asks localhost, and calls EMS on another address (web.bind) down.
+  run_install || { [ "$NO_RESTART" = 0 ] && ems_answers; }
+}
+
+ems_answers() {
+  local port bind
+  port="$(yaml_value port)"
+  bind="${EMS_WEB_BIND:-}"
+  [ -n "$bind" ] || bind="$(yaml_value bind)"
+  case "$bind" in ""|0.0.0.0|::) return 1 ;; *:*) bind="[$bind]" ;; esac
+  curl -gfsS --max-time 5 "http://$bind:${port:-8080}/health/live" >/dev/null 2>&1
+}
+
+run_install() {
+  if [ ${#INSTALL_ARGS[@]} -gt 0 ]; then
+    ./scripts/install.sh "${INSTALL_ARGS[@]}"
+  else
+    ./scripts/install.sh
+  fi
+}
+
 backup_files() {
   mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR"  # config, tokens and the whole history
   local manifest="$BACKUP_DIR/MANIFEST.txt"
   {
     echo "ems_upgrade_backup $TS"
@@ -215,8 +398,7 @@ backup_files() {
   done
   shopt -u nullglob
 
-  # Settings live in SQLite under ems/data — record presence; do not copy the DB by default
-  # (can be large / locked). Daily VACUUM backups already rotate under ems/data/backups/.
+  # Settings live in SQLite under ems/data — record presence (the copy is made below).
   if [ -d "$DATA_DIR" ]; then
     echo "data_dir=$DATA_DIR" >> "$manifest"
     if [ -f "$DATA_DIR/ems.sqlite" ]; then
@@ -231,6 +413,12 @@ backup_files() {
     mkdir -p "$DATA_DIR"
     echo "data_dir_created=1" >> "$manifest"
   fi
+
+  if [ -n "$CHANNEL_GIVEN" ]; then
+    printf '%s\n' "$CHANNEL" > "$CHANNEL_FILE"
+  fi
+  backup_database
+  backup_code
 
   if [ -f "$BACKUP_DIR/config.yaml" ]; then
     say "Pre-upgrade arming:"
@@ -253,8 +441,8 @@ if [ "$DRY_RUN" = 1 ]; then
     fi
   else
     case "$MODE" in
-      release) say "Would: download the latest release tarball and rsync excluding config.yaml + ems/data" ;;
-      tag)     say "Would: download tarball refs/tags/$REF and rsync excluding config.yaml + ems/data" ;;
+      release) say "Would: download the latest release package, check it against SHA256SUMS and copy it without config.yaml + ems/data" ;;
+      tag)     say "Would: download the release package $REF, check it against SHA256SUMS and copy it without config.yaml + ems/data" ;;
       *)       say "Would: download tarball refs/heads/${BRANCH} and rsync excluding config.yaml + ems/data" ;;
     esac
   fi
@@ -439,10 +627,24 @@ latest_local_release_tag() {
     | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
 }
 
-# Newest stable release from GitHub (for installs without git): follow the /releases/latest
+# Newest stable release from GitHub (for installs without git, and for the quiet channel: a tag does
+# not tell when its release came out). Quiet: from the list of releases. Direct: follow the /releases/latest
 # redirect, which needs no API token and no JSON parser. Empty when no release is published.
 latest_remote_release_tag() {
   local url tag
+  if [ "$CHANNEL" = "quiet" ]; then
+    curl -fsSL "$RELEASES_API?per_page=100" 2>/dev/null | run_python -c 'import json, re, sys
+from datetime import datetime, timedelta, timezone
+before = datetime.now(timezone.utc) - timedelta(days=int(sys.argv[1]))
+tags = [
+    r["tag_name"] for r in json.load(sys.stdin)
+    if not r["draft"] and not r["prerelease"]
+    and re.fullmatch(r"v\d+\.\d+\.\d+", r["tag_name"])
+    and datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")) <= before
+]
+print(max(tags, key=lambda t: [int(p) for p in t[1:].split(".")], default=""))' "$QUIET_DAYS" 2>/dev/null || true
+    return 0
+  fi
   url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest" 2>/dev/null || true)"
   tag="${url##*/tag/}"
   if [ "$tag" != "$url" ] && is_version_tag "$tag"; then
@@ -499,7 +701,15 @@ update_via_git() {
     git fetch --tags --force origin
     local tag="$REF"
     if [ "$MODE" = "release" ]; then
-      tag="$(latest_local_release_tag)"
+      if [ "$CHANNEL" = "quiet" ]; then
+        tag="$(latest_remote_release_tag)"
+      else
+        tag="$(latest_local_release_tag)"
+      fi
+    fi
+    if [ -z "$tag" ] && [ "$CHANNEL" = "quiet" ]; then
+      ok "No release has been out for $QUIET_DAYS days yet, or the list could not be read: rebuilding only"
+      return 0
     fi
     if [ -n "$tag" ]; then
       git rev-parse -q --verify "refs/tags/${tag}" >/dev/null \
@@ -562,28 +772,73 @@ update_via_git() {
   restore_dirty_tree_after_merge
 }
 
+# True when release tag $1 is older than $2.
+older_release() {
+  local a="${1#v}" b="${2#v}"
+  [ "$a" != "$b" ] || return 1
+  if [ "${a%%-*}" = "${b%%-*}" ]; then
+    # 1.2.0-rc.1 comes before 1.2.0; two pre-releases of the same version are not compared.
+    [ "$a" != "${a%%-*}" ] && [ "$b" = "${b%%-*}" ]
+    return
+  fi
+  [ "$(printf '%s\n%s\n' "${a%%-*}" "${b%%-*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${a%%-*}" ]
+}
+
+# Download the package that belongs to a release and check it against its SHA256SUMS.
+download_release() {
+  local tag="$1" dest="$2" file="ems-$1.tar.gz" base="$REPO_URL/releases/download/$1" want got
+  say "Downloading release ${tag} (git unavailable)..."
+  curl -fsSL "$base/$file" -o "$dest/$file" && curl -fsSL "$base/SHA256SUMS" -o "$dest/SHA256SUMS" \
+    || die "Could not download release ${tag}. Nothing was changed. See $REPO_URL/releases"
+  want="$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$dest/SHA256SUMS")"
+  if command -v sha256sum >/dev/null 2>&1; then
+    got="$(sha256sum "$dest/$file" | cut -d' ' -f1)"
+  else
+    got="$(shasum -a 256 "$dest/$file" | cut -d' ' -f1)"
+  fi
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    die "The download of release ${tag} does not match its checksum. Nothing was changed. Try again later."
+  fi
+  ok "Checksum of $file is correct"
+  mkdir "$dest/tree"
+  tar -xzf "$dest/$file" -C "$dest/tree" --strip-components=1
+}
+
 update_via_tarball() {
-  local archive="refs/heads/${BRANCH}"
+  local tag="" work tmp
   if [ "$MODE" = "tag" ]; then
-    archive="refs/tags/${REF}"
+    tag="$REF"
   elif [ "$MODE" = "release" ]; then
-    local tag
     tag="$(latest_remote_release_tag)"
-    if [ -n "$tag" ]; then
-      archive="refs/tags/${tag}"
-    else
-      warn "No release has been published yet — downloading ${BRANCH} instead"
+    if [ -z "$tag" ] && [ "$CHANNEL" = "quiet" ]; then
+      ok "No release has been out for $QUIET_DAYS days yet, or the list could not be read: rebuilding only"
+      return 0
+    fi
+    if [ -n "$tag" ] && [ -f "$TARGET/RELEASE" ] \
+       && older_release "$tag" "$(tr -d '[:space:]' < "$TARGET/RELEASE")"; then
+      warn "This install is already newer than ${tag}: keeping its code"
+      return 0
     fi
   fi
-  say "Downloading ${archive#refs/*/} (git unavailable) — excluding config.yaml + ems/data…"
-  local tmp
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/ems-upgrade.XXXXXX")"
-  curl -fsSL "$REPO_URL/archive/${archive}.tar.gz" \
-    | tar -xz -C "$tmp" --strip-components=1
+  work="$(mktemp -d "${TMPDIR:-/tmp}/ems-upgrade.XXXXXX")"
+  tmp="$work/tree"
+  if [ -n "$tag" ]; then
+    download_release "$tag" "$work"
+  else
+    if [ "$MODE" = "release" ]; then
+      warn "No release has been published yet — downloading ${BRANCH} instead"
+    fi
+    say "Downloading ${BRANCH} (git unavailable)..."
+    mkdir "$tmp"
+    curl -fsSL "$REPO_URL/archive/refs/heads/${BRANCH}.tar.gz" | tar -xz -C "$tmp" --strip-components=1
+  fi
 
+  # Sources that a release removed would stay behind and make the prebuilt dashboard look stale.
+  if [ -d "$tmp/ems/web/frontend/src" ]; then rm -rf "$TARGET/ems/web/frontend/src"; fi
   side_step_config
   if command -v rsync >/dev/null 2>&1; then
-    rsync -a \
+    # --checksum: by default rsync skips a file of the same size and time, such as VERSION.
+    rsync -a --checksum \
       --exclude config.yaml \
       --exclude ems/data/ \
       --exclude .git/ \
@@ -605,7 +860,7 @@ update_via_tarball() {
     cp -p "$tmp/config.yaml" "$UPSTREAM_STARTER"
   fi
   restore_operator_config
-  rm -rf "$tmp"
+  rm -rf "$work"
 }
 
 if [ -d "$TARGET/.git" ] && command -v git >/dev/null 2>&1; then
@@ -648,16 +903,25 @@ fi
 chmod +x "$TARGET/scripts/install.sh" "$TARGET/scripts/upgrade.sh" \
   "$TARGET/scripts/upgrade_preserve.py" 2>/dev/null || true
 
-if [ "$NO_RESTART" = 1 ]; then
-  say "Updating install without restart…"
-  ./scripts/install.sh "${INSTALL_ARGS[@]}"
-  ok "Code updated. Config backup: $BACKUP_DIR
+if [ "$FOREGROUND" = 1 ]; then
+  # Runs until Ctrl-C, so its exit says nothing about the upgrade: no automatic rollback here.
+  exec ./scripts/install.sh "${INSTALL_ARGS[@]}"
+fi
+
+[ "$NO_RESTART" = 1 ] && say "Updating install without restart…" || say "Rebuilding + restarting service…"
+if run_install; then
+  if [ "$NO_RESTART" = 1 ]; then
+    ok "Code updated. Config backup: $BACKUP_DIR
   Start/restart when ready: ./scripts/install.sh   or   ./scripts/restart.sh"
+  fi
   exit 0
 fi
 
-say "Rebuilding + restarting service…"
-if [ ${#INSTALL_ARGS[@]} -gt 0 ]; then
-  exec ./scripts/install.sh "${INSTALL_ARGS[@]}"
+if roll_back; then
+  die "The upgrade failed. The previous version is back$([ "$NO_RESTART" = 1 ] || echo " and running").
+  What went wrong is shown above and in $DATA_DIR/server.log. Backup: $BACKUP_DIR"
 fi
-exec ./scripts/install.sh
+die "The upgrade failed, and the previous version could not be started either.
+  Your settings and history are safe in: $BACKUP_DIR
+  Check $DATA_DIR/server.log, then run ./scripts/install.sh. Until EMS runs again the battery keeps
+  its last mode: check it in the Indevolt app."

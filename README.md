@@ -54,6 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem
 # plan only:            ./scripts/upgrade.sh --dry-run
 # a specific release:   ./scripts/upgrade.sh --ref v0.1.0
 # development (main):   ./scripts/upgrade.sh --branch main
+# wait a week first:    ./scripts/upgrade.sh --channel quiet   (--channel direct: newest at once)
 ```
 
 `upgrade.sh` **backs up** `config.yaml` (and any `*.local.yaml` / `secrets.yaml`) under
@@ -61,7 +62,8 @@ curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem
 (git checkout, or a release tarball without git; never backwards),
 **restores your operator `config.yaml`**, verifies live arming keys did not drift back to the
 tracked `mock` / `dry_run: true` starter, then rebuilds and restarts the LaunchAgent or
-`systemd --user` service. Runtime Settings in `ems/data/` (SQLite) are never touched by the
+`systemd --user` service. When the new version does not build or start, the previous version is put
+back. Runtime Settings in `ems/data/` (SQLite) are copied first and never touched by the
 pull/tarball. See `scripts/upgrade.sh --help`, [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [docs/releasing.md](docs/releasing.md) for the version scheme.
 
