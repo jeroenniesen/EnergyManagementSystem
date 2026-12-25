@@ -40,7 +40,8 @@ test("personal cards persist, and history is requested only when opened", async 
   await decisions.getByRole("button", {name:"Geschiedenis sluiten"}).click();
   await expect(day.getByText("Reserve 15%")).toHaveCount(0);
   await editor.click();
-  await day.locator(".day-editor > button").click();
+  await expect(day.getByRole("button", { name: /Uiterlijk van mijn huis/ })).toBeVisible();
+  await day.getByRole("button", { name: "Herstel standaard", exact: true }).click();
   await expect(cards.first()).toHaveAttribute("data-day","decisions");
   await expect(cards).toHaveCount(4);
   expect(await day.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
