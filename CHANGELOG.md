@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-25
+
 - Check your home battery or departure goal from iPhone, Apple Watch, Siri
   and widgets. Follow a goal on the Lock Screen or Dynamic Island. Cable
   reminders can be postponed once and are checked again before delivery.
