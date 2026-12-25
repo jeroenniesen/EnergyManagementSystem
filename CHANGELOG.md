@@ -5,26 +5,6 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
-## [0.41.0] - 2026-12-24
-
-- Today lets you adjust laundry advice for a day or remember weekday and weekend
-  routines on this device. The personal estimate uses grid prices for one wash.
-  The original solar-aware advice remains available.
-- See how last hour's home use compares with similar days, excluding car charging.
-  Extra battery costs include a breakdown of grid costs and wear when measured.
-- Personalise the house, paint and car in My home on the web or iPhone. The
-  original illustration stays the default. Appearance never changes a device.
-- Car shows whether a comparison was recorded before charging and what to check
-  when it was missed. Explore earlier departures without changing Tibber. The
-  installation check separates usable readings from comparable departures.
-
-- The dashboard and its pages open faster. EMS sends compressed files, and
-  your browser keeps them until the next update.
-- EMS keeps responding when your battery is offline, and a control round no
-  longer runs out of time while waiting for it.
-- EMS checks the whole database once a day instead of on every refresh. If it
-  finds damage, you get a notification and your existing backups are kept.
-- Selecting a time on the home timeline no longer moves the page.
 - Under Manage > System you can download a backup of all your data and restore
   an earlier one. After a restore EMS only watches until you switch control
   back on. Users and paired phones stay as they are.
@@ -49,6 +29,27 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   already stored keep their amounts.
 - Manage > System shows how many errors EMS caught per part, so a source that
   keeps failing is easier to find.
+
+## [0.41.0] - 2026-12-24
+
+- Today lets you adjust laundry advice for a day or remember weekday and weekend
+  routines on this device. The personal estimate uses grid prices for one wash.
+  The original solar-aware advice remains available.
+- See how last hour's home use compares with similar days, excluding car charging.
+  Extra battery costs include a breakdown of grid costs and wear when measured.
+- Personalise the house, paint and car in My home on the web or iPhone. The
+  original illustration stays the default. Appearance never changes a device.
+- Car shows whether a comparison was recorded before charging and what to check
+  when it was missed. Explore earlier departures without changing Tibber. The
+  installation check separates usable readings from comparable departures.
+
+- The dashboard and its pages open faster. EMS sends compressed files, and
+  your browser keeps them until the next update.
+- EMS keeps responding when your battery is offline, and a control round no
+  longer runs out of time while waiting for it.
+- EMS checks the whole database once a day instead of on every refresh. If it
+  finds damage, you get a notification and your existing backups are kept.
+- Selecting a time on the home timeline no longer moves the page.
 
 ## [0.40.0] - 2026-12-24
 

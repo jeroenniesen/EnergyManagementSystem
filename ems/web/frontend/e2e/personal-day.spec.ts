@@ -1,4 +1,4 @@
-import {expect,test} from "@playwright/test";
+import { expect, test } from "./test";
 
 test("appearance preview, cancellation and a personal late day never change control",async({page})=>{
   const writes:string[]=[];
