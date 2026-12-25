@@ -50,7 +50,7 @@ private struct PaintedLayer: View {
     }
 }
 
-private struct CarPaint: View {
+struct CarPaint: View {
     let art: PersonalArt
     var body: some View {
         if let car = PaintedLayer.layer("auto-\(art.size)") {
@@ -59,7 +59,7 @@ private struct CarPaint: View {
     }
 }
 
-private struct ResidenceImage: View {
+struct ResidenceImage: View {
     let art: PersonalArt
     let phase: SkyPhase
     let includeCar: Bool

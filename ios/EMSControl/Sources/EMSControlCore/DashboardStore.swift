@@ -155,6 +155,9 @@ public final class DashboardStore {
             // it's expired anyway, and leaving it there is exactly the fuel the token-paste fallback
             // (ConnectionView.connectWithToken) could otherwise read and mis-treat as an access token.
             authFailed = true
+            widgetConfig.clear()
+            widgetSnapshotCache.clear()
+            requestWidgetTimelineReload()
             if let client, client.token?.isEmpty == false { try? credentialStore.deleteToken(for: client.baseURL) }
             self.client = nil
             snapshot = nil
@@ -308,7 +311,10 @@ public final class DashboardStore {
         }
     }
 
+    public var goalScope: String { widgetConfig.goalScope ?? widgetConfig.newGoalScope() }
+
     private func resetForRemoteChange() {
+        widgetConfig.newGoalScope()
         invalidateLiveSession()
         connectionRevision &+= 1
         client = nil
@@ -408,6 +414,7 @@ public final class DashboardStore {
             try credentialStore.saveToken(token, for: client.baseURL)
         }
         guard let widgetAccessToken, !widgetAccessToken.isEmpty else {
+            widgetConfig.newGoalScope()
             // No token here is known to be a dedicated access token — never mirror an
             // interactive/session token to the widget. Still clear leftover demo widget state so
             // a live reconnect does not keep a DEMO badge (#256 / Grok Medium 1).

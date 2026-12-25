@@ -768,6 +768,18 @@ class ControlService:
                 pass  # leave cache (incl. soc_at) unchanged so SoC can age to unknown
             return self._ctx.sample_cache["sample"]
 
+    def soc_timing(self, sample) -> dict[str, str]:
+        """Only timestamp the actual observed sample. A cached fallback is not a reading."""
+        with self._ctx.sample_lock:
+            observation = self._ctx.sample_cache.get("house_observation")
+            if observation is None or sample is not observation[0] or "soc" not in observation[2]:
+                return {}
+            stamp = observation[1]
+        return {
+            "soc_observed_at": stamp.isoformat(),
+            "soc_valid_until": (stamp + timedelta(seconds=self._sample_max_age_s())).isoformat(),
+        }
+
     def current_soc(self, now: datetime) -> float | None:
         """Live SoC percent, or None when SoC was never fresh or is past max age (#134).
 

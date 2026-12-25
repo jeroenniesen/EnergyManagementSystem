@@ -8022,6 +8022,8 @@ def create_app(
             "live_writing_state": writing_state,
             "dev_mode": dev_mode,
             "soc_pct": raw.soc_pct,
+            **control.soc_timing(raw),
+            "home_time_zone": str(site_tz),
             "grid_power_w": raw.grid_power_w,
             "solar_power_w": raw.solar_power_w,
             "battery_power_w": raw.battery_power_w,

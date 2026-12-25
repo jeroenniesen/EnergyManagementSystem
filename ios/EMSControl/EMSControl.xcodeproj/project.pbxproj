@@ -12,99 +12,107 @@
 		022C3F5AE75E9FFB6CCA9005 /* DemoModeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06EC1C3C24D57B8D8236CC2F /* DemoModeUITests.swift */; };
 		03BCFFC4E5ACF67ED5DA059F /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257B061EB9A96671DDB32DC5 /* InsightsView.swift */; };
 		042F4F18CFE0650AA449CAAC /* InsightsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */; };
-		20B5452810D2B68CBA053502 /* BatteryCycles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C14E6532CBB7D0220B54528 /* BatteryCycles.swift */; };
-		07A415C31B1713A75D4D7FA1 /* SinceInstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = C237699746107D3807A415C3 /* SinceInstall.swift */; };
-		31A5CC28CFD99AB7950A701E /* BatteryControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = D294DEA869A575D331A5CC28 /* BatteryControl.swift */; };
-		8E082194F4C6A532E7761D6A /* BatteryDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38A6AAA79E90531BABB89EEC /* BatteryDay.swift */; };
-		B3C423E6865E282FFEFA704C /* HouseholdPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C0E05151887F86A5409865 /* HouseholdPlan.swift */; };
 		04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */; };
 		05D133F57321EB8D44BDAED3 /* PushModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CA1BE6EC241811C4F93B46 /* PushModels.swift */; };
 		09F6ED871C4835B8457D1C3A /* PushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */; };
 		0D0F6681CE829F1EC4356E68 /* EMSControlCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0D87044D1DD83D7B05AC4069 /* EMSTimelineProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00226AD26ECD7A7800E34475 /* EMSTimelineProvider.swift */; };
+		11119459688BCC6D49D9BC7E /* GoalReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE9CE76FF99C0449FBCA338E /* GoalReading.swift */; };
 		11FA1C3B8004F5455745065D /* DemoModeScreenshotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A17B5A033323A32A33889C /* DemoModeScreenshotsUITests.swift */; };
 		1289F96686329B86E3B2D58A /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D67C23D760E95D0FF0683E03 /* NotificationService.swift */; };
 		145FB2DA6CB9ACB0352B4CED /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B9061823F17E42906990E53 /* NotificationsView.swift */; };
 		15F7E1D2E299E702BCF34E68 /* DemoDataStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3699F1E6706AE136B68AB1C8 /* DemoDataStore.swift */; };
-		1A13A3975BE7484B3E9D2185 /* ISOTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC5EEC3A04E938FD71E41C8 /* ISOTimestamp.swift */; };
-		211D0CD0F3242A3EF71BD8AE /* demo-dashboard.json in Resources */ = {isa = PBXBuildFile; fileRef = 0888EA444AB57461568AD1F4 /* demo-dashboard.json */; };
-		3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */; };
-		4721E13236179397CD0A8943 /* CarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C474902F0FBA9F9478CE8D /* CarView.swift */; };
 		1703B77ADEEB089F633558D8 /* InstallationCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */; };
+		1A13A3975BE7484B3E9D2185 /* ISOTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC5EEC3A04E938FD71E41C8 /* ISOTimestamp.swift */; };
+		1D68E7E37A81A7AAA8368CC3 /* HouseLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */; };
+		211D0CD0F3242A3EF71BD8AE /* demo-dashboard.json in Resources */ = {isa = PBXBuildFile; fileRef = 0888EA444AB57461568AD1F4 /* demo-dashboard.json */; };
+		241460DB6AFE291B3E794282 /* EMSWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D6FEAF7ABCFCFEEE2B54596 /* EMSWatch.swift */; };
+		2F8E6325FA86868A630B7E58 /* AppleQueries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7162BCBAC814B21EF3D1472F /* AppleQueries.swift */; };
+		3008882C09EC637B4F195BC7 /* HomeWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3720D07EB12CB671478119B7 /* HomeWeek.swift */; };
+		3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */; };
+		3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */; };
+		3FBEA0D0087548D5E4C988E9 /* BatteryOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716232216B24CA0C82B2306F /* BatteryOptions.swift */; };
+		41ED2C120D648DDE6D92AB55 /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B6AFE03F0143496B3B870F0 /* MyDayView.swift */; };
+		442B906D5940DE7FE3EB1059 /* DayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 870CA4AA397E949A3DF0D614 /* DayLayout.swift */; };
+		4721E13236179397CD0A8943 /* CarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C474902F0FBA9F9478CE8D /* CarView.swift */; };
 		47540E41529D561F9824A439 /* FailureCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */; };
 		4B351738F06D0BB6B022CC2D /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D3B16B76FC1CFD5E7268D3F /* AppLinks.swift */; };
 		4E695D73A60245B409F24E62 /* ActivityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */; };
 		51B466CD33164832C83EA6F1 /* DashboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 851FDA73182D3541A3039A9A /* DashboardStore.swift */; };
+		5447B436A087A63FBD5B4D8F /* PersonalAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */; };
 		54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 378862CC33548C4C96596B8A /* ConnectionView.swift */; };
+		57693960BA94E7AE6E3530CD /* SinceInstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1E94787F16EC56873E934F /* SinceInstall.swift */; };
 		58F3D814DBFE8DE2988FC32A /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922974D3E5EFAB723E1B86D9 /* ChatView.swift */; };
 		5D3E676405A9AC5E9B819120 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D90E4C3625F5CBBBB665180 /* Theme.swift */; };
 		698CD74EBDDB68BA314B03CA /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */; };
 		6ABBD0D9A473B2FFFEBAF5D1 /* RemotePairingLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B3250B55167BE32E154B36 /* RemotePairingLink.swift */; };
+		6C15880FA16DF2E614D62E11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FF14FB96C4A912B750E39AD /* Assets.xcassets */; };
+		6E22422D8D2D7CEE1FE1900D /* TibberVehicleSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */; };
+		715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */; };
 		71EE4BF19B1AE73BBF143945 /* WidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3115F953EFDB46663E1E7408 /* WidgetSupport.swift */; };
 		729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */; };
 		7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D934C791ABD074D7BA3D403E /* Localizable.xcstrings */; };
-		76ABF2D1AF12E76FCA0F984E /* SeriesGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */; };
 		741190FE96810D0D5A747EAA /* EnergyFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C28A4CA67178C482D0DF641 /* EnergyFlow.swift */; };
-		B71190FE96810D0D5A747EAA /* HomeWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = B728A4CA67178C482D0DF641 /* HomeWeek.swift */; };
+		76ABF2D1AF12E76FCA0F984E /* SeriesGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */; };
 		7803F39C51A24A96E54556FB /* NotificationsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44D90E919EBD89422A67BCB /* NotificationsStore.swift */; };
 		787676AAC65CC3EFD9FF0E54 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB11B9536D721D347D9429D /* ActivityView.swift */; };
 		7E7073E900977C467AD6C209 /* ServerDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033DDC49ECE87F18564D3288 /* ServerDiscovery.swift */; };
 		7E7EC9CB9EF6D3C23CB1E1FF /* EMSWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81C65C37F0360A3E36856B3C /* EMSWidgetBundle.swift */; };
 		7ED57FD8F0CB38047F37B3A0 /* RemoteCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4B10C1760242F0C737769BC /* RemoteCredentialStore.swift */; };
 		869F6EB25417A0F2A4D2613A /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13253B7C77956C58739FA336 /* Models.swift */; };
-		08302D70584F42559E702181 /* DayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD936FCCEDAD46E9A64C740C /* DayLayout.swift */; };
+		8BF1701D790C85F7AEA48325 /* PersonalArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */; };
 		8D0B21A731D261A512DA1AC7 /* EMSWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 14BCF6378F4A63CC1232715D /* EMSWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8E082194F4C6A532E7761D6A /* BatteryDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38A6AAA79E90531BABB89EEC /* BatteryDay.swift */; };
+		8E21B7AD508136AE8C18105C /* GoalWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F526A7AAE343680ACB1466E /* GoalWidgets.swift */; };
+		92EE020A154464068964AAEC /* GoalReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE9CE76FF99C0449FBCA338E /* GoalReading.swift */; };
 		93CC80AA8A26D6C53AD09D0E /* PushSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */; };
 		985E8A35FAD5CF8BC3EBE885 /* EMSControlCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */; };
 		9908C4681030278030B40738 /* RemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B096AF2DC054E9AAAF3DDAE2 /* RemoteTransport.swift */; };
 		9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */; };
-		11274EECCCAF96FD47724B8D /* home in Resources */ = {isa = PBXBuildFile; fileRef = A3A03E10B38D10E32B9F07DF /* home */; };
 		A108F815783F024235F8BAD5 /* RelayPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC150CB402532C294181B2E /* RelayPush.swift */; };
 		A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE34CB449C6E2540E29A004B /* NotificationsModels.swift */; };
 		A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E410739D2A3710496D0625 /* DashboardView.swift */; };
-		45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A941161F704741AAA5292F /* MyDayView.swift */; };
-		5447B436A087A63FBD5B4D8F /* PersonalAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */; };
-		8BF1701D790C85F7AEA48325 /* PersonalArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */; };
-		B8162F772EE641AE9F641C4A /* HomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8A941161F704741AAA5292F /* HomeGuide.swift */; };
-		C9162F772EE641AE9F641C4A /* WeekReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9A941161F704741AAA5292F /* WeekReview.swift */; };
-		FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */; };
-		715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */; };
-		FE798E8F41F9BB658DC98D17 /* GoalProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */; };
-		CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */; };
 		A6051AC0D594B0A546FEC823 /* DashboardFailureState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB935CCB5A775854090C566 /* DashboardFailureState.swift */; };
 		A93F94C222669DFBD1867493 /* demo-explainer.json in Resources */ = {isa = PBXBuildFile; fileRef = A447D414CC4B7CC4F68D91D0 /* demo-explainer.json */; };
 		A9D364C633E4B45CE88CE158 /* DecisionReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = C09418F4FB7664B14B1A0C2F /* DecisionReason.swift */; };
+		AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8C844305CCE0EEA69787FC /* HouseView.swift */; };
 		ABEA3E681AE7D352D642E1D5 /* EMSNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E1DCD5DFC70422A3331F77B2 /* EMSNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B1C9A8640321DD1AA1C7D313 /* ServerAddressValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10928FD46649449E9D7A9F3 /* ServerAddressValidator.swift */; };
+		B222E451A3E6A4EA04488E39 /* InstallationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */; };
+		B33F31AD3948E3A5762F04E1 /* AppleGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FDF8C9A73F28D1BF2DCF949 /* AppleGoals.swift */; };
+		B3C423E6865E282FFEFA704C /* HouseholdPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C0E05151887F86A5409865 /* HouseholdPlan.swift */; };
 		B7109E1C1495CC63CB7C22ED /* RemotePairingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15AC3E66B5C4797BE7AABE2 /* RemotePairingClient.swift */; };
 		B73C5305189929545FF315BF /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC6937650BBFD71CE57B8BF5 /* ChatStore.swift */; };
 		B89A9A0ED173E773CA085069 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */; };
 		BAD69EE4B7F6EA2D7C312AD8 /* DeviceSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60153F7EB03F79FE37AFDBB6 /* DeviceSigner.swift */; };
+		BC05BD105601527C9F2B6326 /* home in Resources */ = {isa = PBXBuildFile; fileRef = D4F710EBBEA1BE9B750C2549 /* home */; };
+		BDA2EE32E2640ECBB50DFBFF /* WeekReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BDFD5D41206CDFD8CF23401 /* WeekReview.swift */; };
 		C32DD176D4AC4B7979994319 /* KeychainCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F931E1AEC5676B6174B3A76F /* KeychainCredentialStore.swift */; };
 		C9F13CEE37D770D72BFECADC /* demo-faq.json in Resources */ = {isa = PBXBuildFile; fileRef = E720AFC468AEF7CC68D269FB /* demo-faq.json */; };
 		CC8670A0DCBE3C785F2F6EB0 /* PushAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */; };
 		CD16B10097A0B8BFE39572F4 /* RemoteAccessSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0764BBE9AAE8A80903D3E5C /* RemoteAccessSession.swift */; };
+		CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */; };
 		CE05537D943C4DEF4E95F80E /* demo-chat.json in Resources */ = {isa = PBXBuildFile; fileRef = 994E14FBDEF1C0F89AC9E28C /* demo-chat.json */; };
+		CFD89E9A9D9BE3F37A3A056A /* HomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 166B720E544AB4ACCD6CB509 /* HomeGuide.swift */; };
 		CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */; };
-		AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8C844305CCE0EEA69787FC /* HouseView.swift */; };
-		E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0AC2E7317FE30511BC284A /* InstallationView.swift */; };
-		6E22422D8D2D7CEE1FE1900D /* TibberVehicleSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */; };
-		3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */; };
 		D26583CB40FD4B9525AF4F6A /* CarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE8E5DCF24A00DA770185CB /* CarStore.swift */; };
+		D94C3A5247D057E7C6290C40 /* BatteryCycles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54AB657EE686EE367CCF2BA1 /* BatteryCycles.swift */; };
 		E005E8BEA27D7DC28E23E898 /* HomeAwayRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */; };
+		E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0AC2E7317FE30511BC284A /* InstallationView.swift */; };
+		E0DA7A2C8B6C3EB494D435D4 /* EMSWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 35DDD06ED37A639F246ED047 /* EMSWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */; };
 		E4324AC3E37934CFA4C5AE74 /* CarTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666215802737C6356279F9E7 /* CarTab.swift */; };
 		EDDA8DBD9BE38004CAF9859F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */; };
 		EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720F711D71B00AC0F6976700 /* APIClient.swift */; };
-		1D68E7E37A81A7AAA8368CC3 /* HouseLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */; };
-		B222E451A3E6A4EA04488E39 /* InstallationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */; };
-		3FBEA0D0087548D5E4C988E9 /* BatteryOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716232216B24CA0C82B2306F /* BatteryOptions.swift */; };
 		EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CB1980979D24B5EA49FBE4 /* AppShellView.swift */; };
 		EFA5ACD0736F79C893952204 /* RelayPushStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28B8670ED00B514825EF50B /* RelayPushStore.swift */; };
 		F12A214859CA412E4E23CA7E /* RemoteFailures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B96560A3831F68E7CEF17C52 /* RemoteFailures.swift */; };
 		F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */; };
 		F2D27A4EC4B79AF392325A49 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */; };
 		F9D6B9F8ED1B8F823AE35213 /* EMSWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCEB78668E11698B72193C5B /* EMSWidgetViews.swift */; };
+		FB42784B74F78185245BCF10 /* GoalProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714CC8E5A77D9E1D83E62F81 /* GoalProgressView.swift */; };
+		FBFC5C0984238D4BC9D55124 /* BatteryControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0708495B1DE5E991AB8DF8BC /* BatteryControl.swift */; };
+		FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */; };
 		FF2E27B3E205F138D4DE7C8B /* NotificationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */; };
 /* End PBXBuildFile section */
 
@@ -129,6 +137,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = D99448F1F17CA649D8252AD6;
 			remoteInfo = EMSControl;
+		};
+		58780592AEA075D4ED3E9E01 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0E967F17294F64F826481382 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1928B07EE55CDA1D93BD41FB;
+			remoteInfo = EMSWatch;
 		};
 		5BE434F50C0360EB9A4C5D6E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -177,6 +192,17 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A86E665BB21EE37F171A2BE1 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				E0DA7A2C8B6C3EB494D435D4 /* EMSWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -185,102 +211,109 @@
 		00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityStore.swift; sourceTree = "<group>"; };
 		033DDC49ECE87F18564D3288 /* ServerDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerDiscovery.swift; sourceTree = "<group>"; };
 		06EC1C3C24D57B8D8236CC2F /* DemoModeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeUITests.swift; sourceTree = "<group>"; };
+		0708495B1DE5E991AB8DF8BC /* BatteryControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryControl.swift; sourceTree = "<group>"; };
 		0888EA444AB57461568AD1F4 /* demo-dashboard.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-dashboard.json"; sourceTree = "<group>"; };
 		13253B7C77956C58739FA336 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
-		BD936FCCEDAD46E9A64C740C /* DayLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayLayout.swift; sourceTree = "<group>"; };
 		14BCF6378F4A63CC1232715D /* EMSWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = EMSWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		166B720E544AB4ACCD6CB509 /* HomeGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeGuide.swift; sourceTree = "<group>"; };
 		19B3250B55167BE32E154B36 /* RemotePairingLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePairingLink.swift; sourceTree = "<group>"; };
+		1B6AFE03F0143496B3B870F0 /* MyDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
 		1D3B16B76FC1CFD5E7268D3F /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
 		24CB1980979D24B5EA49FBE4 /* AppShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellView.swift; sourceTree = "<group>"; };
 		257B061EB9A96671DDB32DC5 /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
 		25C474902F0FBA9F9478CE8D /* CarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarView.swift; sourceTree = "<group>"; };
-		F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationCheckView.swift; sourceTree = "<group>"; };
+		26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TibberVehicleSettings.swift; sourceTree = "<group>"; };
 		29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouter.swift; sourceTree = "<group>"; };
 		2B9061823F17E42906990E53 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
+		2C0AC2E7317FE30511BC284A /* InstallationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationView.swift; sourceTree = "<group>"; };
 		2CC150CB402532C294181B2E /* RelayPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPush.swift; sourceTree = "<group>"; };
 		2DC5EEC3A04E938FD71E41C8 /* ISOTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISOTimestamp.swift; sourceTree = "<group>"; };
 		2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailureCopy.swift; sourceTree = "<group>"; };
+		2FDF8C9A73F28D1BF2DCF949 /* AppleGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleGoals.swift; sourceTree = "<group>"; };
 		3115F953EFDB46663E1E7408 /* WidgetSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSupport.swift; sourceTree = "<group>"; };
 		34964B0AB73A0E2AEB2C4350 /* EMSControl.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EMSControl.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		35DDD06ED37A639F246ED047 /* EMSWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EMSWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3699F1E6706AE136B68AB1C8 /* DemoDataStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDataStore.swift; sourceTree = "<group>"; };
+		3720D07EB12CB671478119B7 /* HomeWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWeek.swift; sourceTree = "<group>"; };
 		378862CC33548C4C96596B8A /* ConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionView.swift; sourceTree = "<group>"; };
+		38A6AAA79E90531BABB89EEC /* BatteryDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDay.swift; sourceTree = "<group>"; };
+		3BDFD5D41206CDFD8CF23401 /* WeekReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekReview.swift; sourceTree = "<group>"; };
 		3CB11B9536D721D347D9429D /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreachableFailureBanner.swift; sourceTree = "<group>"; };
 		47CA1BE6EC241811C4F93B46 /* PushModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushModels.swift; sourceTree = "<group>"; };
 		4D90E4C3625F5CBBBB665180 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		54AB657EE686EE367CCF2BA1 /* BatteryCycles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryCycles.swift; sourceTree = "<group>"; };
 		587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		5C28A4CA67178C482D0DF641 /* EnergyFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyFlow.swift; sourceTree = "<group>"; };
+		5F1E94787F16EC56873E934F /* SinceInstall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SinceInstall.swift; sourceTree = "<group>"; };
 		60153F7EB03F79FE37AFDBB6 /* DeviceSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSigner.swift; sourceTree = "<group>"; };
 		62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = EMSControlCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoViewport.swift; sourceTree = "<group>"; };
 		6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesGeometry.swift; sourceTree = "<group>"; };
-		5C28A4CA67178C482D0DF641 /* EnergyFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyFlow.swift; sourceTree = "<group>"; };
-		B728A4CA67178C482D0DF641 /* HomeWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWeek.swift; sourceTree = "<group>"; };
 		666215802737C6356279F9E7 /* CarTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarTab.swift; sourceTree = "<group>"; };
 		66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushSettingsSection.swift; sourceTree = "<group>"; };
+		688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyHomeView.swift; sourceTree = "<group>"; };
 		6945AC6CBCB3CA4B93980458 /* EMSWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EMSWidget.entitlements; sourceTree = "<group>"; };
 		6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushAppDelegate.swift; sourceTree = "<group>"; };
 		6DB935CCB5A775854090C566 /* DashboardFailureState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardFailureState.swift; sourceTree = "<group>"; };
-		720F711D71B00AC0F6976700 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
-		A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseLayout.swift; sourceTree = "<group>"; };
-		AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationSettings.swift; sourceTree = "<group>"; };
+		714CC8E5A77D9E1D83E62F81 /* GoalProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalProgressView.swift; sourceTree = "<group>"; };
 		716232216B24CA0C82B2306F /* BatteryOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryOptions.swift; sourceTree = "<group>"; };
+		7162BCBAC814B21EF3D1472F /* AppleQueries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleQueries.swift; sourceTree = "<group>"; };
+		720F711D71B00AC0F6976700 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		78E410739D2A3710496D0625 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
-		90A941161F704741AAA5292F /* MyDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
-		AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalAdvice.swift; sourceTree = "<group>"; };
-		A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalArt.swift; sourceTree = "<group>"; };
-		B8A941161F704741AAA5292F /* HomeGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeGuide.swift; sourceTree = "<group>"; };
-		C9A941161F704741AAA5292F /* WeekReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekReview.swift; sourceTree = "<group>"; };
-		B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDaySheet.swift; sourceTree = "<group>"; };
-		DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdPlanView.swift; sourceTree = "<group>"; };
-		B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalProgressView.swift; sourceTree = "<group>"; };
-		688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyHomeView.swift; sourceTree = "<group>"; };
 		7AE8E5DCF24A00DA770185CB /* CarStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarStore.swift; sourceTree = "<group>"; };
+		7F526A7AAE343680ACB1466E /* GoalWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalWidgets.swift; sourceTree = "<group>"; };
 		81C65C37F0360A3E36856B3C /* EMSWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSWidgetBundle.swift; sourceTree = "<group>"; };
 		851FDA73182D3541A3039A9A /* DashboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardStore.swift; sourceTree = "<group>"; };
+		870CA4AA397E949A3DF0D614 /* DayLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayLayout.swift; sourceTree = "<group>"; };
 		89A17B5A033323A32A33889C /* DemoModeScreenshotsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeScreenshotsUITests.swift; sourceTree = "<group>"; };
 		8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTimelineReloader.swift; sourceTree = "<group>"; };
 		922974D3E5EFAB723E1B86D9 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		93334206BA35A14EC4153324 /* EMSControl.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EMSControl.entitlements; sourceTree = "<group>"; };
 		994E14FBDEF1C0F89AC9E28C /* demo-chat.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-chat.json"; sourceTree = "<group>"; };
+		9D6FEAF7ABCFCFEEE2B54596 /* EMSWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSWatch.swift; sourceTree = "<group>"; };
+		9D8C844305CCE0EEA69787FC /* HouseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseView.swift; sourceTree = "<group>"; };
+		9FF14FB96C4A912B750E39AD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A0764BBE9AAE8A80903D3E5C /* RemoteAccessSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAccessSession.swift; sourceTree = "<group>"; };
 		A28B8670ED00B514825EF50B /* RelayPushStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPushStore.swift; sourceTree = "<group>"; };
 		A447D414CC4B7CC4F68D91D0 /* demo-explainer.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-explainer.json"; sourceTree = "<group>"; };
+		A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalArt.swift; sourceTree = "<group>"; };
 		A516714D923D0B43BA82A7CA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseLayout.swift; sourceTree = "<group>"; };
+		AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationSettings.swift; sourceTree = "<group>"; };
 		AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsStore.swift; sourceTree = "<group>"; };
-		9C14E6532CBB7D0220B54528 /* BatteryCycles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryCycles.swift; sourceTree = "<group>"; };
-		C237699746107D3807A415C3 /* SinceInstall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SinceInstall.swift; sourceTree = "<group>"; };
-		D294DEA869A575D331A5CC28 /* BatteryControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryControl.swift; sourceTree = "<group>"; };
-		38A6AAA79E90531BABB89EEC /* BatteryDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDay.swift; sourceTree = "<group>"; };
-		D0C0E05151887F86A5409865 /* HouseholdPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdPlan.swift; sourceTree = "<group>"; };
+		AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalAdvice.swift; sourceTree = "<group>"; };
 		B096AF2DC054E9AAAF3DDAE2 /* RemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTransport.swift; sourceTree = "<group>"; };
+		B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryDaySheet.swift; sourceTree = "<group>"; };
 		B96560A3831F68E7CEF17C52 /* RemoteFailures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFailures.swift; sourceTree = "<group>"; };
 		BC6937650BBFD71CE57B8BF5 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
 		BE34CB449C6E2540E29A004B /* NotificationsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsModels.swift; sourceTree = "<group>"; };
+		BE9CE76FF99C0449FBCA338E /* GoalReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalReading.swift; sourceTree = "<group>"; };
 		C09418F4FB7664B14B1A0C2F /* DecisionReason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecisionReason.swift; sourceTree = "<group>"; };
 		C10928FD46649449E9D7A9F3 /* ServerAddressValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddressValidator.swift; sourceTree = "<group>"; };
 		C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		A3A03E10B38D10E32B9F07DF /* home */ = {isa = PBXFileReference; lastKnownFileType = folder; name = home; path = ../../ems/web/frontend/src/assets/home; sourceTree = SOURCE_ROOT; };
 		C44D90E919EBD89422A67BCB /* NotificationsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsStore.swift; sourceTree = "<group>"; };
 		C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D0C0E05151887F86A5409865 /* HouseholdPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdPlan.swift; sourceTree = "<group>"; };
 		D4304FB3B9D7F5077BAD1404 /* EMSNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EMSNotificationService.entitlements; sourceTree = "<group>"; };
+		D4F710EBBEA1BE9B750C2549 /* home */ = {isa = PBXFileReference; lastKnownFileType = folder; name = home; path = ../../ems/web/frontend/src/assets/home; sourceTree = SOURCE_ROOT; };
 		D5C3728ED813644C31452466 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D67C23D760E95D0FF0683E03 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		9D8C844305CCE0EEA69787FC /* HouseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseView.swift; sourceTree = "<group>"; };
-		2C0AC2E7317FE30511BC284A /* InstallationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationView.swift; sourceTree = "<group>"; };
-		26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TibberVehicleSettings.swift; sourceTree = "<group>"; };
-		E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryProgramView.swift; sourceTree = "<group>"; };
 		D934C791ABD074D7BA3D403E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdPlanView.swift; sourceTree = "<group>"; };
 		DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
 		DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSControlApp.swift; sourceTree = "<group>"; };
 		E15AC3E66B5C4797BE7AABE2 /* RemotePairingClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePairingClient.swift; sourceTree = "<group>"; };
 		E1DCD5DFC70422A3331F77B2 /* EMSNotificationService.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = EMSNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryProgramView.swift; sourceTree = "<group>"; };
 		E720AFC468AEF7CC68D269FB /* demo-faq.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-faq.json"; sourceTree = "<group>"; };
 		EF375253F30C14F1CEE19648 /* EMSControlUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EMSControlUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F4B10C1760242F0C737769BC /* RemoteCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCredentialStore.swift; sourceTree = "<group>"; };
+		F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationCheckView.swift; sourceTree = "<group>"; };
 		F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAwayRouter.swift; sourceTree = "<group>"; };
 		F931E1AEC5676B6174B3A76F /* KeychainCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCredentialStore.swift; sourceTree = "<group>"; };
 		FCEB78668E11698B72193C5B /* EMSWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMSWidgetViews.swift; sourceTree = "<group>"; };
@@ -332,6 +365,7 @@
 				6945AC6CBCB3CA4B93980458 /* EMSWidget.entitlements */,
 				81C65C37F0360A3E36856B3C /* EMSWidgetBundle.swift */,
 				FCEB78668E11698B72193C5B /* EMSWidgetViews.swift */,
+				7F526A7AAE343680ACB1466E /* GoalWidgets.swift */,
 				A516714D923D0B43BA82A7CA /* Info.plist */,
 				587BFBDA81A9130B8B4CAAD1 /* Localizable.xcstrings */,
 				C9BC38018F31F080573338FD /* PrivacyInfo.xcprivacy */,
@@ -342,11 +376,20 @@
 		20FA0B9670A929F1CAA46D80 = {
 			isa = PBXGroup;
 			children = (
+				5844548F4A362A87273E7CB6 /* ems-phase-58 */,
 				11C4C229488C3DFDC0FAC6EF /* Resources */,
 				CE893D1AEC75C12BD3BC34F8 /* Sources */,
 				4E6C62CD5B2C3E447FB9F210 /* Tests */,
 				CD134DA6A092DCF6C535ECDF /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		34495B17E71CB48B961D9120 /* frontend */ = {
+			isa = PBXGroup;
+			children = (
+				D616AE35AA150D85212D8367 /* src */,
+			);
+			path = frontend;
 			sourceTree = "<group>";
 		};
 		38F2FED56B6A4FF6B8908150 /* EMSControlUITests */ = {
@@ -363,30 +406,33 @@
 			children = (
 				00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */,
 				720F711D71B00AC0F6976700 /* APIClient.swift */,
-				A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */,
-				AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */,
-				716232216B24CA0C82B2306F /* BatteryOptions.swift */,
+				2FDF8C9A73F28D1BF2DCF949 /* AppleGoals.swift */,
 				1D3B16B76FC1CFD5E7268D3F /* AppLinks.swift */,
+				0708495B1DE5E991AB8DF8BC /* BatteryControl.swift */,
+				54AB657EE686EE367CCF2BA1 /* BatteryCycles.swift */,
+				38A6AAA79E90531BABB89EEC /* BatteryDay.swift */,
+				716232216B24CA0C82B2306F /* BatteryOptions.swift */,
 				7AE8E5DCF24A00DA770185CB /* CarStore.swift */,
 				666215802737C6356279F9E7 /* CarTab.swift */,
 				BC6937650BBFD71CE57B8BF5 /* ChatStore.swift */,
 				6DB935CCB5A775854090C566 /* DashboardFailureState.swift */,
 				851FDA73182D3541A3039A9A /* DashboardStore.swift */,
+				870CA4AA397E949A3DF0D614 /* DayLayout.swift */,
 				C09418F4FB7664B14B1A0C2F /* DecisionReason.swift */,
 				3699F1E6706AE136B68AB1C8 /* DemoDataStore.swift */,
 				60153F7EB03F79FE37AFDBB6 /* DeviceSigner.swift */,
+				5C28A4CA67178C482D0DF641 /* EnergyFlow.swift */,
 				2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */,
+				BE9CE76FF99C0449FBCA338E /* GoalReading.swift */,
 				F73039AF85EF10DF47699560 /* HomeAwayRouter.swift */,
-				AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */,
-				9C14E6532CBB7D0220B54528 /* BatteryCycles.swift */,
-				C237699746107D3807A415C3 /* SinceInstall.swift */,
-				D294DEA869A575D331A5CC28 /* BatteryControl.swift */,
-				38A6AAA79E90531BABB89EEC /* BatteryDay.swift */,
+				3720D07EB12CB671478119B7 /* HomeWeek.swift */,
 				D0C0E05151887F86A5409865 /* HouseholdPlan.swift */,
+				A97F9BC1B5310E3F2AB5C6B1 /* HouseLayout.swift */,
+				AE96D50A9EC3DC4FEC64185B /* InsightsStore.swift */,
+				AC6B4EE3759652FE45D6A603 /* InstallationSettings.swift */,
 				2DC5EEC3A04E938FD71E41C8 /* ISOTimestamp.swift */,
 				F931E1AEC5676B6174B3A76F /* KeychainCredentialStore.swift */,
 				13253B7C77956C58739FA336 /* Models.swift */,
-				BD936FCCEDAD46E9A64C740C /* DayLayout.swift */,
 				BE34CB449C6E2540E29A004B /* NotificationsModels.swift */,
 				C44D90E919EBD89422A67BCB /* NotificationsStore.swift */,
 				A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */,
@@ -400,10 +446,9 @@
 				19B3250B55167BE32E154B36 /* RemotePairingLink.swift */,
 				B096AF2DC054E9AAAF3DDAE2 /* RemoteTransport.swift */,
 				6489F114C4BCA73DEAF39933 /* SeriesGeometry.swift */,
-				5C28A4CA67178C482D0DF641 /* EnergyFlow.swift */,
-				B728A4CA67178C482D0DF641 /* HomeWeek.swift */,
 				C10928FD46649449E9D7A9F3 /* ServerAddressValidator.swift */,
 				033DDC49ECE87F18564D3288 /* ServerDiscovery.swift */,
+				5F1E94787F16EC56873E934F /* SinceInstall.swift */,
 				4D90E4C3625F5CBBBB665180 /* Theme.swift */,
 				3115F953EFDB46663E1E7408 /* WidgetSupport.swift */,
 			);
@@ -418,49 +463,75 @@
 			path = Tests;
 			sourceTree = "<group>";
 		};
+		56E0B3A26E9F21EC73475E95 /* EMSWatch */ = {
+			isa = PBXGroup;
+			children = (
+				9FF14FB96C4A912B750E39AD /* Assets.xcassets */,
+				9D6FEAF7ABCFCFEEE2B54596 /* EMSWatch.swift */,
+			);
+			path = EMSWatch;
+			sourceTree = "<group>";
+		};
+		5844548F4A362A87273E7CB6 /* ems-phase-58 */ = {
+			isa = PBXGroup;
+			children = (
+				D78B0AEED77B94737F22D34A /* ems */,
+			);
+			name = "ems-phase-58";
+			path = ../..;
+			sourceTree = "<group>";
+		};
 		7A0F099619ACAF2BCBBB4207 /* EMSControlApp */ = {
 			isa = PBXGroup;
 			children = (
 				3CB11B9536D721D347D9429D /* ActivityView.swift */,
+				7162BCBAC814B21EF3D1472F /* AppleQueries.swift */,
 				24CB1980979D24B5EA49FBE4 /* AppShellView.swift */,
 				C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */,
-				A3A03E10B38D10E32B9F07DF /* home */,
+				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
+				E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */,
 				25C474902F0FBA9F9478CE8D /* CarView.swift */,
-				F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */,
 				922974D3E5EFAB723E1B86D9 /* ChatView.swift */,
 				378862CC33548C4C96596B8A /* ConnectionView.swift */,
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
-				90A941161F704741AAA5292F /* MyDayView.swift */,
-				AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */,
-				A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */,
-				B8A941161F704741AAA5292F /* HomeGuide.swift */,
-				C9A941161F704741AAA5292F /* WeekReview.swift */,
-				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
-				DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */,
-				B2BCA63AEA2DD46340769317 /* GoalProgressView.swift */,
-				688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */,
 				6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */,
 				93334206BA35A14EC4153324 /* EMSControl.entitlements */,
 				DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */,
+				688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */,
+				714CC8E5A77D9E1D83E62F81 /* GoalProgressView.swift */,
+				166B720E544AB4ACCD6CB509 /* HomeGuide.swift */,
+				DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */,
+				9D8C844305CCE0EEA69787FC /* HouseView.swift */,
 				001C06DC7E770182FD4B1DBB /* Info.plist */,
 				D86D7B54E89CBB7628B9A4D7 /* InfoPlist.xcstrings */,
 				257B061EB9A96671DDB32DC5 /* InsightsView.swift */,
+				F5800ED731E72EA7612F6AF2 /* InstallationCheckView.swift */,
+				2C0AC2E7317FE30511BC284A /* InstallationView.swift */,
 				D934C791ABD074D7BA3D403E /* Localizable.xcstrings */,
+				1B6AFE03F0143496B3B870F0 /* MyDayView.swift */,
 				29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */,
 				2B9061823F17E42906990E53 /* NotificationsView.swift */,
+				AED398AD6BAAF28DB9F586D9 /* PersonalAdvice.swift */,
+				A4C1FD56F8C5D2E82DDE2784 /* PersonalArt.swift */,
 				C29A56A2AA2FCDB54F5C870D /* PrivacyInfo.xcprivacy */,
 				6D794DB418AD6C839EDC2900 /* PushAppDelegate.swift */,
 				DE02E99BAC32E7DE3D6EF79D /* PushRegistration.swift */,
 				66D9AB007934D28D8CBC1B6D /* PushSettingsSection.swift */,
 				D8D66C2A3F09E4F8B07BA96B /* SettingsView.swift */,
-				9D8C844305CCE0EEA69787FC /* HouseView.swift */,
-				2C0AC2E7317FE30511BC284A /* InstallationView.swift */,
 				26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */,
-				E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */,
 				3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */,
+				3BDFD5D41206CDFD8CF23401 /* WeekReview.swift */,
 				8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */,
 			);
 			path = EMSControlApp;
+			sourceTree = "<group>";
+		};
+		C5CD980158A3C0F40A244A91 /* web */ = {
+			isa = PBXGroup;
+			children = (
+				34495B17E71CB48B961D9120 /* frontend */,
+			);
+			path = web;
 			sourceTree = "<group>";
 		};
 		CD134DA6A092DCF6C535ECDF /* Products */ = {
@@ -470,6 +541,7 @@
 				62C0D3FEB8DD96AF4F3CAD8C /* EMSControlCore.framework */,
 				EF375253F30C14F1CEE19648 /* EMSControlUITests.xctest */,
 				E1DCD5DFC70422A3331F77B2 /* EMSNotificationService.appex */,
+				35DDD06ED37A639F246ED047 /* EMSWatch.app */,
 				14BCF6378F4A63CC1232715D /* EMSWidget.appex */,
 			);
 			name = Products;
@@ -481,9 +553,34 @@
 				7A0F099619ACAF2BCBBB4207 /* EMSControlApp */,
 				3A701C06A9893D6080B34E77 /* EMSControlCore */,
 				DC8BFCC8A9196B3395141207 /* EMSNotificationService */,
+				56E0B3A26E9F21EC73475E95 /* EMSWatch */,
 				144482D884C4B75BB45EEB5F /* EMSWidget */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		D616AE35AA150D85212D8367 /* src */ = {
+			isa = PBXGroup;
+			children = (
+				D7C65A27A69E8810916FE66C /* assets */,
+			);
+			path = src;
+			sourceTree = "<group>";
+		};
+		D78B0AEED77B94737F22D34A /* ems */ = {
+			isa = PBXGroup;
+			children = (
+				C5CD980158A3C0F40A244A91 /* web */,
+			);
+			path = ems;
+			sourceTree = "<group>";
+		};
+		D7C65A27A69E8810916FE66C /* assets */ = {
+			isa = PBXGroup;
+			children = (
+				D4F710EBBEA1BE9B750C2549 /* home */,
+			);
+			path = assets;
 			sourceTree = "<group>";
 		};
 		DC8BFCC8A9196B3395141207 /* EMSNotificationService */ = {
@@ -499,6 +596,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		1928B07EE55CDA1D93BD41FB /* EMSWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C82A052A751EAB6D6AB8480 /* Build configuration list for PBXNativeTarget "EMSWatch" */;
+			buildPhases = (
+				9079B935F6D8DF027F3568C0 /* Sources */,
+				4B0927ACDD74004F9689C5B4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = EMSWatch;
+			packageProductDependencies = (
+			);
+			productName = EMSWatch;
+			productReference = 35DDD06ED37A639F246ED047 /* EMSWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 		2ABADC3354F0EE1A72EEF101 /* EMSWidget */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 2A653E1C3B72FF9EFB1BCCB4 /* Build configuration list for PBXNativeTarget "EMSWidget" */;
@@ -564,6 +679,7 @@
 				1DF8A3BF7328DA16881FF7A6 /* Frameworks */,
 				4D78FEE1D55C23BE23CE2BCF /* Embed Foundation Extensions */,
 				3CE141FFF79C793D50114E91 /* Embed Frameworks */,
+				A86E665BB21EE37F171A2BE1 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
@@ -571,6 +687,7 @@
 				3EF4BCF1AFC484D6CD7993BB /* PBXTargetDependency */,
 				347F4568BC440CF7A06CA5EE /* PBXTargetDependency */,
 				2E5A439CEDDEEB408BCFA7CB /* PBXTargetDependency */,
+				E633CBBB10351D15A3EBA097 /* PBXTargetDependency */,
 			);
 			name = EMSControl;
 			packageProductDependencies = (
@@ -607,6 +724,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					1928B07EE55CDA1D93BD41FB = {
+						DevelopmentTeam = C32G3GV975;
+					};
 					2ABADC3354F0EE1A72EEF101 = {
 						DevelopmentTeam = C32G3GV975;
 						ProvisioningStyle = Automatic;
@@ -645,12 +765,21 @@
 				D99448F1F17CA649D8252AD6 /* EMSControl */,
 				2ABADC3354F0EE1A72EEF101 /* EMSWidget */,
 				FA0AF93460BCF30B01501B4C /* EMSNotificationService */,
+				1928B07EE55CDA1D93BD41FB /* EMSWatch */,
 				82A961705956DE73FF37BDCD /* EMSControlUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		4B0927ACDD74004F9689C5B4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6C15880FA16DF2E614D62E11 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		7F6149FD56EA5DB49D8F234E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -673,7 +802,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */,
-				11274EECCCAF96FD47724B8D /* home in Resources */,
 				F2D27A4EC4B79AF392325A49 /* InfoPlist.xcstrings in Resources */,
 				7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */,
 				04B675AEAA6CC693F51243AB /* PrivacyInfo.xcprivacy in Resources */,
@@ -681,6 +809,7 @@
 				211D0CD0F3242A3EF71BD8AE /* demo-dashboard.json in Resources */,
 				A93F94C222669DFBD1867493 /* demo-explainer.json in Resources */,
 				C9F13CEE37D770D72BFECADC /* demo-faq.json in Resources */,
+				BC05BD105601527C9F2B6326 /* home in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -694,6 +823,7 @@
 				0D87044D1DD83D7B05AC4069 /* EMSTimelineProvider.swift in Sources */,
 				7E7EC9CB9EF6D3C23CB1E1FF /* EMSWidgetBundle.swift in Sources */,
 				F9D6B9F8ED1B8F823AE35213 /* EMSWidgetViews.swift in Sources */,
+				8E21B7AD508136AE8C18105C /* GoalWidgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -703,6 +833,15 @@
 			files = (
 				11FA1C3B8004F5455745065D /* DemoModeScreenshotsUITests.swift in Sources */,
 				022C3F5AE75E9FFB6CCA9005 /* DemoModeUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9079B935F6D8DF027F3568C0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				241460DB6AFE291B3E794282 /* EMSWatch.swift in Sources */,
+				11119459688BCC6D49D9BC7E /* GoalReading.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -719,31 +858,34 @@
 			buildActionMask = 2147483647;
 			files = (
 				EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */,
-				1D68E7E37A81A7AAA8368CC3 /* HouseLayout.swift in Sources */,
-				B222E451A3E6A4EA04488E39 /* InstallationSettings.swift in Sources */,
-				3FBEA0D0087548D5E4C988E9 /* BatteryOptions.swift in Sources */,
 				4E695D73A60245B409F24E62 /* ActivityStore.swift in Sources */,
 				4B351738F06D0BB6B022CC2D /* AppLinks.swift in Sources */,
+				B33F31AD3948E3A5762F04E1 /* AppleGoals.swift in Sources */,
+				FBFC5C0984238D4BC9D55124 /* BatteryControl.swift in Sources */,
+				D94C3A5247D057E7C6290C40 /* BatteryCycles.swift in Sources */,
+				8E082194F4C6A532E7761D6A /* BatteryDay.swift in Sources */,
+				3FBEA0D0087548D5E4C988E9 /* BatteryOptions.swift in Sources */,
 				D26583CB40FD4B9525AF4F6A /* CarStore.swift in Sources */,
 				E4324AC3E37934CFA4C5AE74 /* CarTab.swift in Sources */,
 				B73C5305189929545FF315BF /* ChatStore.swift in Sources */,
 				A6051AC0D594B0A546FEC823 /* DashboardFailureState.swift in Sources */,
 				51B466CD33164832C83EA6F1 /* DashboardStore.swift in Sources */,
+				442B906D5940DE7FE3EB1059 /* DayLayout.swift in Sources */,
 				A9D364C633E4B45CE88CE158 /* DecisionReason.swift in Sources */,
 				15F7E1D2E299E702BCF34E68 /* DemoDataStore.swift in Sources */,
 				BAD69EE4B7F6EA2D7C312AD8 /* DeviceSigner.swift in Sources */,
+				741190FE96810D0D5A747EAA /* EnergyFlow.swift in Sources */,
 				47540E41529D561F9824A439 /* FailureCopy.swift in Sources */,
+				92EE020A154464068964AAEC /* GoalReading.swift in Sources */,
 				E005E8BEA27D7DC28E23E898 /* HomeAwayRouter.swift in Sources */,
+				3008882C09EC637B4F195BC7 /* HomeWeek.swift in Sources */,
+				1D68E7E37A81A7AAA8368CC3 /* HouseLayout.swift in Sources */,
+				B3C423E6865E282FFEFA704C /* HouseholdPlan.swift in Sources */,
 				1A13A3975BE7484B3E9D2185 /* ISOTimestamp.swift in Sources */,
 				042F4F18CFE0650AA449CAAC /* InsightsStore.swift in Sources */,
-				20B5452810D2B68CBA053502 /* BatteryCycles.swift in Sources */,
-				07A415C31B1713A75D4D7FA1 /* SinceInstall.swift in Sources */,
-				31A5CC28CFD99AB7950A701E /* BatteryControl.swift in Sources */,
-				8E082194F4C6A532E7761D6A /* BatteryDay.swift in Sources */,
-				B3C423E6865E282FFEFA704C /* HouseholdPlan.swift in Sources */,
+				B222E451A3E6A4EA04488E39 /* InstallationSettings.swift in Sources */,
 				C32DD176D4AC4B7979994319 /* KeychainCredentialStore.swift in Sources */,
 				869F6EB25417A0F2A4D2613A /* Models.swift in Sources */,
-				08302D70584F42559E702181 /* DayLayout.swift in Sources */,
 				A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */,
 				7803F39C51A24A96E54556FB /* NotificationsStore.swift in Sources */,
 				05D133F57321EB8D44BDAED3 /* PushModels.swift in Sources */,
@@ -756,10 +898,9 @@
 				6ABBD0D9A473B2FFFEBAF5D1 /* RemotePairingLink.swift in Sources */,
 				9908C4681030278030B40738 /* RemoteTransport.swift in Sources */,
 				76ABF2D1AF12E76FCA0F984E /* SeriesGeometry.swift in Sources */,
-				741190FE96810D0D5A747EAA /* EnergyFlow.swift in Sources */,
-				B71190FE96810D0D5A747EAA /* HomeWeek.swift in Sources */,
 				B1C9A8640321DD1AA1C7D313 /* ServerAddressValidator.swift in Sources */,
 				7E7073E900977C467AD6C209 /* ServerDiscovery.swift in Sources */,
+				57693960BA94E7AE6E3530CD /* SinceInstall.swift in Sources */,
 				5D3E676405A9AC5E9B819120 /* Theme.swift in Sources */,
 				71EE4BF19B1AE73BBF143945 /* WidgetSupport.swift in Sources */,
 			);
@@ -771,34 +912,35 @@
 			files = (
 				787676AAC65CC3EFD9FF0E54 /* ActivityView.swift in Sources */,
 				EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */,
+				2F8E6325FA86868A630B7E58 /* AppleQueries.swift in Sources */,
+				FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */,
+				3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */,
 				4721E13236179397CD0A8943 /* CarView.swift in Sources */,
-				1703B77ADEEB089F633558D8 /* InstallationCheckView.swift in Sources */,
 				58F3D814DBFE8DE2988FC32A /* ChatView.swift in Sources */,
 				54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */,
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
-				45162F772EE641AE9F641C4A /* MyDayView.swift in Sources */,
-				5447B436A087A63FBD5B4D8F /* PersonalAdvice.swift in Sources */,
-				8BF1701D790C85F7AEA48325 /* PersonalArt.swift in Sources */,
-				B8162F772EE641AE9F641C4A /* HomeGuide.swift in Sources */,
-				C9162F772EE641AE9F641C4A /* WeekReview.swift in Sources */,
-				FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */,
-				715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */,
-				FE798E8F41F9BB658DC98D17 /* GoalProgressView.swift in Sources */,
-				CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */,
 				E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */,
 				729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */,
+				CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */,
+				FB42784B74F78185245BCF10 /* GoalProgressView.swift in Sources */,
+				CFD89E9A9D9BE3F37A3A056A /* HomeGuide.swift in Sources */,
+				AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */,
+				715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */,
 				03BCFFC4E5ACF67ED5DA059F /* InsightsView.swift in Sources */,
+				1703B77ADEEB089F633558D8 /* InstallationCheckView.swift in Sources */,
+				E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */,
+				41ED2C120D648DDE6D92AB55 /* MyDayView.swift in Sources */,
 				FF2E27B3E205F138D4DE7C8B /* NotificationRouter.swift in Sources */,
 				145FB2DA6CB9ACB0352B4CED /* NotificationsView.swift in Sources */,
+				5447B436A087A63FBD5B4D8F /* PersonalAdvice.swift in Sources */,
+				8BF1701D790C85F7AEA48325 /* PersonalArt.swift in Sources */,
 				CC8670A0DCBE3C785F2F6EB0 /* PushAppDelegate.swift in Sources */,
 				09F6ED871C4835B8457D1C3A /* PushRegistration.swift in Sources */,
 				93CC80AA8A26D6C53AD09D0E /* PushSettingsSection.swift in Sources */,
 				CFDAE5E01BD52A55AF0DCD9D /* SettingsView.swift in Sources */,
-				AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */,
-				E05FFAF57FECC6A839EB527C /* InstallationView.swift in Sources */,
 				6E22422D8D2D7CEE1FE1900D /* TibberVehicleSettings.swift in Sources */,
-				3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */,
 				F1353BCF968E5BDD8B22A049 /* UnreachableFailureBanner.swift in Sources */,
+				BDA2EE32E2640ECBB50DFBFF /* WeekReview.swift in Sources */,
 				3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -835,6 +977,11 @@
 			isa = PBXTargetDependency;
 			target = BB6417FD6F2B09B0BC890CF0 /* EMSControlCore */;
 			targetProxy = EEF02E2E095BCAF14240DA02 /* PBXContainerItemProxy */;
+		};
+		E633CBBB10351D15A3EBA097 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1928B07EE55CDA1D93BD41FB /* EMSWatch */;
+			targetProxy = 58780592AEA075D4ED3E9E01 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -925,7 +1072,6 @@
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				RELAY_PUSH_KEYCHAIN_GROUP = "$(DEVELOPMENT_TEAM).$(EMS_APP_BUNDLE_IDENTIFIER).shared";
-				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
@@ -1028,6 +1174,48 @@
 			};
 			name = Debug;
 		};
+		5D079975B834A75EF49A64EE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = C32G3GV975;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = EMS;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(EMS_APP_BUNDLE_IDENTIFIER)";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMS_APP_BUNDLE_IDENTIFIER).watchkitapp";
+				PRODUCT_NAME = EMSWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		9E11DD20519E6D6654C5B61D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = C32G3GV975;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = EMS;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(EMS_APP_BUNDLE_IDENTIFIER)";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMS_APP_BUNDLE_IDENTIFIER).watchkitapp";
+				PRODUCT_NAME = EMSWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 		ACFE2092D254E68D50196F9F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1079,7 +1267,6 @@
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				RELAY_PUSH_KEYCHAIN_GROUP = "$(DEVELOPMENT_TEAM).$(EMS_APP_BUNDLE_IDENTIFIER).shared";
-				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
@@ -1154,8 +1341,8 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(EMS_APP_BUNDLE_IDENTIFIER)";
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -Wl,-stack_size,0xfc000";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMS_APP_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = EMSControl;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1240,6 +1427,15 @@
 			buildConfigurations = (
 				07249B60E39A804AE36E91EE /* Debug */,
 				DFEBD9C395A4BC6201A67592 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4C82A052A751EAB6D6AB8480 /* Build configuration list for PBXNativeTarget "EMSWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5D079975B834A75EF49A64EE /* Debug */,
+				9E11DD20519E6D6654C5B61D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

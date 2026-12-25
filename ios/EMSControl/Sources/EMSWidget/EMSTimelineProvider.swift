@@ -22,6 +22,7 @@ enum WidgetContent: Equatable {
 struct EMSEntry: TimelineEntry {
     let date: Date
     let content: WidgetContent
+    var expires: Date?
 }
 
 /// A URLSession-backed transport with a short timeout, so the widget times out fast instead of
@@ -76,7 +77,11 @@ struct EMSTimelineProvider: TimelineProvider {
         Task {
             let entry = await load(family: family)
             let next = Date().addingTimeInterval(Self.refreshInterval)
-            completion(Timeline(entries: [entry], policy: .after(next)))
+            var items = [entry]
+            if let expiry = entry.expires, expiry > entry.date {
+                items.append(EMSEntry(date: expiry, content: .unreachable))
+            }
+            completion(Timeline(entries: items, policy: .after(next)))
         }
     }
 
@@ -106,19 +111,17 @@ struct EMSTimelineProvider: TimelineProvider {
             return EMSEntry(date: Date(), content: .needsSetup)
         }
         do {
-            let data = try await fetch(config: config, family: family)
-            cache.save(data)
-            return EMSEntry(date: Date(), content: .ready(data, stale: false))
-        } catch {
-            // Graceful stale: keep showing the last good data, marked "as of HH:mm".
-            if let last = cache.load() {
-                return EMSEntry(date: Date(), content: .ready(last, stale: true))
+            let entry = try await fetch(config: config, family: family)
+            guard appGroup.load() == config, !appGroup.isDemoModeActive else {
+                return EMSEntry(date: .now, content: .needsSetup)
             }
-            return EMSEntry(date: Date(), content: .unreachable)
+            return entry
+        } catch {
+            return EMSEntry(date: .now, content: .unreachable)
         }
     }
 
-    private func fetch(config: WidgetServerConfig, family: WidgetFamily) async throws -> WidgetRenderData {
+    private func fetch(config: WidgetServerConfig, family: WidgetFamily) async throws -> EMSEntry {
         let client = APIClient(
             baseURL: config.baseURL,
             token: config.token,
@@ -136,7 +139,12 @@ struct EMSTimelineProvider: TimelineProvider {
             word: WidgetVerdictBuilder.word(mode: battery.currentMode),
             live: status.writingState == .live
         )
-        let soc = battery.aggregate?.socPct ?? status.socPct
+        guard let stamp = status.socObservedAt.flatMap(ISOTimestamp.parse),
+              let expiry = status.socValidUntil.flatMap(ISOTimestamp.parse),
+              status.batteryReachable != false, stamp <= Date(), expiry > Date() else {
+            return EMSEntry(date: .now, content: .unreachable)
+        }
+        let soc = status.socPct
 
         var headline: String?
         var carLine: String?
@@ -152,13 +160,14 @@ struct EMSTimelineProvider: TimelineProvider {
             }
         }
 
-        return WidgetRenderData(
+        let data = WidgetRenderData(
             socPct: soc,
             verdict: verdict,
             headline: headline,
             carLine: carLine,
-            asOf: Date()
+            asOf: stamp, isDemo: status.devMode != "live"
         )
+        return EMSEntry(date: .now, content: .ready(data, stale: false), expires: expiry)
     }
 
     private static func headline(from decision: DecisionSnapshot) -> String? {

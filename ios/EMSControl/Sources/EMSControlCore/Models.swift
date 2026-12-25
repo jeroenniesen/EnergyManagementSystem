@@ -656,6 +656,9 @@ public struct ExportChangeSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct StatusSnapshot: Codable, Equatable, Sendable {
+    public var homeTimeZone: String?
+    public var socObservedAt: String?
+    public var socValidUntil: String?
     public enum WritingState {
         case watching, starting, live
     }
@@ -1410,6 +1413,7 @@ public struct BatteryPlanDeviation: Codable, Equatable, Sendable {
 }
 
 public struct ChargeGoal: Codable, Equatable, Sendable {
+    public var reference: String?
     public let targetSocPct: Double
     public let deadline: String
     public let chargeStart: String?
@@ -2526,6 +2530,7 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct CarSoc: Codable, Equatable, Sendable {
+    public var source: String?
     public let sourceLabel: String?
     public let socPct: Double?
     public let anchorPct: Double?

@@ -160,7 +160,23 @@ struct AppShellView: View {
                 resumeTab = nil
             }
         }
+        .fullScreenCover(item: Binding(get: {
+            dashboardStore.snapshot != nil && !showsWelcome ? notificationRouter.goalRequest : nil
+        }, set: { notificationRouter.goalRequest = $0 })) { request in
+            GoalDestination(request: request)
+        }
+        .onChange(of: dashboardStore.lastUpdatedAt) { _, _ in
+            if dashboardStore.snapshot != nil { _ = dashboardStore.goalScope }
+            Task { await LiveGoals.sync(dashboardStore) }
+        }
+        .onChange(of: dashboardStore.isStale) { _, _ in
+            Task { await LiveGoals.sync(dashboardStore) }
+        }
         .onOpenURL { url in
+            if let link = GoalLink(url: url, scheme: Bundle.main.bundleIdentifier ?? "") {
+                notificationRouter.openGoal(GoalRequest(subject: link.subject, link: link))
+                return
+            }
             if url.scheme?.lowercased() == RemotePairingLink.scheme {
                 guard pendingRemotePairing == nil, !dashboardStore.isChangingRemotePairing else { return }
                 pendingRemotePairing = dashboardStore.prepareRemotePairing(url.absoluteString)
@@ -168,9 +184,7 @@ struct AppShellView: View {
                 return
             }
             guard url.scheme == Bundle.main.bundleIdentifier, url.host == "home" else { return }
-            if dashboardStore.snapshot != nil {
-                notificationRouter.openHome()
-            }
+            notificationRouter.openHome()
         }
         .sheet(item: $pendingRemotePairing) { request in
             NavigationStack {

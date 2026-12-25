@@ -2,18 +2,13 @@ import SwiftUI
 import WidgetKit
 import EMSControlCore
 
-// EMS home-screen widget (BACKLOG B-59).
-//
-// SCOPE: one static widget in systemSmall + systemMedium. A Live Activity for the car-charge
-// window is intentionally OUT OF SCOPE for v1 — starting one from a background widget refresh needs
-// push-to-start via APNs (a push key + server-side ActivityKit push), which this LAN-only app does
-// not have. When that lands, add an `ActivityConfiguration` + a `WidgetLiveActivity` here and start
-// it from the EMS server. See README for the tracking note.
-
 @main
 struct EMSWidgetBundle: WidgetBundle {
     var body: some Widget {
         EMSStatusWidget()
+        HomeGoalWidget()
+        CarGoalWidget()
+        GoalActivityWidget()
     }
 }
 

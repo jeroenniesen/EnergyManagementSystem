@@ -8,6 +8,7 @@ struct EMSControlApp: App {
 
     init() {
         WidgetTimelineReloader.install()
+        WatchBridge.shared.activate()
     }
 
     var body: some Scene {
