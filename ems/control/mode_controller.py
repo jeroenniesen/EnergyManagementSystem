@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
 
 from ems.control.charge_commitment import ChargeCommitment
@@ -38,7 +38,7 @@ def _mode_or_unknown(value: object) -> tuple[PhysicalMode | None, bool]:
     if not value:
         return None, False
     try:
-        return PhysicalMode(value), False
+        return PhysicalMode(cast(str, value)), False
     except (ValueError, TypeError):
         return None, True
 

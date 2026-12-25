@@ -40,6 +40,15 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   the newest release.
 - The database grows much more slowly: a solar forecast is only stored when it
   changes.
+- The dashboard refreshes with one request instead of about ten, and sends only
+  what changed. A tab you are not looking at stops asking until you return.
+- EMS can calculate your costs and savings with the readings of your grid meter
+  instead of a power sample every few minutes. This is off by default. Under
+  Manage > System you see both amounts side by side, so you can check them
+  before you switch on Money from meter readings in Settings. Days that are
+  already stored keep their amounts.
+- Manage > System shows how many errors EMS caught per part, so a source that
+  keeps failing is easier to find.
 
 ## [0.40.0] - 2026-12-24
 

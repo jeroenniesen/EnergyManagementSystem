@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // #364 — consequence + explicit confirm before a draft arms live control.
 // page.route only: the POST never reaches the hermetic server, let alone a device.

@@ -10,7 +10,8 @@ from ems.sources.mock import MockSource
 from ems.sources.prices import MockPriceSource
 from ems.storage.history import HistoryStore
 from ems.storage.settings import SettingsStore
-from ems.web.api import _action_from_battery, _action_from_intent, create_app
+from ems.web.api import create_app
+from ems.web.plan_view import action_from_battery, action_from_intent
 
 AMS = ZoneInfo("Europe/Amsterdam")
 
@@ -44,24 +45,24 @@ def test_charge_actions_split_solar_from_grid():
     # where the battery fills from solar while the house draws a little grid for its OWN load must
     # read SOLAR, not grid (the mislabel that made the actuals track look like it bought power).
     # Actuals — (battery_w, solar_w, load_w):
-    assert _action_from_battery(-1000.0, 0.0, 0.0) == "grid_charge"       # night top-up, no sun
-    assert _action_from_battery(-1000.0, 1500.0, 200.0) == "solar_charge"  # solar fills it; house
+    assert action_from_battery(-1000.0, 0.0, 0.0) == "grid_charge"       # night top-up, no sun
+    assert action_from_battery(-1000.0, 1500.0, 200.0) == "solar_charge"  # solar fills it; house
     #                                                                        draws grid for itself
-    assert _action_from_battery(-1000.0, 300.0, 200.0) == "grid_charge"   # only 100 W solar surplus
-    assert _action_from_battery(-1000.0, 3000.0, 200.0) == "solar_charge"  # plenty of solar
-    assert _action_from_battery(1000.0, 0.0, 800.0) == "discharge"
-    assert _action_from_battery(0.0, 0.0, 0.0) == "idle"
+    assert action_from_battery(-1000.0, 300.0, 200.0) == "grid_charge"   # only 100 W solar surplus
+    assert action_from_battery(-1000.0, 3000.0, 200.0) == "solar_charge"  # plenty of solar
+    assert action_from_battery(1000.0, 0.0, 800.0) == "discharge"
+    assert action_from_battery(0.0, 0.0, 0.0) == "idle"
     # Plan (derived from intent + projected battery power):
-    assert _action_from_intent("grid_charge_to_target", battery_w=-1000.0) == "grid_charge"
-    assert _action_from_intent("allow_self_consumption", battery_w=-1000.0) == "solar_charge"
-    assert _action_from_intent("allow_self_consumption", battery_w=300.0) == "self_consume"
-    assert _action_from_intent("discharge_for_load", battery_w=1000.0) == "discharge"
-    assert _action_from_intent(
+    assert action_from_intent("grid_charge_to_target", battery_w=-1000.0) == "grid_charge"
+    assert action_from_intent("allow_self_consumption", battery_w=-1000.0) == "solar_charge"
+    assert action_from_intent("allow_self_consumption", battery_w=300.0) == "self_consume"
+    assert action_from_intent("discharge_for_load", battery_w=1000.0) == "discharge"
+    assert action_from_intent(
         "discharge_for_load", battery_w=1000.0, allow_export_discharge=True,
     ) == "discharge"  # flag no longer promotes DFL (E-11 / B-105)
-    assert _action_from_intent("export_for_profit", battery_w=1000.0) == "full_speed_discharge"
+    assert action_from_intent("export_for_profit", battery_w=1000.0) == "full_speed_discharge"
     # Export flag must not affect non-discharge intents.
-    assert _action_from_intent(
+    assert action_from_intent(
         "allow_self_consumption", battery_w=300.0, allow_export_discharge=True,
     ) == "self_consume"
 
@@ -253,12 +254,12 @@ def test_past_story_prices_come_from_stored_history(tmp_path):
 
 
 def test_solar_comparison_only_uses_matching_quarters():
-    from ems.web.api import _matched_solar
+    from ems.web.plan_view import matched_solar
 
     recent = [{"start": "1970-01-01T01:00:00+01:00", "solar_w": 0},
               {"start": "1970-01-01T00:15:00Z", "solar_w": 800},
               {"start": "1970-01-01T00:30:00Z", "solar_w": 5000}]
-    assert _matched_solar(recent, {0: 400, 1: 800, 9: 600}) == {
+    assert matched_solar(recent, {0: 400, 1: 800, 9: 600}) == {
         "samples": 2, "actual_kwh": 0.2, "forecast_kwh": 0.3,
     }
-    assert _matched_solar(recent, {}) is None
+    assert matched_solar(recent, {}) is None

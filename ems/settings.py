@@ -474,6 +474,14 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         advanced=True,
     ),
     SettingsField(
+        "history.money_from_meter", "Money from meter readings", "bool", False, "control",
+        help="Calculate costs and savings with the readings of your grid meter instead of a power "
+        "sample every few minutes. This is more accurate. Only days from now on change; days "
+        "that are already stored keep their amounts. Manage > System shows how both compare on "
+        "your own data.",
+        advanced=True,
+    ),
+    SettingsField(
         "control.restart_when_silent", "Restart EMS when control stops", "bool", False, "control",
         help="You always get a notification when EMS still runs but has not completed a control "
         "round for 15 minutes. ON: EMS also restarts itself after 30 minutes. A restart does not "

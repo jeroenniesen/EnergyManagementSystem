@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, localized, tr } from "./i18n";
 import { Icon } from "./icons";
+import { pollVisible } from "./pollVisible";
 
 const T = localized({
   nl: { title: "Meldingen", unread: (n: number) => `Meldingen — ${n} ongelezen`, markAll: "Alles gelezen", empty: "Nog geen meldingen." },
@@ -73,11 +74,10 @@ export function NotificationBell({ canOperate = true, onSelect }: {
           /* best-effort — keep the last-known state */
         });
     }
-    poll();
-    const id = setInterval(poll, POLL_MS);
+    const stop = pollVisible(poll, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 

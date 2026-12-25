@@ -38,6 +38,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import cast
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent
@@ -484,7 +485,7 @@ def effective_recovery_deadline(plan: Plan) -> datetime | None:
     # for energy the morning can no longer use.
     if any(
         s.intent is BatteryIntent.GRID_CHARGE_TO_TARGET and _later_commitment(s, plan)
-        and _local_date(s.deadline) == deadline_day
+        and _local_date(cast(datetime, s.deadline)) == deadline_day
         for s in plan.slots
     ):
         return deadline

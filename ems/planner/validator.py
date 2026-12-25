@@ -12,7 +12,7 @@ capability + projection, and the same dwell/switch limits the controller enforce
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent, CapabilityReport
@@ -150,7 +150,7 @@ def clamp_plan_power(
         and float(settings_max_discharge_w) > capability.max_discharge_w + 1e-6
     )
 
-    new_slots: list[PlanSlot] = []
+    new_slots = []
     changed = False
     for s in plan.slots:
         if s.power_w is None:
@@ -444,7 +444,7 @@ def validate_plan(
                 ))
         # Charge and export must not share a 15-min slot (Plan is exclusive per start, but
         # also reject adjacent same-start duplicates if a buggy planner emits them).
-        starts = {}
+        starts: dict[datetime, BatteryIntent] = {}
         for s in slots:
             if s.start in starts and (
                 starts[s.start] in _CHARGE_INTENTS and s.intent in _EXPORT_INTENTS
@@ -465,7 +465,8 @@ def validate_plan(
         today = plan.created_at.astimezone(zone).date()
         unknown = already_bought_today_kwh is None
         cap = float(max_daily_grid_charge_kwh)
-        bought = cap if unknown else max(0.0, already_bought_today_kwh)
+        bought = (cap if already_bought_today_kwh is None
+                  else max(0.0, already_bought_today_kwh))
         by_day: dict = {}
         for s in slots:
             if s.intent not in _CHARGE_INTENTS:

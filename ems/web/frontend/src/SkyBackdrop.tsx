@@ -8,6 +8,7 @@ import { apiFetch } from "./auth";
 import dayImg from "./assets/sky/day.webp";
 import duskImg from "./assets/sky/dusk.webp";
 import nightImg from "./assets/sky/night.webp";
+import { pollVisible } from "./pollVisible";
 
 type Sky = { cloud_cover?: number | null; now: string; sunrise: string | null; sunset: string | null };
 export type Phase = "night" | "dawn" | "day" | "dusk";
@@ -79,14 +80,14 @@ export function useSky(selected?: Date) {
         if (alive && v) setSky(v);
       });
     void refresh();
-    const id = window.setInterval(() => {
+    const stop = pollVisible(() => {
       if (!alive) return;
       setTick((n) => n + 1);
       void refresh(); // refresh current cloud cover every 15 minutes
-    }, 60_000);
+    }, 60_000, { now: false });
     return () => {
       alive = false;
-      window.clearInterval(id);
+      stop();
     };
   }, []);
 

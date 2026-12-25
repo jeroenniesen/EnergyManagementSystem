@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("Today balances the house and a multi-step plan without losing controls", async ({ page }) => {
   const now = new Date("2026-12-16T19:15:00Z");

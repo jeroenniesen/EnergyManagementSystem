@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // UX review PR 7 — "Live gaan": a read-only route from watching to live. Nothing here writes.
 const WATCHING = {

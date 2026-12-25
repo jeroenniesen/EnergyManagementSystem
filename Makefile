@@ -25,6 +25,7 @@ test:           ## Run the Python test suite (excludes @pytest.mark.slow)
 
 lint:           ## Lint the Python code
 	uv run ruff check ems
+	uv run mypy
 
 replay:         ## Replay the last 14 recorded days through the planner (read-only cost report)
 	uv run python -m ems.replay --days 14

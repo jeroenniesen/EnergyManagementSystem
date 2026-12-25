@@ -110,6 +110,7 @@ class ControlDecisionEngine:
         cur = None
         val = None
         plan_obj = None
+        reason: str | None
         self.last_validator_rejected = False
         # Energy contract the override would command (filled below for charge/export intents).
         override_target_soc = override_power_w = None

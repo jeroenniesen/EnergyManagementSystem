@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import AxeBuilder from "@axe-core/playwright";
 
 test("the trial changes the drawing, preserves the original graph and sends no commands", async ({page})=>{
