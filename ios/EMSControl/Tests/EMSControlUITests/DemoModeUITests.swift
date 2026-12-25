@@ -1936,6 +1936,33 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertGreaterThan(element("chat.question.field").frame.minY, element("chat.guidance").frame.minY)
     }
 
+    @MainActor
+    func testAppleGoalsAcrossPostures() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for mode in ["", "-UITestOffset", "-UITestHorizontal", "-UITestNarrowPane", "-UITestFlat"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["EMS_UI_DEMO"] = "1"
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            if !mode.isEmpty { app.launchArguments += ["-UITestDivision", mode] }
+            XCUIDevice.shared.orientation = mode == "-UITestOffset" || mode == "-UITestFlat" ? .landscapeLeft : .portrait
+            app.launch()
+            XCTAssertTrue(app.buttons["energy.solar"].waitForExistence(timeout: 12))
+            for (tab, subject) in [("Car", "car"), ("My day", "home")] {
+                tabButton(app, tab).tap()
+                let open = app.buttons["goal.open." + subject].firstMatch
+                guard open.waitForExistence(timeout: 6) else { return XCTFail("Missing " + subject + mode) }
+                open.tap()
+                let close = app.buttons["goal.close"].firstMatch
+                guard close.waitForExistence(timeout: 5) else { return XCTFail("Not opened " + mode) }
+                XCTAssertTrue(app.descendants(matching: .any)["goal.verdict"].firstMatch.waitForExistence(timeout: 5))
+                XCTAssertFalse(app.buttons["Follow on Lock Screen"].exists)
+                close.tap()
+                XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            }
+            app.terminate()
+        }
+    }
+
     // Launch directly into columns. Rotating after the first render can hide a
     // stack overflow because Swift has already resolved some of the view types.
     @MainActor

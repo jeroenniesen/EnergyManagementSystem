@@ -414,6 +414,7 @@ public final class DashboardStore {
             try credentialStore.saveToken(token, for: client.baseURL)
         }
         guard let widgetAccessToken, !widgetAccessToken.isEmpty else {
+            if widgetConfig.load()?.baseURL != client.baseURL { widgetConfig.clear() }
             widgetConfig.newGoalScope()
             // No token here is known to be a dedicated access token — never mirror an
             // interactive/session token to the widget. Still clear leftover demo widget state so

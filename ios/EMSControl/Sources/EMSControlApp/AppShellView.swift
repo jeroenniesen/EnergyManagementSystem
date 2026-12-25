@@ -152,6 +152,7 @@ struct AppShellView: View {
                 helpTopic = nil
                 showsWelcome = false
                 notificationRouter.resetAfterDisconnect()
+                Task { await LiveGoals.sync(dashboardStore) }
                 selectedTab = .dashboard
                 savingsRequest = 0
                 carDestination = nil

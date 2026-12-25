@@ -19,13 +19,21 @@ final class Phone: NSObject, WCSessionDelegate, ObservableObject {
         active = visible
         generation += 1
         readings = []
-        if visible { refresh() }
+        if visible { refresh() } else { busy = false }
     }
 
     func refresh() {
         guard active else { return }
         generation += 1
         let request = generation
+        busy = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            guard let self, self.busy, self.generation == request else { return }
+            self.generation += 1
+            self.readings = []
+            self.busy = false
+        }
         let session = WCSession.default
         if session.activationState != .activated {
             session.delegate = self
@@ -33,7 +41,6 @@ final class Phone: NSObject, WCSessionDelegate, ObservableObject {
             return
         }
         guard session.isReachable else { readings = []; busy = false; return }
-        busy = true
         session.sendMessageData(Data([1])) { [weak self] data in
             Task { @MainActor in self?.accept(data, request) }
         } errorHandler: { [weak self] _ in

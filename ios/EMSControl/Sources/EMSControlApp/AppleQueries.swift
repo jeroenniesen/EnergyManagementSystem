@@ -9,10 +9,7 @@ enum AppleQueries {
     static func readings(_ subjects: [GoalSubject]) async -> [GoalReading] {
         let config = AppGroupConfigStore()
         guard !config.isDemoModeActive, let scope = config.goalScope else { return [] }
-        let store = DashboardStore(client: nil)
-        store.restoreSavedServer()
-        if store.isRemotelyPaired { await store.refresh() }
-        guard let client = store.client else { return [] }
+        guard let client = try? await GoalAccess.client() else { return [] }
         var result: [GoalReading] = []
         for subject in subjects {
             do {

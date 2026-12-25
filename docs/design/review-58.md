@@ -48,3 +48,18 @@ node docs/design/check-apple.cjs --webkit
 ```
 
 Beide browsers doorliepen 573 controles per breedte en tekstgrootte bij 320, 390, 736 en 980 pixels en twee tekstgroottes. Dit omvat herhaalde toestanden. De gecontroleerde elementen liepen horizontaal niet uit. De zeven ingangen in het voorbeeld met een ladende auto gaven in licht en donker geen bevindingen voor de geselecteerde automatische axe-regels. De proef controleert onder meer tijden, routes, vergrendeling en een huishouden zonder auto. Native schermformaten, VoiceOver, echte notificaties, achtergrondverversing, Engelstalige teksten en toegang op fysieke toestellen blijven te toetsen bij de bouw.
+
+## Native implementatie en beoordeling
+
+- De doelkaart opent vanuit Auto en Mijn dag. Een link bevat een installatiegebonden verwijzing. De app vergelijkt de actuele rit of het thuisaccudoel vóór weergave. Een nieuw doel bekijken vraagt bij een gewijzigde verwijzing een aparte tik. De gebruiker kan ook sluiten.
+- Het toegangsscherm, Siri en de Watch gebruiken de meettijd van de bron. Kabel, accustand en doel verlopen onafhankelijk. Widgets op het thuisnetwerk gebruiken de bestaande widgettoegang. Siri en Watch gebruiken de route van de telefoon. De Watch bewaart geen aanmeldgegevens.
+- Volgen start in de app. Live activiteiten ontvangen lokale updates als de app ververst. Bij uitblijvende updates veroudert de kaart zelfstandig. iOS bepaalt wanneer een activiteit verdwijnt. De kaart kan in de achtergrond geen continue meetstroom beloven.
+- Een kabelmelding met bevestigde losse kabel kan één keer worden uitgesteld. Op de eerstvolgende controle vanaf tien minuten moeten doel, kabel, registratie en meldingsvoorkeuren nog kloppen. Zonder betrouwbare stekkermeting, bij een veranderd plan of na herstart van EMS vervalt het verzoek. Ook bij een lange onderbreking in de controles vervalt het. Ongedaan maken kan in de geopende kaart. Het verzoek is gebonden aan de ontvangende telefoon en geeft geen laadrechten.
+
+| Beoordeling | Bevinding en aanpassing |
+|---|---|
+| UI en toegankelijkheid | Een actuele ophaaltijd kan een oude meting vers laten lijken. Toon de brontijd. De schermlezer noemt het onderwerp en de meetstatus. Bij een verlopen stand valt het percentage weg. |
+| Bewoner op weg naar de auto | Bij een ongekoppelde telefoon kon de Watch te lang blijven laden. Na een time-out toont de app een herstelactie. Een verloren bevestiging voor een herinnering wordt als onzeker getoond. |
+| Navigatie | Release-tests openen en sluiten beide doelen vanuit Auto en Mijn dag in de standaardindeling, met verschoven scheiding, tafelstand, smal venster en platte weergave. Demo geeft geen volgknop. De brede koude start is apart getoetst op de 16 Pro Max. |
+
+Dit is een taakdoorloop en simulatortest. Voor distributie zijn nog praktijkproeven nodig met fysieke Watch en iPhone, Siri in beide talen, VoiceOver, afgeschermde meldingen, dynamische tekst, echte APNs-bezorging en veroudering van een Live activiteit op het toegangsscherm.

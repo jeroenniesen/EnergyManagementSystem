@@ -16,6 +16,12 @@ enum LiveGoals {
         ActivityContent(state: r, staleDate: r.nextChange(.now))
     }
 
+    nonisolated static func stop(_ link: GoalLink) async {
+        for activity in Activity<EMSActivity>.activities where activity.attributes.link == link {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
     static func sync(_ store: DashboardStore) async {
         for activity in Activity<EMSActivity>.activities {
             let link = activity.attributes.link
@@ -45,6 +51,7 @@ struct GoalButton: View {
 struct GoalDestination: View {
     let request: GoalRequest
     @Environment(DashboardStore.self) private var store
+    @Environment(PushRegistration.self) private var push
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var accepted: GoalLink?
@@ -54,6 +61,7 @@ struct GoalDestination: View {
     @State private var following = false
     @State private var activityError = false
     @State private var revision = 0
+    @State private var reminder: ReminderStatus = .idle
     @AppStorage(PersonalArt.key) private var style = ""
     private var nl: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("nl") == true }
 
@@ -80,8 +88,20 @@ struct GoalDestination: View {
                         }
                     }
                 } else if let reading {
-                    GoalPanels(reading: reading, style: style, following: following,
-                               activityError: activityError, toggle: toggle, request: request)
+                    VStack(spacing: 0) {
+                        if reminder != .idle {
+                            HStack {
+                                Text(reminder.message)
+                                if reminder == .scheduled || reminder == .cancelFailed {
+                                    Button(goalText("Ongedaan maken", "Undo")) {
+                                        Task { await schedule(cancel: true) }
+                                    }
+                                }
+                            }.padding()
+                        }
+                        GoalPanels(reading: reading, style: style, following: following,
+                               activityError: activityError, toggle: toggle)
+                    }
                 } else { ProgressView() }
             }
             .navigationTitle(request.subject.title(nl))
@@ -110,7 +130,7 @@ struct GoalDestination: View {
     private func load() async {
         failed = false
         let scope = store.goalScope
-        guard (accepted ?? request.link)?.scope ?? scope == scope else { failed = true; return }
+        guard ((accepted ?? request.link)?.scope ?? scope) == scope else { failed = true; return }
         let fresh: GoalReading?
         if store.demoSessionActive {
             fresh = store.snapshot?.reading(request.subject, demo: true)
@@ -120,6 +140,23 @@ struct GoalDestination: View {
         guard !Task.isCancelled else { return }
         guard store.goalScope == scope, let fresh else { reading = nil; failed = true; return }
         present(fresh)
+        if !changed, reminder == .idle, request.reminder != nil,
+           fresh.notificationReference == request.reference, fresh.hasGoal(.now), !fresh.demo {
+            await schedule(cancel: false)
+        }
+    }
+
+    private func schedule(cancel: Bool) async {
+        guard let ticket = request.reminder, let client = store.client,
+              accepted?.scope == store.goalScope, !store.demoSessionActive else { return }
+        reminder = .working
+        do {
+            guard let token = push.reminderToken else { reminder = .failed; return }
+            let sender = store.isRemotelyPaired ? try await GoalAccess.client() : client
+            guard let sender, accepted?.scope == store.goalScope else { reminder = .failed; return }
+            let pending = try await sender.setCableReminder(ticket, cancel: cancel, token: token)
+            reminder = pending ? .scheduled : .cancelled
+        } catch { reminder = cancel ? .cancelFailed : .failed }
     }
 
     private func present(_ value: GoalReading) {
@@ -140,8 +177,8 @@ struct GoalDestination: View {
     private func toggle() {
         guard let reading, let link = accepted, link.scope == store.goalScope else { return }
         activityError = false
-        if let active = Activity<EMSActivity>.activities.first(where: { $0.attributes.link == link }) {
-            Task { await active.end(nil, dismissalPolicy: .immediate); following = false }
+        if following {
+            Task { await LiveGoals.stop(link); following = false }
         } else {
             guard !reading.demo, reading.hasGoal(.now), reading.level(.now) != nil else { return }
             do {
@@ -153,12 +190,25 @@ struct GoalDestination: View {
     }
 }
 
+private enum ReminderStatus {
+    case idle, working, scheduled, cancelled, failed, cancelFailed
+    @MainActor var message: String {
+        switch self {
+        case .idle, .working: return goalText("Even geduld…", "One moment…")
+        case .scheduled: return goalText("Over 10 minuten als de kabel nog los is.", "In 10 minutes if still unplugged.")
+        case .cancelled: return goalText("Herinnering geannuleerd.", "Reminder cancelled.")
+        case .failed: return goalText("Herinnering niet bevestigd. Controleer je verbinding en rit.",
+                                      "Reminder unconfirmed. Check your connection and trip.")
+        case .cancelFailed: return goalText("Annuleren niet bevestigd.", "Cancellation unconfirmed.")
+        }
+    }
+}
+
 private struct GoalPanels: View {
     let reading: GoalReading
     let style: String
     let following, activityError: Bool
     let toggle: () -> Void
-    let request: GoalRequest
     @Environment(\.locale) private var locale
     private var nl: Bool { locale.language.languageCode?.identifier == "nl" }
 

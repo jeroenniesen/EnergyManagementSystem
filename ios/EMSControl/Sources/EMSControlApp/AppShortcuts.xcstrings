@@ -1,0 +1,28 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Check departure with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer mijn vertrek met ${applicationName}"
+          }
+        }
+      }
+    },
+    "Check home battery with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer mijn thuisaccu met ${applicationName}"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

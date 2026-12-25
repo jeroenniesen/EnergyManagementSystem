@@ -87,7 +87,10 @@ _PUSH_CLEAR = ("push_token = NULL, push_env = NULL, push_topic = NULL, push_key 
 # Only these paired-phone POSTs carry a signed body on the LAN.
 OPTIONS_PATH = "/api/battery-options"
 PREFERENCES_PATH = "/api/plan-preferences"
-DEVICE_BODY_PATHS = frozenset({"/api/remote/devices/self/push", OPTIONS_PATH, PREFERENCES_PATH})
+REMINDER_PATH = "/api/push/reminder"
+DEVICE_BODY_PATHS = frozenset({
+    "/api/remote/devices/self/push", OPTIONS_PATH, PREFERENCES_PATH, REMINDER_PATH,
+})
 # Homeowner review gap 2: battery control from a paired phone, away from home. Only these routes,
 # only for a phone the admin allowed to control. Plan preferences also require admin. The body
 # is signed like DEVICE_BODY_PATHS. POST /api/override is further limited to REMOTE_INTENTS.

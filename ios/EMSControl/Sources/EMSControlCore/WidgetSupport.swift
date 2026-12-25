@@ -39,9 +39,12 @@ public struct AppGroupConfigStore {
     /// Must match the App Group entitlement on both the app and widget targets (project.yml).
     public static let appGroupID = "group.com.jeroenniesen.emscontrol"
 
-    private static let baseURLKey = "widget.base_url"
-    private static let tokenKey = "widget.token"
-    private static let demoModeKey = "widget.demo_mode"
+    private static var prefix: String {
+        (Bundle.main.bundleIdentifier ?? "").contains(".dev") ? "widget.dev." : "widget."
+    }
+    private static var baseURLKey: String { prefix + "base_url" }
+    private static var tokenKey: String { prefix + "token" }
+    private static var demoModeKey: String { prefix + "demo_mode" }
 
     private let defaults: UserDefaults
 
@@ -71,13 +74,13 @@ public struct AppGroupConfigStore {
     }
 
     public func save(_ config: WidgetServerConfig) {
-        newGoalScope()
+        defaults.removeObject(forKey: scopeKey)
+        defaults.removeObject(forKey: Self.tokenKey)
         defaults.set(config.baseURL.absoluteString, forKey: Self.baseURLKey)
         if let token = config.token, !token.isEmpty {
             defaults.set(token, forKey: Self.tokenKey)
-        } else {
-            defaults.removeObject(forKey: Self.tokenKey)
         }
+        newGoalScope()
     }
 
     public func load() -> WidgetServerConfig? {

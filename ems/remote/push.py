@@ -154,7 +154,9 @@ class RelayPush:
 
     async def send(self, key: str, title: str, body: str, *,
                    hold: Callable[[str], bool] | None = None,
-                   only_tokens: set[str] | None = None) -> int:
+                   only_tokens: set[str] | None = None,
+                   owner: str | None = None,
+                   goal: Callable[[str, str], dict] | None = None) -> int:
         """Push to every registered phone; the number delivered to the relay. Never raises.
         `hold(apns_token)` True keeps a phone out (quiet hours: the caller stored it for later);
         `only_tokens` sends to those phones only (held pushes being released). The choice and
@@ -167,6 +169,8 @@ class RelayPush:
 
             def pick() -> list[dict[str, Any]]:
                 chosen = [t for t in found_targets if self.wants(t, key)]
+                if owner is not None:
+                    chosen = [t for t in chosen if owner == "device:" + t["device_id"]]
                 if only_tokens is not None:
                     return [t for t in chosen if t["token"] in only_tokens]
                 if hold is not None:
@@ -174,7 +178,7 @@ class RelayPush:
                 return chosen
 
             targets = await asyncio.to_thread(pick)
-            sent, _ = await self._deliver(found, targets, key, title, body)
+            sent, _ = await self._deliver(found, targets, key, title, body, goal)
             return sent
         except Exception as exc:
             log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
@@ -193,7 +197,8 @@ class RelayPush:
         return None if sent else (error or "unavailable")
 
     async def _deliver(self, found, targets: list[dict[str, Any]], key: str, title: str,
-                       body: str) -> tuple[int, str | None]:
+                       body: str,
+                       goal: Callable[[str, str], dict] | None = None) -> tuple[int, str | None]:
         e, sign_key = found
         if not targets:
             return 0, None
@@ -202,6 +207,8 @@ class RelayPush:
         for t in targets:
             msg = message(mini_id=e.mini_id, n=self._next_counter(), ts=int(self.clock()),
                           key=key, title=title, body=body)
+            if goal:
+                msg.update(goal(t["token"], "device:" + t["device_id"]))
             payload = seal(t["key"], mini_id=e.mini_id, handle=t["handle"], message=msg)
             try:
                 await client.push(mini_id=e.mini_id, key=sign_key, handle=t["handle"],

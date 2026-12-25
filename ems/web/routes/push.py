@@ -57,6 +57,19 @@ def build_router(ctx: AppContext) -> APIRouter:
     def configured() -> bool:
         return apns.ApnsConfig.from_settings(ctx.settings_cache, db_path=db_path()) is not None
 
+    @router.post("/api/push/reminder", response_model=None)
+    async def reminder(request: Request):
+        body = await _json(request)
+        handle, cancel = body.get("handle"), body.get("cancel")
+        device = getattr(request.scope.get("auth_principal"), "device_id", None)
+        binding = body.get("binding")
+        if (ctx.notifier is None or not isinstance(handle, str) or len(handle) != 32
+                or not isinstance(binding, str) or len(binding) != 64 or type(cancel) is not bool
+                or not ctx.notifier.remind(handle, cancel, user=_user(request),
+                                           device=device, binding=binding)):
+            return JSONResponse({"detail": "reminder unavailable"}, status_code=409)
+        return {"scheduled": not cancel}
+
     @router.post("/api/push/devices", response_model=None)
     async def register_device(request: Request):
         path = db_path()

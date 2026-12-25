@@ -136,7 +136,11 @@ def plug_in_plan(response, charger):
             "deadlines": [{"ready_by": trip["ready_by"], "min_pct": int(trip["target_pct"])}],
             "active_until": first["end"],
         }
-    return {**plan, "plug_confirmed_empty": charger is not None}
+    return {
+        **plan, "plug_confirmed_empty": charger is not None,
+        "car_id": (response.get("car") or {}).get("id", ""),
+        "trip_revision": response.get("trip_revision") or 0,
+    }
 
 
 def ev_plug_in_reminder(
@@ -190,7 +194,11 @@ def ev_plug_in_reminder(
         if not goal or kwh <= 0:
             return None
         end = datetime.fromisoformat(goal["ready_by"]).astimezone(now.tzinfo)
+        import hashlib
+
         empty = car_plan["plug_confirmed_empty"]
+        context = f"{car_plan.get('car_id', '')}|{car_plan.get('trip_revision', 0)}"
+        identity = f"car|{int(end.timestamp())}|{int(goal['min_pct'])}|{context}"
         title = "Sluit de auto aan" if empty else "Controleer de laadkabel"
         day = "morgen " if start.date() != now.date() else ""
         when = f"{day}om {start:%H:%M}" if delta > timedelta(0) else "nu"
@@ -200,6 +208,7 @@ def ev_plug_in_reminder(
             "body": f"Het laadadvies geldt {when}. "
             f"Doel {goal['min_pct']}% voor vertrek op {end:%d-%m om %H:%M}.",
             "confidence": "high" if empty else "medium",
+            "goal_ref": hashlib.sha256(identity.encode()).hexdigest(),
             "dedupe_key": f"ev_plug_in:{goal['ready_by']}",
         }
     return {

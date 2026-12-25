@@ -29,6 +29,7 @@
 		241460DB6AFE291B3E794282 /* EMSWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D6FEAF7ABCFCFEEE2B54596 /* EMSWatch.swift */; };
 		2F8E6325FA86868A630B7E58 /* AppleQueries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7162BCBAC814B21EF3D1472F /* AppleQueries.swift */; };
 		3008882C09EC637B4F195BC7 /* HomeWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3720D07EB12CB671478119B7 /* HomeWeek.swift */; };
+		3102790B588BFCCFC9CED735 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 460709261524FB35D73C615E /* AppShortcuts.xcstrings */; };
 		3725F052C45F31EDA8CD9CB0 /* WidgetTimelineReloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */; };
 		3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */; };
 		3FBEA0D0087548D5E4C988E9 /* BatteryOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716232216B24CA0C82B2306F /* BatteryOptions.swift */; };
@@ -48,6 +49,7 @@
 		6ABBD0D9A473B2FFFEBAF5D1 /* RemotePairingLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B3250B55167BE32E154B36 /* RemotePairingLink.swift */; };
 		6C15880FA16DF2E614D62E11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FF14FB96C4A912B750E39AD /* Assets.xcassets */; };
 		6E22422D8D2D7CEE1FE1900D /* TibberVehicleSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */; };
+		70479EAB39303962DD805AA5 /* GoalDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 921C4B2801335AE06085B68A /* GoalDestination.swift */; };
 		715B8D24CCCB0FD5ABBC3574 /* HouseholdPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */; };
 		71EE4BF19B1AE73BBF143945 /* WidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3115F953EFDB46663E1E7408 /* WidgetSupport.swift */; };
 		729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */; };
@@ -240,6 +242,7 @@
 		3BDFD5D41206CDFD8CF23401 /* WeekReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekReview.swift; sourceTree = "<group>"; };
 		3CB11B9536D721D347D9429D /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		3DFA2D5DABDD9516CC1FFA4B /* UnreachableFailureBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreachableFailureBanner.swift; sourceTree = "<group>"; };
+		460709261524FB35D73C615E /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
 		47CA1BE6EC241811C4F93B46 /* PushModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushModels.swift; sourceTree = "<group>"; };
 		4D90E4C3625F5CBBBB665180 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		54AB657EE686EE367CCF2BA1 /* BatteryCycles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryCycles.swift; sourceTree = "<group>"; };
@@ -268,6 +271,7 @@
 		870CA4AA397E949A3DF0D614 /* DayLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayLayout.swift; sourceTree = "<group>"; };
 		89A17B5A033323A32A33889C /* DemoModeScreenshotsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeScreenshotsUITests.swift; sourceTree = "<group>"; };
 		8B33CD611BCD0228D1039CC1 /* WidgetTimelineReloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTimelineReloader.swift; sourceTree = "<group>"; };
+		921C4B2801335AE06085B68A /* GoalDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalDestination.swift; sourceTree = "<group>"; };
 		922974D3E5EFAB723E1B86D9 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		93334206BA35A14EC4153324 /* EMSControl.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EMSControl.entitlements; sourceTree = "<group>"; };
 		994E14FBDEF1C0F89AC9E28C /* demo-chat.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-chat.json"; sourceTree = "<group>"; };
@@ -487,6 +491,7 @@
 				3CB11B9536D721D347D9429D /* ActivityView.swift */,
 				7162BCBAC814B21EF3D1472F /* AppleQueries.swift */,
 				24CB1980979D24B5EA49FBE4 /* AppShellView.swift */,
+				460709261524FB35D73C615E /* AppShortcuts.xcstrings */,
 				C4315BE65439DFDF4D4C0BA1 /* Assets.xcassets */,
 				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
 				E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */,
@@ -498,6 +503,7 @@
 				93334206BA35A14EC4153324 /* EMSControl.entitlements */,
 				DFE9CA097DB9BAA988D849E2 /* EMSControlApp.swift */,
 				688E4CC7295F78B9649DFA6E /* EnergyHomeView.swift */,
+				921C4B2801335AE06085B68A /* GoalDestination.swift */,
 				714CC8E5A77D9E1D83E62F81 /* GoalProgressView.swift */,
 				166B720E544AB4ACCD6CB509 /* HomeGuide.swift */,
 				DDD848BA4A9B0F8714FF9A58 /* HouseholdPlanView.swift */,
@@ -801,6 +807,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3102790B588BFCCFC9CED735 /* AppShortcuts.xcstrings in Resources */,
 				9AA655D073E01E5E13F7FFA5 /* Assets.xcassets in Resources */,
 				F2D27A4EC4B79AF392325A49 /* InfoPlist.xcstrings in Resources */,
 				7366C8398DEDB5026EBC20FB /* Localizable.xcstrings in Resources */,
@@ -922,6 +929,7 @@
 				E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */,
 				729A10730EAAE407CCC4638B /* EMSControlApp.swift in Sources */,
 				CD520BCCE137D2A0585BC8E4 /* EnergyHomeView.swift in Sources */,
+				70479EAB39303962DD805AA5 /* GoalDestination.swift in Sources */,
 				FB42784B74F78185245BCF10 /* GoalProgressView.swift in Sources */,
 				CFD89E9A9D9BE3F37A3A056A /* HomeGuide.swift in Sources */,
 				AB2092E8C576FE6B44F8E9C7 /* HouseView.swift in Sources */,

@@ -27,6 +27,14 @@ final class NotificationService: UNNotificationServiceExtension {
         content.body = notification.body
         // The app routes a tap by the notification key, as for a direct APNs push.
         content.userInfo["key"] = notification.key
+        if let reference = notification.goalRef {
+            content.userInfo["goal_ref"] = reference
+            content.categoryIdentifier = "EMS_GOAL"
+            if let ticket = notification.reminder, notification.key == "ev_plug_in" {
+                content.userInfo["reminder"] = ticket
+                content.categoryIdentifier = "EMS_CABLE"
+            }
+        }
         finish(with: content)
     }
 

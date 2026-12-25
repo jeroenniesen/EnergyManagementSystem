@@ -10,12 +10,16 @@ struct RelayPushPlaintext: Decodable {
     let key: String
     let title: String
     let body: String
+    let goal_ref: String?
+    let reminder: String?
 }
 
 public struct RelayPushNotification {
     public let key: String
     public let title: String
     public let body: String
+    public let goalRef: String?
+    public let reminder: String?
 
     /// Returns nil when the caller should deliver the original APNs content.
     public static func decrypt(_ envelope: [String: Any]) -> Self? {
@@ -35,7 +39,8 @@ public struct RelayPushNotification {
               message.v == 1, message.mini == state.miniID,
               (-300...86_400).contains(now.timeIntervalSince1970 - Double(message.ts)),
               (try? store.accept(message.n, for: state)) == true else { return nil }
-        return Self(key: message.key, title: message.title, body: message.body)
+        return Self(key: message.key, title: message.title, body: message.body,
+                    goalRef: message.goal_ref, reminder: message.reminder)
     }
 
     static func open(_ payload: String, privateKey: Data, miniID: String, handle: String) throws -> Data {

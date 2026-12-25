@@ -306,7 +306,10 @@ private final class NotificationsRoutingTransport: HTTPTransport, @unchecked Sen
     var onFeedArrived: (@Sendable () -> Void)?
     var digestGate: AsyncStream<Void>?
     var onDigestArrived: (@Sendable () -> Void)?
-    private(set) var lastRequest: URLRequest?
+    // Feed and digest requests can race even in a single test.
+    private let recordingLock = NSLock()
+    private var recordedRequest: URLRequest?
+    var lastRequest: URLRequest? { recordingLock.withLock { recordedRequest } }
     private(set) var lastPostBody: Data?
     private(set) var lastFeedQuery: String?
     private(set) var lastDigestQuery: String?
@@ -323,7 +326,7 @@ private final class NotificationsRoutingTransport: HTTPTransport, @unchecked Sen
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        lastRequest = request
+        recordingLock.withLock { recordedRequest = request }
         let path = request.url?.path ?? ""
         let method = request.httpMethod ?? "GET"
 

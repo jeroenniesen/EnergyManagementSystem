@@ -1198,3 +1198,26 @@ func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
         _ = try assertSigned(post, by: keys.signer, forDevice: saved)
     }
 }
+
+
+@Test @MainActor func signedReminderIsAvailableToPairedPhonesAtHomeAndAway() async throws {
+    let store = InMemoryRemoteCredentialStore()
+    store.save(credentials())
+    let transport = PairingTransport { request in
+        #expect(request.url?.path == "/api/push/reminder")
+        #expect(request.value(forHTTPHeaderField: "X-EMS-Signature") != nil)
+        #expect(request.httpMethod == "POST")
+        return (200, Data(#"{"scheduled":true}"#.utf8))
+    }
+    let session = RemoteAccessSession(
+        store: store, keys: TestSigningKeys(), lan: transport,
+        probe: PairingTransport { _ in (200, Data()) },
+        remoteTransport: { _, _ in transport }, now: { epoch }
+    )
+    try session.restore()
+    for route in [ConnectionRoute.home, .away] {
+        let client = try session.client(for: route, lanToken: nil)
+        let scheduled = try await client.setCableReminder("example", cancel: false, token: "phone")
+        #expect(scheduled)
+    }
+}
