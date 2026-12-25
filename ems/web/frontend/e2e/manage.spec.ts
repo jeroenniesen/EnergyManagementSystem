@@ -3,7 +3,8 @@
 // #manage/system, #manage/audit), the LEGACY redirects (#settings/#system/#audit — old bookmarks
 // and deep-links must keep working), the unknown-hash fallback, sub-tab switching, and that the
 // Settings section deep-link mechanics survive when Settings is mounted inside Manage.
-import { expect, test, type Page, type Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+import { expect, test } from "./test";
 
 import { isStaleRouteError } from "./stale-route-helper";
 

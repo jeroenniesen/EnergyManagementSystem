@@ -12,6 +12,7 @@ import {
   type PricesResponse,
   type PriceTier,
 } from "./priceNowModel";
+import { pollVisible } from "./pollVisible";
 
 const QUARTER_MS = 15 * 60 * 1000;
 
@@ -73,23 +74,10 @@ export function usePrices(): PricesResponse | null {
           if (alive && body) setRes(body as PricesResponse);
         })
         .catch(() => {});
-    let timer = 0;
-    const schedule = () => {
-      timer = window.setTimeout(() => {
-        load();
-        schedule();
-      }, msToNextQuarter(Date.now()));
-    };
-    load();
-    schedule();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    document.addEventListener("visibilitychange", onVisible);
+    const stop = pollVisible(load, () => msToNextQuarter(Date.now()));
     return () => {
       alive = false;
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      stop();
     };
   }, []);
   return res;

@@ -1,5 +1,5 @@
 // E-11 Trading portal (#trading): nav, status, settings smoke.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 import { mockRoute } from "./route-mock";
 

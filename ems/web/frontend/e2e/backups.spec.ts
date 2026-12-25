@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 const overview = {
   backups: [{ name: "ems-20261223.sqlite", bytes: 5e7, made_at: "2026-12-23T02:00:00Z" }],

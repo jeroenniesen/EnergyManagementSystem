@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("the day opens on demand, links decisions to the chart, and returns to now", async ({page})=>{
   let reads=0;

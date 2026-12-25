@@ -429,6 +429,8 @@ class DiagnosticsResponse(APIResponseModel):
     decision_reason: dict[str, object] | None = None
     # F-48 / #342: sampled days past noon that still lack an energy+finance rollup.
     rollup_missing_count: int | None = None
+    # Errors the code caught and carried on from, per logger, since this process started.
+    caught_errors: dict[str, object] | None = None
 
 
 # --- Hot homeowner endpoints (#92 / B-45 slice 1): status, dashboard, battery-plan ---------------

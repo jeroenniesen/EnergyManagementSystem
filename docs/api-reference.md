@@ -187,6 +187,20 @@ Driver keys and data sources (see the `explain_negative_day` docstring):
 Query `week=YYYY-MM-DD` for any date in the week, or `week=current` for the ongoing local week.
 The default is the last completed Monday–Sunday week.
 
+## Dashboard refresh and diagnostics
+
+- `GET /api/dashboard/refresh?day=YYYY-MM-DD&have=part:hash,…` answers eleven dashboard endpoints
+  in one request. Each part runs as its own internal request with the caller's headers, so access
+  rules are those of the endpoint. A part whose hash matches `have` comes back without `data`.
+  A part that takes longer than 1.5 s comes back as `pending`; ask its endpoint and send
+  `part:wait` until that answers. The separate
+  endpoints stay available; the iPhone app uses those.
+- `GET /api/diagnostics/meter-check` returns `active`, `ready` and `days`: the last seven completed
+  days calculated from power samples and from the P1 counters. `ready` means they agree on all
+  seven. The setting `history.money_from_meter` (default off) uses the counters for new days.
+- `caught_errors` in `GET /api/diagnostics` counts errors that EMS logged and carried on from, per
+  logger, since the process started. Handlers that do not log are not counted.
+
 ## EMS resident advice and iPhone pairing
 
 - `GET /api/appliance-tip` returns `{advice: null}` or the two-hour window from the same

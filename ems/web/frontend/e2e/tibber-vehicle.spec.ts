@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 for (const width of [320, 390, 768, 820, 1440]) {
   test("Tibber pairing, old reading and disconnect at " + width, async ({page,context,baseURL}) => {

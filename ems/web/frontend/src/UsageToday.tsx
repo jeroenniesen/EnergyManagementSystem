@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { locale, localized } from "./i18n";
+import { pollVisible } from "./pollVisible";
 
 const REFRESH_MS = 10 * 60 * 1000;
 
@@ -75,24 +76,18 @@ export function useUsageToday(): Distribution | null {
           if (alive && body) setD(body as Distribution);
         })
         .catch(() => {});
-    load();
-    const id = window.setInterval(load, REFRESH_MS);
+    const stop = pollVisible(load, REFRESH_MS);
     // Yesterday's total must not sit under "today": reload just after local midnight too.
     const midnight = new Date();
     midnight.setHours(24, 0, 30, 0);
     const atMidnight = window.setTimeout(() => {
       setD(null);
-      load();
+      if (document.visibilityState !== "hidden") load(); // else it loads when the tab is shown
     }, midnight.getTime() - Date.now());
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      stop();
       window.clearTimeout(atMidnight);
-      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   return d;

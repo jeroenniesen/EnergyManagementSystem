@@ -632,7 +632,7 @@ def build_decision_reason(
 
     if is_paused:
         if price_fallback:
-            pause_code = PRICE_FALLBACK_SAFETY_CODE
+            pause_code: str | None = PRICE_FALLBACK_SAFETY_CODE
             pause_message = PRICE_FALLBACK_SAFETY_MESSAGE
         else:
             pause_code = validator_code or (

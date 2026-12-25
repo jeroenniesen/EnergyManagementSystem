@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./test";
 
 test("Peblar shows only fresh measurements and keeps the two session meters separate", async ({ page }) => {
   const now = new Date();

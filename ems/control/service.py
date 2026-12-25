@@ -28,8 +28,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
+from ems.application.protocols import DataQuality, PlanValidator
 from ems.battery_limits import can_plan_must_charge, effective_floor_from_settings
 from ems.clock import Clock, SystemClock
 from ems.consumers.start_advice import accepted_load_bump_w, accepted_windows_revision
@@ -90,9 +91,9 @@ from ems.planner.rule_based import PlannerConfig
 from ems.planner.strategy import HysteresisState, resolve_strategy_hysteretic
 from ems.planner.summer import SummerConfig
 from ems.planner.trading import trading_config_from_settings
-from ems.planner.validator import PlanValidation
 from ems.price_quality import PriceHorizonStatus, validate_price_horizon
 from ems.runtime.heartbeat import touch_control
+from ems.sources.base import Source
 from ems.sources.battery import BatteryWriteUnconfirmed, intent_to_mode
 from ems.tariffs import setting_price_includes_all_fees
 
@@ -338,7 +339,7 @@ def _decide_grace_action(
 
 def _commit_hysteresis_state(
     box: dict, lock: threading.Lock, new_state: HysteresisState,
-    cache_store: object | None, key: str, ttl: float, log: logging.Logger = _log,
+    cache_store: Any | None, key: str, ttl: float, log: logging.Logger = _log,
 ) -> bool:
     """Thread-safe adopt-and-persist of a seasonal-transition `HysteresisState` (F6).
 
@@ -533,8 +534,8 @@ class ControlService:
         # so api.py leaves them None (the service is self-contained), while test_control_service
         # keeps injecting trivial stand-ins (no `source`/`cache_store` needed) — construction and
         # every behaviour-through-the-closures test are byte-for-byte unchanged.
-        data_quality: Callable[[datetime], str],
-        validate_plan_obj: Callable[[Any, datetime], PlanValidation],
+        data_quality: DataQuality,
+        validate_plan_obj: PlanValidator,
         current_soc: Callable[[datetime], float | None] | None = None,
         current_mode: Callable[[datetime], PhysicalMode | None] | None = None,
         current_towers: Callable[[datetime], Any] | None = None,
@@ -740,7 +741,7 @@ class ControlService:
         if read_sample is not None:
             sample, fresh = read_sample()
         else:
-            sample = self._source.read()
+            sample = cast(Source, self._source).read()
             fresh = set(SIGNALS)
         cache = self._ctx.sample_cache
         cache["sample"] = sample
@@ -2147,9 +2148,9 @@ class ControlService:
             observed_label=observed.value,
             battery_power_w=battery_w,
         ):
-            sig = observed.value
-            if label_box["sig"] != sig:
-                label_box["sig"] = sig
+            label_sig = observed.value
+            if label_box["sig"] != label_sig:
+                label_box["sig"] = label_sig
                 records = records + [{
                     "summary": (f"Battery reports {observed.value} but measures "
                                 f"{battery_w:.0f} W charging — treating as charging; "
@@ -2416,7 +2417,7 @@ class ControlService:
     def _decide(self, *args, **kwargs):
         """Enter the fence only when the tick can reach its physical write seam."""
         if self._execution is None:
-            dec = self._controller.decide(*args, **kwargs)
+            dec = cast(ModeController, self._controller).decide(*args, **kwargs)
         else:
             self._execution.writer_local = self._writer_local
             dec = self._execution.decide(*args, **kwargs)
@@ -2835,19 +2836,22 @@ class ControlService:
         allowed — see `note_overrun_recovery`). The state note is in a `finally` so it holds even if
         the AUTO write itself raises `BatteryWriteUnconfirmed`."""
         entered = False
+        # Only a service with a controller runs cycles, so only such a one can overrun.
+        controller = cast(ModeController, self._controller)
+        execution = cast(CommandExecutionBoundary, self._execution)
         try:
             entered = self._ctx.command_fence.enter(token)
             if not entered:
                 return False
             try:
-                confirmed = self._execution.apply(PhysicalMode.AUTO)
+                confirmed = execution.apply(PhysicalMode.AUTO)
             except Exception:
-                self._controller.note_overrun_recovery()
+                controller.note_overrun_recovery()
                 raise
             if confirmed:
-                self._controller.note_confirmed_auto()
+                controller.note_confirmed_auto()
             else:
-                self._controller.note_overrun_recovery()
+                controller.note_overrun_recovery()
             return confirmed
         finally:
             if entered:
@@ -2917,7 +2921,7 @@ class ControlService:
             entered = self._ctx.command_fence.enter(ticket, timeout_seconds=timeout_seconds)
             if not entered:
                 return False
-            return self._execution.apply(target)
+            return cast(CommandExecutionBoundary, self._execution).apply(target)
         finally:
             if entered:
                 self._ctx.command_fence.leave(ticket)

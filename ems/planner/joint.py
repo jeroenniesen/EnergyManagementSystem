@@ -8,6 +8,7 @@ without discretionary charging. All clock arithmetic runs on the UTC timeline.
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from ems.sources.charger import Reading, State, has_home_balancer
 
@@ -105,7 +106,7 @@ class Connection:
         if verified_phase_ma is not None:
             current = min(current, verified_phase_ma)
             if balancer_limits_w is not None and reading.home_limit(settings) == "confirmed":
-                ceiling = min(verified_phase_ma, reading.requested_ma)
+                ceiling = min(verified_phase_ma, cast(int, reading.requested_ma))
                 if ceiling > current:
                     recovery = ceiling * conservative_voltage // 1000
         if not current and not recovery:
@@ -411,7 +412,7 @@ def _solve(
     # For separately verified switchable profiles cp encodes -1 or -3 while
     # charging. Returning to zero requires the verified full idle interval.
     phase_count = {sum(p): sum(w > 0 for w in p) for p in car.levels}
-    states = {initial: ((0, 0, 0, 0), (), horizon)}
+    states: dict[tuple, tuple] = {initial: ((0, 0, 0, 0), (), horizon)}
     remaining = MAX_TRANSITIONS
     menu = [
         list(_choices(q, car, battery, connection if i == 0 else later, wear, discharge_efficiency))
@@ -428,7 +429,7 @@ def _solve(
         remaining -= len(states) * len(choices)
         if remaining < 0:
             return Result("unavailable")
-        following = {}
+        following: dict[tuple, tuple] = {}
         for (c, b, cp, bp), (cost, path, latest) in states.items():
             for step, price, dc, db in choices:
                 if dc and (cp > 0 or c >= c_goal or c + dc > car.capacity_wh * UNIT):
