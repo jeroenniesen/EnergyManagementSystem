@@ -140,6 +140,8 @@ public final class DashboardStore {
                 response = try await deviceClient.fetchDashboard()
             }
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
+            // Upgrade an existing installation on its first authenticated refresh.
+            if widgetConfig.goalScope == nil { widgetConfig.newGoalScope() }
             snapshot = response
             nextRefreshAt = response.generatedAt.addingTimeInterval(TimeInterval(response.cacheTTLSeconds))
             isStale = false
@@ -311,7 +313,7 @@ public final class DashboardStore {
         }
     }
 
-    public var goalScope: String { widgetConfig.goalScope ?? widgetConfig.newGoalScope() }
+    public var goalScope: String { widgetConfig.goalScope ?? "" }
 
     private func resetForRemoteChange() {
         widgetConfig.newGoalScope()
@@ -473,6 +475,7 @@ public final class DashboardStore {
 
     private func publishDemoWidget(from snapshot: MobileDashboardSnapshot) {
         widgetConfig.clear()
+        widgetConfig.newGoalScope()
         widgetConfig.setDemoModeActive(true)
         widgetSnapshotCache.save(WidgetRenderData.make(from: snapshot, demo: true))
         requestWidgetTimelineReload()

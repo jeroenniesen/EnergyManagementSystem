@@ -1,4 +1,5 @@
 import AppIntents
+import UIKit
 import EMSControlCore
 import WatchConnectivity
 
@@ -71,8 +72,10 @@ final class WatchBridge: NSObject, WCSessionDelegate, Sendable {
                  replyHandler: @escaping (Data) -> Void) {
         guard message == Data([1]) else { replyHandler(Data()); return }
         let reply = WatchReply(send: replyHandler)
-        Task {
+        Task { @MainActor in
+            guard UIApplication.shared.isProtectedDataAvailable else { reply.send(Data()); return }
             let readings = await AppleQueries.readings([.car, .home])
+            guard UIApplication.shared.isProtectedDataAvailable else { reply.send(Data()); return }
             reply.send((try? JSONEncoder().encode(readings)) ?? Data())
         }
     }

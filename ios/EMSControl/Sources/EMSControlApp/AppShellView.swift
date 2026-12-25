@@ -167,7 +167,11 @@ struct AppShellView: View {
             GoalDestination(request: request)
         }
         .onChange(of: dashboardStore.lastUpdatedAt) { _, _ in
-            if dashboardStore.snapshot != nil { _ = dashboardStore.goalScope }
+            if let request = notificationRouter.goalRequest,
+               let expected = request.link?.scope ?? request.scope,
+               expected != dashboardStore.goalScope {
+                notificationRouter.goalRequest = nil
+            }
             Task { await LiveGoals.sync(dashboardStore) }
         }
         .onChange(of: dashboardStore.isStale) { _, _ in

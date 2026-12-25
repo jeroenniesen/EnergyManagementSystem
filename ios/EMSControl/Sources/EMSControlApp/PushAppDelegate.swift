@@ -1,3 +1,4 @@
+import EMSControlCore
 import UIKit
 import UserNotifications
 
@@ -50,9 +51,11 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
               let key = info["key"] as? String else { return }
         if ["ev_plug_in", "charge_goal_risk", "charge_goal_reached"].contains(key),
            let ref = info["goal_ref"] as? String {
+            let config = AppGroupConfigStore()
+            guard let scope = config.goalScope, !config.isDemoModeActive else { return }
             let ticket = key == "ev_plug_in" && action == "EMS_LATER" ? info["reminder"] as? String : nil
             await notificationRouter.openGoal(GoalRequest(subject: key == "ev_plug_in" ? .car : .home,
-                                                           reference: ref, reminder: ticket))
+                                                           reference: ref, reminder: ticket, scope: scope))
             return
         }
         if let value = response.notification.request.content.userInfo["test_id"] as? String,

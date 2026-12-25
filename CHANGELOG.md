@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Check your home battery or departure goal from iPhone, Apple Watch, Siri
+  and widgets. Follow a goal on the Lock Screen or Dynamic Island. Cable
+  reminders can be postponed once and are checked again before delivery.
+  EMS leaves charging with your current provider.
+
 - Under Manage > System you can download a backup of all your data and restore
   an earlier one. After a restore EMS only watches until you switch control
   back on. Users and paired phones stay as they are.

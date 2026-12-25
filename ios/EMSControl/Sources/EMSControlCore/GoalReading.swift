@@ -72,7 +72,10 @@ public struct GoalReading: Codable, Hashable, Sendable {
 
     public func verdict(_ now: Date, nl: Bool) -> String {
         guard let level = level(now) else { return nl ? "Stand onbekend" : "Level unknown" }
-        if hasGoal(now), let target, level >= target { return nl ? "Accudoel gehaald" : "Battery goal reached" }
+        if hasGoal(now), let target, level >= target {
+            if subject == .car { return nl ? "Laaddoel auto gehaald" : "Car charge goal reached" }
+            return nl ? "Accudoel gehaald" : "Battery goal reached"
+        }
         if subject == .car {
             if cable(now) == "unplugged", hasGoal(now) { return nl ? "Sluit de auto aan" : "Plug in the car" }
             if cable(now) == "charging" { return nl ? "Auto laadt" : "Car charging" }

@@ -47,6 +47,22 @@ final class AppleGoalTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(GoalReading.self, from: JSONEncoder().encode(r)), r)
     }
 
+    func testWidgetScopeDoesNotReviveAfterLogout() throws {
+        let suite = "test.apple.goals." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = AppGroupConfigStore(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "https://home.example"))
+        cache.save(WidgetServerConfig(baseURL: url, token: "first"))
+        let original = try XCTUnwrap(cache.goalScope)
+        XCTAssertEqual(cache.goalScope, original)
+        cache.clear()
+        XCTAssertNil(cache.goalScope)
+        XCTAssertNil(cache.load())
+        cache.save(WidgetServerConfig(baseURL: url, token: "second"))
+        XCTAssertNotEqual(cache.goalScope, original)
+    }
+
     func testHouseDoesNotRejuvenateMissingTelemetry() throws {
         let snapshot = try DemoDataStore(bundle: .module).dashboardSnapshot()
         var status = snapshot.status

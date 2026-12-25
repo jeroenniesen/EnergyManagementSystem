@@ -8,6 +8,7 @@ struct GoalRequest: Identifiable {
     var link: GoalLink?
     var reference: String?
     var reminder: String?
+    var scope: String?
 }
 
 @MainActor
@@ -117,20 +118,26 @@ struct GoalDestination: View {
         }
         .task(id: revision) { await load() }
         .onChange(of: store.lastUpdatedAt) { _, _ in
-            if !store.isStale, reading != nil, let fresh = store.snapshot?.reading(request.subject, demo: store.demoSessionActive) {
+            if failed && !store.isStale { revision += 1 }
+            else if !store.isStale, reading != nil, let fresh = store.snapshot?.reading(request.subject, demo: store.demoSessionActive) {
                 present(fresh)
             } else if reading != nil { revision += 1 }
         }
         .onChange(of: store.isStale) { _, stale in if stale { reading = nil; failed = true } }
         .onChange(of: phase) { _, next in
-            if next != .active { reading = nil } else { revision += 1 }
+            if next == .background { reading = nil }
+            if next == .active && reading == nil { revision += 1 }
         }
     }
 
     private func load() async {
         failed = false
         let scope = store.goalScope
-        guard ((accepted ?? request.link)?.scope ?? scope) == scope else { failed = true; return }
+        guard !scope.isEmpty, ((accepted ?? request.link)?.scope ?? request.scope ?? scope) == scope else {
+            reading = nil
+            failed = true
+            return
+        }
         let fresh: GoalReading?
         if store.demoSessionActive {
             fresh = store.snapshot?.reading(request.subject, demo: true)

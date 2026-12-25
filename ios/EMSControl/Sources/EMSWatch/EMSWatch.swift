@@ -80,7 +80,7 @@ private struct WristView: View {
                     if phone.readings.isEmpty {
                         if phone.busy { ProgressView() }
                         else {
-                            Text(nl ? "Open EMS op je iPhone." : "Open EMS on iPhone.")
+                            Text(nl ? "Ontgrendel je iPhone en open EMS." : "Unlock your iPhone and open EMS.")
                             Button(nl ? "Opnieuw" : "Retry") { phone.refresh() }
                         }
                     } else if let selected {
