@@ -268,7 +268,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
 }
 
 export function MyDay(props: DayData & {
-  guide?: () => void; zone?: string; usageNote?: ReactNode;
+  appearance?:()=>void; firstWeek?:number; guide?: () => void; zone?: string; usageNote?: ReactNode;
   bill?: {grid?:number|null; baseline?:number|null; wear?:number|null};
   move?: DashboardMove|null; openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
   trip?: {data: CarPlanResp; open: () => void; prioritize: boolean};
@@ -358,10 +358,11 @@ export function MyDay(props: DayData & {
         {!urgent && departure}
         {props.moment}
         <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
-          {props.guide && <button className="day-glass" type="button" aria-haspopup="dialog" onClick={props.guide}>{tr("Wegwijs","Guide")}</button>}
+          {props.guide && <button className="day-glass" type="button" aria-haspopup="dialog" onClick={props.guide}>{props.firstWeek?tr("Eerste week · dag ","First week · day ")+props.firstWeek+"/7":tr("Wegwijs","Guide")}</button>}
           <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>
             {editing ? tr("Gereed", "Done") : tr("Pas aan", "Customize")}</button></div>
         {editing && <div className="day-panel day-editor">
+          {props.appearance&&<button type="button" onClick={props.appearance}>{tr("Uiterlijk van mijn huis","Home appearance")} ›</button>}
           {prefs.order.map((key,i) => <div key={key}>
             <label><input type="checkbox" checked={!prefs.hidden.includes(key)} onChange={e =>
               save({ ...prefs, hidden: e.target.checked ? prefs.hidden.filter(k => k !== key) : [...prefs.hidden, key] })} /> {names[key]}</label>

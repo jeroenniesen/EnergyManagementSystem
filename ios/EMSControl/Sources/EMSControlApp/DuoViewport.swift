@@ -103,9 +103,11 @@ struct DuoViewport<Content: View>: View {
         }
         if simulate, proxy.size.width >= 680, proxy.size.width > proxy.size.height {
             let flat = ProcessInfo.processInfo.arguments.contains("-UITestFlat")
-            // Reproduce the off-centre division within a viewport with a trailing tab bar.
+            // The cold launch fixture needs two usable panes even when the tab bar
+            // leaves less than 768 pt. Keep the 40 pt hinge inside that test viewport.
+            let offset = min(proxy.size.width / 2 + 24, proxy.size.width - 320 - 40)
             let fold = ProcessInfo.processInfo.arguments.contains("-UITestOffset")
-                ? CGRect(x: proxy.size.width / 2 + 24, y: 0, width: 40, height: proxy.size.height)
+                ? CGRect(x: offset, y: 0, width: 40, height: proxy.size.height)
                 : CGRect(x: proxy.size.width / 2 - 8, y: 0, width: 16, height: proxy.size.height)
             return layout(size: proxy.size, fold: fold, active: !flat)
         }

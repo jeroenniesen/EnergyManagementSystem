@@ -733,6 +733,33 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testGuidedSetupResume() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launch()
+        openHomeSettings(app)
+        let house = app.buttons["settings.house"]
+        XCTAssertTrue(house.waitForExistence(timeout:8))
+        house.tap()
+        let guide = app.buttons["house.guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout:8))
+        guide.tap()
+        let next = app.buttons["house.continue"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout:5))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Connect devices"].firstMatch.waitForExistence(timeout:6))
+        app.buttons["Save for later"].firstMatch.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout:6))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guide.tap()
+        XCTAssertTrue(app.staticTexts["Connect devices"].firstMatch.waitForExistence(timeout:6))
+        capturePage(app,name:"Resume guided setup")
+    }
+
+    @MainActor
     func testPersonalIllustration() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }

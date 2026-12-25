@@ -118,7 +118,8 @@ public struct APIClient: Sendable {
             finance: financeResult.optional ?? .empty,
             strategy: strategyResult.optional,
             carPlan: carPlanResult.optional ?? .empty,
-            exportChange: atomic?.exportChange
+            exportChange: atomic?.exportChange,
+            appearance: atomic?.appearance, firstWeekDay: atomic?.firstWeekDay
         )
     }
 
@@ -458,6 +459,29 @@ public struct APIClient: Sendable {
                       "callback": callback, "choice": choice, "via": via].compactMapValues { $0 }
         return try await jsonRequest("api/settings/tibber-vehicle", method: "POST",
                                      body: JSONEncoder().encode(fields))
+    }
+
+    public func shareAppearance(_ home: HouseSnapshot, code: String, revision: Int) async throws -> HouseAppearance {
+        try localSetup(home)
+        struct Update: Encodable {
+            let action = "appearance"
+            let code: String
+            let revision: Int
+        }
+        let update = Update(code: code, revision: revision)
+        return try await jsonRequest("api/settings/house", method: "POST", body: JSONEncoder().encode(update))
+    }
+
+    public func saveJourney(_ home: HouseSnapshot, progress: InstallationJourney) async throws -> InstallationJourney {
+        try localSetup(home)
+        struct Update: Encodable {
+            let action = "journey"
+            let step: String
+            let kinds: [String]
+            let revision: Int
+        }
+        let update = Update(step: progress.step, kinds: progress.kinds, revision: progress.revision)
+        return try await jsonRequest("api/settings/house", method: "POST", body: JSONEncoder().encode(update))
     }
 
     public func discoverHome(_ home: HouseSnapshot) async throws -> HomeDiscovery {
@@ -857,9 +881,11 @@ private struct DashboardEnvelope: Decodable, Sendable {
     let status: StatusSnapshot
     let freshness: FreshnessSnapshot?
     let alerts: AlertsSnapshot?
+    let appearance: HouseAppearance?
+    let firstWeekDay: Int?
     let exportChange: ExportChangeSnapshot?
 
-    enum CodingKeys: String, CodingKey { case status, freshness, alerts, exportChange }
+    enum CodingKeys: String, CodingKey { case status, freshness, alerts, exportChange, appearance, firstWeekDay }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -867,6 +893,8 @@ private struct DashboardEnvelope: Decodable, Sendable {
         freshness = try c.decodeIfPresent(FreshnessSnapshot.self, forKey: .freshness)
         alerts = try c.decodeIfPresent(AlertsSnapshot.self, forKey: .alerts)
         // Additive and never allowed to break the atomic read.
+        appearance = try? c.decodeIfPresent(HouseAppearance.self, forKey: .appearance)
+        firstWeekDay = try? c.decodeIfPresent(Int.self, forKey: .firstWeekDay)
         exportChange = try? c.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange)
     }
 }

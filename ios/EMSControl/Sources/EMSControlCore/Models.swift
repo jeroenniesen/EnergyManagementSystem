@@ -478,6 +478,8 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
     public var carPlan: CarPlanSnapshot = .empty
     /// End of saldering (1 Jan 2027). Additive `/api/dashboard.export_change`; nil on older servers.
     public var exportChange: ExportChangeSnapshot? = nil
+    public var appearance: HouseAppearance? = nil
+    public var firstWeekDay: Int? = nil
 
     public var isDemo: Bool { serverName.lowercased().contains("demo") }
 
@@ -509,9 +511,12 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         finance: FinanceSnapshot,
         strategy: StrategySnapshot? = nil,
         carPlan: CarPlanSnapshot = .empty,
-        exportChange: ExportChangeSnapshot? = nil
+        exportChange: ExportChangeSnapshot? = nil,
+        appearance: HouseAppearance? = nil, firstWeekDay: Int? = nil
     ) {
         self.exportChange = exportChange
+        self.appearance = appearance
+        self.firstWeekDay = firstWeekDay
         self.generatedAt = generatedAt
         self.serverName = serverName
         self.cacheTTLSeconds = cacheTTLSeconds
@@ -571,7 +576,7 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         case finance
         case strategy
         case carPlan
-        case exportChange
+        case exportChange, appearance, firstWeekDay
     }
 
     public init(from decoder: Decoder) throws {
@@ -593,7 +598,9 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
             finance: try container.decodeIfPresent(FinanceSnapshot.self, forKey: .finance) ?? .empty,
             strategy: try container.decodeIfPresent(StrategySnapshot.self, forKey: .strategy),
             carPlan: try container.decodeIfPresent(CarPlanSnapshot.self, forKey: .carPlan) ?? .empty,
-            exportChange: try? container.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange)
+            exportChange: try? container.decodeIfPresent(ExportChangeSnapshot.self, forKey: .exportChange),
+            appearance: try? container.decodeIfPresent(HouseAppearance.self, forKey: .appearance),
+            firstWeekDay: try? container.decodeIfPresent(Int.self, forKey: .firstWeekDay)
         )
     }
 
@@ -615,6 +622,8 @@ public struct MobileDashboardSnapshot: Codable, Equatable, Sendable {
         try container.encode(finance, forKey: .finance)
         try container.encodeIfPresent(strategy, forKey: .strategy)
         try container.encode(carPlan, forKey: .carPlan)
+        try container.encodeIfPresent(appearance, forKey: .appearance)
+        try container.encodeIfPresent(firstWeekDay, forKey: .firstWeekDay)
         try container.encodeIfPresent(exportChange, forKey: .exportChange)
     }
 }

@@ -113,6 +113,35 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(settings.changes(for: .car, winter: true), ["ev.soc_source": .string("home_assistant")])
     }
 
+    func testHomePreferencesDoNotSendLayoutOrConnectionDetails() async throws {
+        for action in ["appearance", "journey"] {
+            let response = action == "appearance" ? #"{"revision":7,"code":"2132"}"# :
+                #"{"revision":7,"step":"find","kinds":["p1","battery"]}"#
+            let transport = RecordingTransport(data:Data(response.utf8))
+            let client = APIClient(baseURL: URL(string:"http://ems.local:8080")!, transport:transport)
+            if action == "appearance" {
+                let saved = try await client.shareAppearance(.demo,code:"2132",revision:6)
+                XCTAssertEqual(saved.code,"2132")
+            } else {
+                var progress = InstallationJourney()
+                progress.revision = 6
+                progress.step = "find"
+                progress.kinds.append("battery")
+                let saved = try await client.saveJourney(.demo,progress:progress)
+                XCTAssertEqual(saved.kinds,progress.kinds)
+            }
+            let request = try XCTUnwrap(transport.lastRequest)
+            XCTAssertEqual(request.httpMethod,"POST")
+            XCTAssertEqual(request.url?.path,"/api/settings/house")
+            let data = try XCTUnwrap(request.httpBody)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+            XCTAssertEqual(json["revision"] as? Int,6)
+            XCTAssertEqual(json["action"] as? String,action)
+            XCTAssertEqual(json.keys.sorted(),action == "appearance" ?
+                ["action","code","revision"] : ["action","kinds","revision","step"])
+        }
+    }
+
     func testHouseMovesClearDetachedScopesAndDoNotCreateCycles() {
         var demo = HouseSnapshot.demo
         var house = demo.layout

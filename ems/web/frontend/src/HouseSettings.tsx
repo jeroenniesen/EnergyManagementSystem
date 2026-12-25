@@ -2,10 +2,12 @@ import { useState, useEffect, type ReactNode } from "react";
 import { apiFetch } from "./auth";
 import { Icon, type IconName } from "./icons";
 import { tr, locale } from "./i18n";
-import { ArtEditor, PersonalHouse, artValues, useArt } from "./PersonalArt";
+import { receiveArt, type Appearance, ArtEditor, PersonalHouse, artValues, useArt } from "./PersonalArt";
 import house from "./assets/home/day.webp";
 import "./HouseSettings.css";
-import { AddDevice } from "./HouseDevices";
+import { HouseJourney, type Journey } from "./HouseJourney";
+import { persistSetupStep } from "./setupFlow";
+import { AddDevice, type Found } from "./HouseDevices";
 import { PeblarSetup, type PeblarStatus } from "./PeblarSetup";
 
 const endpoint = "/api/settings/house";
@@ -43,6 +45,8 @@ export type Snapshot = {
   charger: string | null;
   peblar?: PeblarStatus;
   commissioning?: boolean;
+  journey?:Journey|null;
+  appearance?: Appearance | null;
   report: {
     total: number | null;
     suggestion?: { node: string; parent: string };
@@ -242,6 +246,7 @@ function Household({
   const [selected, select] = useState(
     s.layout.nodes.find((n) => n.kind === "charger")?.id || "grid",
   );
+  const [choice,chooseDevice]=useState<Found>();
   const [deep, show] = useState(false),
     [tab, setTab] = useState(false),
     [screen, setScreen] = useState("detail");
@@ -316,6 +321,19 @@ function Household({
       ],
     });
     go(id);
+  }
+  async function refreshGuide(){
+    const response=await apiFetch(endpoint);
+    if(!response.ok)throw Error();
+    const fresh:Snapshot=await response.json();
+    if(fresh.revision!==saved.revision || !fresh.editable || !("journey" in fresh)){
+      reload();
+      return;
+    }
+    setSaved(fresh);
+    setReport(fresh);
+    receiveArt(fresh.appearance);
+    return fresh.journey;
   }
   async function run(action: Action) {
     if (busy) return;
@@ -621,7 +639,15 @@ function Household({
             </div>
             <HousePreview/>
           </div>
-          <ArtEditor source={house}/>
+          <ArtEditor source={house} editable={editable && "journey" in saved}/>
+          {editable&&"journey" in saved&&<HouseJourney inspect={go} home={saved} dirty={dirty} review={()=>run("preview")} reload={refreshGuide} open={d=>{
+            if(d?.kind==="p1"){
+              if(setup){persistSetupStep("p1");setup()}
+              else go("grid");
+              return;
+            }
+            chooseDevice(saved.commissioning ? d : undefined);show(true);setScreen("add");
+          }}/>}
           {editable &&
             screen !== "add" &&
             saved.peblar &&
@@ -639,7 +665,7 @@ function Household({
             <button
               className="hh-link hh-add"
               onClick={() => {
-                show(true);
+                chooseDevice(undefined);show(true);
                 setScreen("add");
               }}
             >
@@ -661,7 +687,7 @@ function Household({
           {screen === "review" ? (
             review()
           ) : screen === "add" ? (
-            <AddDevice
+            <AddDevice key={String(choice?.ip)+String(choice?.kind)} initial={choice}
               snapshot={saved}
               dirty={dirty}
               wait={wait}
@@ -940,7 +966,7 @@ export function HouseSettings(props: {
         return r.json();
       })
       .then((s) => {
-        if (alive) set(s);
+        if (alive) {receiveArt(s.appearance,true);set(s)}
       })
       .catch(() => {
         if (alive) fail(true);

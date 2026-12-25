@@ -269,6 +269,7 @@ from ems.web.plan_view import (
     uslot_totals,
 )
 from ems.web.ratelimit import FixedWindowRateLimiter
+from ems.web.routes import home_journey
 from ems.web.routes.accuracy import build_router as build_accuracy_router
 from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
 from ems.web.routes.auth import build_router as build_auth_router
@@ -2007,6 +2008,7 @@ def create_app(
                 await settings_store.set_many(migration_writes)
                 stored_settings = await settings_store.all()
             settings_cache.update(effective_settings(stored_settings))
+            home_journey.load(_app.state, stored_settings)
             from ems.house_layout import KEY as house_key
             from ems.house_layout import Layout
 
@@ -2137,6 +2139,8 @@ def create_app(
         ctx.charge_profile = lambda at: _app.state.ev_comparison.learning(
             ctx, getattr(_app.state, "charger", None), at
         )
+        from ems.sources.mock import MockSource
+        _app.state.live_grid_source = not isinstance(source, MockSource)
         _app.state.installation_live = dev_mode == "live" and settings_store is not None
         _app.state.peblar_live = _app.state.installation_live
         charger_task = report_task = None
@@ -3720,6 +3724,7 @@ def create_app(
             "status": status(),
             "freshness": freshness_snapshot(),
         }
+        sections.update(home_journey.dashboard(request.app.state, now, site_tz))
         degraded_sections: list[str] = []
         for name, producer in (("prices", lambda: prices(request)), ("alerts", alerts_endpoint)):
             try:

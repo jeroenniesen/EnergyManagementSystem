@@ -100,7 +100,7 @@ struct GoalDestination: View {
                                 }
                             }.padding()
                         }
-                        GoalPanels(reading: reading, style: style, following: following,
+                        GoalPanels(reading: reading, style: store.snapshot?.appearance?.code ?? style, following: following,
                                activityError: activityError, toggle: toggle)
                     }
                 } else { ProgressView() }

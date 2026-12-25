@@ -12,7 +12,7 @@ from ems.sources import submeter
 from ems.storage.settings import SettingsConflict
 from ems.url_safety import normalize_private_ipv4
 from ems.web.authz import Tier, effective_rank
-from ems.web.routes import peblar
+from ems.web.routes import home_journey, peblar
 from ems.web.routes.consumers import gather_consumers
 from ems.web.routes.house_import import meter_record, reserved
 
@@ -182,6 +182,12 @@ def build_router(
             data["commissioning"] = can_pair(request) and getattr(
                 request.app.state, "installation_live", False
             )
+            home_journey.load(request.app.state, values)
+            data["appearance"] = request.app.state.house_art
+            if _admin(request) and not request.scope.get("ems_remote"):
+                data["journey"] = home_journey.validated(
+                    home_journey.Journey, values.get(home_journey.progress_key(request))
+                )
             record = dict(values.get(KEY, {}))
             if record.get("meters", {}) != registry:
                 if change:
@@ -287,6 +293,10 @@ def build_router(
             raise HTTPException(403, "admin_required")
         if storage is None:
             raise HTTPException(503, "storage_unavailable")
+        if body.get("action") in ("appearance", "journey"):
+            if request.scope.get("ems_remote"):
+                raise HTTPException(403, "local_admin_required")
+            return await home_journey.save(request, body, storage, lock, now_utc, evidence)
         if body.get("action") == "battery_preview":
             addresses = body.get("addresses")
             # Like discovery, explicit first-time Setup is available to an

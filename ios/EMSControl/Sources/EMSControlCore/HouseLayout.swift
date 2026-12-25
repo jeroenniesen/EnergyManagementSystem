@@ -75,6 +75,18 @@ public enum HouseAction: String, Codable, Sendable {
     case draft, preview, discard, activate
 }
 
+public struct HouseAppearance: Codable, Equatable, Sendable {
+    public let revision: Int
+    public let code: String
+}
+
+public struct InstallationJourney: Codable, Equatable, Sendable {
+    public var revision = 0
+    public var step = "choose"
+    public var kinds = ["p1"]
+    public init() {}
+}
+
 public struct HouseSnapshot: Decodable, Sendable {
     public struct Report: Decodable, Sendable {
         public struct Issue: Decodable, Sendable {
@@ -94,6 +106,8 @@ public struct HouseSnapshot: Decodable, Sendable {
     public var active: HouseLayout?
     public var draft: Bool
     public var revision: Int
+    public var appearance: HouseAppearance?
+    public var journey: InstallationJourney?
     public var editable: Bool
     public var fuse: String
     public var at: String?
@@ -204,6 +218,7 @@ public struct MeterReview: Decodable, Sendable {
 public struct HomeDiscovery: Decodable, Sendable {
     public struct Device: Decodable, Sendable {
         public let kind, ip, brand, model, detail: String
+        public let needsLocalApi: Bool?
     }
     public let devices: [Device]
 }

@@ -55,7 +55,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
             HStack(spacing: 5) { Text("My day"); Image(systemName: "chevron.right").font(.caption) }
                 .font(.headline).frame(minHeight: 44)
         }.accessibilityIdentifier("personal.openDay")
-        Button(goalText("Wegwijs", "Guide"), action: showGuide)
+        Button(snapshot.firstWeekDay.map { goalText("Eerste week · dag ", "First week · day ") + String($0) + "/7" } ?? goalText("Wegwijs", "Guide"), action: showGuide)
             .font(.subheadline.weight(.semibold))
             .frame(minWidth: 44, minHeight: 44)
             .accessibilityIdentifier("myDay.guide")
@@ -122,6 +122,7 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 6) {
+            DayHouseSettings()
             ForEach(layout.order, id: \.self) { card in
                 let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
                 row {
@@ -789,5 +790,17 @@ private struct BatteryHistoryView: View {
                 }
             } else { failed = true }
         }
+    }
+}
+
+
+private struct DayHouseSettings: View {
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            Label(goalText("Uiterlijk van mijn huis","Home appearance"), systemImage:"paintpalette")
+                .frame(minHeight:44)
+        }
+        .fullScreenCover(isPresented:$open) { SettingsView(openHouse:true) }
     }
 }

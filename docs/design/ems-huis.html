@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMS · Een huis dat je herkent</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#0b171b;--panel:#132429;--soft:#1b3035;--line:#ffffff1a;--sub:#a9c2c7;--mint:#69ebc8;--gold:#ffcc81;--text:#f4faf9}
+body{margin:0;background:#061013;color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;letter-spacing:-.012em}
+button,input,select{font:inherit;color:inherit;letter-spacing:inherit;min-width:0}
+button,select{cursor:pointer}button{border:none;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:590;padding:9px 13px;border-radius:14px;min-height:44px}
+button:disabled{opacity:.55;cursor:default}
+button:not(:disabled):hover{background-color:#ffffff12}button:not(:disabled):active{transform:scale(.986)}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:2px}
+select,input{background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:10px;width:100%;min-height:44px}
+option{background:#152b32}
+svg.icon{display:inline-block;width:1.28em;height:1.28em;flex:none;vertical-align:-.25em}
+header{background:#101d21;border-bottom:1px solid var(--line);padding:11px clamp(10px,3vw,42px);display:flex;justify-content:center;gap:14px;align-items:center;flex-wrap:wrap;font-size:14px}
+.kicker{text-transform:uppercase;letter-spacing:.13em;font-weight:680;font-size:.73em;color:var(--mint)}
+header strong{margin-right:auto;display:flex;gap:11px;align-items:center}
+header strong span{color:var(--sub);font-weight:450}
+header label{display:flex;gap:9px;align-items:center;color:var(--sub)}
+header select{width:auto;color:white;max-width:230px}
+header button{background:var(--soft);color:#e2f0f3}
+header button[aria-pressed=true]{color:var(--mint);outline:1px solid}
+main{padding:24px 12px 12px;display:grid;justify-items:center;gap:16px}
+#stage{width:min(100%,var(--width));border:1px solid #294046;background:var(--base);border-radius:29px;overflow:hidden;container-type:inline-size;box-shadow:0 12px 48px #0002;font-size:16px}
+#stage.large{font-size:20px}
+#stage.phone{border:6px solid #37474d;border-radius:38px;box-shadow:0 0 0 2px #121e24,0 16px 70px #0007}
+#shell{--gap:20px;--pad:clamp(20px,3.8cqw,42px);background:radial-gradient(ellipse at 32% -30%,#19414363,transparent 58%);display:flex;flex-direction:column;min-height:600px}
+nav,.nav,.brand,.row,.actions,.inline,.mainline,.signals{display:flex;align-items:center;gap:12px}
+.row,.mainline,nav{justify-content:space-between}
+.mainline{flex-wrap:wrap}
+nav{padding:14px var(--pad);border-bottom:1px solid var(--line);gap:10px}
+.brand{font-size:1.27em;letter-spacing:-.04em;font-weight:740;gap:8px}
+.brand svg{color:var(--mint);width:29px;height:29px}
+.nav{gap:4px;font-size:.92em;color:var(--sub)}
+.nav button{border-radius:30px}
+.nav button[aria-current=page],.switch button[aria-pressed=true]{color:var(--mint);background:#20403e}
+.avatar{border-radius:50%;background:#213b40;width:38px;height:38px;display:grid;place-items:center;color:#c5e1df;font-size:.87em;font-weight:650}
+.iosbar{padding:10px 24px 0;font-size:14px;display:flex;align-items:center;justify-content:space-between;font-weight:650}
+.signals{gap:6px}
+#content{padding:26px var(--pad) 30px}
+h1,h2,h3,p{margin:0;text-wrap:pretty}h1,h2,h3{letter-spacing:-.036em;font-weight:660;line-height:1.15;text-wrap:balance}
+h1{font-size:clamp(1.7em,3.1cqw,2.1em)}h2{font-size:1.37em}h3{font-size:1.1em}
+p,small,.muted{color:var(--sub)}small{font-size:.86em;line-height:1.38}
+.head{margin-bottom:20px}
+.head p{margin-top:5px;font-size:.94em}
+.grid{display:grid;grid-template-columns:1.23fr 1fr;gap:var(--gap);align-items:start}
+.grid>*{min-width:0}
+.panel{padding:clamp(16px,2.4cqw,28px);background:var(--panel);border:1px solid var(--line);border-radius:23px}
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.stack>*{min-width:0}
+.stack.tight{gap:7px}.stack.loose{gap:22px}
+.primary,.secondary{padding:12px 18px;font-size:.97em;border-radius:16px}
+.primary,.primary:not(:disabled):hover{background:var(--mint);color:#062821}
+.primary:not(:disabled):hover{filter:brightness(1.08)}
+.secondary{background:#243a40;border:1px solid var(--line)}
+.link{color:var(--mint);font-size:.93em;padding-inline:4px}
+.actions{flex-wrap:wrap;gap:10px}
+.actions button{flex:auto}
+.good{color:var(--mint)}.warn{color:var(--gold)}
+.pill{display:inline-flex;gap:6px;align-items:center;max-width:100%;border-radius:50px;padding:6px 11px;background:#1a3b38;color:var(--mint);font-size:.8em;font-weight:600;line-height:1.35}
+.pill.warn,.notice.warn{color:var(--gold);background:#403427}
+.notice{padding:13px 15px;border-radius:15px;display:flex;gap:10px;font-size:.92em;background:#1c3837;color:#c4f6e8;align-items:flex-start}
+.notice svg{margin-top:1px;flex-shrink:0}
+.head .notice{margin-top:12px}
+.illustrated{padding:0;overflow:hidden;background:linear-gradient(180deg,#1d3844,#132b30 84%);position:relative}
+.scene{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(155deg,#234b60,#29525e 44%,#18383e 77%,#132c30);--sky:#bce5ef29}
+.scene.dusk{background:linear-gradient(155deg,#243951,#3f526d 38%,#946962 74%,#213338);--sky:#ffba792e}
+.scene.night{background:linear-gradient(155deg,#15283b,#253956 55%,#162836);--sky:#a5c4ff24}
+.scene::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 44% 50%,var(--sky),transparent 65%)}
+.scene .land{position:absolute;inset:auto 0 0;z-index:-1;width:100%;height:64%;opacity:.6}
+.caption{padding:clamp(20px,2.6cqw,30px) clamp(18px,2.6cqw,30px) 0}
+.caption h2{font-size:clamp(1.4em,2.6cqw,1.82em);letter-spacing:-.04em}
+.caption p{color:#d8e8ec;font-size:.94em;margin-top:6px}
+.illustrated .link{color:#a7fbe2}
+.drawing{width:100%;max-width:545px;margin:0 auto -6%;position:relative}
+.drawing>svg,.model svg,.carart{width:100%;display:block}
+.drawing>svg{filter:drop-shadow(0 13px 13px #091c2633)}
+.meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);padding:19px 0;background:#0d20258f}
+.meters>div{padding-inline:clamp(10px,2cqw,22px);display:flex;flex-direction:column;gap:4px}
+.meters>div+div{border-left:1px solid var(--line)}
+.meters strong{font-size:1.3em;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.meters small{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.under{padding:7px 18px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;background:#11272c}
+.switch{display:flex;background:#08161991;border-radius:15px;padding:3px;flex-wrap:wrap;gap:3px}
+.switch button{font-size:.86em;flex:1;padding:8px 10px;min-height:40px;color:var(--sub);border-radius:12px}
+.item{display:flex;gap:13px;align-items:center;width:100%;padding:13px 0;text-align:left;border-radius:0;font-weight:400;line-height:1.35}
+.item+.item{border-top:1px solid var(--line)}
+.item .copy{display:grid;gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
+.item b{font-weight:600}.item .end{font-size:.94em;text-align:right}
+.tile{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:14px;color:var(--mint);background:#1d393a}
+.tile.warn{color:var(--gold);background:#403627}
+.tile svg{width:23px;height:23px}
+.track{display:flex;gap:5px}.track i{height:5px;flex:1;border-radius:20px;background:#345057}
+.track .complete{background:var(--mint)}
+.subtle{background:#0d2025}
+.big{font-size:1.9em;font-weight:660;letter-spacing:-.045em;line-height:1.16}
+.gauge{width:65px;height:65px;flex:none;position:relative;display:grid;place-items:center;font-weight:650;font-size:1em}
+.gauge svg{position:absolute;inset:0;transform:rotate(-90deg);width:100%}
+.carart{max-width:350px;margin:-8px auto}
+.model{position:relative;flex:1;display:grid;place-items:center}
+.model svg{margin-bottom:-7%}
+.swatches{display:flex;flex-wrap:wrap;gap:4px}
+.swatches button{width:44px;height:44px;padding:0;border-radius:50%}
+.swatches span{width:33px;height:33px;border-radius:50%;display:grid;place-items:center;color:#0b1417;background:var(--color)}
+.swatches button[aria-pressed=true]{outline:2px solid var(--mint);outline-offset:-1px}
+.list{display:grid;gap:0}
+.tree{margin:3px 0 0 20px;border-left:1px solid #49646c;padding-left:22px}
+.tree .item{position:relative}
+.tree .item::before{content:"";width:20px;border-top:1px solid #49646c;position:absolute;left:-23px;top:50%}
+.tags{display:flex;gap:8px;flex-wrap:wrap}.tags span{font-size:.84em;border:1px solid var(--line);border-radius:12px;padding:10px}
+details{border-block-start:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;min-height:44px;color:var(--mint);font-weight:560}
+summary+p{margin-bottom:12px}
+.steps{padding:17px 22px 20px;display:grid;gap:10px}
+.steps .inline{font-size:.9em;color:var(--sub)}
+.spread{justify-content:space-between}
+.label{display:grid;gap:7px;font-size:.95em;font-weight:550;min-width:0}
+#hint{font-size:13px;color:#93acb0;text-align:center;padding:0 14px 18px}
+.progress{padding:22px 0;display:grid;gap:18px;justify-items:center;text-align:center}
+@media(prefers-reduced-motion:no-preference){
+ .meterline{animation:move 3s linear infinite}
+ @keyframes move{to{stroke-dashoffset:-32}}
+ .appear{animation:open .24s ease-out}
+ @keyframes open{from{opacity:.3;transform:translateY(3px)}}
+ button{transition:background .16s,transform .15s}
+ .spinning{animation:spin 1.65s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+}
+@media(prefers-contrast:more){:root{--sub:white;--line:#7a9298}.caption p{color:white}}
+@media(max-width:850px){header{gap:8px}header strong{width:100%}header label{flex:1;justify-content:space-between}header select{max-width:100%;width:100%}header label span{display:none}header strong span{margin-left:auto}main{padding:10px 4px}}
+@media(max-width:520px){header{display:grid;grid-template-columns:1fr 1fr auto auto}header strong{grid-column:1/-1}header label{min-width:0}header label:nth-child(4){grid-column:1/3;grid-row:3}header button{grid-row:3}header label:nth-child(2){grid-column:1/3}header label:nth-child(3){grid-column:3/5}header select{padding-inline:6px}}
+@container (min-width:720px){
+ .grid>.illustrated:first-child{position:sticky;top:8px}
+ .book #content{background:linear-gradient(to right,transparent 49.7%,#01090d 50%,transparent 50.3%)}
+ .book .grid{grid-template-columns:1fr 1fr;gap:36px}
+ .book .head{max-width:48%}
+ .wide .grid{grid-template-columns:1fr 1fr}
+}
+@container(max-width:920px){
+ #shell{--pad:18px;--gap:14px}
+ .meters strong{font-size:1.08em}
+ .nav button{padding-inline:9px}
+ .under{padding-inline:12px}
+}
+@container(max-width:719px){
+ #shell{--pad:14px;--gap:14px;min-height:auto}
+ .grid{grid-template-columns:1fr}
+ .grid>.illustrated{max-width:100%}
+ .drawing{max-width:398px}
+ .head{margin-bottom:14px}
+ #content{padding-block:18px}
+ nav{order:3;justify-content:center;padding:6px 7px 10px}
+ .brand,.avatar{display:none}
+ .nav{width:100%;justify-content:space-evenly;gap:1px}
+ .nav button{flex:1;flex-direction:column;font-size:.85em;padding:8px 1px;gap:3px;border-radius:15px}
+ .nav svg{width:22px;height:22px}
+ .meters{padding-block:14px}
+ .meters small{font-size:.8em}
+ .caption h2{font-size:1.34em}
+ .caption p{font-size:.88em}
+ .under{font-size:.94em}
+ .panel{border-radius:20px}
+ .table .grid>.illustrated{border-bottom:7px solid #020a0b}
+ .table .drawing{max-width:318px}
+ .table .meters{padding-block:10px}
+ .stack{gap:13px}
+}
+@container(max-width:420px){
+ .meterline{stroke-width:2}
+ .head .row{align-items:flex-start}
+ .meters>div{padding-inline:9px}
+ .meters small{font-size:.77em}
+ .tile{width:38px;height:38px}
+ .under{justify-content:center}
+ .under .switch{flex:1}
+ .item{gap:9px}
+ .item .end{font-size:.85em;max-width:38%}
+ .panel:not(.illustrated){padding:15px}
+ .caption{padding:18px 16px 0}
+ .caption p{font-size:.9em}
+ .large .meters strong{font-size:1em}
+ .large .meters small{display:grid}
+ .large .nav{flex-wrap:wrap}
+ .large .nav button{flex-basis:40%}
+ .actions{display:grid;grid-template-columns:1fr}
+ .actions .primary{order:-1}
+}
+
+.box{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;border:1px solid #6f888d}
+[aria-pressed=true] .box{background:var(--mint);color:#082923}
+.bars{display:flex;align-items:end;gap:4px;height:86px}
+.bars i{flex:1;border-radius:3px}
+#content>.notice{margin-bottom:14px}
+#stage *{overflow-wrap:anywhere}
+h1:focus{outline:none}
+@container(max-width:719px){
+  #shell{height:min(854px,90dvh)}
+  #content{overflow:auto;flex:1;scroll-padding-block:16px}
+  .table .illustrated{position:relative}
+  .large .meters strong{font-size:.94em}
+}
+@container(min-width:720px){
+  .wide #content,.book #content{padding-block:15px}
+  .wide #content{max-height:520px;overflow:auto}
+  .wide .drawing{max-width:320px}
+  .wide .caption{padding-top:16px}
+  .wide .meters{padding-block:10px}
+  .wide .head{margin-bottom:12px}
+  .wide .panel:not(.illustrated){padding:17px}
+}
+
+.switch button{white-space:nowrap;min-width:max-content;min-height:44px}
+.switch{flex:1;max-width:250px;justify-content:center}
+.daynav .switch{max-width:none}
+.under{gap:10px}
+.item:disabled{opacity:1;color:#d9ebe9}
+.meters>div{position:relative}
+.meters div::before{content:"";position:absolute;top:-20px;left:50%;width:7px;height:7px;background:var(--pin);border-radius:50%;transform:translate(-50%,-50%)}
+.flow{position:absolute;bottom:0;left:0;width:100%;height:28%;pointer-events:none}
+.scene{position:relative}
+.drawing{mask-image:linear-gradient(transparent,#000 5%);-webkit-mask-image:linear-gradient(transparent,#000 5%)}
+#stage [data-do^="sw"] span[style*="647386"]{color:white}
+.box{width:24px;height:24px}
+@container(max-width:719px){
+ .meters div::before{top:-15px}
+ .table .meters div::before{top:-11px}
+ .table .grid{grid-template-rows:auto minmax(0,1fr);height:calc(min(850px,90dvh) - 180px);min-height:540px}
+ .table .grid>.stack{overflow-y:auto;scroll-padding-bottom:16px}
+ .table .grid>.illustrated{align-self:stretch}
+ .table .grid .drawing{max-width:265px}
+ .table .caption{padding:14px 18px 0}
+ .table .head{margin-bottom:10px}
+ .table .grid>.panel:not(.illustrated){max-height:300px;overflow:auto}
+}
+@container(max-width:420px){
+ .under .switch{max-width:none;flex-basis:100%}
+ .under:has(.link) .switch{flex-basis:auto;max-width:70%}
+ .under:has(.link){gap:5px}
+ .under .switch button{padding-inline:7px}
+ .under>small:first-child{display:none}
+ .meters strong{font-size:1.04em}
+ .under .link{font-size:.89em}
+ .large .under:has(.link) .switch{max-width:100%}
+}
+@container(max-width:340px){
+ .under:has(.link) .switch{max-width:100%}
+ .under .switch button{padding-inline:5px}
+ .meters small{display:grid}
+ .nav button{font-size:.8em}
+ .nav button:last-child{flex:1.35}
+}
+@container(min-width:720px){
+ .wide .grid{align-items:start}
+ .wide .grid>.stack{max-height:405px;overflow-y:auto;scroll-padding-block:10px}
+ .wide #content{min-height:498px}
+ .wide .meters div::before{top:-11px}
+ .wide .under{padding-block:3px}
+ .wide .grid>.illustrated{position:relative;top:0}
+ .wide .head{flex-shrink:0}
+ .wide .scene .drawing{max-width:305px}
+ .book #content>.notice{max-width:47%}
+}
+@media (max-width:719px){main{padding-bottom:10px}#shell{height:calc(100dvh - 45px)}}
+
+@container(max-width:719px){
+ #shell.compact:not(.table) .illustrated .drawing{display:none}
+ #shell.compact:not(.table) .caption{padding:16px}
+ #shell.compact:not(.table) .steps{padding:3px 16px 13px;gap:4px}
+ #shell.compact:not(.table) .caption h2{font-size:1.15em}
+ #shell.compact:not(.table) .head{margin-bottom:12px}
+ #shell.compact:not(.table) .caption p{font-size:.92em}
+ .steps .row{flex-wrap:wrap}
+}
+.table .drawing,.wide .drawing{margin-bottom:-2%}
+</style>
+</head>
+<body>
+<header aria-label="Ontwerp bedienen">
+<strong><b class="kicker">EMS · 58.7 + 59</b><span>Interactief ontwerp</span></strong>
+<label><span>Probeer</span><select id="entry" aria-label="Probeer"><option value="today">Vandaag</option><option value="house">Mijn huis</option><option value="car">Auto</option><option value="looks">Uiterlijk</option><option value="start">Installatie</option><option value="week">Eerste week</option></select></label>
+<label><span>Scherm</span><select id="device" aria-label="Scherm"></select></label>
+<label><span>Situatie</span><select id="scenario" aria-label="Situatie"><option value="normal">Compleet huis</option><option value="diff">Afwijkende huiskeuze</option><option value="concurrent">Samen bewerken</option><option value="simple">Zonder laadpaal</option><option value="none">Zonder auto</option><option value="missing">Meter ontbreekt</option><option value="retry">Koppeling onderbroken</option><option value="old">Verouderde meting</option><option value="reader">Alleen lezen</option></select></label>
+<button id="font" aria-pressed="false" title="Grote tekst" aria-label="Grote tekst">Aa</button>
+<button id="reset" title="Ontwerp opnieuw starten" aria-label="Ontwerp opnieuw starten">↺</button>
+</header>
+<main><div id="stage"><div id="shell"></div></div>
+<div id="hint">Voorbeeldgegevens · Geen toegang tot je netwerk of apparaten</div></main>
+<script>
+"use strict";
+const $=q=>document.querySelector(q);
+const screens={web:['Web',1180],narrow:['Smal venster',338],phone:['iPhone · staand',402],land:['iPhone · liggend',858],fold:['Duo dicht · staand',357],foldland:['Duo dicht · liggend',749],open:['Duo open · staand',675],openland:['Duo open · liggend',950],book:['Duo · boekstand',884],table:['Duo · tafelstand',628]};
+const icons={
+ home:'M3 10 12 3l9 7v10H3z M9 20v-7h6v7',
+ logo:'M9 21H4V9l8-6 8 6v12h-6 M14 7l-6 7h7l-4 8',
+ battery:'M3 6h16v12H3z M22 10v4 M6 9v6 M9 9v6 M12 9v6',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ car:'M3 11l3-6h12l3 6v7H3z M3 11h18M5 18v2m14-2v2M6 14h2m8 0h2',
+ grid:'M8 3v6m8-6v6M5 9h14v2a7 7 0 0 1-14 0zM12 18v4',
+ meter:'M3 18a10 10 0 1 1 18 0H3z M12 15l4-6 M7 11h.1 M11 7h.1',
+ check:'M5 12l5 5L20 6',right:'M9 5l7 7-7 7',back:'M15 5l-7 7 7 7',arrow:'M3 12h17m-6-6 6 6-6 6',
+ edit:'M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4',
+ eye:'M2 12q10-16 20 0-10 16-20 0 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+ info:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 11v5m0-9v.4',
+ progress:'M3 17l6-6 4 4 8-10M15 5h6v6',
+ clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
+ sync:'M21 10a9 9 0 0 0-16-4L3 9m0-5v5h5m-5 5a9 9 0 0 0 16 4l2-3m0 5v-5h-5',
+ plus:'M4 12h16M12 4v16',wifi:'M2 8q10-9 20 0M5 12q7-6 14 0m-11 4q4-4 8 0m-4 3v.2',
+ calendar:'M3 5h18v16H3z M3 10h18M7 3v4m10-4v4M8 15l3 2 4-4',
+ panels:'M5 4h14l3 13H2zM3 11h18M10 4 9 17m5-13 1 13M12 17v4M8 21h8',
+ settings:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+ search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0m-2 6 6 6',
+ moon:'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z'
+};
+const icon=k=>`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${icons[k]}"/></svg>`;
+const btn=(key,text,cl='secondary',extra='')=>`<button data-do="${key}" class="${cl}" ${extra}>${text}</button>`;
+const primary=(key,text)=>btn(key,text+' '+icon('arrow'),'primary');
+const note=(text,warn=false)=>`<div role="status" class="notice ${warn?'warn':''}">${icon(warn?'info':'check')}<span>${text}</span></div>`;
+const item=(k,title,sub,end='',key='',warn=false)=>{const inner=`<span class="tile ${warn?'warn':''}">${icon(k)}</span><span class="copy"><b>${title}</b><small>${sub}</small></span>${end?`<span class="end">${end}</span>`:''}${key?icon('right'):''}`;
+return key?btn(key,inner,'item'):`<div class="item">${inner}</div>`};
+const track=(n,max)=>`<div class="track" aria-hidden="true">${Array.from({length:max},(_,i)=>`<i class="${i<n?'complete':''}"></i>`).join('')}</div>`;
+const page=(title,sub,left,right,extra='')=>`<div class="head"><div class="mainline"><h1 tabindex="-1">${title}</h1>${extra}</div>${sub?`<p>${sub}</p>`:''}</div><div class="grid">${left}<div class="stack">${right}</div></div>`;
+const panel=(html,cl='')=>`<section class="panel stack ${cl}">${html}</section>`;
+const options=(a,v)=>a.map((s,i)=>`<option value="${i}" ${i==v?'selected':''}>${s}</option>`).join('');
+const homes=['Appartement','Rijtjeshuis','Rijtjeshuis (hoek)','Vrijstaand (klein)','Vrijstaand (middel)','Vrijstaand (groot)'];
+const cars=['Klein · Hatchback','Middel · Fastback','Groot · Crossover','Extra groot · SUV','Geen auto in beeld'];
+const paint=['#ecc790','#cc7358','#edf3f2','#85b99c','#71a7d6','#647386'], names=['Zand','Terracotta','Wit','Salie','Blauw','Grafiet'];
+const asset=name=>'../../ems/web/frontend/src/assets/home/'+name+'.webp';
+let serial=0;
+function layer(image,mask,tint,w,h){
+ const id='paint'+(++serial);
+ return `<g style="isolation:isolate"><mask id="${id}" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><image href="${asset(mask)}" width="${w}" height="${h}"/></mask>
+ <image href="${asset(image)}" width="${w}" height="${h}"/><rect width="${w}" height="${h}" fill="${paint[tint]}" mask="url(#${id})" style="mix-blend-mode:multiply"/></g>`
+}
+const car=a=>layer('auto-'+a[2],'paint-'+a[2],a[3],640,277);
+const summary=a=>homes[a[0]]+' · '+names[a[1]]+(a[2]===4?'':' · '+cars[a[2]].split(' · ')[1]+' in '+names[a[3]].toLowerCase());
+function drawing(a,phase){
+ return `<div class="drawing"><svg viewBox="0 0 400 252" role="img" aria-label="${summary(a)}">${layer('house-'+a[0]+'-'+phase,'walls-'+a[0],a[1],400,252)}
+ ${a[2]===4?'':`<g transform="translate(266 143) rotate(-10) scale(-.165 .165) translate(-320 -138.5)">${car(a)}</g>`}</svg></div>`
+}
+const land=`<svg class="land" aria-hidden="true" viewBox="0 0 600 260" preserveAspectRatio="none">
+<path fill="#92c8cb" opacity=".14" d="M0 68Q60 54 150 102T320 98T470 78T600 37V260H0Z"/>
+<path fill="#10353b" opacity=".59" d="M0 74Q90 135 180 131T388 118T600 76V260H0Z"/>
+<path fill="#0f292e" d="M0 140Q105 126 197 164T394 159T600 119V260H0Z"/></svg>`;
+const phases=['day','dusk','night'];
+const segment=(key,values,selected)=>`<div class="switch">${values.map((v,i)=>btn(key+i,v,'',`aria-pressed="${selected===i}"`)).join('')}</div>`;
+const viewtime=()=>segment('time',['Dag','Avond','Nacht'],s.time);
+function hero(title,sub,a,footer='',below='',wires=''){
+ return `<section class="panel illustrated"><div class="scene ${phases[s.time]}">${land}<div class="caption"><h2>${title}</h2><p>${sub}</p></div>${drawing(a,phases[s.time])}${wires}</div>${footer}${below}</section>`;
+}
+const preview=(title,sub,a=s.art)=>hero(title,sub,a,`<div class="under"><small>Licht</small>${viewtime()}</div>`);
+const devices=[
+ ['meter','Netmeter','HomeWizard P1','Netafname en teruglevering'],
+ ['panels','Zonnepanelen','HomeWizard kWh-meter','Meet de opwek van je omvormer'],
+ ['battery','Thuisaccu','Indevolt','10,8 kWh · maximaal 4 kW laden'],
+ ['grid','Laadpaal','Peblar Business','3 fasen · maximaal 16 A']
+];
+const scenes=['start','find','manual','connect','verify','map','done','scan','pause'];
+const reader=()=>s.scenario==='reader';
+const hasEV=()=>s.scenario!=='none';
+const installed=()=>s.devices;
+const editing=()=>s.work;
+const initial=scenario=>{
+ const ev=scenario!=='none', charger=ev&&scenario!=='simple';
+ const devices=charger?[0,1,2,3]:[0,1,2];
+ return {scenario,screen:'today',time:0,art:[4,0,ev?3:4,2],draft:null,devices,work:[...devices],found:[],resume:null,manual:0,
+  incomplete:scenario==='missing',stale:scenario==='old',diff:scenario==='diff',issue:scenario==='retry',linked:false,
+  meterRole:0,grid:0,day:1,flash:'',back:'today'}
+};
+let s=initial('normal'),timer;
+const storeKey='ems.design.59.2';
+const sharedKey='ems.design.59.house';
+const validArt=a=>Array.isArray(a)&&a.length===4&&a.every((i,j)=>Number.isInteger(i)&&i>=0&&i<=(j===2?4:5));
+const sameHouse=()=>['normal','reader'].includes(s.scenario);
+function readHouse(){
+ if(!sameHouse())return;
+ try{
+  const shared=JSON.parse(localStorage.getItem(sharedKey));
+  if(!validArt(shared)||String(shared)===String(s.art))return;
+  s.art=shared;
+  if(s.screen==='looks')s.conflict=true;
+  return true
+ }catch{}
+}
+function publishArt(){
+ if(!sameHouse())return true;
+ try{localStorage.setItem(sharedKey,JSON.stringify(s.art));return true}catch{return false}
+}
+window.addEventListener('storage',event=>{
+ if(event.key===sharedKey&&readHouse())refresh()
+});
+function persist(){try{sessionStorage.setItem(storeKey,JSON.stringify({...s,screen:s.screen==='scan'?'start':s.screen,flash:''}))}catch{}}
+function headTag(){return `<span class="pill ${s.stale?'warn':''}">${icon(s.stale?'clock':'check')} ${s.stale?'Meting van 08.10':('Gemeten om '+['13.15','19.40','23.10'][s.time])}</span>`}
+function streams(nums){
+ if(s.stale)return '';
+ return '<svg class="flow" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">'+nums.map(([,l,v],i)=>{
+  if(!v||v==='0,0')return '';
+  const c=['#80edc8','#ffd082','#84ccff'][i],x=i*200+100;
+  const path=i===1||l==='Van net'?`M${x} 120 Q${x} 78 300 48`:`M300 48 Q${x} 78 ${x} 120`;
+  return `<path d="${path}" fill="none" stroke="#142c33" stroke-width="5"/><path d="${path}" fill="none" stroke="${c}" stroke-opacity=".65" stroke-width="2"/><path class="meterline" d="${path}" fill="none" stroke="${c}" stroke-linecap="round" stroke-dasharray="4 28" stroke-width="3"/>`
+ }).join('')+'<circle cx="300" cy="48" r="6" fill="#133c43" stroke="white" stroke-width="2"/></svg>'
+}
+function dashboard(){
+ const solar=installed().includes(1), batt=installed().includes(2);
+ const loads=['1,1','1,6','0,4'];
+ let title=['Je huis draait op de zon','De accu helpt in huis','Je huis is in rust'][s.time];
+ let sub=['Je levert 1,3 kW terug aan het net.','Je thuisaccu levert nu alle stroom voor je huis.','Je haalt 0,4 kW uit het net.'][s.time];
+ if((s.time===0&&!solar)||(s.time===1&&!batt)){title='Je gebruikt netstroom';sub=`Je haalt ${loads[s.time]} kW uit het net.`}
+ if(s.stale){title='Je meting is verouderd';sub='De netmeter gaf om 08.10 voor het laatst een stand door.'}
+ const nums=[['home','In huis',loads[s.time]],['sun','Opwek',solar?['2,4','0,0','0,0'][s.time]:null],['grid',s.time===0&&solar?'Naar net':'Van net',s.time===0?(solar?'1,3':'1,1'):s.time===1?(batt?'0,0':'1,6'):'0,4']];
+ const meters=`<div class="meters">${nums.map(([i,l,v],idx)=>`<div style="--pin:${!s.stale&&v&&v!=='0,0'?['#80edc8','#ffd082','#84ccff'][idx]:'transparent'}"><small>${icon(i)}${l}</small><strong>${v===null?'Geen meter':s.stale?'—':v+' kW'}</strong></div>`).join('')}</div>`;
+ const pct=[82,64,28][s.time];
+ const gauge=`<div class="gauge"><svg viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="18" fill="none" stroke="#30474c" stroke-width="3"/><circle cx="21" cy="21" r="18" fill="none" pathLength="100" stroke="var(--mint)" stroke-width="3" stroke-linecap="round" stroke-dasharray="${pct} 100"/></svg>${pct}%</div>`;
+ const rhythm=`<div class="under">${viewtime()}${reader()?'<small>Alleen lezen</small>':btn('looks',icon('edit')+'Uiterlijk','link')}</div>`;
+ const left=hero(title,sub,s.art,meters,rhythm,streams(nums));
+ const call=s.stale?panel(note('Controleer de verbinding voordat je deze waarden gebruikt.',true)+primary('repair','Controleer de netmeter')):s.resume?panel(`<h2>Verder met installeren?</h2><p>Je keuzes zijn bewaard.</p>`+primary('resume','Ga verder')):s.diff?panel(`<h2>Welk huis herken je?</h2><p>Op dit apparaat stond een andere afbeelding.</p>`+primary('looks','Vergelijk beide huizen')):'';
+ const now=panel(`<div class="row"><h2>Nu in huis</h2>${icon('home')}</div><div class="list">
+ ${batt?`<div class="item">${gauge}<span class="copy"><b>Thuisaccu</b><small>${s.time===1?'Levert 1,6 kW aan je huis':'Laadt en ontlaadt niet'}</small></span></div>`:''}
+ ${hasEV()?item('car','Tesla Model Y','Tibber regelt het laden','72%','car'):item('meter','Netmeter','HomeWizard P1',s.stale?'Oud':'Verbonden')}
+ </div>${btn('house','Bekijk mijn huis'+icon('arrow'),'secondary')}`);
+ return page('Vandaag','',left,call+now+weekCard(),headTag())
+}
+function weekCard(){
+ const n=[1,3,7][s.day];return panel(`<div class="row"><span class="kicker">Eerste week</span><small>Dag ${n} van 7</small></div>${track(n,7)}
+ <h2>${['Je metingen komen binnen','Waar gaat je stroom naartoe?','Je eerste week in beeld'][s.day]}</h2><p>${s.stale?'Je netmeter heeft aandacht nodig.':['Bekijk wat EMS al kan zien.','Ontdek wanneer je de meeste stroom gebruikt.','Bekijk wat je al kunt vergelijken.'][s.day]}</p>${btn('week','Bekijk je week'+icon('arrow'),'link')}`,'subtle')
+}
+function carView(){
+ const a=s.art,visible=a[2]!==4;
+ return page('Auto','',panel(`<h2>Tesla Model Y</h2>${visible?`<svg viewBox="0 0 640 277" class="carart" role="img" aria-label="${cars[a[2]]}">${car(a)}</svg>`:''}<div class="row"><span class="big">72%</span><small>Via Tibber · ${['13.15','19.40','23.10'][s.time]}</small></div>`),
+ panel(`<h2>Tibber regelt het laden</h2><p>EMS leest de accustand en vergelijkt je metingen. Je laadinstellingen blijven gelijk.</p>${installed().includes(3)?item('grid','Peblar Business','Vermogensbewaking via HomeWizard P1'):''}${reader()?'':btn('looks','Uiterlijk aanpassen')}${btn('today','Naar Vandaag','link')}`))
+}
+function tree(list,edit=false){
+ const node=i=>item(...devices[i].slice(0,3),edit&&i===3&&!s.linked?'Koppel eerst':'',edit?'node'+i:'',edit&&i===3&&!s.linked);
+ return `<div>${node(0)}<div class="tree">${list.filter(i=>i>0).map(node).join('')}</div></div>`
+}
+function house(){
+ return page('Mijn huis','',preview('Zo ziet je huis eruit',summary(s.art)),panel(`<div class="row"><h2>Je installatie</h2><small>${installed().length} apparaten</small></div>${tree(installed())}
+ ${reader()?note('Je kunt dit huis bekijken. Een beheerder kan het aanpassen.'):`${primary('looks','Pas het uiterlijk aan')}${btn(s.resume?'resume':'start',s.resume?'Ga verder met installeren':'Installatie controleren')}`}`))
+}
+function swatches(i,label){
+ return `<div class="stack tight" role="group" aria-label="${label}"><div class="row"><b>${label}</b><small>${names[s.draft[i]]}</small></div><div class="swatches">${names.map((n,j)=>btn('sw'+i+j,`<span style="--color:${paint[j]}">${s.draft[i]===j?icon('check'):''}</span>`,'',`aria-label="${label} · ${n}" aria-pressed="${s.draft[i]===j}"`)).join('')}</div></div>`
+}
+function looks(){
+ if(reader())return house();
+ const local=[2,1,1,4];
+ if(s.diff&&!s.importing)return page('Welk huis wil je zien?','Je hebt een andere afbeelding op dit apparaat. De gekozen versie verschijnt voor alle huisgenoten.',
+ panel(`<h2>Gedeeld huis</h2>${drawing(s.art,'day')}${primary('keep','Houd het gedeelde huis')}`),
+ panel(`<h2>Op dit apparaat</h2>${drawing(local,'day')}${btn('import','Bekijk voor je deelt')+btn('cancelArt','Later kiezen','link')}`));
+ s.draft??=[...s.art];
+ if(s.conflict)return page('Je huis is net aangepast','Een huisgenoot heeft een nieuw uiterlijk bewaard. Je eigen ontwerp staat nog klaar.',
+ panel(`<h2>Nu gedeeld</h2>${drawing(s.art,'day')}${primary('keep','Houd het gedeelde huis')}`),
+ panel(`<h2>Jouw ontwerp</h2>${drawing(s.draft,'day')}${btn('continueArt','Ga door met mijn ontwerp')}<small>Pas als je daarna bewaart, verandert het huis voor iedereen.</small>`))
+
+ const select=(i,name,list)=>`<label class="label">${name}<select id="style${i}" data-index="${i}">${options(list,s.draft[i])}</select></label>`;
+ return page('Uiterlijk','',preview('Voorbeeld',summary(s.draft),s.draft),
+ panel(`${select(0,'Woning',homes)}${swatches(1,'Gevelkleur')}
+ ${hasEV()?select(2,'Auto op de oprit',cars)+(s.draft[2]===4?'':swatches(3,'Autokleur')):''}
+ <p>Deze afbeelding geldt voor iedereen in je huis, op web en iPhone. Je apparaten en energieplan blijven gelijk.</p>
+ <div class="actions">${btn('cancelArt','Annuleer','link')}${primary('saveArt','Bewaar voor mijn huis')}</div>`))
+}
+const stepTitles=['Wat heb je in huis?','Welke apparaten zie je?','Kloppen de gegevens?','Zo is je huis aangesloten'];
+const step=(i,right,desc)=>page('Je huis instellen','',hero(stepTitles[i],desc,s.art,`<div class="steps"><div class="row"><small>Stap ${i+1} van 4</small>${btn('pause','Bewaar voor later','link')}</div>${track(i+1,4)}</div>`),right);
+const picker=(i,on,disabled=false)=>btn('pick'+i,`<span class="tile">${icon(devices[i][0])}</span><span class="copy"><b>${devices[i][1]}</b><small>${devices[i][2]}${disabled?' · nodig voor je overzicht':''}</small></span><span class="box">${on?icon('check'):'+'}</span>`,'item',`aria-pressed="${on}" ${disabled?'disabled':''}`);
+function start(){
+ return step(0,panel(`<h2>Kies wat je wilt koppelen</h2><p>Dit zijn de apparaten die EMS hier kan herkennen.</p>
+ <div>${devices.map((d,i)=>picker(i,editing().includes(i),i===0)).join('')}</div>
+ <details><summary>Mijn merk staat er niet bij</summary><p>Sla dat apparaat voorlopig over. Voor dit voorbeeld heb je een HomeWizard P1 nodig.</p></details>
+ ${primary('scan','Zoek in mijn thuisnetwerk')}<small>De EMS-server zoekt één keer in je eigen netwerk. Daarbij verandert er niets aan je apparaten.</small>`),'Begin bij je netmeter. Een thuisaccu of laadpaal kun je ook later toevoegen.')
+}
+function scan(){
+ return step(1,panel(`<div class="progress" role="status"><div class="tile spinning">${icon('sync')}</div><h2>Apparaten zoeken…</h2><p>EMS kijkt welke apparaten bereikbaar zijn.</p></div>${btn('start','Stop met zoeken')}`),'Je keuzes blijven bewaard.')
+}
+function find(){
+ const missing=s.work.filter(i=>!s.found.includes(i)),required=missing.includes(0), needs=s.work.includes(3)&&!s.linked&&!missing.includes(3);
+ const list=s.work.filter(i=>s.found.includes(i));
+ return step(1,panel(`<h2>${list.length} van ${s.work.length} gevonden</h2>
+ ${missing.length?note(required?'Je netmeter ontbreekt. Controleer of de lokale API aanstaat in de HomeWizard-app.':'Er ontbreekt nog een apparaat. Je kunt het ook later koppelen.',true):''}
+ <div>${missing.map(i=>item('search',devices[i][1],'Niet gevonden','','add'+i,true)).join('')}
+ ${list.map(i=>item(devices[i][0],devices[i][1],devices[i][2],i===3&&needs?'Toestemming nodig':icon('check'),i===3&&needs?'connect':'')).join('')}</div>
+ ${required?primary('add0','Voeg netmeter handmatig toe'):needs?primary('connect','Verbind de laadpaal'):primary('verify','Controleer de gegevens')}
+ ${needs?btn('skip','Ga verder zonder laadpaal','link'):''}
+ <div class="actions">${btn('start','Terug','link')}${btn('scan','Zoek opnieuw','link')}</div>`),
+ 'Gevonden apparaten zijn nog niet toegevoegd. Controleer of je de juiste ziet.')
+}
+function manual(){
+ const i=s.manual;return step(1,panel(`<h2>${devices[i][1]} toevoegen</h2>
+ <p>Kies een voorbeeldadres. Je hebt geen eigen gegevens nodig.</p>
+ <label class="label">Voorbeeldadres<select id="address"><option value="yes">192.0.2.10 · ${devices[i][2]}</option><option value="no">192.0.2.20 · Offline</option></select></label>
+ ${s.manualFail?note('Geen antwoord. Kijk of de lokale API aanstaat en controleer het adres.',true):''}
+ ${primary('test','Test verbinding')+btn('find','Terug','link')}`),'Zoek het adres in de app van de fabrikant of in het overzicht van je router.')
+}
+function connect(){
+ return step(1,panel(`<div class="tile">${icon('grid')}</div><h2>Peblar Business</h2>
+ ${s.issue?note('De verbinding viel weg. Je andere apparaten zijn bewaard.',true):'<p>Geef EMS toegang om de laadpaal uit te lezen. Tibber blijft het laden regelen.</p>'}
+ <div>${item('eye','Alleen uitlezen','Laadvermogen, status en laadlimiet')+item('check','Blijft zoals het is','Load balancing en de koppeling met Joulo')}</div>
+ <small>De toestemming is hier gesimuleerd. Je hebt hier geen toegangscode nodig.</small>
+ ${primary('grant',s.issue?'Probeer opnieuw':'Geef leestoegang')+btn('skip','Ga verder zonder laadpaal','link')}`),'Je beslist per apparaat wat EMS mag lezen.')
+}
+const gridLabels=['Nog niet bevestigd','3 × 25 A','1 × 35 A','Andere aansluiting'];
+function verify(){
+ const role=editing().includes(1), conflict=editing().includes(3)&&s.grid===2;
+ return step(2,panel(`<h2>Uitgelezen instellingen</h2><div>
+ ${editing().map(i=>item(devices[i][0],i===1&&s.meterRole!==1?'kWh-meter':devices[i][1],i===1?['HomeWizard kWh · controleer de functie','HomeWizard kWh · meet de opwek','Wordt later gekoppeld'][s.meterRole]:devices[i][3],icon('check'))).join('')}</div>
+ ${role?`<label class="label">Wat meet de kWh-meter?<select id="meterRole">${options(['Kies de functie','Zonnepanelen','Weet ik nog niet'],s.meterRole)}</select></label>`:''}
+ <label class="label">Hoofdaansluiting<select id="grid">${options(gridLabels,s.grid)}</select></label>
+ <small>Controleer je aansluiting bij je netbeheerder. Weet je het niet zeker? Laat dit dan open.</small>
+ ${conflict?note('Je koos één fase. De laadpaal meldt drie fasen. Controleer dit of laat de aansluiting voorlopig open.',true):''}
+ ${s.grid===0||s.grid===3?'<small>Je kunt dit later aanvullen. EMS kijkt alleen mee.</small>':''}
+ <div class="actions">${btn('find','Terug','link')+btn('map','Bekijk mijn huis'+icon('arrow'),'primary',conflict||role&&!s.meterRole?'disabled':'')}</div>`),
+ 'EMS vult in wat de apparaten melden. Bevestig zelf wat er in de meterkast zit.')
+}
+function mapView(){
+ const list=s.work.filter(i=>i!==1||s.meterRole===1);
+ return step(3,panel(`<div class="row"><h2>Mijn huis</h2>${btn('verify','Wijzig','link')}</div>${tree(list)}
+ <small>Hoofdaansluiting · ${gridLabels[s.grid]}</small>
+ ${list.includes(3)?note('Tibber regelt het laden. De laadpaal bewaakt de stroom via de P1-meter.'):''}
+ ${s.work.includes(1)&&s.meterRole!==1?note('De losse kWh-meter telt nog niet mee. Kies later wat hij meet.',true):''}
+ <p>Alleen meekijken. EMS wijzigt geen apparaatinstellingen.</p>
+ ${primary('finish','Bevestig mijn huis')+btn('start','Apparaten wijzigen','link')}`),
+ 'Alleen de netmeter telt voor je netverbruik. De andere meters laten zien waar de stroom vandaan komt of naartoe gaat.')
+}
+function done(){
+ return page('Je huis is verbonden','',preview('Welkom thuis',summary(s.art)),panel(`${note('De eerste metingen zijn binnen.')}
+ <h2>Wat gebeurt er nu?</h2><p>Je kunt direct meekijken. Na een paar dagen zie je wanneer je het meeste stroom verbruikt.</p>
+ ${hasEV()?'<p>Tibber blijft het laden regelen.</p>':''}
+ ${primary('today','Bekijk Vandaag')+btn('looks',hasEV()?'Kies je huis en auto':'Kies je huis')+btn('week','Bekijk de eerste week','link')}`))
+}
+function pause(){
+ return page('Verder wanneer het uitkomt','',preview('Mijn huis',summary(s.art)),panel(`<h2>Je keuzes zijn bewaard</h2><p>Bij terugkomst ga je verder waar je gebleven was. Je huidige installatie blijft gelijk.</p>${primary('resume','Ga verder met installeren')+btn('today','Naar Vandaag','link')}`))
+}
+function repair(){
+ return page('Controleer je netmeter','',preview('Geen actuele netmeting','Laatste meting om 08.10'),panel(`<h2>HomeWizard P1</h2>
+ ${item('wifi','Controleer de verbinding','Is de meter online in de HomeWizard-app?')+item('settings','Controleer lokale toegang','Kijk bij de instellingen van je meter of de lokale API aanstaat.')}
+ ${reader()?note('Vraag een beheerder om de koppeling te controleren.',true):primary('retry','Controleer opnieuw')}
+ ${btn('today','Naar Vandaag','link')}`))
+}
+function week(){
+ const day=[1,3,7][s.day], ok=!s.stale;
+ const content=[
+ ['De eerste metingen','Je ziet nu hoeveel stroom je van het net haalt. Bekijk de metingen voordat je conclusies trekt.'],
+ ['Je drukste moment','Tussen 17.00 en 19.00 uur haalde je de meeste stroom uit het net. Herken je dit van het koken?'],
+ ['Je week in beeld','Van je netmeter hebben we zes volledige dagen. De ontbrekende dag telt niet mee. Voor een vergelijking is een tweede week nodig.']][s.day];
+ const chart=s.day===1?`<div role="img" aria-label="Gemiddelde netafname per uur, de piek ligt rond 18 uur" class="bars">${[12,11,12,10,9,13,19,33,26,12,6,3,4,8,7,10,25,76,89,48,31,26,22,18].map((h,i)=>`<i style="height:${h}%;background:${i===17||i===18?'var(--gold)':'#51737a'}"></i>`).join('')}</div><small class="row"><span>00.00</span><span>12.00</span><span>24.00</span></small>`:'';
+ return page('Je eerste week','',hero('Dag '+day+' van 7',ok?'Je kijkt mee met je verbruik.':'Je netmeter heeft aandacht nodig.',s.art,`<div class="steps">${track(day,7)}${segment('day',['Dag 1','Dag 3','Dag 7'],s.day)}</div>`),
+ panel(ok?`<h2>${content[0]}</h2>${s.day===2?'<strong class="big">48,2 kWh</strong><small>Van het net · 6 van 7 dagen</small>':''}<p>${content[1]}</p>${chart}
+ <div>${item('meter','Netmeter','HomeWizard P1 · verbonden')+ (hasEV()?item('car','Laden via Tibber','EMS kijkt alleen mee','','car'):'')}</div>${primary('today','Bekijk Vandaag')}`:note('Je ziet geen actueel verbruik omdat de meting te oud is.',true)+primary('repair','Controleer netmeter')))
+}
+const pages={today:dashboard,car:carView,looks,house,start,scan,find,manual,connect,verify,map:mapView,done,pause,repair,week};
+const entry=()=>scenes.includes(s.screen)?'start':['house','car','looks','week'].includes(s.screen)?s.screen:'today';
+const $device=$('#device');
+$device.innerHTML=Object.entries(screens).map(([v,[n]])=>`<option value="${v}">${n}</option>`).join('');
+function render(same=false){
+ clearTimeout(timer);
+ const device=$device.value,phone=!['web','narrow'].includes(device);
+ const prev=$('#content')?.scrollTop||0;
+ const inner=$('.grid>.stack')?.scrollTop||0;
+ const stage=$('#stage');
+ stage.style.setProperty('--width',screens[device][1]+'px');
+ stage.classList.toggle('phone',phone);
+ const shell=$('#shell');
+ shell.className=[['find','connect','verify','map','manual','scan','repair'].includes(s.screen)?'compact':'',device==='book'?'book':device==='table'?'table':['land','foldland','openland'].includes(device)?'wide':'',$('#font').getAttribute('aria-pressed')==='true'?'large':''].join(' ');
+ if(reader()&&(scenes.includes(s.screen)||s.screen==='looks'))s.screen='house';
+ const current=entry(),setup=scenes.includes(s.screen)&&!['done','pause'].includes(s.screen);
+ $('#entry').value=current;$('#scenario').value=s.scenario;
+ const tabs=[['today','home','Vandaag'],['house','settings','Mijn huis'],...(hasEV()?[['car','car','Auto']]:[]),['week','calendar','Eerste week']];
+ const tab=s.screen==='looks'?'house':s.screen;
+ const nav=`<nav aria-label="EMS"><div class="brand">${icon('logo')}EMS</div><div class="nav">${tabs.map(([k,i,l])=>btn(k,icon(i)+l,'',tab===k?'aria-current="page"':'')).join('')}</div><span class="avatar" aria-label="Voorbeeldgebruiker">JN</span></nav>`;
+ shell.innerHTML=(phone?`<div class="iosbar"><span>9:41</span><span class="signals">${icon('wifi')+icon('battery')}</span></div>`:'')+
+ (setup||s.screen==='looks'?'':nav)+`<div id="content" class="${same?'':'appear'}">${s.flash?note(s.flash):''}${pages[s.screen]()}</div>`;
+ $('#content').scrollTop=same?prev:0;
+ if(s.screen==='verify'&&s.work.includes(1)&&!s.meterRole)$('#meterRole').setAttribute('required','');
+ if(same&&$('.grid>.stack'))$('.grid>.stack').scrollTop=inner;
+ if($('#address'))$('#address').value=s.address==='no'?'no':'yes';
+ $('#entry').querySelectorAll('option').forEach(o=>o.disabled=reader()&&['start','looks'].includes(o.value)||!hasEV()&&o.value==='car');
+ if(s.screen==='scan')timer=setTimeout(()=>{s.found=s.work.filter(i=>i!==0||!s.incomplete);go('find')},950);
+ persist()
+}
+function go(k,flash=''){
+ if(k==='looks'){s.back=s.screen==='looks'?'today':s.screen;s.importing=false;s.conflict=false;s.draft=[...s.art]}
+ if(k==='start'&& !scenes.includes(s.screen)){s.resume=null;s.work=[...s.devices];s.linked=false;s.meterRole=0}
+ if(k==='scan')s.resume=null;
+ s.screen=k;s.flash=flash;
+ if(k==='manual'&&!s.address)s.address='yes';
+ render();
+ const heading=$('h1');heading?.focus({preventScroll:true});
+ if($('#stage').getBoundingClientRect().top<0)$('#stage').scrollIntoView({block:'start'});
+}
+function refresh(){
+ const active=document.activeElement, key=active?.getAttribute('data-do'),id=active?.id;
+ const focus=key?'[data-do="'+key+'"]':id?'#'+id:null;
+ const last=focus?active.getBoundingClientRect().top:0;
+ render(true);
+ if(focus&&$(focus)){
+  $(focus).focus({preventScroll:true});
+  if($('#content').scrollHeight===$('#content').clientHeight)window.scrollBy(0,$(focus).getBoundingClientRect().top-last)
+ }
+}
+$('#shell').addEventListener('change',e=>{
+ const el=e.target;
+ if(el.dataset.index!==undefined)s.draft[+el.dataset.index]=+el.value;
+ else if(['meterRole','grid'].includes(el.id))s[el.id]=+el.value;
+ else if(el.id==='address'){s.address=el.value;persist();return}
+ else return;
+ refresh()
+});
+$('#shell').addEventListener('click',e=>{
+ const b=e.target.closest('[data-do]');if(!b)return;
+ const key=b.dataset.do;
+ if(/^sw[13][0-5]$/.test(key)){s.draft[+key[2]]=+key[3];return refresh()}
+ if(/^time[012]$/.test(key)){s.time=+key[4];return refresh()}
+ if(/^day[012]$/.test(key)){s.day=+key[3];return refresh()}
+ if(/^pick[1-3]$/.test(key)){
+  const i=+key[4];s.work=s.work.includes(i)?s.work.filter(k=>k!==i):[...s.work,i].sort();
+  if(i===3)s.linked=false;return refresh()
+ }
+ if(/^add[0-3]$/.test(key)){s.manual=+key[3];s.manualFail=false;return go('manual')}
+ switch(key){
+  case 'saveArt':
+   if(readHouse()||s.conflict)return render();
+   s.art=[...s.draft];s.diff=false;s.draft=null;
+   return go('today',publishArt()?'Bewaard voor je huishouden. Wissel van scherm om je huis terug te zien.':'Alleen zichtbaar in dit voorbeeldvenster.');
+  case 'continueArt':s.conflict=false;return render();
+  case 'cancelArt':s.draft=null;return go(s.back);
+  case 'keep':s.diff=false;s.conflict=false;s.draft=null;return go('today','Je ziet nu het gedeelde huis.');
+  case 'import':s.importing=true;s.draft=[2,1,1,4];return render();
+  case 'pause':s.resume=s.screen==='scan'?'start':s.screen;return go('pause');
+  case 'resume':{const k=s.resume;s.resume=null;return go(k||'start')}
+  case 'test':if($('#address').value==='no'){s.manualFail=true;return render()}
+    s.incomplete=false;s.found.push(s.manual);return go('find','Netmeter gevonden.');
+  case 'grant':s.issue=false;s.linked=true;return go('find','Toestemming om te lezen is bevestigd.');
+  case 'skip':s.work=s.work.filter(i=>i!==3);return go('find');
+  case 'verify':s.work=s.work.filter(i=>s.found.includes(i));return go('verify');
+  case 'finish':s.devices=s.work.filter(i=>i!==1||s.meterRole===1);s.stale=false;s.day=0;s.resume=null;s.time=0;return go('done');
+  case 'retry':s.stale=false;return go('today','Nieuwe meting ontvangen.');
+  default:if(Object.hasOwn(pages,key))go(key)
+ }
+});
+$('#device').onchange=()=>render(true);
+$('#font').onclick=e=>{const el=e.currentTarget;el.setAttribute('aria-pressed',el.getAttribute('aria-pressed')==='false'?'true':'false');render(true)};
+$('#entry').onchange=e=>{if(e.target.value==='start'&&s.resume){const k=s.resume;s.resume=null;go(k)}else go(e.target.value)};
+$('#scenario').onchange=e=>{
+ const type=e.target.value;
+ s=initial(type);readHouse();
+ if(type==='concurrent'){s.conflict=true;s.draft=[0,3,1,1];s.screen='looks';return render()}
+ if(type==='retry'){s.resume='connect';s.found=[...s.work];return go('pause')}
+ if(type==='missing')return go('start');
+ go('today')
+};
+$('#reset').onclick=()=>{s=initial('normal');publishArt();go('today')};
+try{
+ const saved=JSON.parse(sessionStorage.getItem(storeKey));
+ if(saved&&$('#scenario').querySelectorAll('option').length&&Array.from($('#scenario').options).some(o=>o.value===saved.scenario)&&
+ Object.hasOwn(pages,saved.screen)&&Object.hasOwn(pages,saved.back)&&(!saved.resume||scenes.includes(saved.resume))&&
+ [saved.art,saved.draft||saved.art].every(validArt)&&
+ [saved.work,saved.devices,saved.found].every(v=>Array.isArray(v)&&v.every(i=>Number.isInteger(i)&&i>=0&&i<=3))&&
+ [saved.day,saved.time].every(i=>[0,1,2].includes(i))&&[0,1,2,3].includes(saved.grid)&&[0,1,2,3].includes(saved.manual))s={...initial(saved.scenario),...saved,flash:''}
+}catch{}
+readHouse();render()
+</script>
+</body></html>

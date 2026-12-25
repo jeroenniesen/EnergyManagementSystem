@@ -349,3 +349,12 @@
     grid-template-columns: 1fr;
   }
 }
+.hh-wrap fieldset.home-journey{display:grid;gap:12px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--panel);margin-block:10px;overflow-wrap:anywhere}
+.home-journey progress{width:100%;height:6px;accent-color:var(--accent)}
+.home-journey label{display:flex;align-items:center;gap:10px;min-height:44px}
+.home-journey input[type=checkbox]{width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)}
+.hh-wrap .home-journey :is(p,h3){margin:0;text-align:start}
+.hh-wrap .home-journey>.hh-link{justify-content:flex-start;background:var(--panel-2);padding:10px 12px}
+.hh-wrap .home-journey .hh-primary{margin-inline-start:auto}
+.home-journey :is(button,small){min-width:0;white-space:normal;text-align:start}
+.home-journey .hh-line{flex-wrap:wrap}

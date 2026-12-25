@@ -47,6 +47,10 @@ Neem personalisatie mee in het gezamenlijke ontwerp voor fase 55–57. De illust
 
 [Probeer de Apple-weergaven](design/ems-apple.html) en lees de [bouwvolgorde, UI/UX-review en taakdoorloop](design/review-58.md). De eerste stap is de juiste rit of het juiste thuisaccudoel openen met een controle op meettijd en toegang. De voorbeelden gebruiken testgegevens. Tibber blijft het laden regelen.
 
+### Fase 58.7 en 59 · Een herkenbaar huis
+
+[Probeer het interactieve ontwerp](design/ems-huis.html) en lees de [UI/UX-review en doorloop vanuit de bewoner](design/review-58-7-59.md). Begin bij Vandaag om het uiterlijk te delen of kies Installatie om voorbeeldapparaten te koppelen. Dit is een ontwerp met testgegevens. Tibber blijft het laden regelen.
+
 ## Kwaliteitsdoelen
 
 Deze doelen moeten nog in de praktijk worden getoetst. Betrouwbaarheid, installatiegemak en afwerking krijgen vanaf de eerste proef aandacht.

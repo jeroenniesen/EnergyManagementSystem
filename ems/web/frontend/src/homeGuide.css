@@ -18,7 +18,7 @@
 .guide-scene {display:grid;align-content:space-between;align-self:stretch;
   background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 13%,var(--panel)),var(--panel));border-radius:var(--radius);padding:16px}
 .guide-scene h2 {margin:0;font-size:1.45rem;letter-spacing:-.025em}
-.guide-scene img {max-height:180px;width:100%;object-fit:contain}
+.guide-scene :is(img,.own-house) {max-height:180px;width:100%;object-fit:contain}
 .guide-content p {color:var(--muted);margin:4px 0;font-size:.95rem}
 .guide-row {padding:12px 0;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:12px}
 .guide-row .icon {flex:none;color:var(--accent-text);width:22px;height:22px}
@@ -29,4 +29,4 @@
   .guide-scene h2 {font-size:1.13rem}
   .home-guide nav button {padding:6px 9px}
 }
-@media (max-height:490px) {.guide-scene img {max-height:88px}}
+@media (max-height:490px) {.guide-scene :is(img,.own-house) {max-height:88px}}
