@@ -7,6 +7,7 @@ import { persistSetupStep } from "./setupFlow";
 import type { Snapshot } from "./HouseSettings";
 
 type Props = {
+  initial?:Found;
   snapshot: Snapshot;
   dirty: boolean;
   wait: (pending: boolean) => void;
@@ -18,7 +19,8 @@ type Props = {
   categories: { key: string; label: string; icon: IconName }[];
 };
 type Meter = { model: string; source: string; watts: number };
-type Found = {
+export type Found = {
+  needs_local_api?:boolean;
   ip: string;
   kind: string;
   brand: string;
@@ -345,8 +347,9 @@ export function AddDevice(props: Props) {
     add,
     categories,
   } = props;
-  const [kind, pick] = useState(""),
-    [ip, setIP] = useState(""),
+  const selected=props.initial?.kind;
+  const [kind, pick] = useState(selected==="kwh"?"meter":selected??""),
+    [ip, setIP] = useState(props.initial?.ip??""),
     [devices, set] = useState<Found[]>(),
     [busy, searching] = useState(false);
   const config = snapshot.peblar,
@@ -437,7 +440,7 @@ export function AddDevice(props: Props) {
                   type="button"
                   className="hh-node"
                   data-found="true"
-                  key={d.ip + d.kind}
+                  key={d.ip + d.kind} disabled={d.needs_local_api}
                   onClick={() =>
                     d.kind === "p1" && setup
                       ? (persistSetupStep("p1"), setup())
@@ -461,7 +464,7 @@ export function AddDevice(props: Props) {
                   <span>
                     {d.brand} {d.model}
                     <small>
-                      {d.ip} · {d.detail}
+                      {d.ip} · {d.needs_local_api?tr("Zet de lokale API aan in HomeWizard","Enable Local API in HomeWizard"):d.detail}
                     </small>
                   </span>
                   ›

@@ -1,3 +1,5 @@
+import type { Report } from "./reportTypes";
+import { SharedHouse } from "./PersonalArt";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
@@ -15,6 +17,7 @@ import { ReviewButton } from "./ReviewButton";
 
 export type GuidePage = "start" | "roles" | "today" | "help" | "week";
 type Props = {
+  report?:Report|null;
   page: GuidePage; change: (page: GuidePage | null) => void;
   car?: CarPlanResp; grid?: number | null; battery?: number | null; solar?: number | null;
   soc?: number | null; dryRun: boolean; manual: boolean; siteZone?: string;
@@ -63,7 +66,7 @@ function Week({car}:{car?:CarPlanResp}) {
   return <><GuideWeek days={days} car={car}/><ReviewButton/></>;
 }
 
-export default function HomeGuide({page,change,car,grid,battery,solar,soc,dryRun,manual,settings,openCar,siteZone}:Props) {
+export default function HomeGuide({report,page,change,car,grid,battery,solar,soc,dryRun,manual,settings,openCar,siteZone}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const node=dialog.current!;
@@ -72,6 +75,11 @@ export default function HomeGuide({page,change,car,grid,battery,solar,soc,dryRun
   },[]);
   const zone=homeZone(siteZone ?? car?.time_zone);
   const now=new Date();
+  const peak=report?.series?.filter(slot=>{
+    const start=new Date(slot.start);
+    return slot.samples>0 && Number.isFinite(slot.house_kwh) && slot.house_kwh>0 &&
+      +start+900000<=+now && homeDate(start,zone)===homeDate(now,zone);
+  }).sort((a,b)=>b.house_kwh-a.house_kwh)[0];
   const hour=homeHour(zone,now);
   const evening=hour>=18 || hour<5;
   const morning=!evening && hour<12;
@@ -112,7 +120,7 @@ export default function HomeGuide({page,change,car,grid,battery,solar,soc,dryRun
     <nav aria-label={tr("Onderwerpen","Topics")}>{(Object.keys(names) as GuidePage[]).map(key=>
       <button key={key} aria-pressed={page===key} onClick={()=>change(key)}>{names[key]}</button>)}</nav>
     <div className="guide-layout">
-      <div className="guide-scene"><h2 aria-live="polite">{titles[page]}</h2><img alt="" src={evening ? night : day}/></div>
+      <div className="guide-scene"><h2 aria-live="polite">{titles[page]}</h2><SharedHouse fallback={evening ? night : day} night={evening}/></div>
       <div className="guide-content">
         {page==="start" && <>{meter}{pack}{trip}
           {issue || waiting || fix ? next("help",tr("Bekijk wat je kunt doen","See what to do")) : next("roles",names.roles)}</>}
@@ -125,6 +133,10 @@ export default function HomeGuide({page,change,car,grid,battery,solar,soc,dryRun
           {car?.parallel?.balancing && <p>{tr("Volgens je instellingen bewaakt de laadpaal de stroomgrens.","Your settings indicate the charger manages the current limit.")}</p>}
           {next("today",names.today)}</>}
         {page==="today" && <>
+          {peak&&<Row icon="grid" title={tr("Drukste gemeten kwartier","Busiest measured quarter hour")+" · "+time(new Date(peak.start))}
+            detail={peak.house_kwh.toLocaleString(locale(),{maximumFractionDigits:3})+
+              tr(" kWh in huis, zonder auto. Alleen gemeten kwartieren van vandaag tellen mee.",
+                " kWh at home, excluding the car. Only measured intervals today count.")}/>}
           {last && <Row icon="car" title={batteryPercent(last.target)+" · "+time(last.departure)}
             detail={last.onTime ? tr("Op tijd bevestigd","Confirmed on time")+" · "+time(last.confirmed!) :
               last.confirmed ? tr("Pas later bevestigd","First confirmed later")+" · "+time(last.confirmed) : tr("Niet bevestigd","Unconfirmed")}/>}

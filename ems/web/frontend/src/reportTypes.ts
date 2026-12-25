@@ -3,6 +3,7 @@
 export type Score = { key: string; label: string; value: number | null; explanation: string };
 export type Report = {
   partial: boolean;
+  series?: {start:string;samples:number;house_kwh:number}[];
   flows: {
     has_data: boolean;
     home_kwh?: number;

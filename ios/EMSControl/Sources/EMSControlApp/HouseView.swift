@@ -63,6 +63,11 @@ private final class HouseEditor {
     var message = ""
     var revision = -1
     var demo: HouseSnapshot = .demo
+    var appearance = AppearanceDraft()
+    var guide = InstallationJourney()
+    var guiding = false
+    var results: [HomeDiscovery.Device]?
+    var guideError = ""
 
     func select(_ id: String) {
         adding = false
@@ -92,6 +97,11 @@ private final class HouseEditor {
             }
         } else if current != revision {
             snapshot = nil
+            appearance = AppearanceDraft()
+            guide = InstallationJourney()
+            guiding = false
+            results = nil
+            guideError = ""
             revision = current
             dirty = false
             deep = false
@@ -118,6 +128,12 @@ private final class HouseEditor {
                 next.editable = next.editable && !client.usesDeviceAuthentication
             }
             guard current == store.connectionRevision, current == revision, !Task.isCancelled else { return }
+            store.receiveAppearance(next.appearance)
+            if let progress = next.journey, progress.revision > guide.revision {
+                guide = progress
+                results = nil
+            }
+            guideError = ""
             snapshot = next
             if action == .preview {
                 reviewing = true
@@ -287,11 +303,17 @@ struct HouseView: View {
                             .accessibilityHidden(true)
                     }
                 }.padding().background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius:18))
-                AppearanceSettings()
+                if editable {
+                    AppearanceSettings(home:data, editor:$model.appearance).id(store.connectionRevision)
+                    HomeSetupSteps(home:data,model:model,device:$device,fuse:fuseLabel(data),
+                                   refresh:{ run(nil) }, review:{ run(.preview) })
+                        .disabled(model.dirty)
+                        .id(store.connectionRevision)
+                }
                 if let client = store.installationReadClient, client.usesDeviceAuthentication,
                    let url = installationWebLink(client.baseURL, fragment: "manage/settings/house") {
                     Link(destination: url) {
-                        Label(goalText("Laadpaal koppelen als beheerder", "Connect charger as admin"),
+                        Label(goalText("Mijn huis beheren in de browser", "Manage my home in the browser"),
                               systemImage: "arrow.up.right.square").frame(minHeight: 44)
                     }
                 } else if let config = data.peblar, config.ip != nil || config.source == "environment" {
@@ -755,7 +777,9 @@ private struct AddOptions: View {
                     }
                     ForEach(found.indices, id: \.self) { i in
                         let d = found[i]
-                        if d.kind == "kwh" || d.kind == "battery" || (d.kind == "charger" && local) {
+                        if d.needsLocalApi == true {
+                            Text(d.brand + " · " + d.ip + goalText(" · Zet de lokale API aan in HomeWizard.", " · Enable Local API in HomeWizard."))
+                        } else if d.kind == "kwh" || d.kind == "battery" || (d.kind == "charger" && local) {
                             Button(d.brand + " · " + d.ip) {
                                 device = AddChoice(kind: d.kind == "kwh" ? "meter" : d.kind, ip: d.ip)
                             }.disabled(model.dirty)
@@ -1066,5 +1090,244 @@ private struct TowerDetails: View {
         }
         .navigationTitle(title + " · " + tower.ip)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Progress belongs to the editor so a fold or a switch to an equipment sheet
+// cannot reset a pending selection. Only the step and device types leave it.
+private struct HomeSetupSteps: View {
+    @Environment(DashboardStore.self) private var store
+    let home: HouseSnapshot
+    let model: HouseEditor
+    @Binding var device: AddChoice?
+    let fuse: String
+    let refresh: () -> Void
+    let review: () -> Void
+
+    private var kinds: [String] { ["p1","kwh","battery","charger"] }
+    private var steps: [String] { ["choose","find","verify","review","complete"] }
+    private var index: Int { steps.firstIndex(of:model.guide.step) ?? 0 }
+    private var title: String {
+        switch index {
+        case 0: goalText("Wat heb je in huis?","What’s in your home?")
+        case 1: goalText("Apparaten verbinden","Connect devices")
+        case 2: goalText("Controleer de metingen","Check readings")
+        default: goalText("Klopt je indeling?","Check your layout")
+        }
+    }
+    private func name(_ kind:String) -> String {
+        switch kind {
+        case "p1": "HomeWizard P1"
+        case "kwh": "HomeWizard kWh"
+        case "battery": caption("battery") + " · Indevolt"
+        default: caption("charger") + " · Peblar Business"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            if !model.guiding {
+                Button {
+                    if index == 4 { model.guide.step = "choose" }
+                    model.guiding = true
+                } label: {
+                    Label(model.guide.revision > 0 && index < 4 ?
+                          goalText("Installatie hervatten","Resume installation") :
+                          goalText("Begeleid instellen","Guided setup"),systemImage:"list.bullet.clipboard")
+                        .frame(maxWidth:.infinity,alignment:.leading).frame(minHeight:44)
+                }.accessibilityIdentifier("house.guide")
+            } else if index == 4 {
+                Text(goalText("Bekijk je metingen op Vandaag bij Wegwijs of Eerste week.","View your readings on Today under Guide or First week."))
+                Button(goalText("Sluiten","Close")) { model.guiding = false }
+            } else {
+                HStack {
+                    Text(goalText("Stap ","Step ") + "\(index+1)/4").font(.caption)
+                    Spacer()
+                    Button(goalText("Bewaar voor later","Save for later")) { advance(index, pause:true) }
+                        .frame(minHeight:44)
+                }
+                ProgressView(value:Double(index+1),total:4)
+                Text(title).font(.headline)
+                switch index {
+                case 0: choices
+                case 1: discovery
+                default: readings
+                }
+                if model.guide.kinds.contains("charger") {
+                    Text(goalText("Gebruik je Tibber? Tibber blijft laden. Vermogensbewaking en Joulo blijven gelijk.",
+                                  "Using Tibber? It keeps managing charging. Load balancing and Joulo stay unchanged."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !model.guideError.isEmpty {
+                    Text(model.guideError).font(.callout)
+                    if index == 1, let client = store.installationReadClient,
+                       let url = installationWebLink(client.baseURL,fragment:"manage/settings/house") {
+                        Link(goalText("Zoeken als beheerder in de browser ↗","Search as admin in the browser ↗"),destination:url)
+                            .frame(minHeight:44)
+                    } else {
+                        Button(goalText("Vernieuwen","Refresh"),action:refresh)
+                    }
+                }
+                HStack {
+                    if index > 0 { Button(goalText("Terug","Back")) { advance(index-1) }.frame(minHeight:44) }
+                    Spacer()
+                    Button(index == 3 ? goalText("Naar mijn eerste week","Start my first week") :
+                            goalText("Verder","Continue")) { advance(index+1) }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("house.continue")
+                }
+            }
+        }.padding(12).background(.tint.opacity(0.06),in:RoundedRectangle(cornerRadius:16))
+    }
+
+    private var choices: some View {
+        VStack(alignment:.leading) {
+            Text(goalText("Begin bij je netmeter. Andere apparaten zijn optioneel. Je huidige koppelingen blijven bestaan.",
+                          "Start with P1. Other devices are optional. Existing links stay in place.")).font(.subheadline)
+            ForEach(kinds,id:\.self) { kind in
+                Toggle(name(kind),isOn:Binding(get:{model.guide.kinds.contains(kind)},set:{ enabled in
+                    model.guide.kinds.removeAll { $0 == kind }
+                    if enabled { model.guide.kinds.append(kind) }
+                    model.results = nil
+                })).disabled(kind == "p1").frame(minHeight:44)
+            }
+        }
+    }
+
+    @ViewBuilder private func connection(_ kind:String, address:String = "") -> some View {
+        if kind == "p1" {
+            if let client = store.installationReadClient,
+               let url = installationWebLink(client.baseURL,fragment:"setup") {
+                Link("HomeWizard P1 · Setup ↗",destination:url).frame(minHeight:44)
+            } else { Text(name(kind)) }
+        } else {
+            Button(name(kind) + (address.isEmpty ? "" : " · " + address)) {
+                device = AddChoice(kind:kind == "kwh" ? "meter" : kind,ip:address)
+            }.frame(minHeight:44)
+        }
+    }
+
+    private var discovery: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text(goalText("Zoeken in je thuisnetwerk verandert niets. Kies daarna per apparaat wat je wilt koppelen.",
+                          "Searching the home network makes no changes. Choose what to connect.")).font(.subheadline)
+            if !store.demoSessionActive {
+                Button(goalText("Zoek apparaten","Find devices")) { search() }.buttonStyle(.bordered)
+            }
+            if let results = model.results {
+                ForEach(results.indices,id:\.self) { i in
+                    let d = results[i]
+                    if d.needsLocalApi == true {
+                        Text(d.ip + goalText(" · Zet de lokale API aan in HomeWizard."," · Enable Local API in HomeWizard."))
+                    } else { connection(d.kind,address:d.ip) }
+                }
+                ForEach(model.guide.kinds.filter { kind in !results.contains { $0.kind == kind } },id:\.self) { kind in
+                    Text(name(kind)+goalText(" · Niet gevonden"," · Not found")).font(.footnote)
+                }
+            }
+            Button(goalText("Handmatig toevoegen","Add manually")) {
+                model.adding = true
+                model.deep = true
+            }.frame(minHeight:44)
+        }
+    }
+
+    private var readings: some View {
+        VStack(alignment:.leading,spacing:8) {
+            if index == 2 {
+                Text(goalText("Open een apparaat om de uitgelezen instellingen te controleren.",
+                              "Open a device to review its readings.")).font(.subheadline)
+                ForEach(model.guide.kinds,id:\.self) { kind in
+                    let type = kind == "p1" ? "grid" : kind == "kwh" ? "meter" : kind
+                    let nodes = model.layout.nodes.filter { $0.kind == type }
+                    if nodes.isEmpty {
+                        connection(kind)
+                    } else {
+                        ForEach(nodes, id: \.id) { node in
+                            Button { model.select(node.id) } label: {
+                                HStack {
+                                    Text(node.title)
+                                    Spacer()
+                                    if let power = home.power[node.source] {
+                                        Text(power.formatted() + " W")
+                                    } else {
+                                        Text(goalText("Geen meting","No reading"))
+                                    }
+                                    Image(systemName:"chevron.right")
+                                }.frame(minHeight:44)
+                            }
+                        }
+                    }
+                }
+                if let at = home.at.flatMap(ISOTimestamp.parse) {
+                    Text(at.formatted(date:.abbreviated,time:.shortened)).font(.caption)
+                }
+                Button(goalText("Hoofdaansluiting","Grid connection") + " · " + fuse) { model.select("grid") }
+                Text(goalText("Controleer de hoofdzekering bij je netbeheerder.","Check your main fuse with the grid operator.")).font(.footnote)
+            } else {
+                Text(goalText("Controleer de indeling hieronder. Afronden activeert geen indeling of bediening.",
+                              "Review the layout below. Finishing does not activate a layout or control."))
+                Button(goalText("Controleer indeling","Check layout"),action:review)
+            }
+            Button(goalText("Metingen vernieuwen","Refresh readings"),action:refresh).frame(minHeight:44)
+        }
+    }
+
+    private func search() {
+        guard let client = store.installationReadClient,!model.busy else { return }
+        model.busy = true
+        model.guideError = ""
+        model.results = nil
+        let revision = store.connectionRevision
+        Task {
+            defer { if revision == model.revision { model.busy = false } }
+            do {
+                let found = try await client.discoverHome(home)
+                guard revision == store.connectionRevision else { return }
+                model.results = found.devices.filter { model.guide.kinds.contains($0.kind) }
+            } catch {
+                if revision == store.connectionRevision {
+                    model.guideError = goalText("Zoeken mislukt. Meld je thuis aan als beheerder of voeg handmatig toe.",
+                                                "Search failed. Sign in at home as admin or add manually.")
+                }
+            }
+        }
+    }
+
+    private func advance(_ next:Int,pause:Bool = false) {
+        guard !model.busy,steps.indices.contains(next) else { return }
+        var update = model.guide
+        update.step = steps[next]
+        if store.demoSessionActive {
+            update.revision += 1
+            model.guide = update
+            model.guiding = !pause
+            return
+        }
+        guard let client = store.installationReadClient else { return }
+        let revision = store.connectionRevision
+        model.busy = true
+        model.guideError = ""
+        Task {
+            defer { if revision == model.revision { model.busy = false } }
+            do {
+                let result = try await client.saveJourney(home,progress:update)
+                guard revision == store.connectionRevision else { return }
+                model.guide = result
+                model.guiding = !pause
+                if next == 4 { await store.refresh() }
+            } catch {
+                guard revision == store.connectionRevision else { return }
+                if case APIClientError.httpStatus(409) = error {
+                    model.guideError = goalText("Er is nieuwere voortgang. Vernieuw om die te openen.",
+                                                "Newer progress is available. Refresh to open it.")
+                } else if case APIClientError.httpStatus(424) = error {
+                    model.guideError = goalText("Geen recente live netmeting. Controleer je P1-meter.",
+                                                "No recent live reading. Check your P1 meter.")
+                } else {
+                    model.guideError = goalText("Niet bewaard. Vernieuw de gegevens en probeer opnieuw.",
+                                                "Not saved. Refresh and retry.")
+                }
+            }
+        }
     }
 }

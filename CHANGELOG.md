@@ -5,6 +5,20 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-25
+
+- Choose a home, car and colours for the household in Settings → My home.
+  You can also reach the editor from Today → Customize. Review an existing
+  local design before sharing it. If someone else saves first, compare both
+  designs before deciding which one to keep.
+- Guided setup in My home lets an administrator choose equipment, look for
+  devices, check readings and review the layout. Resume later with the same
+  account. Discovery needs a local admin session. Activating a layout is
+  still a separate decision.
+- A fresh live grid reading unlocks a seven-day guide after setup. See what
+  the meters report, the busiest measured quarter hour and the days covered
+  by the weekly overview. Your charging provider stays in control.
+
 ## [0.42.0] - 2026-12-25
 
 - Check your home battery or departure goal from iPhone, Apple Watch, Siri

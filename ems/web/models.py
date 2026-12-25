@@ -479,6 +479,8 @@ class DashboardResponse(APIResponseModel):
     away: dict[str, object] | None = None  # vacation mode, only while coming up or running
     # Additive (homeowner review, gap 1): end of saldering on 1 Jan 2027 — see ems/saldering.py.
     export_change: dict[str, object] | None = None
+    appearance: dict[str, object] | None = None
+    first_week_day: int | None = None
 
 
 class BatteryPlanDeviation(APIResponseModel):

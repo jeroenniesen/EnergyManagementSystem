@@ -1,3 +1,4 @@
+import { apiFetch } from "./auth";
 import { useId, useState, useSyncExternalStore } from "react";
 import { tr } from "./i18n";
 import "./personalArt.css";
@@ -15,9 +16,19 @@ const listen = (update:()=>void) => {
   window.addEventListener(key,update);
   return ()=>{window.removeEventListener("storage",update); window.removeEventListener(key,update)};
 };
-function read() {
+export type Appearance={code:string;revision:number};
+let shared:Appearance|null=null;
+export function receiveArt(next?:Appearance|null,authoritative=false){
+  if(authoritative && !next){shared=null;window.dispatchEvent(new Event(key));return;}
+  if(next && (next.code==="standard" || artValues(next.code)) && (authoritative||next.revision>(shared?.revision??0))){
+    shared=next;
+    window.dispatchEvent(new Event(key));
+  }
+}
+function local() {
   try {return localStorage.getItem(key) || standard;} catch {return standard;}
 }
+function read(){return shared?.code??local()}
 export function useArt(){return useSyncExternalStore(listen,read,()=>standard)}
 export function artValues(value:string){
   return /^[0-5][0-5][0-4][0-5]$/.test(value) ? value.split("").map(Number) : null;
@@ -69,18 +80,49 @@ export function PersonalHouse({value,phase="day",car=true,clouds=0}:{
     {car&&size!==4&&<g transform="translate(266 143) rotate(-10) scale(-.165 .165) translate(-320 -138.5)"><CarPaint size={size} paint={body}/></g>}
   </svg>;
 }
-export function ArtEditor({source}:{source:string}) {
+export function SharedHouse({fallback,night=false}:{fallback:string;night?:boolean}){
+  const value=useArt();
+  return artValues(value)?<PersonalHouse value={value} phase={night?"night":"day"}/>:<img alt="" src={fallback}/>;
+}
+export function ArtEditor({source,editable}:{source:string;editable:boolean}) {
   const saved=useArt();
   const [draft,setDraft]=useState<string|null>(null);
   const [message,setMessage]=useState("");
+  const revision=useSyncExternalStore(listen,()=>shared?.revision??0,()=>0);
+  const [base,setBase]=useState<number|null>(null);
+  const [busy,wait]=useState(false);
+  const [ignored,ignore]=useState(false);
+  const original=local();
+  const conflict=draft!==null&&base!==revision;
+  const alternative=conflict?draft:(!ignored&&draft===null&&artValues(original)&&original!==saved?original:null);
+  function edit(code:string|null){setDraft(code);setBase(code===null?null:base??revision);}
   const value=draft??saved, values=artValues(value);
   function set(index:number,v:number){
     const digits=values?.slice()??[4,0,2,2];
-    digits[index]=v; setDraft(digits.join("")); setMessage("");
+    digits[index]=v; edit(digits.join("")); setMessage("");
   }
-  function save(){
-    try{localStorage.setItem(key,value);window.dispatchEvent(new Event(key));setDraft(null);setMessage(tr("Bewaard op dit apparaat.","Saved on this device."));}
-    catch {setMessage(tr("Bewaren is geblokkeerd in deze browser.","This browser blocked saving."))}
+  async function save(){
+    if(!editable||busy||conflict||base===null)return;
+    wait(true);setMessage("");
+    try{
+      const response=await apiFetch("/api/settings/house",{method:"POST",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"appearance",code:value,revision:base})});
+      if(response.status===409){
+        const latest=await apiFetch("/api/settings/house");
+        if(!latest.ok)throw Error();
+        receiveArt((await latest.json()).appearance,true);
+        return;
+      }
+      if(response.status===403){setMessage(tr("Meld je thuis aan als beheerder.","Sign in at home as admin."));return;}
+      if(!response.ok)throw Error();
+      receiveArt(await response.json());
+      try{localStorage.removeItem(key)}catch{/* The shared copy is authoritative. */}
+      edit(null);setMessage(tr("Bewaard voor je huishouden.","Saved for your household."));
+    }catch{setMessage(tr("Niet bewaard. Controleer je verbinding en probeer opnieuw.","Not saved. Check your connection and retry."))}
+    finally{wait(false)}
+  }
+  function preview(code:string){
+    return <div className="art-preview">{artValues(code)?<PersonalHouse value={code}/>:<img src={source} alt=""/>}</div>
   }
   function pick(index:number,label:string,names:string[]){
     return <label>{label}<select value={values?.[index]} onChange={e=>set(index,+e.target.value)}>
@@ -91,12 +133,21 @@ export function ArtEditor({source}:{source:string}) {
       <div>{paints.map((paint,i)=><button type="button" key={paint} aria-label={label+" "+palette()[i]}
         aria-pressed={i===values![index]} onClick={()=>set(index,i)}><span style={{background:paint}}/></button>)}</div></fieldset>
   }
-  return <details className="art-editor" onToggle={e=>{if(!e.currentTarget.open){setDraft(null);setMessage("")}}}>
+  return <details className="art-editor" onToggle={e=>{if(!e.currentTarget.open){edit(null);setMessage("")}}}>
     <summary>{tr("Uiterlijk aanpassen","Personalise appearance")}</summary>
-    <p>{tr("Alleen de afbeelding op dit apparaat verandert. Je energieplan blijft gelijk.","Only the illustration on this device changes. Your energy plan stays the same.")}</p>
-    <div className="art-preview">{values?<PersonalHouse value={value}/>:<img src={source} alt=""/>}</div>
+    <p>{tr("Iedereen in huis ziet dezelfde afbeelding. Je energieplan blijft gelijk.","Everyone at home sees the same illustration. Your energy plan stays the same.")}</p>
+    {!editable?preview(saved):alternative!==null?<section>
+      <b>{conflict?tr("Een huisgenoot heeft het uiterlijk gewijzigd.","Someone changed the appearance."):tr("Gedeeld huis","Shared home")}</b>
+      {preview(saved)}
+      <b>{conflict?tr("Jouw ontwerp","Your design"):tr("Op dit apparaat","On this device")}</b>
+      {preview(alternative)}
+      <button type="button" onClick={()=>{ignore(true);edit(null);try{localStorage.removeItem(key)}catch{}}}>{tr("Houd het gedeelde huis","Keep shared home")}</button>
+      <button type="button" onClick={()=>{setBase(revision);setDraft(alternative)}}>{tr("Bekijk voor je deelt","Preview before sharing")}</button>
+    </section>:<fieldset disabled={busy}>
+    {preview(value)}
+    {!revision&&draft===null&&artValues(original)&&<button type="button" onClick={()=>edit(original)}>{tr("Dit uiterlijk delen","Share this appearance")}</button>}
     <div>{[tr("Standaard","Original"),tr("Zelf kiezen","Custom")].map((label,i)=>
-      <button key={i} type="button" aria-pressed={!!values===!!i} onClick={()=>{setDraft(i?(artValues(saved)?saved:"4022"):standard);setMessage("")}}>{label}</button>)}</div>
+      <button key={i} type="button" aria-pressed={!!values===!!i} onClick={()=>{edit(i?(artValues(saved)?saved:"4022"):standard);setMessage("")}}>{label}</button>)}</div>
     {values&&<>{pick(0,tr("Woning","Home"),homes())}{color(1,tr("Gevel","Walls"))}
       {pick(2,tr("Auto","Car"),cars())}{values[2]!==4&&<>
       <svg className="car-sample" viewBox="91 10 540 252" aria-hidden="true">
@@ -104,7 +155,8 @@ export function ArtEditor({source}:{source:string}) {
       </svg>
       {color(3,tr("Lak","Paint"))}</>}</>}
     {draft!==null&&<div><button type="button" onClick={save}>{tr("Bewaar uiterlijk","Save appearance")}</button>
-      <button type="button" onClick={()=>{setDraft(null);setMessage("")}}>{tr("Annuleer","Cancel")}</button></div>}
+      <button type="button" onClick={()=>{edit(null);setMessage("")}}>{tr("Annuleer","Cancel")}</button></div>}
+    </fieldset>}
     <small role="status">{message}</small>
   </details>
 }

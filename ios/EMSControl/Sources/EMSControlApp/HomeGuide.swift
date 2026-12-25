@@ -23,6 +23,7 @@ struct HomeGuide: View {
     @Environment(DashboardStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var page: Page = .start
+    @State private var started = false
     @State private var settings: GuideSettings?
     let manual: Bool
     let openCar: () -> Void
@@ -32,6 +33,13 @@ struct HomeGuide: View {
             if let snapshot = store.snapshot {
                 GuideContent(snapshot: snapshot, page: $page, manual: manual,
                              settings: $settings, openCar: openCar)
+                    .onAppear {
+                        guard !started else { return }
+                        started = true
+                        if let day = snapshot.firstWeekDay {
+                            page = day == 7 ? .week : day >= 3 ? .today : .start
+                        }
+                    }
                     .navigationTitle(goalText("Wegwijs in EMS", "Getting to know EMS"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -131,7 +139,7 @@ private struct GuideContent: View {
             .accessibilityIdentifier("guide.topic")
             Text(headline).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
             if let art = EnergyHomeView.illustration(at: now, sky: nil) {
-                Image(uiImage: art).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 160)
+                ArtImage(image: art, date: now).frame(maxWidth: .infinity, maxHeight: 160)
                     .accessibilityHidden(true)
             }
         }
@@ -222,7 +230,22 @@ private struct GuideContent: View {
         }
     }
 
+    private var busiest: ReportSeriesBucket? {
+        guard !store.isStale, snapshot.report.period == "day" else { return nil }
+        return snapshot.report.series.filter { item in
+            guard item.samples > 0, item.houseKwh > 0,
+                  let start = ISOTimestamp.parse(item.start) else { return false }
+            return start.addingTimeInterval(900) <= now && calendar.isDate(start, inSameDayAs: now)
+        }.max { $0.houseKwh < $1.houseKwh }
+    }
+
     @ViewBuilder private var today: some View {
+        if let peak = busiest, let start = ISOTimestamp.parse(peak.start) {
+            GuideRow("clock", goalText("Drukste gemeten kwartier","Busiest measured quarter hour") + " · " + time(start),
+                     peak.houseKwh.formatted(.number.precision(.fractionLength(0...3))) +
+                     goalText(" kWh in huis, zonder auto. Alleen gemeten kwartieren van vandaag tellen mee.",
+                              " kWh at home, excluding the car. Only measured intervals today count."))
+        }
         if morning, car.enabled, let last = HomeWeek.departures(car, dates: [HomeWeek.dateKey(now, calendar: calendar)], now: now).first {
             let detail = last.confirmed.map { stamp in
                 (last.onTime ? goalText("Op tijd bevestigd", "Confirmed on time") :

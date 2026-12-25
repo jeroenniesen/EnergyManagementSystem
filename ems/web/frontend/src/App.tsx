@@ -1,3 +1,4 @@
+import {receiveArt,type Appearance} from "./PersonalArt";
 import "./screenStyles";
 import { batteryPercent } from "./format";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -625,6 +626,7 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [freshness, setFreshness] = useState<FreshnessMap | null>(null);
   const [deviceHealth, setDeviceHealth] = useState<DeviceHealth | null>(null);
+  const [firstWeek,setFirstWeek]=useState<number>();
   const [exportChange, setExportChange] = useState<ExportChange | null>(null);
   const [dayPlanStale, setDayPlanStale] = useState(true);
   const [dayStoryStale, setDayStoryStale] = useState(true);
@@ -835,11 +837,11 @@ export function App() {
       alerts: AlertsResp;
       device_health?: DeviceHealth | null;
       away?: AwayStatus | null;
-      export_change?: ExportChange | null;
+      export_change?: ExportChange | null; appearance?:Appearance; first_week_day?:number;
     }) => {
       unreachableRef.current = false;
       setAway(value.away ?? null);
-      setExportChange(value.export_change ?? null);
+      setExportChange(value.export_change ?? null);receiveArt(value.appearance);setFirstWeek(value.first_week_day);
       setStatus(value.status);
       setFreshness(value.freshness);
       batteryFreshness.current = value.freshness.battery ?? null;
@@ -970,11 +972,11 @@ export function App() {
         alerts: AlertsResp;
         device_health?: DeviceHealth | null;
         away?: AwayStatus | null;
-        export_change?: ExportChange | null;
+        export_change?: ExportChange | null; appearance?:Appearance; first_week_day?:number;
       }) => {
         unreachableRef.current = false;
         setAway(value.away ?? null);
-        setExportChange(value.export_change ?? null);
+        setExportChange(value.export_change ?? null);receiveArt(value.appearance);setFirstWeek(value.first_week_day);
         setStatus(value.status);
         setFreshness(value.freshness);
         batteryFreshness.current = value.freshness.battery ?? null;
@@ -997,7 +999,7 @@ export function App() {
           alerts: AlertsResp;
           device_health?: DeviceHealth | null;
           away?: AwayStatus | null;
-          export_change?: ExportChange | null;
+          export_change?: ExportChange | null; appearance?:Appearance; first_week_day?:number;
         }) => {
           if (!alive) return;
           applyCore(value);
@@ -1396,7 +1398,7 @@ export function App() {
       )}
       {view === "dashboard" && <div ref={todayRef} tabIndex={-1} className={!error && home ? "energy-layout" : undefined}>
       <Suspense fallback={null}>
-          {!error && guide && <HomeGuide page={guide} change={setGuide}
+          {!error && guide && <HomeGuide report={tileFreshness.report.stale?null:report} page={guide} change={setGuide}
             car={carSummary?.enabled ? carSummary : undefined} siteZone={carSummary?.time_zone}
             grid={flows?.grid} battery={batteryFlow} solar={flows?.solar} soc={status?.soc_pct}
             dryRun={!(status?.live_writing ?? (status?.dry_run === false))} manual={controlMode.kind !== "auto"}
@@ -1404,7 +1406,7 @@ export function App() {
             openCar={()=>{setGuide(null);navigate("car")}}/>}
       </Suspense>
       {!error && (
-        <MyDay guide={()=>setGuide("start")} zone={carSummary?.time_zone} usageNote={<UsageNote state={personal}/>} move={personal.custom ? null : todaysMove.move} openDay={() => navigate("day")}
+        <MyDay appearance={canManage?()=>navigate("manage","settings","house"):undefined} firstWeek={firstWeek} guide={()=>setGuide(firstWeek===7?"week":firstWeek&&firstWeek>=3?"today":"start")} zone={carSummary?.time_zone} usageNote={<UsageNote state={personal}/>} move={personal.custom ? null : todaysMove.move} openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}

@@ -1,3 +1,4 @@
+import { SharedHouse } from "./PersonalArt";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
 import { tr, locale } from "./i18n";
@@ -147,7 +148,7 @@ export function WeekContent({data,departure}:{data:Data;departure?:string}){
   return <div className="wr-body">
     <div className="wr-hero">
       <div className="wr-scene"><div><b>{tr("Je thuisaccu","Home battery")}</b><h2>{delta(w.saved)}</h2>
-        <p>{tr("Schatting","Estimate")} · {w.count}/7 {tr("dagen","days")}</p></div><img alt="" src={house}/></div>
+        <p>{tr("Schatting","Estimate")} · {w.count}/7 {tr("dagen","days")}</p></div><SharedHouse fallback={house}/></div>
       <b>{tr("Voordeel per dag in euro","Daily benefit in euros")}</b>
       <div className="wr-days">{days.map((d,i)=>{
         const v=values[i];

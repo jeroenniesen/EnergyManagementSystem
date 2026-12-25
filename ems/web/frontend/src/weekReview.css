@@ -45,7 +45,7 @@
 .wr-hero,.wr-detail { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; overflow-wrap:anywhere; }
 .wr-hero { padding:16px; border-radius:18px; background:linear-gradient(145deg,var(--panel-2),var(--panel)); }
 .wr-scene { display:grid; align-items:center; grid-template-columns:1.2fr 1fr; }
-.wr-scene img { width:100%; }
+.wr-scene :is(img,.own-house) { width:100%; }
 .wr-body :is(h2,h3) { margin: 4px 0; }
 .wr-scene h2 { font-size:clamp(1.7rem,4vw,2.4rem); font-variant-numeric:tabular-nums; }
 .wr-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
@@ -72,5 +72,5 @@
   .wr-body { grid-template-columns:1fr; }
   .week-review { padding-inline:10px; }
   .wr-hero { padding:8px; }
-  .wr-scene img { max-height:118px; object-fit:contain; }
+  .wr-scene :is(img,.own-house) { max-height:118px; object-fit:contain; }
 }

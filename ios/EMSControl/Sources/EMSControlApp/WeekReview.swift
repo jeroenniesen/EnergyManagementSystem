@@ -169,7 +169,7 @@ private struct ReviewPages: View {
                         .font(.subheadline)
                 }
                 if !textSize.isAccessibilitySize, let image = EnergyHomeView.illustration(at: now, sky: nil) {
-                    Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 134).accessibilityHidden(true)
+                    ArtImage(image: image, date: now).frame(maxWidth: 134).accessibilityHidden(true)
                 }
             }
             Text(goalText("Voordeel per dag in euro", "Daily benefit in euros")).font(.subheadline.bold())

@@ -1,7 +1,7 @@
 import SwiftUI
 import EMSControlCore
 
-// Cosmetic choices live on this device. They never enter HouseLayout or an EV profile.
+// Only the demo and unshared legacy choices use local storage. They never enter HouseLayout or an EV profile.
 struct PersonalArt {
     static let key = "ems.art.v1"
     static let initial = "4022"
@@ -94,11 +94,12 @@ struct ArtImage: View {
     var includeCar = true
     var preview: String?
     var rideNight: Bool?
+    @Environment(DashboardStore.self) private var store: DashboardStore?
     @AppStorage(PersonalArt.key) private var saved = ""
     var body: some View {
         let ride = rideNight != nil
         Group {
-            if let art = PersonalArt(preview ?? saved), !ride || art.size != 4 {
+            if let art = PersonalArt(preview ?? store?.snapshot?.appearance?.code ?? saved), !ride || art.size != 4 {
                 if let rideNight {
                     if let road = PaintedLayer.layer(rideNight ? "road-night" : "road-day") {
                         Image(uiImage:road).resizable().overlay {
@@ -119,12 +120,88 @@ struct ArtImage: View {
     }
 }
 
+struct AppearanceDraft {
+    var draft: String?
+    var editingRevision: Int?
+    var response: HouseAppearance?
+    var reloaded = false
+    var busy = false
+    var error = ""
+    var expanded = false
+}
+
 struct AppearanceSettings: View {
-    @AppStorage(PersonalArt.key) private var saved = ""
-    @State private var draft: String?
-    @State private var expanded = false
+    @Environment(DashboardStore.self) private var store
+    let home: HouseSnapshot
+    @AppStorage(PersonalArt.key) private var local = ""
+    @Binding var editor: AppearanceDraft
     @Environment(\.accessibilityReduceMotion) private var reduce
-    private var code: String { draft ?? saved }
+    private var shared: HouseAppearance? {
+        [editor.response,editor.reloaded ? nil : home.appearance,store.snapshot?.appearance].compactMap { $0 }.max { $0.revision < $1.revision }
+    }
+    private var saved: String { shared?.code ?? local }
+    private var code: String { editor.draft ?? saved }
+    private var revision: Int { shared?.revision ?? 0 }
+    private var conflict: Bool { editor.draft != nil && editor.editingRevision != revision }
+
+    private func start(_ value: String) {
+        editor.editingRevision = revision
+        editor.draft = value
+        editor.error = ""
+    }
+    private func save() async {
+        guard !editor.busy, let code = editor.draft, let base = editor.editingRevision, !conflict else { return }
+        if store.demoSessionActive { local = code; editor.expanded = false; return }
+        guard let client = store.lanClient, !client.isAway else {
+            editor.error = goalText("Meld je thuis aan als beheerder.", "Sign in at home as admin.")
+            return
+        }
+        let connection = store.connectionRevision
+        editor.busy = true
+        defer { if connection == store.connectionRevision { editor.busy = false } }
+        do {
+            let result = try await client.shareAppearance(home, code:code, revision:base)
+            guard connection == store.connectionRevision else { return }
+            editor.response = result
+            store.receiveAppearance(result)
+            local = ""
+            editor.expanded = false
+        } catch {
+            if let fresh = try? await client.houseLayout(), connection == store.connectionRevision,
+               (fresh.appearance?.revision ?? 0) != base {
+                editor.response = fresh.appearance
+                editor.reloaded = true
+                store.receiveAppearance(fresh.appearance, authoritative:true)
+            } else if connection == store.connectionRevision {
+                editor.error = goalText("Niet bewaard. Controleer je verbinding en probeer opnieuw.",
+                                      "Not saved. Check your connection and retry.")
+            }
+        }
+    }
+
+    @ViewBuilder private func illustration(_ value: String) -> some View {
+        if let image = EnergyHomeView.illustration(at:Date(),sky:nil) {
+            ArtImage(image:image,preview:value)
+                .frame(maxWidth:.infinity, maxHeight:218)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius:16))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var comparison: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text(goalText("Gedeeld huis", "Shared home")).bold()
+            illustration(saved)
+            Text(conflict ? goalText("Jouw ontwerp", "Your design") : goalText("Op dit apparaat", "On this device")).bold()
+            illustration(editor.draft ?? local)
+            Button(goalText("Houd het gedeelde huis", "Keep shared home")) {
+                local = ""
+                editor.draft = nil
+            }
+            Button(goalText("Bekijk voor je deelt", "Preview before sharing")) { start(editor.draft ?? local) }
+        }.buttonStyle(.bordered)
+    }
+
     private var colors: [String] {
         [goalText("Zand","Sand"),"Terracotta",goalText("Wit","White"),goalText("Salie","Sage"),goalText("Blauw","Blue"),goalText("Grafiet","Graphite")]
     }
@@ -136,7 +213,8 @@ struct AppearanceSettings: View {
             var digits = Array(code)
             guard digits.indices.contains(index) else { return }
             digits[index] = Character(String(choice))
-            draft = String(digits)
+            if editor.draft == nil { editor.editingRevision = revision }
+            editor.draft = String(digits)
         }
     }
     private func picker(_ title: String, _ index: Int, _ labels: [String]) -> some View {
@@ -180,36 +258,49 @@ struct AppearanceSettings: View {
     var body: some View {
         VStack(alignment:.leading,spacing:4) {
             Button {
-                expanded.toggle()
+                editor.expanded.toggle()
             } label: {
                 HStack {
                     Text(goalText("Uiterlijk aanpassen","Personalise appearance"))
                     Spacer()
-                    Image(systemName:expanded ? "chevron.up" : "chevron.down")
+                    Image(systemName:editor.expanded ? "chevron.up" : "chevron.down")
                 }.frame(minHeight:44)
             }.buttonStyle(.borderless).accessibilityIdentifier("house.appearance")
-            if expanded { VStack(alignment:.leading,spacing:12) {
-                Text(goalText("Alleen de afbeelding op dit apparaat verandert. Je energieplan blijft gelijk.","Only the illustration on this device changes. Your energy plan stays the same.")).font(.footnote)
-                if let image = EnergyHomeView.illustration(at:Date(),sky:nil) {
-                    ArtImage(image:image,preview:code)
-                        .frame(maxWidth:.infinity, maxHeight:218)
-                        .background(LinearGradient(colors:[Color(red:0.2,green:0.32,blue:0.39),Color(red:0.09,green:0.18,blue:0.21)],startPoint:.topLeading,endPoint:.bottomTrailing),
-                                    in: RoundedRectangle(cornerRadius:16))
-                        .accessibilityHidden(true)
+            if editor.expanded { VStack(alignment:.leading,spacing:12) {
+                if store.demoSessionActive {
+                    Text(goalText("Voorbeeld op dit apparaat.", "Preview on this device.")).font(.footnote)
+                } else {
+                    Text(goalText("Iedereen in huis ziet dezelfde afbeelding. Je energieplan blijft gelijk.",
+                                  "Everyone at home sees the same illustration. Your energy plan stays the same.")).font(.footnote)
                 }
+                if conflict || (editor.draft == nil && shared != nil && PersonalArt(local) != nil && local != saved) {
+                    comparison
+                } else {
+                    illustration(code)
+                    if shared == nil && editor.draft == nil && PersonalArt(local) != nil && !store.demoSessionActive {
+                        Button(goalText("Dit uiterlijk delen","Share this appearance")) { start(local) }
+                    }
+                    editControls
+                }
+                if editor.busy { ProgressView() }
+                if !editor.error.isEmpty { Text(editor.error).font(.footnote) }
+            }.disabled(editor.busy).animation(reduce ? nil : .easeInOut(duration:0.2),value:code) }
+        }.onChange(of:editor.expanded) { _, open in if !open { editor.draft=nil; editor.editingRevision=nil; editor.error="" } }
+            .sensoryFeedback(.selection,trigger:saved)
+    }
+    private var editControls: some View {
+        VStack(alignment:.leading,spacing:12) {
                 Toggle(goalText("Zelf kiezen","Custom"),isOn:Binding(get:{ PersonalArt(code) != nil },set:{
-                    draft = $0 ? (PersonalArt(saved) == nil ? PersonalArt.initial : saved) : ""
+                    start($0 ? (PersonalArt(saved) == nil ? PersonalArt.initial : saved) : "standard")
                 }))
                 .accessibilityIdentifier("house.customArt")
                 if PersonalArt(code) != nil { choices }
-                if draft != nil {
-                    Button(goalText("Bewaar uiterlijk","Save appearance")) { saved=code; draft=nil; expanded=false }
+                if editor.draft != nil {
+                    Button(goalText("Bewaar uiterlijk","Save appearance")) { Task { await save() } }
                         .buttonStyle(.borderedProminent).frame(minHeight:44).accessibilityIdentifier("house.saveArt")
-                    Button(goalText("Annuleer","Cancel")) { draft=nil; expanded=false }.frame(minHeight:44)
+                    Button(goalText("Annuleer","Cancel")) { editor.draft=nil; editor.expanded=false }.frame(minHeight:44)
                         .accessibilityIdentifier("house.cancelArt")
                 }
-            }.animation(reduce ? nil : .easeInOut(duration:0.2),value:code) }
-        }.onChange(of:expanded) { _, open in if !open { draft=nil } }
-            .sensoryFeedback(.selection,trigger:saved)
+        }
     }
 }

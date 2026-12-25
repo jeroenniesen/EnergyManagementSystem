@@ -104,6 +104,11 @@ public final class DashboardStore {
         self.transport = transport
     }
 
+    public func receiveAppearance(_ value: HouseAppearance?, authoritative: Bool = false) {
+        guard authoritative || (value?.revision ?? 0) > (snapshot?.appearance?.revision ?? 0) else { return }
+        snapshot?.appearance = value
+    }
+
     public func refresh() async {
         guard client != nil || (isRemotelyPaired && !demoSessionActive) else { return }
         // A live client means we left offline demo (login/restore/tests that reattach a client).
@@ -116,6 +121,7 @@ public final class DashboardStore {
         isLoading = true
         refreshGeneration += 1
         let refresh = refreshGeneration
+        let priorAppearance = snapshot?.appearance
         defer { if refresh == refreshGeneration { isLoading = false } }
 
         let generation = sessionGeneration
@@ -129,7 +135,7 @@ public final class DashboardStore {
                 try updateRoutedClient(route: route, lanToken: lanToken)
             }
             guard let client else { return }
-            let response: MobileDashboardSnapshot
+            var response: MobileDashboardSnapshot
             do {
                 response = try await client.fetchDashboard()
             } catch APIClientError.httpStatus(401) where route == .home && client.token?.isEmpty == false {
@@ -142,6 +148,11 @@ public final class DashboardStore {
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
             // Upgrade an existing installation on its first authenticated refresh.
             if widgetConfig.goalScope == nil { widgetConfig.newGoalScope() }
+            // A house edit may finish while this dashboard request is in flight.
+            if let current = snapshot?.appearance, current != priorAppearance,
+               current.revision > (response.appearance?.revision ?? 0) {
+                response.appearance = current
+            }
             snapshot = response
             nextRefreshAt = response.generatedAt.addingTimeInterval(TimeInterval(response.cacheTTLSeconds))
             isStale = false
