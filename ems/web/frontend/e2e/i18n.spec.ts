@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // SPEC §9.1: Dutch + English, picked per user in Manage → Profile and saved to the profile.
 // The app server is shared across specs (workers: 1), so this spec restores the admin's profile to

@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-# Actions that put energy back into the battery (see api._INTENT_ACTION / _action_from_battery).
+# Actions that put energy back into the battery (see plan_view: _INTENT_ACTION).
 REFILL_ACTIONS = frozenset({"grid_charge", "solar_charge"})
 RESERVE_MARGIN_PCT = 0.5
 # A trickle (60 W of winter sun) is no refill: the battery must take at least this much.
@@ -23,7 +23,7 @@ def _is_refill(slot: dict[str, Any]) -> bool:
     if slot.get("action") not in REFILL_ACTIONS:
         return False
     battery_w = slot.get("battery_w")
-    # Charging is negative battery power (api._action_from_battery); unknown power: trust action.
+    # Charging is negative battery power (plan_view.action_from_battery); unknown: trust action.
     return battery_w is None or float(battery_w) <= -MIN_REFILL_W
 
 

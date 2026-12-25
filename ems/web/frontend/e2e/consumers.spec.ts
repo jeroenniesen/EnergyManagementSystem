@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { openKansen } from "./insights-nav";
 import AxeBuilder from "@axe-core/playwright";
 

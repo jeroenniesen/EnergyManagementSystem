@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Reader read-only UI (auth slice 2 web, design §7: "OPERATE controls hidden/disabled for
 // readers, mirrors the API 403"). Mocks GET /api/auth to report a reader principal — every other

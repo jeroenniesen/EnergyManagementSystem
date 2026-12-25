@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 QUARTER = timedelta(minutes=15)
 MIN_KW_PER_PHASE = 6 * 230 / 1000  # 6 A minimum charge current at 230 V
@@ -105,7 +106,7 @@ def _blocks(slots: list[dict]) -> list[tuple]:
             sl["buy"],
             sl["sell"],
         )
-        parts = []
+        parts: list[tuple[float, Any, bool]] = []
         if first > EPS:
             g = first - s
             price = None

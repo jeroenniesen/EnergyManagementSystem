@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
 import { Backups } from "./Backups";
+import { MeterCheck } from "./MeterCheck";
+import { locale, tr } from "./i18n";
 import { DecisionReasonDetails } from "./DecisionReasonDetails";
 import type { DecisionReason } from "./decisionWhy";
 import { modeBlockRecovery } from "./controlArming";
@@ -13,6 +15,7 @@ import {
   INTELLIGENCE_COPY,
   SYSTEM_OVERALL,
 } from "./labels";
+import { pollVisible } from "./pollVisible";
 
 // Manage sub-tabs a System-page action line can jump to (kept local rather than importing
 // Manage's ManageTab — Manage.tsx already imports FROM this file, so re-importing its type here
@@ -57,6 +60,11 @@ type Diag = {
   control_loop?: ControlLoopCounters | null;
   // B-74 / #84 slice 2: same DecisionReason object as /api/battery-plan `reason`.
   decision_reason?: DecisionReason | null;
+  caught_errors?: {
+    since: string;
+    total: number;
+    parts: { part: string; count: number; last_type: string; last_at: string }[];
+  } | null;
 };
 type IncidentRollup = {
   total: number;
@@ -380,11 +388,10 @@ export function SystemView({
         if (alive) setErr(String(e));
       }
     }
-    load();
-    const id = setInterval(load, 10000);
+    const stop = pollVisible(load, 10000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -402,11 +409,10 @@ export function SystemView({
         // best-effort — the panel simply stays hidden
       }
     }
-    load();
-    const id = setInterval(load, 30000);
+    const stop = pollVisible(load, 30000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -424,11 +430,10 @@ export function SystemView({
         // best-effort — the panel simply stays hidden
       }
     }
-    load();
-    const id = setInterval(load, 30000);
+    const stop = pollVisible(load, 30000);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -717,6 +722,29 @@ export function SystemView({
         </div>
       )}
 
+      {!!diag.caught_errors?.parts.length && (
+        <div className="model-health" data-testid="caught-errors">
+          <span className="metric-label">{tr("Opgevangen fouten", "Caught errors")}</span>
+          <p className="settings-group-hint">
+            {tr(
+              `EMS ving ${diag.caught_errors.total} fouten op en ging door. Een enkele fout is normaal. Loopt één onderdeel snel op, dan werkt daar iets niet. De telling begint opnieuw als EMS herstart.`,
+              `EMS caught ${diag.caught_errors.total} errors and carried on. A few are normal. If one part climbs fast, something there does not work. The count starts again when EMS restarts.`,
+            )}
+          </p>
+          <ul className="health-ops">
+            {diag.caught_errors.parts.slice(0, 8).map((p) => (
+              <li className="health-ops-row" key={p.part}>
+                <span className="health-ops-label">{p.part}</span>
+                <span className="health-ops-value">
+                  {p.count} × · {tr("laatst", "last")} {p.last_type},{" "}
+                  {new Date(p.last_at).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {diag.decision_reason && (
         <div className="decision-reason-panel" data-testid="diagnostics-decision-reason">
           <span className="metric-label">Current decision reason</span>
@@ -727,6 +755,8 @@ export function SystemView({
           <DecisionReasonDetails reason={diag.decision_reason} />
         </div>
       )}
+
+      <MeterCheck />
 
       <Backups />
 

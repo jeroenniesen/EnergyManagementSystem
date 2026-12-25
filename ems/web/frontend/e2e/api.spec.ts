@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Exact strict-CSP policy string served on the SPA shell + static assets (design §9). Kept in
 // lockstep with ems.web.api.CONTENT_SECURITY_POLICY — the whole e2e suite rendering every page under

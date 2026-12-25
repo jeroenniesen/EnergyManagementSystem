@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Settings → Remote access (#501; its own menu item since it moved out of Access & security). Runs in the "app" project (an e2e admin,
 // see auth.setup.ts). The first two tests use the REAL backend: an admin password session sees

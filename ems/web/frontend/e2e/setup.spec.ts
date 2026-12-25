@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 
 const CHECKLIST_BASE = {
   headline: "Nog 1 stap tot EMS kan meekijken",

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Five everyday destinations. Management and notifications remain separately accessible.
 test.describe("Five-item navigation", () => {

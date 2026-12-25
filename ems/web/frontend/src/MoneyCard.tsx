@@ -7,6 +7,7 @@ import { apiFetch } from "./auth";
 import { eur } from "./format";
 import { localized } from "./i18n";
 import { buildMoneySummary, savingsTrend, type FinanceDay, type FinanceTotals, type MoneySummary } from "./moneySummary";
+import { pollVisible } from "./pollVisible";
 
 const REFRESH_MS = 5 * 60 * 1000;
 
@@ -116,11 +117,10 @@ export function useMoneySummary(enabled: boolean): MoneyState | null {
         return { ...next, monthKnown: m != null, trend: savingsTrend(m?.days, now) };
       });
     }
-    void load();
-    const id = window.setInterval(load, REFRESH_MS);
+    const stop = pollVisible(load, REFRESH_MS);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      stop();
     };
   }, [enabled]);
   return summary;

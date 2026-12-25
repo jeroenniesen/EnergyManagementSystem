@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "./auth";
 import { localized } from "./i18n";
 import { useSkyPhase } from "./SkyBackdrop";
+import { pollVisible } from "./pollVisible";
 
 const SLOT_MS = 15 * 60 * 1000;
 
@@ -84,19 +85,10 @@ export function MomentCard() {
         });
     // Prices change every quarter hour: ask again just after each slot boundary, so a
     // negative-price card never outlives its slot.
-    let timer = 0;
-    const schedule = () => {
-      const wait = SLOT_MS - (Date.now() % SLOT_MS) + 5_000;
-      timer = window.setTimeout(() => {
-        void load();
-        schedule();
-      }, wait);
-    };
-    void load();
-    schedule();
+    const stop = pollVisible(load, () => SLOT_MS - (Date.now() % SLOT_MS) + 5_000);
     return () => {
       alive = false;
-      window.clearTimeout(timer);
+      stop();
     };
   }, []);
 

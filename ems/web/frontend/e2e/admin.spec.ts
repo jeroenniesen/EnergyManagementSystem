@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Admin panel (auth slice 2 web, design §7 "Access & security"). Runs in the "app" project, which
 // has an e2e admin (see auth.setup.ts) against the REAL backend on the shared e2e DB for this

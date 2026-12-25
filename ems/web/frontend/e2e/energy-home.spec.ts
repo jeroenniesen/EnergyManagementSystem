@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("energy home separates live, recorded and forecast values", async ({ page }) => {
   const sample = {

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Dashboard redesign phase 2 (2026-12-13): the status band carries the battery ring with its
 // "genoeg tot" promise and one control pill that opens the control sheet.

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("a screen that cannot be loaded offers a reload instead of a blank app", async ({ page }) => {
   await page.goto("/");

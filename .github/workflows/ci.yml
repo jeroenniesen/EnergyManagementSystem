@@ -38,6 +38,10 @@ jobs:
       - name: Lint (ruff)
         run: uv run ruff check ems
 
+      # Which modules are checked is in pyproject.toml, [tool.mypy].
+      - name: Type check (mypy)
+        run: uv run mypy
+
       - name: Test (pytest)
         run: uv run pytest ems/tests -m "not slow"
 

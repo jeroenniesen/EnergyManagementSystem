@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // #364 SYS-01 — mode blockade recovery is one Dutch sentence; config tokens sit behind Meer.
 // Diagnostics are mocked; this never calls a live install.
