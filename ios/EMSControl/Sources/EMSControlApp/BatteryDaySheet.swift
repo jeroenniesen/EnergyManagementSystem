@@ -56,6 +56,7 @@ struct BatteryDaySheet: View {
             .navigationTitle(openActivity == nil ? Text("Battery through the day") : Text("My day"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { GoalButton(subject: .home) }
                 ToolbarItem(placement: .cancellationAction) {
                     if let openActivity {
                         Button(action: openActivity) {

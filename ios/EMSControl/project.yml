@@ -59,6 +59,7 @@ targets:
       - target: EMSControlCore
       - target: EMSWidget
       - target: EMSNotificationService
+      - target: EMSWatch
     entitlements:
       path: Sources/EMSControlApp/EMSControl.entitlements
       properties:
@@ -190,6 +191,28 @@ targets:
           - "$(inherited)"
           - "@executable_path/Frameworks"
           - "@executable_path/../../Frameworks"
+  EMSWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: Sources/EMSWatch
+      - path: Sources/EMSControlCore/GoalReading.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EMS_APP_BUNDLE_IDENTIFIER).watchkitapp
+        PRODUCT_NAME: EMSWatch
+        DEVELOPMENT_TEAM: C32G3GV975
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: EMS
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(EMS_APP_BUNDLE_IDENTIFIER)
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
   EMSControlUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -206,6 +229,12 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C32G3GV975
 schemes:
+  EMSWatch:
+    build:
+      targets:
+        EMSWatch: all
+    run:
+      config: Debug
   EMSControl:
     build:
       targets:

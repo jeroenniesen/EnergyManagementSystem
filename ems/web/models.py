@@ -460,6 +460,9 @@ class StatusResponse(APIResponseModel):
     non_ev_load_w: float | None = None
     battery_reachable: bool | None = None
     prices_kind: str | None = None
+    home_time_zone: str | None = None
+    soc_observed_at: str | None = None
+    soc_valid_until: str | None = None
 
 
 class DashboardResponse(APIResponseModel):
@@ -510,6 +513,7 @@ class BatteryPlanSolarPoint(APIResponseModel):
 
 
 class ChargeGoalGraph(APIResponseModel):
+    reference: str | None = None
     target_soc_pct: float
     deadline: str
     state: str

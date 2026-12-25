@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 public protocol HTTPTransport: Sendable {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
@@ -41,6 +42,7 @@ extension APIClientError: LocalizedError {
 }
 
 public struct APIClient: Sendable {
+    private static let reminderPath = "api/push/reminder"
     private static let optionsPath = "api/battery-options"
     private static let preferencesPath = "api/plan-preferences"
     private static let relayPushPath = "api/remote/devices/self/push"
@@ -728,6 +730,16 @@ public struct APIClient: Sendable {
         try await get("api/push/status", as: PushStatus.self)
     }
 
+    public func setCableReminder(_ handle: String, cancel: Bool, token: String) async throws -> Bool {
+        struct Request: Encodable { let handle: String; let cancel: Bool; let binding: String }
+        struct Reply: Decodable { let scheduled: Bool }
+        let binding = SHA256.hash(data: Data((handle + "|" + token.lowercased()).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let data = try JSONEncoder().encode(Request(handle: handle, cancel: cancel, binding: binding))
+        let reply: Reply = try await jsonRequest(Self.reminderPath, method: "POST", body: data)
+        return reply.scheduled
+    }
+
     public func sendTestPush(testID: UUID? = nil) async throws -> PushTestResult {
         let body = try testID.map { try JSONEncoder().encode(["test_id": $0.uuidString]) }
         return try await jsonRequest("api/push/test", method: "POST", body: body)
@@ -772,7 +784,8 @@ public struct APIClient: Sendable {
             let isRemoteControl = isAway && request.httpMethod == "POST"
                 && Self.remoteControlPaths.contains { request.url == url($0) }
             let isPreference = request.httpMethod == "POST"
-                && (request.url == url(Self.preferencesPath) || request.url == url(Self.optionsPath))
+                && (request.url == url(Self.preferencesPath) || request.url == url(Self.optionsPath)
+                    || request.url == url(Self.reminderPath))
             guard request.httpBodyStream == nil,
                   request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl || isPreference else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired

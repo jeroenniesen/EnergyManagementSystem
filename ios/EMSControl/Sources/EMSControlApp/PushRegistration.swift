@@ -17,6 +17,10 @@ final class PushRegistration {
 
     private static let enabledKey = "push.enabled"
     private static let tokenKey = "push.deviceToken"
+    private var currentToken: String?
+    var reminderToken: String? {
+        isEnabled ? currentToken ?? defaults.string(forKey: Self.tokenKey) : nil
+    }
     private let defaults = UserDefaults.standard
     private let notificationCenter = UNUserNotificationCenter.current()
     private var deviceWrite: Task<Void, Never>?
@@ -153,6 +157,7 @@ final class PushRegistration {
     func receiveDeviceToken(_ data: Data) {
         awaitingDeviceToken = false
         let token = APNSDeviceToken.hexString(from: data)
+        currentToken = token
         let topic = Bundle.main.bundleIdentifier
         let environment = APNSEnvironment(infoDictionary: Bundle.main.infoDictionary ?? [:])
         if let topic, let environment {

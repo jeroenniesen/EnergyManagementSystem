@@ -140,6 +140,8 @@ public final class DashboardStore {
                 response = try await deviceClient.fetchDashboard()
             }
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
+            // Upgrade an existing installation on its first authenticated refresh.
+            if widgetConfig.goalScope == nil { widgetConfig.newGoalScope() }
             snapshot = response
             nextRefreshAt = response.generatedAt.addingTimeInterval(TimeInterval(response.cacheTTLSeconds))
             isStale = false
@@ -155,6 +157,9 @@ public final class DashboardStore {
             // it's expired anyway, and leaving it there is exactly the fuel the token-paste fallback
             // (ConnectionView.connectWithToken) could otherwise read and mis-treat as an access token.
             authFailed = true
+            widgetConfig.clear()
+            widgetSnapshotCache.clear()
+            requestWidgetTimelineReload()
             if let client, client.token?.isEmpty == false { try? credentialStore.deleteToken(for: client.baseURL) }
             self.client = nil
             snapshot = nil
@@ -308,7 +313,10 @@ public final class DashboardStore {
         }
     }
 
+    public var goalScope: String { widgetConfig.goalScope ?? "" }
+
     private func resetForRemoteChange() {
+        widgetConfig.newGoalScope()
         invalidateLiveSession()
         connectionRevision &+= 1
         client = nil
@@ -408,6 +416,8 @@ public final class DashboardStore {
             try credentialStore.saveToken(token, for: client.baseURL)
         }
         guard let widgetAccessToken, !widgetAccessToken.isEmpty else {
+            if widgetConfig.load()?.baseURL != client.baseURL { widgetConfig.clear() }
+            widgetConfig.newGoalScope()
             // No token here is known to be a dedicated access token — never mirror an
             // interactive/session token to the widget. Still clear leftover demo widget state so
             // a live reconnect does not keep a DEMO badge (#256 / Grok Medium 1).
@@ -465,6 +475,7 @@ public final class DashboardStore {
 
     private func publishDemoWidget(from snapshot: MobileDashboardSnapshot) {
         widgetConfig.clear()
+        widgetConfig.newGoalScope()
         widgetConfig.setDemoModeActive(true)
         widgetSnapshotCache.save(WidgetRenderData.make(from: snapshot, demo: true))
         requestWidgetTimelineReload()

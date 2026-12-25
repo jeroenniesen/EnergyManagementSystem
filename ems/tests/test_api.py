@@ -485,3 +485,20 @@ def test_appliance_tip_ahead_horizon_answers_on_demo_prices(monkeypatch):
     assert ahead["advice"]["kind"] in ("now", "shift", "flat")
     assert ahead["advice"]["assumed_kwh"] == 2.2
     assert client.get("/api/appliance-tip").json() == {"advice": None}
+
+
+def test_goal_source_time_tracks_real_sample_not_dashboard_refresh():
+    client = _client()
+    first = client.get("/api/status").json()
+    assert first["soc_observed_at"] < first["soc_valid_until"]
+    dashboard = client.get("/api/dashboard").json()
+    assert dashboard["status"]["soc_observed_at"] == first["soc_observed_at"]
+
+    class Partial(MockSource):
+        def read_sample(self):
+            return self.read(), {"battery"}
+
+    app = create_app(Partial(), dry_run=True, dev_mode="mock")
+    status = TestClient(app).get("/api/status").json()
+    assert status["soc_pct"] == 55
+    assert not status.get("soc_observed_at") and not status.get("soc_valid_until")

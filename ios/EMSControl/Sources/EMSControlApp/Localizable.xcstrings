@@ -1,6 +1,39 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Check departure goal": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer vertrekdoel"
+          }
+        }
+      }
+    },
+    "Check home battery": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer thuisaccu"
+          }
+        }
+      }
+    },
+    "Departure goal": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertrekdoel"
+          }
+        }
+      }
+    },
     "Full every night": {
       "extractionState": "manual",
       "localizations": {

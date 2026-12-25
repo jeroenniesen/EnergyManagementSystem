@@ -18,9 +18,20 @@ final class NotificationRouter {
     private(set) var dashboardDestination: DashboardDestination?
     private(set) var washNotificationText: String?
 
+    var goalRequest: GoalRequest?
+
+    func openGoal(_ request: GoalRequest) {
+        dashboardDestination = nil
+        washNotificationText = nil
+        goalRequest = request
+        selectedTab = request.subject == .car ? .car : .day
+        navigationRevision += 1
+    }
+
     var hasOpenedNotification: Bool { navigationRevision > 0 }
 
     func openNotification(key: String, body: String? = nil) {
+        goalRequest = nil
         dashboardDestination = nil
         washNotificationText = key == "appliance_tip" ? body : nil
         switch key {
@@ -63,6 +74,7 @@ final class NotificationRouter {
     }
 
     func openHome() {
+        goalRequest = nil
         dashboardDestination = .home
         washNotificationText = nil
         selectedTab = .dashboard
@@ -70,6 +82,7 @@ final class NotificationRouter {
     }
 
     func resetAfterDisconnect() {
+        goalRequest = nil
         guard hasOpenedNotification else { return }
         selectedTab = .dashboard
         navigationRevision = 0

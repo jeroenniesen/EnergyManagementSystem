@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMS · Onderweg · Fase 58</title>
+<style>
+body{color-scheme:light dark;margin:0;background:light-dark(#edf2f2,#091314);color:light-dark(#112628,#f6faf9);font:16px/1.45 system-ui,sans-serif}
+main{max-width:980px;padding:24px clamp(10px,3vw,32px);margin:auto}
+header{margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,4vw,32px);margin:0;letter-spacing:-.04em}
+header span{font-size:14px}
+</style>
+<main>
+<header><h1>EMS onderweg</h1><span>Ontwerp 58 · Voorbeeldgegevens</span></header>
+<!-- preview -->
+<div id="ems58" aria-label="EMS onderweg" role="group">
+  <div class="picker">
+    <label>Open via
+      <select id="entry">
+        <option value="live">Live Activity + Watch</option>
+        <option value="widgets">Beginscherm</option>
+        <option value="lock">Toegangsscherm</option>
+        <option value="island">Dynamic Island</option>
+        <option value="voice">Siri &amp; Opdrachten</option>
+        <option value="watch">Apple Watch</option>
+        <option value="alert">Melding</option>
+      </select>
+    </label>
+    <label>Voorbeeld
+      <select id="example">
+        <option value="charging">Auto laadt</option>
+        <option value="ready">Accudoel gehaald</option>
+        <option value="cable">Stekker los</option>
+        <option value="old">Oude meting</option>
+        <option value="empty">Geen meting</option>
+        <option value="house">Thuisaccu</option>
+        <option value="only">Huis zonder auto</option>
+        <option value="changed">Rit gewijzigd na tik</option>
+        <option value="denied">Toegang ingetrokken</option>
+      </select>
+    </label>
+    <button id="privacy" type="button"></button>
+  </div>
+  <div id="showcase" class="viz-dotted-background">
+    <div id="ems58-screen" aria-live="polite"></div>
+  </div>
+  <div class="foot">
+    <label><input id="font" type="checkbox"> Grote tekst</label>
+    <span id="feedback" role="status"></span>
+    <label id="posture">Details openen op
+      <select id="device">
+        <option value="phone">iPhone · staand</option>
+        <option value="land">iPhone · liggend</option>
+        <option value="fold">Duo · dicht staand</option>
+        <option value="foldland">Duo · dicht liggend</option>
+        <option value="open">Duo · open staand</option>
+        <option value="openland">Duo · open liggend</option>
+        <option value="book">Duo · boekstand</option>
+        <option value="table">Duo · tafelstand</option>
+        <option value="narrow">Smal venster</option>
+        <option value="web">Web · vergelijkingsbeeld</option>
+      </select>
+    </label>
+  </div>
+</div>
+<style>
+#ems58{--ink:light-dark(#13272c,#f3faf9);--faint:light-dark(#425c60,#b4caca);--paper:light-dark(#fff,#193135);--bg:light-dark(#edf5f4,#101e21);--accent:light-dark(#006a56,#6fe8c4);--rule:light-dark(#ccdada,#32484a);--mint:#76f6d5;--warn:#ffd28a;font:15px/1.35 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;container-type:inline-size}
+#ems58 *,#ems58 *::before,#ems58 *::after{box-sizing:border-box;min-width:0}
+#ems58 :is(button,select){font:inherit;color:inherit;cursor:pointer;min-height:44px;border:0;border-radius:14px;text-align:left;background:none;padding:0;letter-spacing:inherit}
+#ems58 button:hover{filter:brightness(1.09)}
+#ems58 button:active{transform:scale(.982)}
+#ems58 :focus-visible{outline:3px solid light-dark(#097aef,#83cfff);outline-offset:3px}
+#ems58 svg.ico{width:1.26em;height:1.26em;flex:none;vertical-align:-.26em;display:inline}
+#ems58 .picker,#ems58 .foot{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+#ems58 .picker label{flex:1 1 175px}
+#ems58 label{font-size:13px;font-weight:550;color:var(--faint)}
+#ems58 select,#ems58 #privacy{padding:9px 10px;background:var(--paper);color:var(--ink);border:1px solid var(--rule);font-weight:500;font-size:15px}
+#ems58 select{display:block;width:100%;margin-top:5px;text-overflow:ellipsis}
+#ems58 #privacy[data-locked=true]{background:var(--ink);color:var(--paper)}
+#ems58 .foot{align-items:center;justify-content:space-between;font-size:14px;color:var(--faint)}
+#ems58 #feedback{flex:1 1 230px}
+#ems58 #showcase{margin:16px 0;border-radius:26px;background-color:light-dark(#dce9e9,#102022);background-image:radial-gradient(ellipse at 30% 40%,light-dark(#f2e7dc,#263238),transparent 64%);padding:26px 14px;display:grid;align-items:center;min-height:516px}
+#ems58 #ems58-screen{display:flex;flex-wrap:wrap;gap:clamp(14px,5cqw,56px);align-items:center;justify-content:center;isolation:isolate}
+#ems58 .glass{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;width:343px;min-height:492px;gap:14px;padding:14px 14px 19px;border-radius:45px;border:6px solid #13181b;box-shadow:0 0 0 2px #586266,0 12px 25px -8px #0005;background:radial-gradient(ellipse at 68% 52%,#fff5b7 0%,#efb697 14%,transparent 42%),linear-gradient(167deg,#152843 4%,#506481 37%,#de9890 57%,#355568 80%);color:#fff}
+#ems58 .hills{position:absolute;inset:auto 0 0;width:100%;height:62%;z-index:-1}
+#ems58 .islet{display:block;width:88px;height:24px;background:#050609;border-radius:99px;margin:-5px auto 10px}
+#ems58 .clock{text-align:center;font-size:16px;font-weight:520;letter-spacing:-.025em}
+#ems58 .clock b{display:block;font-weight:650;font-size:76px;line-height:1;letter-spacing:-.065em}
+#ems58 .tile{color:#fbffff;background:#112629;width:100%;padding:16px;border-radius:25px;box-shadow:inset 0 1px #ffffff20,0 5px 16px #0a162a24;display:grid;gap:9px;overflow-wrap:anywhere;line-height:1.32}
+#ems58 .line{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#ems58 .caps{display:flex;gap:6px;align-items:center;font-size:.9em;color:var(--tone,var(--mint));font-weight:600}
+#ems58 .big{display:block;font-size:1.45em;font-weight:650;letter-spacing:-.035em;line-height:1.13}
+#ems58 .note{font-size:.91em;color:#c1d6d7;line-height:1.32;display:block}
+#ems58 .cta{font-weight:600;font-size:.95em;color:var(--mint);display:block}
+#ems58 .level{display:block;height:7px;position:relative;border-radius:20px;background:#3c5155;margin:6px 0}
+#ems58 .level i{display:block;height:100%;background:var(--tone,var(--mint));border-radius:20px}
+#ems58 .level::after{position:absolute;left:var(--target);top:-4px;content:"";width:3px;border-radius:4px;height:15px;background:#fff}
+#ems58 .hero{display:flex;align-items:center;gap:6px;justify-content:space-between}
+#ems58 .hero img{width:46%;height:82px;object-fit:contain;filter:drop-shadow(0 6px 4px #0004)}
+#ems58 .hero b{font-size:2.55em;letter-spacing:-.055em;line-height:1.05;display:block}
+#ems58 .watch{width:223px;position:relative;display:grid;align-content:center;min-height:384px;max-width:100%}
+#ems58 .watch:before{content:"";position:absolute;inset:0 17%;background:linear-gradient(90deg,#172e31,#345753 17%,#385e59 81%,#142827);box-shadow:inset 0 6px 18px #142b30;border-radius:28px;z-index:-1}
+#ems58 .watch:after{content:"";position:absolute;width:14px;height:38px;top:30%;right:-10px;background:repeating-linear-gradient(#33393c,#a7afb1 2px,#596669 3px);border-radius:0 6px 6px 0;z-index:-1}
+#ems58 .dial{padding:20px 14px;display:grid;gap:9px;align-content:center;color:white;background:#020507;min-height:246px;border:7px solid #444d4f;box-shadow:0 0 0 2px #949a99,0 14px 20px -7px #0005,inset 0 0 0 3px #0d1010;border-radius:53px;overflow-wrap:anywhere}
+#ems58 .dial .tile{padding:0 2px;background:#020507;box-shadow:none;gap:7px;border-radius:8px}
+#ems58 .dial .big{font-size:1.24em}
+#ems58 .dial .pill{font-size:.92em}
+#ems58 .dial .ring{border-radius:50%;display:grid;place-items:center;position:relative;width:82px;height:82px;background:conic-gradient(var(--tone) var(--pct),#293b3b 0);margin:auto}
+#ems58 .ring b{border-radius:50%;display:grid;place-items:center;width:68px;height:68px;background:#020507;font-size:1.5em}
+#ems58 .pill,#ems58 .ghost{display:flex;justify-content:center;align-items:center;gap:6px;color:#07352d;background:var(--mint);padding:10px 14px;font-weight:600;border-radius:22px;width:100%;text-align:center}
+#ems58 .ghost{background:#263e41;color:#f2ffff}
+#ems58 .glance{display:flex;align-items:center;justify-content:center;gap:9px;margin:12px auto;color:white;font-weight:590;font-size:1.05em;line-height:1.25;border-radius:17px;padding:8px 13px;background:#122231a6}
+#ems58 .glance .ico{font-size:1.35em}
+#ems58 .island{background:#020305;color:#fff;box-shadow:none;border-radius:30px}
+#ems58 .mini{margin:0 auto;width:fit-content;padding:6px 18px;display:flex;gap:22px;align-items:center;font-weight:600}
+#ems58 .siri{background:linear-gradient(125deg,#143745,#282035);box-shadow:0 0 0 1px #fff3,0 -1px 5px #93f4ee,2px 1px 6px #ef9aff}
+#ems58 .stack{display:grid;gap:10px;justify-items:stretch}
+#ems58 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#ems58 .grid .tile{padding:13px;grid-template-rows:auto 1fr auto auto}
+#ems58 .grid .tile img{width:100%;height:63px;object-fit:contain;align-self:center}
+#ems58 .app{max-width:100%;border-radius:34px;background:var(--bg);border:5px solid #283539;box-shadow:0 8px 18px #0002;overflow-wrap:anywhere;width:355px;padding:18px}
+#ems58 .app .pane{display:grid;gap:12px;align-content:start}
+#ems58 .app .panel{border-radius:23px;background:var(--paper);padding:18px;display:grid;gap:14px}
+#ems58 .app .cardArt{display:block;max-height:150px;max-width:100%;margin:auto}
+#ems58 .app .line{padding:5px 0}
+#ems58 .app .sub{color:var(--faint);font-size:.94em}
+#ems58 .app button{color:var(--accent);font-weight:600}
+#ems58 .app .back{display:flex;align-items:center;gap:4px}
+#ems58 .app .pill{background:var(--accent);color:var(--paper)}
+#ems58 .app .wide{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+#ems58 .app .seam{gap:38px;position:relative}
+#ems58 .seam::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--rule)}
+#ems58 .app .flat{display:grid;gap:34px;position:relative}
+#ems58 .flat::before{content:"";position:absolute;top:calc(50% - 1px);width:100%;height:2px;background:var(--rule)}
+#ems58 .app .flat{grid-template-rows:1fr 1fr}
+#ems58 .app .flat .cardArt{max-height:94px}
+#ems58 .brand{display:flex;align-items:center;gap:5px;letter-spacing:-.025em;font-weight:650}
+#ems58 .app .metric{font-size:2.4em;font-weight:650;line-height:1.05;letter-spacing:-.05em}
+#ems58 .app .level{background:var(--rule)}
+#ems58 .app .level i,#ems58 .app .level::after{background:var(--accent)}
+#ems58 .app .level::after{background:var(--ink)}
+#ems58 .app .webhead{display:flex;align-items:center;gap:22px;flex-wrap:wrap;font-weight:600;margin-bottom:16px}
+#ems58 .app .webhead b{color:var(--accent)}
+#ems58 .bigtype{font-size:1.19em}
+#ems58 .plain img{display:none}
+#ems58 .foot label:has(input){min-height:44px;display:flex;align-items:center;gap:5px}
+#ems58 [hidden]{display:none}
+@container(max-width:620px){
+  #ems58 #showcase{padding:15px 9px}
+  #ems58 .app .wide{grid-template-columns:1fr;gap:15px}
+  #ems58 .app .seam::before{display:none}
+  #ems58 .watch.paired{min-height:300px}
+  #ems58 .app{padding:13px}
+}
+@container(max-width:420px){
+  #ems58 .picker{gap:7px}
+  #ems58 label{max-width:100%}
+  #ems58 .picker label{flex:1 1 100%}
+  #ems58 .picker select,#ems58 #privacy,#ems58 .foot select{font-size:16px}
+  #ems58 .glass{padding-inline:10px}
+  #ems58 .grid{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:no-preference){
+  #ems58 button{transition:filter .16s,transform .16s}
+  #ems58 .app,#ems58 .glass,#ems58 .dial{animation:ems58in .2s ease-out}
+  @keyframes ems58in{from{opacity:.6;translate:0 3px}}
+}
+@media(prefers-contrast:more){#ems58 .note,#ems58 .app .sub{color:inherit}}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('ems58'), $=id=>root.querySelector('#'+id)
+const screen=$('ems58-screen'), entry=$('entry'), example=$('example'), device=$('device')
+const art={car:'../../ems/web/frontend/src/assets/home/auto-3.webp',home:'../../ems/web/frontend/src/assets/home/house-4-dusk.webp'}
+const paths={
+  car:'M3 11l2-6h14l2 6v8h-3v-2H6v2H3z M3 11h18M6 14h2m8 0h2',
+  home:'M3 10l9-8 9 8v11H3z M13 8l-4 5h6l-4 5',
+  lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  unlock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0 M12 14v3',
+  next:'M9 5l7 7-7 7',back:'M15 5l-7 7 7 7',bolt:'M14 2L4 14h7l-1 8 10-13h-7z',
+  check:'M4 13l5 5L20 6', warn:'M12 3l10 17H2zM12 10v4m0 3v.1',
+  voice:'M2 11v2m4-6v10m4-14v18m4-15v12m4-10v8m4-5v2'
+}
+const icon=k=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
+const hills='<svg class="hills" viewBox="0 0 350 300" preserveAspectRatio="none" aria-hidden="true"><circle cx="238" cy="69" r="22" fill="#ffedc8"/><path fill="#9d8187" d="M0 56L42 73 66 87 124 105 205 92 254 110 350 86V300H0Z"/><path fill="#566275" d="M0 110L96 135 180 104 239 122 281 95 350 67V300H0Z"/><path fill="#324c63" d="M0 86L50 114 130 140 199 145 280 128 350 134V300H0Z"/><path fill="#203849" d="M0 165L143 174 211 150 273 140 350 102V300H0Z"/><path fill="#132836" d="M0 129L110 179 156 190 235 198 350 160V300H0Z"/></svg>'
+const btn=(key,text,cls='')=>'<button type="button" class="'+cls+'" data-do="'+key+'">'+text+'</button>'
+const line=(a,b)=>'<span class="line"><span>'+a+'</span><b>'+b+'</b></span>'
+const note=t=>'<span class="note">'+t+'</span>'
+const image=(x,cls='')=>'<img alt="" class="'+cls+'" src="'+art[x.kind]+'">'
+const state={locked:false,route:'',expanded:false,follow:'car',snooze:false,origin:'',recovered:false,ask:''}
+const config={large:false,art:true}
+function data(kind){
+  const scene=example.value,home=kind==='home',bad=scene==='old'&&!state.recovered,missing=scene==='empty'&&!state.recovered
+  const ready=!home&&scene==='ready', loose=!home&&scene==='cable'
+  const unknown=bad||missing
+  const pct=unknown?null:home?63:ready?82:72
+  const time=missing?'':bad?'05:10':state.recovered?'07:15':home?'07:13':'07:14'
+  const goal=home?70:80, by=home?'09:00':scene==='changed'&&state.recovered?'08:30':'08:00'
+  const title=bad?(home?'Thuisaccu · oude meting':'Auto · oude meting'):missing?(home?'Thuisaccu · geen meting':'Auto · geen meting'):loose?'Sluit de auto aan':ready?'Accudoel gehaald':home?'Thuisaccu laadt':'Auto laadt'
+  const advice=unknown?(home?'Controleer de verbinding met de thuisaccu.':'Controleer de accustand in de Tesla-app.'):loose?'Steek de laadkabel in. Tibber regelt daarna het laden.':ready?'Het gemeten percentage ligt boven je doel. Je hoeft niets te doen.':home?'EMS laadt de thuisaccu. Je hoeft nu niets te doen.':'Tibber regelt het laden. EMS volgt de metingen. Je doel is nog niet gehaald.'
+  return {kind,home,pct,time,goal,by,title,advice,unknown,loose,ready,
+    name:home?'Thuisaccu':'Auto',target:goal+'% om '+by,
+    stamp:missing?'Geen meting':bad?'Laatste meting om '+time:'Gemeten om '+time,
+    action:home?'Bekijk accudoel':'Bekijk rit',symbol:unknown||loose?'warn':ready?'check':kind,
+    subtitle:unknown?(home?'Controleer de verbinding':'Check de Tesla-app'):loose?'Kabel niet aangesloten':ready?'Doel van 80% gehaald':home?'Via EMS':'Via Tibber'}
+}
+function meter(x){
+  return x.unknown?'':'<span class="level" aria-hidden="true" style="--target:'+x.goal+'%"><i style="width:'+x.pct+'%"></i></span>'
+}
+function heading(x){return '<span class="caps">'+icon(x.symbol)+' '+x.title+'</span>'}
+function tile(x,cls=''){
+  return btn('open-'+x.kind,
+    line(heading(x),icon('next'))+
+    '<span class="hero"><span>'+(x.unknown?'<strong class="big">'+x.subtitle+'</strong>':'<b>'+x.pct+'%</b>'+note('Doel '+x.target))+'</span>'+(x.unknown?'':image(x))+'</span>'+
+    meter(x)+note(x.stamp+(x.unknown||x.loose?'':x.home?' · EMS':' · Tibber')),'tile '+cls)
+}
+function watch(x,paired=false){
+  const current=x.unknown?'<b>'+x.subtitle+'</b>':'<span class="ring" style="--pct:'+x.pct+'%"><b>'+x.pct+'%</b></span>'+note('Doel '+x.target)
+  const dial=state.locked?btn('unlock',icon('lock')+' Ontgrendel<br>'+note('Bekijk EMS'),'tile'):btn('wrist-'+x.kind,
+    heading(x)+current+note(x.stamp)+'<span class="cta">'+x.action+icon('next')+'</span>','tile')
+  return '<div class="watch '+(paired?'paired':'')+'"><div class="dial">'+line('EMS','07:15')+dial+'</div></div>'
+}
+function widget(x){
+  return btn('open-'+x.kind,heading(x)+image(x)+'<b class="big">'+(x.unknown?'Onbekend':x.pct+'%')+'</b>'+note(x.unknown?x.stamp:'Om '+x.time),'tile')
+}
+function surface(x){
+  const via=entry.value, clock='<div class="clock">Donderdag 24 december<b>07:15</b></div>'
+  const top='<span class="islet"></span>'
+  const glass=(a,b)=>'<div class="glass">'+hills+'<div>'+a+'</div><div class="stack">'+b+'</div></div>'
+  const subject=x.home?'accudoel':'rit'
+  if(via==='watch')return watch(x)
+  if(state.locked)return glass(top+clock,btn('unlock','<span class="caps">'+icon('lock')+' EMS</span><strong class="big">Ontgrendel voor details</strong>'+note('Tik om te ontgrendelen'),'tile'))+(via==='live'?watch(x,true):'')
+  if(via==='widgets')return glass(top+'<div class="grid">'+widget(data('home'))+(example.value==='only'?'':widget(data('car')))+'</div>',tile(x))
+  if(via==='lock')return glass(top+clock+btn('open-'+x.kind,icon(x.symbol)+'<span>'+x.title+'<br>'+(x.unknown?x.subtitle:x.pct+'% · '+x.time)+'</span>','glance'),'')
+  if(via==='island'){
+    const compact=btn('expand',icon(x.symbol)+' '+x.name+' '+(x.unknown?'Geen stand':x.pct+'%')+' '+(x.unknown?'':x.loose?'· Kabel los':x.ready?'· Doel gehaald':'· '+x.time),'island mini')
+    return glass(state.expanded?tile(x,'island')+btn('collapse','Klap in','glance'):compact,'')
+  }
+  if(via==='voice'){
+    const answer=x.unknown?x.title+'. '+x.stamp+'. '+x.advice:(x.home?'Je thuisaccu':x.ready?'Ja. Je auto':'Nog niet. Je auto')+' stond om '+x.time+' op '+x.pct+'%. Je doel is '+x.target+'. '+(x.ready?'Je hoeft niets te doen.':x.loose?'Sluit de laadkabel aan.':x.home?'EMS regelt het laden.':'Tibber regelt het laden.')
+    return glass(top+'<div class="stack">'+btn('ask-home',icon('home')+' Hoe vol is de thuisaccu?','ghost')+(example.value==='only'?'':btn('ask-car',icon('car')+' Is mijn accudoel voor de rit gehaald?','ghost'))+'</div>',
+      '<div class="tile siri"><span class="caps">'+icon('voice')+' Siri · EMS</span><b>'+answer+'</b>'+btn('open-'+x.kind,x.action,'pill')+'</div>')
+  }
+  if(via==='alert'){
+    const alert=x.loose||x.unknown
+    if(state.snooze)return glass(top+clock,'<div class="tile">'+heading(x)+'<b>Opnieuw controleren om 07:25</b>'+note('Je krijgt alleen een herinnering als er dan nog iets aan de hand is.')+btn('undo','Maak ongedaan','ghost')+'</div>')
+    return glass(top+clock,alert?'<div class="tile">'+line('EMS · nu',icon(x.symbol))+'<b class="big">'+x.title+'</b>'+note(x.unknown?x.advice:'Je doel is '+x.target+'. De kabel is los.')+btn('open-'+x.kind,x.action,'pill')+btn('later','Herinner over 10 min','ghost')+'</div>':'<div class="tile"><b>Geen melding nodig</b>'+note('EMS blijft stil zolang je niets hoeft te doen.')+(example.value==='only'?'':btn('cable','Toon voorbeeld met losse stekker','ghost'))+'</div>')
+  }
+  return glass(top+clock,tile(x)) + watch(x,true)
+}
+function detail(x){
+  const type=device.value, wrist=state.origin==='wrist', web=type==='web'&&!wrist
+  const width={phone:362,land:720,fold:332,foldland:650,open:540,openland:815,book:788,table:565,narrow:312,web:930}[type]
+  const wide=['land','foldland','book','openland','web'].includes(type)
+  const klass=wide?'wide'+(type==='book'?' seam':''):type==='table'?'flat':'stack'
+  const back=btn('back',icon('back')+' Terug','back')
+  const expired=example.value==='changed'&&!x.home&&!state.recovered
+  const title=x.home?'Doel thuisaccu':'Rit van vandaag'
+  if(expired)return '<div class="app">'+back+'<div class="panel"><strong class="big">Deze rit is gewijzigd</strong><span>De rit van 08:00 is vervallen. Er is een nieuw vertrek om 08:30.</span>'+btn('changed','Bekijk rit van 08:30','pill')+'</div></div>'
+
+  const metric=x.unknown?'':x.pct+'%'
+  const refresh=x.unknown?btn('retry','Simuleer nieuwe meting','ghost'):''
+  if(wrist)return '<div class="watch"><div class="dial">'+btn('back',icon('back')+' '+title,'tile')+'<b>'+x.title+' '+metric+'</b>'+note('Doel '+x.goal+'% om '+x.by+' · '+x.stamp)+note(x.advice)+refresh+'</div></div>'
+  return '<div class="app" style="width:'+width+'px">'+(web?'<div class="webhead"><span class="brand">'+icon('home')+' EMS</span><b>'+(x.home?'Mijn dag':'Auto')+'</b></div>':'')+line(back,title)+
+    '<div class="'+klass+'"><div class="pane"><div class="panel">'+
+    '<strong class="big">'+icon(x.symbol)+' '+x.title+'</strong>'+image(x,'cardArt')+
+    (metric?line('<b class="metric">'+metric+'</b>','Doel '+x.goal+'%')+meter(x):'')+
+    '<span class="sub">'+x.stamp+'</span></div></div>'+
+    '<div class="pane"><div class="panel">'+line(x.home?'Accudoel':'Vertrek',x.by)+line('Gewenste stand',x.goal+'%')+line('Laden via',x.home?'EMS':'Tibber')+
+    '<span>'+x.advice+'</span></div>'+
+    (x.unknown?btn('retry','Simuleer nieuwe meting','pill'):!web&&!x.ready&&!x.loose?btn('follow',state.follow===x.kind?'Stop met volgen':'Volg op toegangsscherm','pill')+'<span class="sub">'+(state.follow===x.kind?'Stoppen verbergt de kaart. Het laden gaat gewoon door.':'Alleen de weergave verandert. Het laden gaat gewoon door.')+'</span>':'')+'</div></div></div>'
+}
+function render(){
+  const blocked=example.value==='denied'
+  const base=state.ask||(['only','house'].includes(example.value)?'home':'car')
+  const x=data(state.route||base)
+  screen.style.setProperty('--tone',x.unknown||x.loose?'var(--warn)':'var(--mint)')
+  screen.classList.toggle('bigtype',config.large)
+  screen.classList.toggle('plain',!config.art)
+  $('privacy').setAttribute('data-locked',String(state.locked))
+  $('privacy').innerHTML=icon(state.locked?'unlock':'lock')+' '+(state.locked?'Ontgrendel':'Vergrendel')
+  $('posture').hidden=entry.value==='watch'||state.origin==='wrist'
+  const status=blocked?'Geen toegang tot dit huis.':state.locked?'Voorbeeld met verborgen gegevens.':state.route?(device.value==='web'&&state.origin!=='wrist'?'Webvoorbeeld · Hier zie je dezelfde metingen.':'Voorbeeld · Het laden verandert niet.'):
+    ({live:'Tik op de kaart of op het horloge.',widgets:'Tik op een widget om het bijbehorende doel te openen.',lock:'Tik op de status onder de klok.',island:state.expanded?'Tik op de kaart voor details.':'Tik op de balk om de details te tonen.',voice:'Kies een vraag of open het doel in EMS.',watch:'Tik op de meting voor meer informatie.',alert:'Voorbeeld · Er worden geen meldingen verstuurd.'})[entry.value]
+  if($('feedback').textContent!==status)$('feedback').textContent=status
+  screen.innerHTML=blocked?'<div class="app"><div class="panel"><b class="big">'+icon('lock')+' Toegang nodig</b>Vraag de beheerder van het huis om toegang.'+btn('restore','Simuleer toegang herstellen','pill')+'</div></div>':state.route&&!state.locked?detail(x):surface(x)
+}
+function reset(){
+  const subject=['only','house'].includes(example.value)?'home':'car'
+  Object.assign(state,{route:'',origin:'',ask:'',expanded:false,follow:['live','island'].includes(entry.value)?subject:'',recovered:false,snooze:false})
+}
+function change(){
+  render()
+  globalThis.openai?.setWidgetState?.({modelContent:{entry:entry.value,example:example.value,device:device.value},privateContent:{locked:state.locked}})?.catch(()=>{})
+}
+function restore(s){
+  if(!s?.modelContent)return
+  if([entry,example,device].every(f=>s.modelContent[f.id]===f.value)&&state.locked===(s.privateContent?.locked===true))return
+  for(const field of [entry,example,device]){
+    const v=s.modelContent[field.id]
+    if([...field.options].some(o=>o.value===v))field.value=v
+  }
+  reset();state.locked=s.privateContent?.locked===true
+}
+root.addEventListener('change',e=>{
+  if(e.target===$('font'))config.large=e.target.checked
+  if(e.target===example)reset()
+  if(e.target===entry){
+    const recovered=state.recovered
+    reset()
+    state.recovered=recovered
+  }
+  change()
+})
+root.addEventListener('click',e=>{
+  const button=e.target.closest('button')
+  if(!button)return
+  const key=button.dataset.do
+  if(button.id==='privacy'||key==='unlock'){
+    state.locked=!state.locked;state.route='';state.origin=''
+  }else if(key.startsWith('open-')||key.startsWith('wrist-')){
+    const [origin,route]=key.split('-')
+    Object.assign(state,{origin,route})
+  }else if(key==='back'){state.route='';state.origin=''}
+  else if(key==='expand'||key==='collapse')state.expanded=key==='expand'
+  else if(key==='retry'||key==='changed')state.recovered=true
+  else if(key==='later'||key==='undo')state.snooze=key==='later'
+  else if(key==='follow'){
+    state.follow=state.follow===state.route?'':state.route
+    if(state.follow){state.ask=state.route;entry.value='live';state.route='';state.origin=''}
+    else if(['live','island'].includes(entry.value)){entry.value='widgets'}
+  }else if(key==='ask-home'||key==='ask-car'||key==='cable'||key==='restore'){
+    if(key.startsWith('ask-'))state.ask=key.slice(4)
+    else{example.value=key==='cable'?'cable':'charging';reset()}
+  }
+  change()
+  if(button.id!=='privacy'){
+    const next=screen.querySelector('[data-do="'+key+'"]')||screen.querySelector('button')
+    next?.focus({preventScroll:true})
+  }
+})
+restore(globalThis.openai?.widgetState)
+render()
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState){restore(e.detail.globals.widgetState);render()}})
+if(globalThis.Tweak){
+  const tweak=new Tweak({container:root,onChange:render})
+  tweak.addToggle(config,'art',{label:'Illustraties'})
+}
+})()
+</script>
+</main>
+</html>

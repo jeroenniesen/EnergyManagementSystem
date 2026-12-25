@@ -261,3 +261,94 @@ def test_push_keys_match_the_keys_detectors_emit():
     assert {"ev_plug_in", "appliance_tip", "store_unhealthy", "backup_failed"} <= PUSH_KEYS
     # The evening "tomorrow is cheap" note is in-app: the morning tip pushes the same advice.
     assert "price_opportunity" not in PUSH_KEYS
+
+
+def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock
+
+    now = datetime.now(UTC)
+    notifier = Notifier(_store(tmp_path), {})
+    notifier._now = lambda: now
+    notifier._push_apns = AsyncMock(return_value=True)
+    def remind(handle, cancel, user="1", token="phone"):
+        import hashlib
+
+        binding = hashlib.sha256(f"{handle}|{token}".encode()).hexdigest()
+        return notifier.remind(handle, cancel, user=user, device=None, binding=binding)
+
+    alert = dict(key="ev_plug_in", goal_ref="departure", confidence="high",
+                 title="Plug in", body="Cable")
+
+    async def run():
+        nonlocal now
+        await notifier.check_reminders(alert)
+        make = notifier._metadata("departure", allow_reminder=True)["goal"]
+        ticket = make("phone", "user:1")["reminder"]
+        assert not remind("bogus", False)
+        assert not remind(ticket, False, user="2")
+        assert not remind(ticket, False, token="other")
+        assert remind(ticket, False)
+        now += timedelta(minutes=9)
+        assert remind(ticket, False)
+        await notifier.check_reminders(alert)
+        notifier._push_apns.assert_not_awaited()
+        now += timedelta(minutes=1)
+        await notifier.check_reminders(alert)
+        await notifier.check_reminders(alert)
+        assert not remind(ticket, False)
+        notifier._push_apns.assert_awaited_once_with(
+            {}, "ev_plug_in", "Plug in", "Cable", ref="departure", only="phone", owner="user:1")
+        assert "reminder" not in notifier._metadata("departure")["goal"]("phone", "user:1")
+        for changed in [None, alert | {"goal_ref": "new"}, alert | {"confidence": "medium"}]:
+            await notifier.check_reminders(alert)
+            make = notifier._metadata("departure", allow_reminder=True)["goal"]
+            ticket = make("phone", "user:1")["reminder"]
+            assert remind(ticket, False)
+            await notifier.check_reminders(changed)
+            assert not remind(ticket, False)
+            now += timedelta(minutes=10)
+            await notifier.check_reminders(alert)
+        make = notifier._metadata("departure", allow_reminder=True)["goal"]
+        ticket = make("phone", "user:1")["reminder"]
+        assert remind(ticket, False)
+        assert remind(ticket, True)
+        now += timedelta(minutes=10)
+        await notifier.check_reminders(alert)
+        notifier._push_apns.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+def test_car_goal_push_reference_matches_phone():
+    import json
+    from datetime import UTC, datetime
+
+    from ems import apns
+    from ems.detectors import ev_plug_in_reminder, plug_in_plan
+
+    now = datetime.fromtimestamp(1800000000, UTC)
+    plan = {"windows": [{"start": now.isoformat(), "battery_kwh": 2}],
+            "deadlines": [{"ready_by": "2027-01-15T10:00:00+01:00", "min_pct": 80}]}
+    car = plug_in_plan({"plan": plan, "trip_revision": 1}, {"state": "unplugged", "age_s": 1})
+    alert = ev_plug_in_reminder(car, False, now=now)
+    assert alert["goal_ref"] == "f7a8632cb7bfe94723a9e489be0a2f8e6d413d0c34f4debdc9858bc0ddf0cdc1"
+    goal = {"goal_ref": alert["goal_ref"], "reminder": "ticket"}
+    payload = json.loads(apns.payload("Plug", "Body", "ev_plug_in", goal=goal))
+    assert payload["aps"]["category"] == "EMS_CABLE" and payload["reminder"] == "ticket"
+
+
+def test_relay_reminder_requires_the_original_signed_device(tmp_path):
+    import hashlib
+
+    notifier = Notifier(_store(tmp_path), {})
+    alert = dict(key="ev_plug_in", goal_ref="a", confidence="high")
+    asyncio.run(notifier.check_reminders(alert))
+    make = notifier._metadata("a", allow_reminder=True)["goal"]
+    handle = make("apns-token", "device:original")["reminder"]
+    binding = hashlib.sha256(f"{handle}|apns-token".encode()).hexdigest()
+    for device in [None, "another"]:
+        assert not notifier.remind(handle, False, user="1", device=device, binding=binding)
+    assert notifier.remind(handle, False, user="1", device="original", binding=binding)
+    assert not notifier.remind(handle, True, user="1", device="another", binding=binding)
+    assert notifier.remind(handle, True, user="1", device="original", binding=binding)

@@ -16,6 +16,7 @@ def charge_goal(
         return None
     target, deadline = rec.target_soc, rec.deadline
     goal = {
+        "reference": rec.created.isoformat(),
         "target_soc_pct": target, "deadline": deadline.isoformat(),
         "state": "pending", "charge_start": None, "ready_at": None, "points": [],
     }

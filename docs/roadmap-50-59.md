@@ -43,6 +43,10 @@ Neem personalisatie mee in het gezamenlijke ontwerp voor fase 55–57. De illust
 - **Ontwerprichting** · Verken een eigen, eventueel abstractere illustratiestijl met de personalisatie in Tibber als referentie. Toon het resultaat direct in een voorbeeld en bied de huidige illustratie als standaard aan.
 - **Acceptatie** · De keuze geldt voor web, iOS en alle Duo-standen. Controleer dag en nacht, contrast, animaties en aansluitpunten van de energiestromen. Houd de visuele keuze los van de technische huisconfiguratie, het voertuigmodel, de capaciteit en de laadplanning. Een huishouden zonder auto houdt een passend beeld.
 
+### Fase 58 · EMS onderweg
+
+[Probeer de Apple-weergaven](design/ems-apple.html) en lees de [bouwvolgorde, UI/UX-review en taakdoorloop](design/review-58.md). De eerste stap is de juiste rit of het juiste thuisaccudoel openen met een controle op meettijd en toegang. De voorbeelden gebruiken testgegevens. Tibber blijft het laden regelen.
+
 ## Kwaliteitsdoelen
 
 Deze doelen moeten nog in de praktijk worden getoetst. Betrouwbaarheid, installatiegemak en afwerking krijgen vanaf de eerste proef aandacht.

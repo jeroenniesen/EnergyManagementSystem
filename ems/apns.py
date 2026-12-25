@@ -138,10 +138,14 @@ def provider_token(cfg: ApnsConfig, now: float | None = None) -> str:
         return token
 
 
-def payload(title: str, body: str, key: str, *, test_id: str | None = None) -> bytes:
+def payload(title: str, body: str, key: str, *, test_id: str | None = None,
+            goal: dict | None = None) -> bytes:
     """Alert payload; `key` (the notification type) lets the app open the right screen."""
     return json.dumps({
-        "aps": {"alert": {"title": title, "body": body}, "sound": "default"},
+        "aps": {"alert": {"title": title, "body": body}, "sound": "default",
+                **({"category": "EMS_CABLE" if "reminder" in goal else "EMS_GOAL"} if goal else {}),
+                },
+        **(goal or {}),
         "key": key,
         **({"test_id": test_id} if test_id is not None else {}),
     }, ensure_ascii=False).encode()
@@ -177,7 +181,8 @@ class DeliveryResult:
 
 def deliver(cfg: ApnsConfig | None, devices: Iterable[Device], title: str, body: str, key: str,
             *, post: PostFn | None = None, now: float | None = None,
-            test_id: str | None = None) -> DeliveryResult:
+            test_id: str | None = None,
+            goal: Callable[[str, str], dict] | None = None) -> DeliveryResult:
     """Push one alert to every device. Never raises; tokens are never logged."""
     result = DeliveryResult()
     devices = [d for d in devices if valid_token(d.token) and valid_env(d.env)
@@ -191,17 +196,18 @@ def deliver(cfg: ApnsConfig | None, devices: Iterable[Device], title: str, body:
         result.failed = len(devices)
         return result
     if post is not None:
-        return _deliver_all(jwt, devices, title, body, key, post, result, test_id)
+        return _deliver_all(jwt, devices, title, body, key, post, result, test_id, goal)
     import httpx
 
     # One HTTP/2 connection per round (Apple asks providers not to open one per push).
     with httpx.Client(http2=True, timeout=5.0) as client:
-        return _deliver_all(jwt, devices, title, body, key, _client_post(client), result, test_id)
+        return _deliver_all(jwt, devices, title, body, key, _client_post(client),
+                            result, test_id, goal)
 
 
 def _deliver_all(jwt: str, devices: list[Device], title: str, body: str, key: str,
-                 send: PostFn, result: DeliveryResult, test_id: str | None) -> DeliveryResult:
-    body_bytes = payload(title, body, key, test_id=test_id)
+                 send: PostFn, result: DeliveryResult, test_id: str | None,
+                 goal: Callable[[str, str], dict] | None) -> DeliveryResult:
     deadline = time.monotonic() + DELIVERY_BUDGET_S
     for i, d in enumerate(devices):
         if time.monotonic() > deadline:
@@ -215,6 +221,8 @@ def _deliver_all(jwt: str, devices: list[Device], title: str, body: str, key: st
             "apns-priority": "10",
         }
         try:
+            body_bytes = payload(title, body, key, test_id=test_id,
+                                 goal=goal(d.token, f"user:{d.user}") if goal else None)
             status, reason = send(f"{HOSTS[d.env]}/3/device/{d.token}", headers, body_bytes)
         except Exception as exc:
             _log.warning("APNs push failed (non-fatal): %s", type(exc).__name__)

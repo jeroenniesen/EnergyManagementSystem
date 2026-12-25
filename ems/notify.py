@@ -13,10 +13,13 @@ logged and swallowed — a notification hiccup must never take down the caller (
 maintenance loop)."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 from ems.storage.history import HistoryStore
 
@@ -93,13 +96,84 @@ class Notifier:
         self.tz: Any = UTC
         self._now: Callable[[], datetime] = lambda: datetime.now(UTC)
 
+        # Ephemeral per-phone tickets. A restart forgets pending reminders.
+        self._active_departure: str | None = None
+        self._tickets: dict[str, tuple[str, datetime, str]] = {}
+        self._pending: dict[str, datetime] = {}
+
+    def _metadata(self, ref: str | None, *, allow_reminder: bool = False):
+        if not ref:
+            return {}
+        # The APNs callback runs off the event loop. Capture the current ticket
+        # table so a late delivery cannot re-arm a cancelled departure.
+        tickets = self._tickets
+        allow = allow_reminder and ref == self._active_departure
+
+        def goal(token: str, owner: str) -> dict[str, str]:
+            data = {"goal_ref": ref}
+            if allow:
+                handle = uuid4().hex
+                tickets[handle] = (token, self._now() + timedelta(hours=3), owner)
+                data["reminder"] = handle
+            return data
+
+        return {"goal": goal}
+
+    def remind(self, handle: str, cancel: bool, *, user: str | None,
+               device: str | None, binding: str) -> bool:
+        ticket = self._tickets.get(handle)
+        now = self._now()
+        if not ticket:
+            return False
+        token, expires, owner = ticket
+        if now >= expires:
+            self._tickets.pop(handle, None)
+            self._pending.pop(handle, None)
+            return False
+        if owner != f"user:{user}" and (not device or owner != f"device:{device}"):
+            return False
+        expected = hashlib.sha256(f"{handle}|{token}".encode()).hexdigest()
+        if not binding.isascii() or not hmac.compare_digest(binding, expected):
+            return False
+        if cancel:
+            self._pending.pop(handle, None)
+            del self._tickets[handle]
+        else:
+            self._pending.setdefault(handle, now + timedelta(minutes=10))
+        return True
+
+    async def check_reminders(self, result: dict | None) -> None:
+        """Only fresh physical evidence of an unplugged car allows a repeat."""
+        ref = result.get("goal_ref") if result and result["confidence"] == "high" else None
+        if ref != self._active_departure:
+            self._active_departure = ref
+            self._tickets = {}
+            self._pending.clear()
+        if not result or not ref:
+            return
+        now = self._now()
+        for handle, due in list(self._pending.items()):
+            if now < due or handle not in self._pending:
+                continue
+            del self._pending[handle]
+            token, expires, owner = self._tickets.pop(handle)
+            if now >= expires or now - due > timedelta(minutes=10):
+                continue
+            # Reuse current preferences, registration, budget and encrypted route.
+            # Do not create another history item or a second snooze ticket.
+            args = (self._cfg(), result["key"], result["title"], result["body"])
+            if owner.startswith("device:"):
+                await self._push_relay(*args, ref=ref, only=token, owner=owner)
+            else:
+                await self._push_apns(*args, ref=ref, only=token, owner=owner)
+
     def _cfg(self) -> dict[str, Any]:
         return self._settings() if callable(self._settings) else self._settings
 
     async def send(
         self, key: str, title: str, body: str, *,
         confidence: str | None = None, dedupe_key: str | None = None,
-        push_even_if_store_fails: bool = False,
+        push_even_if_store_fails: bool = False, goal_ref: str | None = None,
     ) -> int | None:
         """Store + (optionally) push one notification. Returns the new row id, or None if it was
         deduped (already sent — see `HistoryStore.add_notification`) or if storing itself failed.
@@ -132,9 +206,9 @@ class Notifier:
         channels = ["in_app"]
         if push_worthy and await self._push_ntfy(cfg, title, body):
             channels.append("ntfy")
-        if await self._push_apns(cfg, key, title, body):
+        if await self._push_apns(cfg, key, title, body, ref=goal_ref):
             channels.append("apns")
-        elif await self._push_relay(cfg, key, title, body):
+        elif await self._push_relay(cfg, key, title, body, ref=goal_ref):
             channels.append("relay")
         if row_id is not None and len(channels) > 1:  # no row when the store write failed
             try:
@@ -267,7 +341,9 @@ class Notifier:
             _log.warning("deferred push flush failed (non-fatal): %s", type(exc).__name__)
         return sent
 
-    async def _push_relay(self, cfg: dict[str, Any], key: str, title: str, body: str) -> bool:
+    async def _push_relay(self, cfg: dict[str, Any], key: str, title: str, body: str, *,
+                          ref: str | None = None, only: str | None = None,
+                          owner: str | None = None) -> bool:
         """#502: end-to-end encrypted push through the relay, for a Mini without its own APNs key
         (docs/relay-push.md §7). Same push keys and daily cap as direct APNs. Never raises."""
         relay = self.relay_push
@@ -281,12 +357,17 @@ class Notifier:
             if not relay.available() or not self._apns_budget_ok(cfg):
                 return False
             return await relay.send(
-                key, title, body, hold=lambda token: self._held(token, key, title, body)) > 0
+                key, title, body, hold=lambda token: (
+                    (only is not None and token != only) or self._held(token, key, title, body)
+                ), **({"owner": owner} if owner else {}),
+                **self._metadata(ref, allow_reminder=key == "ev_plug_in" and only is None)) > 0
         except Exception as exc:
             _log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
             return False
 
-    async def _push_apns(self, cfg: dict[str, Any], key: str, title: str, body: str) -> bool:
+    async def _push_apns(self, cfg: dict[str, Any], key: str, title: str, body: str, *,
+                          ref: str | None = None, only: str | None = None,
+                          owner: str | None = None) -> bool:
         """APNs (#483) to every registered iOS device. Never raises; drops tokens Apple rejects."""
         if not self._db_path:
             return False
@@ -302,11 +383,14 @@ class Notifier:
             devices = await asyncio.to_thread(
                 push_devices.list_devices, self._db_path, notification_key=key)
             devices = await asyncio.to_thread(
-                lambda: [d for d in devices if not self._held(d.token, key, title, body)])
+                lambda: [d for d in devices if (only is None or (only == d.token
+                         and owner == f"user:{d.user}"))
+                         and not self._held(d.token, key, title, body)])
             if not devices or not self._apns_budget_ok(cfg):
                 return False
             result = await asyncio.to_thread(
                 apns.deliver, apns_cfg, devices, title, body, key, post=self._apns_post,
+                **self._metadata(ref, allow_reminder=key == "ev_plug_in" and only is None),
             )
             if result.gone:
                 await asyncio.to_thread(push_devices.delete_many, self._db_path, result.gone)

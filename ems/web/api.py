@@ -638,6 +638,8 @@ async def _run_detectors(
     for name, fn, args in checks:
         try:
             result = fn(*args, now=now)
+            if name == "ev_plug_in_reminder" and isinstance(notifier, Notifier):
+                await notifier.check_reminders(result)
             if result is not None:
                 await notifier.send(**result)
         except Exception:
@@ -4437,7 +4439,11 @@ def create_app(
             saved["warned"] = True
         else:
             return
-        _spawn_tracked(notifier.send(key, title, body, dedupe_key=key + rec.created.isoformat()),
+        import hashlib
+
+        ref = hashlib.sha256(("home|" + rec.created.isoformat()).encode()).hexdigest()
+        _spawn_tracked(notifier.send(key, title, body, dedupe_key=key + rec.created.isoformat(),
+                                     goal_ref=ref),
                        "Charge goal notification", goal_tasks)
 
     def _price_example(rec, now, soc, rate):
@@ -7444,6 +7450,8 @@ def create_app(
             "live_writing_state": writing_state,
             "dev_mode": dev_mode,
             "soc_pct": raw.soc_pct,
+            **control.soc_timing(raw),
+            "home_time_zone": str(site_tz),
             "grid_power_w": raw.grid_power_w,
             "solar_power_w": raw.solar_power_w,
             "battery_power_w": raw.battery_power_w,

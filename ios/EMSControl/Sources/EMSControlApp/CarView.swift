@@ -180,6 +180,9 @@ struct CarView: View {
             .navigationTitle("Car")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if carPlan.enabled {
+                    ToolbarItem(placement: .topBarLeading) { GoalButton(subject: .car) }
+                }
                 if carPlan.installationCheck != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { installationOpen = true } label: {

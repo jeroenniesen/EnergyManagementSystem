@@ -132,6 +132,7 @@ SELF_PREFERENCE_PATHS = frozenset({
     "/api/auth/me/preferences",
     "/api/push/devices",
     "/api/push/test",
+    "/api/push/reminder",
 })
 # Reachable without any auth (login/onboard/discovery/invite-accept). NOTE: `/api/invites/accept`
 # would otherwise fall under `_ADMIN_PREFIXES` (it starts with "/api/invites") — but the identity

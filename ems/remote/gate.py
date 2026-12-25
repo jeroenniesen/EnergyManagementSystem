@@ -5,7 +5,8 @@ after the relay passed the TLS stream through untouched. EMS knows a request is 
 socket it came in on, never from a header. Everything here is deny by default:
 
 - remote access off (``remote.enabled``, default off) → every request is 404;
-- only ``GET`` on an explicit allowlist of read routes; anything else is 404 — writes, settings,
+- ``GET`` on an explicit allowlist and signed per-phone reminder requests.
+  Anything else is 404 — writes, settings,
   users, tokens, invites, export, admin, restart, login and the SPA alike. Only approved
   devices can use the signed control and plan preference routes (``REMOTE_CONTROL_ROUTES``),
   with a tight per-phone budget. Plan preference writes also require the admin role.
@@ -33,6 +34,7 @@ from .devices import (
     MAX_SIGNED_BODY,
     OPTIONS_PATH,
     PREFERENCES_PATH,
+    REMINDER_PATH,
     REMOTE_CONTROL_BODY_PATHS,
     REMOTE_CONTROL_ROUTES,
 )
@@ -211,6 +213,7 @@ class RemoteGate:
         self._resolve = resolve
         self.failures = _FailureLimiter(clock)
         self.rate = _TokenRate(clock)
+        self.reminder_rate = _TokenRate(clock, window=60.0, limit=6)
         self.control_rate = _TokenRate(clock, window=CONTROL_WINDOW_S, limit=CONTROL_LIMIT)
         self.control_day = _TokenRate(clock, window=86400.0, limit=CONTROL_DAY_LIMIT)
 
@@ -232,7 +235,9 @@ class RemoteGate:
             await _json(send, 200, {"status": "ok"})
             return
         is_control = (method, path) in REMOTE_CONTROL_ROUTES
-        if not is_control and (method not in READ_METHODS or path not in REMOTE_READ_PATHS):
+        # A signed, one-use reminder ticket can only address the original phone.
+        reminder = method == "POST" and path == REMINDER_PATH
+        if not (is_control or reminder or (method in READ_METHODS and path in REMOTE_READ_PATHS)):
             await _json(send, 404, {"detail": "not found"})
             return
         if self._resolve is None:
@@ -243,7 +248,7 @@ class RemoteGate:
             await _json(send, 401, {"detail": "unauthorized"})
             return
         body: bytes | None = None
-        if is_control and path in REMOTE_CONTROL_BODY_PATHS:
+        if reminder or (is_control and path in REMOTE_CONTROL_BODY_PATHS):
             body = await _read_body(receive, MAX_SIGNED_BODY)
             if body is None:
                 await _json(send, 413, {"detail": "request body too large"})
@@ -271,6 +276,9 @@ class RemoteGate:
             await _json(send, 429, {"detail": "slow down"},
                         [(b"retry-after", str(int(PER_TOKEN_WINDOW_S)).encode())])
             return
+        if reminder and not self.reminder_rate.allow(rate_key):
+            await _json(send, 429, {"detail": "slow down"})
+            return
         if is_control:
             if not getattr(principal, "remote_control", False):
                 await _json(send, 403, {"detail": "remote_control_off"})
@@ -279,8 +287,8 @@ class RemoteGate:
                 await _json(send, 429, {"detail": "slow down"},
                             [(b"retry-after", str(int(CONTROL_WINDOW_S)).encode())])
                 return
-            if body is not None:
-                receive = _replay(body)
+        if body is not None:
+            receive = _replay(body)
         headers = [(k, v) for k, v in scope.get("headers", []) if k not in _DROP_HEADERS]
         # The device's signature (and its one-time nonce) is checked once, here; the app takes the
         # principal from the scope, which no client can set.

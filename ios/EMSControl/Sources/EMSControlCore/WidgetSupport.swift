@@ -11,8 +11,7 @@ extension Notification.Name {
 // reuses APIClient + the API models directly; this file only adds the app-group bridge and the
 // pure render-derivation helpers.
 //
-// NOTE (Live Activity is OUT OF SCOPE for v1): a live car-charge Activity needs push-to-start via
-// APNs (a server + push key), so it is intentionally not implemented here. See README.
+// Live Activities are started by a resident in the foreground.
 
 // MARK: - App-group bridge
 
@@ -40,9 +39,12 @@ public struct AppGroupConfigStore {
     /// Must match the App Group entitlement on both the app and widget targets (project.yml).
     public static let appGroupID = "group.com.jeroenniesen.emscontrol"
 
-    private static let baseURLKey = "widget.base_url"
-    private static let tokenKey = "widget.token"
-    private static let demoModeKey = "widget.demo_mode"
+    private static var prefix: String {
+        (Bundle.main.bundleIdentifier ?? "").contains(".dev") ? "widget.dev." : "widget."
+    }
+    private static var baseURLKey: String { prefix + "base_url" }
+    private static var tokenKey: String { prefix + "token" }
+    private static var demoModeKey: String { prefix + "demo_mode" }
 
     private let defaults: UserDefaults
 
@@ -57,13 +59,28 @@ public struct AppGroupConfigStore {
         self.defaults = defaults
     }
 
+    // Rotated on login, pairing changes and disconnect. Only the app creates a scope.
+    private var scopeKey: String {
+        let bundle = Bundle.main.bundleIdentifier ?? ""
+        return bundle.contains(".dev") ? "apple.goals.dev" : "apple.goals.release"
+    }
+    public var goalScope: String? { defaults.string(forKey: scopeKey) }
+
+    @discardableResult
+    public func newGoalScope() -> String {
+        let id = UUID().uuidString
+        defaults.set(id, forKey: scopeKey)
+        return id
+    }
+
     public func save(_ config: WidgetServerConfig) {
+        defaults.removeObject(forKey: scopeKey)
+        defaults.removeObject(forKey: Self.tokenKey)
         defaults.set(config.baseURL.absoluteString, forKey: Self.baseURLKey)
         if let token = config.token, !token.isEmpty {
             defaults.set(token, forKey: Self.tokenKey)
-        } else {
-            defaults.removeObject(forKey: Self.tokenKey)
         }
+        newGoalScope()
     }
 
     public func load() -> WidgetServerConfig? {
@@ -75,6 +92,7 @@ public struct AppGroupConfigStore {
     }
 
     public func clear() {
+        defaults.removeObject(forKey: scopeKey)
         defaults.removeObject(forKey: Self.baseURLKey)
         defaults.removeObject(forKey: Self.tokenKey)
     }

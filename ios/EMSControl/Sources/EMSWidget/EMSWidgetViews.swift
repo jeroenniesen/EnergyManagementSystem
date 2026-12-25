@@ -34,6 +34,7 @@ struct EMSWidgetEntryView: View {
     var body: some View {
         content
             .containerBackground(Color(theme.background), for: .widget)
+            .privacySensitive()
             .widgetURL(dashboardURL)
     }
 

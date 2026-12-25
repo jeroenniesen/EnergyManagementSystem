@@ -197,6 +197,8 @@ def test_every_route_outside_the_allowlist_is_not_found(env):
             status = remote.request(method, concrete, auth=auth).status_code
             if method == "GET" and path in REMOTE_READ_PATHS:
                 assert status != 404, path
+            elif method == "POST" and path == "/api/push/reminder":
+                assert status == 409  # missing ticket
             elif (method, path) in REMOTE_CONTROL_ROUTES:
                 assert status == 403, path  # this phone was not allowed control
             elif not (method == "GET" and path == LIVENESS_PATH):
@@ -377,3 +379,17 @@ def test_path_variants_do_not_slip_through(env, path):
     assert r.status_code in (200, 404)
     if r.status_code == 200:  # only when the client normalised it to the allowlisted path itself
         assert r.request.url.path in REMOTE_READ_PATHS
+
+
+def test_signed_reminder_is_bounded_and_does_not_require_charging_access(env):
+    app, lan, remote, auth = env
+    app.state.remote_enabled = True
+    path = "/api/push/reminder"
+    for client in (lan, remote):
+        body = {"handle": "a" * 32, "cancel": False}
+        assert client.post(path, auth=auth, json=body).status_code == 409
+        assert client.post(path, json=body).status_code == 401
+    assert remote.post(path, auth=auth, content=b"x" * 2049).status_code == 413
+    for _ in range(5):
+        assert remote.post(path, auth=auth, json=body).status_code == 409
+    assert remote.post(path, auth=auth, json=body).status_code == 429
