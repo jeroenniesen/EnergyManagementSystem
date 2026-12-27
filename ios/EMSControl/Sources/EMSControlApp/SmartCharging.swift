@@ -1,0 +1,261 @@
+import EMSControlCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+private func trialMoney(_ cents: Double) -> String {
+    (cents / 100).formatted(.currency(code: "EUR"))
+}
+
+private extension CarComparison.Profile {
+    var difference: Double? {
+        guard scopeKnown != false, let evaluation, evaluation.compared > 0,
+              let measured = evaluation.measuredCents, let plan = evaluation.plannedCents else { return nil }
+        return Double(measured) - Double(plan)
+    }
+}
+
+// Separate views keep the trial out of the large generic type of the car tab.
+// The parent places these on opposite sides of the Duo division when available.
+struct SmartChargingHero: View {
+    let data: CarComparison
+    let profile: CarComparison.Profile
+    @Environment(\.colorScheme) private var scheme
+
+    private var waiting: String {
+        if profile.scopeKnown == false { return goalText("Vergelijking gepauzeerd", "Comparison paused") }
+        if data.tracking { return goalText("Proefplan vastgelegd", "Trial plan saved") }
+        if ["unseen", "started", "ended"].contains(data.capture?.code ?? "") {
+            return goalText("Laden al begonnen", "Charging already started")
+        }
+        return goalText("We leren je auto kennen", "Learning about your car")
+    }
+
+    private var explanation: String {
+        if profile.scopeKnown == false {
+            return goalText("We kunnen je auto en laadpaal nog niet aan dezelfde installatie koppelen.",
+                            "We cannot yet match your car and charger to this installation.")
+        }
+        if let guide = data.capture?.guide { return goalText(guide.nl, guide.en) }
+        return goalText("Alleen plannen van vóór het laden tellen mee.", "Only plans saved before charging count.")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack { title; Spacer(); period }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { title; period }
+            }
+            if let delta = profile.difference {
+                Text(delta == 0 ? goalText("Gelijke kosten","Same cost") :
+                    trialMoney(abs(delta)) + (delta > 0 ? goalText(" lager"," less") : goalText(" hoger"," more")))
+                    .font(.largeTitle.bold().monospacedDigit())
+                    .foregroundStyle(delta == 0 ? Color.primary : (delta > 0 ? Color.accentColor : Color.orange))
+                Text(goalText("Geschatte netkosten voor huis en auto met het proefplan vergeleken met hoe je auto laadde.",
+                              "Estimated grid costs for home and car with the trial plan compared with measured charging."))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Text(waiting).font(.title2.bold())
+                Text(explanation).font(.subheadline).foregroundStyle(.secondary)
+            }
+            RideScene(night: scheme == .dark, connected: true, running: false)
+                .aspectRatio(640.0 / 277, contentMode: .fit).frame(maxHeight: 160)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var title: some View {
+        Text(goalText("Hoe slim laden we?", "How smart is our charging?"))
+            .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+    }
+
+    private var period: some View {
+        Text(String(profile.days) + goalText(" dagen"," days")).font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+struct SmartChargingDetails: View {
+    let data: CarComparison
+    let profile: CarComparison.Profile
+    let stale: Bool
+    let readings: () -> Void
+    private enum Page { case home, departure, samples, costs, export }
+    @State private var page: Page = .home
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if page != .home {
+                Button { page = .home } label: {
+                    Label(goalText("Terug","Back"), systemImage: "chevron.left").frame(minHeight: 44)
+                }
+            }
+            switch page {
+            case .home: overview
+            case .costs: costs
+            case .samples: samples
+            case .departure: departures
+            case .export:
+                if data.exportAvailable == true, !stale {
+                    TrialDownload(profile: profile)
+                } else {
+                    Text(goalText("Ververs de laadgegevens.", "Refresh charging data."))
+                }
+            }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("car.smartCharging")
+    }
+
+    private var headline: String {
+        if profile.scopeKnown == false { return goalText("Controleer je koppelingen","Check your connections") }
+        if profile.review { return goalText("Genoeg metingen","Enough readings") }
+        return profile.difference == nil ? goalText("Nog aan het meten","Collecting readings") :
+            goalText("Voorlopige vergelijking","Preliminary comparison")
+    }
+
+    @ViewBuilder private var overview: some View {
+        HStack {
+            Text(goalText("Tibber regelt het laden","Tibber controls charging"))
+                .font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            if data.exportAvailable == true && !stale {
+                Button { page = .export } label: {
+                    Label(goalText("Exporteer","Export"), systemImage: "square.and.arrow.up")
+                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                }.accessibilityIdentifier("car.trial.export")
+            }
+        }
+        Text(headline).font(.headline)
+        if let report = profile.evaluation, profile.difference != nil {
+            Text(goalText("Proefplan goedkoper bij ","Trial cheaper for ") + String(report.cheaper)
+                 + " / " + String(report.compared) + goalText(" vertrekken"," departures")
+                 + " · " + String(report.dearer) + goalText("× duurder","× more expensive"))
+        }
+        if profile.scopeKnown != false {
+            counter(goalText("Vergelijkbare vertrekken","Comparable departures"), profile.comparable,
+                    profile.reviewMinimum, .departure)
+            counter(goalText("Profielmetingen","Profile readings"), profile.samples, profile.minimum, .samples)
+        }
+        Button {
+            if profile.difference != nil { page = .costs } else { readings() }
+        } label: {
+            Text(profile.difference != nil ? goalText("Vergelijk de kosten","Compare costs") :
+                    goalText("Bekijk meetgegevens","View readings"))
+                .frame(maxWidth: .infinity, minHeight: 34)
+        }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+    }
+
+    private func counter(_ title: String, _ count: Int, _ goal: Int, _ target: Page) -> some View {
+        Button { page = target } label: {
+            VStack(spacing: 9) {
+                HStack {
+                    Text(title).multilineTextAlignment(.leading)
+                    Spacer()
+                    Text(String(count) + " / " + String(goal)).monospacedDigit().bold()
+                    Image(systemName: "chevron.right").font(.caption)
+                }
+                HStack(spacing: 4) {
+                    ForEach(0..<max(0, min(30, goal)), id: \.self) { i in
+                        Capsule().fill(i < count ? (target == .samples ? Color.blue : Color.accentColor)
+                                      : Color.secondary.opacity(0.2)).frame(height: 7)
+                    }
+                }.accessibilityHidden(true)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var costs: some View {
+        Text(goalText("Netkosten","Grid costs")).font(.headline)
+        if profile.difference != nil, let r = profile.evaluation,
+           let actual = r.measuredCents, let plan = r.plannedCents {
+            LabeledContent(goalText("Gemeten laadpatroon","Measured charging"), value: trialMoney(Double(actual)))
+            LabeledContent(goalText("EMS-proefplan","EMS trial plan"), value: trialMoney(Double(plan)))
+            Text(goalText("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.",
+                          "Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown."))
+            Button(goalText("Welke ritten tellen mee?","Which departures count?")) { page = .departure }
+        } else { Text(goalText("Nog geen kostenvergelijking","No cost comparison yet")) }
+    }
+
+    @ViewBuilder private var departures: some View {
+        Text(goalText("Vergelijkbare vertrekken","Comparable departures")).font(.headline)
+        if let r = profile.evaluation {
+            LabeledContent(goalText("Doel bevestigd","Target confirmed"), value: String(r.confirmed))
+            LabeledContent(goalText("Onder doel","Below target"), value: String(r.below))
+            LabeledContent(goalText("Onbekend","Unknown"), value: String(r.unknown))
+        }
+        LabeledContent(goalText("Uitgesloten","Excluded"), value: String(profile.departures - profile.comparable))
+        Text(goalText("De laatste accustand in de 15 minuten voor vertrek moet het doel bevestigen. Ook tarieven, laadvolume en metingen moeten kloppen.",
+                      "The last reading within 15 minutes of departure must confirm the target. Rates, volume and readings must also match."))
+        Button(goalText("Bekijk meetgegevens","View readings"), action: readings)
+    }
+
+    @ViewBuilder private var samples: some View {
+        Text(goalText("Profielmetingen","Profile readings")).font(.headline)
+        LabeledContent(goalText("Afgeronde laadbeurten","Completed sessions"), value: String(profile.sessions))
+        LabeledContent(goalText("Bruikbare metingen","Usable readings"), value: String(profile.samples))
+        Text(goalText("Een vergelijkbaar vertrek met minstens 10 procentpunt extra lading, voldoende actieve laadtijd en een betrouwbaar rendement.",
+                      "A comparable departure with at least 10 percentage points gained, sufficient active charging and reliable efficiency."))
+        Button(goalText("Bekijk meetgegevens","View readings"), action: readings)
+    }
+}
+
+private struct TrialZIP: FileDocument {
+    static var readableContentTypes: [UTType] { [.zip] }
+    let bytes: Data
+    init(_ data: Data) { bytes = data }
+    init(configuration: ReadConfiguration) throws { throw CocoaError(.fileReadUnsupportedScheme) }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: bytes)
+    }
+}
+
+private struct TrialDownload: View {
+    let profile: CarComparison.Profile
+    @Environment(DashboardStore.self) private var dashboard
+    @State private var preparing = false
+    @State private var saving = false
+    @State private var document: TrialZIP?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(goalText("Laadgegevens","Charging data")).font(.headline)
+            Text(String(profile.days) + goalText(" dagen · alles in één ZIP"," days · one ZIP file"))
+            Text("CSV · " + String(profile.sessions) + goalText(" laadbeurten · "," sessions · ") +
+                 String(profile.departures) + goalText(" vertrekken en beschikbare kwartieren"," departures and available intervals"))
+            Text(goalText("JSON · Proefplannen en uitkomsten","JSON · Trial plans and results"))
+            Text(goalText("TXT · Leeswijzer","TXT · Reading guide"))
+            Text(goalText("Laadtijden en verbruik kunnen laten zien wanneer je thuis bent. Deel bewust.",
+                          "Charging times and usage can reveal when you are home. Share with care."))
+                .font(.footnote).foregroundStyle(.secondary)
+            if failed {
+                Text(goalText("Opslaan mislukt. Controleer je verbinding en toegang en probeer opnieuw.",
+                              "Save failed. Check your connection and permissions and try again."))
+            }
+            Button { preparing = true } label: {
+                Label(goalText("Bewaar ZIP","Save ZIP"), systemImage: "arrow.down.to.line")
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .disabled(preparing || saving)
+            if preparing { ProgressView() }
+        }
+        .task(id: preparing) {
+            guard preparing else { return }
+            defer { preparing = false }
+            failed = false
+            guard let client = dashboard.installationReadClient else { failed = true; return }
+            let revision = dashboard.connectionRevision
+            do {
+                let data = try await client.fetchTrialArchive()
+                guard !Task.isCancelled, revision == dashboard.connectionRevision else { return }
+                document = TrialZIP(data)
+                saving = true
+            } catch { failed = !Task.isCancelled }
+        }
+        .fileExporter(isPresented: $saving, document: document, contentType: .zip,
+                      defaultFilename: "EMS-laadproef") { result in
+            if case .failure = result { failed = true }
+            document = nil
+        }
+    }
+}

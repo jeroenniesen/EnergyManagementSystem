@@ -1,7 +1,7 @@
 """Regression cases for the bounded, observation-only EV profile."""
 
 import asyncio
-from datetime import UTC, timedelta
+from datetime import UTC, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -20,6 +20,8 @@ def record(i, **values):
         dict(
             installation=SITE,
             departure=(T - timedelta(days=i)).isoformat(),
+            start=(T - timedelta(days=i, hours=3)).isoformat(),
+            level_at=(T - timedelta(days=i, minutes=5)).isoformat(),
             target=80,
             start_pct=50,
             level_pct=80,
@@ -243,3 +245,46 @@ def test_profile_error_falls_back_to_configured_values():
     ctx.settings_cache["ev.tibber_smart_charging"] = True
     assert _optional_profile(ctx, T) is None
     read.assert_called_once_with(T)
+
+
+def test_departure_evidence_is_consistent_across_profile_summary_and_review():
+    from ems.charging_review import audit, evaluate
+
+    end = T - timedelta(days=1)
+    events = [
+        record(0, level_at=(T - timedelta(minutes=15)).isoformat()),
+        record(1, level_at=(end - timedelta(minutes=15, seconds=1)).isoformat()),
+        record(2, level_at=None),
+        record(3, level_at=(T - timedelta(days=3) + timedelta(seconds=1)).isoformat()),
+        record(4, level_pct=79, reached=(T - timedelta(days=4, hours=1)).isoformat()),
+        record(5, reason="changed"),
+        record(6, planned_eur=None),
+        record(7, start=None),
+        record(8, start=(T - timedelta(days=8, minutes=1)).isoformat()),
+        record(9, active_w=None, measured_eur=-1, planned_eur=-1),
+        record(10, installation="b" * 64),
+        record(28),
+    ]
+    trial = ParallelTrial(events)
+    p = profile(trial.recent, T, SITE)
+    data = dict(declared=True, profile=p, **trial.summary(now=T, scope=SITE, review=True))
+    result = evaluate(data)
+    assert p["departures"] == 10
+    assert (p["samples"], p["comparable"], result["compared"]) == (1, 2, 2)
+    assert (result["confirmed"], result["below"], result["unknown"]) == (4, 1, 5)
+    assert result["excluded"] == {"changed": 1, "goal": 6, "price": 1}
+    assert data["sessions"][4]["departure_status"] == "below"
+    assert data["sessions"][1]["reason"] == "goal"
+    assert trial.recent[1]["reason"] is None  # Reading does not rewrite the archive.
+    p["evaluation"] = result
+    report = audit(dict(can_operate=True, parallel=data))["profile"]
+    assert report["consistent"] and not report["enough_for_review"]
+    assert report["equal"] == 1 and report["difference_cents"] == -100
+    assert (report["comparisons_needed"], report["samples_needed"]) == (8, 4)
+
+
+def test_same_instant_across_offsets_cannot_count_twice():
+    same = record(0, departure=T.astimezone(timezone(timedelta(hours=1))).isoformat())
+    with pytest.raises(ValueError, match="Duplicate"):
+        profile([record(0), same], T, SITE)
+    assert len(ParallelTrial([record(0), same]).recent) == 1

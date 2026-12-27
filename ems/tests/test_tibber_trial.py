@@ -159,12 +159,19 @@ def test_requires_declaration_and_unchanged_plug():
         if interrupt == "settings":
             ctx.settings_cache["ev.charger_kw"] = 5
         monitor.latest.total_wh += 1000
-        for i in range(5, 31, 5):
+        for i in range(5, 30, 5):
             await tick(at(i))
+        # The first poll after departure cannot replace the last timely reading.
+        await tick(at(31))
         assert sum(KEY in call.args[0] for call in storage.set_many.await_args_list) == 1
         assert storage.set_many.call_args.kwargs["remove"] == (ACTIVE_KEY,)
         saved = storage.set_many.call_args.args[0][KEY]
         assert saved[0]["reason"] == ("changed" if interrupt else None)
+        if not interrupt:
+            assert saved[0]["level_at"] == at(25).isoformat()
+            history.raw_between.assert_awaited_once_with(
+                at(-7).isoformat(), at(30).isoformat(), limit=130000
+            )
         assert ParallelTrial(saved).summary() == shadow.summary()
 
     asyncio.run(simulate(False))
@@ -459,6 +466,11 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible, monkeypatc
         (row,) = payload["parallel"]["sessions"]
         assert ("profile" in payload["parallel"]) == visible
         assert ("capture" in payload["parallel"]) == visible
+        assert bool(payload["parallel"].get("export_available")) == visible
+        download = client.get(
+            "/api/car/trial-export", headers={"Authorization": f"Bearer {login.json()['token']}"}
+        )
+        assert download.status_code == (200 if visible else 403)
         if visible:
             assert "evaluation" in payload["parallel"]["profile"]
         assert ("receipt" in row) == visible
@@ -489,3 +501,61 @@ def test_daily_departures_keep_all_seven_breakdowns_only_in_review():
     assert len(view["sessions"]) == 7
     assert all(len(s["quarters"]) == 2 for s in view["sessions"])
     assert all("quarters" not in s for s in restored.summary()["sessions"])
+
+
+def test_capture_between_recorder_ticks_uses_only_observed_intervals():
+    run = freeze(*example(), T, 0, ())
+    # The plan starts at 12:00. Samples are five minutes apart, not eight.
+    prior = dict(rows()[0], ts=at(-2).isoformat(), ev_power_w=0, grid_power_w=1000)
+    data = [dict(r, ts=at(3 + 5 * i).isoformat()) for i, r in enumerate(rows())]
+    scored = score(run, [prior, *data], 1000)
+    assert scored["reason"] is None
+    assert scored["measured_start"] == at(3).isoformat()
+    assert scored["measured_kwh"] == pytest.approx(1)
+    assert scored["quarters"][0]["measured_kwh"] == pytest.approx(0.8)
+    assert scored["quarters"][0]["home_net_kwh"] == pytest.approx(0.25)
+    assert score(run, data, 1000)["reason"] == "gap"
+    for standby in [3, 150]:
+        idle = dict(prior, ev_power_w=standby, grid_power_w=1000 + standby)
+        actual = score(run, [idle, *data], 1000)
+        assert actual["measured_kwh"] == pytest.approx(1)
+        assert actual["quarters"][0]["home_net_kwh"] == pytest.approx(0.25 + standby * 3 / 60000)
+    # Seven minutes between readings is still valid. One extra second is not.
+    boundary = at(-4)
+    assert score(run, [dict(prior, ts=boundary.isoformat()), *data], 1000) == scored
+    too_old = boundary - timedelta(seconds=1)
+    for bad in (dict(prior, ev_power_w=151), dict(prior, ts=too_old.isoformat())):
+        assert score(run, [bad, *data], 1000)["reason"] == "gap"
+    # If a sample exists exactly at plan start, earlier consumption is irrelevant.
+    assert score(run, [prior, *rows()], 1000) == score(run, rows(), 1000)
+
+
+def test_operator_snapshot_agrees_with_audit_profile_and_installation(tmp_path, monkeypatch):
+    from ems.charging_review import audit
+
+    site = "a" * 64
+    monkeypatch.setattr("ems.web.routes.car.installation", lambda *_: site)
+    monkeypatch.setattr("ems.tibber_trial.installation", lambda *_: site)
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        assert client.post("/api/settings", json={"ev.tibber_smart_charging": True}).is_success
+        end = datetime.now(UTC) - timedelta(hours=1)
+        record = dict(
+            installation=site, target=80, level_pct=80, start_pct=60,
+            measured_eur=3.12, planned_eur=2.80, active_w=7100, charger_kwh=15,
+            efficiency_pct=90, start=(end - timedelta(hours=3)).isoformat(),
+            departure=end.isoformat(), level_at=(end - timedelta(minutes=5)).isoformat(),
+        )
+        other = dict(record, departure=(end - timedelta(hours=1)).isoformat(), level_at=None)
+        app.state.ev_comparison = ParallelTrial([record, other])
+        payload = client.get("/api/car/plan").json()
+        result = audit(payload)
+        assert result["profile"]["consistent"]
+        assert result["profile"]["difference_cents"] == 32
+        assert result["profile"]["samples"] == result["profile"]["comparable"] == 1
+        assert result["profile"]["evaluation"]["unknown"] == 1
+        assert result["profile"]["evaluation"]["excluded"] == {"goal": 1}
+        assert payload["parallel"]["sessions"][1]["reason"] == "goal"
+        checks = payload["installation_check"]["items"]
+        facts = next(c["facts"] for c in checks if c["id"] == "trial")
+        assert [f["value"]["en"] for f in facts][:3] == ["1 / 10", "1 / 5", "1"]

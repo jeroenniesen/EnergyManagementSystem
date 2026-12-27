@@ -61,6 +61,23 @@ final class CarPlanSnapshotTests: XCTestCase {
         XCTAssertEqual(trips.last?.session.quarters?.first?.measuredKwh, 1)
     }
 
+    func testWeekUsesLatestEvidenceEvenAfterEarlyConfirmation() throws {
+        let car = try decode(#"""
+        {"enabled":true,"time_zone":"Europe/Amsterdam","parallel":{
+          "declared":true,"tracking":false,"source":"tibber","balancing":true,"meter":true,"reader":true,
+          "sessions":[
+            {"matched":true,"departure":"2026-03-29T04:00:00Z","reached":"2026-03-29T03:00:00Z",
+             "target":80,"level_pct":79,"departure_status":"below","reason":"goal"},
+            {"matched":true,"departure":"2026-03-29T05:00:00Z","target":80,"departure_status":"confirmed"}
+          ]}}
+        """#)
+        let now = try XCTUnwrap(ISOTimestamp.parse("2026-03-29T05:30:00Z"))
+        let trips = HomeWeek.departures(car, dates: ["2026-03-29"], now: now)
+        XCTAssertEqual(trips.map { $0.onTime }, [true, false])
+        XCTAssertNotNil(trips.last?.confirmed)
+        XCTAssertEqual(trips.last?.session.comparable, false)
+    }
+
     func testSkippedDepartureDoesNotRequestANewReading() throws {
         let skipped = try decode(#"{"enabled":true,"needs_anchor":true,"skip_today":{"active":true}}"#)
         XCTAssertEqual(skipped.skipToday?.active, true)

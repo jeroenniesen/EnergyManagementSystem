@@ -313,6 +313,19 @@ private func kwh(_ n: Double?) -> String {
     n.map { $0.formatted(.number.precision(.fractionLength(0...3))) + " kWh" } ?? "—"
 }
 
+func firstConfirmationLabel(late: Bool) -> String {
+    late ? goalText("Pas na vertrek bevestigd", "First confirmed after departure")
+         : goalText("Eerst bevestigd", "First confirmed")
+}
+
+func departureLabel(_ status: String) -> String {
+    switch status {
+    case "confirmed": goalText("Doel op tijd bevestigd", "Target confirmed in time")
+    case "below": goalText("Laatste meting onder doel", "Last reading below target")
+    default: goalText("Stand bij vertrek onbekend", "Level at departure unknown")
+    }
+}
+
 private struct ReviewTrip: View {
     let trip: HomeWeek.Departure
     let time: (String) -> String
@@ -320,14 +333,13 @@ private struct ReviewTrip: View {
     private var row: CarComparison.Session { trip.session }
 
     var body: some View {
-        Text(trip.onTime ? goalText("Op tijd bevestigd", "Confirmed on time") :
-                goalText("Stand bij vertrek onbekend", "Level at departure unknown")).font(.headline)
+        Text(departureLabel(row.departureStatus ?? (trip.onTime ? "confirmed" : "unknown"))).font(.headline)
         LabeledContent(goalText("Doel", "Target"), value: row.target.formatted() + "% · " + time(row.departure))
         if let at = row.levelAt, let pct = row.levelPct {
             LabeledContent(goalText("Laatste meting", "Last reading"), value: pct.formatted() + "% · " + time(at))
         }
-        if trip.confirmed != nil, let stamp = row.reached {
-            LabeledContent(goalText("Eerst bevestigd", "First confirmed"), value: time(stamp))
+        if let first = trip.confirmed, let stamp = row.reached {
+            LabeledContent(firstConfirmationLabel(late: first > trip.time), value: time(stamp))
         }
         if let start = row.start { LabeledContent(goalText("Plan vastgelegd", "Plan saved"), value: time(start)) }
         if row.comparable, let a = row.measuredEur, let b = row.plannedEur {

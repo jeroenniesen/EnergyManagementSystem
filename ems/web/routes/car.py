@@ -10,11 +10,12 @@ NOT change its path, so the middleware still guards it — keep the path in that
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from ems.car_advice import advice
@@ -297,6 +298,37 @@ def build_router(ctx: AppContext) -> APIRouter:
         runtime, so this never touches settings/store."""
         return {"brands": car_brands(), "cars": [car_to_dict(c) for c in CARS]}
 
+    def can_export_trial(request: Request) -> bool:
+        principal = request.scope.get("auth_principal")
+        if principal is None:
+            return ctx.auth_store is None and request.scope.get("trial_legacy_authorized") is True
+        rank = effective_rank(principal.role, principal.kind, principal.token_tier)
+        return rank >= int(Tier.OPERATE)
+
+    @router.get("/api/car/trial-export")
+    async def trial_export(request: Request) -> Response:
+        from ems.trial_export import build_trial_zip, snapshot
+
+        if not can_export_trial(request):
+            raise HTTPException(403, "Operator required")
+        trial = getattr(request.app.state, "ev_comparison", None)
+        if trial is None or not ctx.settings_cache.get("ev.tibber_smart_charging"):
+            raise HTTPException(409, "Trial unavailable")
+        monitor = getattr(request.app.state, "charger", None)
+        now = datetime.now(UTC)
+        scope = installation(ctx, monitor)
+        # Take one coherent snapshot without yielding or touching the live devices.
+        try:
+            data = snapshot(trial, monitor, scope, now, str(ctx.site_tz))
+            content = await asyncio.to_thread(build_trial_zip, data)
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            raise HTTPException(409, "Trial data unavailable") from None
+        return Response(content, media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="EMS-laadproef.zip"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        })
+
     @router.get("/api/car/plan")
     async def car_plan(
         request: Request, sun_pct: int | None = None, away: str = Query(default="", max_length=87),
@@ -377,7 +409,10 @@ def build_router(ctx: AppContext) -> APIRouter:
                 try:
                     parallel["profile"] = {**parallel["profile"], "evaluation": evaluate(parallel)}
                 except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                    parallel["export_available"] = False
                     logging.getLogger(__name__).warning("EV charging review unavailable")
+                else:
+                    parallel["export_available"] = can_export_trial(request)
 
             if parallel and declared:
                 from ems import trial_capture

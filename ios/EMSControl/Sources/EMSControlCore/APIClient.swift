@@ -214,6 +214,14 @@ public struct APIClient: Sendable {
         return try await get("api/car/plan?" + (query.percentEncodedQuery ?? ""), as: CarJourney.Forecast.self)
     }
 
+    public func fetchTrialArchive() async throws -> Data {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        let request = URLRequest(url: url("api/car/trial-export"), cachePolicy: .reloadIgnoringLocalCacheData)
+        let data = try await send(request, expectedStatus: 200)
+        guard data.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw APIClientError.invalidResponse }
+        return data
+    }
+
     public func fetchCarPlan(review: Bool = false) async throws -> CarPlanSnapshot {
         var plan = try await get(review ? "api/car/plan?review=true" : "api/car/plan", as: CarPlanSnapshot.self)
         plan.charger?.receivedAt = Date()

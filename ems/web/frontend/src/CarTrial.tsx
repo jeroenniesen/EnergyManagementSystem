@@ -1,3 +1,4 @@
+import { SmartCharging } from "./SmartCharging";
 import { useState } from "react";
 import { locale, tr } from "./i18n";
 import type { CarPlanResp } from "./CarCard";
@@ -18,6 +19,7 @@ export type ReviewQuarter = {
   measured_priced_kwh:number; planned_priced_kwh:number;
 };
 export type Session = {
+  departure_status?:"confirmed"|"below"|"unknown";
   quarters?:ReviewQuarter[]|null;
   assumptions?:{personal:boolean;assumed_w:number;efficiency:number}|null;
   age_days?:number; matched?:boolean; active_w?:number|null; start_pct?:number|null;
@@ -36,6 +38,7 @@ type Evaluation = {
   measured_cents:number|null; planned_cents:number|null; excluded:Record<string,number>;
 };
 type Profile = {
+  scope_known?:boolean;
   evaluation?:Evaluation;
   days:number; minimum:number; review_minimum:number; departures:number; comparable:number;
   wall_kwh?:number; pack_kwh?:number;
@@ -44,6 +47,7 @@ type Profile = {
 };
 type Copy = {nl:string; en:string};
 export type Parallel = {
+  export_available?: boolean;
   capture?: {code:string; summary:Copy; guide:Copy};
   profile?:Profile;
   active?:Active|null;
@@ -99,11 +103,18 @@ export function TrialProgress({p}:{p:Profile}) {
     <progress max={p.review_minimum} value={Math.min(p.comparable,p.review_minimum)} aria-label={title}/>
   </label>;
 }
+export function departureLabel(status: NonNullable<Session["departure_status"]>) {
+  if (status==="confirmed") return tr("Doel op tijd bevestigd","Target confirmed in time");
+  if (status==="below") return tr("Laatste meting onder doel","Last reading below target");
+  return tr("Stand bij vertrek onbekend","Level at departure unknown");
+}
 function ChargingProfile({p}:{p:Profile}) {
   const title=p.learned?tr("Je eigen laadprofiel","Your charging profile"):tr("We leren je auto kennen","Learning about your car");
   return <section className="trial-note">
     <div className="ride-between"><strong>{title}</strong><small>{p.days} {tr("dagen","days")}</small></div>
     <div>{p.sessions} {tr("afgeronde laadbeurten","completed charger sessions")} · {kwh(p.session_kwh)}</div>
+    {p.scope_known===false ? <small>{tr("EMS kan de auto en laadpaal nog niet aan dezelfde installatie koppelen. Controleer de installatiecheck.","EMS cannot yet match the car and charger to this installation. Open the installation check.")}</small>
+      : p.sessions>0 && p.departures===0 && <small>{tr("Nog geen vertrek met een vooraf vastgelegd plan. Alleen zulke ritten tellen mee voor de vergelijking.","No departures with a plan saved before charging yet. Only those trips count towards the comparison.")}</small>}
     <TrialProgress p={p}/>
     {p.departures>p.comparable && <small>{p.departures-p.comparable} {tr("uitgesloten","excluded")}</small>}
     {!!p.wall_kwh && p.pack_kwh!=null && <small>{tr("Voor je profiel","For your profile")} · {kwh(p.wall_kwh)} {tr("uit de laadpaal → circa ","from the charger → about ")}{kwh(p.pack_kwh)} {tr("in de accu","in the battery")}</small>}
@@ -167,12 +178,12 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
   if(frozen) return p.active?<Preview key={p.active.start} plan={p.active} when={when}/>:null;
   const wins=comparable.filter(r=>r.measured_eur!>r.planned_eur!).length;
   return <section className="ev-trial" aria-label={tr("Laadproef","Charging trial")}>
-    <div className="ride-between">
+    {!(page===1 && p.profile && !one) && <div className="ride-between">
       <strong>{links?tr("Koppelingen","Connections"):tr("Vergelijk met Tibber","Compare with Tibber")}</strong>
       {!page && <button type="button" aria-expanded={links} onClick={()=>setTab(links?0:2)}>{links?tr("Terug","Back"):tr("Koppelen","Connect")}</button>}
-    </div>
+    </div>}
     {p.declared && <>
-      <small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>
+      {!(tab===0 && p.profile && !one) && <small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>}
       {!page && <Choices labels={[tr("Terugblik","History"),tr("Proefplan","Trial plan"),tr("Meetgegevens","Readings")]} index={tab} select={setTab}/>}
     </>}
     {p.declared && tab===1 ? p.active ? <Preview key={p.active.start} plan={p.active} when={when}/> :
@@ -202,10 +213,11 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {(one??p.sessions[0]) && <Meters row={one??p.sessions[0]} when={when} label={c?.label}/>}
       {settings && <button type="button" onClick={settings}>{tr("Auto-instellingen","Car settings")}</button>}
     </> : <>
-      {p.declared && !p.sessions.length && ["started","unseen","ended"].includes(p.capture?.code??"") ? <>
+      {p.declared && p.profile && !one && <SmartCharging trial={p} profile={p.profile} readings={()=>setTab(2)}/>}
+      {!p.profile && p.declared && !p.sessions.length && ["started","unseen","ended"].includes(p.capture?.code??"") ? <>
         <p>{tr("Alleen vooraf vastgelegde plannen tellen mee.","Only plans saved before charging count.")}</p>
         <button type="button" onClick={()=>setTab(2)}>{tr("Bekijk meetgegevens","View readings")}</button>
-      </> : p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
+      </> : !p.profile && p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
         <p>{tr("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.","After departure, see when your car charged and when EMS would have charged.")}</p>
         <button onClick={()=>setTab(1)}>{tr("Bekijk proefplan","View trial plan")}</button></>}
       {p.profile && p.sessions.length>0 && <>
@@ -237,11 +249,13 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       <strong>{when(one.departure)} · {tr("doel","target")} {one.target}%</strong>
       {one.matched && p.declared && data.time_zone && Date.parse(one.departure)<=Date.now() &&
         <ReviewButton departure={one.departure} zone={data.time_zone}/>}
-      {!one.reached && <span>{tr("Vertrekdoel niet bevestigd","Departure target unconfirmed")}</span>}
-      {one.reached && <span>{Date.parse(one.reached)<=Date.parse(one.departure)
-        ? tr("Doel op tijd bevestigd","Target confirmed in time")
-        : tr("Pas na vertrek bevestigd","First confirmed after departure")} · {when(one.reached)}</span>}
-      {one.start_pct!=null && one.level_pct!=null && <small>{one.start_pct}% → {one.level_pct}%{one.active_w!=null?" · "+kw(one.active_w):""}</small>}
+      {one.departure_status && <span>{departureLabel(one.departure_status)}</span>}
+      {!one.departure_status && !one.reached && <span>{tr("Vertrekdoel niet bevestigd","Departure target unconfirmed")}</span>}
+      {one.level_pct!=null && <small>{one.start_pct!=null && one.start_pct+"% → "}{one.level_pct}%
+        {one.level_at && " · "+when(one.level_at)}{one.active_w!=null?" · "+kw(one.active_w):""}</small>}
+      {one.reached && Date.parse(one.reached)<=Date.now() && <span>{Date.parse(one.reached)>Date.parse(one.departure)
+        ? tr("Pas na vertrek bevestigd","First confirmed after departure")
+        : one.departure_status ? tr("Eerst bevestigd","First confirmed") : tr("Doel op tijd bevestigd","Target confirmed in time")} · {when(one.reached)}</span>}
       </div>}
 
       {rows.length>0 && <>

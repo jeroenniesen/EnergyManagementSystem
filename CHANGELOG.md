@@ -5,6 +5,19 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-27
+
+- Open Car → History on the web or iPhone to see how your actual charging
+  compares with the EMS trial plan over 28 days. Check the estimated
+  difference in grid costs for the same amount of charging and see which
+  departures and profile readings count. Tibber stays in control.
+- Download one ZIP on the local network with departures, charging sessions,
+  available interval readings, validation data and a reading guide.
+  This requires permission to operate EMS.
+- The weekly review and trial now use the last automatic battery reading
+  in the 15 minutes up to departure. Missing evidence stays visible and
+  is excluded from cost comparisons.
+
 ## [0.43.0] - 2026-12-25
 
 - Choose a home, car and colours for the household in Settings → My home.

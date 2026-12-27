@@ -207,6 +207,8 @@ def required_tier(path: str, method: str) -> Tier:
         return Tier.VIEW
     if path.startswith(_ADMIN_PREFIXES) or path in ADMIN_PATHS:
         return Tier.ADMIN
+    if path == "/api/car/trial-export":
+        return Tier.OPERATE
     if path in OPERATE_PATHS and method.upper() in _MUTATING_METHODS:
         return Tier.OPERATE
     return Tier.VIEW

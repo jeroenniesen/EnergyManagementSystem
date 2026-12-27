@@ -12,11 +12,30 @@ Tibber blijft de ingestelde regelaar. De nieuwe vergelijking leest opgeslagen re
 
 ### Opdracht voor de beheerder van de Mac mini
 
-Gebruik uitsluitend de bestaande, geautoriseerde lokale beheersessie. Doe één GET op `/api/car/plan`. Alleen het bestaande veld `parallel` is nodig. Geef bij geen toegang alleen de status terug. Wijzig geen instellingen, tokens, database of LaunchAgent. Gebruik geen apparaat-API.
+Kopieer dit bericht naar de lokale agent. De agent heeft geen voorkennis van de roadmap nodig.
 
-Op v0.40.0 kan het losse bestand [charging_review.py](../ems/charging_review.py) met de standaardbibliotheek draaien. Voer de JSON van de lokale GET via standaardin aan `python3 charging_review.py`. Laat de respons in het geheugen. Bewaar en deel geen ruwe respons, sessietijden, kentekens, adressen, tokens of laadpaalgegevens. In de nieuwe versie staat dezelfde uitkomst in `parallel.profile.evaluation`.
+> Controleer of EMS vóór de laadstart een proefplan vastlegt en hoeveel vertrekken bruikbaar zijn om dat plan met het gemeten laden te vergelijken. Tibber blijft het laden regelen.
+>
+> Gebruik uitsluitend een bestaande aangemelde lokale beheersessie. Ontbreekt die, meld dan alleen dat er geen beheersessie beschikbaar is en stop. Doe anders één GET op `/api/car/plan`. Geef bij een fout alleen de HTTP-status terug. Zoek geen tokens op, benader geen apparaten, herstart niets en wijzig niets.
+>
+> Geef bij succes alleen de volgende gegevens terug.
+>
+> - De geïnstalleerde EMS-versie, `parallel.declared`, `parallel.tracking`, `parallel.capture.code` en `parallel.capture.missed_code`.
+> - Uit `parallel.profile` alleen `days`, `scope_known`, `sessions`, `departures`, `samples`, `minimum`, `comparable`, `review_minimum`, `learned` en `review`. Vermeld ook de totalen in `evaluation` met uitsluitredenen en eurocenten.
+> - Uit `installation_check.items` per onderdeel alleen `id` en `status`.
+>
+> Geef ontbrekende velden aan als onbekend. Bewaar en deel geen ruwe respons, tijdstippen, sessiedetails, kentekens, adressen, apparaatnamen, identificatienummers of geheimen.
 
-Deel alleen de geaggregeerde uitkomst en de statuscodes van de installatiecheck per onderdeel. Controleer of confirmed + below + unknown gelijk is aan compared + alle uitsluitingen. Waarden in cents zijn eurocenten. Bij nul vergelijkingen ontbreken de geldbedragen. Geen vertrekrecords zegt niets over het aantal fysiek geladen sessies.
+### Lokale nacontrole van de laadproef
+
+Gebruik voor een uitgebreidere controle op dezelfde respons de huidige versie van [charging_review.py](../ems/charging_review.py) met `.venv/bin/python ems/charging_review.py --audit`. Het script leest dezelfde JSON via standaardin, maakt geen verbinding en bewaart geen gegevens. De gewone opdracht zonder optie geeft de geaggregeerde evaluatie en werkt ook met een respons uit v0.40.0. Controleer of `confirmed + below + unknown` gelijk is aan `compared` plus alle uitsluitingen. Bij 401 of 403 stopt de controle. Deel uitsluitend de HTTP-status. Geef geen inloggegevens door.
+
+- `profile: null` betekent dat er geen profiel beschikbaar is. Bij `scope_known: false` kan EMS de installatie niet herkennen. Controleer dan eerst de koppelingen. Bij een oudere versie kan deze status ontbreken.
+- `sessions` telt volledige laadbeurten uit het laadpaalarchief. `departures` telt alleen vastgelegde vertrekken van deze installatie binnen 28 dagen. Kijk bij laadbeurten zonder vertrek naar `capture.code` en, indien aanwezig, `missed_code` voor de laatste gemiste start. Een nieuwe aansluiting en een vastgelegd plan zijn afzonderlijke gebeurtenissen.
+- `samples_needed` en `comparisons_needed` geven aan hoeveel bewijs nog ontbreekt. `consistent: false` signaleert dat de opgeslagen tellingen of kosten afwijken van de lokale herberekening. Los het verschil eerst op. Bij een eerdere versie of een ontbrekende evaluatie blijft de controle onbekend. Een herberekening kan lager uitvallen doordat oudere profielen ook ritten zonder geldige tijdstippen meetelden. EMS bewaart de oude ritten en gebruikt weer de ingestelde waarden als minder dan vijf profielmetingen overblijven. `enough_for_review` zegt uitsluitend iets over de hoeveelheid bewijs.
+- `difference_cents` is de schatting voor het gemeten patroon min de simulatie, in eurocenten. Positief betekent lagere geschatte kosten met het proefplan. Bij nul vergelijkingen blijft het verschil onbekend. `equal` telt gelijke bedragen. Beoordeel daarnaast de zes installatieonderdelen afzonderlijk. Een onbekende status blijft leeg.
+
+Tibber blijft het laden regelen. De controle verleent geen toestemming voor een overstap en stuurt geen opdrachten naar de auto, laadpaal of thuisaccu.
 
 ## 53.2 · Installatiecheck en betrouwbaarheid
 
@@ -63,3 +82,13 @@ Met twee zonnige dagen gebruikt de tweede variant één fase. Het resterende net
 In **Overstap oefenen** blijft de proef geblokkeerd bij een andere actieve regelaar, ontbrekende meting, onbevestigde begrenzing of ontbrekende controle van Joulo. Kies de situatie met geslaagde controles om een fictieve overdracht en verbindingsuitval te doorlopen. Bij onbekende status mag er geen tweede regelaar starten. De oefening simuleert herstel, bevestigde vrijgave en daarna pas hervatting door de vorige regelaar.
 
 Een echte overstap vraagt afzonderlijke toestemming en bewijs op de installatie. Controleer eerst lokaal onder toezicht onder meer wat er bij stroomuitval, netwerkverlies, een herstart, verlopen toestemming en een blijvende stroomlimiet gebeurt. Een verlopen timer is geen bevestiging van vrijgave. Verifieer de uiteindelijke toestand bij de laadpaal en de regelaar. Een huis zonder auto, laadpaal of actieve proef behoudt de bestaande thuisaccuplanning.
+
+### Ontwerpreview v0.44.0 · Auto → Terugblik
+
+| Taak | Waarneming en risico | Aanpassing | Controle |
+|---|---|---|---|
+| Van weekoverzicht naar vertrek | Een eerdere bevestiging zegt weinig over de laatste accustand. | Behoud de gebeurtenis en gebruik dezelfde laatste tijdige meting voor de week en de proef. | Geautomatiseerde tests voor web, Swift en backend met ontbrekende, lage en tijdige metingen. |
+| De uitkomst begrijpen | Een bedrag kan lijken op een gerealiseerde besparing. | Benoem Tibber als regelaar en toon periode, simulatie, gelijk laadvolume en uitsluitingen. | Browser en zeven simulatorstanden met testgegevens. Kosten en export geopend op telefoon en in boekstand. |
+| Zelf narekenen | Een ontbrekend kwartier of mislukte download kan voor een nulbedrag worden aangezien. | Eén ZIP met leeswijzer, lege velden, aantal kwartieren en een herhaalbare download. | Webtest met geweigerde download en herstel. Bedragen uit testgegevens nagerekend. |
+
+Nog te toetsen bij gebruik thuis zijn de uitleg aan bewoners, het bewaren via Bestanden op een fysiek toestel en de vergelijking met eigen laadsessies. Er waren geen deelnemers aan deze technische controle.

@@ -35,7 +35,10 @@ public struct HomeWeek: Sendable {
         public let time: Date
         public let target: Double
         public let confirmed: Date?
-        public var onTime: Bool { confirmed.map { $0 <= time } ?? false }
+        public var onTime: Bool {
+            if let status = session.departureStatus { return status == "confirmed" }
+            return confirmed.map { $0 <= time } ?? false
+        }
     }
 
     public static func calendar(_ car: CarPlanSnapshot) -> Calendar {
@@ -50,7 +53,7 @@ public struct HomeWeek: Sendable {
     }
 
     /// The archive can be shorter for a reader. Only describe visible departures
-    /// from this installation. A late first reading leaves the deadline unknown.
+    /// from this installation. Older servers only supply a first confirmation.
     public static func departures(_ car: CarPlanSnapshot, dates: Set<String>, now: Date) -> [Departure] {
         guard let trial = car.parallel, trial.declared,
               car.timeZone.flatMap(TimeZone.init(identifier:)) != nil else { return [] }

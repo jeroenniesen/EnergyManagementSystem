@@ -3,6 +3,23 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testTrialZIPUsesAuthenticatedLocalReadAndRejectsFallbackHTML() async throws {
+        let zip = Data([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])
+        let transport = RecordingTransport(data: zip)
+        let url = URL(string: "http://ems.local:8080")!
+        let client = APIClient(baseURL: url, token: "test", transport: transport)
+        let body = try await client.fetchTrialArchive()
+        XCTAssertEqual(body, zip)
+        XCTAssertEqual(transport.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/car/trial-export")
+        XCTAssertEqual(transport.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer test")
+        let old = RecordingTransport(data: Data("<html>".utf8))
+        do {
+            _ = try await APIClient(baseURL: url, transport: old).fetchTrialArchive()
+            XCTFail("Unexpected HTML saved as ZIP")
+        } catch APIClientError.invalidResponse {}
+    }
+
     func testTibberComparisonIsOptionalAndKeepsExclusions() throws {
         let json = #"{"enabled":true,"parallel":{"declared":true,"source":"tibber","tracking":false,"meter":true,"reader":true,"balancing":true,"sessions":[{"departure":"a","target":80,"measured_eur":2,"planned_eur":3,"measured_kwh":10},{"departure":"b","target":80,"reason":"gap"}]}}"#
         let plan = try JSONDecoder.ems.decode(CarPlanSnapshot.self, from: Data(json.utf8))

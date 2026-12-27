@@ -30,6 +30,7 @@ test("show the frozen comparison separately from a reward and skip unsupported c
       measured_priced_kwh:1,planned_priced_kwh:1,measured_eur:0.5,planned_eur:0.5}]} as Session;
   const html=renderToStaticMarkup(<Comparison r={session} zone="Europe/Amsterdam"/>);
   expect(html).toContain("Stand bij vertrek onbekend");
+  expect(html).toContain("Pas na vertrek bevestigd");
   expect(html).toContain("0,20 goedkoper");
   expect(html).toContain("0,3312");
   expect(html).toContain("1,04 kWh");
@@ -103,4 +104,19 @@ test("only administrators get a repair link for an expired grant",()=>{
   expect(reader).toContain("beheerder");
   expect(reader).not.toContain("Open de Tibber-koppeling");
   expect(renderToStaticMarkup(<HomeGuide page="help" settings={()=>{}} {...props}/>)).toContain("Open de Tibber-koppeling");
+});
+
+test("an early target crossing is not the final reading before departure",()=>{
+  const early=trial.sessions[0];
+  const sessions:Session[]=[
+    {...early, departure_status:"below", level_pct:79, reason:"goal"},
+    {...trial.sessions[1], reached:null, departure_status:"confirmed"},
+  ];
+  const trips=confirmedTrips({...trial,sessions},dates,zone,now);
+  expect(trips.map(t=>t.onTime)).toEqual([true,false]);
+  expect(trips[1].confirmed).toEqual(new Date(early.reached!));
+  const html=renderToStaticMarkup(<Comparison r={sessions[0]} zone={zone}/>);
+  expect(html).toContain("Laatste meting onder doel");
+  expect(html).toContain("Eerst bevestigd");
+  expect(html).not.toContain("goedkoper");
 });

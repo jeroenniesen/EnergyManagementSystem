@@ -1361,6 +1361,8 @@ private struct RideCard: View {
                 Label(goalText("Meetgegevens en koppelingen", "Readings and connections"), systemImage: "sensor")
                     .font(.title2.bold())
                 Text(goalText("Tibber ingesteld voor slim laden. EMS rekent mee.", "Tibber selected for Smart Charging. EMS simulates."))
+            } else if data.declared, let profile = data.profile, history.session(data) == nil {
+                SmartChargingHero(data: data, profile: profile)
             } else {
                 Label(goalText("Terugblik", "History"), systemImage: "clock.arrow.circlepath").font(.headline)
                 if let row = history.session(data) {
@@ -1368,7 +1370,16 @@ private struct RideCard: View {
                         let stamp = departure.formatted(Date.FormatStyle(timeZone: zone).day().month(.abbreviated).hour().minute())
                         Text(stamp + goalText(" · doel ", " · target ") + pct(row.target)).font(.title2.bold())
                     }
-                    if let stamp = row.reached, let reached = ISOTimestamp.parse(stamp),
+                    if let status = row.departureStatus {
+                        Text(departureLabel(status))
+                        if let at = row.levelAt, let level = row.levelPct {
+                            Text(pct(level) + " · " + time(at)).font(.footnote)
+                        }
+                        if let first = row.reached, let at = ISOTimestamp.parse(first), at <= Date(),
+                           let deadline = ISOTimestamp.parse(row.departure) {
+                            Text(firstConfirmationLabel(late: at > deadline) + " · " + time(first)).font(.footnote)
+                        }
+                    } else if let stamp = row.reached, let reached = ISOTimestamp.parse(stamp),
                        let deadline = ISOTimestamp.parse(row.departure) {
                         Text((reached <= deadline ? goalText("Doel op tijd bevestigd", "Target confirmed in time")
                               : goalText("Pas na vertrek bevestigd", "First confirmed after departure")) + " · " + time(stamp))
@@ -1791,6 +1802,14 @@ private struct CarComparisonPanel: View {
                                   "EMS saves the plan before charging starts. Then you can explore how sunlight changes the plan."))
                 }
             } else {
+                if data.declared, let profile = data.profile, one == nil {
+                    if parentTab == nil {
+                        SmartChargingHero(data: data, profile: profile)
+                    }
+                    SmartChargingDetails(data: data, profile: profile, stale: stale || dashboard.isStale) { tab = 2 }
+                        .id(dashboard.connectionRevision)
+                    Divider()
+                }
                 if data.profile != nil, !data.sessions.isEmpty {
                     TrialPeriodPicker(period: history.period, selected: history.selected)
                     if sessions.isEmpty {
@@ -1815,12 +1834,12 @@ private struct CarComparisonPanel: View {
                     if parentTab == nil, let reached = one.reached {
                         Text(goalText("Eerst bevestigd ", "First confirmed ") + time(reached)).font(.footnote)
                     }
-                } else if data.declared && data.sessions.isEmpty &&
+                } else if data.profile == nil && data.declared && data.sessions.isEmpty &&
                             ["started", "unseen", "ended"].contains(data.capture?.code ?? "") {
                     Text(goalText("Alleen vooraf vastgelegde plannen tellen mee.",
                                   "Only plans saved before charging count."))
                     Button(goalText("Bekijk meetgegevens", "View readings")) { tab = 2 }
-                } else if data.declared && data.sessions.isEmpty {
+                } else if data.profile == nil && data.declared && data.sessions.isEmpty {
                     Text(goalText("Nog geen vergelijking", "No comparison yet")).font(.headline)
                     Text(goalText("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.",
                                   "After departure, see when your car charged and when EMS would have charged."))
@@ -2742,6 +2761,13 @@ private struct ChargeProfileView: View {
                 Text(goalText("Voor je profiel", "For your profile") + " · " + wall.formatted()
                      + goalText(" kWh uit de laadpaal → circa ", " kWh from the charger → about ")
                      + pack.formatted() + goalText(" kWh in de accu", " kWh in the battery")).font(.footnote)
+            }
+            if p.scopeKnown == false {
+                Text(goalText("EMS kan de auto en laadpaal nog niet aan dezelfde installatie koppelen. Controleer de installatiecheck.",
+                              "EMS cannot yet match the car and charger to this installation. Open the installation check."))
+            } else if p.sessions > 0 && p.departures == 0 {
+                Text(goalText("Nog geen vertrek met een vooraf vastgelegd plan. Alleen zulke ritten tellen mee voor de vergelijking.",
+                              "No departures with a plan saved before charging yet. Only those trips count towards the comparison."))
             }
             TrialProgress(profile: p)
             if p.departures > p.comparable {

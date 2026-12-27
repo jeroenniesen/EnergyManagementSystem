@@ -35,8 +35,8 @@ export function homeDate(date: Date, zone?: string) {
   return date.toLocaleDateString("sv-SE", {timeZone:zone});
 }
 
-// These are first confirmations in the visible archive. A later reading cannot
-// establish either success or failure at the deadline.
+// Keep the first crossing for the timeline. Only older servers lack the
+// independent assessment of the last reading before departure.
 export function confirmedTrips(trial: Parallel | undefined, dates: Set<string>, zone?: string, now = new Date()) {
   if (!trial?.declared || !homeZone(zone)) return [];
   return trial.sessions.flatMap(row => {
@@ -44,7 +44,8 @@ export function confirmedTrips(trial: Parallel | undefined, dates: Set<string>, 
     if (!row.matched || !(departure <= now) || !dates.has(homeDate(departure, zone))) return [];
     const first = row.reached ? new Date(row.reached) : null;
     const confirmed = first && first <= now ? first : null;
-    return [{session:row, departure, confirmed, target:row.target, onTime:!!confirmed && confirmed <= departure}];
+    return [{session:row, departure, confirmed, target:row.target, onTime:row.departure_status != null
+      ? row.departure_status==="confirmed" : !!confirmed && confirmed <= departure}];
   }).sort((a,b) => b.departure.getTime() - a.departure.getTime());
 }
 

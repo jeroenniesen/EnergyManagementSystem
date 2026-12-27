@@ -210,6 +210,7 @@ def test_capture_endpoint_distinguishes_missed_and_completed(tmp_path, monkeypat
         trial.skip("quality", monitor, datetime.now(UTC))
         poll(State.CHARGING)
         assert status()["code"] == "started"
+        assert status()["missed_code"] == "quality"
         assert "Incomplete readings" in status()["guide"]["en"]
         assert trial.missed_reason(monitor, datetime.now(UTC) + timedelta(days=1)) is None
         monitor.trial_recorded = True

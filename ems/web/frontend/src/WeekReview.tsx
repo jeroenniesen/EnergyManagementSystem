@@ -4,7 +4,7 @@ import { apiFetch } from "./auth";
 import { tr, locale } from "./i18n";
 import { batteryPercent, eur, eurDigits } from "./format";
 import { confirmedTrips, homeDate, homeWeek, homeZone, type WeekDay } from "./homeWeek";
-import { reason, type Session } from "./CarTrial";
+import { departureLabel, reason, type Session } from "./CarTrial";
 import type { CarPlanResp } from "./CarCard";
 import house from "./assets/home/day.webp";
 import "./weekReview.css";
@@ -101,13 +101,15 @@ export function Comparison({r,zone}:{r:Session;zone:string}){
   const diff=!r.reason && a!=null && b!=null ? Math.round((a-b)*100) : null;
   const bill=r.receipt;
   const first=r.reached && Date.parse(r.reached)<=Date.now()?r.reached:null;
-  const label=first && Date.parse(first)<=Date.parse(r.departure)?
+  const label=r.departure_status ? departureLabel(r.departure_status) : first && Date.parse(first)<=Date.parse(r.departure)?
     tr("Op tijd bevestigd","Confirmed on time"):tr("Stand bij vertrek onbekend","Level at departure unknown");
   return <>
     <h3>{label}</h3>
     {r.level_at && r.level_pct!=null && <p>{tr("Laatste meting","Last reading")} · {batteryPercent(r.level_pct)} · {time(r.level_at,zone)}</p>}
     <p>{tr("Doel","Target")} · {batteryPercent(r.target)} · {time(r.departure,zone)}</p>
-    {first && <p>{tr("Eerst bevestigd","First confirmed")} · {time(first,zone)}</p>}
+    {first && <p>{Date.parse(first)>Date.parse(r.departure)
+      ? tr("Pas na vertrek bevestigd","First confirmed after departure")
+      : tr("Eerst bevestigd","First confirmed")} · {time(first,zone)}</p>}
     {r.start && <p>{tr("Plan vastgelegd","Plan saved")} · {time(r.start,zone)}</p>}
     {diff==null?<p>{tr("Geen kostenvergelijking.","No cost comparison.")} {reason(r.reason||"gap")}</p>:<>
       <h3>{tr("Netkosten huis en auto","Home and car grid costs")}</h3>

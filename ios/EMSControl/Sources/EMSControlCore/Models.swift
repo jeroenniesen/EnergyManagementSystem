@@ -2306,6 +2306,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
     }
     public struct Profile: Codable, Equatable, Sendable {
         public var evaluation: Evaluation?
+        public var scopeKnown: Bool?
         public let days, minimum, reviewMinimum, departures, comparable, samples, sessions: Int
         public let wallKwh, packKwh: Double?
         public let sessionKwh: Double
@@ -2316,6 +2317,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let code: String
         public let summary, guide: InstallationCheck.Copy
     }
+    public var exportAvailable: Bool?
     public var capture: Capture?
     public let profile: Profile?
     public func history(days: Int) -> [Session] {
@@ -2366,6 +2368,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let measuredSolar, plannedSolar: Double?
         public let measuredStart, plannedStart: String?
         public let start, reached, levelAt: String?
+        public var departureStatus: String?
         public let levelPct, chargerKwh: Double?
         public let measuredWindows, plannedWindows: [Span]?
         public var quarters: [Quarter]?
