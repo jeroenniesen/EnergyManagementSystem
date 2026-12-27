@@ -89,21 +89,7 @@ def profile(records, now, scope, archive=()):
     energy = sum(r["charger_kwh"] for r in learning)
     efficiency = sum(r["charger_kwh"] * r["efficiency_pct"] for r in learning)
     power = [r["active_w"] for r in learning]
-    # The independent session log is informational. A bad archived row must
-    # never hide a valid EV forecast or influence the measured efficiency.
-    sessions = []
-    for row in archive or ():
-        if not isinstance(row, dict) or row.get("partial"):
-            continue
-        wh = row.get("charger_wh")
-        if type(wh) is not int or not 0 < wh < 2**63:
-            continue
-        try:
-            age = now - stamp(row.get("end"))
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if timedelta(0) <= age < WINDOW:
-            sessions.append(wh)
+    sessions = [r["charger_wh"] for r in completed_sessions(archive, now)]
     comparable = len(valid)
     return dict(
         days=WINDOW.days,
@@ -124,3 +110,20 @@ def profile(records, now, scope, archive=()):
         learned=len(learning) >= PROFILE_MIN,
         review=comparable >= REVIEW_MIN and len(learning) >= PROFILE_MIN,
     )
+
+
+def completed_sessions(archive, now):
+    # The independent session log is informational. A bad archived row must
+    # never hide a valid EV forecast or influence the measured efficiency.
+    for row in archive or ():
+        if not isinstance(row, dict) or row.get("partial"):
+            continue
+        wh = row.get("charger_wh")
+        if type(wh) is not int or not 0 < wh < 2**63:
+            continue
+        try:
+            age = now - stamp(row.get("end"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if timedelta(0) <= age < WINDOW:
+            yield row

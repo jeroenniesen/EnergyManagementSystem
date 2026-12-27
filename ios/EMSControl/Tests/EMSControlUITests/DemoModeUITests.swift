@@ -1666,6 +1666,7 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launchEnvironment["EMS_UI_CAR_TRIAL"] = #"""
         {"declared":true,"source":"tibber","tracking":true,"reader":true,"meter":true,"balancing":true,
+         "export_available":true,
          "active":{"start":"2026-06-29T12:00:00Z","departure":"2026-06-30T06:00:00Z","target":80,"soc":55,
           "restored":true,"scenarios":[{"sun_pct":100,"complete":true,"generation_kwh":10,"home_kwh":3,
           "battery_kwh":1,"solar_kwh":6,"grid_kwh":14,"cost_eur":3.55,
@@ -1737,6 +1738,18 @@ final class DemoModeUITests: XCTestCase {
                 if title == "0%" {
                     XCTAssertTrue(app.staticTexts["Target out of reach in this scenario"].firstMatch.waitForExistence(timeout: 3), pose)
                 }
+            }
+            let overview = app.staticTexts["How smart is our charging?"].firstMatch
+            XCTAssertTrue(overview.waitForExistence(timeout: 4), pose)
+            let zip = app.buttons["car.trial.export"].firstMatch
+            XCTAssertTrue(zip.waitForExistence(timeout: 4), pose)
+            if pose == "Phone" || pose == "Book" {
+                app.buttons["Compare costs"].firstMatch.tap()
+                XCTAssertTrue(app.staticTexts["Grid costs"].firstMatch.waitForExistence(timeout: 4), pose)
+                app.buttons["Back"].firstMatch.tap()
+                zip.tap()
+                XCTAssertTrue(app.buttons["Save ZIP"].firstMatch.waitForExistence(timeout: 4), pose)
+                app.buttons["Back"].firstMatch.tap()
             }
             let departure = app.buttons["trial.departure.2026-06-28T05:00:00Z"].firstMatch
             XCTAssertTrue(departure.waitForExistence(timeout: 4), pose)

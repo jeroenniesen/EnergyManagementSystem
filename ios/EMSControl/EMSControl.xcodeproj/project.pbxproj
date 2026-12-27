@@ -36,6 +36,7 @@
 		41ED2C120D648DDE6D92AB55 /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B6AFE03F0143496B3B870F0 /* MyDayView.swift */; };
 		442B906D5940DE7FE3EB1059 /* DayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 870CA4AA397E949A3DF0D614 /* DayLayout.swift */; };
 		4721E13236179397CD0A8943 /* CarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C474902F0FBA9F9478CE8D /* CarView.swift */; };
+		CE4977C9156FD914AB4A3011 /* SmartCharging.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE4977C9156FD914AB4A3012 /* SmartCharging.swift */; };
 		47540E41529D561F9824A439 /* FailureCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F83049FC45D1B2AD10CBC19 /* FailureCopy.swift */; };
 		4B351738F06D0BB6B022CC2D /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D3B16B76FC1CFD5E7268D3F /* AppLinks.swift */; };
 		4E695D73A60245B409F24E62 /* ActivityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */; };
@@ -224,6 +225,7 @@
 		24CB1980979D24B5EA49FBE4 /* AppShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellView.swift; sourceTree = "<group>"; };
 		257B061EB9A96671DDB32DC5 /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
 		25C474902F0FBA9F9478CE8D /* CarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarView.swift; sourceTree = "<group>"; };
+		CE4977C9156FD914AB4A3012 /* SmartCharging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCharging.swift; sourceTree = "<group>"; };
 		26C7E8BB86FF5B6A4429CCB3 /* TibberVehicleSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TibberVehicleSettings.swift; sourceTree = "<group>"; };
 		29EDC98154B9FA32D79F7537 /* NotificationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouter.swift; sourceTree = "<group>"; };
 		2B9061823F17E42906990E53 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
@@ -496,6 +498,7 @@
 				B1BCA63AEA2DD463407693B1 /* BatteryDaySheet.swift */,
 				E4E6172A2A9CD3238721DCF7 /* BatteryProgramView.swift */,
 				25C474902F0FBA9F9478CE8D /* CarView.swift */,
+				CE4977C9156FD914AB4A3012 /* SmartCharging.swift */,
 				922974D3E5EFAB723E1B86D9 /* ChatView.swift */,
 				378862CC33548C4C96596B8A /* ConnectionView.swift */,
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
@@ -923,6 +926,7 @@
 				FD798E8F41F9BB658DC98DAC /* BatteryDaySheet.swift in Sources */,
 				3F6F04A13F147052ED178DF7 /* BatteryProgramView.swift in Sources */,
 				4721E13236179397CD0A8943 /* CarView.swift in Sources */,
+				CE4977C9156FD914AB4A3011 /* SmartCharging.swift in Sources */,
 				58F3D814DBFE8DE2988FC32A /* ChatView.swift in Sources */,
 				54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */,
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,

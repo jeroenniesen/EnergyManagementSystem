@@ -73,3 +73,36 @@ test("a missed capture never suggests an available plan",()=>{
   expect(html).not.toContain("View trial plan");
   expect(html).not.toContain("Waiting for a complete plan");
 });
+
+test("the 28-day card never treats missing costs as an equal-cost result",()=>{
+  setLangForTests("en");
+  const profile={days:28,minimum:5,review_minimum:10,comparable:0,departures:0,
+    samples:0,sessions:2,session_kwh:20,efficiency_pct:null,active_w:null,low_w:null,
+    high_w:null,learned:false,review:false};
+  const empty=render({...config,profile});
+  expect(empty).toContain("How smart is our charging?");
+  expect(empty).not.toContain("Export ↑");
+  expect(empty).not.toContain("Same cost");
+  expect(render({...config,profile:{...profile,scope_known:false}})).toContain("Comparison paused");
+  expect(render({...config,declared:false,profile})).not.toContain("How smart is our charging?");
+  const evaluation={confirmed:1,below:0,unknown:0,compared:1,cheaper:0,dearer:0,
+    measured_cents:380,planned_cents:380,excluded:{}};
+  const trial={...config,export_available:true,profile:{...profile,comparable:1,departures:1,evaluation}};
+  expect(render(trial)).toContain("Export ↑");
+  expect(render(trial)).toContain("Same cost");
+  evaluation.planned_cents=410;
+  expect(render(trial)).toContain("0.30 more");
+  evaluation.planned_cents=360;
+  expect(render(trial)).toContain("0.20 less");
+});
+
+test("a missed charge shows a single route to readings",()=>{
+  setLangForTests("nl");
+  const capture={code:"started",summary:{nl:"Laden",en:"Already charging"},guide:{nl:"Geen plan",en:"No trial"}};
+  const profile={days:28,minimum:5,review_minimum:10,comparable:0,departures:0,samples:0,
+    sessions:2,session_kwh:20,efficiency_pct:null,active_w:null,low_w:null,high_w:null,
+    learned:false,review:false};
+  const html=render({...config,capture,profile});
+  expect(html).toContain("Laden al begonnen");
+  expect(html.match(/Bekijk meetgegevens/g)).toHaveLength(1);
+});

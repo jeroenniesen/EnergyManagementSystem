@@ -35,3 +35,21 @@ EMS vervangt in de P1-meting alleen het vermogen van de aparte autometer door da
 De vergelijking gaat over laadtijden. Bij maximaal 5% verschil in kWh rekenen we met de kleinste hoeveelheid en verlagen we het grotere laadprofiel naar verhouding. We berekenen elk tijdvak opnieuw inclusief de overgang van teruglevering naar afname. Bij een groter verschil tonen we alleen beide hoeveelheden. In werkelijkheid zou de thuisbatterij zelf anders kunnen reageren.
 
 Controleer de eerste vergelijkbare vertrekken. Zowel een duurdere als een goedkopere uitkomst is mogelijk. Kies een vertrek om de laadstart, energie, zonnestroom of de reden voor uitsluiting te zien. Verouderde gegevens, een losgenomen kabel, een gewijzigd doel, laadtijden buiten de bekende netgrens of onvoldoende overeenstemming tussen meters of geladen hoeveelheden kunnen een vergelijking blokkeren. Bij ontbrekende meetgegevens blijft het gewone laadadvies zelfstandig werken.
+
+## Hoe slim laden we?
+
+Open **Auto → Terugblik** en kies zo nodig **Recente vertrekken**. De kaart vergelijkt de afgelopen 28 dagen. De periodekeuze onder de kaart filtert de lijst met ritten. De kaart en export houden altijd dezelfde periode van 28 dagen aan.
+
+- Tik op **Vergelijkbare vertrekken** om te zien bij hoeveel ritten de laatste accustand het doel bevestigt. De meting moet in de laatste 15 minuten voor vertrek vallen, tot en met het vertrekmoment.
+- Tik op **Profielmetingen** om te zien hoeveel laadbeurten bruikbaar zijn voor het inschatten van laadvermogen en rendement. Bij 5 profielmetingen en 10 vergelijkbare vertrekken kun je de proef beoordelen. Tibber blijft het laden regelen.
+- **Vergelijk de kosten** toont de geschatte netkosten voor huis en auto bij hetzelfde laadvolume. Zonder vergelijkbare vertrekken zie je hoe je de metingen controleert.
+
+### Eén ZIP om zelf na te rekenen
+
+Gebruik op het thuisnetwerk een account met bedieningsrechten. Kies **Exporteer → Download ZIP** op het web of tik op het deelicoon op de kaart en kies **Bewaar ZIP** op iOS. Kies zelf waar je het bestand bewaart. De export loopt via de lokale EMS-server. Laadtijden en verbruik kunnen je dagritme verraden.
+
+Open `vertrekken.csv` in Excel of Numbers met een puntkomma als scheidingsteken en een decimale komma. Filter op `comparable = 1` en tel `difference_eur` op. Een positief totaal betekent dat het proefplan volgens de simulatie goedkoper was. Kijk voor uitgesloten vertrekken naar `reason` en `departure_status`. Lege bedragen blijven buiten de som.
+
+In `laadsessies.csv` staan ook afgeronde sessies waarvoor geen proefplan bestond. In `kwartieren.csv` vind je de beschikbare details per vertrek. Als `quarter_count` nul is, ontbreken deze details. EMS vult ze achteraf niet in. De tijden in de bestanden staan in UTC.
+
+Met `validatie.json` kun je de opgeslagen laadvensters, aannames, metingen en uitkomsten controleren. Voor een volledige herhaling van de oorspronkelijke optimalisatie ontbreken onder meer de toenmalige prognoses. In `LEESMIJ.txt` staat hoe je de kolommen en uitsluitingen leest.

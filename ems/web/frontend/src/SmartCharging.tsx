@@ -1,0 +1,127 @@
+import { useState } from "react";
+import { apiFetch } from "./auth";
+import { locale, tr } from "./i18n";
+import type { Parallel } from "./CarTrial";
+import { CustomRide } from "./PersonalArt";
+import vehicle from "./vehicle.svg?raw";
+import "./vehicle.css";
+import "./smartCharging.css";
+
+// The mounted trip scene already owns the unprefixed SVG ids.
+const reviewVehicle = vehicle.replace(/(id="|url\(#|href="#)([\w-]+)/g, "$1ic-$2");
+type Profile = NonNullable<Parallel["profile"]>;
+type Page = "home" | "cost" | "profile" | "departure" | "export";
+const euros = (c: number) => (c / 100).toLocaleString(locale(), { style: "currency", currency: "EUR" });
+
+function Download({profile: p}: {profile: Profile}) {
+  const [status, set] = useState<"idle"|"busy"|"failed"|"sent">("idle");
+  async function download() {
+    set("busy");
+    try {
+      const response = await apiFetch("/api/car/trial-export", {cache: "no-store"});
+      if (!response.ok || response.headers.get("content-type") !== "application/zip") throw Error();
+      const zip = await response.blob();
+      if (!zip.size) throw Error();
+      const link = document.createElement("a");
+      link.download = "EMS-laadproef.zip";
+      link.href = URL.createObjectURL(zip);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      set("sent");
+    } catch { set("failed"); }
+  }
+  return <>
+    <p>{p.days} {tr("dagen · alles in één ZIP","days · one ZIP file")}</p>
+    <div><b>CSV</b> · {p.sessions} {tr("laadbeurten","sessions")} · {p.departures} {tr("vertrekken","departures")}<br/>
+      <small>{tr("Inclusief beschikbare kwartiermetingen en tarieven.","Includes available interval readings and rates.")}</small></div>
+    <div><b>JSON</b> · {tr("Proefplannen en uitkomsten","Trial plans and results")}<br/>
+      <b>TXT</b> · {tr("Leeswijzer","Reading guide")}</div>
+    <small>{tr("Laadtijden en verbruik kunnen laten zien wanneer je thuis bent. Deel bewust.","Charging times and usage can reveal when you are home. Share with care.")}</small>
+    <button className="smart-primary" type="button" disabled={status==="busy"} onClick={download}>
+      {status==="busy" ? tr("ZIP maken…","Preparing ZIP…") : tr("Download ZIP","Download ZIP")}</button>
+    <span role="status">{status==="failed" ? tr("Download mislukt. Controleer je verbinding en toegang en probeer opnieuw.","Download failed. Check your connection and permissions and try again.") :
+      status==="sent" ? tr("Download gestart.","Download started.") : ""}</span>
+  </>;
+}
+
+function Counter({label, count, goal, onClick}: {label:string; count:number; goal:number; onClick:()=>void}) {
+  return <button type="button" className="smart-counter" onClick={onClick}>
+    <span className="ride-between">{label}<b>{count} / {goal} ›</b></span>
+    <span className="smart-track" aria-hidden>{Array.from({length: Math.min(goal, 30)}, (_,i) =>
+      <i key={i} className={count>i?"filled":""}/>)}</span>
+  </button>;
+}
+
+export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; profile:Profile; readings:()=>void}) {
+  const [page, show] = useState<Page>("home");
+  const r = p.evaluation;
+  const known = p.scope_known !== false;
+  const delta = known && r && r.compared>0 && r.measured_cents!=null && r.planned_cents!=null ?
+    r.measured_cents-r.planned_cents : null;
+  const guide=trial.capture?.guide[locale().startsWith("nl")?"nl":"en"];
+  const missed = ["unseen","started","ended"].includes(trial.capture?.code??"");
+  const heading = !known ? tr("Vergelijking gepauzeerd","Comparison paused") :
+    trial.tracking ? tr("Proefplan vastgelegd","Trial plan saved") :
+    missed ? tr("Laden al begonnen","Charging already started") : tr("We leren je auto kennen","Learning about your car");
+  const count = (name:string, value:number|string) => <div className="ride-between"><span>{name}</span><b>{value}</b></div>;
+  const departure = tr("Vergelijkbare vertrekken","Comparable departures");
+  const samples = tr("Profielmetingen","Profile readings");
+  return <section className="smart" aria-label={tr("Hoe slim laden we?","How smart is our charging?")}>
+    <div className="ride-between"><small>{tr("Tibber regelt het laden","Tibber controls charging")}</small>
+      {trial.export_available && <button type="button" aria-expanded={page==="export"} onClick={()=>show(page==="export"?"home":"export")}>
+        {tr("Exporteer","Export")} ↑</button>}</div>
+    <div className="ride">
+      <div className="ride-hero">
+        <div className="ride-between"><h3>{tr("Hoe slim laden we?","How smart is our charging?")}</h3><small>{p.days} {tr("dagen","days")}</small></div>
+        <strong className={delta===null?"":delta>0?"lower":delta<0?"higher":""}>
+          {delta===null ? heading : delta===0 ? tr("Gelijke kosten","Same cost") :
+            euros(Math.abs(delta)) + (delta>0 ? tr(" lager"," less") : tr(" hoger"," more"))}</strong>
+        <p>{delta!==null ? tr("Geschatte netkosten voor huis en auto met het proefplan vergeleken met hoe je auto laadde.","Estimated grid costs for home and car with the trial plan compared with measured charging.") :
+          !known ? tr("We kunnen je auto en laadpaal nog niet aan dezelfde installatie koppelen.","We cannot yet match your car and charger to this installation.") :
+          guide ?? tr("Alleen plannen van vóór het laden tellen mee.","Only plans saved before charging count.")}</p>
+        <div className="scene" data-sky="night" aria-hidden><CustomRide original={reviewVehicle}/></div>
+      </div>
+      <div className="ride-track smart-content" aria-live="polite">
+        {page!=="home" && <button type="button" className="smart-back" onClick={()=>show("home")}>‹ {tr("Terug","Back")}</button>}
+        {page==="home" && <>
+          <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review ?
+            tr("Genoeg metingen","Enough readings") : delta===null ? tr("Nog aan het meten","Collecting readings") :
+            tr("Voorlopige vergelijking","Preliminary comparison")}</h3>
+          {r && delta!==null && <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper} / {r.compared} {tr("vertrekken","departures")} · {r.dearer}× {tr("duurder","more expensive")}</p>}
+          {known && <>
+            <Counter label={departure} count={p.comparable} goal={p.review_minimum} onClick={()=>show("departure")}/>
+            <Counter label={samples} count={p.samples} goal={p.minimum} onClick={()=>show("profile")}/>
+          </>}
+          <button type="button" className="smart-primary" onClick={()=>delta!==null ? show("cost") : readings()}>
+            {delta!==null ? tr("Vergelijk de kosten","Compare costs") : tr("Bekijk meetgegevens","View readings")} →</button>
+        </>}
+        {page==="departure" && <>
+          <h3>{departure}</h3>
+          {r && <>{count(tr("Doel bevestigd","Target confirmed"),r.confirmed)}
+            {count(tr("Onder doel","Below target"),r.below)}{count(tr("Onbekend","Unknown"),r.unknown)}</>}
+          {count(tr("Uitgesloten","Excluded"),p.departures-p.comparable)}
+          <small>{tr("De laatste accustand in de 15 minuten voor vertrek moet het doel bevestigen. Ook tarieven, laadvolume en metingen moeten kloppen.","The last reading within 15 minutes of departure must confirm the target. Rates, volume and readings must also match.")}</small>
+          <button type="button" onClick={readings}>{tr("Bekijk meetgegevens","View readings")} ›</button>
+        </>}
+        {page==="profile" && <>
+          <h3>{samples}</h3>
+          {count(tr("Afgeronde laadbeurten","Completed sessions"),p.sessions)}
+          {count(tr("Bruikbare metingen","Usable readings"),p.samples)}
+          <p>{tr("Een vergelijkbaar vertrek met minstens 10 procentpunt extra lading, voldoende actieve laadtijd en een betrouwbaar rendement.","A comparable departure with at least 10 percentage points gained, sufficient active charging and reliable efficiency.")}</p>
+          <button type="button" onClick={readings}>{tr("Bekijk meetgegevens","View readings")} ›</button>
+        </>}
+        {page==="cost" && delta===null && <p>{tr("Nog geen kostenvergelijking","No cost comparison yet")}</p>}
+        {page==="cost" && r && delta!==null && <>
+          <h3>{tr("Netkosten","Grid costs")}</h3>
+          {count(tr("Gemeten laadpatroon","Measured charging"),euros(r.measured_cents!))}
+          {count(tr("EMS-proefplan","EMS trial plan"),euros(r.planned_cents!))}
+          <p>{tr("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.","Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown.")}</p>
+          <button type="button" onClick={()=>show("departure")}>{tr("Welke ritten tellen mee?","Which departures count?")} ›</button>
+        </>}
+        {page==="export" && trial.export_available && <Download profile={p}/>}
+      </div>
+    </div>
+  </section>;
+}

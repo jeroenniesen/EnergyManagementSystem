@@ -2317,6 +2317,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let code: String
         public let summary, guide: InstallationCheck.Copy
     }
+    public var exportAvailable: Bool?
     public var capture: Capture?
     public let profile: Profile?
     public func history(days: Int) -> [Session] {

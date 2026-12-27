@@ -1,3 +1,4 @@
+import { SmartCharging } from "./SmartCharging";
 import { useState } from "react";
 import { locale, tr } from "./i18n";
 import type { CarPlanResp } from "./CarCard";
@@ -46,6 +47,7 @@ type Profile = {
 };
 type Copy = {nl:string; en:string};
 export type Parallel = {
+  export_available?: boolean;
   capture?: {code:string; summary:Copy; guide:Copy};
   profile?:Profile;
   active?:Active|null;
@@ -176,12 +178,12 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
   if(frozen) return p.active?<Preview key={p.active.start} plan={p.active} when={when}/>:null;
   const wins=comparable.filter(r=>r.measured_eur!>r.planned_eur!).length;
   return <section className="ev-trial" aria-label={tr("Laadproef","Charging trial")}>
-    <div className="ride-between">
+    {!(page===1 && p.profile && !one) && <div className="ride-between">
       <strong>{links?tr("Koppelingen","Connections"):tr("Vergelijk met Tibber","Compare with Tibber")}</strong>
       {!page && <button type="button" aria-expanded={links} onClick={()=>setTab(links?0:2)}>{links?tr("Terug","Back"):tr("Koppelen","Connect")}</button>}
-    </div>
+    </div>}
     {p.declared && <>
-      <small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>
+      {!(tab===0 && p.profile && !one) && <small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>}
       {!page && <Choices labels={[tr("Terugblik","History"),tr("Proefplan","Trial plan"),tr("Meetgegevens","Readings")]} index={tab} select={setTab}/>}
     </>}
     {p.declared && tab===1 ? p.active ? <Preview key={p.active.start} plan={p.active} when={when}/> :
@@ -211,10 +213,11 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {(one??p.sessions[0]) && <Meters row={one??p.sessions[0]} when={when} label={c?.label}/>}
       {settings && <button type="button" onClick={settings}>{tr("Auto-instellingen","Car settings")}</button>}
     </> : <>
-      {p.declared && !p.sessions.length && ["started","unseen","ended"].includes(p.capture?.code??"") ? <>
+      {p.declared && p.profile && !one && <SmartCharging trial={p} profile={p.profile} readings={()=>setTab(2)}/>}
+      {!p.profile && p.declared && !p.sessions.length && ["started","unseen","ended"].includes(p.capture?.code??"") ? <>
         <p>{tr("Alleen vooraf vastgelegde plannen tellen mee.","Only plans saved before charging count.")}</p>
         <button type="button" onClick={()=>setTab(2)}>{tr("Bekijk meetgegevens","View readings")}</button>
-      </> : p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
+      </> : !p.profile && p.declared && !p.sessions.length && <><strong>{tr("Nog geen vergelijking","No comparison yet")}</strong>
         <p>{tr("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.","After departure, see when your car charged and when EMS would have charged.")}</p>
         <button onClick={()=>setTab(1)}>{tr("Bekijk proefplan","View trial plan")}</button></>}
       {p.profile && p.sessions.length>0 && <>

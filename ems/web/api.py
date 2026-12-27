@@ -2542,9 +2542,11 @@ def create_app(
                         # nothing regresses. Writes always gated; reads gated when web.require_auth.
                         if _effective_web_token() is not None:
                             is_write = is_write_method and path in _WRITE_API_PATHS
-                            if (is_write or _read_auth_required()) and not _authorized(
-                                Request(scope)
-                            ):
+                            if path in ("/api/car/plan", "/api/car/trial-export"):
+                                scope["trial_legacy_authorized"] = _authorized(Request(scope))
+                            protected = (is_write or _read_auth_required()
+                                         or path == "/api/car/trial-export")
+                            if protected and not _authorized(Request(scope)):
                                 await _auth_error()(scope, receive, send)
                                 return
                     else:

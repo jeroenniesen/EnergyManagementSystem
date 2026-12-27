@@ -466,6 +466,11 @@ def test_receipt_requires_operate_permission(tmp_path, role, visible, monkeypatc
         (row,) = payload["parallel"]["sessions"]
         assert ("profile" in payload["parallel"]) == visible
         assert ("capture" in payload["parallel"]) == visible
+        assert bool(payload["parallel"].get("export_available")) == visible
+        download = client.get(
+            "/api/car/trial-export", headers={"Authorization": f"Bearer {login.json()['token']}"}
+        )
+        assert download.status_code == (200 if visible else 403)
         if visible:
             assert "evaluation" in payload["parallel"]["profile"]
         assert ("receipt" in row) == visible
