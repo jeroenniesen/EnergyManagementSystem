@@ -84,3 +84,14 @@ def test_export_requires_operator_and_matches_card(tmp_path, monkeypatch):
         assert response.headers["content-type"] == "application/zip"
         with zipfile.ZipFile(io.BytesIO(response.content)) as bundle:
             assert json.loads(bundle.read("validatie.json"))["profile"] == card["profile"]
+
+        # An inconsistent archive must not offer a download or return a partial ZIP.
+        def unavailable(_parallel):
+            raise ValueError("Incomplete trial archive")
+
+        monkeypatch.setattr("ems.charging_review.evaluate", unavailable)
+        monkeypatch.setattr("ems.trial_export.evaluate", unavailable)
+        card = client.get("/api/car/plan").json()["parallel"]
+        assert not card["export_available"]
+        assert "evaluation" not in card["profile"]
+        assert client.get(PATH).status_code == 409

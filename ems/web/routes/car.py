@@ -318,8 +318,11 @@ def build_router(ctx: AppContext) -> APIRouter:
         now = datetime.now(UTC)
         scope = installation(ctx, monitor)
         # Take one coherent snapshot without yielding or touching the live devices.
-        data = snapshot(trial, monitor, scope, now, str(ctx.site_tz))
-        content = await asyncio.to_thread(build_trial_zip, data)
+        try:
+            data = snapshot(trial, monitor, scope, now, str(ctx.site_tz))
+            content = await asyncio.to_thread(build_trial_zip, data)
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            raise HTTPException(409, "Trial data unavailable") from None
         return Response(content, media_type="application/zip", headers={
             "Content-Disposition": 'attachment; filename="EMS-laadproef.zip"',
             "Cache-Control": "private, no-store",
@@ -403,11 +406,13 @@ def build_router(ctx: AppContext) -> APIRouter:
 
             parallel = result.get("parallel")
             if parallel and parallel.get("profile"):
-                parallel["export_available"] = can_export_trial(request)
                 try:
                     parallel["profile"] = {**parallel["profile"], "evaluation": evaluate(parallel)}
                 except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                    parallel["export_available"] = False
                     logging.getLogger(__name__).warning("EV charging review unavailable")
+                else:
+                    parallel["export_available"] = can_export_trial(request)
 
             if parallel and declared:
                 from ems import trial_capture
