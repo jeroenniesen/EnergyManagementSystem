@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 
 from ems.charge_profile import MAX_RECORDS, active_median, installation, profile
 from ems.charger_monitor import MAX_AGE
+from ems.charging_review import assessment
 from ems.household_review import STEP, floor, stamp, valid
 from ems.trial_evidence import (
     Assumptions,
@@ -151,9 +152,10 @@ def score(run, rows, delivered_wh):
     """
     start, end = run["start"], stamp(run["departure"])
     points = [(stamp(r["ts"]), r) for r in rows]
-    if not points or not start <= points[0][0] <= start + GAP:
+    # Use the same forward-held samples at the boundary as in the rest of
+    # the session. A later reading must never be projected back to plug-in.
+    if not points or points[0][0] > start:
         return result(run, "gap")
-    points[0] = (start, points[0][1])
     points.append((end, None))
     windows = run["windows"]
     intervals = []
@@ -165,8 +167,12 @@ def score(run, rows, delivered_wh):
     first = None
     cursor = 0
     for (a, row), (b, _) in zip(points, points[1:], strict=False):
+        if a >= b:
+            return result(run, "gap")
+        if b <= start:
+            continue
         if (
-            not timedelta(0) < b - a <= GAP
+            b - a > GAP
             or b > end
             or not all(
                 valid(row.get(k))
@@ -175,8 +181,12 @@ def score(run, rows, delivered_wh):
         ):
             return result(run, "gap")
         car = row["ev_power_w"]
-        if car < 0:
+        if car < 0 or (a < start and car > 150):
             return result(run, "gap")
+        if a < start:
+            # At capture the charger was waiting. Keep any earlier idle draw
+            # in household demand, never in the car's delivered energy.
+            a, car = start, 0
         powers.append((car, (b - a).total_seconds()))
         if car > 150 and run.get("level_at") and b > run["level_at"]:
             charged_after_reading = True
@@ -353,7 +363,12 @@ class ParallelTrial:
             row = r.copy()
             origin = row.pop("installation", None)
             if now is not None:
-                row["age_days"] = (now - stamp(row["departure"])).days
+                deadline = stamp(row["departure"])
+                row["age_days"] = (now - deadline).days
+                # Revalidate historical rows on a copy so all clients, including
+                # older ones using only reason, exclude unconfirmed comparisons.
+                status, row["reason"] = assessment(row, deadline)
+                row["departure_status"] = status
                 row["matched"] = bool(origin and origin == scope)
             details = review and archive and row.get("matched")
             if not details:
@@ -530,7 +545,7 @@ class ParallelTrial:
         else:
             plug_start = getattr(getattr(monitor, "log", None), "start", None)
             rows = await ctx.store.raw_between(
-                run["start"].isoformat(), end.isoformat(), limit=130000
+                (run["start"] - GAP).isoformat(), end.isoformat(), limit=130000
             )
             # Capacity is covered by the run fingerprint, including after a restart.
             run["capacity_kwh"] = settings.get("ev.battery_kwh")

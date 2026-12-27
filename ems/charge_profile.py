@@ -3,6 +3,7 @@
 from datetime import timedelta
 from statistics import median
 
+from ems.charging_review import assessment, usable_sample
 from ems.household_review import stamp
 from ems.trial_evidence import fingerprint
 
@@ -71,32 +72,20 @@ def active_median(intervals):
 
 
 def profile(records, now, scope, archive=()):
-    rows = [
-        r
-        for r in records
-        if scope
-        and r.get("installation") == scope
-        and timedelta(0) <= now - stamp(r["departure"]) < WINDOW
-    ]
-    valid = [
-        r
-        for r in rows
-        if not r.get("reason")
-        and r.get("measured_eur") is not None
-        and r.get("planned_eur") is not None
-        and r.get("level_pct") is not None
-        and r["level_pct"] >= r["target"]
-    ]
-    learning = [
-        r
-        for r in valid
-        # Match the configured efficiency range. An outlier is not a low-power lesson.
-        if 70 <= (r.get("efficiency_pct") or 0) <= 100
-        and r.get("start_pct") is not None
-        and r["level_pct"] - r["start_pct"] >= 10
-        and (r.get("active_w") or 0) > 150
-        and (r.get("charger_kwh") or 0) > 0
-    ]
+    seen = set()
+    valid = []
+    for row in records:
+        if not scope or row.get("installation") != scope:
+            continue
+        deadline = stamp(row["departure"])
+        if not timedelta(0) <= now - deadline < WINDOW:
+            continue
+        if deadline in seen:
+            raise ValueError("Duplicate departure in trial profile")
+        seen.add(deadline)
+        if assessment(row, deadline)[1] is None:
+            valid.append(row)
+    learning = [r for r in valid if usable_sample(r)]
     energy = sum(r["charger_kwh"] for r in learning)
     efficiency = sum(r["charger_kwh"] * r["efficiency_pct"] for r in learning)
     power = [r["active_w"] for r in learning]
@@ -120,7 +109,8 @@ def profile(records, now, scope, archive=()):
         days=WINDOW.days,
         minimum=PROFILE_MIN,
         review_minimum=REVIEW_MIN,
-        departures=len(rows),
+        scope_known=bool(scope),
+        departures=len(seen),
         comparable=comparable,
         samples=len(learning),
         sessions=len(sessions),

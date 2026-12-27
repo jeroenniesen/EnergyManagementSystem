@@ -1683,6 +1683,7 @@ final class DemoModeUITests: XCTestCase {
           "measured_eur":7.6,"planned_eur":7.2,"charger_kwh":38,"measured_kwh":38,"planned_kwh":38,
           "measured_start":"2026-06-27T20:00:00Z","planned_start":"2026-06-28T00:00:00Z",
           "measured_solar":0,"planned_solar":0,"reached":"2026-06-28T04:30:00Z",
+          "departure_status":"confirmed","level_pct":81,"level_at":"2026-06-28T04:55:00Z",
           "measured_windows":[{"start":"2026-06-27T20:00:00Z","end":"2026-06-28T00:00:00Z","solar":false}],
           "planned_windows":[{"start":"2026-06-28T00:00:00Z","end":"2026-06-28T04:00:00Z","solar":false}]}]}
         """#

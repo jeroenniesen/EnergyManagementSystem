@@ -1368,7 +1368,16 @@ private struct RideCard: View {
                         let stamp = departure.formatted(Date.FormatStyle(timeZone: zone).day().month(.abbreviated).hour().minute())
                         Text(stamp + goalText(" · doel ", " · target ") + pct(row.target)).font(.title2.bold())
                     }
-                    if let stamp = row.reached, let reached = ISOTimestamp.parse(stamp),
+                    if let status = row.departureStatus {
+                        Text(departureLabel(status))
+                        if let at = row.levelAt, let level = row.levelPct {
+                            Text(pct(level) + " · " + time(at)).font(.footnote)
+                        }
+                        if let first = row.reached, let at = ISOTimestamp.parse(first), at <= Date(),
+                           let deadline = ISOTimestamp.parse(row.departure) {
+                            Text(firstConfirmationLabel(late: at > deadline) + " · " + time(first)).font(.footnote)
+                        }
+                    } else if let stamp = row.reached, let reached = ISOTimestamp.parse(stamp),
                        let deadline = ISOTimestamp.parse(row.departure) {
                         Text((reached <= deadline ? goalText("Doel op tijd bevestigd", "Target confirmed in time")
                               : goalText("Pas na vertrek bevestigd", "First confirmed after departure")) + " · " + time(stamp))
@@ -2742,6 +2751,13 @@ private struct ChargeProfileView: View {
                 Text(goalText("Voor je profiel", "For your profile") + " · " + wall.formatted()
                      + goalText(" kWh uit de laadpaal → circa ", " kWh from the charger → about ")
                      + pack.formatted() + goalText(" kWh in de accu", " kWh in the battery")).font(.footnote)
+            }
+            if p.scopeKnown == false {
+                Text(goalText("EMS kan de auto en laadpaal nog niet aan dezelfde installatie koppelen. Controleer de installatiecheck.",
+                              "EMS cannot yet match the car and charger to this installation. Open the installation check."))
+            } else if p.sessions > 0 && p.departures == 0 {
+                Text(goalText("Nog geen vertrek met een vooraf vastgelegd plan. Alleen zulke ritten tellen mee voor de vergelijking.",
+                              "No departures with a plan saved before charging yet. Only those trips count towards the comparison."))
             }
             TrialProgress(profile: p)
             if p.departures > p.comparable {

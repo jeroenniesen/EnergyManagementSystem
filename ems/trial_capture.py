@@ -266,4 +266,5 @@ def describe(code, missed=None):
         prev_nl, prev_en, *_ = MESSAGES[missed]
         guide_nl = f"Bij de laatste laadstart · {prev_nl}. {guide_nl}"
         guide_en = f"At the last charging start · {prev_en}. {guide_en}"
-    return dict(code=code, summary=dict(nl=nl, en=en), guide=dict(nl=guide_nl, en=guide_en))
+    return dict(code=code, missed_code=missed, summary=dict(nl=nl, en=en),
+                guide=dict(nl=guide_nl, en=guide_en))

@@ -42,6 +42,10 @@ test("profile counts sessions separately and filters out unrelated or old depart
   expect(render(parallel)).toContain("1 / 1 departures");
   const html=renderToStaticMarkup(<CarTrial page={2} data={{enabled:true,plan:null,soc:null,parallel}}/>);
   expect(html).toContain("3 completed charger sessions");
+  const noScope={...parallel,profile:{...parallel.profile,scope_known:false,departures:0,comparable:0,samples:0}};
+  const unknown=renderToStaticMarkup(<CarTrial page={2} data={{enabled:true,plan:null,soc:null,parallel:noScope}}/>);
+  expect(unknown).toContain("cannot yet match the car and charger");
+  expect(unknown).not.toContain("No departures");
   expect(html).toContain("9.4 kW");
   expect(html).toContain("Waiting for the charger");
   expect(html).toContain("in the battery");
