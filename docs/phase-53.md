@@ -82,3 +82,13 @@ Met twee zonnige dagen gebruikt de tweede variant één fase. Het resterende net
 In **Overstap oefenen** blijft de proef geblokkeerd bij een andere actieve regelaar, ontbrekende meting, onbevestigde begrenzing of ontbrekende controle van Joulo. Kies de situatie met geslaagde controles om een fictieve overdracht en verbindingsuitval te doorlopen. Bij onbekende status mag er geen tweede regelaar starten. De oefening simuleert herstel, bevestigde vrijgave en daarna pas hervatting door de vorige regelaar.
 
 Een echte overstap vraagt afzonderlijke toestemming en bewijs op de installatie. Controleer eerst lokaal onder toezicht onder meer wat er bij stroomuitval, netwerkverlies, een herstart, verlopen toestemming en een blijvende stroomlimiet gebeurt. Een verlopen timer is geen bevestiging van vrijgave. Verifieer de uiteindelijke toestand bij de laadpaal en de regelaar. Een huis zonder auto, laadpaal of actieve proef behoudt de bestaande thuisaccuplanning.
+
+### Ontwerpreview v0.44.0 · Auto → Terugblik
+
+| Taak | Waarneming en risico | Aanpassing | Controle |
+|---|---|---|---|
+| Van weekoverzicht naar vertrek | Een eerdere bevestiging zegt weinig over de laatste accustand. | Behoud de gebeurtenis en gebruik dezelfde laatste tijdige meting voor de week en de proef. | Geautomatiseerde tests voor web, Swift en backend met ontbrekende, lage en tijdige metingen. |
+| De uitkomst begrijpen | Een bedrag kan lijken op een gerealiseerde besparing. | Benoem Tibber als regelaar en toon periode, simulatie, gelijk laadvolume en uitsluitingen. | Browser en zeven simulatorstanden met testgegevens. Kosten en export geopend op telefoon en in boekstand. |
+| Zelf narekenen | Een ontbrekend kwartier of mislukte download kan voor een nulbedrag worden aangezien. | Eén ZIP met leeswijzer, lege velden, aantal kwartieren en een herhaalbare download. | Webtest met geweigerde download en herstel. Bedragen uit testgegevens nagerekend. |
+
+Nog te toetsen bij gebruik thuis zijn de uitleg aan bewoners, het bewaren via Bestanden op een fysiek toestel en de vergelijking met eigen laadsessies. Er waren geen deelnemers aan deze technische controle.
