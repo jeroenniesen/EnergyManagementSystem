@@ -58,7 +58,7 @@ test("comparison selects a departure without issuing commands", async ({ page })
   await page.goto("/");
   await page.getByTestId("nav-car").click();
   const panel = page.locator(".ev-trial");
-  await expect(panel).toContainText("lager met EMS");
+  await expect(panel.locator(".trial-total")).toHaveText("Simulatie · € 1,32 lager in het proefplan");
   page.on("request",r=>{if(r.method()!=="GET"&&r.url().includes("/api/car/")) calls.push(r.url())});
   await panel.locator("summary").click();
   await expect(panel).toContainText("10 kWh");
@@ -68,7 +68,7 @@ test("comparison selects a departure without issuing commands", async ({ page })
   }
   await panel.locator("select").selectOption({index:2});
   await expect(panel).toContainText("Niet meegeteld");
-  await expect(panel).not.toContainText("lager met EMS");
+  await expect(panel.locator(".trial-total")).toHaveCount(0);
   await panel.getByRole("button",{name:"Koppelen"}).click();
   await expect(panel).toContainText("Tibber Data");
   expect(calls).toEqual([]);
