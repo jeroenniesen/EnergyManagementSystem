@@ -128,3 +128,5 @@ class RawSample:
     total_gas_m3: float | None = None
     # Cumulative kWh registers of the meters read fresh this cycle (empty when none report them).
     meter_counters: tuple[MeterCounter, ...] = ()
+    # Optional P1 telemetry for the parallel assessment only. Never carry it forward.
+    phase_current_a: tuple[float, ...] = ()

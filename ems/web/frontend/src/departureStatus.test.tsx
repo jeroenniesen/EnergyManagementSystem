@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CarPlanResp } from "./CarCard";
-import { readiness, DepartureLink } from "./departureStatus";
+import { readiness, DepartureLink, departureTitle } from "./departureStatus";
 import { setLangForTests } from "./i18n";
 import { actionReason, MyDay } from "./MyDay";
 import { Journey } from "./Journey";
@@ -119,4 +119,27 @@ test("the trial keeps the estimated level, goal and Tibber action together",()=>
   expect(render(true)).toContain("Controleer je vertrek in Tibber");
   expect(render(false)).not.toContain("Tibber");
   expect(render(false)).toContain("Controleer de laadkabel");
+});
+
+test("three charges since a manual anchor do not prove readiness", () => {
+  const d = data("met","connected",100);
+  Object.assign(d.soc!, {age_hours:48, added_kwh:44.55, sessions_since_anchor:3});
+  expect(departureTitle("enough", d)).toContain("geschatte accustand");
+  Object.assign(d.soc!, {source:"manual",source_label:"Handmatig"});
+  expect(departureTitle("enough", d)).toContain("geschatte accustand");
+  Object.assign(d.soc!, {source:"tibber",source_label:"Tibber",age_hours:0});
+  expect(departureTitle("enough", d)).toContain("gehaald");
+});
+
+test("a shortfall keeps the Tibber action and removes earlier departure previews", () => {
+  const d = data("shortfall","charging");
+  d.parallel = {source:"tibber",declared:true,meter:true,reader:true,tracking:false,balancing:true,sessions:[]};
+  const plan = d.journey!;
+  plan.simulation = plan.earlier_supported = true;
+  plan.recommended.ready_by = new Date(Date.now()+7200000).toISOString();
+  const text = renderToStaticMarkup(<Journey data={d} plan={plan} canEdit={false} refresh={()=>{}}/>);
+  expect(text).toContain("12 procentpunten tekort");
+  expect(text).toContain("Controleer je vertrek in Tibber");
+  expect(text).not.toContain("eerder vertrek");
+  expect(text).not.toContain("Eerder vertrekken?");
 });

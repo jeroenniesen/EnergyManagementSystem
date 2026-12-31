@@ -6,11 +6,25 @@ public struct HouseholdPlan: Decodable, Sendable {
         public let solarKwh, gridKwh, gridEur, exportEur: Double
     }
 
+    public struct Replay: Decodable, Sendable {
+        public let title: String
+        public let lines: [String]
+    }
+
+    public struct Levels: Decodable, Sendable {
+        public let home, car: Double?
+    }
+
     public struct Moment: Decodable, Sendable, Identifiable {
         public let at, date, time, day, end, title, why, action: String
         public let houseW, solarW, carW: Double
         public let batteryW, price, homePct, carPct, carEnd, homeEnd: Double?
         public private(set) var until: String?
+        public private(set) var levels: [String: Levels]?
+        public func levels(at instant: String?) -> Levels? {
+            guard let instant, let date = ISOTimestamp.parse(instant) else { return nil }
+            return levels?.first { ISOTimestamp.parse($0.key) == date }?.value
+        }
         public private(set) var charge: Charge?
         public var id: String { at }
     }
@@ -73,6 +87,8 @@ public struct HouseholdPlan: Decodable, Sendable {
         }
     }
 
+    public private(set) var zone: String?
+    public private(set) var replay: Replay?
     public private(set) var tibber: Bool?
     public let plans: [Option]
     public let target, homeTarget: Double?

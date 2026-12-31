@@ -147,6 +147,8 @@ async def gather_car_plan(
             "next_trip_supported": ctx.store is not None,
         }
 
+    soc = soc | {"estimated": soc.get("source") in (None, "manual")}
+
     # --- weekly schedule → concrete, tz-aware deadlines (empty ⇒ prompt to set a schedule) ---
     schedule = parse_schedule(s.get("ev.schedule"))
     deadlines = materialize_deadlines(schedule, now, ctx.site_tz)

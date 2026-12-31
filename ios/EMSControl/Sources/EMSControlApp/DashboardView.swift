@@ -1801,7 +1801,7 @@ private struct SalderingCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup(isExpanded: $showsDetails) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let tax = change.energyTaxEurPerKwh {
+                    if change.exportModel != "fixed", let tax = change.energyTaxEurPerKwh {
                         Text("Energy tax taken off the export value: \(perKwh(tax, digits: 4)) per kWh.")
                     }
                     if let fee = change.exportFeeEurPerKwh, fee > 0 {
@@ -1841,15 +1841,19 @@ private struct SalderingCard: View {
     }
 
     private var message: String {
+        if change.exportModel == "fixed" {
+            return goalText("EMS rekent met een vaste terugleververgoeding. Controleer het bedrag op het web bij Instellingen → Energiecontract.",
+                            "EMS uses a fixed export tariff. Check the amount on the web in Settings → Energy contract.")
+        }
         switch change.phase {
         case .switched:
-            return String(localized: "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.")
+            return String(localized: "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it on the web in Settings → Energy contract.")
         case .ended:
-            return String(localized: "We already used the new export value. Nothing changes.")
+            return String(localized: "We already used the new export value.")
         default:
             return change.willSwitch == true
-                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power. You don't need to do anything.")
-                : String(localized: "We already value export the way it works after 1 January. Nothing to do.")
+                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power.")
+                : String(localized: "We already value export the way it works after 1 January.")
         }
     }
 

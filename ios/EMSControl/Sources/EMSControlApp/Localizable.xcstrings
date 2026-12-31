@@ -8356,42 +8356,42 @@
         }
       }
     },
-    "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it in the web Settings.": {
+    "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it on the web in Settings → Energy contract.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sinds 1 januari levert teruggeleverde stroom minder op. We rekenen daarom met de beursprijs en houden je zonnestroom vaker zelf. Krijg je een vaste vergoeding per kWh? Kies die bij Instellingen op het web."
+            "value": "Sinds 1 januari levert teruggeleverde stroom minder op. We rekenen daarom met de beursprijs en houden je zonnestroom vaker zelf. Krijg je een vaste vergoeding per kWh? Kies die op het web bij Instellingen → Energiecontract."
           }
         }
       }
     },
-    "We already used the new export value. Nothing changes.": {
+    "We already used the new export value.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "We rekenden al met de nieuwe terugleverwaarde. Er verandert niets."
+            "value": "We rekenden al met de nieuwe terugleverwaarde."
           }
         }
       }
     },
-    "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power. You don't need to do anything.": {
+    "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tot 1 januari levert teruggeleverde stroom net zoveel op als stroom van het net. Daarna krijg je ongeveer de beursprijs. We stappen op 1 januari vanzelf over en gebruiken je zonnestroom dan vaker zelf. Je hoeft niets te doen."
+            "value": "Tot 1 januari levert teruggeleverde stroom net zoveel op als stroom van het net. Daarna krijg je ongeveer de beursprijs. We stappen op 1 januari vanzelf over en gebruiken je zonnestroom dan vaker zelf."
           }
         }
       }
     },
-    "We already value export the way it works after 1 January. Nothing to do.": {
+    "We already value export the way it works after 1 January.": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "We rekenen al met de terugleverwaarde van na 1 januari. Je hoeft niets te doen."
+            "value": "We rekenen al met de terugleverwaarde van na 1 januari."
           }
         }
       }

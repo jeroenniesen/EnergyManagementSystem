@@ -48,7 +48,8 @@ describe("export model confirmation banner (#341)", () => {
     expect(open).toContain("export-model-saldering");
     expect(open).toContain("export-model-from2027");
     expect(open).toContain("export-model-fixed");
-    expect(open).toContain("Saldering stopt op 1 januari 2027");
+    expect(open).toContain("Hoe rekenen we je teruglevering?");
+    expect(open).toContain("Weet ik nog niet");
     expect(open).not.toContain("€");
     const closed = renderToStaticMarkup(createElement(ExportModelConfirmBanner, {
       values: { exportPriceModel: "net_metering", exportModelConfirmed: true },

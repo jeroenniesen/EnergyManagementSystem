@@ -8,6 +8,7 @@ import type { Channel, Flows } from "./energyFlow";
 import "./householdPlan.css";
 
 type Moment = {
+  levels?:Record<string,{home:number|null;car:number|null}>;
   at: string; until?: string; date: string; time: string; end: string; day: string;
   title: string; why: string; action: string;
   house_w: number; solar_w: number; battery_w: number|null; car_w: number;
@@ -36,6 +37,8 @@ type Option = {
   solar_kwh: number|null; grid_kwh: number|null; events: Moment[];
 };
 export type Trial = {
+  zone?: string;
+  replay?: {title:string; lines:string[]};
   tibber?: boolean; as_of: string; provisional: boolean; caution?: string|null; plans: Option[];
   target: number|null; due: string|null; home_target: number|null; battery_due: string|null;
 };
@@ -99,6 +102,11 @@ export function HouseholdPlan({trial,unavailable,initialTime}:{initialTime?:numb
   const match=events.find(e=>Date.parse(e.at)===Date.parse(instant)) ??
     events.find(e=>e.until && Date.parse(e.at)<=Date.parse(instant) && Date.parse(instant)<Date.parse(e.until));
   const selected=match ?? events[0];
+  const inside = !!match && Date.parse(match.at) !== Date.parse(instant);
+  const point = inside ? Object.entries(selected.levels ?? {}).find(([at])=>Date.parse(at)===Date.parse(instant))?.[1] : undefined;
+  const clock = inside && trial.zone ? new Date(instant).toLocaleTimeString(locale(), {
+    timeZone: trial.zone, hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+  }) : selected.time;
   const days=events.filter((e,i)=>!i||e.date!==events[i-1].date);
   const flows=projectedFlow(selected);
   const page=events.filter(e=>e.date===selected.date);
@@ -122,7 +130,7 @@ export function HouseholdPlan({trial,unavailable,initialTime}:{initialTime?:numb
     {trial.provisional&&<p>{trial.caution??tr("Voorlopig advies.","Provisional advice.")}</p>}
     {detail==="cost"&&<div className="hp-compare">
       <b>{tr("Laadkosten auto inclusief gemiste teruglevering","Car charging cost including forgone exports")}</b>
-      {trial.plans.map(p=><button key={p.mode} aria-pressed={plan===p} onClick={()=>{choose(p.mode);select(p.events[0])}}>
+      {trial.plans.map(p=><button key={p.mode} aria-pressed={plan===p} onClick={()=>{choose(p.mode);show(null)}}>
         <span>{p.title}<small>{p.detail}</small></span><strong>{money(p.cost)}</strong>
       </button>)}
       <small>{tr("Een keuze verandert alleen deze proef.","Your selection only changes this preview.")}</small>
@@ -130,12 +138,14 @@ export function HouseholdPlan({trial,unavailable,initialTime}:{initialTime?:numb
     <div className="hp-pair">
       <div className="hp-house power-map" data-motion="true">
         <div className="bd-between">
-          <b>{plan.title} · {selected.time}</b>
+          <b>{plan.title} · {clock}</b>
           <button style={{visibility:first?"hidden":"visible"}} onClick={()=>select(events[0])}>{tr("Terug naar nu","Back to now")}</button>
         </div>
+        {inside && <small>{tr("Gemiddeld vermogen", "Average power")} · {selected.time} – {selected.end}
+          {!point && tr(" · Accustanden bij begin blok"," · Battery levels at start of interval")}</small>}
         <div aria-live="polite" className="hp-choice"><h3>{selected.title}</h3><p>{selected.why}</p></div>
         <div className="flow-scene">
-          <HouseDrawing flows={flows} time={Date.parse(selected.at)} includeCar={trial.target!=null}/>
+          <HouseDrawing flows={flows} time={Date.parse(inside ? instant : selected.at)} includeCar={trial.target!=null}/>
           {channels.filter(c=>c.key!=="car"||trial.target!=null).map(({key,icon,color})=>
             <button key={key} className={"flow-pin flow-"+key} aria-pressed={detail===key}
               onClick={()=>show(detail===key?null:key)}>
@@ -144,14 +154,18 @@ export function HouseholdPlan({trial,unavailable,initialTime}:{initialTime?:numb
             </button>)}
         </div>
         <div className="hp-levels">
-          <Level name={tr("Thuis","Home")} value={selected.home_pct} target={trial.home_target}/>
-          {trial.target!=null&&<Level name={tr("Auto","Car")} value={selected.car_pct} target={trial.target}/>}
+          <Level name={tr("Thuis","Home")} value={point ? point.home : selected.home_pct} target={trial.home_target}/>
+          {trial.target!=null&&<Level name={tr("Auto","Car")} value={point ? point.car : selected.car_pct} target={trial.target}/>}
         </div>
         {detail&&detail!=="cost"&&detail!=="why"&&<p>{label(detail,flows[detail])} · {power(flows[detail])} · {tr("verwacht tot","expected until")} {selected.end}</p>}
       </div>
       <div className="hp-story">
         <div className="bd-between"><h3>{tr("Je planning","Your timeline")}</h3>
           <button aria-expanded={detail==="why"} onClick={()=>show(detail==="why"?null:"why")}>{tr("Waarom?","Why?")}</button></div>
+        {trial.replay && <details className="hp-info" data-testid="parallel-replay">
+          <summary>{trial.replay.title}</summary>
+          {trial.replay.lines.map(line=><p key={line}>{line}</p>)}
+        </details>}
         <DayCharge day={plan.outlook?.days[selected.date]}/>
         {plan.outlook&&<small>{plan.outlook.title}</small>}
         {detail==="why"&&<div className="hp-info">

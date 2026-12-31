@@ -193,11 +193,13 @@ def test_actual_car_api_selects_only_one_source_and_manual_remains(monkeypatch, 
             if data.get("soc"):
                 break
         assert data["soc"]["source_label"] == "Tibber"
+        assert data["soc"]["estimated"] is False
         assert data["plan"]["soc"] == 62
         assert calls == ["one"]
         c.post("/api/car/soc", json={"pct": 25})
         assert c.get("/api/car/plan").json()["soc"]["soc_pct"] == 25
         c.post("/api/settings", json={"ev.soc_source": "manual"})
+        assert c.get("/api/car/plan").json()["soc"]["estimated"] is True
         assert c.get("/api/car/plan").json()["soc"]["soc_pct"] == 25
 
 

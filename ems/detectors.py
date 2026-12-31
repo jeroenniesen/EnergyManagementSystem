@@ -223,10 +223,33 @@ def ev_plug_in_reminder(
     }
 
 
+def projected_level_at(projection: dict, deadline: datetime) -> float | None:
+    """Estimate at the deadline from the adjacent boundary levels, including partial slots."""
+    deadline = deadline.astimezone(UTC)
+    cursor = projection["now"].astimezone(UTC)
+    level = projection.get("current_soc")
+    for slot in projection["projected"]:
+        start = slot.start.astimezone(UTC)
+        end = start + SLOT
+        if end <= cursor:
+            continue
+        if start > cursor or deadline < cursor:
+            return None
+        if deadline == end:
+            return slot.soc_pct
+        if deadline < end:
+            if level is None or slot.soc_pct is None:
+                return None
+            return level + (slot.soc_pct - level) * ((deadline - cursor) / (end - cursor))
+        cursor, level = end, slot.soc_pct
+    return None
+
+
 def evening_peak_risk(
     projected_soc_at_peak: float | None,
     needed_soc: float | None,
     confidence_level: str | None,
+    peak_at: datetime | None = None,
     *,
     now: datetime,
 ) -> dict[str, Any] | None:
@@ -242,16 +265,19 @@ def evening_peak_risk(
     if projected_soc_at_peak >= needed_soc - 5.0:
         return None
 
+    when = peak_at.astimezone(now.tzinfo) if peak_at else None
+    if when and when <= now:
+        return None
+    label = when.strftime("Op %d-%m om %H:%M") if when else "Bij de volgende piek"
     return {
         "key": "peak_risk",
-        "title": "Batterij komt vanavond mogelijk tekort",
+        "title": "Thuisaccu komt mogelijk tekort",
         "body": (
-            f"Bij de avondpiek is de batterij naar verwachting {projected_soc_at_peak:.0f}% vol, "
-            f"terwijl {needed_soc:.0f}% nodig is. EMS laadt bij als de prijs het toelaat; je "
-            "hoeft niets te doen. Het reserve-advies staat op het dashboard."
+            f"{label} is de thuisaccu naar verwachting {projected_soc_at_peak:.0f}% vol, "
+            f"terwijl {needed_soc:.0f}% nodig is. Bekijk het reserve-advies op Vandaag."
         ),
         "confidence": confidence_level,
-        "dedupe_key": f"peak_risk:{now.date().isoformat()}",
+        "dedupe_key": f"peak_risk:{(when or now).date().isoformat()}",
     }
 
 

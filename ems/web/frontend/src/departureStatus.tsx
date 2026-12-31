@@ -3,6 +3,11 @@ import { locale, tr } from "./i18n";
 
 export type Readiness = "waiting" | "enough" | "plug" | "check" | "short" | "incomplete" | "planned";
 
+export function estimatedLevel(soc: CarPlanResp["soc"]): boolean {
+  if (!soc || soc.source === "manual") return true;
+  return soc.estimated ?? !(soc.source || soc.source_label);
+}
+
 export function readiness(data: CarPlanResp, fresh: boolean): Readiness | null {
   if (!data.enabled || data.paused_for_away || data.skip_today?.active) return null;
   if (data.soc?.stale || data.needs_anchor || data.soc?.soc_pct == null) return "waiting";
@@ -30,10 +35,15 @@ export function departureTitle(state: Readiness, data: CarPlanResp) {
         ? tr("Wachten op Tibber", "Waiting for Tibber")
         : tr("Controleer je Tibber-koppeling", "Check your Tibber connection");
     }
-    case "enough": return tr("Je vertrekdoel is gehaald", "Departure target reached");
+    case "enough":
+      if (estimatedLevel(data.soc))
+        return (data.soc?.age_hours ?? 24) >= 24
+          ? tr("Controleer de geschatte accustand", "Check the estimated battery level")
+          : tr("Volgens de schatting heb je genoeg", "Estimated to have enough charge");
+      return tr("Je vertrekdoel is gehaald", "Departure target reached");
     case "plug": return tr("Sluit je auto aan", "Plug in your car");
     case "check": return tr("Controleer de laadkabel", "Check the charging cable");
-    case "short": return data.focus==="risk" && data.parallel?.declared ?
+    case "short": return data.parallel?.declared ?
       tr("Ongeveer ", "About ") + Math.floor(plan!.end_pct) +
       tr("% bij vertrek · Controleer je vertrek in Tibber","% at departure · Check departure in Tibber") :
       tr("Ongeveer ", "About ") + Math.floor(plan!.end_pct) + tr("% bij vertrek", "% at departure");

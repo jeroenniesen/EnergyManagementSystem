@@ -41,7 +41,7 @@ export function useForecast(plan:JourneyData) {
   const loading=!!key && response?.key!==key;
   const option=key && response?.key===key ? response.option : undefined;
   const reset=()=>{change(100);shift(0);exclude([]);set(undefined)};
-  return {earlier:minutes,shift,canShift:plan.earlier_supported,deadline:plan.recommended.ready_by,sun,change,away,exclude,variant,loading,option,reset};
+  return {earlier:minutes,shift,canShift:plan.earlier_supported && plan.recommended.status !== "shortfall",deadline:plan.recommended.ready_by,sun,change,away,exclude,variant,loading,option,reset};
 }
 
 export function ForecastControls({forecast:f,day,update,zone,tibber}:{forecast:ReturnType<typeof useForecast>;day?:string;zone?:string;tibber?:boolean;update:()=>void}){

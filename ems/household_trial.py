@@ -125,6 +125,11 @@ def _events(now, zone, projection, inputs, plan, *, priced=False):
                     }
                 )
             else:
+                # Retain exact projected quarter boundaries behind a compact display row.
+                events[-1].setdefault("levels", {})[a.isoformat()] = {
+                    "home": round(level, 1) if level is not None and p else None,
+                    "car": car_pct,
+                }
                 # Show time-weighted averages over the whole selected interval.
                 event = events[-1]
                 share = (end - a) / (end - datetime.fromisoformat(event["at"]))
@@ -277,6 +282,9 @@ def forecast(now, zone, projection, car_state, inputs, charger, learned=None):
     return {
         "as_of": now.isoformat(),
         "zone": str(zone),
+        "estimated_car": bool(
+            inputs and soc.get("estimated", soc.get("source") in (None, "manual"))
+        ),
         "plans": plans,
         "notice": notice,
         "provisional": bool(inputs and not complete),

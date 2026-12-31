@@ -125,6 +125,38 @@ def _blocks(slots: list[dict]) -> list[tuple]:
     return out
 
 
+def _continuous(blocks, slots, need):
+    result = []
+    used = set()
+    while blocks and need > EPS:
+        lowest = blocks[0][3]
+        pick = 0
+        if lowest is not None:
+            seen = set()
+            adjacent = None
+            for index, (i, _, _, price, _) in enumerate(blocks):
+                if price is None or price > lowest + 0.005:
+                    break
+                if i in seen:
+                    continue
+                seen.add(i)
+                if i in used:
+                    pick = index
+                    break
+                if adjacent is None and (
+                    (i - 1 in used and slots[i - 1]["t1"] == slots[i]["t0"])
+                    or (i + 1 in used and slots[i]["t1"] == slots[i + 1]["t0"])
+                ):
+                    adjacent = index
+            if adjacent is not None and blocks[pick][0] not in used:
+                pick = adjacent
+        block = blocks.pop(pick)
+        result.append(block)
+        used.add(block[0])
+        need -= block[2]
+    return result
+
+
 def journey(
     *,
     now: datetime,
@@ -140,6 +172,8 @@ def journey(
     immediate: bool = False,
     solar_first: bool = False,
     include_export: bool = False,
+    group_nearby: bool = False,
+    fixed_power: bool = False,
 ) -> dict:
     for name, dt in (("now", now), ("deadline", deadline)):
         if not isinstance(dt, datetime) or dt.utcoffset() is None:
@@ -179,6 +213,8 @@ def journey(
         return result("met")
 
     lo = MIN_KW_PER_PHASE * phases if phases else 0.0
+    if fixed_power:
+        lo = max(lo, (max_w or 0) / 1000)
     limit = None if grid_limit_w is None else float(grid_limit_w) / 1000
     slots = _slots(quarters, now_u, end_u, max(0.0, float(max_w or 0)) / 1000, lo, limit)
 
@@ -207,7 +243,12 @@ def journey(
             return b[3] is None, 0.0 if b[3] is None else round(b[3], 9), not b[4], b[0], b[1]
 
     energy, left = [0.0] * len(slots), need
-    for i, _j, kwh, _p, _pure in sorted(_blocks(slots), key=key):
+    blocks = sorted(_blocks(slots), key=key)
+    if group_nearby:
+        # Shadow only. Keep the two marginal blocks of each slot in order.
+        # Prefer continuing an adjacent run within 0.5 ct/kWh of the minimum.
+        blocks = _continuous(blocks, slots, need)
+    for i, _j, kwh, _p, _pure in blocks:
         if left <= EPS:
             break
         take = min(kwh, left)

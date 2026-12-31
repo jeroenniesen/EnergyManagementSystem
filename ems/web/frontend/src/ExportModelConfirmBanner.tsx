@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { tr } from "./i18n";
 import { apiFetch } from "./auth";
 import { EXPORT_MODEL_BANNER, exportModelMismatchWarning, salderingEnded } from "./labels";
 
@@ -20,6 +21,7 @@ type Props = {
 type Model = "net_metering" | "spot_minus_tax" | "fixed";
 
 export function ExportModelConfirmBanner({ values, onSaved, ended: serverEnded, today }: Props) {
+  const [later, defer] = useState(false);
   const [pending, setPending] = useState<Model | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,6 +32,17 @@ export function ExportModelConfirmBanner({ values, onSaved, ended: serverEnded, 
   const ended = serverEnded ?? salderingEnded(today ?? new Date());
   const mismatch = ended ? null : exportModelMismatchWarning(values.exportPriceModel);
   const busy = pending !== null;
+  if (later) {
+    const assumption = values.exportPriceModel === "fixed" ? EXPORT_MODEL_BANNER.fixed
+      : values.exportPriceModel === "net_metering" && !ended ? EXPORT_MODEL_BANNER.saldering
+      : EXPORT_MODEL_BANNER.from2027;
+    return <div role="status">
+      <p>{tr("EMS rekent voorlopig met deze instelling", "EMS is using this assumption")} · {assumption}</p>
+      <button type="button" className="btn-secondary" onClick={()=>defer(false)}>
+        {tr("Vergoeding kiezen", "Choose export tariff")}
+      </button>
+    </div>;
+  }
 
   async function choose(model: Model) {
     setPending(model);
@@ -110,6 +123,9 @@ export function ExportModelConfirmBanner({ values, onSaved, ended: serverEnded, 
           onClick={() => choose("fixed")}
         >
           {pending === "fixed" ? EXPORT_MODEL_BANNER.saving : EXPORT_MODEL_BANNER.fixed}
+        </button>
+        <button type="button" disabled={busy} className="btn-secondary" onClick={()=>defer(true)}>
+          {tr("Weet ik nog niet", "I’m not sure yet")}
         </button>
       </div>
       {error && (

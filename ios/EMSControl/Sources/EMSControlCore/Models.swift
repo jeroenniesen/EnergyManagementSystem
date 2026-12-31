@@ -2568,6 +2568,10 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct CarSoc: Codable, Equatable, Sendable {
+    public var estimated: Bool?
+    public var isEstimate: Bool {
+        source == "manual" || (estimated ?? (source == nil && sourceLabel == nil))
+    }
     public var source: String?
     public let sourceLabel: String?
     public let socPct: Double?

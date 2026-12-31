@@ -177,7 +177,14 @@ def present(trial, language, *, tibber_status=None):
                         f". The plan uses {amount} kWh {'more' if change > 0 else 'less'} solar.",
                     )
         elif plan["status"] == "met":
-            detail = t("Laaddoel al bereikt", "Charge target already reached")
+            detail = (
+                t(
+                    "Geschat doel bereikt. Controleer de accustand in de auto.",
+                    "Estimated target reached. Check the battery level in the car.",
+                )
+                if trial.get("estimated_car")
+                else t("Laaddoel al bereikt", "Charge target already reached")
+            )
         elif plan["status"] == "incomplete":
             detail = t(
                 "Nog te weinig gegevens voor een eindtijd.",
@@ -280,4 +287,118 @@ def present(trial, language, *, tibber_status=None):
         "plans": plans,
         "due": label(trial["departure"]) if trial["departure"] else None,
         "battery_due": label(trial["home_due"]) if trial["home_due"] else None,
+    }
+
+
+def replay_summary(report, language, zone):
+    """The same small, localized readout for both clients. Never expose the raw trace."""
+    nl = language == "nl"
+
+    def t(a, b):
+        return a if nl else b
+
+    def fmt(number, decimals=1):
+        text = f"{number:.{decimals}f}"
+        return text.replace(".", ",") if nl else text
+
+    meter = report["meter"]
+    status = meter["status"]
+    time = datetime.fromisoformat(report["as_of"]).astimezone(zone).strftime("%H:%M")
+    lines = [t("Proefberekening zonder aansturing", "Simulation only") + " · " + time]
+    if meter.get("at"):
+        stamp = datetime.fromisoformat(meter["at"]).astimezone(zone).strftime("%H:%M")
+        lines.append(
+            t("Netafname (+) of teruglevering (−)", "Grid import (+) or export (−)")
+            + f" · {stamp} · {fmt(meter['grid_w']/1000, 2)} kW"
+        )
+    if meter.get("phase_a"):
+        lines.append(
+            t("Gemeten fasestroom", "Measured phase current")
+            + " · "
+            + " / ".join(fmt(v) for v in meter["phase_a"])
+            + " A"
+        )
+    if status == "over":
+        lines.append(
+            t("Momentopname boven de ingestelde grens.", "Snapshot above the configured limit.")
+        )
+    elif status == "total_only":
+        lines.append(
+            t(
+                "Alleen het totaal is bekend. De belasting per fase is onzeker.",
+                "Only total power is known. Individual phase loads are uncertain.",
+            )
+        )
+    elif status == "unknown_limit":
+        lines.append(t("De aansluitlimiet ontbreekt.", "Connection limit unknown."))
+    elif status != "measured":
+        lines.append(t("Geen recente net- en accumeting.", "No recent grid and battery reading."))
+    if report["status"] == "no_trip":
+        lines.append(
+            t(
+                "Nog nodig voor de proef · vertrek en recente automatische accustand.",
+                "A comparison needs a departure and a recent automatic battery reading.",
+            )
+        )
+    elif report["status"] == "protected":
+        lines.append(t("Je vaste laaddoel heeft voorrang.", "Your charge target takes priority."))
+    elif report.get("trial"):
+        until = datetime.fromisoformat(report["until"]).astimezone(zone)
+        lines.append(t("Proef tot ", "Simulation until ") + until.strftime("%d-%m %H:%M"))
+        lines.append(t("EMS-advies → nieuwe simulatie", "EMS advice → new simulation"))
+        before, after = report["baseline"], report["trial"]
+        for key, label, unit in [
+            (
+                "peak_grid_kwh",
+                t("Huis uit het net tijdens piekuren", "Grid energy for home at peak times"),
+                " kWh",
+            ),
+            ("min_pct", t("Laagste thuisaccustand", "Lowest home battery level"), "%"),
+            ("export_kwh", t("Teruglevering", "Export"), " kWh"),
+        ]:
+            lines.append(f"{label} · {fmt(before[key])} → {fmt(after[key])}{unit}")
+        if before["over_slots"] or after["over_slots"]:
+            lines.append(
+                t("Kwartieren boven de netgrens", "Intervals over the grid limit")
+                + f" · {before['over_slots']} → {after['over_slots']}"
+            )
+        if car := report.get("car"):
+            lines.append(
+                t(
+                    "Beide laadplannen zijn schattingen van EMS.",
+                    "Both charging plans are EMS estimates.",
+                )
+            )
+            lines.append(
+                t("Laadstarts", "Charging starts") + f" · {car['starts'][0]} → {car['starts'][1]}"
+            )
+            departure = datetime.fromisoformat(car["departure"]).astimezone(zone)
+            lines.append(
+                t("Vertrek", "Departure")
+                + departure.strftime(" · %d-%m %H:%M")
+                + t(" · doel ", " · target ")
+                + fmt(car["target_pct"])
+                + "%"
+            )
+            a, b = car["end_pct"]
+            lines.append(t("Auto bij vertrek", "Car at departure") + f" · {fmt(a)}% → {fmt(b)}%")
+        if costs := report.get("model_cost_eur"):
+            lines.append(
+                t("Geschatte kosten met slijtage", "Estimated costs including wear")
+                + f" · €{fmt(costs[0], 2)} → €{fmt(costs[1], 2)}"
+            )
+        else:
+            lines.append(
+                t("Nog geen betrouwbare kostenvergelijking.", "No reliable cost comparison yet.")
+            )
+    if report["status"] in ("provisional", "incomplete"):
+        lines.append(
+            t(
+                "Voorlopig. Er ontbreken metingen of tarieven.",
+                "Provisional. Some readings or prices are missing.",
+            )
+        )
+    return {
+        "title": t("Hoe verhouden de plannen zich?", "How do the plans compare?"),
+        "lines": lines,
     }

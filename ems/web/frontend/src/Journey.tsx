@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import type { CarPlanResp } from "./CarCard";
 import { useReadingAge } from "./ChargerCard";
 import { RideHouse, ChargeCurve, useForecast, ForecastControls } from "./RideForecast";
-import { readiness, departureTitle } from "./departureStatus";
+import { readiness, departureTitle, estimatedLevel } from "./departureStatus";
 import { CarTrial } from "./CarTrial";
 import { SettingsTrip } from "./SettingsTrip";
 import { CustomRide } from "./PersonalArt";
@@ -70,10 +70,14 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
     : !connected ? tr("Niet aangesloten", "Unplugged")
     : charging ? tr("De auto laadt", "Charging") : tr("Aangesloten", "Connected");
   const constrained = plan.limited && option.status === "shortfall";
-  const title = option.status === "met" ? tr("Je hebt genoeg voor vertrek", "Ready to leave")
+  const estimated = estimatedLevel(data.soc);
+  const gap = Math.max(0, Math.ceil(option.target_pct-option.end_pct));
+  const title = option.status === "met" ? estimated ? tr("Geschatte accustand", "Estimated battery level") : tr("Je hebt genoeg voor vertrek", "Ready to leave")
     : option.status === "incomplete" ? tr("Je plan is nog niet compleet", "Your plan is incomplete")
     : tr("Je laadplan tot vertrek", "Your charging plan");
-  const detail = constrained ? tr("Het laadvermogen is nu beperkt.", "Charging power is currently limited.")
+  const detail = option.status === "met" && estimated
+    ? tr("Ritten sinds de invoer zijn onbekend. Controleer de stand in de auto.", "Trips since entry are unknown. Check the car’s battery level.")
+    : constrained ? tr("Het laadvermogen is nu beperkt.", "Charging power is currently limited.")
     : option.status === "met" ? tr("Laden is niet nodig.", "No charging needed.")
     : option.status === "shortfall" ? tr("Kies een lager doel of vertrek later.", "Set a lower target or leave later.")
     : option.status === "incomplete" ? tr("We rekenen opnieuw zodra er meer gegevens zijn.", "We’ll update as more data arrives.")
@@ -138,6 +142,8 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       {!example && stateNow==="check" && Number.isFinite(measured) &&
         <small>{tr("Laatste signaal van de laadpaal · ", "Last charger signal · ")}{when(new Date(measured).toISOString())}</small>}
       {!example && stateNow==="planned" && option.finish_at && <small>{tr("EMS verwacht het doel rond ", "EMS estimates completion around ")}{when(option.finish_at)}</small>}
+      {estimated && data.soc && Number.isFinite(data.soc.age_hours) && <small>{tr("Geschat · invoer ", "Estimated · entered ")}{Math.round(data.soc.age_hours)}{tr(" uur geleden","h ago")}</small>}
+      {option.status==="shortfall" && <div>{gap}{gap === 1 ? tr(" procentpunt tekort"," percentage point short") : tr(" procentpunten tekort"," percentage points short")}</div>}
       {option.status!=="planned" && <div>{detail}</div>}
       {(option.status!=="met" || f.variant || immediate) && <p role="status">{guidance}</p>}
       {house && preview && focus?.house_w!=null ? <><RideHouse moment={focus}/><small>{tr("Gemiddeld volgens EMS","EMS average forecast")} · {when(focus.start)} – {when(focus.end)}</small></> : <>
