@@ -78,7 +78,7 @@ def _starts(plan):
     return count
 
 
-def car_trial(inputs, cfg, zone):
+def car_trial(inputs, cfg, zone, model=None):
     # Reprice only the trial. A later unknown tariff uses the median for that local
     # hour + a 2 ct uncertainty margin. Never publish that result as a saving.
     known = defaultdict(list)
@@ -103,16 +103,17 @@ def car_trial(inputs, cfg, zone):
         fixed_power=not inputs["phases"],
         include_export=True,
     )
-    base = journey(**(inputs | {"include_export": True}))
-    cheap = journey(**args)
+    if model:
+        args = model.adjust(args)
+    base = journey(**args)
     calm = journey(**args, group_nearby=True)
-    candidate = cheap
+    candidate = base
     if (
-        _starts(calm) < _starts(cheap)
-        and calm["end_pct"] >= cheap["end_pct"]
+        _starts(calm) < _starts(base)
+        and calm["end_pct"] >= base["end_pct"]
         and calm["cost_eur"] is not None
-        and cheap["cost_eur"] is not None
-        and calm["cost_eur"] <= cheap["cost_eur"] + 0.02
+        and base["cost_eur"] is not None
+        and calm["cost_eur"] <= base["cost_eur"] + 0.02
     ):
         candidate = calm
     provisional = (
@@ -122,7 +123,7 @@ def car_trial(inputs, cfg, zone):
             q["start"] in estimated
             or q["buy"] is None
             or not q.get("pv_known", True)
-            or not q.get("battery_known", True)
+            or (not q.get("battery_known", True) and not q.get("blocked"))
             for q in quarters
         )
     )
@@ -261,7 +262,7 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
     )
 
 
-def compare(now, zone, fp, cfg, reading, inputs=None):
+def compare(now, zone, fp, cfg, reading, inputs=None, model=None):
     """Use one frozen horizon for both variants. No look-ahead outside supplied quarters."""
     now = now.astimezone(UTC)
     measured = observation(fp.get("observed_at", now), reading, cfg)
@@ -307,7 +308,7 @@ def compare(now, zone, fp, cfg, reading, inputs=None):
     )
     base, candidate = {}, {}
     if inputs:
-        base, candidate, estimated = car_trial(inputs, cfg, zone)
+        base, candidate, estimated = car_trial(inputs, cfg, zone, model)
         provisional |= estimated or cursor < inputs["deadline"]
         report["car"] = dict(
             starts=[_starts(base), _starts(candidate)],
@@ -315,6 +316,19 @@ def compare(now, zone, fp, cfg, reading, inputs=None):
             target_pct=inputs["target_pct"],
             departure=inputs["deadline"].isoformat(),
         )
+    if model:
+        from dataclasses import replace
+        # Apply the same demand, PV and efficiency to both simulations. Limit
+        # optimistic shifts. The existing operational projection is immutable.
+        adjusted = []
+        for p, start, end, price, peak in rows:
+            load, solar, _, _ = model.estimate(p.start, p.load_w, p.solar_w)
+            slot = replace(p, load_w=max(load, p.load_w), solar_w=solar)
+            adjusted.append((slot, start, end, price, peak))
+        rows = adjusted
+        if model.rte:
+            cfg = cfg | {"planner.round_trip_efficiency": min(
+                model.rte, cfg["planner.round_trip_efficiency"])}
     before, after = [
         _home(rows, fp, cfg, zone, ev, variant, strategy, measured)
         for variant, ev in enumerate((base, candidate))

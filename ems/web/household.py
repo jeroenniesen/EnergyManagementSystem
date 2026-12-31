@@ -345,7 +345,7 @@ def replay_summary(report, language, zone):
     elif report.get("trial"):
         until = datetime.fromisoformat(report["until"]).astimezone(zone)
         lines.append(t("Proef tot ", "Simulation until ") + until.strftime("%d-%m %H:%M"))
-        lines.append(t("EMS-advies → nieuwe simulatie", "EMS advice → new simulation"))
+        lines.append(t("EMS-simulaties · standaard → nieuw", "EMS simulations · standard → new"))
         before, after = report["baseline"], report["trial"]
         for key, label, unit in [
             (
@@ -391,6 +391,24 @@ def replay_summary(report, language, zone):
             lines.append(
                 t("Nog geen betrouwbare kostenvergelijking.", "No reliable cost comparison yet.")
             )
+    if point := report.get("point"):
+        if point["house_known"] or point["sun_known"]:
+            lines.append(t("Persoonlijke raming · alleen in de proef",
+                           "Personal forecast · simulation only"))
+        else:
+            lines.append(t("EMS verzamelt nog vergelijkbare dagen.",
+                           "EMS is still collecting comparable days."))
+        if report.get("rte_pct"):
+            lines.append(t("Geschat rendement thuisaccu", "Estimated home battery efficiency")
+                         + f" · {fmt(report['rte_pct'])}%")
+    if accuracy := report.get("accuracy"):
+        lines.append(t("Gemiddelde afwijking in 14 dagen · standaard → persoonlijk",
+                       "14-day mean absolute error · standard → personal"))
+        for key, label in (("load", t("Huis", "Home")), ("solar", t("Zon", "Solar"))):
+            if item := accuracy.get(key):
+                a, b = item["errors"]
+                lines.append(f"{label} · {a} → {b} W · {item['count']} "
+                             + t("kwartieren", "intervals"))
     if report["status"] in ("provisional", "incomplete"):
         lines.append(
             t(

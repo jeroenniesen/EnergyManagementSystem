@@ -65,6 +65,7 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
   const [current, show] = useState<Page>("home");
   const page = p.scope_known===false && current!=="export" ? "home" : current;
   const r = p.evaluation;
+  const candidate = r?.candidate;
   const known = p.scope_known !== false;
   const delta = known && r && r.compared>0 && r.measured_cents!=null && r.planned_cents!=null ?
     r.measured_cents-r.planned_cents : null;
@@ -96,7 +97,7 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
         {page!=="home" && <button type="button" className="smart-back" onClick={()=>show("home")}>‹ {tr("Terug","Back")}</button>}
         {page==="home" && <>
           <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review && delta!==null ?
-            tr("Klaar om te beoordelen","Ready for review") : delta===null ? tr("Nog aan het meten","Collecting readings") :
+            tr("Oorspronkelijk plan klaar voor beoordeling","Original plan ready for review") : delta===null ? tr("Nog aan het meten","Collecting readings") :
             tr("Voorlopige vergelijking","Preliminary comparison")}</h3>
           {r && delta!==null && <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper} / {r.compared} {tr("vertrekken","departures")} · {r.dearer}× {tr("duurder","more expensive")}</p>}
           {trial.diagnosis==="meters" && <p>{tr("Drie vertrekken zonder betrouwbare vergelijking. Controleer of de autometer alleen de laadpaal meet.","Three departures without a reliable comparison. Check that the EV meter covers only the charger.")}</p>}
@@ -126,6 +127,10 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
           <h3>{samples}</h3>
           {count(tr("Afgeronde laadbeurten","Completed sessions"),p.sessions)}
           {count(tr("Bruikbare metingen","Usable readings"),p.samples)}
+          {p.learned && p.active_w!=null && p.efficiency_pct!=null && <>
+            {count(tr("Typisch laadvermogen","Typical charging power"), (p.active_w/1000).toLocaleString(locale(),{maximumFractionDigits:1})+" kW")}
+            {count(tr("Geschat laadverlies","Estimated charging loss"), (100-p.efficiency_pct).toLocaleString(locale(),{maximumFractionDigits:1})+"%")}
+          </>}
           <p>{tr("Een vergelijkbaar vertrek met minstens 10 procentpunt extra lading, voldoende actieve laadtijd en een betrouwbaar rendement.","A comparable departure with at least 10 percentage points gained, sufficient active charging and reliable efficiency.")}</p>
           <button type="button" onClick={readings}>{tr("Bekijk meetgegevens","View readings")} ›</button>
         </>}
@@ -134,6 +139,25 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
           <h3>{tr("Netkosten","Grid costs")}</h3>
           {count(tr("Gemeten laadpatroon","Measured charging"),euros(r.measured_cents!))}
           {count(tr("EMS-proefplan","EMS trial plan"),euros(r.planned_cents!))}
+          {candidate && <details className="smart-comparison">
+            <summary>{tr("Nieuwe laadplanning","New charging plan")} · {candidate.count} / {r.compared}</summary>
+            <strong>{p.learned && candidate.count>=p.review_minimum
+              ? tr("Genoeg metingen voor beoordeling","Enough readings for review")
+              : tr("Nog aan het meten","Collecting readings")}</strong>
+            <small>{tr("Voor beoordeling","For review")} · {p.minimum} {tr("profielmetingen","profile readings")} · {p.review_minimum} {tr("ritten met beide plannen","trips with both plans")}</small>
+            <small>{tr("Alleen dezelfde ritten, bij gelijk laadvolume. Tibber regelt het laden.","Same departures and charge volume only. Tibber still controls charging.")}</small>
+            {candidate.count>0 && candidate.measured!=null && candidate.initial!=null && candidate.trial!=null && <>
+              {count(tr("Gemeten onder Tibber","Measured under Tibber"),euros(candidate.measured))}
+              {count(tr("Oorspronkelijk EMS-plan","Original EMS plan"),euros(candidate.initial))}
+              {count(tr("Nieuwe simulatie","New simulation"),euros(candidate.trial))}
+              {candidate.measured_solar_wh!=null && candidate.solar_wh!=null &&
+                count(tr("Eigen zon · gemeten → nieuw","Own solar · measured → new"),
+                  [candidate.measured_solar_wh,candidate.solar_wh].map(v=>(v/1000).toLocaleString(locale(),{maximumFractionDigits:2})).join(" → ")+" kWh")}
+              <small>{tr("Nieuw tegenover gemeten","New vs measured")} · {candidate.cheaper}× {tr("goedkoper","cheaper")} · {candidate.dearer}× {tr("duurder","dearer")}</small>
+            </>}
+            {Object.entries(candidate.excluded).map(([key,n])=>
+              <small key={key}>{n} × {key==="missing"?tr("Geen nieuwe simulatie","No new simulation"):revisionReason(key)}</small>)}
+          </details>}
           {r.rolling && <>
             <h3>{tr("Effect van bijsturen","Effect of replanning")}</h3>
             <small>{r.rolling.count} {tr("vertrekken met beide plannen · gelijk huisverbruik","departures with both plans · same household demand")}</small>

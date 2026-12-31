@@ -50,9 +50,20 @@ class Quarter(BaseModel):
     planned_eur: float
 
 
+class Candidate(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    reason: Literal["gap", "energy", "limit", "price", "battery"] | None
+    cost_eur: float | None = None
+    solar_kwh: float | None = None
+    starts: int | None = None
+    windows: list[tuple[AwareDatetime, AwareDatetime, float]] | None = Field(
+        default=None, max_length=700)
+
+
 class Result(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     rolling: Outcome | None = None
+    candidate: Candidate | None = None
     charge_estimate: float | None = None
     charge_actual: float | None = None
     installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -290,9 +301,48 @@ def score(run, rows, delivered_wh):
     )
 
 
+def freeze_candidate(run, inputs, settings, zone, model):
+    """Same start, target, tariffs, EV limits and battery reservations as the frozen run."""
+    from ems.planner.parallel import car_trial
+    from ems.rolling_trial import energy
+
+    if not inputs.get("phases") or inputs["now"] != run["start"]:
+        return None
+    _, plan, provisional = car_trial(inputs, settings, zone, model)
+    if provisional or plan["status"] != "planned":
+        return None
+    windows = [(stamp(x["start"]), stamp(x["end"]), x["power_w"]) for x in plan["windows"]]
+    if not windows or len(windows) > 700 or abs(energy(windows)-energy(run["windows"])) > 1e-6:
+        return None
+    cursor = run["start"]
+    cap = min(inputs["max_w"], run["limit"])
+    for a, b, power in windows:
+        if not cursor <= a < b <= inputs["deadline"] or not 0 < power <= cap:
+            return None
+        cursor = b
+    return windows
+
+
 def compare_rolling(run, rows, delivered):
     """Reprice both alternatives with the same original tariffs, volume and home trace."""
     original = score(run, rows, delivered)
+    if not original["reason"] and (windows := run.get("candidate")):
+        try:
+            candidate = score(run | {"windows":windows}, rows, delivered)
+            reason = candidate["reason"]
+            if not reason and (
+                abs(candidate["planned_kwh"] - original["planned_kwh"]) > 1e-6
+                or candidate["measured_eur"] != original["measured_eur"]
+            ):
+                reason = "energy"
+            original["candidate"] = Candidate(
+                reason=reason, windows=windows,
+                starts=1+sum(a[1]<b[0] for a,b in zip(windows,windows[1:],strict=False)),
+                cost_eur=None if reason else candidate["planned_eur"],
+                solar_kwh=None if reason else candidate["planned_solar"],
+            ).model_dump(mode="json")
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            original["candidate"] = Candidate(reason="gap").model_dump(mode="json")
     track = run.get("rolling")
     if not track or original["reason"]:
         return original
@@ -341,7 +391,12 @@ class ParallelTrial:
         if isinstance(saved, list):
             for item in saved[:MAX_RECORDS]:
                 try:
-                    record = Result.model_validate(item)
+                    try:
+                        record = Result.model_validate(item)
+                    except ValidationError:
+                        if not isinstance(item, dict) or "candidate" not in item:
+                            raise
+                        record = Result.model_validate(item | {"candidate": None})
                     if self.known(stamp(record.departure)):
                         continue
                     self.recent.append(record.model_dump(mode="json"))
@@ -349,7 +404,13 @@ class ParallelTrial:
                     continue
         if active is not None:
             try:
-                run = Checkpoint.model_validate(active).resume()
+                try:
+                    run = Checkpoint.model_validate(active).resume()
+                except (ValueError, OverflowError):
+                    # An invalid optional schedule cannot invalidate the primary evidence.
+                    if not isinstance(active, dict) or "candidate" not in active:
+                        raise
+                    run = Checkpoint.model_validate(active | {"candidate": None}).resume()
                 if not self.known(stamp(run["departure"])):
                     self.active = run
             except (ValueError, OverflowError):
@@ -435,6 +496,10 @@ class ParallelTrial:
                 row["rolling"] = {
                     k: v for k, v in row["rolling"].items() if k not in ("windows", "changes")
                 }
+            if not archive or not row.get("matched") or row.get("reason"):
+                row.pop("candidate", None)
+            elif not details and row.get("candidate"):
+                row["candidate"] = {k:v for k,v in row["candidate"].items() if k != "windows"}
             if not details:
                 row.pop("quarters", None)
             if len(sessions) >= 4 and not details:
@@ -568,6 +633,13 @@ class ParallelTrial:
                     changes=[],
                     failed=None,
                 )
+            if evidence.get("reserved") and run["assumptions"]:
+                try:
+                    run["candidate"] = await asyncio.to_thread(
+                        freeze_candidate, run, evidence["reserved"], dict(settings),
+                        ctx.site_tz, evidence.get("calibration"))
+                except Exception:
+                    logging.getLogger(__name__).warning("Optional car simulation unavailable")
             frozen = next(p for p in trial["plans"] if p["mode"] == "economic")
             run["scenarios"] = await asyncio.to_thread(
                 scenarios, evidence.get("reserved", inputs), frozen

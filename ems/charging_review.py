@@ -96,6 +96,8 @@ def _evaluate(parallel):
     differences = []
     actual = plan = samples = 0
     adaptive = []
+    paired = []
+    excluded_candidate = Counter()
     revision_exclusions = Counter()
     for row in parallel["sessions"]:
         age = row.get("age_days")
@@ -115,6 +117,14 @@ def _evaluate(parallel):
             actual += measured
             plan += planned
             differences.append(measured - planned)
+            candidate = row.get("candidate") or {}
+            if (not candidate.get("reason") and _number(candidate.get("cost_eur"))
+                    and _number(candidate.get("solar_kwh"))):
+                paired.append((measured, planned, _cents(candidate["cost_eur"]),
+                               candidate["solar_kwh"], row.get("measured_solar")))
+            else:
+                why = candidate.get("reason")
+                excluded_candidate[why if why in REASONS else "missing"] += 1
             second = row.get("rolling")
             if second and not second.get("reason") and _number(second.get("cost_eur")):
                 adaptive.append((measured, planned, _cents(second["cost_eur"])))
@@ -134,6 +144,16 @@ def _evaluate(parallel):
             revised=sum(x[2] for x in adaptive) if adaptive else None,
             excluded=dict(sorted(revision_exclusions.items())),
         )) if adaptive or revision_exclusions else {}),
+        **(dict(candidate=dict(
+            count=len(paired), measured=sum(x[0] for x in paired) if paired else None,
+            initial=sum(x[1] for x in paired) if paired else None,
+            trial=sum(x[2] for x in paired) if paired else None,
+            cheaper=sum(x[2]<x[0] for x in paired), dearer=sum(x[2]>x[0] for x in paired),
+            solar_wh=round(1000*sum(x[3] for x in paired)) if paired else None,
+            measured_solar_wh=round(1000*sum(x[4] for x in paired))
+                if paired and all(_number(x[4]) for x in paired) else None,
+            excluded=dict(sorted(excluded_candidate.items())),
+        )) if paired or set(excluded_candidate) - {"missing"} else {}),
         compared=len(differences),
         cheaper=sum(v > 0 for v in differences),
         dearer=sum(v < 0 for v in differences),

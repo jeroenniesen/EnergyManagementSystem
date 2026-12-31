@@ -43,6 +43,8 @@ class Assumptions(Evidence):
 class Checkpoint(Evidence):
     charge_estimate: float | None = None
     rolling: Rolling | None = None
+    candidate: list[tuple[AwareDatetime, AwareDatetime, float]] | None = Field(
+        default=None, min_length=1, max_length=700)
     assumptions: Assumptions | None = None
     installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     start: AwareDatetime
@@ -72,6 +74,15 @@ class Checkpoint(Evidence):
             if not cursor <= start < end <= b or power <= 0:
                 raise ValueError("Invalid trial windows")
             cursor = end
+        if self.candidate:
+            from ems.rolling_trial import energy
+            cursor = a
+            for start, end, power in self.candidate:
+                if not cursor <= start < end <= b or not 0 < power <= self.limit:
+                    raise ValueError("Invalid candidate")
+                cursor = end
+            if abs(energy(self.windows) - energy(self.candidate)) > 1e-6:
+                raise ValueError("Unequal candidate volume")
         rates = {t.astimezone(UTC): (buy, sell) for t, buy, sell in self.rates}
         if len(rates) != len(self.rates) or any(t != floor(t) for t in rates):
             raise ValueError("Invalid trial prices")

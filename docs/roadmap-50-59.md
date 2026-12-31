@@ -123,6 +123,14 @@ De [parallelle proef](phase-63-64.md) vergelijkt vraag van huis, thuisaccu en au
 
 EMS vergelijkt twee simulaties voor dezelfde periode. We toetsen zonnestroom per kwartier, het tekort bij elke piek, de reserve, de accu bij vertrek en het aantal laadstarts. Tibber houdt de laadregie. De vergelijking is nog geen onderbouwing voor een overstap.
 
+## Fase 65 · Een persoonlijke raming
+
+[Lokale proef](phase-65-66.md) met verbruik per weekdag en kwartier, zon per dagdeel, laadvermogen, laadverlies en rendement van de thuisaccu. Het overzicht vergelijkt beide ramingen met dezelfde latere metingen.
+
+## Fase 66 · Praktijkvergelijking
+
+[Beoordeling per vertrek](phase-65-66.md) op web, iPhone en Duo. De terugblik en de ZIP vergelijken gemeten laden onder Tibber en twee vooraf vastgelegde EMS-plannen. De drempels zijn een startpunt voor beoordeling. Tibber houdt de laadregie.
+
 ## Kwaliteitsdoelen
 
 Deze doelen moeten nog in de praktijk worden getoetst. Betrouwbaarheid, installatiegemak en afwerking krijgen vanaf de eerste proef aandacht.

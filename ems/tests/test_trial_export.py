@@ -84,6 +84,8 @@ def test_export_requires_operator_and_matches_card(tmp_path, monkeypatch):
         assert response.headers["content-type"] == "application/zip"
         with zipfile.ZipFile(io.BytesIO(response.content)) as bundle:
             assert json.loads(bundle.read("validatie.json"))["profile"] == card["profile"]
+            assert "prognoses.csv" in bundle.namelist()
+            assert b"base_solar" in bundle.read("prognoses.csv")
 
         # An inconsistent archive must not offer a download or return a partial ZIP.
         def unavailable(_parallel):

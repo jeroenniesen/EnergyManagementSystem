@@ -1456,6 +1456,16 @@ class HistoryStore:
             )
             await db.commit()
 
+    async def replay_points(self, start_iso: str, end_iso: str) -> list:
+        """Read only anonymous quarter forecasts from the bounded replay log."""
+        async with self._conn() as db:
+            cur = await db.execute(
+                "SELECT issued_at, json_extract(report, '$.point') FROM household_replays "
+                "WHERE issued_at >= ? AND issued_at < ? AND json_valid(report) "
+                "ORDER BY issued_at", (start_iso, end_iso))
+            return [(issued, json.loads(point)) for issued, point in await cur.fetchall()
+                    if isinstance(point, str) and point.startswith("{")]
+
     async def record_household(self, rows: list[dict], trip: dict | None) -> None:
         """One immutable forecast per UTC quarter and one comparison per departure."""
         if not rows and not trip:

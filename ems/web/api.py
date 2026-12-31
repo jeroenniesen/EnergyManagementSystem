@@ -5989,7 +5989,10 @@ def create_app(
         reading = control_ctx.sample_cache.get("house_observation")
         # Projection may have refreshed the coalesced P1 sample since the tick began.
         observed_at = _now_utc()
+        from ems.planner.personal_trial import prediction
+
         inputs = evidence.get("inputs") if trial.get("departure") else None
+        model = household.calibration
         if settings.get("ev.advice_enabled") and (
             not inputs or evidence.get("source") in (None, "manual")
         ):
@@ -6005,8 +6008,15 @@ def create_app(
                             or trial.get("notice") in ("unverified", "plug")),
             )
             result = await asyncio.to_thread(
-                compare, now, site_tz, snapshot, settings, reading, inputs
+                compare, now, site_tz, snapshot, settings, reading, inputs, model
             )
+        if model and not protected and result["status"] != "protected":
+            point = prediction(now, fp, model)
+            if point:
+                result["point"] = point
+            result["accuracy"] = household.validation
+            if model.rte:
+                result["rte_pct"] = round(model.rte * 100, 1)
         if (settings != ctx.settings_cache or override_box["ov"].active(_now_utc())
                 or generation != control_ctx.forward_cache.get("generation")):
             return
@@ -6054,8 +6064,7 @@ def create_app(
                     comparison.skip("override", monitor, now)
                     continue
                 epoch = getattr(monitor, "connection_epoch", None)
-                if (forecast_due and ctx.settings_cache.get("ev.advice_enabled")
-                        and hasattr(store, "household_between")):
+                if forecast_due and hasattr(store, "household_between"):
                     await household.learn(ctx, now)
                 generation = control_ctx.forward_cache.get("generation")
                 projection = await _forward_projection()
