@@ -502,8 +502,16 @@ private struct BillHeroPanel: View {
                 if let wear = totals.batteryCostEur {
                     LabeledContent(L("Batterijslijtage", "Battery wear"), value: euro(wear))
                 }
+                if finance.days.contains(where: { $0.exportBasis == "estimate" }) {
+                    Text(L("Een deel van de teruglevering is geschat omdat marktprijzen ontbreken.",
+                           "Some export credits are estimated because market prices are missing."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if let tibber, tibber.hasBilledDays {
                     tibberBlock(tibber)
+                }
+                if let comparison = tibber?.comparison {
+                    BillComparisonView(check: comparison)
                 }
                 if totals.savedEur != nil {
                     Divider()
@@ -545,8 +553,8 @@ private struct BillHeroPanel: View {
         Text(L("\(n) van \(of) \(of == 1 ? "dag" : "dagen"), t/m \(through)",
                "\(n) of \(of) \(of == 1 ? "day" : "days"), through \(through)"))
             .font(.footnote).foregroundStyle(.secondary)
-        Text(L("Verbruik \(kwh(bill.importKwh)) (\(euro(bill.costEur))) · teruglevering \(kwh(bill.exportKwh)) (−\(euro(bill.profitEur))). Tibbers eigen cijfers, zonder vaste kosten. Ze lopen ongeveer een dag achter.",
-               "Used \(kwh(bill.importKwh)) (\(euro(bill.costEur))) · fed in \(kwh(bill.exportKwh)) (−\(euro(bill.profitEur))). Tibber's own figures, without fixed fees. They run about a day behind."))
+        Text(L("Verbruik \(kwh(bill.importKwh)) (\(euro(bill.costEur))) · teruglevering \(kwh(bill.exportKwh)) (\(euro(bill.profitEur))). Tibbers eigen cijfers, zonder vaste kosten. Ze lopen ongeveer een dag achter.",
+               "Used \(kwh(bill.importKwh)) (\(euro(bill.costEur))) · fed in \(kwh(bill.exportKwh)) (\(euro(bill.profitEur))). Tibber's own figures, without fixed fees. They run about a day behind."))
             .font(.footnote).foregroundStyle(.secondary)
     }
 
@@ -1749,4 +1757,72 @@ private func euro(_ value: Double?) -> String {
 
 private func euroWhole(_ value: Double) -> String {
     value.formatted(.currency(code: "EUR").precision(.fractionLength(0)))
+}
+
+private struct BillComparisonView: View {
+    let check: BillComparison
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                if let ems = check.ems, let tibber = check.tibber {
+                    amounts("EMS", ems)
+                    amounts("Tibber", tibber)
+                    Text(L("Alleen variabele kosten. Verschillen kunnen komen door meetmomenten of tarieven.",
+                           "Variable costs only. Meter timing or tariffs can explain differences."))
+                    if check.exportDays == 0 {
+                        Text(L("Nog geen dag met teruglevering bij beide bronnen.",
+                               "No day with export recorded by both sources yet."))
+                    }
+                }
+                ForEach(check.excluded.keys.sorted(), id: \.self) { key in
+                    Text("\(check.excluded[key] ?? 0) · \(reason(key))")
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("insights.compare.details")
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(summary).font(.subheadline.weight(.semibold))
+                if check.matched > 0 {
+                    Text(check.matched == 1 ? L("1 dag vergeleken", "1 day compared")
+                         : L("\(check.matched) dagen vergeleken", "\(check.matched) days compared"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("insights.compare")
+    }
+
+    private var summary: String {
+        guard check.matched > 0, let diff = check.differenceEur else {
+            return L("Nog geen vergelijkbare dagen", "No comparable days yet")
+        }
+        if diff == 0 { return L("EMS en Tibber komen overeen", "EMS and Tibber agree") }
+        let value = euro(abs(diff))
+        return diff < 0 ? L("EMS schat \(value) lager dan Tibber", "EMS estimates \(value) less than Tibber")
+                        : L("EMS schat \(value) hoger dan Tibber", "EMS estimates \(value) more than Tibber")
+    }
+
+    private func reason(_ key: String) -> String {
+        switch key {
+        case "open": return L("Dag loopt nog", "Day still in progress")
+        case "supplier": return L("Tibber mist daggegevens", "Incomplete Tibber figures")
+        case "coverage": return L("Onvoldoende metingen of prijzen", "Missing readings or prices")
+        case "tariff": return L("Terugleverprijs niet bevestigd", "Unconfirmed export price")
+        default: return L("Vergelijking tijdelijk niet beschikbaar", "Comparison temporarily unavailable")
+        }
+    }
+
+    private func amounts(_ name: String, _ amount: BillComparison.Amounts) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            LabeledContent(name, value: euro(amount.netEur)).fontWeight(.semibold).foregroundStyle(.primary)
+            LabeledContent("\(L("Afname", "Import")) · \(kwh(amount.importKwh))", value: euro(amount.costEur))
+            LabeledContent("\(L("Teruglevering", "Export")) · \(kwh(amount.exportKwh))", value: euro(amount.profitEur))
+        }.monospacedDigit()
+    }
 }

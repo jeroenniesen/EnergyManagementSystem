@@ -30,6 +30,7 @@ from ems.ev_limits import charging_limits
 from ems.ev_planner import plan_car_charging
 from ems.ev_schedule import DAYS, materialize_deadlines, parse_schedule
 from ems.ev_session import detect_sessions, estimate_soc
+from ems.feed_in import FeedIn
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.settings import effective_settings, ev_skip_date_active, validate_settings
 from ems.web.authz import Tier, effective_rank
@@ -234,6 +235,7 @@ async def gather_car_plan(
         charge_efficiency=float(s["ev.charge_efficiency"]),
         power_kw=effective_kw,
         surplus_threshold_w=1000 * (limits.minimum_kw or 1.0),
+        feed_in=FeedIn.from_settings(s),
         export_model=str(s.get("prices.export_price_model", "spot_minus_tax")),
         energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
         fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),

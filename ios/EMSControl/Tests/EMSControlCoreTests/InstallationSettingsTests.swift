@@ -118,10 +118,11 @@ final class InstallationSettingsTests: XCTestCase {
     func testExampleTracksFeesAndExportModel() throws {
         var data = InstallationSettings.demo
         data.select(.export, .string("fixed"))
-        XCTAssertEqual(try XCTUnwrap(data.tariffExample).sell, 0.06, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(data.tariffExample).sell, 0.08, accuracy: 0.00001)
         data.edit(.markup, text: "0,05", winter: false)
         XCTAssertEqual(try XCTUnwrap(data.tariffExample).buy, 0.29, accuracy: 0.00001)
-        XCTAssertEqual(try XCTUnwrap(data.value(.exportFee)), 0.06, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(data.value(.exportFee)), 0.01, accuracy: 0.00001)
+        XCTAssertEqual(data.changes(for: .contract, winter: false)?["grid_fees.export_fee_eur_per_kwh"], .number(0.06))
         data.edit(.exportFee, text: "0.04", winter: false)
         data.edit(.markup, text: "0.04", winter: false)
         XCTAssertEqual(data.value(.exportFee), 0.04)

@@ -21,6 +21,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import threading
 import time as _time
 from collections.abc import Callable
@@ -59,6 +60,13 @@ class DayUsage:
     export_kwh: float | None
     profit_eur: float | None
 
+    def __post_init__(self):
+        # A registered zero flow has zero variable cost. Absent readings remain unknown.
+        if self.export_kwh == 0 and self.profit_eur is None:
+            object.__setattr__(self, "profit_eur", 0.0)
+        if self.import_kwh == 0 and self.cost_eur is None:
+            object.__setattr__(self, "cost_eur", 0.0)
+
 
 def _num(v: Any) -> float | None:
     if v is None or isinstance(v, bool):
@@ -67,7 +75,7 @@ def _num(v: Any) -> float | None:
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return f if f == f else None
+    return f if math.isfinite(f) else None
 
 
 def cursor_for(day: date, tz: ZoneInfo) -> str:
@@ -206,13 +214,13 @@ class TibberUsageReader:
 
 
 def summarize(days: list[DayUsage], days_in_window: int) -> dict[str, Any]:
-    """Totals over the billed days (None when no day had that value)."""
+    """Totals over billed days. A missing value leaves that total unknown."""
     def total(attr: str) -> float | None:
         vals = [v for d in days if (v := getattr(d, attr)) is not None]
-        return round(sum(vals), 3) if vals else None
+        return round(sum(vals), 3) if vals and len(vals) == len(days) else None
 
     cost, profit = total("cost_eur"), total("profit_eur")
-    net = None if cost is None and profit is None else round((cost or 0.0) - (profit or 0.0), 2)
+    net = None if cost is None or profit is None else round(cost - profit, 2)
     return {
         "days_in_window": days_in_window,
         "days_with_data": len(days),

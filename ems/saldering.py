@@ -28,7 +28,7 @@ NOTICE_DAYS = 14
 AFTER_CARD_DAYS = 14
 
 # Energiebelasting elektriciteit 2027, first bracket: €0.0880 ex VAT = €0.1065 incl. 21% VAT
-# (Belastingplan 2027). Export value under spot_minus_tax = all-in price minus this.
+# (Belastingplan 2027). Used for imports and approximate splits of legacy prices.
 ENERGY_TAX_2027_EUR_PER_KWH = 0.1065
 # The previous product default. It was never a real tariff (2026 was €0.1109 incl. VAT), so a
 # stored value equal to it is migrated to the 2027 figure (see ems.settings migration).
@@ -92,6 +92,8 @@ def export_change(
     - ``switched``  — on/after the date and EMS changed the model (``switched_at`` set).
     - ``ended``     — on/after the date, nothing to change (already dynamic/fixed).
     """
+    from ems.feed_in import FeedIn
+
     days_left = (SALDERING_END - today).days
     model = _model(settings)
     base = {
@@ -100,8 +102,7 @@ def export_change(
         "export_model": model,
         "energy_tax_eur_per_kwh": round(float(settings.get(
             "prices.energy_tax_eur_per_kwh", ENERGY_TAX_2027_EUR_PER_KWH)), 4),
-        "export_fee_eur_per_kwh": round(float(settings.get(
-            "grid_fees.export_fee_eur_per_kwh", 0.0) or 0.0), 4),
+        "export_fee_eur_per_kwh": round(FeedIn.from_settings(settings).deduction, 4),
         "fixed_feed_in_eur_per_kwh": round(float(settings.get(
             "prices.fixed_feed_in_eur_per_kwh", 0.01) or 0.0), 4),
         "battery_tax_refund": bool(settings.get(REFUND_KEY, False)),
@@ -144,8 +145,8 @@ def notice_text(today: date) -> tuple[str, str]:
     return (
         "Saldering stopt op 1 januari",
         f"De salderingsregeling stopt {when}. Teruggeleverde stroom levert daarna minder op. "
-        "EMS rekent dan automatisch met de nieuwe terugleverwaarde en gebruikt je zonnestroom "
-        "vaker zelf. Heeft je contract een vaste terugleververgoeding? Kies die in Instellingen.",
+        "EMS rekent dan met de marktprijs min terugleverkosten. Heeft je contract een vaste "
+        "terugleververgoeding? Kies die in Instellingen.",
     )
 
 
@@ -153,7 +154,7 @@ def switched_text() -> tuple[str, str]:
     return (
         "EMS rekent nu zonder saldering",
         "Sinds 1 januari levert teruggeleverde stroom minder op. EMS gebruikt daarom de "
-        "terugleverwaarde van een dynamisch contract en houdt je zonnestroom vaker zelf. Krijg "
+        "marktprijs min terugleverkosten. Krijg "
         "je een vaste vergoeding per kWh? Kies dan 'Vaste vergoeding' in Instellingen.",
     )
 
@@ -184,7 +185,25 @@ async def run_transition(
     if settings_store is None:
         return None
     stamp = (now or datetime.now()).isoformat()
-    await settings_store.set_many({EXPORT_MODEL_KEY: "spot_minus_tax", CONFIRMED_KEY: False})
+    from ems.feed_in import HISTORY, KEYS, remember
+    from ems.settings import effective_settings
+    from ems.storage.settings import SettingsConflict, SettingsStore
+
+    patch = {EXPORT_MODEL_KEY: "spot_minus_tax", CONFIRMED_KEY: False}
+    stored = (await settings_store.all() if isinstance(settings_store, SettingsStore)
+              else settings_cache)
+    previous = effective_settings(stored)
+    if _model(previous) != "net_metering":
+        return None
+    patch[HISTORY] = remember(previous, patch, SALDERING_END)
+    expected = {key: stored.get(key) for key in (*KEYS, HISTORY, CONFIRMED_KEY)}
+    try:
+        if isinstance(settings_store, SettingsStore):
+            await settings_store.set_many(patch, expected=expected)
+        else:
+            await settings_store.set_many(patch)
+    except SettingsConflict:
+        return None
     if state_store is not None:
         await state_store.set_many({SWITCHED_AT_KEY: stamp, SWITCHED_FROM_KEY: "net_metering"})
     if on_settings_changed is not None:

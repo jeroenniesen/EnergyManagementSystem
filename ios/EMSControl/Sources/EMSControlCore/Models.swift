@@ -2120,6 +2120,7 @@ public struct FinanceSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct FinanceDay: Codable, Equatable, Identifiable, Sendable {
+    public var exportBasis: String?
     public var importCostEur, exportCreditEur: Double?
     public let day: String
     public let hasData: Bool

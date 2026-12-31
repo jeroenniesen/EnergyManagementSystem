@@ -6,8 +6,8 @@ from math import isfinite, sqrt
 from statistics import median
 
 from ems.domain import BatteryIntent
+from ems.feed_in import FeedIn
 from ems.planner.car_journey import QUARTER, journey
-from ems.planner.economics import export_value
 from ems.planner.strategy import select_strategy_with_reason
 from ems.settings import GRID_FUSE_PRESET_W
 
@@ -60,13 +60,8 @@ def observation(now, reading, settings):
     )
 
 
-def _sell(price, cfg):
-    return export_value(
-        price,
-        model=cfg["prices.export_price_model"],
-        energy_tax_eur_per_kwh=cfg["prices.energy_tax_eur_per_kwh"],
-        fixed_feed_in_eur_per_kwh=cfg["prices.fixed_feed_in_eur_per_kwh"],
-    ) - cfg.get("grid_fees.export_fee_eur_per_kwh", 0)
+def _sell(price, cfg, at, market=None):
+    return FeedIn.from_settings(cfg).quote(price, at, market)[0]
 
 
 def _starts(plan):
@@ -91,7 +86,7 @@ def car_trial(inputs, cfg, zone, model=None):
         t = q["start"]
         if q["buy"] is None and (rates := known.get(t.astimezone(zone).hour)):
             buy = median(rates) + 0.02
-            q = q | {"buy": buy, "sell": _sell(buy, cfg)}
+            q = q | {"buy": buy, "sell": _sell(buy, cfg, t)}
             estimated.add(t)
         if not q.get("pv_known", True):
             q = q | {"solar_w": 0}
@@ -173,6 +168,8 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
     trace: list[dict] = []
     offers: list[list] = []
     exported = cost = deficit = 0.0
+    terms = FeedIn.from_settings(cfg)
+    estimated_export = False
     overload = 0
     for p, start, end, price, peak in rows:
         t = p.start.astimezone(UTC)
@@ -243,7 +240,9 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
             morning = 100 * level / capacity
         throughput[day] += buy * eta + use / eta
         kwh = net * hours / 1000 + buy - use
-        cost += max(0, kwh) * price + min(0, kwh) * _sell(price, cfg) + use * wear
+        credit, basis = terms.quote(price, t, fp.get("market_by", {}).get(t))
+        estimated_export |= kwh < 0 and basis == "estimate"
+        cost += max(0, kwh) * price + min(0, kwh) * credit + use * wear
         exported += max(0, -kwh)
         if peak:
             deficit += max(0, house * hours / 1000 - use)
@@ -264,6 +263,7 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
         peak_grid_kwh=round(deficit, 3),
         over_slots=overload if grid else None,
         cost=cost,
+        export_estimated=estimated_export,
         cycle_exceeded=any(value > max_flow + 1e-6 for value in throughput.values()),
         purchases=[[r["at"], round(r["buy"], 3)] for r in trace if r["buy"] > 0.001],
     )
@@ -368,6 +368,7 @@ def compare(now, zone, fp, cfg, reading, inputs=None, model=None):
         target = fp["nightly"].get("target_pct", 100)
         provisional |= any(item["morning_pct"] is None or item["morning_pct"] < target
                            for item in (before, after))
+    provisional |= before["export_estimated"] or after["export_estimated"]
     costs = [before.pop("cost"), after.pop("cost")]
     if (
         not provisional

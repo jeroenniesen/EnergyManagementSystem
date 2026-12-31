@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ems.domain import BatteryIntent
+from ems.feed_in import FeedIn
 from ems.planner import economics
 from ems.planner.budgets import cycle_budget_reason, equivalent_full_cycles, resolved_cycle_history
 from ems.planner.charge_need import stored_kwh_per_slot
@@ -67,6 +68,7 @@ class TradingConfig:
     import_fee_eur_per_kwh: float = 0.0
     price_includes_all_fees: bool = False
     assumed_house_load_w: float = _ASSUMED_HOUSE_LOAD_W
+    feed_in: FeedIn | None = None
 
 
 def trading_config_from_settings(
@@ -94,6 +96,7 @@ def trading_config_from_settings(
         export_mode=mode,
         max_cycles_per_day=float(s.get("planner.max_cycles_per_day", 1.5)),
         daily_min_savings_eur=float(s.get("planner.daily_min_savings_eur", 0.20)),
+        feed_in=FeedIn.from_settings(s, export_model),
         export_price_model=export_model,
         energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
         fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
@@ -121,8 +124,12 @@ def _import_price(p: PriceSlot, cfg: TradingConfig) -> float:
     return p.eur_per_kwh + cfg.import_fee_eur_per_kwh
 
 
-def _export_credit(spot: float, cfg: TradingConfig) -> float:
+def _export_credit(spot: float | PriceSlot, cfg: TradingConfig) -> float:
     """Feed-in credit from the raw spot (never import-adjusted)."""
+    if isinstance(spot, PriceSlot):
+        if cfg.feed_in:
+            return cfg.feed_in.credit(spot.eur_per_kwh, spot.start, spot)
+        spot = spot.eur_per_kwh
     return economics.export_value(
         spot,
         model=cfg.export_price_model,
@@ -297,7 +304,12 @@ def _build_path_t(
     if not horizon:
         return None, 0.0, 0.0, "Geen handel: geen prijsvensters over."
 
-    spot_by = {p.start: p.eur_per_kwh for p in horizon}
+    if cfg.feed_in and any(
+        cfg.feed_in.quote(p.eur_per_kwh, p.start, p.market_eur_per_kwh)[1] == "estimate"
+        for p in horizon
+    ):
+        return None, 0.0, 0.0, "Geen handel: beursprijs ontbreekt."
+    spot_by = {p.start: p for p in horizon}
     import_by = {p.start: _import_price(p, cfg) for p in horizon}
     eta = _eta_discharge(cfg)
     reserve_kwh = cfg.reserve_soc_pct / 100.0 * cfg.usable_kwh
@@ -328,12 +340,12 @@ def _build_path_t(
     )
 
     def export_net(p: PriceSlot) -> float:
-        return _export_credit(p.eur_per_kwh, cfg) + refund - be
+        return _export_credit(p, cfg) + refund - be
 
     by_export = sorted(horizon, key=lambda p: (-export_net(p), p.start))
     profitable = [
         p for p in by_export
-        if export_net(p) > 1e-9 and _export_credit(p.eur_per_kwh, cfg) + refund > 0
+        if export_net(p) > 1e-9 and _export_credit(p, cfg) + refund > 0
     ]
     if not profitable:
         return None, 0.0, 0.0, (
@@ -454,7 +466,7 @@ def _build_path_t(
                 power_w=cfg.max_charge_w, floor_soc=floor, deadline=first_export,
             ))
         elif p.start in export_set:
-            credit = _export_credit(p.eur_per_kwh, cfg)
+            credit = _export_credit(p, cfg)
             out.append(PlanSlot(
                 p.start, BatteryIntent.EXPORT_FOR_PROFIT,
                 f"handelen: exporteren feed-in €{credit:.2f}/kWh > break-even €{be:.2f} "

@@ -37,6 +37,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+from ems.feed_in import FeedIn
 from ems.planner.economics import export_value
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 
@@ -72,6 +73,7 @@ def _allocate(
     energy_tax_eur_per_kwh: float,
     fixed_feed_in_eur_per_kwh: float,
     surplus_threshold_w: float,
+    feed_in: FeedIn | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """The full-precision core: price every usable slot, then run the earliest-deadline-first /
     cheapest-slot-first greedy. Returns `(states, deadline_records)` with UNROUNDED figures so the
@@ -87,12 +89,12 @@ def _allocate(
             continue
         surplus = p50_by_slot.get(start, 0.0) >= surplus_threshold_w
         eff = (
-            export_value(
+            (feed_in.credit(price, start, raw) if feed_in else export_value(
                 price,
                 model=export_model,
                 energy_tax_eur_per_kwh=energy_tax_eur_per_kwh,
                 fixed_feed_in_eur_per_kwh=fixed_feed_in_eur_per_kwh,
-            )
+            ))
             if surplus
             else price
         )
@@ -170,6 +172,7 @@ def plan_car_charging(
     energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     surplus_threshold_w: float = 1000.0,
+    feed_in: FeedIn | None = None,
 ) -> dict:
     """Plan car charging to meet each deadline's minimum SoC as cheaply as possible.
 
@@ -187,6 +190,7 @@ def plan_car_charging(
         battery_net_kwh=battery_net_kwh,
         charge_efficiency=charge_efficiency,
         power_kw=power_kw,
+        feed_in=feed_in,
         export_model=export_model,
         energy_tax_eur_per_kwh=energy_tax_eur_per_kwh,
         fixed_feed_in_eur_per_kwh=fixed_feed_in_eur_per_kwh,

@@ -44,6 +44,7 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent
+from ems.feed_in import FeedIn
 from ems.planner import economics
 from ems.planner.budgets import ac_grid_kwh_per_slot, clamp_grid_charge
 from ems.planner.horizon import slice_price_horizon
@@ -78,6 +79,7 @@ class OptimizerConfig:
     already_bought_today_kwh: float | None = 0.0
     horizon_slots: int = 96
     terminal_value_eur_per_kwh: float | None = None  # None → median(last day) × η − degradation
+    feed_in: FeedIn | None = None
     site_tz: ZoneInfo = field(default_factory=lambda: ZoneInfo("Europe/Amsterdam"))
 
 
@@ -96,6 +98,8 @@ def _import_price(p: PriceSlot, cfg: OptimizerConfig) -> float:
 
 
 def _export_credit(p: PriceSlot, cfg: OptimizerConfig) -> float:
+    if cfg.feed_in:
+        return cfg.feed_in.credit(p.eur_per_kwh, p.start, p)
     return economics.export_value(
         float(p.eur_per_kwh),
         model=cfg.export_price_model,

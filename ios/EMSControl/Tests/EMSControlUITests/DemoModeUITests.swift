@@ -1934,6 +1934,37 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testBillComparisonAcrossDivisions() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_TIBBER_BILL"] = "1"
+        let poses: [(UIDeviceOrientation, [String])] = [
+            (.portrait, []), (.landscapeLeft, []),
+            (.portrait, ["-UITestDivision", "-UITestFlat", "-UITestHorizontal"]),
+            (.landscapeLeft, ["-UITestDivision", "-UITestFlat"]),
+            (.landscapeLeft, ["-UITestDivision"]),
+            (.portrait, ["-UITestDivision", "-UITestHorizontal"]),
+            (.portrait, ["-UITestDivision", "-UITestNarrowPane"])
+        ]
+        for (pose, flags) in poses {
+            XCUIDevice.shared.orientation = pose
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            app.launch()
+            let insights = tabButton(app, "Insights")
+            XCTAssertTrue(insights.waitForExistence(timeout: 10))
+            insights.tap()
+            let comparison = app.descendants(matching: .any)["insights.compare"].firstMatch
+            guard comparison.waitForExistence(timeout: 6) else { return XCTFail("Missing comparison") }
+            comparison.tap()
+            XCTAssertTrue(app.staticTexts["Missing readings or prices"].firstMatch.exists ||
+                app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Missing readings'")).firstMatch.waitForExistence(timeout: 3))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testWeekReviewAcrossDivisions() throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
         defer { XCUIDevice.shared.orientation = .portrait }

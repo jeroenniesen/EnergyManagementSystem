@@ -1802,7 +1802,8 @@ private struct SalderingCard: View {
             DisclosureGroup(isExpanded: $showsDetails) {
                 VStack(alignment: .leading, spacing: 6) {
                     if change.exportModel != "fixed", let tax = change.energyTaxEurPerKwh {
-                        Text("Energy tax taken off the export value: \(perKwh(tax, digits: 4)) per kWh.")
+                        Text(goalText("Energiebelasting in je afnametarief", "Energy tax in your import tariff")
+                             + " · " + perKwh(tax, digits: 4) + "/kWh")
                     }
                     if let fee = change.exportFeeEurPerKwh, fee > 0 {
                         Text("Your supplier's export fee: \(perKwh(fee, digits: 3)) per kWh.")
@@ -1845,16 +1846,12 @@ private struct SalderingCard: View {
             return goalText("EMS rekent met een vaste terugleververgoeding. Controleer het bedrag op het web bij Instellingen → Energiecontract.",
                             "EMS uses a fixed export tariff. Check the amount on the web in Settings → Energy contract.")
         }
-        switch change.phase {
-        case .switched:
-            return String(localized: "Since 1 January exported power is worth less, so we value it at the market price and keep more of your solar power. Paid a fixed price per kWh? Choose it on the web in Settings → Energy contract.")
-        case .ended:
-            return String(localized: "We already used the new export value.")
-        default:
-            return change.willSwitch == true
-                ? String(localized: "Until 1 January, exported power is worth as much as power from the grid. After that you get roughly the market price. We switch by ourselves on 1 January and keep more of your solar power.")
-                : String(localized: "We already value export the way it works after 1 January.")
+        if change.willSwitch == true {
+            return goalText("Op 1 januari 2027 schakelt EMS vanzelf over naar de marktprijs min je terugleverkosten.",
+                            "On 1 January 2027 EMS automatically switches to the market price less your export fee.")
         }
+        return goalText("Vanaf 1 januari 2027 gebruikt EMS de marktprijs min je terugleverkosten. Bij ontbrekende marktprijzen toont EMS een schatting. Een vaste vergoeding stel je in bij Energiecontract.",
+                        "From 1 January 2027 EMS uses the market price less your export fee. Missing market prices are estimated. Set a fixed rate in Energy contract.")
     }
 
     private func perKwh(_ value: Double, digits: Int) -> String {

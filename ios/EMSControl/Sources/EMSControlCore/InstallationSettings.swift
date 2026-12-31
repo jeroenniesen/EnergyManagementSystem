@@ -121,7 +121,6 @@ public struct InstallationSettings: Sendable {
     public let matchesDefaultLocation: Bool
     public let provider: String?
     public private(set) var numbers: [InstallationField: Double]
-    private var customExportFee = false
     public private(set) var edits: [InstallationField: String] = [:]
 
     public let supplier: String
@@ -163,6 +162,10 @@ public struct InstallationSettings: Sendable {
         numbers = Dictionary(uniqueKeysWithValues: InstallationField.allCases.compactMap { field in
             values[field.rawValue]?.number.map { (field, $0) }
         })
+        // Old clients store markup and export fee together. Show only the actual fee.
+        if !supplier.isEmpty, let fee = numbers[.exportFee], let markup = numbers[.markup], fee >= markup {
+            numbers[.exportFee] = ((fee - markup) * 1e8).rounded() / 1e8
+        }
     }
 
     public func value(_ field: InstallationField) -> Double? {
@@ -219,6 +222,7 @@ public struct InstallationSettings: Sendable {
               let extra = includesImportFee ? 0 : value(.importFee),
               let fee = value(.exportFee) else { return nil }
         let base = 0.24 + markup
+        let embedded = supplier.isEmpty ? 0 : (value(.markup) ?? 0)
         let credit: Double
         switch selection(.export)?.string {
         case "fixed":
@@ -226,8 +230,8 @@ public struct InstallationSettings: Sendable {
             credit = fixed
         case "spot_minus_tax":
             guard let tax else { return nil }
-            credit = base - tax
-        case "net_metering": credit = base
+            credit = (base - tax - embedded) / 1.21
+        case "net_metering": return (base + extra, base - fee - embedded)
         default: return nil
         }
         return (base + extra, credit - fee)
@@ -247,15 +251,7 @@ public struct InstallationSettings: Sendable {
     public mutating func edit(_ field: InstallationField, text: String, winter: Bool) {
         guard canEdit(field, winter: winter) else { return }
         edits[field] = text
-        if field == .exportFee { customExportFee = true }
-        // Like the supplier preset, remove the markup from exported power as well.
-        // Preserve the supplier deduction and never overwrite an explicit fee edit.
-        if field == .markup, !customExportFee, let markup = field.parse(text),
-           let old = numbers[.markup], let fee = numbers[.exportFee] {
-            let adjusted = markup + max(0, fee - old)
-            edits[.exportFee] = markup == old ? nil :
-                adjusted.formatted(.number.grouping(.never).precision(.fractionLength(0...5)))
-        }
+
     }
 
     public func dirty(_ page: InstallationPage) -> Bool {
@@ -279,6 +275,13 @@ public struct InstallationSettings: Sendable {
             guard canEdit(field, winter: winter) else { return nil }
             result[field.rawValue] = .number(number)
         }
+        if page == .contract, !supplier.isEmpty,
+           result[InstallationField.exportFee.rawValue] != nil || result[InstallationField.markup.rawValue] != nil {
+            guard let fee = value(.exportFee), let markup = value(.markup) else { return nil }
+            let combined = ((markup + fee) * 1e8).rounded() / 1e8
+            guard InstallationField.exportFee.limits.contains(combined) else { return nil }
+            result[InstallationField.exportFee.rawValue] = .number(combined)
+        }
         for key in page.choices {
             if let value = selections[key] { result[key.rawValue] = value }
         }
@@ -286,7 +289,6 @@ public struct InstallationSettings: Sendable {
     }
 
     public mutating func discard(_ page: InstallationPage) {
-        if page == .contract { customExportFee = false }
         for key in page.choices { selections[key] = nil }
         for field in page.primary + page.advanced { edits[field] = nil }
     }

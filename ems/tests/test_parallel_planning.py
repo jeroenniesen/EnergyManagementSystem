@@ -300,3 +300,14 @@ def test_strategy_excludes_past_and_after_24_hours_across_dst(date):
     assert compare(date, ZONE, fp, CFG | {"strategy.mode": "auto"}, None)["strategy"] == "winter"
     fp["projected"] = [replace(p, solar_w=2000) for p in fp["projected"]]
     assert compare(date, ZONE, fp, CFG | {"strategy.mode": "auto"}, None)["strategy"] == "summer"
+
+
+def test_estimated_market_price_never_proves_parallel_savings():
+    sunny = projection(sun=6000)
+    dynamic = CFG | {"prices.export_price_model": "spot_minus_tax"}
+    estimate = compare(NOW, ZONE, sunny, dynamic, reading())
+    assert estimate["baseline"]["export_estimated"]
+    assert estimate["status"] == "provisional" and "model_cost_eur" not in estimate
+    sunny["market_by"] = dict.fromkeys(sunny["price_by"], 0)
+    observed = compare(NOW, ZONE, sunny, dynamic, reading())
+    assert not observed["baseline"]["export_estimated"]

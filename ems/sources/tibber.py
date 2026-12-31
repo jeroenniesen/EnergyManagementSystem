@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import statistics
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -53,13 +55,16 @@ _RESOLUTION_CUTOFF_SEC = (_QUARTER_SEC + _HOUR_SEC) / 2  # 2250
 
 
 def _serialize_slots(slots: list[PriceSlot]) -> str:
-    return json.dumps([{"s": s.start.isoformat(), "e": s.eur_per_kwh} for s in slots])
+    return json.dumps([{"s": s.start.isoformat(), "e": s.eur_per_kwh,
+                        "m": s.market_eur_per_kwh, "t": s.tax_eur_per_kwh} for s in slots])
 
 
 def _deserialize_slots(blob: str) -> list[PriceSlot]:
     try:
         raw = json.loads(blob)
-        return [PriceSlot(start=datetime.fromisoformat(r["s"]), eur_per_kwh=float(r["e"]))
+        return [PriceSlot(start=datetime.fromisoformat(r["s"]), eur_per_kwh=float(r["e"]),
+                          market_eur_per_kwh=_component(r.get("m")),
+                          tax_eur_per_kwh=_component(r.get("t")))
                 for r in raw]
     except (ValueError, TypeError, KeyError):
         return []
@@ -71,7 +76,7 @@ ENDPOINT = "https://api.tibber.com/v1-beta/gql"
 # 15-min slots (wrong vs the Tibber app). Parser still accepts legacy hourly payloads (#137).
 PRICE_QUERY = (
     "{viewer{homes{currentSubscription{priceInfo(resolution: QUARTER_HOURLY){"
-    "today{total startsAt} tomorrow{total startsAt}}}}}}"
+    "today{total energy tax startsAt} tomorrow{total energy tax startsAt}}}}}}"
 )
 
 # (url, token, graphql_body) -> the GraphQL `data` object. Raises on transport/GraphQL error.
@@ -147,6 +152,10 @@ def _dedupe_slots(slots: list[PriceSlot]) -> list[PriceSlot]:
     return [by_start[k] for k in sorted(by_start)]
 
 
+def _component(value):
+    return float(value) if type(value) in (float, int) and math.isfinite(value) else None
+
+
 def parse_price_info(data: dict, home_index: int = 0) -> list[PriceSlot]:
     """Pure parser: GraphQL `data` -> 15-min PriceSlots (today then tomorrow), sorted by start.
 
@@ -167,10 +176,16 @@ def parse_price_info(data: dict, home_index: int = 0) -> list[PriceSlot]:
         if total is None or not starts_at:
             continue
         try:
-            if resolution == "hourly":
-                out.extend(_expand_hour(total, starts_at))
-            else:
-                out.append(_slot_from_entry(total, starts_at))
+            if not math.isfinite(float(total)):
+                continue
+            rows = (_expand_hour(total, starts_at) if resolution == "hourly"
+                    else [_slot_from_entry(total, starts_at)])
+            market, tax = _component(entry.get("energy")), _component(entry.get("tax"))
+            # Never let an inconsistent split override the household import price.
+            if market is None or tax is None or abs(market + tax - float(total)) > 0.0002:
+                market = tax = None
+            out.extend(replace(row, market_eur_per_kwh=market, tax_eur_per_kwh=tax)
+                       for row in rows)
         except (ValueError, TypeError) as exc:
             # Skip a single malformed entry rather than discarding the whole response.
             _log.warning("skipping malformed Tibber price entry %s: %s", entry, exc)

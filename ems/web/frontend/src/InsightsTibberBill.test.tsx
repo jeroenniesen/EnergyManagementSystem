@@ -34,3 +34,23 @@ describe("Tibber line in Je rekening", () => {
     expect(renderToStaticMarkup(<TibberBillLine bill={{ ...BILL, days_with_data: 0 }} />)).toBe("");
   });
 });
+
+test("same-day comparison separates cost from savings and preserves negative feed-in", () => {
+  const ems = { import_kwh: 10, cost_eur: 3, export_kwh: 2, profit_eur: -1, net_eur: 4 };
+  const bill = { ...BILL, profit_eur: -1, comparison: { matched: 1, excluded: { coverage: 2 },
+    ems, tibber: { ...ems, cost_eur: 4, net_eur: 5 }, difference_eur: -1, export_days: 1 } };
+  const html = renderToStaticMarkup(<TibberBillLine bill={bill} />);
+  expect(html).toContain("lager dan Tibber");
+  expect(html).toContain("1 dag vergeleken");
+  expect(html).toContain("Onvoldoende metingen");
+  expect(html).not.toContain("−-");
+  setLangForTests("en");
+  expect(renderToStaticMarkup(<TibberBillLine bill={bill} />)).toContain("less than Tibber");
+});
+
+test("incomplete days never show a made-up difference", () => {
+  const html = renderToStaticMarkup(<TibberBillLine bill={{ ...BILL, net_eur: null,
+    comparison: { matched: 0, excluded: { tariff: 1 } } }} />);
+  expect(html).toContain("Terugleverprijs niet bevestigd");
+  expect(html).not.toContain("€");
+});

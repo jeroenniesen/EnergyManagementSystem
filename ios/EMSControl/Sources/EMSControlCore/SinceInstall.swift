@@ -37,6 +37,7 @@ public struct TibberBillSnapshot: Decodable, Equatable, Sendable {
     public let exportKwh: Double?
     public let profitEur: Double?
     public let netEur: Double?
+    public private(set) var comparison: BillComparison?
 
     public init(available: Bool, daysInWindow: Int? = nil, daysWithData: Int? = nil,
                 through: String? = nil, importKwh: Double? = nil, costEur: Double? = nil,
@@ -56,4 +57,15 @@ public struct TibberBillSnapshot: Decodable, Equatable, Sendable {
     public var hasBilledDays: Bool {
         available && (daysWithData ?? 0) > 0 && netEur != nil && through != nil
     }
+}
+
+public struct BillComparison: Decodable, Equatable, Sendable {
+    public struct Amounts: Decodable, Equatable, Sendable {
+        public let importKwh, exportKwh, costEur, profitEur, netEur: Double
+    }
+    public let matched: Int
+    public let excluded: [String: Int]
+    public let differenceEur: Double?
+    public let exportDays: Int?
+    public let ems, tibber: Amounts?
 }

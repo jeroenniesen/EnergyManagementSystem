@@ -136,7 +136,10 @@ class Recorder:
             if serving_backup or any(getattr(p, "origin", "live") == "fixed_backup" for p in slots):
                 return
             await self.store.upsert_price_slots(
-                [(p.start.astimezone(UTC).isoformat(), float(p.eur_per_kwh)) for p in slots])
+                [(p.start.astimezone(UTC).isoformat(), float(p.eur_per_kwh))
+                 + ((p.market_eur_per_kwh, getattr(p, "tax_eur_per_kwh", None))
+                    if getattr(p, "market_eur_per_kwh", None) is not None else ())
+                 for p in slots])
             # Stamp prices freshness from the source's real fetch time when available so a
             # days-old last-good Tibber cache ages into STALE (issue #79); mock marks "now".
             fetched = getattr(self.price_source, "fetched_at", None)

@@ -82,7 +82,7 @@ export const MONEY_T = localized({
     tibberDays: (n: number, of: number, through: string) =>
       `${n} van ${of} ${of === 1 ? "dag" : "dagen"}, t/m ${through}`,
     tibberLines: (impKwh: string, cost: string, expKwh: string, profit: string) =>
-      `Verbruik ${impKwh} (${cost}) · teruglevering ${expKwh} (−${profit}).`,
+      `Verbruik ${impKwh} (${cost}) · teruglevering ${expKwh} (${profit}).`,
     tibberNote: "Tibbers eigen cijfers, zonder vaste kosten. Ze lopen ongeveer een dag achter.",
   },
   en: {
@@ -118,7 +118,7 @@ export const MONEY_T = localized({
     tibberDays: (n: number, of: number, through: string) =>
       `${n} of ${of} ${of === 1 ? "day" : "days"}, through ${through}`,
     tibberLines: (impKwh: string, cost: string, expKwh: string, profit: string) =>
-      `Used ${impKwh} (${cost}) · fed in ${expKwh} (−${profit}).`,
+      `Used ${impKwh} (${cost}) · fed in ${expKwh} (${profit}).`,
     tibberNote: "Tibber's own figures, without fixed fees. They run about a day behind.",
   },
 });
@@ -166,7 +166,17 @@ export function shiftAnchor(anchor: string, period: Period): string {
   return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
 }
 
+type BillAmounts = {
+  import_kwh: number; export_kwh: number; cost_eur: number; profit_eur: number; net_eur: number;
+};
+
+type BillCheck = {
+  matched: number; excluded: Record<string, number>; difference_eur?: number;
+  export_days?: number; ems?: BillAmounts; tibber?: BillAmounts;
+};
+
 export type TibberBill = {
+  comparison?: BillCheck;
   available: boolean;
   days_in_window?: number;
   days_with_data?: number;
@@ -203,8 +213,52 @@ function shortDate(day: string): string {
   return new Date(`${day}T12:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 }
 
+function BillComparison({ check }: { check: BillCheck }) {
+  const nl = locale().startsWith("nl");
+  const { matched, difference_eur: diff, ems, tibber } = check;
+  const comparable = matched > 0 && diff != null && ems && tibber;
+  const reasons: Record<string, string> = nl ? {
+    open: "Dag loopt nog", supplier: "Tibber mist daggegevens",
+    coverage: "Onvoldoende metingen of prijzen", tariff: "Terugleverprijs niet bevestigd",
+  } : {
+    open: "Day still in progress", supplier: "Incomplete Tibber figures",
+    coverage: "Missing readings or prices", tariff: "Unconfirmed export price",
+  };
+  const title = !comparable ? (nl ? "Nog geen vergelijkbare dagen" : "No comparable days yet")
+    : diff === 0 ? (nl ? "EMS en Tibber komen overeen" : "EMS and Tibber agree")
+    : nl ? `EMS schat ${eur(Math.abs(diff))} ${diff < 0 ? "lager" : "hoger"} dan Tibber`
+         : `EMS estimates ${eur(Math.abs(diff))} ${diff < 0 ? "less" : "more"} than Tibber`;
+  const line = (name: string, value: string) => <div><span>{name}</span><span>{value}</span></div>;
+  const amounts = (name: string, a: BillAmounts) => (
+    <section aria-label={name}>
+      {line(name, eur(a.net_eur))}
+      {line(`${nl ? "Afname" : "Import"} · ${kwh(a.import_kwh)}`, eur(a.cost_eur))}
+      {line(`${nl ? "Teruglevering" : "Export"} · ${kwh(a.export_kwh)}`, eur(a.profit_eur))}
+    </section>
+  );
+  return <details className="bill-check">
+    <summary>{title}
+      {comparable && <span>{nl ? `${matched} ${matched === 1 ? "dag" : "dagen"} vergeleken`
+        : `${matched} ${matched === 1 ? "day" : "days"} compared`}</span>}
+    </summary>
+    {comparable && <>
+      <div className="bill-pair">{amounts("EMS", ems)}{amounts("Tibber", tibber)}</div>
+      <p className="bill-note">{nl
+        ? "Alleen variabele kosten. Verschillen kunnen komen door meetmomenten of tarieven."
+        : "Variable costs only. Meter timing or tariffs can explain differences."}</p>
+      {check.export_days === 0 && <p className="bill-note">{nl
+        ? "Nog geen dag met teruglevering bij beide bronnen." : "No day with export recorded by both sources yet."}</p>}
+    </>}
+    {Object.entries(check.excluded).map(([key, n]) => <p className="bill-note" key={key}>
+      {n} · {reasons[key] ?? (nl ? "Vergelijking tijdelijk niet beschikbaar" : "Comparison temporarily unavailable")}
+    </p>)}
+  </details>;
+}
+
 export function TibberBillLine({ bill }: { bill: TibberBill | null }) {
-  if (!bill || !bill.days_with_data || bill.net_eur == null || !bill.through) return null;
+  if (!bill || !bill.available) return null;
+  const comparison = bill.comparison && <BillComparison check={bill.comparison} />;
+  if (!bill.days_with_data || bill.net_eur == null || !bill.through) return comparison ?? null;
   return (
     <div className="bill-tibber" data-testid="bill-tibber">
       <div className="bill-label">{MONEY_T.tibberTitle}</div>
@@ -214,11 +268,12 @@ export function TibberBillLine({ bill }: { bill: TibberBill | null }) {
       </p>
       <p className="bill-note">
         {MONEY_T.tibberLines(
-          kwh(bill.import_kwh ?? 0), eur(bill.cost_eur ?? 0),
-          kwh(bill.export_kwh ?? 0), eur(bill.profit_eur ?? 0),
+          bill.import_kwh == null ? "—" : kwh(bill.import_kwh), bill.cost_eur == null ? "—" : eur(bill.cost_eur),
+          bill.export_kwh == null ? "—" : kwh(bill.export_kwh), bill.profit_eur == null ? "—" : eur(bill.profit_eur),
         )}{" "}
         {MONEY_T.tibberNote}
       </p>
+      {comparison}
     </div>
   );
 }
@@ -271,6 +326,11 @@ export function BillHero({ period, anchor, cur }: { period: Period; anchor: stri
             </div>
           )}
         </div>
+      )}
+      {cur.days?.some(d => d.export_basis === "estimate") && (
+        <p className="bill-note">{locale().startsWith("nl")
+          ? "Een deel van de teruglevering is geschat omdat marktprijzen ontbreken."
+          : "Some export credits are estimated because market prices are missing."}</p>
       )}
       <TibberBillLine bill={tibber} />
       {saved != null && cur.outlook && cur.days && (

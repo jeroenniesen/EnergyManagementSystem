@@ -28,6 +28,8 @@ class PriceSlot:
     # Provenance for quality/UI (#118): live Tibber, last-good cache, or fixed backup tariff.
     # Default keeps existing call sites / serialized caches as "live".
     origin: str = "live"
+    market_eur_per_kwh: float | None = None  # spot, excluding VAT and supplier charges
+    tax_eur_per_kwh: float | None = None  # provider split, not Dutch energy tax alone
 
 
 def _utcnow() -> datetime:

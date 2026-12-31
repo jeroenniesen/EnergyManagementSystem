@@ -75,6 +75,7 @@ public final class InsightsStore {
             guard id == requestID, !Task.isCancelled else { return }
             self.report = newReport
             self.finance = newFinance
+            self.tibberBill = nil
             errorMessage = nil
             lastUpdatedAt = now()
             isStale = false
@@ -119,6 +120,15 @@ public final class InsightsStore {
         batteryCycles = nil
         client = nil
         serverKey = "demo"
+        if ProcessInfo.processInfo.environment["EMS_UI_TIBBER_BILL"] == "1" {
+            let bill = """
+            {"available":true,"days_with_data":3,"through":"2027-01-03","net_eur":6.24,"import_kwh":30,"export_kwh":4,"cost_eur":6.64,"profit_eur":0.4,
+            "comparison":{"matched":2,"excluded":{"coverage":1},"difference_eur":-0.18,"export_days":1,
+            "ems":{"import_kwh":20,"export_kwh":2,"cost_eur":4.02,"profit_eur":0.2,"net_eur":3.82},
+            "tibber":{"import_kwh":21,"export_kwh":2,"cost_eur":4.2,"profit_eur":0.2,"net_eur":4}}}
+            """
+            tibberBill = try? JSONDecoder.ems.decode(TibberBillSnapshot.self, from: Data(bill.utf8))
+        }
         self.report = report
         self.finance = finance
         period = InsightsPeriod(rawValue: report.period ?? "") ?? .day

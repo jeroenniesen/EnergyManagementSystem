@@ -162,7 +162,7 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     SettingsField(
         "prices.export_price_model", "Export (feed-in) value", "enum", "spot_minus_tax", "prices",
         help="How much each kWh you export (feed back to the grid) is worth. Default is "
-        "spot-minus-tax (2027-ready: spot price minus energy tax — may be low or negative). "
+        "dynamic (from 2027 the market price less your export fee, possibly negative). "
         "Switch to net-metering only if you still want today's Dutch saldering valuation "
         "(export nets against import at the FULL price). Pick fixed if your contract pays a "
         "flat feed-in tariff regardless of the spot price.",
@@ -1721,7 +1721,22 @@ def effective_settings(stored: Any) -> dict[str, Any]:
     if fuse in GRID_FUSE_PRESET_W:
         clean["control.grid_limit_w"] = GRID_FUSE_PRESET_W[fuse]
     eff.update(clean)
+    from ems.feed_in import HISTORY, KEYS
     from ems.planner.programs import KEY
+    if isinstance(raw.get(HISTORY), dict):
+        from datetime import date
+        journal = {}
+        for until, snapshot in raw[HISTORY].items():
+            if not isinstance(snapshot, dict) or set(snapshot) != set(KEYS):
+                continue
+            try:
+                local_day = date.fromisoformat(until)
+            except (TypeError, ValueError):
+                continue
+            values, errors = validate_settings(snapshot)
+            if not errors and set(values) == set(KEYS):
+                journal[local_day.isoformat()] = values
+        eff[HISTORY] = journal
     if isinstance(raw.get(KEY), dict):
         eff[KEY] = raw[KEY]
     from ems.battery_profile import apply_topology_defaults

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from ems.economics import EconomicSnapshot
+from ems.feed_in import FeedIn, on_day
 from ems.household_review import STEP, floor, stamp, valid
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH
 from ems.sources.joulo import Joulo, ReimbursementReader, Transaction
@@ -169,19 +170,21 @@ class ChargeReport:
             raw = p["eur_per_kwh"]
             if not valid(raw):
                 continue
-            current = str(self.settings.get("prices.export_price_model", "spot_minus_tax"))
+            terms = on_day(self.settings, slot.astimezone(self.zone).date().isoformat())
+            current = str(terms.get("prices.export_price_model", "spot_minus_tax"))
             econ = EconomicSnapshot.from_settings(
-                self.settings,
+                terms,
                 raw_price_eur_per_kwh=raw,
                 export_model=self.day_model(slot.astimezone(self.zone).date().isoformat(), current),
                 energy_tax_eur_per_kwh=float(
-                    self.settings.get("prices.energy_tax_eur_per_kwh", ENERGY_TAX_2027_EUR_PER_KWH)
+                    terms.get("prices.energy_tax_eur_per_kwh", ENERGY_TAX_2027_EUR_PER_KWH)
                 ),
                 fixed_feed_in_eur_per_kwh=float(
-                    self.settings.get("prices.fixed_feed_in_eur_per_kwh", 0.01)
+                    terms.get("prices.fixed_feed_in_eur_per_kwh", 0.01)
                 ),
             )
-            prices[slot] = (econ.import_price_eur_per_kwh, econ.export_credit())
+            rule = FeedIn.from_settings(terms, econ.export_model)
+            prices[slot] = (econ.import_price_eur_per_kwh, rule.credit(raw, slot, p))
         rows = await history.raw_between(start_iso, end_iso, limit=130000)
         return await asyncio.to_thread(estimate, start, end, rows, prices, record["charger_wh"])
 
