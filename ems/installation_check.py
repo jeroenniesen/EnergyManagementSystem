@@ -563,6 +563,11 @@ def installation_check(data, settings, cache, now, zone, *, requested_ma=None):
                            summary=text("Laadgroep onbekend", "Charger circuit unknown"),
                            guide=text("Controleer de laadgroep per fase bij Mijn huis.",
                                       "Check the charger circuit current per phase in My home."))
+    setup = ((data.get("parallel") or {}).get("learning") or {}).get("setup")
+    if declared and setup and setup["code"] != "circuit":
+        balance = next((i for i in items if i["id"] == "balance"), None)
+        if balance and balance["status"] != "warn":
+            balance.update(status="wait", summary=setup["summary"], guide=setup["guide"])
     issue = next((i for i in items if i["status"] == "warn"), None)
     if issue:
         target, heading, hint = issue["id"], issue["summary"], issue["guide"]

@@ -24,6 +24,7 @@ from ems.trial_evidence import (
     receipt,
     scenarios,
 )
+from ems.trial_learning import CaptureHistory
 
 ACTIVE_KEY = "car.tibber.active.v1"
 KEY = "car.tibber.comparisons.v1"
@@ -382,7 +383,8 @@ def _revised_outcome(run, rows, delivered, track):
 class ParallelTrial:
     """The household worker owns the checkpoint. GETs only read observations."""
 
-    def __init__(self, saved=None, active=None):
+    def __init__(self, saved=None, active=None, history=None):
+        self.history = CaptureHistory(history)
         self.lock = asyncio.Lock()
         self.wake = asyncio.Event()
         self.skipped = self.missed = None
@@ -428,9 +430,16 @@ class ParallelTrial:
 
     def observe_start(self, monitor, now, unknown):
         # Keep a reason, never an invented departure or a price.
-        if not self.active and not monitor.trial_recorded:
+        if self.active:
+            if not self.active.get("candidate"):
+                code = self.active.get("candidate_skip") or "single"
+                self.history.start(now, code)
+            else:
+                self.history.start(now, None)
+        elif not monitor.trial_recorded:
             reason = "unseen" if unknown else self.last_skip(monitor, now) or "started"
             self.missed = (monitor, reason, now)
+            self.history.start(now, reason)
 
     def missed_reason(self, monitor, now):
         if self.missed:
@@ -518,6 +527,14 @@ class ParallelTrial:
             self.active = None
             self.skipped = self.missed = None
 
+    @staticmethod
+    def _still_waiting(monitor, run, meter):
+        return (
+            getattr(monitor, "awaiting_charge", True)
+            and monitor.connection_epoch == run["epoch"]
+            and getattr(monitor.latest, "total_wh", None) == meter
+        )
+
     async def tick(self, ctx, monitor, storage, now, trial, evidence):
         async with self.lock:
             await self._tick(ctx, monitor, storage, now, trial, evidence)
@@ -603,6 +620,11 @@ class ParallelTrial:
             run = freeze(trial, inputs, stamp(trial["as_of"]), meter, identity)
             if not run or not timedelta(0) <= now - run["start"] <= GAP:
                 reason = "provisional" if trial["provisional"] else "plan"
+                if any(q.get("buy") is None for q in inputs["quarters"]):
+                    reason = "prices"
+                elif any(p.get("mode") == "economic" and p.get("status") == "met"
+                         for p in trial["plans"]):
+                    reason = "met"
                 if not inputs.get("grid_limit_w"):
                     reason = "fuse"
                 elif trial.get("uncertain_supply"):
@@ -633,6 +655,8 @@ class ParallelTrial:
                     changes=[],
                     failed=None,
                 )
+            if inputs.get("phases") not in (1, 3):
+                run["candidate_skip"] = "phases"
             if evidence.get("reserved") and run["assumptions"]:
                 try:
                     run["candidate"] = await asyncio.to_thread(
@@ -686,8 +710,28 @@ class ParallelTrial:
                     run["rolling"] = await asyncio.to_thread(revise, run, now, evidence["reserved"])
                 except (ValueError, TypeError, KeyError, ArithmeticError):
                     run["rolling"] = run["rolling"] | {"failed": "gap"}
+            # Planning yields to the charger poll. Never backdate a plan if
+            # charging started or the connection changed while computing it.
+            if self.active is None and not self._still_waiting(monitor, run, meter):
+                return
             run.update(last=now, latest=meter, epoch=monitor.connection_epoch)
-            await storage.set_many({ACTIVE_KEY: checkpoint(run)})
+            saved = checkpoint(run)
+            if self.active is None:
+                # Stage the complete plan in a deliberately non-resumable envelope.
+                # Even a crash or failed cleanup during this write must not turn a
+                # late start into valid evidence on the next boot.
+                await storage.set_many({ACTIVE_KEY: {"pending": saved}})
+                if not self._still_waiting(monitor, run, meter):
+                    await storage.delete(ACTIVE_KEY)
+                    return
+                # The full plan was durable before the observed start. Publish
+                # in memory before yielding so a start during confirmation counts.
+                self.active = run
+                monitor.trial_recorded = True
+                self.skipped = self.missed = None
+                await storage.set_many({ACTIVE_KEY: saved})
+                return
+            await storage.set_many({ACTIVE_KEY: saved})
             self.active = run
             monitor.trial_recorded = True
             self.skipped = self.missed = None

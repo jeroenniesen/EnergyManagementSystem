@@ -29,3 +29,7 @@
 .smart-comparison summary {color:var(--accent-text);cursor:pointer;padding-block:12px;font-weight:600;min-height:44px}
 .smart-comparison[open]>*+* {display:block;margin-block:10px}
 .smart-comparison[open]>.ride-between {display:flex;flex-wrap:wrap;gap:6px}
+
+.smart-learning {display:grid;gap:.55rem;min-width:0;overflow-wrap:anywhere}
+.smart-learning summary {cursor:pointer;min-height:44px;padding-block:.65rem;font-weight:600;color:var(--accent-text)}
+.smart-learning .ride-between {flex-wrap:wrap;gap:.5rem}

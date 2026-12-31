@@ -41,6 +41,7 @@ class Assumptions(Evidence):
 
 
 class Checkpoint(Evidence):
+    candidate_skip: Literal["phases"] | None = None
     charge_estimate: float | None = None
     rolling: Rolling | None = None
     candidate: list[tuple[AwareDatetime, AwareDatetime, float]] | None = Field(

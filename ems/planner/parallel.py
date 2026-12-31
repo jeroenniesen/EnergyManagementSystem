@@ -1,7 +1,7 @@
 """Experimental household replay. Values are observations and forecasts, never commands."""
 
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from math import isfinite, sqrt
 from statistics import median
 
@@ -169,6 +169,7 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
     throughput[today] = sum(fp["throughput"]) if fp.get("throughput") is not None else max_flow
     level = capacity * fp["current_soc"] / 100
     minimum = level
+    morning = None
     trace: list[dict] = []
     offers: list[list] = []
     exported = cost = deficit = 0.0
@@ -187,7 +188,7 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
             increase = max(0, ev_max - measured.get("car_w", 0))
             room = min(room, max(0, measured.get("charge_room_w", 0) - increase))
         day = start.astimezone(zone).date()
-        if candidate:
+        if candidate and ("locked_until" not in fp or start >= fp["locked_until"]):
             # PV left after house and car. Never discharge into the simulated car.
             power = min(charge, max(0, -house - ev_max))
             if not trace:
@@ -235,6 +236,11 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
         buy = min(max(power, 0) * hours / 1000, max(0, capacity - level) / eta)
         use = min(max(-power, 0) * hours / 1000, max(0, level - floor) * eta)
         level += buy * eta - use / eta
+        if candidate and start < fp.get("locked_until", start) and buy:
+            # Scheduled grid energy before 07:00 consumes the local day's budget too.
+            budget[day] += max(0, buy + min(0, net) * hours / 1000)
+        if "locked_until" in fp and start < fp["locked_until"] <= end:
+            morning = 100 * level / capacity
         throughput[day] += buy * eta + use / eta
         kwh = net * hours / 1000 + buy - use
         cost += max(0, kwh) * price + min(0, kwh) * _sell(price, cfg) + use * wear
@@ -251,6 +257,7 @@ def _home(rows, fp, cfg, zone, plan, candidate, strategy, measured):
         )
     minimum = min([minimum] + [r["level"] for r in trace])
     return dict(
+        morning_pct=round(morning, 1) if morning is not None else None,
         min_pct=round(100 * minimum / capacity, 1),
         end_pct=round(100 * level / capacity, 1),
         export_kwh=round(exported, 3),
@@ -267,8 +274,28 @@ def compare(now, zone, fp, cfg, reading, inputs=None, model=None):
     now = now.astimezone(UTC)
     measured = observation(fp.get("observed_at", now), reading, cfg)
     report = dict(as_of=now.isoformat(), meter=measured, status="incomplete")
-    if fp.get("protected") or cfg.get("strategy.nightly_full"):
+    if fp.get("protected"):
         return report | {"status": "protected"}
+    next_night = None
+    if cfg.get("strategy.nightly_full"):
+        night = fp.get("nightly") or {}
+        report["night"] = night.get("state", "pending")
+        if night.get("state") not in ("planned", "limited"):
+            return report
+        # Both scenarios inherit the entire budgeted path to 07:00. Do not
+        # move an earlier purchase or spend energy reserved for that morning.
+        try:
+            due = datetime.fromisoformat(night["deadline"])
+            if due.tzinfo is None or due <= now:
+                return report | {"night": "pending"}
+            due = due.astimezone(UTC)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return report | {"night": "pending"}
+        fp = fp | {"locked_until": due}
+        report["night_due"] = due.isoformat()
+        # The projection only reserves the first night. Never extrapolate a
+        # seasonal plan through the following night's unpriced charge window.
+        next_night = datetime.combine(due.astimezone(zone).date(), time(23), zone).astimezone(UTC)
     rows = []
     cursor = now
     surplus = coverage = 0.0
@@ -277,6 +304,8 @@ def compare(now, zone, fp, cfg, reading, inputs=None, model=None):
         t = p.start.astimezone(UTC)
         if t + QUARTER <= now:
             continue
+        if next_night and t >= next_night:
+            break
         if max(t, now) != cursor or t not in fp["price_by"]:
             break
         price = fp["price_by"][t]
@@ -300,7 +329,9 @@ def compare(now, zone, fp, cfg, reading, inputs=None, model=None):
             price_spread_eur=max(prices) - min(prices),
         )
     provisional = (
-        fp.get("unverified", False)
+        report.get("night") == "limited"
+        or ("locked_until" in fp and cursor < fp["locked_until"])
+        or fp.get("unverified", False)
         or measured["status"] != "measured"
         or fp.get("throughput") is None
         or fp["bought_today"] is None
@@ -326,13 +357,17 @@ def compare(now, zone, fp, cfg, reading, inputs=None, model=None):
             slot = replace(p, load_w=max(load, p.load_w), solar_w=solar)
             adjusted.append((slot, start, end, price, peak))
         rows = adjusted
-        if model.rte:
+        if model.rte and "locked_until" not in fp:
             cfg = cfg | {"planner.round_trip_efficiency": min(
                 model.rte, cfg["planner.round_trip_efficiency"])}
     before, after = [
         _home(rows, fp, cfg, zone, ev, variant, strategy, measured)
         for variant, ev in enumerate((base, candidate))
     ]
+    if "locked_until" in fp:
+        target = fp["nightly"].get("target_pct", 100)
+        provisional |= any(item["morning_pct"] is None or item["morning_pct"] < target
+                           for item in (before, after))
     costs = [before.pop("cost"), after.pop("cost")]
     if (
         not provisional

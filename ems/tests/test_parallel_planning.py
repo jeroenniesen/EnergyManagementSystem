@@ -141,9 +141,8 @@ def test_only_available_solar_can_cover_each_peak_and_idle_has_no_credit():
 def test_caps_missing_data_and_protected_schedule():
     fp = projection()
     assert compare(NOW, ZONE, fp | {"protected": True}, CFG, None)["status"] == "protected"
-    assert (
-        compare(NOW, ZONE, fp, CFG | {"strategy.nightly_full": True}, None)["status"] == "protected"
-    )
+    waiting = compare(NOW, ZONE, fp, CFG | {"strategy.nightly_full": True}, None)
+    assert waiting["status"] == "incomplete"
     assert compare(NOW, ZONE, fp | {"price_by": {}}, CFG, None)["status"] == "incomplete"
     capped = compare(NOW, ZONE, fp, CFG | {"planner.max_buy_eur_per_kwh": 0.04}, None)
     assert not capped["trial"]["purchases"]

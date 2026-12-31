@@ -61,6 +61,27 @@ function Counter({label, count, goal, onClick}: {label:string; count:number; goa
   </button>;
 }
 
+function Learning({trial, profile}: {trial:Parallel; profile:Profile}) {
+  const info = trial.learning;
+  if (!info) return null;
+  const lang = locale().startsWith("nl") ? "nl" : "en";
+  const paired = profile.evaluation ? profile.evaluation.candidate?.count ?? 0 : null;
+  return <div className="smart-learning">
+    {info.setup && <div><b>{info.setup.summary[lang]}</b><p>{info.setup.guide[lang]}</p></div>}
+    {profile.scope_known!==false && paired!=null && <div className="ride-between">
+      <span>{tr("Vertrekken met beide plannen","Departures with both plans")}</span>
+      <b>{paired} / {profile.review_minimum}</b>
+    </div>}
+    {info.last && info.missed>0 && <details>
+      <summary>{tr("Laadstarts zonder beide plannen","Starts without both plans")} · {info.missed}</summary>
+      <p>{tr("Laatste reden","Last reason")} · {info.last.summary[lang]}</p>
+      <small>{tr("Laatste 28 dagen. Een vertrek kan wel meetellen voor het oorspronkelijke plan.",
+        "Last 28 days. A departure can still count towards the original plan.")}</small>
+    </details>}
+    {info.nightly && <small>{tr("Elke nacht vol blijft aan.","Full every night stays on.")}</small>}
+  </div>;
+}
+
 export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; profile:Profile; readings:()=>void}) {
   const [current, show] = useState<Page>("home");
   const page = p.scope_known===false && current!=="export" ? "home" : current;
@@ -72,7 +93,7 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
   const guide=trial.capture?.guide[locale().startsWith("nl")?"nl":"en"];
   const missed = ["unseen","started","ended"].includes(trial.capture?.code??"");
   const heading = !known ? tr("Vergelijking gepauzeerd","Comparison paused") :
-    trial.tracking ? tr("Proefplan vastgelegd","Trial plan saved") :
+    trial.tracking ? trial.capture?.summary[locale().startsWith("nl")?"nl":"en"] ?? tr("Proefplan vastgelegd","Trial plan saved") :
     missed ? tr("Laden al begonnen","Charging already started") : tr("We leren je auto kennen","Learning about your car");
   const count = (name:string, value:number|string) => <div className="ride-between"><span>{name}</span><b>{value}</b></div>;
   const departure = tr("Vergelijkbare vertrekken","Comparable departures");
@@ -99,6 +120,7 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
           <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review && delta!==null ?
             tr("Oorspronkelijk plan klaar voor beoordeling","Original plan ready for review") : delta===null ? tr("Nog aan het meten","Collecting readings") :
             tr("Voorlopige vergelijking","Preliminary comparison")}</h3>
+          <Learning trial={trial} profile={p}/>
           {r && delta!==null && <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper} / {r.compared} {tr("vertrekken","departures")} · {r.dearer}× {tr("duurder","more expensive")}</p>}
           {trial.diagnosis==="meters" && <p>{tr("Drie vertrekken zonder betrouwbare vergelijking. Controleer of de autometer alleen de laadpaal meet.","Three departures without a reliable comparison. Check that the EV meter covers only the charger.")}</p>}
           {trial.diagnosis==="departure" && <p>{tr("Bij drie vertrekken ontbrak een recente accustand. Controleer de autobron bij Auto en laden.","Three departures lacked a recent battery level. Check the source in Car and charging.")}</p>}

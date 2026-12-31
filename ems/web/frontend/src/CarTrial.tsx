@@ -56,6 +56,8 @@ export type Parallel = {
   diagnosis?:string;
   export_available?: boolean;
   capture?: {code:string; summary:Copy; guide:Copy};
+  learning?: {setup?: {summary:Copy; guide:Copy} | null; last?: {summary:Copy} | null;
+    missed:number; nightly:boolean};
   profile?:Profile;
   active?:Active|null;
   source: string; declared: boolean; tracking: boolean; meter: boolean;

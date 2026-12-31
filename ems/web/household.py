@@ -333,6 +333,17 @@ def replay_summary(report, language, zone):
         lines.append(t("De aansluitlimiet ontbreekt.", "Connection limit unknown."))
     elif status != "measured":
         lines.append(t("Geen recente net- en accumeting.", "No recent grid and battery reading."))
+    if night := report.get("night"):
+        if night == "planned":
+            due = datetime.fromisoformat(report["night_due"]).astimezone(zone).strftime("%H:%M")
+            lines.append(t(f"Beide plannen volgen je nachtplan tot {due}.",
+                           f"Both plans follow your overnight schedule until {due}."))
+        elif night == "limited":
+            lines.append(t("Het nachtdoel is beperkt. We tonen geen kostenvergelijking.",
+                           "The overnight target is constrained. Costs are hidden."))
+        else:
+            lines.append(t("We wachten op een bruikbaar nachtplan.",
+                           "Waiting for an available overnight schedule."))
     if report["status"] == "no_trip":
         lines.append(
             t(
@@ -401,6 +412,16 @@ def replay_summary(report, language, zone):
         if report.get("rte_pct"):
             lines.append(t("Geschat rendement thuisaccu", "Estimated home battery efficiency")
                          + f" · {fmt(report['rte_pct'])}%")
+    if (reserve := report.get("reserve")) and reserve["below"]:
+        floor = fmt(reserve["reference_pct"])
+        low = fmt(reserve["minimum_pct"])
+        n = reserve["below"]
+        lines.append(t(
+            f"{n} metingen onder de huidige reserve van {floor}% "
+            f"({reserve['samples']} metingen in 14 dagen). Minimum {low}%.",
+            f"{n} readings below the current {floor}% reserve "
+            f"({reserve['samples']} readings in 14 days). Minimum {low}%.",
+        ))
     if accuracy := report.get("accuracy"):
         lines.append(t("Gemiddelde afwijking in 14 dagen · standaard → persoonlijk",
                        "14-day mean absolute error · standard → personal"))

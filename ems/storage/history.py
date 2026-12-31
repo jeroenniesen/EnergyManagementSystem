@@ -1443,6 +1443,18 @@ class HistoryStore:
                 cur = await db.execute("PRAGMA user_version")
                 return int((await cur.fetchone())[0])
 
+    async def reserve_summary(self, start: str, end: str, floor: float) -> dict:
+        """All valid timestamps in the interval, independent of sample order or cadence."""
+        async with self._conn() as db:
+            cur = await db.execute(
+                "SELECT COUNT(*), COUNT(CASE WHEN level < ? THEN 1 END), MIN(level) "
+                "FROM (SELECT ts, MIN(soc_pct) AS level FROM raw_samples "
+                "WHERE ts >= ? AND ts < ? AND soc_pct BETWEEN 0 AND 100 GROUP BY ts)",
+                (floor, start, end),
+            )
+            samples, below, minimum = await cur.fetchone()
+            return dict(samples=samples, below=below, minimum_pct=minimum, reference_pct=floor)
+
     async def record_replay(self, report: dict) -> None:
         """Isolated comparison snapshots. Never used for learning or control."""
         encoded = json.dumps(report, allow_nan=False)

@@ -2134,6 +2134,7 @@ def create_app(
         from ems.chargers import configured_monitor
         from ems.charging_costs import configured_report
         from ems.tibber_trial import ACTIVE_KEY, KEY, ParallelTrial
+        from ems.trial_learning import HISTORY_KEY
         from ems.vehicles import configured_vehicle
         from ems.web.routes.peblar import monitor_options
 
@@ -2141,6 +2142,7 @@ def create_app(
         _app.state.ev_comparison = ParallelTrial(
             stored.get(KEY) if override_store else None,
             stored.get(ACTIVE_KEY) if override_store else None,
+            stored.get(HISTORY_KEY) if override_store else None,
         )
         ctx.charge_profile = lambda at: _app.state.ev_comparison.learning(
             ctx, getattr(_app.state, "charger", None), at
@@ -2170,6 +2172,12 @@ def create_app(
                     and settings_cache.get("ev.advice_enabled")):
                 _app.state.ev_comparison.observe_start(monitor, now, unknown)
 
+        async def persist_capture(unplugged):
+            history = _app.state.ev_comparison.history
+            if unplugged:
+                history.unplug()
+            await history.flush(override_store, _now_utc())
+
         async def replace_charger(values, initial=None):
             nonlocal charger_task, report_task, charger_stop
             charger = configured_monitor(
@@ -2186,6 +2194,7 @@ def create_app(
             if charger:
                 charger.on_connected = request_capture
                 charger.on_start = observe_start
+                charger.on_capture_poll = persist_capture
             _app.state.charge_report = report
             ctx.charger_snapshot = charger.snapshot if charger else None
             charger_task = asyncio.create_task(charger.run(charger_stop)) if charger else None
@@ -5705,7 +5714,7 @@ def create_app(
             return result
 
     async def _chart_projection():
-        # Keep control, diagnostics, manual goals and the joint trial on the live plan.
+        # Charts and simulations share night reservations. Control keeps the live plan.
         fp = await _forward_projection()
         if not fp or override_box["ov"].active(_now_utc()):
             return fp
@@ -6010,6 +6019,8 @@ def create_app(
             result = await asyncio.to_thread(
                 compare, now, site_tz, snapshot, settings, reading, inputs, model
             )
+        if household.reserve_report:
+            result["reserve"] = household.reserve_report
         if model and not protected and result["status"] != "protected":
             point = prediction(now, fp, model)
             if point:
@@ -6067,7 +6078,7 @@ def create_app(
                 if forecast_due and hasattr(store, "household_between"):
                     await household.learn(ctx, now)
                 generation = control_ctx.forward_cache.get("generation")
-                projection = await _forward_projection()
+                projection = await _chart_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
                 if monitor is not app.state.charger:
@@ -6175,7 +6186,7 @@ def create_app(
                 and plan.get("current_action") != "paused" and not override_box["ov"].active(now)):
             try:
                 async with asyncio.timeout(2):
-                    trial = await household.refresh(ctx, now, await _forward_projection())
+                    trial = await household.refresh(ctx, now, await _chart_projection())
                 if trial and not override_box["ov"].active(_now_utc()):
                     from ems.web.household import present
                     status = None

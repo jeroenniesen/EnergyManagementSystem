@@ -427,6 +427,17 @@ def build_router(ctx: AppContext) -> APIRouter:
                     code = trial_capture.reason(result, charger, comparison, datetime.now(UTC))
                     missed = comparison.missed_reason(charger, datetime.now(UTC))
                     parallel["capture"] = trial_capture.describe(code, missed)
+                    from ems.trial_learning import installation_issue
+
+                    issue = installation_issue(settings, getattr(ctx, "house_layout", None))
+                    if code == "saved" and comparison.active:
+                        code = "both" if comparison.active.get("candidate") else "single"
+                        parallel["capture"] = trial_capture.describe(code)
+                    parallel["learning"] = {
+                        **comparison.history.summary(now),
+                        "setup": trial_capture.describe(issue) if issue else None,
+                        "nightly": bool(settings.get("strategy.nightly_full")),
+                    }
                 except Exception:
                     logging.getLogger(__name__).warning("EV trial status unavailable")
 
