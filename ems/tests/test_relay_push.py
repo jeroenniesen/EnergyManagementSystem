@@ -413,6 +413,8 @@ class CountingRelay:
         return self.up
 
     async def send(self, key, title, body, **_kw):
+        if not _kw["reserve"]():
+            return 0
         self.sent.append((key, title, body))
         return 1
 
@@ -442,15 +444,66 @@ def test_the_relay_shares_the_daily_cap(tmp_path):
     assert len(n.relay_push.sent) == 2
 
 
-def test_a_mini_with_its_own_apns_key_does_not_use_the_relay(tmp_path, monkeypatch):
-    from ems import apns
+def test_paired_only_phone_receives_real_alert_with_direct_key(tmp_path, pusher):
+    from ems.tests.test_apns import _key, _settings
 
-    monkeypatch.setattr(apns.ApnsConfig, "from_settings",
-                        classmethod(lambda cls, cfg, db_path: object()))
-    n = _notifier(tmp_path)
-    n.relay_push = CountingRelay()
-    run(n.send("battery_down", "t", "b"))
-    assert n.relay_push.sent == []
+    relay, fake, _, ids = pusher
+    _key(tmp_path)
+    n = _notifier(tmp_path, _settings(**{"notify.apns_max_per_day": 1}))
+    n.relay_push = relay
+    run(relay.register(ids[0], token=TOKEN, env="production", topic=TOPIC,
+                       push_key=push_keypair()[1], alerts=True, tips=False))
+    assert run(relay.send_test(ids[0], "test", "test")) is None
+    fake.calls.clear()
+    run(n.send("appliance_tip", "muted", "tip"))
+    assert not [c for c in fake.calls if c[1] == "/v1/push"]
+    run(n.send("ev_plug_in", "Cable", "Plug in", goal_ref="trip"))
+    assert len([c for c in fake.calls if c[1] == "/v1/push"]) == 1
+    rows = run(n.store.notifications_between("2020", "2100"))
+    assert rows[-1]["delivered"] == ["in_app", "relay"]
+
+
+@pytest.mark.parametrize("enabled,status", [(True, 200), (False, 200), (True, 410)])
+def test_mixed_push_routes_do_not_duplicate_or_bypass_opt_out(tmp_path, pusher, enabled, status):
+    from ems import apns
+    from ems.storage import push_devices
+    from ems.tests.test_apns import _key, _recorder, _settings
+
+    relay, fake, _, ids = pusher
+    _key(tmp_path)
+    n = _notifier(tmp_path, _settings(**{"notify.apns_max_per_day": 1}))
+    n.relay_push = relay
+    calls, n._apns_post = _recorder([(status, "Unregistered" if status == 410 else None)])
+    for index, device_id in enumerate(ids):
+        run(relay.register(device_id, token=str(index) * 64, env="production", topic=TOPIC,
+                           push_key=push_keypair()[1], alerts=True))
+    push_devices.upsert(n.store.db_path, apns.Device("0"*64, "production", TOPIC),
+                        preferences=(enabled, False))
+    run(n.send("battery_down", "test", "test"))
+    run(n.send("battery_up", "over budget", "test"))
+    assert len(calls) == int(enabled)
+    pushes = [c[2] for c in fake.calls if c[1] == "/v1/push"]
+    assert [p["handle"] for p in pushes] == [f"{2:022d}"]
+    rows = run(n.store.notifications_between("2020", "2100"))
+    expected = ["in_app", "apns", "relay"] if enabled and status == 200 else ["in_app", "relay"]
+    assert rows[0]["delivered"] == expected
+
+
+def test_relay_reminder_only_reaches_original_device_with_direct_key(tmp_path, pusher):
+    from ems.tests.test_apns import _key, _settings
+
+    relay, fake, _, ids = pusher
+    _key(tmp_path)
+    n = _notifier(tmp_path, _settings())
+    n.relay_push = relay
+    for index, device_id in enumerate(ids):
+        run(relay.register(device_id, token=str(index) * 64, env="production", topic=TOPIC,
+                           push_key=push_keypair()[1], alerts=True))
+    owner = "device:" + ids[0]
+    run(n._push_phones(n._cfg(), "ev_plug_in", "t", "b", only="1"*64, owner=owner))
+    assert not [c for c in fake.calls if c[1] == "/v1/push"]
+    run(n._push_phones(n._cfg(), "ev_plug_in", "t", "b", only="0"*64, owner=owner))
+    assert [c[2]["handle"] for c in fake.calls if c[1] == "/v1/push"] == [f"{1:022d}"]
 
 
 def test_a_broken_relay_never_breaks_a_notification(tmp_path):
@@ -608,3 +661,25 @@ def test_the_test_push_speaks_the_users_language(web):  # noqa: F811
     _, auth2 = claim(web)
     assert web.lan.post(TEST, auth=auth2).status_code == 200
     assert sent == ["EMS testmelding", "EMS test notification"]
+
+
+def test_held_relay_push_with_direct_key_stays_pending_at_cap(tmp_path, pusher):
+    from ems.storage import push_devices
+    from ems.tests.test_apns import _key, _settings
+
+    relay, fake, _, ids = pusher
+    _key(tmp_path)
+    n = _notifier(tmp_path, _settings(**{"notify.apns_max_per_day": 1}))
+    n.relay_push = relay
+    run(relay.register(ids[0], token=TOKEN, env="production", topic=TOPIC,
+                       push_key=push_keypair()[1], alerts=True, tips=True))
+    push_devices.init(n.store.db_path)
+    run(n.send("battery_down", "test", "test"))
+    fake.calls.clear()
+    push_devices.defer(n.store.db_path, TOKEN, "appliance_tip", "t", "b")
+    assert run(n.flush_deferred()) == 0
+    assert len(push_devices.deferred(n.store.db_path)) == 1
+    n._apns_day = ("", 0)
+    assert run(n.flush_deferred()) == 1
+    assert run(n.flush_deferred()) == 0
+    assert len([c for c in fake.calls if c[1] == "/v1/push"]) == 1

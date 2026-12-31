@@ -236,34 +236,39 @@ def list_devices(db_path: str, *, readonly: bool = False, user: str | None = Non
     if not Path(db_path).is_file():
         return []
     try:
-        conn = (sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
-                if readonly else _connect(db_path))
+        return routing_snapshot(db_path, notification_key, readonly=readonly, user=user)[1]
     except sqlite3.Error:
         return []
+
+
+def routing_snapshot(db_path: str, notification_key: str | None, *,
+                     readonly: bool = True,
+                     user: str | None = None) -> tuple[set[str], list[Device]]:
+    """Read all direct registrations and allowed recipients together.
+
+    Keep opted-out tokens in the first set so they cannot be reached through a second
+    route. Propagate database errors to the dispatcher rather than assuming no opt-outs.
+    """
+    conn = (sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro",
+                            uri=True, timeout=2.0) if readonly else _connect(db_path))
     try:
-        sql = f"SELECT d.token, d.env, d.topic, d.user FROM {TABLE} d"
-        params = ()
-        filters = []
-        has_preferences = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='push_preferences'"
-        ).fetchone()
-        if notification_key is not None and has_preferences:
-            new_columns = _has_new_columns(conn, readonly)
-            sql += " LEFT JOIN push_preferences p ON d.token = p.token AND d.user IS p.user"
-            filters.append(_choice_sql(notification_key, new_columns=new_columns))
-        elif notification_key == "weekly_digest":
-            return []  # weekly APNs requires explicit opt-in
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if TABLE not in tables:
+            return set(), []
+        join = ""
+        allowed = "0" if notification_key == "weekly_digest" else "1"
+        if notification_key is not None and "push_preferences" in tables:
+            join = " LEFT JOIN push_preferences p ON d.token = p.token AND d.user IS p.user"
+            allowed = _choice_sql(notification_key, new_columns=_has_new_columns(conn, readonly))
+        sql = f"SELECT d.token, d.env, d.topic, d.user, {allowed} FROM {TABLE} d{join}"
         if user is not None:
-            params = (user,)
-            filters.append("d.user IS ?")
-        if filters:
-            sql += " WHERE " + " AND ".join(filters)
-        rows = conn.execute(sql, params).fetchall()
-    except sqlite3.Error:
-        return []
+            sql += " WHERE d.user IS ?"
+        rows = conn.execute(sql, (user,) if user is not None else ()).fetchall()
     finally:
         conn.close()
-    return [Device(token=t, env=e, topic=tp, user=u) for t, e, tp, u in rows]
+    return {r[0] for r in rows}, [
+        Device(token=t, env=e, topic=tp, user=u) for t, e, tp, u, ok in rows if ok
+    ]
 
 
 def _has_new_columns(conn: sqlite3.Connection, readonly: bool = True) -> bool:

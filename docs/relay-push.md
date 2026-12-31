@@ -54,8 +54,8 @@ own. The app sends them with every registration and registers again when the use
 The app registers after pairing and whenever iOS hands it a new APNs token, at home only. Turning
 push off or unpairing while away reaches the Mini only at the next launch at home; until then a
 push shows the neutral fallback (after unpairing the key is gone) or, with push switched off in the
-app only, its text. A Mini
-with its own APNs key (the direct channel, #483) keeps using `POST /api/push/devices` as before.
+app only, its text. LAN clients can still register directly via `POST /api/push/devices` (#483).
+The two kinds of registrations can coexist on one Mini.
 
 ## 3. Mini → relay API
 
@@ -149,16 +149,35 @@ instead of its text: a deliberate trade for replay protection.
 
 ## 7. On the Mini
 
-- **Channel choice:** with its own APNs key configured, the Mini pushes directly (#483) as today.
-  Without one, and enrolled with the relay, it pushes through the relay to every phone registered
-  as in section 2. Same `Notifier` rules: the push keys, the daily cap, fail-safe (a relay error
-  never breaks a control cycle or the store).
+- **Channel choice per token** · With a direct APNs configuration, the Mini reserves registered
+  direct tokens for APNs, including muted tokens and tokens rejected during this delivery.
+  All other eligible paired phones use the encrypted relay. Without a local APNs configuration,
+  eligible paired phones use the relay. The Mini never retries a rejected direct delivery over
+  the relay. A ten-minute cable reminder is restricted to the original owner, route and token.
+- **Limits** · Direct and relay delivery share a single daily budget slot per dispatch, charged
+  only when at least one recipient is eligible. Quiet hours apply per phone. Held messages go
+  through the same routing and preference checks on release. If the daily limit is reached,
+  they remain pending until budget becomes available or they expire.
 - The watchdog's "EMS is down" push (#478) still goes through direct APNs only; on a Mini without
   an APNs key, the relay's offline push (section 6) covers EMS or the whole Mini being down.
-- **Preferences:** the phone's own `alerts`/`tips` from its registration decide. Without them, a
-  choice saved with a LAN login (`push_preferences`, by APNs token) applies; without either,
-  alerts and tips are on and the weekly digest is off. Tips are `appliance_tip`, `weekly_digest`,
-  `low_solar_tomorrow` and `price_opportunity`; every other pushed key is an alert.
+- **Relay preferences** · Explicit car and weekly choices take priority. Otherwise use the
+  registration's tips or alerts setting according to `push_devices.TIP_KEYS`, then any saved
+  LAN preference. With no preference the weekly digest is off. Only keys selected by
+  `Notifier` are considered for phone delivery.
 - No `collapse_id` is sent with encrypted pushes: it would show the relay which notification it is.
 - Removing a phone (by itself, its user or an admin) clears its registration and, best effort, its
   relay handle. A handle the relay reports gone (`410`/`404`) is cleared on the Mini.
+
+### Troubleshooting a relay-only phone
+
+A Mini with its own APNs configuration, zero direct registrations and one paired relay
+registration should send an eligible alert once over the relay. An on-device relay test
+targets just that phone and skips normal category checks. A successful test alone cannot
+verify the normal notification route.
+
+For a read-only check, count direct registrations and active relay targets locally, then
+group recent notifications by key and delivery channels. Never export tokens, identifiers,
+keys or message contents. After updating the Mini, check a **new** opted-in alert outside
+quiet hours. For an immediate send, `relay` in `delivered` means the relay accepted it.
+Confirm display on the phone separately. Deferred delivery does not update the original
+in-app row. Existing in-app history is not replayed. Keep the APNs key and pairing intact.

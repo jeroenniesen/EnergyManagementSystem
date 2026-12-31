@@ -270,7 +270,7 @@ def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
     now = datetime.now(UTC)
     notifier = Notifier(_store(tmp_path), {})
     notifier._now = lambda: now
-    notifier._push_apns = AsyncMock(return_value=True)
+    notifier._push_phones = AsyncMock(return_value=True)
     def remind(handle, cancel, user="1", token="phone"):
         import hashlib
 
@@ -292,12 +292,12 @@ def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
         now += timedelta(minutes=9)
         assert remind(ticket, False)
         await notifier.check_reminders(alert)
-        notifier._push_apns.assert_not_awaited()
+        notifier._push_phones.assert_not_awaited()
         now += timedelta(minutes=1)
         await notifier.check_reminders(alert)
         await notifier.check_reminders(alert)
         assert not remind(ticket, False)
-        notifier._push_apns.assert_awaited_once_with(
+        notifier._push_phones.assert_awaited_once_with(
             {}, "ev_plug_in", "Plug in", "Cable", ref="departure", only="phone", owner="user:1")
         assert "reminder" not in notifier._metadata("departure")["goal"]("phone", "user:1")
         for changed in [None, alert | {"goal_ref": "new"}, alert | {"confidence": "medium"}]:
@@ -315,7 +315,7 @@ def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
         assert remind(ticket, True)
         now += timedelta(minutes=10)
         await notifier.check_reminders(alert)
-        notifier._push_apns.assert_awaited_once()
+        notifier._push_phones.assert_awaited_once()
 
     asyncio.run(run())
 
