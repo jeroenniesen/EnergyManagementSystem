@@ -314,6 +314,27 @@ def overview(report):
     return f"Beide doelen gehaald. Samen € {price} {'goedkoper' if diff > 0 else 'duurder'}."
 
 
+def example_budget():
+    """Two competing goals, a protected evening reserve and a verified supply block."""
+    from ems.planner.energy_budget import Budget
+
+    s = example()
+    return Budget(
+        now=s.now,
+        intervals=tuple(replace(r.forecast, phase_limits=(9000, 4000, 4000)) for r in s.quarters),
+        battery=replace(s.battery, stored_wh=5000, target_wh=3000),
+        car=s.car,
+        connection=s.connection,
+        reserve_wh=1000,
+        evening_wh=3000,
+        stored_value=80000,
+        wear=20000,
+        discharge_efficiency=900,
+        nightly_full=False,
+        verified_supply=(2000, 0, 0),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Vergelijk twee plannen zonder apparaten te bedienen."
@@ -332,7 +353,12 @@ def main():
     mode.add_argument(
         "--scenarios", action="store_true", help="Toon de resultaten voor de fictieve proeven"
     )
+    mode.add_argument("--budget-example", action="store_true", help="Fictief energiebudget")
+    mode.add_argument("--budget", action="store_true", help="Simuleer een energiebudget van stdin")
     args = parser.parse_args()
+    if args.budget_example:
+        print(example_budget().model_dump_json(indent=2))
+        return
     if args.scenarios:
         print("Fictieve proeven, zonder apparaatbediening")
         for name, session in scenarios():
@@ -348,10 +374,19 @@ def main():
         print(example().model_dump_json(indent=2))
         return
     try:
-        if args.stdin or args.household:
+        if args.stdin or args.household or args.budget:
             payload = sys.stdin.buffer.read(4_000_001)
             if len(payload) > 4_000_000:
                 raise ValueError("Oversized session")
+            if args.budget:
+                from ems.planner.energy_budget import Budget, simulate
+
+                print(
+                    json.dumps(
+                        simulate(Budget.model_validate_json(payload)), indent=2, allow_nan=False
+                    )
+                )
+                return
             session = Session.model_validate_json(payload)
         else:
             session = example()

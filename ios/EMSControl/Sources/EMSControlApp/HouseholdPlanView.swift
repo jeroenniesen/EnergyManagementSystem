@@ -219,9 +219,11 @@ struct HouseholdPlanView: View {
                 Text(goalText("De auto wacht als de thuisbatterij ontlaadt of het huisplan nog onbekend is. Daardoor kunnen de tijden afwijken van het advies bij Auto.",
                               "Charging waits while the home battery discharges or the home forecast is missing. Times can differ from Car advice."))
             }
-            if let price = moment.price { Text(price.formatted(.currency(code: "EUR")) + "/kWh") }
+            if let charge = moment.charge {
+                ChargeBreakdown(charge: charge)
+            } else if let price = moment.price { Text(price.formatted(.currency(code: "EUR")) + "/kWh") }
             if let value = plan.solarKwh {
-                Text(goalText("Auto op zon · ", "Car on solar · ") + value.formatted() + " kWh")
+                Text(goalText("Zon voor de hele rit · ", "Solar for the whole trip · ") + value.formatted() + " kWh")
             }
             if let cost = plan.lowCost {
                 Text(goalText("Opnieuw gepland met minder zon · ", "Replanned with less sun · ")
@@ -303,5 +305,24 @@ struct HouseholdPlanView: View {
             .toolbar { Button(goalText("Sluiten", "Close")) { compare = false } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+private struct ChargeBreakdown: View {
+    let charge: HouseholdPlan.Charge
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(goalText("Auto in dit tijdvak", "Car in this interval")).bold()
+            Text(goalText("Uit het net", "From grid") + " · " + energy(charge.gridKwh) + " · " +
+                 charge.gridEur.formatted(.currency(code: "EUR")))
+            Text(goalText("Eigen zon", "Solar") + " · " + energy(charge.solarKwh))
+            Text(goalText("Waarde gemiste teruglevering", "Forgone export value") + " · " +
+                 charge.exportEur.formatted(.currency(code: "EUR")))
+        }.monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func energy(_ kwh: Double) -> String {
+        kwh.formatted(.number.precision(.fractionLength(0...3))) + " kWh"
     }
 }

@@ -12,7 +12,7 @@
 | **51 · Financiële transparantie** | Lokaal gebouwd, praktijkproef open | Een bedrag is te volgen van week naar dag, rit en meetperiode. Netkosten, teruglevering, slijtage, simulaties en Joulo-vergoedingen zijn herkenbaar. | Reken een voordelige dag, een verliesdag en een dag met meetgaten na. Controleer dat elke opbrengst één keer meetelt. |
 | **52 · Laden in de praktijk** | Lokaal gebouwd, praktijkproef open | De bewoner ziet hoe de vooraf vastgelegde EMS-planning zich verhoudt tot de gemeten laadsessie en of het vertrekdoel tijdig bevestigd was. | Onderzoek zon, begrenzing, eerder vertrek en ontbrekende metingen. Houd onbekende uitkomsten apart. Een gemeten sessie bewijst op zichzelf niet welk schema Tibber gebruikte. |
 | **53 · Slim laden met EMS** | Gepland, apart besluit nodig voor aansturing | Een huishouden kan na een geslaagde proef met één auto en één laadpaal gecontroleerd overstappen van Tibber naar EMS en terug. | Toets vooraf de uitkomsten van fase 52, één actieve regelaar, lokale vermogensbegrenzing, de Joulo-koppeling en herstel bij verbindingsverlies. |
-| **54 · Verkoopproef** | Gepland | Een kleine groep huishoudens ervaart de waarde van EMS met de eigen installatie en kan aangeven waarvoor ze willen betalen. | Meet zelfstandig gebruik, terugkeer, hulpvragen en prijsbereidheid met toestemming. Werkelijke betaling vraagt een expliciet aanbod en instemming. |
+| **54 · Verkoopproef** | [Productreview](design/review-54.md) uitgevoerd, praktijkproef voorbereid | Een kleine groep huishoudens ervaart de waarde van EMS met de eigen installatie en kan aangeven waarvoor ze willen betalen. | Meet zelfstandig gebruik, terugkeer, hulpvragen en prijsbereidheid met toestemming. Werkelijke betaling vraagt een expliciet aanbod en instemming. |
 
 **Fase 51 en 52 lopen parallel.** Tibber blijft voorlopig het laden aansturen. Na fase 52 kan de externe proef van fase 54 al starten met Tibber als regelaar. Een overstap in fase 53 is daarvoor geen voorwaarde.
 
@@ -56,6 +56,8 @@ Neem personalisatie mee in het gezamenlijke ontwerp voor fase 55–57. De illust
 <a id="fase-60"></a>
 
 ## Fase 60 · Eén energieplan voor huis en auto
+
+[60.1–60.3 · Offline simulatie en interactief voorbeeld](phase-60.md) zijn beschikbaar om te toetsen. De beoordeling met echte huishoudens staat nog open.
 
 **Gepland.** De bewoner kiest de gewenste accustand en vertrektijd. EMS laat zien hoeveel zon de auto kan benutten, wat de thuisaccu voor de avond bewaart en wanneer netstroom nodig wordt. De bewoner hoeft geen laadmodus of aantal fasen te kiezen.
 

@@ -5,6 +5,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from ems.charger_monitor import MAX_AGE
+from ems.planner.energy_budget import car_energy
 from ems.planner.household_shadow import evaluate_reserved
 from ems.planner.joint import STEP
 
@@ -22,7 +23,19 @@ def _action(battery, car, solar, house):
     return "export" if solar > house else "hold"
 
 
-def _events(now, zone, projection, inputs, plan):
+def _add_charge(event, q, power_w, duration):
+    """Value each partial quarter before merging timeline events. AC, before EV losses."""
+    if not q or q["buy"] is None or q["sell"] is None or event.get("charge", {}) is None:
+        event["charge"] = None
+        return
+    surplus = q["solar_w"] - q["house_w"] - q["battery_w"]
+    values = car_energy(surplus, power_w, duration.total_seconds() / 3600, q["buy"], q["sell"])
+    charge = event.setdefault("charge", {})
+    for key, value in values.items():
+        charge[key] = charge.get(key, 0.0) + value
+
+
+def _events(now, zone, projection, inputs, plan, *, priced=False):
     """Split at local midnight and partial EV windows, keeping instants unique on DST days."""
     home = {p.start.astimezone(UTC): p for p in projection["projected"]}
     quarters = {q["start"]: q for q in inputs.get("quarters", ())}
@@ -124,6 +137,8 @@ def _events(now, zone, projection, inputs, plan):
                     event[key] = (
                         None if prev is None or value is None else prev + (value - prev) * share
                     )
+            if car and priced:
+                _add_charge(events[-1], q, car, end - a)
             events[-1].update(
                 until=end.isoformat(),
                 car_end=end_pct,
@@ -207,10 +222,10 @@ def forecast(now, zone, projection, car_state, inputs, charger):
     )
     plans = []
     for mode, plan in modes.items():
-        events = _events(now, zone, projection, inputs, plan)
+        priced = complete and plan["status"] in {"met", "planned"}
+        events = _events(now, zone, projection, inputs, plan, priced=priced)
         if not events:
             continue
-        priced = complete and plan["status"] in {"met", "planned"}
         plans.append(
             {
                 "mode": mode,
@@ -350,11 +365,14 @@ class HouseholdTrial:
                 self.remember(result)
                 self._snapshot = snapshot
                 if evidence is not None and result and inputs and car.get("journey"):
-                    evidence.update(inputs=inputs, reserved=reserved(inputs, projection),
-                                    personal=car["journey"].get("personal", False),
-                                    revision=car.get("trip_revision"),
-                                    existing=car["journey"]["recommended"],
-                                    source=(car.get("soc") or {}).get("source"))
+                    evidence.update(
+                        inputs=inputs,
+                        reserved=reserved(inputs, projection),
+                        personal=car["journey"].get("personal", False),
+                        revision=car.get("trip_revision"),
+                        existing=car["journey"]["recommended"],
+                        source=(car.get("soc") or {}).get("source"),
+                    )
                 return result
         except Exception:
             self.latest = None

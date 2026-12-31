@@ -123,3 +123,18 @@ final class DayLayoutTests: XCTestCase {
         XCTAssertTrue(plan("data_stale").nextActions(after: now).isEmpty)
     }
 }
+
+extension DayLayoutTests {
+    func testChargingBreakdownKeepsNegativeExportValuesAndSupportsOlderPlans() throws {
+        let json = """
+        {"at":"2026-12-19T13:00:00Z","date":"2026-12-19","time":"13:00","day":"Sat","end":"13:15",
+         "title":"Car","why":"Solar","action":"car_mixed","house_w":800,"solar_w":3800,"car_w":4000,
+         "charge":{"solar_kwh":0.75,"grid_kwh":0.25,"grid_eur":0.05,"export_eur":-0.03}}
+        """
+        let event = try JSONDecoder.ems.decode(HouseholdPlan.Moment.self, from: Data(json.utf8))
+        XCTAssertEqual(event.charge?.solarKwh, 0.75)
+        XCTAssertEqual(event.charge?.gridKwh, 0.25)
+        XCTAssertEqual(event.charge?.exportEur, -0.03)
+        XCTAssertEqual(event.charge?.gridEur, 0.05)
+    }
+}

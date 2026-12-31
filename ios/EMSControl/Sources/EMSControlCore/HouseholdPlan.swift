@@ -2,11 +2,16 @@ import Foundation
 
 /// Local day and clock labels come from the site. The instant distinguishes repeated hours.
 public struct HouseholdPlan: Decodable, Sendable {
+    public struct Charge: Decodable, Sendable {
+        public let solarKwh, gridKwh, gridEur, exportEur: Double
+    }
+
     public struct Moment: Decodable, Sendable, Identifiable {
         public let at, date, time, day, end, title, why, action: String
         public let houseW, solarW, carW: Double
         public let batteryW, price, homePct, carPct, carEnd, homeEnd: Double?
         public private(set) var until: String?
+        public private(set) var charge: Charge?
         public var id: String { at }
     }
 
@@ -69,7 +74,8 @@ public struct HouseholdPlan: Decodable, Sendable {
                             day: first.day, end: "14:15", title: nl ? "Auto op zon" : "Car on solar",
                             why: nl ? "Wat overblijft gaat naar je auto." : "Your car uses the remaining solar power.",
                             action: "car_solar", houseW: 600, solarW: 2100, carW: 1500,
-                            batteryW: 0, price: 0.25, homePct: 35, carPct: 53, carEnd: 58.4, homeEnd: 35)
+                            batteryW: 0, price: 0.25, homePct: 35, carPct: 53, carEnd: 58.4, homeEnd: 35,
+                            charge: Charge(solarKwh: 3.375, gridKwh: 0, gridEur: 0, exportEur: 0.16875))
         let plan = Option(mode: "economic", title: nl ? "Slim combineren" : "Smart plan",
                           detail: nl ? "Verwacht klaar om 14:15" : "Expected ready at 14:15",
                           message: nil, cost: 0.17, lowCost: 0.55, solarKwh: 3.375, gridKwh: 0,

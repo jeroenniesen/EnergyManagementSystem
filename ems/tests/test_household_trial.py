@@ -289,3 +289,29 @@ def test_day_api_keeps_trial_out_of_history_stale_data_and_manual_override(tmp_p
             "/api/override", json={"intent": "hold_reserve", "minutes": 60}
         ).is_success
         assert "household" not in client.get("/api/battery-day").json()
+
+
+def test_charge_breakdown_is_valued_before_merging_and_stays_out_of_uncertain_plans():
+    fp, car, inputs, charger = fixture(need=60)
+    for i, q in enumerate(inputs["quarters"]):
+        q.update(solar_w=1000, buy=0.1 if i == 0 else 0.3, sell=0.05)
+        fp["projected"][i].solar_w = 1000
+    trial = forecast(NOW, SITE, fp, car, inputs, charger)
+    first = present(trial, "nl")["plans"][0]["events"][0]
+    assert first["charge"]["grid_kwh"] == 2
+    assert first["charge"]["grid_eur"] == pytest.approx(0.4)
+    assert first["charge"]["solar_kwh"] == 0
+    car["journey"]["battery_may_supply_car"] = True
+    trial = forecast(NOW, SITE, fp, car, inputs, charger)
+    assert all("charge" not in e for plan in trial["plans"] for e in plan["events"])
+
+
+def test_foregone_export_value_uses_only_remaining_solar():
+    args = fixture()
+    result = forecast(NOW, SITE, *args)
+    smart = result["plans"][0]
+    solar = smart["events"][1]["charge"]
+    assert solar["solar_kwh"] == 1
+    assert solar["grid_kwh"] == solar["grid_eur"] == 0
+    assert solar["export_eur"] == args[2]["quarters"][1]["sell"]
+    assert round(solar["export_eur"], 3) == smart["cost"]

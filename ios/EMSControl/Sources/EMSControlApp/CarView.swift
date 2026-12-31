@@ -1811,7 +1811,7 @@ private struct CarComparisonPanel: View {
                     Divider()
                 }
                 if data.profile != nil, !data.sessions.isEmpty {
-                    TrialPeriodPicker(period: history.period, selected: history.selected)
+                    TrialPeriodPicker(period: history.period, selected: history.selected, cardDays: data.declared && one == nil ? data.profile?.days : nil)
                     if sessions.isEmpty {
                         Text(goalText("Geen vertrekken voor deze installatie in deze periode. Kijk ook in het archief.",
                                       "No departures for this installation in this period. Check the archive too."))
@@ -1849,7 +1849,7 @@ private struct CarComparisonPanel: View {
                     Text(goalText("Niet meegeteld. ", "Excluded. ") + comparisonReason(reasonKey))
                     Button(goalText("Controleer metingen","Check readings")) { tab = 2 }
                     if reasonKey == "energy" {
-                        Text("Tibber " + amount(one?.measuredKwh) + " · EMS " + amount(one?.plannedKwh))
+                        Text(goalText("Gemeten ", "Measured ") + amount(one?.measuredKwh) + " · EMS " + amount(one?.plannedKwh))
                     }
                 } else if !rows.isEmpty {
                     totals
@@ -2003,7 +2003,7 @@ private struct CarComparisonPanel: View {
             } else {
                 let wins = rows.filter { ($0.measuredEur ?? 0) > ($0.plannedEur ?? 0) }.count
                 Text(goalText("EMS goedkoper bij ", "EMS cheaper for ") + "\(wins) / \(rows.count)" + goalText(" vertrekken", " departures"))
-                track(goalText("Tibber · gemeten verbruik", "Tibber · actual use"), measured, peak, .blue)
+                track(goalText("Gemeten laadpatroon", "Measured charging"), measured, peak, .blue)
                 track(goalText("EMS · simulatie", "EMS · simulation"), planned, peak, .mint)
             }
             DisclosureGroup(goalText("Hoe berekend?", "How is this calculated?")) {
@@ -2586,7 +2586,7 @@ private struct TrialHistoryList: View {
         }
         if actual == plan { return goalText("Gelijk", "Equal") }
         let amount = abs(actual - plan).formatted(.currency(code: "EUR"))
-        return goalText("Simulatie · ", "Simulation · ") + amount + " · " + (actual > plan ? "EMS" : "Tibber") + goalText(" goedkoper", " cheaper")
+        return goalText("Simulatie · ", "Simulation · ") + amount + " · " + (actual > plan ? goalText("lager met EMS", "less with EMS") : goalText("hoger met EMS", "more with EMS"))
     }
 
     var body: some View {
@@ -2616,10 +2616,11 @@ private struct TrialHistoryList: View {
 private struct TrialPeriodPicker: View {
     @Binding var period: Int
     @Binding var selected: String?
+    let cardDays: Int?
     private let choices = [7, 14, 28, 0]
 
     var body: some View {
-        Picker(goalText("Periode", "Period"), selection: Binding(
+        Picker(goalText("Vertrekken tonen", "Show departures"), selection: Binding(
             get: { period }, set: { period = $0; selected = "" }
         )) {
             ForEach(choices, id: \.self) { days in
@@ -2629,6 +2630,10 @@ private struct TrialPeriodPicker: View {
         .pickerStyle(.menu)
         .frame(minHeight: 44)
         .accessibilityIdentifier("trial.period")
+        if let days = cardDays, days != period {
+            Text(goalText("Alleen de lijst en het totaal hieronder veranderen. De kaart toont altijd de laatste ", "Only the list and total below change. The card always covers the last ") + String(days) + goalText(" dagen.", " days."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         if period == 0 {
             Text(goalText("Ook eerdere installaties staan hier. Alleen de huidige installatie telt mee voor het totaal.",
                           "Includes older installations. Only the current installation counts towards totals."))

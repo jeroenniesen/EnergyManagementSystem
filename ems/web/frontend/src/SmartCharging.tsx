@@ -1,3 +1,4 @@
+import { reason } from "./trialReason";
 import { useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
@@ -55,7 +56,8 @@ function Counter({label, count, goal, onClick}: {label:string; count:number; goa
 }
 
 export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; profile:Profile; readings:()=>void}) {
-  const [page, show] = useState<Page>("home");
+  const [current, show] = useState<Page>("home");
+  const page = p.scope_known===false && current!=="export" ? "home" : current;
   const r = p.evaluation;
   const known = p.scope_known !== false;
   const delta = known && r && r.compared>0 && r.measured_cents!=null && r.planned_cents!=null ?
@@ -69,16 +71,17 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
   const departure = tr("Vergelijkbare vertrekken","Comparable departures");
   const samples = tr("Profielmetingen","Profile readings");
   return <section className="smart" aria-label={tr("Hoe slim laden we?","How smart is our charging?")}>
-    <div className="ride-between"><small>{tr("Tibber regelt het laden","Tibber controls charging")}</small>
+    <div className="ride-between"><small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>
       {trial.export_available && <button type="button" aria-expanded={page==="export"} onClick={()=>show(page==="export"?"home":"export")}>
         {tr("Exporteer","Export")} ↑</button>}</div>
     <div className="ride">
       <div className="ride-hero">
         <div className="ride-between"><h3>{tr("Hoe slim laden we?","How smart is our charging?")}</h3><small>{p.days} {tr("dagen","days")}</small></div>
+        {delta!==null && <small className="smart-estimate">{tr("Simulatie","Simulation")}</small>}
         <strong className={delta===null?"":delta>0?"lower":delta<0?"higher":""}>
           {delta===null ? heading : delta===0 ? tr("Gelijke kosten","Same cost") :
             euros(Math.abs(delta)) + (delta>0 ? tr(" lager"," less") : tr(" hoger"," more"))}</strong>
-        <p>{delta!==null ? tr("Geschatte netkosten voor huis en auto met het proefplan vergeleken met hoe je auto laadde.","Estimated grid costs for home and car with the trial plan compared with measured charging.") :
+        <p>{delta!==null ? tr("Geschatte netkosten voor huis en auto als je het EMS-plan had gevolgd.","Estimated grid costs for home and car if you had followed the EMS plan.") :
           !known ? tr("We kunnen je auto en laadpaal nog niet aan dezelfde installatie koppelen.","We cannot yet match your car and charger to this installation.") :
           guide ?? tr("Alleen plannen van vóór het laden tellen mee.","Only plans saved before charging count.")}</p>
         <div className="scene" data-sky="night" aria-hidden><CustomRide original={reviewVehicle}/></div>
@@ -86,10 +89,11 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
       <div className="ride-track smart-content" aria-live="polite">
         {page!=="home" && <button type="button" className="smart-back" onClick={()=>show("home")}>‹ {tr("Terug","Back")}</button>}
         {page==="home" && <>
-          <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review ?
-            tr("Genoeg metingen","Enough readings") : delta===null ? tr("Nog aan het meten","Collecting readings") :
+          <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review && delta!==null ?
+            tr("Klaar om te beoordelen","Ready for review") : delta===null ? tr("Nog aan het meten","Collecting readings") :
             tr("Voorlopige vergelijking","Preliminary comparison")}</h3>
           {r && delta!==null && <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper} / {r.compared} {tr("vertrekken","departures")} · {r.dearer}× {tr("duurder","more expensive")}</p>}
+          {known && p.review && delta!==null && <small>{tr("EMS neemt het laden niet automatisch over.","EMS will not take over charging automatically.")}</small>}
           {known && <>
             <Counter label={departure} count={p.comparable} goal={p.review_minimum} onClick={()=>show("departure")}/>
             <Counter label={samples} count={p.samples} goal={p.minimum} onClick={()=>show("profile")}/>
@@ -98,11 +102,14 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
             {delta!==null ? tr("Vergelijk de kosten","Compare costs") : tr("Bekijk meetgegevens","View readings")} →</button>
         </>}
         {page==="departure" && <>
-          <h3>{departure}</h3>
+          <h3>{tr("Laatste meting vóór vertrek","Last reading before departure")}</h3>
           {r && <>{count(tr("Doel bevestigd","Target confirmed"),r.confirmed)}
-            {count(tr("Onder doel","Below target"),r.below)}{count(tr("Onbekend","Unknown"),r.unknown)}</>}
+            {count(tr("Meting onder doel","Reading below target"),r.below)}{count(tr("Onbekend","Unknown"),r.unknown)}</>}
+          <h3>{tr("Kostenvergelijking","Cost comparison")}</h3>
+          {count(tr("Meegeteld","Included"),p.comparable)}
           {count(tr("Uitgesloten","Excluded"),p.departures-p.comparable)}
-          <small>{tr("De laatste accustand in de 15 minuten voor vertrek moet het doel bevestigen. Ook tarieven, laadvolume en metingen moeten kloppen.","The last reading within 15 minutes of departure must confirm the target. Rates, volume and readings must also match.")}</small>
+          {r && Object.entries(r.excluded).filter(([,n])=>n>0).map(([key,n])=><small key={key}>{n} × {reason(key)}</small>)}
+          <small>{tr("We kijken naar de laatste 15 minuten. Na een lage meting kan de auto nog hebben bijgeladen.","We use the final 15 minutes. The car may have continued charging after a low reading.")}</small>
           <button type="button" onClick={readings}>{tr("Bekijk meetgegevens","View readings")} ›</button>
         </>}
         {page==="profile" && <>
@@ -120,7 +127,7 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
           <p>{tr("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.","Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown.")}</p>
           <button type="button" onClick={()=>show("departure")}>{tr("Welke ritten tellen mee?","Which departures count?")} ›</button>
         </>}
-        {page==="export" && trial.export_available && <Download profile={p}/>}
+        {page==="export" && (trial.export_available ? <Download profile={p}/> : <p>{tr("Ververs de laadgegevens.","Refresh charging data.")}</p>)}
       </div>
     </div>
   </section>;

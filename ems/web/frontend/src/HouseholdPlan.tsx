@@ -13,6 +13,7 @@ type Moment = {
   house_w: number; solar_w: number; battery_w: number|null; car_w: number;
   car_pct: number|null; home_pct: number|null; car_end: number|null; home_end: number|null;
   price: number|null;
+  charge?: {solar_kwh:number; grid_kwh:number; grid_eur:number; export_eur:number}|null;
 };
 type Option = {
   mode: string; title: string; detail: string; message: string|null;
@@ -32,6 +33,17 @@ export function projectedFlow(m: Moment): Flows {
 const money = (v:number|null)=>v==null?tr("Onbekend","Unknown"):v.toLocaleString(locale(),{style:"currency",currency:"EUR"});
 const icons:Record<string,IconName>={home_supply:"home",home_solar:"solar",home_charge:"battery-level",
   export:"grid",car_solar:"car",car_grid:"car",car_mixed:"car",hold:"battery-level",unknown:"activity"};
+
+export function ChargeBreakdown({charge:c}: Pick<Moment,"charge">){
+  if (!c) return null;
+  const energy=(kwh:number)=>kwh.toLocaleString(locale(),{maximumFractionDigits:3})+" kWh";
+  return <div className="hp-breakdown">
+    <strong>{tr("Auto in dit tijdvak","Car in this interval")}</strong>
+    <div>{tr("Uit het net","From grid")} · {energy(c.grid_kwh)} · {money(c.grid_eur)}</div>
+    <div>{tr("Eigen zon","Solar")} · {energy(c.solar_kwh)}</div>
+    <div>{tr("Waarde gemiste teruglevering","Forgone export value")} · {money(c.export_eur)}</div>
+  </div>;
+}
 
 function Level({name,value,target}:{name:string;value:number|null;target:number|null}){
   return <div><span>{name}<strong>{pct(value)}</strong></span>
@@ -126,8 +138,9 @@ export function HouseholdPlan({trial,unavailable}:{trial:Trial; unavailable:Reac
           <p>{trial.target!=null?tr("De auto wacht als de thuisbatterij ontlaadt of het huisplan nog onbekend is. Daardoor kunnen de tijden afwijken van het advies bij Auto.",
             "Charging waits while the home battery discharges or the home forecast is missing. Times can differ from Car advice."):plan.detail}</p>
           {trial.home_target!=null&&<p>{tr("Thuis","Home")} · {pct(trial.home_target)} · {trial.battery_due}</p>}
-          {selected.price!=null&&<p>{money(selected.price)}/kWh</p>}
-          {plan.solar_kwh!=null&&<p>{tr("Auto op zon","Car on solar")} · {plan.solar_kwh.toLocaleString(locale())} kWh</p>}
+          <ChargeBreakdown charge={selected.charge}/>
+          {!selected.charge&&selected.price!=null&&<p>{money(selected.price)}/kWh</p>}
+          {plan.solar_kwh!=null&&<p>{tr("Zon voor de hele rit","Solar for the whole trip")} · {plan.solar_kwh.toLocaleString(locale())} kWh</p>}
           {plan.low_cost!=null&&<p>{tr("Opnieuw gepland met minder zon","Replanned with less sun")} · {money(plan.low_cost)}</p>}
           {plan.low_risk&&<p>{tr("Bij minder zon komt het vertrekdoel in gevaar.","Less solar puts departure at risk.")}</p>}
         </div>}

@@ -106,3 +106,21 @@ test("a missed charge shows a single route to readings",()=>{
   expect(html).toContain("Laden al begonnen");
   expect(html.match(/Bekijk meetgegevens/g)).toHaveLength(1);
 });
+
+test("the summary labels the estimate, the departures list never assigns a Tibber win",()=>{
+  const profile={days:28,minimum:5,review_minimum:10,comparable:10,departures:10,
+    samples:5,sessions:10,session_kwh:20,efficiency_pct:null,active_w:null,low_w:null,
+    high_w:null,learned:true,review:true,evaluation:{confirmed:10,below:0,unknown:0,
+      compared:10,cheaper:0,dearer:10,measured_cents:380,planned_cents:430,excluded:{}}};
+  const sessions=[{departure:"2026-12-19T13:00:00Z",age_days:1,matched:true,target:80,reason:null,
+    measured_eur:1,planned_eur:2,measured_kwh:10,planned_kwh:10,measured_solar:2,planned_solar:3,
+    planned_start:null,measured_start:null}];
+  const html=renderToStaticMarkup(<CarTrial page={1} data={{
+    enabled:true,plan:null,soc:null,parallel:{...config,profile,sessions}
+  }}/>);
+  expect(html).toContain("Simulatie");
+  expect(html).toContain("Vertrekken tonen");
+  expect(html).toContain("hoger met EMS");
+  expect(html).not.toContain("Tibber goedkoper");
+  expect(html).toContain("EMS neemt het laden niet automatisch over");
+});
