@@ -389,6 +389,23 @@ def _intent(result, forecast):
         }
 
 
+def interruptions(profile, steps):
+    """Count stops between charges and changes of verified phase profile."""
+    phases = {sum(p): sum(w > 0 for w in p) for p in profile.car.levels}
+    previous = None
+    idle = False
+    pauses = changes = 0
+    for step in steps:
+        if not step.car_w:
+            idle = previous is not None
+            continue
+        current = phases[step.car_w]
+        pauses += int(idle)
+        changes += int(previous is not None and current != previous)
+        previous, idle = current, False
+    return {"pauses": pauses, "phase_changes": changes}
+
+
 def compare(s: Session) -> dict:
     """Plan with forecast only. Use observations exclusively for evaluation."""
     if s.car is None or s.connection is None:
@@ -428,6 +445,7 @@ def compare(s: Session) -> dict:
         return out
     out["planned_phases"] = profile.connection.active_phases
     out["forecast_strategy"] = list(_intent(result, forecast))
+    out.update(interruptions(profile, result.plan.steps))
     phases = {sum(p): sum(w > 0 for w in p) for p in profile.car.levels}
     for block, step in zip(out["forecast_strategy"], result.plan.steps, strict=True):
         block["phases"] = phases.get(step.car_w)

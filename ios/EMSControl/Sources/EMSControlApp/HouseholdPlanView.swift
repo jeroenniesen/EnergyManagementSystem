@@ -85,7 +85,9 @@ struct HouseholdPlanView: View {
             }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(goalText("Proefplan · Dit verandert de aansturing niet", "Preview · This does not change live control"))
+                    Text(trial.tibber == true
+                         ? goalText("Tibber regelt het laden · EMS rekent mee", "Tibber controls charging · EMS simulates")
+                         : goalText("Proefplan · Dit verandert de aansturing niet", "Preview · This does not change live control"))
                         .foregroundStyle(.secondary).font(.caption)
                     Text(plan.title).font(.headline)
                 }
@@ -99,7 +101,13 @@ struct HouseholdPlanView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 100 : 55), spacing: 4)], spacing: 4) {
                     ForEach(plan.days) { day in
                         Button { pick(day) } label: {
-                            Text(day.day).font(.footnote.weight(.medium))
+                            VStack(spacing: 2) {
+                                Text(day.day).font(.footnote.weight(.medium))
+                                if let energy = plan.outlook?.days[day.date] {
+                                    Text(energy.total.formatted(.number.precision(.fractionLength(0...2))) + " kWh")
+                                        .font(.caption).monospacedDigit()
+                                }
+                            }
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(day.date == current.date ? accent.opacity(0.16) : themeColor(theme.secondaryPanel),
                                             in: RoundedRectangle(cornerRadius: 13))
@@ -178,6 +186,9 @@ struct HouseholdPlanView: View {
                     Text(goalText("Waarom?", "Why?")).font(.subheadline).foregroundStyle(accent)
                 }.frame(minHeight: 44)
             }
+            if let outlook = plan.outlook {
+                DepartureEnergy(outlook: outlook, day: current.date)
+            }
             ForEach(plan.periods(on: current.date)) { period in
                 let grouped = period.moments.count > 1
                 if grouped {
@@ -219,6 +230,11 @@ struct HouseholdPlanView: View {
                 Text(goalText("De auto wacht als de thuisbatterij ontlaadt of het huisplan nog onbekend is. Daardoor kunnen de tijden afwijken van het advies bij Auto.",
                               "Charging waits while the home battery discharges or the home forecast is missing. Times can differ from Car advice."))
             }
+            if let info = plan.outlook {
+                Text(info.note).bold()
+                Text(info.source)
+                Text(info.assumptions)
+            }
             if let charge = moment.charge {
                 ChargeBreakdown(charge: charge)
             } else if let price = moment.price { Text(price.formatted(.currency(code: "EUR")) + "/kWh") }
@@ -229,7 +245,7 @@ struct HouseholdPlanView: View {
                 Text(goalText("Opnieuw gepland met minder zon · ", "Replanned with less sun · ")
                      + cost.formatted(.currency(code: "EUR")))
             }
-            if plan.lowRisk { Text(goalText("Bij minder zon komt het vertrekdoel in gevaar.",
+            if plan.outlook == nil && plan.lowRisk { Text(goalText("Bij minder zon komt het vertrekdoel in gevaar.",
                                            "Less solar puts departure at risk.")) }
         }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -324,5 +340,33 @@ private struct ChargeBreakdown: View {
 
     private func energy(_ kwh: Double) -> String {
         kwh.formatted(.number.precision(.fractionLength(0...3))) + " kWh"
+    }
+}
+
+
+private struct DepartureEnergy: View {
+    let outlook: HouseholdPlan.Outlook
+    let day: String
+
+    private func kwh(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2))) + " kWh"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let amount = outlook.days[day], amount.total > 0 {
+                Text(goalText("Auto deze dag", "Car this day") + " · " +
+                     amount.cost.formatted(.currency(code: "EUR")) +
+                     goalText(" incl. terugleverwaarde", " incl. export value")).bold()
+                GeometryReader { proxy in
+                    Capsule().fill(.blue).overlay(alignment: .leading) {
+                        Rectangle().fill(.orange).frame(width: proxy.size.width * amount.solar / amount.total)
+                    }.clipShape(Capsule())
+                }.frame(height: 6).accessibilityHidden(true)
+                Text(goalText("Zon ", "Solar ") + kwh(amount.solar) + goalText(" · Net ", " · Grid ") + kwh(amount.grid))
+                    .monospacedDigit()
+            }
+            Text(outlook.title).foregroundStyle(.secondary)
+        }.font(.footnote).fixedSize(horizontal: false, vertical: true)
     }
 }

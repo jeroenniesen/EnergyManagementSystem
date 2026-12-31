@@ -14,6 +14,12 @@ type Profile = NonNullable<Parallel["profile"]>;
 type Page = "home" | "cost" | "profile" | "departure" | "export";
 const euros = (c: number) => (c / 100).toLocaleString(locale(), { style: "currency", currency: "EUR" });
 
+function revisionReason(key: string) {
+  if (key === "limit") return tr("Onvoldoende ruimte binnen de laad- of netlimiet.", "Insufficient charging or grid capacity.");
+  if (key === "battery") return tr("Het laden botst met het thuisaccuplan.", "Charging conflicts with the home battery plan.");
+  return reason(key);
+}
+
 function Download({profile: p}: {profile: Profile}) {
   const [status, set] = useState<"idle"|"busy"|"failed"|"sent">("idle");
   async function download() {
@@ -124,6 +130,17 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
           <h3>{tr("Netkosten","Grid costs")}</h3>
           {count(tr("Gemeten laadpatroon","Measured charging"),euros(r.measured_cents!))}
           {count(tr("EMS-proefplan","EMS trial plan"),euros(r.planned_cents!))}
+          {r.rolling && <>
+            <h3>{tr("Effect van bijsturen","Effect of replanning")}</h3>
+            <small>{r.rolling.count} {tr("vertrekken met beide plannen · gelijk huisverbruik","departures with both plans · same household demand")}</small>
+            {r.rolling.measured != null && r.rolling.initial != null && r.rolling.revised != null && <>
+              {count(tr("Gemeten","Measured"), euros(r.rolling.measured))}
+              {count(tr("Oorspronkelijk","Original"), euros(r.rolling.initial))}
+              {count(tr("Bijgesteld","Revised"), euros(r.rolling.revised))}
+            </>}
+            {Object.entries(r.rolling.excluded ?? {}).map(([key,n])=>
+              <small key={key}>{tr("Bijsturing uitgesloten","Replanning excluded")} · {n} × {revisionReason(key)}</small>)}
+          </>}
           <p>{tr("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.","Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown.")}</p>
           <button type="button" onClick={()=>show("departure")}>{tr("Welke ritten tellen mee?","Which departures count?")} ›</button>
         </>}

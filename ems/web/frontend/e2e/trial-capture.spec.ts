@@ -95,7 +95,8 @@ test("the 28-day card drills down and sends just one read per ZIP request", asyn
       profile:{days:28,minimum:5,review_minimum:10,samples:4,departures:8,comparable:6,sessions:9,
         session_kwh:82,scope_known:true,learned:false,review:false,
         evaluation:{confirmed:6,below:1,unknown:1,compared:6,cheaper:4,dearer:2,
-          measured_cents:3168,planned_cents:2826,excluded:{goal:2}}}};
+          measured_cents:3168,planned_cents:2826,excluded:{goal:2},
+          rolling:{count:3,measured:1580,initial:1160,revised:1267,excluded:{limit:1}}}}};
     await route.fulfill({response,json:data});
   });
   await page.route("**/api/car/trial-export",async route=>{
@@ -115,8 +116,15 @@ test("the 28-day card drills down and sends just one read per ZIP request", asyn
   }
   await card.getByText("Vergelijk de kosten",{exact:false}).click();
   await expect(card).toContainText("31,68");
+  await expect(card).toContainText("3 vertrekken met beide plannen");
+  await expect(card).toContainText("12,67");
+  await expect(card).toContainText("Bijsturing uitgesloten · 1 ×");
+  for (const width of [320,390,678,852,1280]) {
+    await page.setViewportSize({width,height:820});
+    expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  }
   await card.getByText("Welke ritten",{exact:false}).click();
-  await expect(card).toContainText("Onder doel");
+  await expect(card).toContainText("Meting onder doel");
   await card.getByText("Exporteer",{exact:false}).click();
   expect(downloads).toBe(0);
   await card.getByText("Download ZIP").click();

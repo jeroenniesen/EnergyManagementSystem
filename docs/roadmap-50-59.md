@@ -57,13 +57,13 @@ Neem personalisatie mee in het gezamenlijke ontwerp voor fase 55–57. De illust
 
 ## Fase 60 · Eén energieplan voor huis en auto
 
-[60.1–60.3 · Offline simulatie en interactief voorbeeld](phase-60.md) zijn beschikbaar om te toetsen. De beoordeling met echte huishoudens staat nog open.
+[60.1–60.3 · Offline simulatie en interactief voorbeeld](phase-60.md) zijn beschikbaar om te toetsen. [60.4–60.6 en 60.8–60.10](phase-60.md#tot-je-vertrek) zijn lokaal uitgewerkt. De beoordeling met echte huishoudens en het besluit van 60.7 staan nog open.
 
-**Gepland.** De bewoner kiest de gewenste accustand en vertrektijd. EMS laat zien hoeveel zon de auto kan benutten, wat de thuisaccu voor de avond bewaart en wanneer netstroom nodig wordt. De bewoner hoeft geen laadmodus of aantal fasen te kiezen.
+**Proefplan.** De bewoner kiest de gewenste accustand en vertrektijd. EMS laat zien hoeveel zon de auto kan benutten, wat de thuisaccu voor de avond bewaart en wanneer netstroom nodig wordt. De bewoner hoeft geen laadmodus of aantal fasen te kiezen.
 
 De [meerdaagse proefplanning](joint-shadow.md) rekent al tot zeven dagen vooruit. De [laadproef van fase 53](phase-53.md) vergelijkt een vooraf vastgelegd plan met gemeten laden. Nu onderzoeken we of het huishouden als geheel voordeliger uitkomt als EMS de verdeling tussentijds opnieuw berekent. We beginnen met één auto en één laadpaal. Zonder auto of laadpaal blijft de bestaande thuisaccuplanning werken.
 
-**Tibber blijft het laden regelen.** Stappen 60.1 t/m 60.6 draaien als simulatie naast de bestaande regeling. Ze wijzigen geen apparaatinstellingen, laadopdrachten of vertrektijden bij Tibber. De lokale lastverdeling van Peblar en de koppeling met Joulo blijven intact.
+**Tibber blijft het laden regelen.** Stappen 60.1 t/m 60.6 en 60.8 t/m 60.10 draaien als simulatie naast de bestaande regeling. Ze wijzigen geen apparaatinstellingen, laadopdrachten of vertrektijden bij Tibber. De lokale lastverdeling van Peblar en de koppeling met Joulo blijven intact.
 
 | Stap | Wat we toevoegen | Hoe we het toetsen |
 |---|---|---|
@@ -74,6 +74,9 @@ De [meerdaagse proefplanning](joint-shadow.md) rekent al tot zeven dagen vooruit
 | **60.5 · Bijsturen bij veranderingen** | Pas het proefplan aan op verse metingen. Overbrug korte wolken in de simulatie met een begrensde wachttijd en voorkom snel wisselen tussen stoppen, één en drie fasen. | Speel een wisselvallige dag na met extra huisverbruik, begrenzing en meetuitval. Tel onderbrekingen en fasewissels. Bewaar het oorspronkelijke plan en de reden voor elke herziening. |
 | **60.6 · Praktijkbewijs** | Breid ‘Hoe slim laden we?’ en de bestaande ZIP uit met de totale huishoudkosten, eigen zon, resterende thuisaccu en doelbereik voor het oorspronkelijke en het bijgestelde proefplan. | Vergelijk met gemeten laden bij gelijk laadvolume en verreken verschillen in eindvoorraad. Gebruik bij elke herziening alleen destijds beschikbare gegevens. Toon ook nadelen, onbekende uitkomsten en uitsluitingen. Het gemeten patroon onthult het Tibber-schema niet. |
 | **60.7 · Besluit over een beperkte proef** | Beoordeel samen met de bewoner of een begeleide, omkeerbare overdracht uit fase 53.6 verantwoord is. | Vereis afzonderlijke toestemming, één actieve regelaar, bevestigde lokale begrenzing, werkende Joulo-verrekening en bewezen herstel bij uitval. Bij onduidelijke vrijgave start geen tweede regelaar. |
+| **60.8 · Verwachtingen toetsen** | Gebruik eerdere afwijkingen in zon en huisverbruik om het scenario met minder zon bij te stellen. | Gebruik uitsluitend eerdere, complete waarnemingen. Pas geen dubbele afslag toe en creëer geen extra laadruimte. |
+| **60.9 · Vermogen en verlies** | Maak zichtbaar waarmee EMS rekent voor de auto en wat we weten over het rendement van de thuisaccu. | Onderscheid aannames van metingen. Houd het rendement van de thuisaccu indicatief. Behoud bevestigde lokale grenzen. |
+| **60.10 · Begrijpelijke terugblik** | Maak in het energieplan en de terugblik zichtbaar wat verschuift, hoeveel laden uit het net komt en wanneer een vergelijking onzeker is. | Vergelijk ook ritten waarop bijsturen duurder uitviel. Meld uitval afzonderlijk. Houd de ZIP controleerbaar en test de weergave op brede en smalle schermen. |
 
 ### Wanneer is het plan overtuigend?
 

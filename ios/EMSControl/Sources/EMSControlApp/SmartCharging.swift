@@ -2,6 +2,14 @@ import EMSControlCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+private func revisionReason(_ key: String) -> String {
+    switch key {
+    case "limit": return goalText("Onvoldoende ruimte binnen de laad- of netlimiet.", "Insufficient charging or grid capacity.")
+    case "battery": return goalText("Het laden botst met het thuisaccuplan.", "Charging conflicts with the home battery plan.")
+    default: return comparisonReason(key)
+    }
+}
+
 private func trialMoney(_ cents: Double) -> String {
     (cents / 100).formatted(.currency(code: "EUR"))
 }
@@ -178,6 +186,22 @@ struct SmartChargingDetails: View {
            let actual = r.measuredCents, let plan = r.plannedCents {
             LabeledContent(goalText("Gemeten laadpatroon","Measured charging"), value: trialMoney(Double(actual)))
             LabeledContent(goalText("EMS-proefplan","EMS trial plan"), value: trialMoney(Double(plan)))
+            if let both = r.rolling {
+                Text(goalText("Effect van bijsturen", "Effect of replanning")).font(.headline)
+                Text(String(both.count) + goalText(" vertrekken met beide plannen · gelijk huisverbruik",
+                                                  " departures with both plans · same household demand")).font(.footnote)
+                if let measured = both.measured, let initial = both.initial, let revised = both.revised {
+                    LabeledContent(goalText("Gemeten","Measured"), value: trialMoney(Double(measured)))
+                    LabeledContent(goalText("Oorspronkelijk","Original"), value: trialMoney(Double(initial)))
+                    LabeledContent(goalText("Bijgesteld","Revised"), value: trialMoney(Double(revised)))
+                }
+                if let excluded = both.excluded, !excluded.isEmpty {
+                    Text(goalText("Bijsturing uitgesloten", "Replanning excluded")).font(.subheadline)
+                    ForEach(excluded.keys.sorted(), id: \.self) { key in
+                        Text(String(excluded[key] ?? 0) + " × " + revisionReason(key)).font(.footnote)
+                    }
+                }
+            }
             Text(goalText("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.",
                           "Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown."))
             Button(goalText("Welke ritten tellen mee?","Which departures count?")) { page = .departure }

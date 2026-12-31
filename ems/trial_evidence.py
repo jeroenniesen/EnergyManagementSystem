@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from ems.household_review import floor, stamp
 from ems.planner.car_journey import journey
+from ems.rolling_trial import Rolling, validate
 
 
 class Evidence(BaseModel):
@@ -40,6 +41,7 @@ class Assumptions(Evidence):
 
 
 class Checkpoint(Evidence):
+    rolling: Rolling | None = None
     assumptions: Assumptions | None = None
     installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     start: AwareDatetime
@@ -62,6 +64,8 @@ class Checkpoint(Evidence):
         a, b = self.start, self.departure
         if not (a <= self.last < b <= a + timedelta(days=7) and self.latest >= self.meter):
             raise ValueError("Invalid trial boundaries")
+        if self.rolling:
+            validate(self.rolling, a, b, self.last, self.windows)
         cursor = a
         for start, end, power in self.windows:
             if not cursor <= start < end <= b or power <= 0:

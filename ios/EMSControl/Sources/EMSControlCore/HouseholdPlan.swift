@@ -21,10 +21,21 @@ public struct HouseholdPlan: Decodable, Sendable {
         public var id: String { first.at }
     }
 
+    public struct Daily: Decodable, Sendable {
+        public let solar, grid, cost: Double
+        public var total: Double { solar + grid }
+    }
+
+    public struct Outlook: Decodable, Sendable {
+        public let title, note, source, assumptions: String
+        public let days: [String: Daily]
+    }
+
     public struct Option: Decodable, Sendable, Identifiable {
         public let mode, title, detail: String
         public let message: String?
         public let cost, lowCost, solarKwh, gridKwh: Double?
+        public private(set) var outlook: Outlook?
         public let lowRisk: Bool
         public let events: [Moment]
         public var id: String { mode }
@@ -33,7 +44,13 @@ public struct HouseholdPlan: Decodable, Sendable {
             return events.filter { seen.insert($0.date).inserted }
         }
         public func selection(_ instant: String?) -> Moment? {
-            events.first(where: { $0.at == instant }) ?? events.first
+            if let exact = events.first(where: { $0.at == instant }) { return exact }
+            guard let instant, let time = ISOTimestamp.parse(instant) else { return events.first }
+            return events.first { event in
+                guard let end = event.until, let until = ISOTimestamp.parse(end),
+                      let start = ISOTimestamp.parse(event.at) else { return false }
+                return start <= time && time < until
+            } ?? events.first
         }
 
         /// Changes in power still have selectable previews. Only the repeated heading is shared.
@@ -52,6 +69,7 @@ public struct HouseholdPlan: Decodable, Sendable {
         }
     }
 
+    public private(set) var tibber: Bool?
     public let plans: [Option]
     public let target, homeTarget: Double?
     public let due, batteryDue: String?
@@ -79,6 +97,12 @@ public struct HouseholdPlan: Decodable, Sendable {
         let plan = Option(mode: "economic", title: nl ? "Slim combineren" : "Smart plan",
                           detail: nl ? "Verwacht klaar om 14:15" : "Expected ready at 14:15",
                           message: nil, cost: 0.17, lowCost: 0.55, solarKwh: 3.375, gridKwh: 0,
+                          outlook: Outlook(
+                            title: nl ? "Minder zon? Reken dan op 1,4 kWh uit het net." : "Less sun? Allow for 1.4 kWh from the grid.",
+                            note: nl ? "Uiterste start bij minder zon · 12.00" : "Latest start with less sun · 12:00",
+                            source: nl ? "Voorbeeld met minder zon" : "Example with less sun",
+                            assumptions: nl ? "Aannames · auto tot 1,5 kW" : "Assumptions · car up to 1.5 kW",
+                            days: [first.date: Daily(solar: 3.375, grid: 0, cost: 0.17)]),
                           lowRisk: false, events: [first, second])
         let solar = Option(mode: "solar_first", title: nl ? "Eerst zon" : "Solar first",
                            detail: plan.detail, message: nil, cost: plan.cost, lowCost: plan.lowCost,

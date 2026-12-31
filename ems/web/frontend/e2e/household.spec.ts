@@ -14,6 +14,9 @@ test("the trial changes the drawing, preserves the original graph and sends no c
     why:"Het overschot gaat naar je auto.",home_pct:35,car_w:1500,battery_w:0,car_end:58};
   const tomorrow={...second,at:"2027-07-06T10:00:00Z",date:"2027-07-06",day:"di 6",time:"12:00"};
   const base={mode:"economic",title:"Slim combineren",cost:0.24,low_cost:0.43,solar_kwh:3,
+    outlook:{title:"Ook bij minder zon haalbaar",note:"Uiterste start bij minder zon · di 6 · 13:15",
+      assumptions:"Aannames · 1,5 kW",source:"Lage zonverwachting",
+      days:{"2027-07-05":{solar:1.5,grid:0,cost:0.09},"2027-07-06":{solar:1.5,grid:0.5,cost:0.15}}},
     message:"Sluit je auto aan.",detail:"Klaar om 14:15",events:[first,second,tomorrow]};
   const household={as_of:new Date().toISOString(),target:63,due:"di 6 · 14:15",home_target:35,battery_due:"ma 5 · 12:00",
     plans:[base,{...base,mode:"immediate",title:"Zo snel mogelijk",cost:1.55,events:[second,tomorrow]}]};
@@ -34,6 +37,9 @@ test("the trial changes the drawing, preserves the original graph and sends no c
   await expect(trial.locator(".flow-battery b")).toHaveText("0 W");
   await trial.locator(".hp-days button").last().click();
   await expect(trial.locator(".hp-days button").last()).toHaveAttribute("aria-pressed","true");
+  await expect(trial.locator(".hp-energy")).toContainText("0,5 kWh");
+  await trial.getByRole("button",{name:"Waarom?"}).click();
+  await expect(trial.locator(".hp-info")).toContainText("13:15");
   await trial.getByRole("button",{name:"Vergelijk"}).click();
   await trial.getByRole("button",{name:/Zo snel mogelijk/}).click();
   await expect(trial.locator(".hp-house")).toContainText("Zo snel mogelijk");

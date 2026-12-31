@@ -14,6 +14,7 @@ from ems.charge_profile import MAX_RECORDS, active_median, installation, profile
 from ems.charger_monitor import MAX_AGE
 from ems.charging_review import assessment
 from ems.household_review import STEP, floor, stamp, valid
+from ems.rolling_trial import Outcome, revise
 from ems.trial_evidence import (
     Assumptions,
     Checkpoint,
@@ -51,6 +52,7 @@ class Quarter(BaseModel):
 
 class Result(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    rolling: Outcome | None = None
     installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     assumptions: Assumptions | None = None
     active_w: int | None = Field(default=None, gt=150)
@@ -279,6 +281,45 @@ def score(run, rows, delivered_wh):
     )
 
 
+def compare_rolling(run, rows, delivered):
+    """Reprice both alternatives with the same original tariffs, volume and home trace."""
+    original = score(run, rows, delivered)
+    track = run.get("rolling")
+    if not track or original["reason"]:
+        return original
+    try:
+        original["rolling"] = _revised_outcome(run, rows, delivered, track)
+    except (ValueError, KeyError, TypeError, IndexError, ArithmeticError):
+        # A bad optional comparison must never prevent archiving the frozen plan.
+        original["rolling"] = Outcome(
+            changes=[], pauses=0, phases=track["phases"], reason="gap"
+        ).model_dump(mode="json")
+    return original
+
+
+def _revised_outcome(run, rows, delivered, track):
+    windows = track["windows"]
+    reason = track["failed"]
+    second = {}
+    if not reason and windows[-1][1] > track["checked"] + timedelta(minutes=11):
+        reason = "gap"
+    if not reason:
+        second = score(run | {"windows": windows}, rows, delivered)
+        reason = second["reason"]
+    pauses = sum(a[1] < b[0] for a, b in zip(windows, windows[1:], strict=False))
+    pct = rows[-1].get("soc_pct") if rows else None
+    return Outcome(
+        changes=track["changes"],
+        pauses=pauses,
+        phases=track["phases"],
+        reason=reason,
+        windows=windows,
+        cost_eur=None if reason else second["planned_eur"],
+        solar_kwh=None if reason else second["planned_solar"],
+        home_pct=pct if valid(pct) and 0 <= pct <= 100 else None,
+    ).model_dump(mode="json")
+
+
 class ParallelTrial:
     """The household worker owns the checkpoint. GETs only read observations."""
 
@@ -307,8 +348,11 @@ class ParallelTrial:
 
     def request_capture(self, settings, monitor):
         if (
-            not self.active and monitor and monitor.awaiting_charge
-            and settings.get("ev.tibber_smart_charging") and settings.get("ev.advice_enabled")
+            not self.active
+            and monitor
+            and monitor.awaiting_charge
+            and settings.get("ev.tibber_smart_charging")
+            and settings.get("ev.advice_enabled")
         ):
             self.wake.set()
 
@@ -332,8 +376,11 @@ class ParallelTrial:
     def last_skip(self, monitor, now):
         if self.skipped:
             reason, source, epoch, at = self.skipped
-            if (source is monitor and epoch == monitor.connection_epoch
-                    and timedelta(0) <= now - at <= GAP):
+            if (
+                source is monitor
+                and epoch == monitor.connection_epoch
+                and timedelta(0) <= now - at <= GAP
+            ):
                 return reason
         return None
 
@@ -371,6 +418,12 @@ class ParallelTrial:
                 row["departure_status"] = status
                 row["matched"] = bool(origin and origin == scope)
             details = review and archive and row.get("matched")
+            if row.get("reason") or not row.get("matched"):
+                row.pop("rolling", None)
+            elif row.get("rolling") and not details:
+                row["rolling"] = {
+                    k: v for k, v in row["rolling"].items() if k not in ("windows", "changes")
+                }
             if not details:
                 row.pop("quarters", None)
             if len(sessions) >= 4 and not details:
@@ -425,8 +478,9 @@ class ParallelTrial:
             return
         if not run and (not trial or not evidence.get("inputs")):
             notice = (trial or {}).get("notice")
-            self.skip(notice if notice in ("soc", "paused", "departure") else "forecast",
-                      monitor, now)
+            self.skip(
+                notice if notice in ("soc", "paused", "departure") else "forecast", monitor, now
+            )
             return
         revision = (await ctx.store.car_trip_state())[1]
         layout = getattr(ctx, "house_layout", None)
@@ -495,6 +549,14 @@ class ParallelTrial:
                 latest=meter,
                 restored=False,
             )
+            if run["assumptions"] and inputs.get("phases") in (1, 3):
+                run["rolling"] = dict(
+                    windows=run["windows"],
+                    phases=inputs["phases"],
+                    checked=now,
+                    changes=[],
+                    failed=None,
+                )
             frozen = next(p for p in trial["plans"] if p["mode"] == "economic")
             run["scenarios"] = await asyncio.to_thread(
                 scenarios, evidence.get("reserved", inputs), frozen
@@ -527,6 +589,20 @@ class ParallelTrial:
                 if level["soc_pct"] >= run["target"] and not run.get("reached"):
                     run["reached"] = observed
         if now < end:
+            if (
+                run.get("rolling")
+                and level
+                and trial
+                and not trial["provisional"]
+                and trial.get("notice") in (None, "limited")
+                and evidence.get("reserved")
+                and evidence.get("revision") in (None, revision)
+                and timedelta(0) <= now - stamp(trial["as_of"]) <= GAP
+            ):
+                try:
+                    run["rolling"] = await asyncio.to_thread(revise, run, now, evidence["reserved"])
+                except (ValueError, TypeError, KeyError, ArithmeticError):
+                    run["rolling"] = run["rolling"] | {"failed": "gap"}
             run.update(last=now, latest=meter, epoch=monitor.connection_epoch)
             await storage.set_many({ACTIVE_KEY: checkpoint(run)})
             self.active = run
@@ -549,7 +625,7 @@ class ParallelTrial:
             )
             # Capacity is covered by the run fingerprint, including after a restart.
             run["capacity_kwh"] = settings.get("ev.battery_kwh")
-            record = await asyncio.to_thread(score, run, rows, delivered)
+            record = await asyncio.to_thread(compare_rolling, run, rows, delivered)
             record = Result.model_validate(
                 record
                 | {

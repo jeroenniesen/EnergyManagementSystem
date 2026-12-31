@@ -5,6 +5,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from ems.charger_monitor import MAX_AGE
+from ems.departure_outlook import guarded, history
 from ems.planner.energy_budget import car_energy
 from ems.planner.household_shadow import evaluate_reserved
 from ems.planner.joint import STEP
@@ -174,7 +175,7 @@ def reserved(inputs, projection):
     return inputs
 
 
-def forecast(now, zone, projection, car_state, inputs, charger):
+def forecast(now, zone, projection, car_state, inputs, charger, learned=None):
     """Return only resident-facing forecast values, never credentials, IPs or raw readings."""
     if not projection or not projection["projected"] or projection["current_soc"] is None:
         return None
@@ -212,7 +213,8 @@ def forecast(now, zone, projection, car_state, inputs, charger):
     ):
         inputs = {}
     inputs = reserved(inputs, projection)
-    modes = evaluate_reserved(inputs) if inputs else {"home": None}
+    stress, changes, rte = guarded(inputs, zone, learned) if inputs else (None, 0, None)
+    modes = evaluate_reserved(inputs, stress=stress) if inputs else {"home": None}
     complete = bool(
         inputs
         and journey["home_complete"]
@@ -229,6 +231,21 @@ def forecast(now, zone, projection, car_state, inputs, charger):
         plans.append(
             {
                 "mode": mode,
+                "outlook": dict(
+                    latest=plan["low_latest"],
+                    grid=plan["low_grid"] if plan["low_pv_status"] == "planned" else None,
+                    fallback=any(q.get("p10_w") is None for q in inputs["quarters"]),
+                    adjusted=changes,
+                    rte_pct=round(rte * 100, 1) if rte else None,
+                    learned=bool(journey.get("personal")),
+                    efficiency_pct=round(inputs["efficiency"] * 100, 1),
+                    max_w=inputs["max_w"],
+                )
+                if priced
+                and plan["status"] == "planned"
+                and inputs.get("grid_limit_w")
+                and inputs.get("phases") in (1, 3)
+                else None,
                 "events": events,
                 "status": (
                     "incomplete"
@@ -279,6 +296,25 @@ class HouseholdTrial:
         self._lock = asyncio.Lock()
         self._snapshot = None
         self._running = None
+        self._history = None
+        self._history_key = None
+
+    async def learn(self, ctx, now):
+        # Background only. Refresh once per UTC hour. Keep sensor addresses out of responses.
+        s = ctx.settings_cache
+        key = (
+            now.astimezone(UTC).replace(minute=0, second=0, microsecond=0),
+            str(ctx.site_tz),
+            s.get("battery.usable_kwh"),
+            s.get("meters.p1_ip"),
+            s.get("meters.solar_ip"),
+        )
+        if self._history_key != key:
+            self._history_key, self._history = key, None
+            try:
+                self._history = await history(ctx.store, ctx.site_tz, now, key[2])
+            except Exception:
+                _log.warning("No calibration history available")
 
     def remember(self, result):
         """Only compare two recent forecasts for the same trip, never an old command."""
@@ -324,6 +360,8 @@ class HouseholdTrial:
             # Share a background calculation only for the same home plan, trip and
             # charger state. A new cap, stale reading or an edit bypasses it.
             snapshot = (
+                self._history_key,
+                settings.get("ev.tibber_smart_charging"),
                 projection,
                 car.get("trip_revision"),
                 car.get("soc"),
@@ -351,7 +389,9 @@ class HouseholdTrial:
                 if self._running is not None and not self._running.done():
                     return None
                 self._running = asyncio.create_task(
-                    asyncio.to_thread(forecast, now, ctx.site_tz, projection, car, inputs, charger)
+                    asyncio.to_thread(
+                        forecast, now, ctx.site_tz, projection, car, inputs, charger, self._history
+                    )
                 )
                 try:
                     result = await asyncio.shield(self._running)
@@ -362,12 +402,15 @@ class HouseholdTrial:
                     raise
                 if settings != ctx.settings_cache:
                     result = None
+                if result and result["departure"]:
+                    result["tibber"] = bool(settings.get("ev.tibber_smart_charging"))
                 self.remember(result)
                 self._snapshot = snapshot
                 if evidence is not None and result and inputs and car.get("journey"):
+                    assigned = reserved(inputs, projection)
                     evidence.update(
                         inputs=inputs,
-                        reserved=reserved(inputs, projection),
+                        reserved=assigned,
                         personal=car["journey"].get("personal", False),
                         revision=car.get("trip_revision"),
                         existing=car["journey"]["recommended"],

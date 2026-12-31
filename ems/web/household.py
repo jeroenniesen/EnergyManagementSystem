@@ -173,6 +173,71 @@ def present(trial, language, *, tibber_status=None):
             detail = t(
                 "Je laaddoel is nog niet haalbaar.", "Your charge target is not yet within reach."
             )
+        if outlook := plan.get("outlook"):
+            days = {}
+            for e in events:
+                if not (part := e.get("charge")):
+                    continue
+                totals = days.setdefault(e["date"], dict(solar=0.0, grid=0.0, cost=0.0))
+                totals["solar"] += part["solar_kwh"]
+                totals["grid"] += part["grid_kwh"]
+                totals["cost"] += part["grid_eur"] + part["export_eur"]
+            grid = outlook["grid"]
+            latest = outlook["latest"]
+
+            def number(n):
+                text = f"{n:.2f}".rstrip("0").rstrip(".")
+                return text.replace(".", ",") if nl else text
+
+            if grid is not None:
+                title = t(
+                    f"Minder zon? Reken dan op {number(grid)} kWh uit het net.",
+                    f"Less sun? Allow for {number(grid)} kWh from the grid.",
+                )
+                note = t(
+                    f"Uiterste start bij minder zon in dit proefplan · {label(latest)}",
+                    f"Latest start with less sun in this simulation · {label(latest)}",
+                ) if latest else t("Uiterste start onbekend.", "Latest start unknown.")
+            else:
+                title = t(
+                    "Met minder zon is het doel onzeker.", "With less sun the target is uncertain."
+                )
+                note = t(
+                    "Controleer het vertrek bij je laadregelaar.",
+                    "Check departure with your charging provider.",
+                )
+            source = t("We gebruiken de lage zonverwachting.", "We use the low solar forecast.")
+            if outlook["fallback"]:
+                source = t(
+                    "Waar de lage verwachting ontbreekt, rekenen we met 60% van de zon.",
+                    "Where the low forecast is missing, we use 60% of expected solar.",
+                )
+            if outlook["adjusted"]:
+                source += t(
+                    " We houden ook rekening met eerder huisverbruik en zonafwijkingen.",
+                    " We also allow for past home demand and solar deviations.",
+                )
+            basis = t(
+                "Metingen" if outlook["learned"] else "Aannames",
+                "Readings" if outlook["learned"] else "Assumptions",
+            )
+            power = number(outlook["max_w"] / 1000)
+            efficiency = number(outlook["efficiency_pct"])
+            assumptions = t(
+                f"{basis} · auto tot {power} kW · rendement {efficiency}%",
+                f"{basis} · car up to {power} kW · efficiency {efficiency}%",
+            )
+            if outlook["rte_pct"] is not None:
+                rte = number(outlook["rte_pct"])
+                assumptions += t(
+                    f" · thuisaccu circa {rte}% over 14 dagen",
+                    f" · home battery approx. {rte}% over 14 days",
+                )
+            plan = plan | {
+                "outlook": dict(
+                    title=title, note=note, source=source, assumptions=assumptions, days=days
+                )
+            }
         plans.append(
             plan
             | {"events": events, "title": modes[plan["mode"]], "detail": detail, "message": notice}

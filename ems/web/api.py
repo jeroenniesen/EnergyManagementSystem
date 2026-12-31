@@ -5982,6 +5982,9 @@ def create_app(
                     comparison.skip("override", monitor, now)
                     continue
                 epoch = getattr(monitor, "connection_epoch", None)
+                if (forecast_due and ctx.settings_cache.get("ev.advice_enabled")
+                        and hasattr(store, "household_between")):
+                    await household.learn(ctx, now)
                 projection = await _forward_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
@@ -5996,7 +5999,9 @@ def create_app(
                 elif not trial or not projection:
                     comparison.skip("forecast", monitor, now)
                 elif hasattr(store, "record_household"):
-                    if not continuing and epoch == getattr(monitor, "connection_epoch", None):
+                    if (not continuing or comparison.active) and epoch == getattr(
+                        monitor, "connection_epoch", None
+                    ):
                         try:
                             await comparison.tick(
                                 ctx, monitor, override_store, _now_utc(), trial, evidence

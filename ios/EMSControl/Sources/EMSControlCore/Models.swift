@@ -2299,7 +2299,13 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let buy, sell, measuredKwh, plannedKwh, measuredEur, plannedEur: Double
         public var id: String { start }
     }
+    public struct Rolling: Codable, Equatable, Sendable {
+        public let count: Int
+        public let measured, initial, revised: Int?
+        public let excluded: [String: Int]?
+    }
     public struct Evaluation: Codable, Equatable, Sendable {
+        public var rolling: Rolling?
         public let confirmed, below, unknown, compared, cheaper, dearer: Int
         public let measuredCents, plannedCents: Int?
         public let excluded: [String: Int]

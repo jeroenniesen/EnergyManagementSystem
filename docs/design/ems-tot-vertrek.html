@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:">
+<title>EMS · Tot je vertrek</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f2f9f8;background:radial-gradient(ellipse at 30% 20%,#193331 0,transparent 58%),#0b161a;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+main{width:min(1050px,94%);margin:auto;padding:28px 0 42px}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:18px;border-bottom:1px solid #ffffff20}header strong{display:flex;align-items:center;gap:9px;letter-spacing:.03em}
+svg,summary,.accent,.active,small{color:#65e8c5}h1{font-size:clamp(1.75rem,4vw,2.4rem);line-height:1.15;letter-spacing:-.04em;margin:28px 0 6px}
+p{margin:6px 0 16px;color:#b9ccce}nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+button{color:#d7e8e9;cursor:pointer;background:#1f3036;border:1px solid #ffffff18;font:inherit;border-radius:28px;min-height:44px;padding:8px 17px}
+button[aria-pressed=true]{background:#60e5c1;color:#0a2328;border-color:#60e5c1;font-weight:650}
+button:focus-visible,summary:focus-visible{outline:3px solid #fabe66;outline-offset:3px}
+.card{background:#15262b;border-radius:26px;overflow:hidden;border:1px solid #33494d;display:grid;grid-template-columns:1fr 1fr}
+section,aside{padding:clamp(17px,3vw,30px);min-width:0}section{display:flex;flex-direction:column;background:radial-gradient(ellipse at 52% 55%,#30515b,transparent 70%),linear-gradient(150deg,#233a48,#13282b)}
+h2{font-size:clamp(1.25rem,3vw,1.63rem);line-height:1.16;letter-spacing:-.025em;margin:10px 0}
+img{display:block;width:min(100%,360px);margin:auto}small{font-size:.875rem;font-weight:600}
+.time{display:grid;grid-template-columns:repeat(4,1fr);gap:6px} .time button{padding:10px 1px;border-radius:14px;font-variant-numeric:tabular-nums}
+.time span{display:block;font-size:.79rem;opacity:.82}
+h3{margin:24px 0 12px;font-size:1.05rem}
+.line{padding:6px 0;font-size:.95rem}.line b{font-variant-numeric:tabular-nums;text-align:right}
+.track{background:#ffffff0d;display:flex;overflow:hidden;height:8px;border-radius:6px;margin:8px 0}
+.track i:nth-child(1){background:#ffc369}.track i:nth-child(2){background:#80bffa}.track i:nth-child(3){background:#61e0c3}
+.mini{font-size:.88rem;color:#bed1d2}.total{margin-top:20px;border-top:1px solid #ffffff24;padding-top:16px}
+summary{cursor:pointer;min-height:44px;padding:10px 0}details p{font-size:.93rem;margin-bottom:8px}
+footer{padding:8px 0}footer p{max-width:75ch} [hidden]{display:none}
+@media(max-width:700px){.card{grid-template-columns:1fr}main{padding-top:14px}img{max-width:225px}nav button{flex:auto;font-size:.91rem;padding:8px 10px}header small{font-size:.79rem}.line{flex-wrap:wrap;gap:6px}h3{margin-top:15px}}
+@media(min-width:701px) and (max-width:900px){.line{flex-wrap:wrap}.time span{font-size:.71rem}}
+main{transition:max-width .15s ease}select{font:inherit;color:inherit;background:#18282c;border:1px solid #65e8c580;border-radius:12px;padding:10px;max-width:100%}
+.card{container-type:normal}main[data-mode=single] .card,main[data-mode=table] .card{grid-template-columns:1fr}
+main[data-mode=table] section{border-bottom:14px solid #0a1619}main[data-mode=book] section{border-right:14px solid #0a1619}
+main[data-mode=single] img,main[data-mode=table] img{max-width:205px}
+.time{grid-template-columns:repeat(3,minmax(0,1fr))}.line{flex-wrap:wrap}
+.time b{display:block;font-size:.95rem}nav button{flex:auto}
+@media(prefers-reduced-motion:reduce){main{transition:none}}
+</style>
+<main>
+<header><strong>EMS　·　Mijn dag</strong>
+<select aria-label="Schermstand" id="device">
+<option value="1050">Web</option><option value="390">iPhone staand</option><option value="788">iPhone liggend</option>
+<option value="345">Duo dicht</option><option value="744">Duo dicht liggend</option><option value="732">Duo open staand</option><option value="1010">Duo open liggend</option><option value="882">Duo boek</option><option value="725">Duo tafel</option><option value="320">Smal venster</option></select></header>
+<h1>Tot je vertrek</h1>
+<p id="deadline">Vrijdag 08.00 · Doel 80% · Fictieve rit</p>
+<nav aria-label="Voorbeeld"><button>Veel zon</button><button>Minder zon</button><button>Eerder weg</button><button>Geen meting</button></nav>
+<div class="card"><section>
+<small>Tibber regelt het laden · EMS rekent mee</small>
+<div aria-live="polite"><h2 id="heading"></h2><p id="lead"></p></div>
+<img id="home" alt="" src="../../ems/web/frontend/src/assets/home/day.webp">
+<div class="line"><span id="when"></span><b id="state"></b></div>
+</section>
+<aside><div id="ready"><div class="time" aria-label="Dag kiezen"><button></button><button></button><button></button></div>
+<div aria-live="polite" id="moment"></div>
+<details><summary>Wat is er veranderd?</summary><p id="why"></p><p>De thuisaccu volgt het huisplan. De vergelijking gebruikt hetzelfde laadvolume.</p></details>
+<details><summary>Wat heeft EMS geleerd?</summary><p>In vijf voorbeeldritten kreeg de auto gemiddeld 90% van de geleverde energie binnen. We rekenen met 4 kW. Het huisverbruik en de zon zijn verwachtingen.</p></details>
+</div><div hidden id="missing"><h2>Accustand onbekend</h2><p>Controleer de laatste meting bij Auto. We tonen het plan weer zodra de gegevens actueel zijn.</p></div></aside></div>
+<footer><p>Pas een echt vertrek aan in Tibber. Hier verken je alleen wat er zou gebeuren.</p></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id),days=['Woensdag','Donderdag','Vrijdag'],pictures=['day','dusk','night'];
+const modes=[
+ ['Vrijdag haalbaar in de simulatie','Naar verwachting komt 12 van de 16 kWh uit eigen zon. De rest past in de nacht.','De eerste verwachting geldt nog.',[8,4,0],[0,0,4]],
+ ['Ook met minder zon haalbaar in de simulatie','Er is 4 kWh minder zon verwacht. Het proefplan vult dat in de nacht naar vrijdag aan.','Van 4 naar 8 kWh uit het net. De laatste nacht heeft nog genoeg ruimte.',[6,2,0],[0,0,8]],
+ ['Eerder weg om 01.00','Er is tot vertrek nog ruimte voor 4 kWh uit het net. Het doel komt in gevaar.','In deze verkenning is de auto pas om middernacht weer thuis. Er ontbreekt 4 kWh.',[6,2,0],[0,0,4]],
+ ['Eerst een nieuwe meting','Zonder recente accustand blijft het vertrekdoel onzeker.']];
+let d=0,m=0;
+function render(){
+ document.querySelectorAll('nav button').forEach((el,i)=>el.setAttribute('aria-pressed',m===i));
+ let [title,desc,why,pv,grid]=modes[m];
+ $('deadline').textContent='Vrijdag '+(m===2?'01.00':'08.00')+' · Doel 80% · Fictieve rit';
+ $('heading').textContent=title;$('lead').textContent=desc;$('missing').hidden=!!pv;$('ready').hidden=!pv;
+ $('when').textContent=pv?days[d]:'';$('state').textContent='';$('home').src='../../ems/web/frontend/src/assets/home/'+(pv?pictures[d]:'day')+'.webp';
+ if(!pv)return;
+ const total=pv[d]+grid[d],end=44+2.25*pv.slice(0,d+1).reduce((s,a,i)=>s+a+grid[i],0);
+ $('why').textContent=why;$('state').textContent='Auto naar '+end.toLocaleString('nl-NL')+'%';
+ document.querySelectorAll('.time button').forEach((el,i)=>{el.setAttribute('aria-pressed',i===d);el.innerHTML=days[i].slice(0,2)+'<b>'+(pv[i]+grid[i])+' kWh</b>'});
+ const row=(k,v)=>'<div class="line"><span>'+k+'</span><b>'+v+'</b></div>';
+ $('moment').innerHTML='<h3>'+days[d]+' · '+['12.00','16.00','00.00'][d]+'</h3><div class="track"><i style="width:'+100*pv[d]/total+'%"></i><i style="flex:1"></i></div>'+row('Eigen zon',pv[d]+' kWh')+row('Uit het net',grid[d]+' kWh')+row('Thuisaccu na dit tijdvak',[65,45,30][d]+'%')+row('Kosten proefplan die dag',((pv[d]*.05+grid[d]*.23)).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}))+'<p class="mini">Inclusief gemiste teruglevering. Geen ERE.</p>';
+}
+document.querySelectorAll('nav button').forEach((el,i)=>el.onclick=()=>{m=i;render()});
+document.querySelectorAll('.time button').forEach((el,i)=>el.onclick=()=>{d=i;render()});
+$('device').onchange=()=>{const width=+$('device').value,main=document.querySelector('main');main.style.maxWidth=width+'px';main.dataset.mode=width<500?'single':width===725?'table':width===882?'book':'flat'};
+render();
+</script>
+</html>

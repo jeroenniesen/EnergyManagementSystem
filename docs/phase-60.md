@@ -35,3 +35,25 @@ De eerste opdracht maakt een interactief voorbeeld met vier kwartieren. De tweed
 Mijn dag → Energieplan → Waarom? toont op web en iOS voor een volledig geprijsd laadmoment het geplande volume uit zon en net, de netkosten en de waarde van de gemiste teruglevering. De berekening weegt de werkelijke duur van elk deelkwartier en het eigen tarief. De bestaande thuisaccuplanning blijft daarbij vaststaan.
 
 De volledige verdeling en de overdracht van thuisaccu naar auto zijn alleen in de aparte simulatie beschikbaar. Voor een praktijkberekening zijn onder meer gecontroleerde faseprognoses, vermogensprofielen en de gereserveerde ontlading nodig. [Stappen 60.4–60.7](roadmap-50-59.md#fase-60) behandelen vooruitkijken, herzieningen, praktijkbewijs en de aparte toestemmingsbeslissing.
+
+## Tot je vertrek
+
+[Open het interactieve ontwerp](design/ems-tot-vertrek.html) of lees de [ontwerpbeoordeling](design/review-60.md). De vier situaties in het ontwerp zijn fictief. Het echte energieplan gebruikt de bestaande dag- en tijdkeuze. De proef gaat over één auto aan één laadpaal. Tibber houdt de laadregie. Fase 60.7 blijft een afzonderlijke beslissing.
+
+### Vooruitkijken
+
+Mijn dag → Energieplan toont per lokale laaddag de energie uit eigen zon en net en een bedrag inclusief gemiste terugleverwaarde. Onder Waarom? staat hoe laat het proefplan bij minder zon uiterlijk kan beginnen. Dit is een haalbaarheidsgrens in de simulatie. De werkelijk gekozen laadtijden van Tibber zijn onbekend. Een eerdere vertrektijd verkennen wijzigt het echte schema niet.
+
+De rekenhorizon is maximaal zeven dagen. Alleen bij voldoende dekking van prijzen, huisplan, zon en installatiegegevens verschijnen de nieuwe bedragen. Dat kan in de praktijk een kortere periode zijn. Beschikbare P10-waarden geven de lage zonverwachting, anders gebruiken we 60%. De uurtaak vergelijkt per lokaal dagdeel eerdere verwachtingen met betrouwbare metingen uit de afgelopen 43 dagen. De database bewaart de eerste verwachting per kwartier. Na minstens vijf bruikbare dagen kan het scenario voor minder zon verder omlaag. We kiezen de laagste van beide schattingen. Een hoger gebruiksprofiel van het huis kan de beschikbare ruimte verder beperken.
+
+Het laadprofiel van de auto gebruikt de bestaande meetdrempels. Het getoonde rendement van de thuisaccu is een aparte indicatie uit maximaal 14 dagen met voldoende dekking. Dat cijfer verandert de batterijregeling niet.
+
+### Bijsturen en terugkijken
+
+Het vóór het laden vastgelegde economische proefplan blijft ongewijzigd. De tweede berekening gebruikt hetzelfde economische criterium, de oorspronkelijke hoeveelheid energie en hetzelfde rendement van de auto. Bij een nieuwe prognose kan ze eenmaal per kwartier wijzigen vanaf het volgende kwartier. Het gemeten laadverloop van de auto levert geen fictieve voortgang op. De software bewaart de herzieningen bij het lokale controlepunt.
+
+Bij beperkingen in het lopende kwartier, gewijzigde doelen, meetgaten of onvoldoende laadruimte kan de tweede beoordeling vervallen. Het oorspronkelijke resultaat blijft beschikbaar. Auto → Terugblik → Hoe slim laden we? vergelijkt de drie bedragen alleen over dezelfde geschikte vertrekken. Uitgevallen bijstellingen staan apart. Een oude rit zonder tweede plan krijgt geen achteraf verzonnen vergelijking.
+
+De ZIP bevat de uitkomsten in `vertrekken.csv` en bewaarde vensters en wijzigingen in `validatie.json`. Een bedrag is de variabele netrekening voor het huis inclusief de auto gedurende het meetvenster, met afname en teruglevering bij hetzelfde laadvolume. Het overige gemeten huisverbruik en de thuisaccu blijven gelijk, dus ook de eindvoorraad. De laatste thuisaccustand is een meting. ERE en Joulo vallen buiten de bedragen.
+
+De praktijkvergelijking houdt het aantal fasen vast. De aparte simulatie met gecontroleerde vermogensprofielen kan één en drie fasen vergelijken en telt onderbrekingen en fasewissels. Er worden geen commando’s naar de laadpaal gestuurd.
