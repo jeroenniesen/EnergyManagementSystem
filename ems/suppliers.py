@@ -91,9 +91,8 @@ def price_source_for(eff: dict) -> str:
 def settings_for(preset: dict, markup: float | None = None) -> dict[str, Any]:
     """The settings a preset writes. `markup` overrides the preset's (the 'other' entry).
 
-    The price EMS plans with is all-in (spot × VAT + markup + tax) and export under
-    spot-minus-tax is that price minus the tax, so the markup must also come off export:
-    the export fee written = markup + what the supplier deducts per exported kWh."""
+    Preserve the combined setting for older clients. FeedIn separates the import
+    markup from the actual export fee when valuing wholesale or fixed tariffs."""
     m = float(markup if markup is not None else preset["markup_eur_per_kwh"])
     out: dict[str, Any] = {
         SUPPLIER_KEY: preset["id"],

@@ -1336,7 +1336,7 @@ export const EXPORT_MODEL_BANNER = localized({
       "Saldering is gestopt. Kies hoe je leverancier teruglevering betaalt. Het bedrag van een " +
       "vaste vergoeding stel je in bij Instellingen → Energiecontract.",
     saldering: "Ik saldeer nog tot 1 januari",
-    from2027: "Dynamisch: beursprijs min belasting",
+    from2027: "Dynamisch · marktprijs min terugleverkosten",
     fixed: "Vaste vergoeding per kWh",
     endedError: "Saldering is op 1 januari 2027 gestopt. Kies dynamisch of een vaste vergoeding.",
     saving: "Opslaan…",
@@ -1352,7 +1352,7 @@ export const EXPORT_MODEL_BANNER = localized({
       "Net metering has ended. Choose how your supplier pays for export. Set the amount of a " +
       "fixed tariff in Settings → Energy contract.",
     saldering: "I net-meter until 1 January",
-    from2027: "Dynamic: spot price minus tax",
+    from2027: "Dynamic · market price less export fees",
     fixed: "Fixed price per kWh",
     endedError: "Net metering ended on 1 January 2027. Choose dynamic or a fixed price.",
     saving: "Saving…",

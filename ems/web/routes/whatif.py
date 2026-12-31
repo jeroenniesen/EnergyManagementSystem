@@ -37,6 +37,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
+from ems.feed_in import HISTORY, KEYS
 from ems.opportunities import WINDOW_DAYS as _OPP_WINDOW_DAYS
 from ems.opportunities import build_opportunities
 from ems.replay import DayResult, RangeResult, ReplayConfig, replay_range
@@ -288,7 +289,12 @@ def build_router(ctx: AppContext) -> APIRouter:
     ) -> RangeResult:
         base = dict(ctx.settings_cache) if base is None else base
         cfg_a = ReplayConfig.from_settings(base, tz=ctx.site_tz)
-        cfg_b = ReplayConfig.from_settings({**base, **overrides}, tz=ctx.site_tz)
+        scenario = {**base, **overrides}
+        # Only the explicit scenario edit applies retroactively, preserving other terms.
+        changes = {key: value for key, value in overrides.items() if key in KEYS}
+        if changes and HISTORY in base:
+            scenario[HISTORY] = {day: terms | changes for day, terms in base[HISTORY].items()}
+        cfg_b = ReplayConfig.from_settings(scenario, tz=ctx.site_tz)
         return replay_range(ctx.store, days, cfg_a, cfg_b=cfg_b)
 
     @router.get("/api/counterfactual")

@@ -307,6 +307,7 @@ class HouseholdTrial:
         self._history = None
         self.calibration = None
         self.validation = {}
+        self.reserve_report = None
         self._history_key = None
 
     async def learn(self, ctx, now):
@@ -316,6 +317,7 @@ class HouseholdTrial:
             now.astimezone(UTC).replace(minute=0, second=0, microsecond=0),
             str(ctx.site_tz),
             s.get("battery.usable_kwh"),
+            s.get("battery.min_reserve_soc"),
             s.get("meters.p1_ip"),
             s.get("meters.solar_ip"),
         )
@@ -327,6 +329,14 @@ class HouseholdTrial:
                 self._history, self.calibration = await history(ctx.store, ctx.site_tz, now, key[2])
             except Exception:
                 _log.warning("No calibration history available")
+            self.reserve_report = None
+            if key[3] is not None and hasattr(ctx.store, "reserve_summary"):
+                try:
+                    self.reserve_report = await ctx.store.reserve_summary(
+                        (now - timedelta(days=14)).isoformat(), now.isoformat(), key[3]
+                    )
+                except Exception:
+                    _log.warning("Reserve observations unavailable")
             if hasattr(ctx.store, "replay_points"):
                 try:
                     from ems.planner.personal_trial import validation

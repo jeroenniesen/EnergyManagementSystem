@@ -2120,6 +2120,7 @@ public struct FinanceSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct FinanceDay: Codable, Equatable, Identifiable, Sendable {
+    public var exportBasis: String?
     public var importCostEur, exportCreditEur: Double?
     public let day: String
     public let hasData: Bool
@@ -2348,6 +2349,21 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let summary, guide: InstallationCheck.Copy
     }
     public var exportAvailable: Bool?
+    public struct Learning: Codable, Equatable, Sendable {
+        public let setup, last: Capture?
+        public let missed: Int
+        public let nightly: Bool
+
+        private enum CodingKeys: String, CodingKey { case setup, last, missed, nightly }
+        public init(from decoder: Decoder) throws {
+            let fields = try? decoder.container(keyedBy: CodingKeys.self)
+            setup = try? fields?.decode(Capture.self, forKey: .setup)
+            last = try? fields?.decode(Capture.self, forKey: .last)
+            missed = (try? fields?.decode(Int.self, forKey: .missed)) ?? 0
+            nightly = (try? fields?.decode(Bool.self, forKey: .nightly)) ?? false
+        }
+    }
+    public var learning: Learning?
     public var capture: Capture?
     public let profile: Profile?
     public func history(days: Int) -> [Session] {

@@ -31,6 +31,7 @@ struct SmartChargingHero: View {
 
     private var waiting: String {
         if profile.scopeKnown == false { return goalText("Vergelijking gepauzeerd", "Comparison paused") }
+        if data.tracking, let summary = data.capture?.summary { return goalText(summary.nl, summary.en) }
         if data.tracking { return goalText("Proefplan vastgelegd", "Trial plan saved") }
         if ["unseen", "started", "ended"].contains(data.capture?.code ?? "") {
             return goalText("Laden al begonnen", "Charging already started")
@@ -79,6 +80,47 @@ struct SmartChargingHero: View {
 
     private var period: some View {
         Text(String(profile.days) + goalText(" dagen"," days")).font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+private struct LearningStatus: View {
+    let info: CarComparison.Learning
+    let profile: CarComparison.Profile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let setup = info.setup {
+                Label(goalText(setup.summary.nl, setup.summary.en), systemImage: "checklist")
+                    .font(.subheadline.bold())
+                Text(goalText(setup.guide.nl, setup.guide.en))
+            }
+            if profile.scopeKnown != false, let evaluation = profile.evaluation {
+                let count = evaluation.candidate?.count ?? 0
+                let name = goalText("Vertrekken met beide plannen", "Departures with both plans")
+                let value = String(count) + " / " + String(profile.reviewMinimum)
+                ViewThatFits(in: .horizontal) {
+                    HStack { Text(name); Spacer(); Text(value).bold() }.fixedSize()
+                    VStack(alignment: .leading) { Text(name); Text(value).bold() }
+                }.accessibilityElement(children: .combine)
+            }
+            if let last = info.last {
+                DisclosureGroup {
+                    Text(goalText("Laatste reden", "Last reason") + " · " + goalText(last.summary.nl, last.summary.en))
+                    Text(goalText("Laatste 28 dagen. Een vertrek kan wel meetellen voor het oorspronkelijke plan.",
+                                  "Last 28 days. A departure can still count towards the original plan."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } label: {
+                    Text(goalText("Laadstarts zonder beide plannen", "Starts without both plans") + " · " + String(info.missed))
+                        .frame(minHeight: 44)
+                }
+            }
+            if info.nightly {
+                Text(goalText("Elke nacht vol blijft aan.", "Full every night stays on."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("car.learning")
     }
 }
 
@@ -152,6 +194,9 @@ struct SmartChargingDetails: View {
             }
         }
         Text(headline).font(.headline)
+        if let info = data.learning, !stale {
+            LearningStatus(info: info, profile: profile)
+        }
         if let diagnosis { Text(diagnosis).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
         if profile.review, profile.difference != nil {
             Text(goalText("EMS neemt het laden niet automatisch over.", "EMS will not take over charging automatically."))

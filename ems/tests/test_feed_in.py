@@ -1,0 +1,224 @@
+"""Contract boundaries, split prices and supplier reconciliation, without a live account."""
+import asyncio
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from ems.bill_check import check_bill
+from ems.feed_in import HISTORY, NL, FeedIn, on_day, remember
+from ems.finance import day_finance
+from ems.planner.trading import TradingConfig, _build_path_t
+from ems.replay import ReplayConfig
+from ems.saldering import run_transition
+from ems.settings import effective_settings
+from ems.sources.prices import PriceSlot
+from ems.sources.tibber import _deserialize_slots, _serialize_slots, parse_price_info
+from ems.sources.tibber_usage import DayUsage, summarize
+from ems.storage.history import HistoryStore
+from ems.storage.settings import SettingsStore
+from ems.web.routes.tibber import build_router
+
+START = datetime(2026, 12, 31, 23, tzinfo=UTC)
+TERMS = {
+    "prices.export_price_model": "net_metering",
+    "prices.supplier": "tibber",
+    "prices.supplier_markup_eur_per_kwh": .0248,
+    "prices.energy_tax_eur_per_kwh": .1065,
+    "grid_fees.export_fee_eur_per_kwh": .0248,
+}
+
+
+@pytest.mark.parametrize("price", [.061, 0, -.05])
+def test_local_boundary_and_no_double_deduction(price):
+    policy = FeedIn.from_settings(TERMS)
+    assert policy.quote(.20511, START - timedelta(seconds=1), price)[1] == "net_metering"
+    assert policy.quote(.20511, START, price) == (price, "market")
+    estimated, source = policy.quote(.20511, START)
+    assert estimated == pytest.approx(.061) and source == "estimate"
+    fee = FeedIn.from_settings(TERMS | {"grid_fees.export_fee_eur_per_kwh": .0348})
+    assert fee.quote(.20511, START, price)[0] == pytest.approx(price - .01)
+    fixed = FeedIn.from_settings(TERMS | {"prices.fixed_feed_in_eur_per_kwh": .08}, "fixed")
+    assert fixed.quote(.20511, START, price) == (.08, "fixed")
+
+
+def test_no_trade_on_missing_market_component():
+    slots = [PriceSlot(START, .20511)]
+    config = TradingConfig(enabled=True, feed_in=FeedIn.from_settings(TERMS))
+    plan, _, _, reason = _build_path_t(slots, START, config, soc_pct=80)
+    assert plan is None and "beursprijs" in reason
+
+
+def test_cache_roundtrip_preserves_import_if_split_invalid():
+    entries = [dict(startsAt=(START + timedelta(minutes=15*i)).isoformat(),
+                    total=.20511, energy=value, tax=.14411)
+               for i, value in enumerate([.061, None, False, float("nan"), .099])]
+    data = {"viewer": {"homes": [{"currentSubscription": {"priceInfo": {"today": entries}}}]}}
+    slots = _deserialize_slots(_serialize_slots(parse_price_info(data)))
+    assert [s.eur_per_kwh for s in slots] == [.20511] * 5
+    assert [s.market_eur_per_kwh for s in slots] == [.061, None, None, None, None]
+
+
+def test_upgrade_old_price_table_and_retain_matching_components(tmp_path):
+    path = str(tmp_path / "ems.sqlite")
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE price_slots (start_ts TEXT PRIMARY KEY, eur_per_kwh REAL)")
+        db.execute("INSERT INTO price_slots VALUES (?, ?)", (START.isoformat(), .20511))
+
+    async def verify():
+        store = HistoryStore(path)
+        await store.init()
+        await store.init()
+        stamp = START.isoformat()
+
+        async def read():
+            return (await store.prices_between(stamp, (START + timedelta(hours=1)).isoformat()))[0]
+
+        assert (await read()).get("market_eur_per_kwh") is None
+        await store.upsert_price_slots([(stamp, .20511, .061, .14411)])
+        await store.upsert_price_slots([(stamp, .20511)])
+        assert (await read())["market_eur_per_kwh"] == .061
+        await store.upsert_price_slots([(stamp, .21)])
+        assert (await read()).get("market_eur_per_kwh") is None
+    asyncio.run(verify())
+
+
+def test_prior_contract_survives_settings_changes_and_restart():
+    settings = effective_settings(TERMS)
+    change = {"prices.export_price_model": "fixed"}
+    journal = remember(settings, change, date(2026, 12, 31))
+    updated = effective_settings(TERMS | change | {HISTORY: journal})
+    assert on_day(updated, "2026-12-31")["prices.export_price_model"] == "net_metering"
+    assert on_day(updated, "2027-01-01")["prices.export_price_model"] == "fixed"
+    change2 = {"prices.fixed_feed_in_eur_per_kwh": .085}
+    later = remember(updated, change2, date(2027, 2, 1))
+    later["2027-01-10"] = {"control.operational": True}
+    final = effective_settings(TERMS | change | change2 | {HISTORY: later})
+    assert "2027-01-10" not in final[HISTORY]
+    assert on_day(final, "2027-01-12")["prices.fixed_feed_in_eur_per_kwh"] != .085
+    assert on_day(final, "2027-02-01")["prices.fixed_feed_in_eur_per_kwh"] == .085
+
+
+def test_finance_and_provenance():
+    raw = [{"ts": START.isoformat(), "grid_power_w": -4000, "battery_power_w": 0}]
+    row = {"start_ts": START.isoformat(), "eur_per_kwh": .20511}
+    args = dict(day="2027-01-01", feed_in=FeedIn.from_settings(TERMS))
+    assert day_finance(raw, [row], **args).export_basis == "estimate"
+    day = day_finance(raw, [row | {"market_eur_per_kwh": .061}], **args)
+    assert day.export_basis == "market"
+    assert day.export_credit_eur == pytest.approx(.061)
+
+
+def test_partial_or_unconfirmed_never_counts_as_zero():
+    days = [DayUsage(f"2027-01-0{i}", 10, 3, 1, None if i == 1 else .08) for i in range(1, 5)]
+    finance = [dict(day=d.day, has_data=True, provisional=i == 2, sample_coverage=.99,
+                    price_coverage=1, grid_import_kwh=10, grid_export_kwh=1,
+                    import_cost_eur=3, export_credit_eur=.09, export_basis="estimate")
+               for i, d in enumerate(days)]
+    assert summarize(days, 4)["net_eur"] is None
+    assert check_bill(days, finance, "2027-01-04") == {
+        "matched": 0, "excluded": {"supplier": 1, "tariff": 1, "coverage": 1, "open": 1}}
+
+
+def test_bill_route_matches_only_closed_days_with_both_readings():
+    now = datetime(2027, 1, 3, 12, tzinfo=NL)
+    app = FastAPI()
+    ctx = SimpleNamespace(settings_cache={"prices.tibber_token": "test"}, site_tz=NL)
+    usage = SimpleNamespace(days=lambda *_: [
+        DayUsage("2027-01-01", 10, 3, 1, -.02), DayUsage("2027-01-02", 10, 3, 0, 0),
+        DayUsage("2027-01-03", 2, .5, 0, 0)])
+
+    async def local(start, stop, clock):
+        assert start.date() == date(2027, 1, 1) and stop == now.replace(hour=0)
+        return [dict(day="2027-01-01", has_data=True, provisional=False, sample_coverage=.98,
+                     price_coverage=1, grid_import_kwh=10, grid_export_kwh=1, import_cost_eur=3,
+                     export_credit_eur=-.01, export_basis="market")]
+
+    app.include_router(build_router(
+        ctx, usage_reader=usage, clock=lambda: now, finance_window=local))
+    with TestClient(app) as client:
+        check = client.get("/api/tibber/bill?period=month").json()["comparison"]
+    assert check["matched"] == check["export_days"] == 1
+    assert check["excluded"] == {"coverage": 1, "open": 1}
+    assert check["tibber"]["net_eur"] == 3.02 and check["difference_eur"] == -.01
+
+
+def test_zero_production_with_missing_profit_is_not_a_missing_meter():
+    no_feed = DayUsage("2027-01-01", 20, 6, 0, None)
+    assert summarize([no_feed], 1)["net_eur"] == 6
+    unknown = DayUsage("2027-01-01", 20, 6, None, None)
+    assert summarize([unknown], 1)["net_eur"] is None
+
+
+def test_auto_transition_saves_previous_contract_for_replay(tmp_path):
+    async def verify():
+        store = SettingsStore(str(tmp_path / "ems.sqlite"))
+        await store.init()
+        await store.set_many(TERMS | {"grid_fees.import_fee_eur_per_kwh": .02})
+        previous = effective_settings(await store.all())
+        result = await run_transition(today=date(2027, 1, 2), settings_cache=previous,
+                                      settings_store=store, state_store=None, notifier=None)
+        assert result == "switched"
+        settings = await store.all()
+        assert set(settings[HISTORY]) == {"2027-01-01"}
+        cfg = ReplayConfig.from_settings(settings)
+        assert cfg.for_day("2026-12-31").feed_in.model == "net_metering"
+        assert cfg.for_day("2026-12-31").extra_import == .02
+        assert cfg.for_day("2027-01-01").feed_in.model == "spot_minus_tax"
+    asyncio.run(verify())
+
+
+def test_settings_api_saves_prior_contract_without_control_or_credentials(tmp_path):
+    from ems.clock import FrozenClock
+    from ems.sources.mock import MockSource
+    from ems.web.api import create_app
+
+    store = SettingsStore(str(tmp_path / "ems.sqlite"))
+    now = datetime(2027, 2, 1, 0, 5, tzinfo=NL)
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock", settings_store=store,
+                     clock=FrozenClock(now), tz=NL)
+    with TestClient(app) as client:
+        for value in (.08, .10):
+            response = client.post("/api/settings", json={
+                "prices.export_price_model": "fixed", "prices.fixed_feed_in_eur_per_kwh": value})
+            assert response.status_code == 200
+    stored = asyncio.run(store.all())
+    assert set(stored[HISTORY]) == {"2027-02-01"}
+    previous = stored[HISTORY]["2027-02-01"]
+    assert previous["prices.export_price_model"] == "spot_minus_tax"
+    assert "prices.tibber_token" not in previous and "control.operational" not in previous
+    assert stored["prices.fixed_feed_in_eur_per_kwh"] == .10
+
+
+def test_feed_in_weights_each_quarter_by_directional_energy_across_dst_fold():
+    # 02:00 occurs twice in Amsterdam. Keep the two physical quarters separate.
+    first = datetime(2027, 10, 31, 0, tzinfo=UTC)
+    stamps = [(first + timedelta(minutes=15 * i)).isoformat() for i in range(5)]
+    raw = [{"ts": t, "grid_power_w": power, "battery_power_w": 0}
+           for t, power in zip(stamps, [-4000, 0, 0, 0, -1000], strict=True)]
+    prices = [{"start_ts": t, "eur_per_kwh": .25, "market_eur_per_kwh": spot}
+              for t, spot in zip(stamps, [.10, .20, .20, .20, -.04], strict=True)]
+    actual = day_finance(raw, prices, day="2027-10-31", feed_in=FeedIn.from_settings(TERMS))
+    assert actual.grid_export_kwh == pytest.approx(1.25)
+    assert actual.export_credit_eur == pytest.approx(.09)
+
+
+def test_second_edit_before_new_year_preserves_earlier_months():
+    today = date(2026, 12, 31)
+    settings = effective_settings(TERMS)
+    switch = {"prices.export_price_model": "spot_minus_tax"}
+    journal = remember(settings, switch, today)
+    updated = effective_settings(TERMS | switch | {HISTORY: journal})
+    change = {"grid_fees.export_fee_eur_per_kwh": .04}
+    updated[HISTORY] = remember(updated, change, today)
+    updated.update(change)
+    restored = effective_settings(updated)
+    for day in ("2026-06-01", "2026-12-31"):
+        prior = on_day(restored, day)
+        assert prior["prices.export_price_model"] == "net_metering"
+        assert prior["grid_fees.export_fee_eur_per_kwh"] == .0248
+        assert ReplayConfig.from_settings(restored).for_day(day).feed_in.model == "net_metering"
+    assert on_day(restored, "2027-01-01")["grid_fees.export_fee_eur_per_kwh"] == .04

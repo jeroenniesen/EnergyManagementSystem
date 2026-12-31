@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 
 from ems.battery_economics import degradation_eur_per_kwh, estimate_rte_from_raw
+from ems.feed_in import FeedIn
 from ems.planner.advisory import advisory_comparison, optimizer_config_from
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.web.context import AppContext, history_row_cap
@@ -82,6 +83,7 @@ def build_router(
                 energy_tax_eur_per_kwh=float(s.get("prices.energy_tax_eur_per_kwh", ETAX_2027)),
                 fixed_feed_in_eur_per_kwh=float(s.get("prices.fixed_feed_in_eur_per_kwh", 0.01)),
             )
+            cfg = replace(cfg, feed_in=FeedIn.from_settings(s))
             forecast = ctx.solar_forecast.slots() if ctx.solar_forecast is not None else []
             loads = load_by([p.start for p in prices])
             result = await asyncio.to_thread(

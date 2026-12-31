@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { exportFee } from "./SupplierCard";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { SectionIcon } from "./icons";
@@ -135,8 +136,12 @@ export function ContractExample({ values }: { values: Values }) {
   const markup = values["prices.supplier"] && values["prices.supplier"] !== "tibber" ? fee("prices.supplier_markup_eur_per_kwh") : 0;
   const buy = .24 + markup + (values["grid_fees.price_includes_all_fees"] ? 0 : fee("grid_fees.import_fee_eur_per_kwh"));
   const model = values["prices.export_price_model"];
-  const sell = (model === "fixed" ? fee("prices.fixed_feed_in_eur_per_kwh")
-    : .24 + markup - (model === "net_metering" ? 0 : fee("prices.energy_tax_eur_per_kwh"))) - fee("grid_fees.export_fee_eur_per_kwh");
+  const combined = fee("grid_fees.export_fee_eur_per_kwh");
+  const embedded = values["prices.supplier"] ? fee("prices.supplier_markup_eur_per_kwh") : 0;
+  const deduction = exportFee(values);
+  const market = (.24 + markup - fee("prices.energy_tax_eur_per_kwh") - embedded) / 1.21;
+  const sell = model === "net_metering" ? .24 + markup - combined
+    : (model === "fixed" ? fee("prices.fixed_feed_in_eur_per_kwh") : market) - deduction;
   const price = (x: number) => x.toLocaleString(locale(), { style: "currency", currency: "EUR", maximumFractionDigits: 5 });
   return <section className="install-note" data-testid="contract-example">
     <b>{tr("Rekenvoorbeeld per kWh", "Example per kWh")}</b>

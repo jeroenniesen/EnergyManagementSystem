@@ -56,7 +56,8 @@ def parse_day(data: Any, *, markup: float, energy_tax: float) -> list[PriceSlot]
             continue
         total = round(spot * VAT + markup + energy_tax, 5)
         quarters = max(1, min(4, round((end - start) / SLOT)))
-        out.extend(PriceSlot(start=start + i * SLOT, eur_per_kwh=total) for i in range(quarters))
+        out.extend(PriceSlot(start=start + i * SLOT, eur_per_kwh=total, market_eur_per_kwh=spot)
+                   for i in range(quarters))
     return out
 
 

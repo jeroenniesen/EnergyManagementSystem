@@ -2,9 +2,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { setLangForTests } from "./i18n";
-import { presetPatch, type SupplierList, SupplierCardView } from "./SupplierCard";
+import { exportFee, wireFee, presetPatch, type SupplierList, SupplierCardView } from "./SupplierCard";
 
 afterEach(() => setLangForTests("nl"));
+
+test("shows the actual fee and preserves the combined field for earlier clients", () => {
+  const values = { "prices.supplier": "other", "prices.supplier_markup_eur_per_kwh": .0248,
+    "grid_fees.export_fee_eur_per_kwh": .0348 };
+  expect(exportFee(values)).toBe(.01);
+  expect(wireFee(values, .01)).toBe(.0348);
+  expect(wireFee(values, 0)).toBe(.0248);
+});
 
 const LIST: SupplierList = {
   last_checked: "2026-11-23",

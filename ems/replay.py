@@ -44,12 +44,13 @@ import math
 import sqlite3
 import sys
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ems.domain import BatteryIntent
 from ems.economics import EconomicSnapshot
+from ems.feed_in import HISTORY, FeedIn
 from ems.perf import timed
 from ems.planner.adaptive import AdaptiveConfig
 from ems.planner.rule_based import PlannerConfig
@@ -117,6 +118,18 @@ class ReplayConfig:
     commit_solar_basis: str = "auto"  # #330 auto|p50; unknown solar stays on P50
     # Locale (season choice + local-day bucketing). Default = the site tz.
     tz: ZoneInfo = ZoneInfo("Europe/Amsterdam")
+    feed_in: FeedIn | None = None
+    extra_import: float = 0.0
+    contracts: tuple[tuple[str, FeedIn, float], ...] = ()
+
+    def for_day(self, day: str) -> ReplayConfig:
+        for until, rule, extra in self.contracts:
+            if day < until:
+                return replace(self, feed_in=rule, export_price_model=rule.model,
+                               energy_tax_eur_per_kwh=rule.tax,
+                               fixed_feed_in_eur_per_kwh=rule.fixed,
+                               export_fee_eur_per_kwh=rule.combined, extra_import=extra)
+        return self
 
     @classmethod
     def from_settings(
@@ -125,7 +138,15 @@ class ReplayConfig:
         """Effective settings (defaults overlaid by `overrides`, validated) mapped to typed knobs.
         `overrides` uses the same dotted `settings.py` keys as the UI/CLI."""
         s = effective_settings(overrides or {})
+
+        def extra(terms):
+            return (0.0 if terms["grid_fees.price_includes_all_fees"]
+                    else terms["grid_fees.import_fee_eur_per_kwh"])
+
         return cls(
+            extra_import=extra(s),
+            contracts=tuple((day, FeedIn.from_settings(terms), extra(terms))
+                            for day, terms in sorted(s.get(HISTORY, {}).items())),
             usable_kwh=s["battery.usable_kwh"],
             max_charge_w=s["battery.max_charge_w"],
             max_discharge_w=s["battery.max_discharge_w"],
@@ -142,6 +163,7 @@ class ReplayConfig:
             summer_max_topup_price=s["strategy.summer_max_topup_price"],
             hysteresis_days=int(s["strategy.hysteresis_days"]),
             overnight_load_kwh=s["battery.overnight_load_kwh"],
+            feed_in=FeedIn.from_settings(s),
             export_price_model=s["prices.export_price_model"],
             energy_tax_eur_per_kwh=s["prices.energy_tax_eur_per_kwh"],
             fixed_feed_in_eur_per_kwh=s["prices.fixed_feed_in_eur_per_kwh"],
@@ -281,6 +303,7 @@ def _simulate(
     solar_by: dict[datetime, float],
     price_by: dict[datetime, float],
     *,
+    market_by: dict | None = None,
     cfg: ReplayConfig,
     start_soc: float,
     battery_enabled: bool,
@@ -353,7 +376,10 @@ def _simulate(
             credit = EconomicSnapshot.from_replay_config(
                 cfg, raw_price_eur_per_kwh=price
             ).export_credit()
-            cost += (max(0.0, grid_w) * price - max(0.0, -grid_w) * credit) * _DH / 1000.0
+            if cfg.feed_in:
+                credit = cfg.feed_in.quote(price, slot, (market_by or {}).get(slot))[0]
+            cost += (max(0.0, grid_w) * (price + cfg.extra_import)
+                     - max(0.0, -grid_w) * credit) * _DH / 1000.0
             priced += 1
 
     return ScenarioResult(
@@ -471,9 +497,11 @@ def replay_day(
         solar_by[s] = solar
 
     price_by: dict[datetime, float] = {}
+    market_by = {}
     for p in price_rows:
         dt = _parse(p.get("start_ts"))
         if dt is not None:
+            market_by[_floor(dt)] = p.get("market_eur_per_kwh")
             price_by[_floor(dt)] = float(p.get("eur_per_kwh", 0.0))
 
     # Day-ahead forecast: keep the FIRST snapshot per slot (rows arrive oldest-issue first —
@@ -498,6 +526,7 @@ def replay_day(
     first_slot = min(all_keys)
     day_date = first_slot.astimezone(tz).date()
     date_str = day_date.isoformat()
+    cfg = cfg.for_day(date_str)
     expected = day_slot_count(day_date, tz) or 96  # DST-aware slot count (96/92/100)
     load_cov = len(load_by) / expected
     price_cov = len(price_by) / expected
@@ -540,6 +569,7 @@ def replay_day(
         load_by,
         solar_by,
         price_by,
+        market_by=market_by,
         cfg=cfg,
         start_soc=start_soc,
         battery_enabled=False,
@@ -553,6 +583,7 @@ def replay_day(
         load_by,
         solar_by,
         price_by,
+        market_by=market_by,
         cfg=cfg,
         start_soc=start_soc,
         battery_enabled=True,
@@ -564,7 +595,8 @@ def replay_day(
     # simulate it against the ACTUAL load + solar. Load fed to the planner is the day's actual
     # reconstructed load (a faithful proxy for the learned profile it would have used).
     now = first_slot
-    prices = [PriceSlot(start=s, eur_per_kwh=price_by[s]) for s in sorted(price_by)]
+    prices = [PriceSlot(start=s, eur_per_kwh=price_by[s],
+                          market_eur_per_kwh=market_by.get(s)) for s in sorted(price_by)]
     _hyst_in = hysteresis_box["state"] if hysteresis_box is not None else None
     strategy, _hyst_out = _resolve_strategy(cfg, now, prices, fc_slots, load_by, _hyst_in)
     if hysteresis_box is not None:
@@ -591,6 +623,7 @@ def replay_day(
         load_by,
         solar_by,
         price_by,
+        market_by=market_by,
         cfg=cfg,
         start_soc=start_soc,
         battery_enabled=True,
@@ -635,6 +668,7 @@ def replay_day(
         load_by,
         solar_by,
         price_by,
+        market_by=market_by,
         cfg=cfg,
         start_soc=start_soc,
         battery_enabled=True,
@@ -749,7 +783,7 @@ def replay_range(
                 )
                 prices = _query(
                     conn,
-                    "SELECT start_ts, eur_per_kwh FROM price_slots "
+                    "SELECT * FROM price_slots "
                     "WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
                     (start_iso, _day_window(d + timedelta(days=1), cfg.tz)[1]),
                 )

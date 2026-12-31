@@ -3,6 +3,14 @@ import XCTest
 @testable import EMSControlCore
 
 final class TibberBillTests: XCTestCase {
+    func testReconciliationIsOptionalAndPreservesZeroAndMissing() throws {
+        let data = Data(#"{"available":true,"comparison":{"matched":0,"excluded":{"tariff":3}}}"#.utf8)
+        let comparison = try JSONDecoder.ems.decode(TibberBillSnapshot.self, from: data).comparison
+        XCTAssertEqual(comparison?.matched, 0)
+        XCTAssertEqual(comparison?.excluded["tariff"], 3)
+        XCTAssertNil(comparison?.differenceEur)
+    }
+
     func testDecodesTheBillRoute() throws {
         let json = """
         {"period": "month", "label": "2026-12", "partial": true, "available": true, "error": null,

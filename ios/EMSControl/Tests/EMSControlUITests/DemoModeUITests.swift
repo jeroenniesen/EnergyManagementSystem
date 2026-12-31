@@ -1677,6 +1677,9 @@ final class DemoModeUITests: XCTestCase {
           "windows":[{"start":"2026-06-29T13:00:00Z","end":"2026-06-29T15:00:00Z","solar":true}]},
           {"sun_pct":0,"complete":false,"windows":[],"generation_kwh":0,"home_kwh":0,
           "battery_kwh":0,"solar_kwh":0,"grid_kwh":15}]},
+         "learning":{"missed":1,"nightly":true,"setup":null,
+          "last":{"code":"prices","summary":{"nl":"Wachten op tarieven","en":"Waiting for prices"},
+                  "guide":{"nl":"Tarieven nodig","en":"Prices needed"}}},
          "capture":{"code":"saved","summary":{"nl":"Proefplan vastgelegd","en":"Trial plan saved"},
                     "guide":{"nl":"Tibber regelt het laden.","en":"Tibber controls charging."}},
          "profile":{"days":28,"minimum":5,"review_minimum":10,"samples":1,"sessions":2,"departures":1,
@@ -1729,14 +1732,28 @@ final class DemoModeUITests: XCTestCase {
                 key.tap()
                 if title == "Readings" {
                     XCTAssertTrue(app.staticTexts["Learning about your car"].firstMatch.waitForExistence(timeout: 4), pose)
-                    let review = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "What if EMS had charged?")).firstMatch
+                    let review = app.buttons["car.chargingReview"].firstMatch
                     XCTAssertTrue(review.waitForExistence(timeout: 4), pose)
                     if pose == "Phone" {
+                        // Keep the entire button clear of the navigation and floating tab bars.
+                        for _ in 0..<4 {
+                            let y = review.frame.midY
+                            if y > 155 && y < app.frame.maxY - 200 && review.isHittable { break }
+                            let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                            let delta = min(260, max(-260, app.frame.midY - y))
+                            center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 0, dy: delta)),
+                                         withVelocity: .slow, thenHoldForDuration: 0.2)
+                        }
+                        XCTAssertTrue(review.isHittable, pose)
+                        review.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
+                        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Expanded"), object: review)
+                        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 3), .completed, pose)
+                        let detail = app.staticTexts["Battery level in the last 15 minutes before departure"].firstMatch
+                        XCTAssertTrue(detail.waitForExistence(timeout: 3), pose)
                         review.tap()
-                        let costs = app.descendants(matching: .any)
-                            .matching(NSPredicate(format: "label CONTAINS %@", "Measured charging")).firstMatch
-                        XCTAssertTrue(costs.waitForExistence(timeout: 4))
-                        review.tap()
+                        XCTAssertTrue(detail.waitForNonExistence(timeout: 3), pose)
+                        // The scroll to the details can leave History behind the demo banner.
+                        app.swipeDown()
                     }
                 }
                 if title == "0%" {
@@ -1745,11 +1762,15 @@ final class DemoModeUITests: XCTestCase {
             }
             let overview = app.staticTexts["How smart is our charging?"].firstMatch
             XCTAssertTrue(overview.waitForExistence(timeout: 4), pose)
+            XCTAssertTrue(app.staticTexts["Full every night stays on."].firstMatch.waitForExistence(timeout: 4), pose)
             let zip = app.buttons["car.trial.export"].firstMatch
             XCTAssertTrue(zip.waitForExistence(timeout: 4), pose)
             if pose == "Phone" || pose == "Book" {
                 app.buttons["Compare costs"].firstMatch.tap()
                 XCTAssertTrue(app.staticTexts["Grid costs"].firstMatch.waitForExistence(timeout: 4), pose)
+                XCTAssertTrue(app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label CONTAINS %@", "Measured charging"))
+                    .firstMatch.waitForExistence(timeout: 4), pose)
                 app.buttons["Back"].firstMatch.tap()
                 zip.tap()
                 XCTAssertTrue(app.buttons["Save ZIP"].firstMatch.waitForExistence(timeout: 4), pose)
@@ -1910,6 +1931,37 @@ final class DemoModeUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         app.buttons["week.done"].firstMatch.tap()
+    }
+
+    @MainActor
+    func testBillComparisonAcrossDivisions() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires division support.") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchEnvironment["EMS_UI_TIBBER_BILL"] = "1"
+        let poses: [(UIDeviceOrientation, [String])] = [
+            (.portrait, []), (.landscapeLeft, []),
+            (.portrait, ["-UITestDivision", "-UITestFlat", "-UITestHorizontal"]),
+            (.landscapeLeft, ["-UITestDivision", "-UITestFlat"]),
+            (.landscapeLeft, ["-UITestDivision"]),
+            (.portrait, ["-UITestDivision", "-UITestHorizontal"]),
+            (.portrait, ["-UITestDivision", "-UITestNarrowPane"])
+        ]
+        for (pose, flags) in poses {
+            XCUIDevice.shared.orientation = pose
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            app.launch()
+            let insights = tabButton(app, "Insights")
+            XCTAssertTrue(insights.waitForExistence(timeout: 10))
+            insights.tap()
+            let comparison = app.descendants(matching: .any)["insights.compare"].firstMatch
+            guard comparison.waitForExistence(timeout: 6) else { return XCTFail("Missing comparison") }
+            comparison.tap()
+            XCTAssertTrue(app.staticTexts["Missing readings or prices"].firstMatch.exists ||
+                app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Missing readings'")).firstMatch.waitForExistence(timeout: 3))
+            app.terminate()
+        }
     }
 
     @MainActor

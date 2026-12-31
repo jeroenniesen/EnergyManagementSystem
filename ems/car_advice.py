@@ -10,9 +10,8 @@ from math import ceil
 
 from ems.charger_monitor import MAX_AGE
 from ems.ev_planner import SLOT, _slot_fields
+from ems.feed_in import FeedIn, component
 from ems.planner.car_journey import journey
-from ems.planner.economics import export_value
-from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX
 from ems.settings import GRID_FUSE_PRESET_W
 
 
@@ -42,7 +41,9 @@ def advice(
     starts = [first + i * SLOT for i in range(count)]
     home = {p.start.astimezone(UTC): p for p in (projection or {}).get("projected", [])}
     loads = load_by(starts)
-    rates = {t.astimezone(UTC): p for t, p in map(_slot_fields, prices)}
+    terms = FeedIn.from_settings(settings)
+    slots = {_slot_fields(row)[0].astimezone(UTC): row for row in prices}
+    rates = {t: _slot_fields(row)[1] for t, row in slots.items()}
     fuse = settings.get("control.grid_fuse")
     grid = (
         settings.get("control.grid_limit_w") if fuse == "custom" else GRID_FUSE_PRESET_W.get(fuse)
@@ -66,19 +67,15 @@ def advice(
         cap = min(cap if cap is not None else watts, per_line * (limits.phases or 1))
     limited = cap is not None and cap < watts
     quarters = []
+    estimated_export = False
     for t in starts:
         p = home.get(t)
         buy = rates.get(t) if not provisional else None
-        sell = (
-            export_value(
-                buy,
-                model=settings.get("prices.export_price_model", "spot_minus_tax"),
-                energy_tax_eur_per_kwh=settings.get("prices.energy_tax_eur_per_kwh", ETAX),
-                fixed_feed_in_eur_per_kwh=settings.get("prices.fixed_feed_in_eur_per_kwh", 0.01),
-            )
-            if buy is not None
-            else None
-        )
+        sell = None
+        if buy is not None:
+            sell, source = terms.quote(buy, t, component(slots.get(t)))
+            if source == "estimate" and solar.get(t, 0) > 0:
+                estimated_export = True
         quarters.append(
             dict(
                 start=t,
@@ -166,6 +163,7 @@ def advice(
         "limited": limited,
         "advisory_only": True,
         "home_complete": all(t in home for t in starts),
-        "prices_complete": all(q["buy"] is not None for q in quarters),
+        "prices_complete": not estimated_export and all(q["buy"] is not None for q in quarters),
+        "export_estimated": estimated_export,
         "solar_complete": all(t in solar for t in starts),
     }

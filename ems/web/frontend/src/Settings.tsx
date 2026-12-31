@@ -17,7 +17,7 @@ import { RemoteSection } from "./RemoteSection";
 import { locale, localized, tr } from "./i18n";
 import { installationSections, installationText } from "./installationSections";
 import { AutomationBoundsCard } from "./AutomationBounds";
-import { SUPPLIER_CARD_KEYS, SupplierCard } from "./SupplierCard";
+import { SUPPLIER_CARD_KEYS, SupplierCard, exportFeeKey, exportFee, wireFee } from "./SupplierCard";
 import { apiFetch, clearToken } from "./auth";
 import {
   SETTINGS_SECTION_IDS,
@@ -1545,7 +1545,7 @@ export function Settings({
       <div className={`field-with-hint${highlighted}`} key={f.key}>
         <Field
           field={f}
-          value={edited[f.key]}
+          value={f.key === exportFeeKey ? exportFee(edited) : edited[f.key]}
           error={errors[f.key]}
           disabled={status === "saving" || !canOperate || nightReserveWinterLocked}
           secretSet={Boolean(values[`${f.key}.__set`])}
@@ -1555,7 +1555,7 @@ export function Settings({
               setFuse(v);
               return;
             }
-            set(f.key, v);
+            set(f.key, f.key === exportFeeKey && typeof v === "number" ? wireFee(edited, v) : v);
             // A manual edit (drag/type) after an "Apply" tap returns the hint to normal.
             if (f.key === "planner.solar_confidence") setSolarAdviceApplied(false);
           }}

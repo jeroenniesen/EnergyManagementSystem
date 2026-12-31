@@ -78,9 +78,20 @@ function fmtDate(iso: string): string {
 
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
-/** The settings a preset writes (mirrors ems/suppliers.py settings_for): the export fee is the
- *  markup plus the supplier's own export deduction, because the planner's all-in price holds the
- *  markup and export is valued at that price minus the energy tax. */
+// Keep the combined setting on the wire for older clients. Display only the export fee.
+export const exportFeeKey = "grid_fees.export_fee_eur_per_kwh";
+export function exportFee(values: Values, fallback = 0) {
+  if (values[exportFeeKey] == null) return fallback;
+  const combined = Number(values[exportFeeKey]);
+  const markup = values["prices.supplier"] ? Number(values["prices.supplier_markup_eur_per_kwh"] ?? 0) : 0;
+  return round5(combined >= markup ? combined - markup : combined);
+}
+
+export function wireFee(values: Values, fee: number) {
+  const markup = values["prices.supplier"] ? Number(values["prices.supplier_markup_eur_per_kwh"] ?? 0) : 0;
+  return round5(fee + markup);
+}
+
 export function presetPatch(p: SupplierPreset, markup?: number): Values {
   const m = markup ?? p.markup_eur_per_kwh;
   const out: Values = {
@@ -152,7 +163,9 @@ export function SupplierCardView({ list, values, canOperate, onPatch }: {
             max={0.5}
             value={markup}
             readOnly={!editable || !canOperate}
-            onChange={(e) => preset && onPatch(presetPatch(preset, Number(e.target.value)))}
+            onChange={(e) => preset && onPatch(presetPatch({
+              ...preset, export_fee_eur_per_kwh: exportFee(values, preset.export_fee_eur_per_kwh),
+            }, Number(e.target.value)))}
           />
           <p className="settings-group-hint">{T.dayahead}</p>
         </>
@@ -160,7 +173,7 @@ export function SupplierCardView({ list, values, canOperate, onPatch }: {
       {preset && preset.price_source === "tibber" && <p className="settings-group-hint">{T.tibber}</p>}
       {preset && (
         <p className="settings-group-hint" data-testid="supplier-export-fee">
-          {T.exportFee(eurDigits(preset.export_fee_eur_per_kwh, 3))}
+          {T.exportFee(eurDigits(exportFee(values, preset.export_fee_eur_per_kwh), 3))}
           {displayNote(preset) ? ` ${displayNote(preset)}` : ""}
         </p>
       )}

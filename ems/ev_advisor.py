@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from ems.economics import EconomicSnapshot
+from ems.feed_in import FeedIn
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.tariffs import TariffPolicy
 
@@ -63,6 +64,7 @@ def advise_charge_window(
     energy_tax_eur_per_kwh: float = ETAX_2027,
     fixed_feed_in_eur_per_kwh: float = 0.01,
     export_fee_eur_per_kwh: float = 0.0,
+    feed_in: FeedIn | None = None,
     surplus_threshold_w: float = 1000.0,
     now: datetime | None = None,
 ) -> dict | None:
@@ -102,7 +104,8 @@ def advise_charge_window(
         p50 = p50_by_slot.get(s.start, 0.0)
         surplus = p50 >= surplus_threshold_w
         price = (
-            snapshot.export_credit(s.eur_per_kwh)
+            (feed_in.credit(s.eur_per_kwh, s.start, s) if feed_in
+             else snapshot.export_credit(s.eur_per_kwh))
             if surplus else s.eur_per_kwh
         )
         return price * kwh_per_slot, surplus

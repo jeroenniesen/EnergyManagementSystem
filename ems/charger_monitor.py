@@ -155,6 +155,7 @@ class Monitor:
         self.connection_epoch = 0
         self.on_connected = None
         self.on_start = None
+        self.on_capture_poll = None
         # No observed plug edge at boot or after replacing a reader. A paused
         # session can report zero watts and no session register.
         self.charge_seen: bool | None = None
@@ -238,6 +239,10 @@ class Monitor:
                 self.on_connected()
             if self.on_start and self.charge_seen and charged_before is not True:
                 self.on_start(self, now, charged_before is None)
+            if self.on_capture_poll:
+                await self.on_capture_poll(
+                    sample.state == State.UNPLUGGED and not sample.errors and not sample.warnings
+                )
         except Exception:
             _log.warning("Charger comparison signal unavailable")
         # Keep the existing three-row observation format readable by previous releases.

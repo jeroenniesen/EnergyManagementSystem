@@ -79,6 +79,31 @@ def reason(data, monitor, comparison, now):
 # The guide describes the next useful action. A missing plan does not imply
 # that the provider, power limit or vehicle caused a missed departure.
 MESSAGES = {
+    "both": (
+        "Beide proefplannen vastgelegd", "Both trial plans saved",
+        "Na vertrek vergelijken we de plannen met de metingen. Tibber regelt het laden.",
+        "After departure we compare both plans with the readings. Tibber controls charging.",
+    ),
+    "single": (
+        "Alleen het oorspronkelijke plan is vastgelegd", "Only the original plan was saved",
+        "Het nieuwe plan was niet volledig of had een ander laadvolume.",
+        "The new plan was incomplete or had a different charging volume.",
+    ),
+    "phases": (
+        "Fasen van de laadpaal onbekend", "Charger phases unknown",
+        "Controleer bij Mijn huis op welke fasen de laadpaal is aangesloten.",
+        "Check the phases connected to your charger in My home.",
+    ),
+    "circuit": (
+        "Laadgroep nog niet bevestigd", "Charger circuit unconfirmed",
+        "Controleer de laadgroep per fase bij Mijn huis.",
+        "Check the charger circuit rating per phase in My home.",
+    ),
+    "limit": (
+        "Laadvermogen te laag", "Charging power too low",
+        "Controleer de aansluitgegevens bij Mijn huis.",
+        "Check the connection details in My home.",
+    ),
     "saved": (
         "Proefplan vastgelegd",
         "Trial plan saved",

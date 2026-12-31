@@ -1728,13 +1728,13 @@
         }
       }
     },
-    "Spot price minus energy tax": {
+    "Market price less export fees": {
       "extractionState": "manual",
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beursprijs min energiebelasting"
+            "value": "Marktprijs min terugleverkosten"
           }
         }
       }

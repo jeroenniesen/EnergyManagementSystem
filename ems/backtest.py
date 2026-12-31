@@ -88,6 +88,8 @@ def optimizer_cfg_from_replay(cfg: ReplayConfig, switch_penalty_eur: float = 0.0
         degradation_eur_per_kwh=cfg.degradation_eur_per_kwh,
         risk_margin_eur_per_kwh=cfg.risk_margin_eur_per_kwh,
         switch_penalty_eur=switch_penalty_eur,
+        feed_in=cfg.feed_in,
+        import_fee_eur_per_kwh=cfg.extra_import,
         export_price_model=cfg.export_price_model,
         energy_tax_eur_per_kwh=cfg.energy_tax_eur_per_kwh,
         fixed_feed_in_eur_per_kwh=cfg.fixed_feed_in_eur_per_kwh,
@@ -155,9 +157,11 @@ def day_series(
         load_by[s] = max(0.0, _mean(grid_by[s]) + solar + _mean(batt_by[s]))
         solar_by[s] = solar
     price_by: dict[datetime, float] = {}
+    market_by = {}
     for p in price_rows:
         dt = _parse(p.get("start_ts"))
         if dt is not None:
+            market_by[_floor(dt)] = p.get("market_eur_per_kwh")
             price_by[_floor(dt)] = float(p.get("eur_per_kwh") or 0.0)
     fc: list[ForecastSlot] = []
     seen: set[datetime] = set()
@@ -186,7 +190,8 @@ def day_series(
         slots=sorted(load_by),
         load_by=load_by,
         solar_by=solar_by,
-        prices=[PriceSlot(start=s, eur_per_kwh=price_by[s]) for s in sorted(price_by)],
+        prices=[PriceSlot(start=s, eur_per_kwh=price_by[s],
+                          market_eur_per_kwh=market_by.get(s)) for s in sorted(price_by)],
         forecast=fc,
         start_soc=start_soc,
     )
@@ -223,6 +228,7 @@ def backtest_day(
     ocfg: OptimizerConfig | None = None,
     hysteresis_box: dict[str, HysteresisState] | None = None,
 ) -> BacktestDay:
+    cfg = cfg.for_day(series.date)
     ocfg = ocfg or optimizer_cfg_from_replay(cfg)
     now = series.slots[0]
     day_end = series.slots[-1] + timedelta(minutes=15)
@@ -304,7 +310,7 @@ def backtest_range(db_path: str, days: int, cfg: ReplayConfig) -> dict:
             )
             prices = _query(
                 conn,
-                "SELECT start_ts, eur_per_kwh FROM price_slots "
+                "SELECT * FROM price_slots "
                 "WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
                 (start_iso, _day_window(d + timedelta(days=1), cfg.tz)[1]),
             )

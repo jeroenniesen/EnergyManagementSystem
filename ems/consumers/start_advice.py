@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
+from ems.feed_in import FeedIn
 from ems.planner.economics import export_value
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 
@@ -67,6 +68,7 @@ class StartAdviceScoring:
     site_tz: ZoneInfo | None = None
     quiet_hours: str = ""
     preferred_window: str = ""
+    feed_in: FeedIn | None = None
 
 
 def _fmt_duration(slots: int) -> str:
@@ -266,7 +268,8 @@ def _slot_economics(
             surplus_w = max(0.0, p50 - max(0.0, load_w))
             surplus_kwh = surplus_w * SLOT_HOURS / 1000.0
             if surplus_kwh > 0:
-                credit = _export_eur_per_kwh(price, scoring)
+                credit = (scoring.feed_in.credit(price, slot.start, slot) if scoring.feed_in
+                          else _export_eur_per_kwh(price, scoring))
                 if credit is not None:
                     solar_value = credit * min(1.0, surplus_kwh / kwh_per_slot)
     grid_hit = bool(
@@ -775,6 +778,7 @@ def scoring_from_settings(
             "prices.fixed_feed_in_eur_per_kwh",
             0.01,
         ),
+        feed_in=FeedIn.from_settings(settings),
         export_fee_eur_per_kwh=_setting_float(settings, "grid_fees.export_fee_eur_per_kwh", 0.0),
         site_tz=site_tz,
         quiet_hours=str(settings.get("consumers.quiet_hours") or ""),

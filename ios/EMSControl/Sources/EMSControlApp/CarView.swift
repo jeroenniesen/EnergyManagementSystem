@@ -2724,6 +2724,7 @@ private struct TrialPeriodPicker: View {
 }
 
 private struct ChargingReviewView: View {
+    @State private var expanded = false
     let report: CarComparison.Evaluation
 
     private func money(_ cents: Double) -> String {
@@ -2742,7 +2743,20 @@ private struct ChargingReviewView: View {
     }
 
     var body: some View {
-        DisclosureGroup(goalText("Wat als EMS had geladen?", "What if EMS had charged?")) {
+        Button {
+            expanded.toggle()
+        } label: {
+            HStack {
+                Text(goalText("Wat als EMS had geladen?", "What if EMS had charged?"))
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityValue(expanded ? goalText("Uitgeklapt", "Expanded") : goalText("Ingeklapt", "Collapsed"))
+        .accessibilityIdentifier("car.chargingReview")
+        if expanded {
             VStack(alignment: .leading, spacing: 10) {
                 Text(goalText("Accustand in de laatste 15 minuten voor vertrek",
                               "Battery level in the last 15 minutes before departure")).bold()
@@ -2769,8 +2783,9 @@ private struct ChargingReviewView: View {
             }
             .font(.subheadline)
             .padding(.vertical, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("car.chargingReview.details")
         }
-        .accessibilityIdentifier("car.chargingReview")
     }
 }
 
@@ -2893,6 +2908,7 @@ private struct ChargeProfileView: View {
         .font(.subheadline)
         .padding(14)
         .background(.tint.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("car.chargingProfile")
     }
 }

@@ -4,8 +4,8 @@ measured from recorded history, not from the plan (backlog B-03; spec 2026-07-03
 Pure — the caller supplies one local day's raw rows and stored price slots. The baseline is the
 "no battery, same solar + loads" counterfactual: removing the battery from the meter balance gives
 `grid'_w = grid_w + battery_w` per slot (battery + grid + solar = load). Export is credited via
-`economics.export_value` under the configured feed-in model — default `net_metering` (full price,
-today's saldering); `spot_minus_tax` / `fixed` model the post-2027 world (B-05) — applied to BOTH
+the contract for the local delivery day. With no FeedIn policy the legacy calculation remains
+available for older callers. The same tariff is applied to BOTH
 the actual and the baseline cost so the comparison stays honest (under a low feed-in the baseline
 household, which exports more, is penalised more, so the battery's measured benefit honestly grows).
 Fixed fees and taxes are the same in both worlds and cancel out of `saved_eur`.
@@ -54,6 +54,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ems.economics import EconomicSnapshot
+from ems.feed_in import FeedIn
 from ems.retrospect import _floor, _mean, _parse
 from ems.saldering import ENERGY_TAX_2027_EUR_PER_KWH as ETAX_2027
 from ems.tariffs import TariffPolicy
@@ -103,6 +104,7 @@ class DayFinance:
     export_credit_eur: float | None = None
     # Share of the sampled time whose grid energy came from the meter readings (0 = snapshots).
     meter_coverage: float = 0.0
+    export_basis: str | None = None
 
     def to_dict(self) -> dict:
         def r2(x: float | None) -> float | None:
@@ -113,6 +115,7 @@ class DayFinance:
             "price_coverage": round(self.price_coverage, 3),
             "sample_coverage": round(self.sample_coverage, 3),
             "meter_coverage": round(self.meter_coverage, 3),
+            **({"export_basis": self.export_basis} if self.export_basis else {}),
             "grid_cost_eur": r2(self.grid_cost_eur),
             "import_cost_eur": r2(self.import_cost_eur),
             "export_credit_eur": r2(self.export_credit_eur),
@@ -177,6 +180,7 @@ def day_finance(
     price_includes_all_fees: bool = False,
     import_fee_eur_per_kwh: float = 0.0,
     export_fee_eur_per_kwh: float = 0.0,
+    feed_in: FeedIn | None = None,
     window_start: datetime | None = None,
     window_end: datetime | None = None,
     sample_interval_seconds: float = 900.0,
@@ -215,10 +219,12 @@ def day_finance(
     )
 
     price_by: dict[datetime, float] = {}
+    market_by = {}
     for p in price_rows:
         dt = _parse(p.get("start_ts"))
         if dt is not None:
             price_by[_floor(dt)] = float(p.get("eur_per_kwh", 0.0))
+            market_by[_floor(dt)] = p.get("market_eur_per_kwh")
 
     imp = exp = chg = dis = 0.0  # full-day physical energy (always reported)
     dis_priced = 0.0             # discharge over PRICED slots only → wear inside `saved`
@@ -235,6 +241,7 @@ def day_finance(
         import_fee_eur_per_kwh=0.0 if price_includes_all_fees else import_fee_eur_per_kwh,
         export_fee_eur_per_kwh=export_fee_eur_per_kwh,
     )
+    sources: set[str] = set()
     fixes = _meter_fixes(segments, meter_quarters) if meter_quarters else {}
     metered_seconds = 0.0
     for segment in segments:
@@ -270,7 +277,13 @@ def day_finance(
         import_price = snapshot.import_price_eur_per_kwh
         # Import costs the full price; export earns the feed-in VALUE (full price under saldering,
         # less post-2027 — may even be negative). Same credit in both worlds so `saved` stays fair.
-        credit = snapshot.export_credit(price)
+        if feed_in:
+            at = _floor(segment.start)
+            credit, source = feed_in.quote(price, at, market_by.get(at))
+            if export_kwh > 0:
+                sources.add(source)
+        else:
+            credit = snapshot.export_credit(price)
         cost += import_kwh * import_price - export_kwh * credit
         import_cost += import_kwh * import_price
         export_credit += export_kwh * credit
@@ -346,6 +359,7 @@ def day_finance(
             battery_contribution_eur=battery_contribution,
             import_cost_eur=import_cost,
             export_credit_eur=export_credit,
+            export_basis=("estimate" if "estimate" in sources else next(iter(sources), None)),
             meter_coverage=meter_coverage,
         )
     # No priced slots at all → can't compute money figures; report energy only.
@@ -430,6 +444,8 @@ def _price_grid_cost(
     price_includes_all_fees: bool,
     import_fee_eur_per_kwh: float,
     export_fee_eur_per_kwh: float,
+    feed_in: FeedIn | None,
+    market_by: dict,
 ) -> tuple[float | None, float]:
     """Price a quarter-hour grid series via the same EconomicSnapshot path as `day_finance`.
 
@@ -456,7 +472,8 @@ def _price_grid_cost(
             fixed_feed_in_eur_per_kwh=fixed_feed_in_eur_per_kwh,
         )
         import_price = snapshot.import_price_eur_per_kwh
-        credit = snapshot.export_credit(price)
+        credit = (feed_in.quote(price, slot, market_by.get(slot))[0] if feed_in
+                  else snapshot.export_credit(price))
         cost += (max(0.0, grid_w) * import_price - max(0.0, -grid_w) * credit) * _SLOT_H / 1000.0
     wear = discharge_kwh * degradation_eur_per_kwh
     return (cost if priced else None), wear
@@ -548,6 +565,7 @@ def day_vs_auto(
     price_includes_all_fees: bool = False,
     import_fee_eur_per_kwh: float = 0.0,
     export_fee_eur_per_kwh: float = 0.0,
+    feed_in: FeedIn | None = None,
 ) -> DayVsAuto:
     """Simulate battery AUTO on this day's reconstructed load and compare to measured cost.
 
@@ -559,10 +577,12 @@ def day_vs_auto(
         return DayVsAuto(day, False, None, None, None, None, None)
 
     price_by: dict[datetime, float] = {}
+    market_by = {}
     for p in price_rows:
         dt = _parse(p.get("start_ts"))
         if dt is not None:
             price_by[_floor(dt)] = float(p.get("eur_per_kwh", 0.0))
+            market_by[_floor(dt)] = p.get("market_eur_per_kwh")
 
     slots = sorted(load_by)
     start_soc = soc_by[slots[0]] if slots[0] in soc_by else (
@@ -579,7 +599,7 @@ def day_vs_auto(
         for s in slots if s in price_by
     )
     actual_grid_cost, actual_wear = _price_grid_cost(
-        actual_grid, price_by,
+        actual_grid, price_by, feed_in=feed_in, market_by=market_by,
         degradation_eur_per_kwh=degradation_eur_per_kwh,
         discharge_kwh=actual_dis,
         export_price_model=export_price_model,
@@ -603,7 +623,7 @@ def day_vs_auto(
         for s in slots if s in price_by
     )
     auto_grid_cost, auto_wear = _price_grid_cost(
-        auto_grid, price_by,
+        auto_grid, price_by, feed_in=feed_in, market_by=market_by,
         degradation_eur_per_kwh=degradation_eur_per_kwh,
         discharge_kwh=auto_dis_priced,
         export_price_model=export_price_model,

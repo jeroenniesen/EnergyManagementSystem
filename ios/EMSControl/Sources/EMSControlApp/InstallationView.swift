@@ -826,7 +826,7 @@ private extension InstallationView {
         switch option {
         case "fixed": "Fixed feed-in tariff"
         case "net_metering": "Net metering"
-        case "spot_minus_tax": "Spot price minus energy tax"
+        case "spot_minus_tax": "Market price less export fees"
         default: "Unknown"
         }
     }

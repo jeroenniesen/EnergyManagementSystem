@@ -823,6 +823,9 @@ class HistoryStore:
                 "CREATE TABLE IF NOT EXISTS price_slots "
                 "(start_ts TEXT PRIMARY KEY, eur_per_kwh REAL NOT NULL)"
             )
+            await self._add_missing_columns(db, "price_slots", {
+                "market_eur_per_kwh": "REAL", "tax_eur_per_kwh": "REAL",
+            })
             # Per-day finance rollups (JSON payload so fields can evolve without migrations).
             # Deliberately NOT covered by retention purges — this is the long-horizon financial
             # record (backlog B-13): a year of rows is only ~365 entries.
@@ -1173,15 +1176,22 @@ class HistoryStore:
                 cur = await db.execute(query, (start_iso, end_iso, limit))
                 return [dict(r) for r in await cur.fetchall()]
 
-    async def upsert_price_slots(self, slots: list[tuple[str, float]]) -> None:
+    async def upsert_price_slots(self, slots: list[tuple]) -> None:
         """Idempotently store (start_ts UTC-ISO, €/kWh) slots — re-fetches simply overwrite."""
         if not slots:
             return
         async with atimed("store.history.write"):
             async with self._write_conn() as db:
                 await db.executemany(
-                    "INSERT OR REPLACE INTO price_slots (start_ts, eur_per_kwh) "
-                    "VALUES (?, ?)", slots)
+                    "INSERT INTO price_slots (start_ts, eur_per_kwh, market_eur_per_kwh, "
+                    "tax_eur_per_kwh) VALUES (?, ?, ?, ?) ON CONFLICT(start_ts) DO UPDATE SET "
+                    "eur_per_kwh=excluded.eur_per_kwh, "
+                    "market_eur_per_kwh=COALESCE(excluded.market_eur_per_kwh, "
+                    "CASE WHEN eur_per_kwh=excluded.eur_per_kwh THEN market_eur_per_kwh END), "
+                    "tax_eur_per_kwh=COALESCE(excluded.tax_eur_per_kwh, "
+                    "CASE WHEN eur_per_kwh=excluded.eur_per_kwh AND "
+                    "excluded.market_eur_per_kwh IS NULL THEN tax_eur_per_kwh END)",
+                    [(*p, None, None) if len(p) == 2 else p for p in slots])
                 await db.commit()
 
     async def prices_between(self, start_iso: str, end_iso: str) -> list[dict]:
@@ -1190,10 +1200,11 @@ class HistoryStore:
             async with self._conn() as db:
                 db.row_factory = aiosqlite.Row
                 cur = await db.execute(
-                    "SELECT start_ts, eur_per_kwh FROM price_slots "
-                    "WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
+                    "SELECT start_ts, eur_per_kwh, market_eur_per_kwh, tax_eur_per_kwh "
+                    "FROM price_slots WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
                     (start_iso, end_iso))
-                return [dict(r) for r in await cur.fetchall()]
+                return [{k: v for k, v in dict(r).items() if v is not None}
+                        for r in await cur.fetchall()]
 
     async def upsert_forecast_snapshot(
         self, issued_date: str, slots: list[tuple[str, float, float, float]]
@@ -1442,6 +1453,18 @@ class HistoryStore:
             async with self._conn() as db:
                 cur = await db.execute("PRAGMA user_version")
                 return int((await cur.fetchone())[0])
+
+    async def reserve_summary(self, start: str, end: str, floor: float) -> dict:
+        """All valid timestamps in the interval, independent of sample order or cadence."""
+        async with self._conn() as db:
+            cur = await db.execute(
+                "SELECT COUNT(*), COUNT(CASE WHEN level < ? THEN 1 END), MIN(level) "
+                "FROM (SELECT ts, MIN(soc_pct) AS level FROM raw_samples "
+                "WHERE ts >= ? AND ts < ? AND soc_pct BETWEEN 0 AND 100 GROUP BY ts)",
+                (floor, start, end),
+            )
+            samples, below, minimum = await cur.fetchone()
+            return dict(samples=samples, below=below, minimum_pct=minimum, reference_pct=floor)
 
     async def record_replay(self, report: dict) -> None:
         """Isolated comparison snapshots. Never used for learning or control."""

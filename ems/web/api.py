@@ -30,7 +30,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from ems import export_package as expkg
-from ems import meter_counters, moments, saldering
+from ems import feed_in, meter_counters, moments, saldering
 from ems.activity import describe, upcoming
 from ems.alerts import data_quality, derive_alerts, prices_ok_for_quality
 from ems.analysis import (
@@ -125,6 +125,7 @@ from ems.domain import BatteryIntent, IntelligenceState, PhysicalMode
 from ems.economics import EconomicSnapshot
 from ems.energy_flow import build_daily_flows
 from ems.ev_advisor import advise_charge_window
+from ems.feed_in import FeedIn
 from ems.finance import (
     METER_CHECK_DAYS,
     VS_AUTO_MODEL_NOTE,
@@ -2134,6 +2135,7 @@ def create_app(
         from ems.chargers import configured_monitor
         from ems.charging_costs import configured_report
         from ems.tibber_trial import ACTIVE_KEY, KEY, ParallelTrial
+        from ems.trial_learning import HISTORY_KEY
         from ems.vehicles import configured_vehicle
         from ems.web.routes.peblar import monitor_options
 
@@ -2141,6 +2143,7 @@ def create_app(
         _app.state.ev_comparison = ParallelTrial(
             stored.get(KEY) if override_store else None,
             stored.get(ACTIVE_KEY) if override_store else None,
+            stored.get(HISTORY_KEY) if override_store else None,
         )
         ctx.charge_profile = lambda at: _app.state.ev_comparison.learning(
             ctx, getattr(_app.state, "charger", None), at
@@ -2170,6 +2173,12 @@ def create_app(
                     and settings_cache.get("ev.advice_enabled")):
                 _app.state.ev_comparison.observe_start(monitor, now, unknown)
 
+        async def persist_capture(unplugged):
+            history = _app.state.ev_comparison.history
+            if unplugged:
+                history.unplug()
+            await history.flush(override_store, _now_utc())
+
         async def replace_charger(values, initial=None):
             nonlocal charger_task, report_task, charger_stop
             charger = configured_monitor(
@@ -2186,6 +2195,7 @@ def create_app(
             if charger:
                 charger.on_connected = request_capture
                 charger.on_start = observe_start
+                charger.on_capture_poll = persist_capture
             _app.state.charge_report = report
             ctx.charger_snapshot = charger.snapshot if charger else None
             charger_task = asyncio.create_task(charger.run(charger_stop)) if charger else None
@@ -5668,6 +5678,8 @@ def create_app(
                         "solar_slots": frozenset(t.astimezone(UTC) for t in solar_by),
                         "deadline": deadline,
                         "price_by": {p.start: p.eur_per_kwh for p in prices_},
+                        "market_by": {p.start: getattr(p, "market_eur_per_kwh", None)
+                                      for p in prices_},
                         # Display-only cheap/normal/expensive labels (same as /api/prices).
                         "tier_by": tier_by_start(prices_, site_tz),
                         # Resolved season ('summer'/'winter') the ACTIVE plan was built with —
@@ -5705,7 +5717,7 @@ def create_app(
             return result
 
     async def _chart_projection():
-        # Keep control, diagnostics, manual goals and the joint trial on the live plan.
+        # Charts and simulations share night reservations. Control keeps the live plan.
         fp = await _forward_projection()
         if not fp or override_box["ov"].active(_now_utc()):
             return fp
@@ -5760,7 +5772,8 @@ def create_app(
         if store is None:
             return live
         rows = await store.prices_between(start_iso, end_iso)
-        stored = [PriceSlot(datetime.fromisoformat(r["start_ts"]), r["eur_per_kwh"]) for r in rows]
+        stored = [PriceSlot(datetime.fromisoformat(r["start_ts"]), r["eur_per_kwh"],
+                            market_eur_per_kwh=r.get("market_eur_per_kwh")) for r in rows]
         return merge_price_window(live, stored)
 
     async def _window_carbon_factor(
@@ -6010,6 +6023,8 @@ def create_app(
             result = await asyncio.to_thread(
                 compare, now, site_tz, snapshot, settings, reading, inputs, model
             )
+        if household.reserve_report:
+            result["reserve"] = household.reserve_report
         if model and not protected and result["status"] != "protected":
             point = prediction(now, fp, model)
             if point:
@@ -6067,7 +6082,7 @@ def create_app(
                 if forecast_due and hasattr(store, "household_between"):
                     await household.learn(ctx, now)
                 generation = control_ctx.forward_cache.get("generation")
-                projection = await _forward_projection()
+                projection = await _chart_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
                 if monitor is not app.state.charger:
@@ -6175,7 +6190,7 @@ def create_app(
                 and plan.get("current_action") != "paused" and not override_box["ov"].active(now)):
             try:
                 async with asyncio.timeout(2):
-                    trial = await household.refresh(ctx, now, await _forward_projection())
+                    trial = await household.refresh(ctx, now, await _chart_projection())
                 if trial and not override_box["ov"].active(_now_utc()):
                     from ems.web.household import present
                     status = None
@@ -6564,6 +6579,7 @@ def create_app(
             price_source.slots(),
             {f.start: f.p50_w for f in forecast},
             departure=departure_local,  # kept in site_tz so the reason shows local wall-clock time
+            feed_in=FeedIn.from_settings(settings_cache),
             kwh_needed=float(settings_cache["ev.charge_kwh"]),
             charger_kw=float(settings_cache["ev.charger_kw"]),
             export_model=str(settings_cache.get("prices.export_price_model", "spot_minus_tax")),
@@ -6577,17 +6593,33 @@ def create_app(
         )
         return {"advice": advice}
 
-    def _tariff_args() -> dict[str, Any]:
-        """The price and wear settings every money calculation uses, except the export model."""
+    def _finance_version(day: str):
+        return _FINANCE_CALC_VERSION + int(day >= saldering.SALDERING_END.isoformat())
+
+    def _finance_current(day, cached, prices):
+        if not cached or cached.get("calc_v") != _finance_version(day):
+            return False
+        # A late market split can upgrade an estimate while raw data is retained.
+        return not (cached.get("export_basis") == "estimate" and prices
+                    and all(p.get("market_eur_per_kwh") is not None for p in prices))
+
+    def _tariff_args(day: str) -> dict[str, Any]:
+        """Resolve price terms for the delivery day and the current wear assumption."""
+        terms = feed_in.on_day(settings_cache, day)
+        model = _day_export_model(
+            day, str(terms.get("prices.export_price_model", "spot_minus_tax")))
+
         def number(key: str, default: float) -> float:
-            return float(settings_cache.get(key, default))
+            return float(terms.get(key, default))
 
         return {
+            "feed_in": FeedIn.from_settings(terms, model),
+            "export_price_model": model,
             "degradation_eur_per_kwh": number("planner.degradation_eur_per_kwh", 0.05),
             "energy_tax_eur_per_kwh": number("prices.energy_tax_eur_per_kwh", ETAX_2027),
             "fixed_feed_in_eur_per_kwh": number("prices.fixed_feed_in_eur_per_kwh", 0.01),
             "price_includes_all_fees": bool(
-                settings_cache.get("grid_fees.price_includes_all_fees", False)),
+                terms.get("grid_fees.price_includes_all_fees", False)),
             "import_fee_eur_per_kwh": number("grid_fees.import_fee_eur_per_kwh", 0.0),
             "export_fee_eur_per_kwh": number("grid_fees.export_fee_eur_per_kwh", 0.0),
         }
@@ -6604,10 +6636,7 @@ def create_app(
             max_charge_w=float(settings_cache.get("battery.max_charge_w", 4000.0)),
             max_discharge_w=float(settings_cache.get("battery.max_discharge_w", 4000.0)),
             min_reserve_soc=_effective_floor_soc(),
-            export_price_model=_day_export_model(day_label, str(
-                settings_cache.get("prices.export_price_model", "spot_minus_tax")
-            )),
-            **_tariff_args(),
+            **_tariff_args(day_label),
         )
         out = dict(data)
         out.update(vs.to_ephemeral_dict())
@@ -6673,9 +6702,7 @@ def create_app(
             quarters = await _meter_quarters(start, today)
             energy = {d["date"]: d for d in await store.daily_energy_between(
                 start.date().isoformat(), today.date().isoformat())}
-            model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
             tariff = {
-                **_tariff_args(),
                 "sample_interval_seconds": cadence, "max_hold_seconds": 2 * cadence,
             }
 
@@ -6690,7 +6717,7 @@ def create_app(
                     def compute(basis: dict | None, *, day=day, rows=rows, begin=begin):
                         return day_finance(
                             rows, price_by_day[day], day=day, meter_quarters=basis,
-                            export_price_model=_day_export_model(day, model),
+                            **_tariff_args(day),
                             window_start=begin, window_end=begin + timedelta(days=1), **tariff)
 
                     days.append(meter_check_day(
@@ -6719,8 +6746,6 @@ def create_app(
         cur = datetime(day_local.year, day_local.month, day_local.day, tzinfo=site_tz)
         nxt = cur + timedelta(days=1)
         completed = nxt <= now_local
-        export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        tariff = _tariff_args()
         q_end = min(nxt, now_local + timedelta(minutes=1))
         day_limit = history_row_cap((nxt - cur).total_seconds(), _sample_cadence_seconds())
         raw = await store.raw_between(cur.astimezone(UTC).isoformat(),
@@ -6733,7 +6758,7 @@ def create_app(
             if cached:
                 cached_data = cached[0]["data"]
             # Current-version cache is trusted as-is.
-            if cached_data is not None and cached_data.get("calc_v") == _FINANCE_CALC_VERSION:
+            if _finance_current(day_label, cached_data, price_rows):
                 return _with_provisional(
                     _attach_vs_auto(day_label, cached_data, raw, price_rows),
                     has_rollup=True,
@@ -6745,12 +6770,11 @@ def create_app(
         quarters = (await _meter_quarters(cur, q_end)
                     if settings_cache.get("history.money_from_meter") else None)
         f = day_finance(raw, price_rows, day=day_label, meter_quarters=quarters,
-                        export_price_model=_day_export_model(day_label, export_model),
-                        **tariff,
+                        **_tariff_args(day_label),
                         window_start=cur, window_end=q_end,
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
-        f["calc_v"] = _FINANCE_CALC_VERSION
+        f["calc_v"] = _finance_version(day_label)
         settled = completed and _finance_settled(nxt, quarters)
         if settled:
             await _persist_daily_finance(day_label, f)
@@ -6785,13 +6809,11 @@ def create_app(
         if settings_cache.get("history.money_from_meter"):
             # Only the days that are computed below; a stored day keeps its amounts.
             todo = [d for d in sorted(raw_by_day) if raw_by_day[d]
-                    and (cached_by_day.get(d) or {}).get("calc_v") != _FINANCE_CALC_VERSION]
+                    and not _finance_current(d, cached_by_day.get(d), price_by_day.get(d))]
             if todo:
                 lo = datetime.combine(date_cls.fromisoformat(todo[0]), datetime.min.time(), site_tz)
                 quarters = await _meter_quarters(lo, q_end)
 
-        export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
-        tariff = _tariff_args()
         batt_kw = {
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
@@ -6810,7 +6832,7 @@ def create_app(
                 day_raw = raw_by_day.get(day_label, [])
                 day_prices = price_by_day.get(day_label, [])
                 if completed and cached_data is not None \
-                        and cached_data.get("calc_v") == _FINANCE_CALC_VERSION:
+                        and _finance_current(day_label, cached_data, day_prices):
                     data = dict(cached_data)
                     needs_upsert = False
                     has_rollup = True
@@ -6823,20 +6845,18 @@ def create_app(
                     f = day_finance(
                         day_raw, day_prices, meter_quarters=quarters,
                         day=day_label,
-                        export_price_model=_day_export_model(day_label, export_model),
-                        **tariff,
+                        **_tariff_args(day_label),
                         window_start=cur, window_end=min(nxt, q_end),
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds(),
                     ).to_dict()
-                    f["calc_v"] = _FINANCE_CALC_VERSION
+                    f["calc_v"] = _finance_version(day_label)
                     data = f
                     needs_upsert = has_rollup = completed and _finance_settled(nxt, quarters)
                 if day_raw:
                     vs = day_vs_auto(
                         day_raw, day_prices, day=day_label,
-                        export_price_model=_day_export_model(day_label, export_model),
-                        **tariff, **batt_kw,
+                        **_tariff_args(day_label), **batt_kw,
                     )
                     data.update(vs.to_ephemeral_dict())
                 out.append((day_label, data, needs_upsert, has_rollup))
@@ -6870,9 +6890,7 @@ def create_app(
             hour=0, minute=0, second=0, microsecond=0
         )
         start = end - timedelta(days=self_days)
-        export_model = str(settings_cache.get("prices.export_price_model", "spot_minus_tax"))
         tariff = {
-            **_tariff_args(),
             "usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
             "max_charge_w": float(settings_cache.get("battery.max_charge_w", 4000.0)),
             "max_discharge_w": float(settings_cache.get("battery.max_discharge_w", 4000.0)),
@@ -6900,7 +6918,7 @@ def create_app(
                     if day_raw:
                         vs = day_vs_auto(
                             day_raw, price_by_day.get(day_label, []), day=day_label,
-                            export_price_model=_day_export_model(day_label, export_model),
+                            **_tariff_args(day_label),
                             **tariff,
                         )
                         if vs.saved_vs_auto_eur is not None:
@@ -6914,7 +6932,7 @@ def create_app(
 
         # The model per day matters, not just the setting: the end of net metering is a date.
         models = tuple(
-            _day_export_model((start + timedelta(days=i)).date().isoformat(), export_model)
+            tuple(_tariff_args((start + timedelta(days=i)).date().isoformat()).items())
             for i in range(self_days)
         )
         key = (start, today, models, tuple(tariff.items()))
@@ -7236,19 +7254,28 @@ def create_app(
         # (the explainer then falls back to the offline template until a key is saved again).
         clear_explainer_key = explainer_key_must_clear(settings_cache, clean)
         # A legacy explicit nightly switch supersedes a saved program (also on older apps).
-        if programs.FULL in clean:
+        price_edit = any(key in clean for key in feed_in.KEYS)
+        if programs.FULL in clean or price_edit:
             stored = await settings_store.all()
             now = _now_utc().astimezone(site_tz)
             previous = effective_settings(stored)
             history = previous.get(programs.KEY, {}).get("history", [])
             old = dict(options.snapshot(previous, now.date()), at=now.isoformat())
             patch = dict(clean)
-            if clean[programs.FULL] != previous[programs.FULL]:
+            expected = {}
+            if price_edit:
+                journal = feed_in.remember(previous, clean, now.date())
+                if journal is not None:
+                    patch[feed_in.HISTORY] = journal
+                expected.update({k: stored.get(k) for k in (*feed_in.KEYS, feed_in.HISTORY)})
+            if programs.FULL in clean:
+                expected.update({k: stored.get(k) for k in (programs.KEY, programs.FULL)})
+            if programs.FULL in clean and clean[programs.FULL] != previous[programs.FULL]:
                 patch[programs.KEY] = {"history": [old, *history][:8]}
             try:
                 await settings_store.set_many(
                     patch,
-                    expected={k: stored.get(k) for k in (programs.KEY, programs.FULL)},
+                    expected=expected,
                 )
             except SettingsConflict:
                 return JSONResponse({"detail": "plan changed"}, status_code=409)
@@ -7890,8 +7917,9 @@ def create_app(
                   build_notify_router, build_export_router, build_accuracy_router,
                   build_whatif_router, build_reserve_advice_router, build_push_router,
                   build_remote_router, build_payback_router, build_cycles_router,
-                  build_suppliers_router, build_tibber_router, build_backups_router):
+                  build_suppliers_router, build_backups_router):
         app.include_router(build(ctx))
+    app.include_router(build_tibber_router(ctx, finance_window=_application_finance_window))
     # Review V1/V3/V4: shadow optimiser + battery-economics advice. Read-only, never applied.
     app.include_router(build_advisor_planner_router(
         ctx, current_plan=_current_plan, current_soc=_current_soc, load_by=_load_by,

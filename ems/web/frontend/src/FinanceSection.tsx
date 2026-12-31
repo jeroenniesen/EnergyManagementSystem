@@ -16,6 +16,7 @@ import { eur } from "./format";
 import { locale, localized, tr } from "./i18n";
 
 type DayFin = {
+  export_basis?: string;
   day: string;
   has_data: boolean;
   price_coverage: number;

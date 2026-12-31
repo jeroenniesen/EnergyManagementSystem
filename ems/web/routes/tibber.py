@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
+from ems.bill_check import check_bill
 from ems.reporting import resolve_window
 from ems.sources.tibber_home import TibberHomeReader
 from ems.sources.tibber_usage import TibberUsageReader, summarize
@@ -32,6 +33,7 @@ def build_router(
     reader: TibberHomeReader | None = None,
     usage_reader: TibberUsageReader | None = None,
     clock: Callable[[], datetime] | None = None,
+    finance_window: Callable | None = None,
 ) -> APIRouter:
     router = APIRouter()
     home_reader = reader or TibberHomeReader()
@@ -70,7 +72,17 @@ def build_router(
             days = await asyncio.to_thread(usage.days, token, first, last, now_local.date())
         except Exception:  # noqa: BLE001 - Insights shows EMS's own numbers without it
             return {**base, "available": False, "error": "unavailable"}
-        return {**base, "available": True, "error": None,
-                **summarize(days, (last - first).days + 1)}
+        data = summarize(days, (last - first).days + 1)
+        if finance_window and days:
+            try:
+                # Cut the query off at local midnight. Never compare a live day
+                # or silently score a missing value as zero.
+                stop = min(end, now_local.replace(hour=0, minute=0, second=0, microsecond=0))
+                local = await finance_window(start, stop, now_local) if stop > start else []
+                data["comparison"] = check_bill(days, local, now_local.date().isoformat())
+            except Exception:
+                # Optional evidence must not hide the supplier's own figures.
+                data["comparison"] = {"matched": 0, "excluded": {"unavailable": len(days)}}
+        return {**base, "available": True, "error": None, **data}
 
     return router
