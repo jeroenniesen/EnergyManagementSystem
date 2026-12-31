@@ -751,7 +751,7 @@ export const HOME_HEADLINE = localized({
     needsAttention: "Aandacht nodig — meter- of batterijdata ontbreekt",
     manualControl: "Zelf bijgestuurd",
     allGood: "Alles goed",
-    watching: "Aan het kijken",
+    watching: "EMS kijkt mee",
     toppingUp: "Batterij bijladen",
     runningHouse: "De batterij voedt de woning",
     holding: "Batterij vasthouden voor later",
@@ -851,10 +851,10 @@ export function homeConfidenceReasonNl(reason: string | null | undefined): strin
     return "Sommige live data is verouderd, dus het plan is nu niet te vertrouwen.";
   }
   if (r.startsWith("Still learning your roof")) {
-    return "Nog je dak aan het leren — nog weinig zonvoorspellingsbewijs.";
+    return "EMS heeft nog weinig metingen om de zonverwachting te controleren.";
   }
   if (r.startsWith("No forecast evidence yet")) {
-    return "Nog geen voorspellingsbewijs — de eerste zonnige dagen worden vastgelegd.";
+    return "Na de eerste zonnige dagen kan EMS de zonverwachting controleren.";
   }
   if (r.startsWith("Live prices are unavailable")) {
     return "Live prijzen ontbreken — het plan draait op een fallback-prijssignaal.";

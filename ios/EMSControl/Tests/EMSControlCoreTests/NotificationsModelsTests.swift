@@ -38,6 +38,13 @@ final class NotificationsModelsTests: XCTestCase {
         XCTAssertNil(second.dedupeKey)
     }
 
+    func testPriceWindowIncludesItsOriginalOffset() throws {
+        let data = Data(#"{"items":[{"id":2,"key":"negative_hour","price_start":"2026-10-25T02:00:00+02:00"},{"id":1}]}"#.utf8)
+        let result = try JSONDecoder.ems.decode(NotificationsResponse.self, from: data)
+        XCTAssertEqual(result.items.first?.priceStart, "2026-10-25T02:00:00+02:00")
+        XCTAssertNil(result.items.last?.priceStart)
+    }
+
     func testNotificationItemToleratesMissingOptionalFields() throws {
         let json = #"{"items": [{"id": 1}], "unread": 0}"#.data(using: .utf8)!
 

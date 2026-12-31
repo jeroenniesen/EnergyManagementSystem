@@ -10,7 +10,7 @@ struct WeekReviewButton: View {
         Button {
             showing = true
         } label: {
-            Label(departure == nil ? goalText("Je week in detail", "Your week in detail") :
+            Label(departure == nil ? goalText("Laatste 7 dagen", "Last 7 days") :
                     goalText("Bekijk in de week", "View in week"), systemImage: "chart.bar")
                 .frame(minHeight: 44)
         }
@@ -47,7 +47,7 @@ private struct WeekReview: View {
                     Button(goalText("Week niet beschikbaar. Opnieuw proberen", "Week unavailable. Retry")) { attempt += 1 }
                 }
             }
-            .navigationTitle(goalText("Je week in detail", "Your week in detail"))
+            .navigationTitle(departure == nil ? goalText("Laatste 7 dagen", "Last 7 days") : goalText("Week tot vertrek", "Week ending at departure"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button(goalText("Sluiten", "Close")) { dismiss() }.accessibilityIdentifier("week.done")

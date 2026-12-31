@@ -173,6 +173,7 @@ class Notifier:
     async def send(
         self, key: str, title: str, body: str, *,
         confidence: str | None = None, dedupe_key: str | None = None,
+        price_start: str | None = None,
         push_even_if_store_fails: bool = False, goal_ref: str | None = None,
     ) -> int | None:
         """Store + (optionally) push one notification. Returns the new row id, or None if it was
@@ -190,6 +191,7 @@ class Notifier:
             row_id = await self.store.add_notification(
                 datetime.now(UTC).isoformat(), key, title, body,
                 confidence=confidence, dedupe_key=dedupe_key,
+                **({"price_start": price_start} if price_start else {}),
             )
         except Exception as exc:
             _log.warning("notification store failed (non-fatal): %s: %s", type(exc).__name__, exc)

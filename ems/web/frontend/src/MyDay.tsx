@@ -255,10 +255,10 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
     </p>}
     {comparison}
     <button type="button" className="day-glass" aria-haspopup="dialog" onClick={()=>setShowDay(true)}>
-      {tr("Bekijk dagverloop", "Explore the day")} ›
+      {selected?.kind==="forecast"?tr("Bekijk energieplan","View energy plan"):tr("Bekijk dagverloop", "Explore the day")} ›
     </button>
     {showDay && <Suspense fallback={<span role="status">{tr("Laden…","Loading…")}</span>}>
-      <BatteryDay live={measuredTitle(battery)} close={()=>setShowDay(false)}/>
+      <BatteryDay planTime={selected?.kind==="forecast"?selected.time:undefined} startPlan={selected?.kind==="forecast"} live={measuredTitle(battery)} close={()=>setShowDay(false)}/>
     </Suspense>}
     <button className="day-glass" type="button" aria-expanded={history} onClick={() => showHistory(!history)}>
       {history ? tr("Geschiedenis sluiten", "Close history") : tr("Eerdere keuzes", "Earlier decisions")}
@@ -280,7 +280,7 @@ export function MyDay(props: DayData & {
   const {fresh} = useReadingAge(trip?.data.charger);
   const state = trip ? readiness(trip.data, fresh) : null;
   const needsAttention = state==="plug" || state==="check" || state==="short" || state==="waiting";
-  const urgent = trip?.prioritize && needsAttention;
+  const urgent = trip?.prioritize && needsAttention && !preview.frame;
   const departure = trip && <DepartureLink data={trip.data} state={state} open={trip.open}/>;
   const [prefs, setPrefs] = useState(() => {
     try { return preferences(localStorage.getItem(storageKey)); } catch { return defaults; }
@@ -362,7 +362,7 @@ export function MyDay(props: DayData & {
       <div className="energy-brief">
         {timelineFirst && cards[0]}
         {!urgent && departure}
-        {props.moment}
+        {!needsAttention && props.moment}
         <div className="day-heading"><button className="day-glass" onClick={props.openDay}><strong>{tr("Mijn dag", "My day")} ›</strong></button>
           {props.guide && <button className="day-glass" type="button" aria-haspopup="dialog" onClick={props.guide}>{props.firstWeek?tr("Eerste week · dag ","First week · day ")+props.firstWeek+"/7":tr("Wegwijs","Guide")}</button>}
           <button className="day-glass" type="button" aria-expanded={editing} onClick={() => edit(!editing)}>

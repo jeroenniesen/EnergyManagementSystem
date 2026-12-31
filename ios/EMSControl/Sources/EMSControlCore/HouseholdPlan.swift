@@ -44,13 +44,17 @@ public struct HouseholdPlan: Decodable, Sendable {
             return events.filter { seen.insert($0.date).inserted }
         }
         public func selection(_ instant: String?) -> Moment? {
-            if let exact = events.first(where: { $0.at == instant }) { return exact }
-            guard let instant, let time = ISOTimestamp.parse(instant) else { return events.first }
+            matching(instant) ?? events.first
+        }
+
+        public func matching(_ instant: String?) -> Moment? {
+            guard let instant, let time = ISOTimestamp.parse(instant) else { return nil }
             return events.first { event in
-                guard let end = event.until, let until = ISOTimestamp.parse(end),
-                      let start = ISOTimestamp.parse(event.at) else { return false }
-                return start <= time && time < until
-            } ?? events.first
+                guard let start = ISOTimestamp.parse(event.at) else { return false }
+                if start == time { return true }
+                guard let end = event.until, let until = ISOTimestamp.parse(end) else { return false }
+                return start < time && time < until
+            }
         }
 
         /// Changes in power still have selectable previews. Only the repeated heading is shared.

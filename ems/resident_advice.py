@@ -181,8 +181,9 @@ def negative_window(slots, now, fee):
         return None
     return dict(
         key="negative_hour",
-        title="Morgen een uur negatieve stroomprijzen",
-        body=f"Van {a:%H:%M} tot {b:%H:%M} ligt de stroomprijs onder nul. "
+        title="Een uur negatieve stroomprijzen",
+        price_start=a.isoformat(),
+        body=f"{a:%d-%m-%Y} · Van {a:%H:%M} tot {b:%H:%M} ligt de stroomprijs onder nul. "
         "Plan dan bijvoorbeeld de vaatwasser.",
         dedupe_key=f"price_opp:{tomorrow.isoformat()}",
     )

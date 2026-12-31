@@ -140,15 +140,15 @@ final class DemoModeUITests: XCTestCase {
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         tabButton(app, "My day").tap()
-        let pages = app.segmentedControls["batteryDay.pages"]
+        let pages = app.descendants(matching: .any)["batteryDay.pages"].firstMatch
         XCTAssertTrue(pages.waitForExistence(timeout: 5))
-        pages.buttons["Energy plan"].tap()
+        app.buttons["Energy plan"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No current energy plan"].waitForExistence(timeout: 5))
         app.buttons["Try again"].firstMatch.tap()
-        XCTAssertTrue(pages.buttons["Energy plan"].isSelected)
+        XCTAssertTrue(app.buttons["Energy plan"].firstMatch.isSelected)
         pages.buttons["Yesterday"].tap()
         XCTAssertTrue(app.buttons["dayReview.details"].waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.buttons.count, 3)
+        XCTAssertEqual(pages.buttons.count, 2)
     }
 
     @MainActor
@@ -220,21 +220,21 @@ final class DemoModeUITests: XCTestCase {
         let day = tabButton(app, "My day")
         XCTAssertTrue(day.waitForExistence(timeout: 10))
         day.tap()
-        let pages = app.segmentedControls["batteryDay.pages"]
+        let pages = app.descendants(matching: .any)["batteryDay.pages"].firstMatch
         XCTAssertTrue(pages.waitForExistence(timeout: 5))
         XCTAssertTrue(pages.buttons["Today"].isSelected)
         pages.buttons["Yesterday"].tap()
         XCTAssertTrue(app.buttons["dayReview.details"].waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.buttons.count, 3)
-        pages.buttons["Energy plan"].tap()
+        XCTAssertEqual(pages.buttons.count, 2)
+        app.buttons["Energy plan"].firstMatch.tap()
         let compare = app.buttons["household.compare"]
         XCTAssertTrue(compare.waitForExistence(timeout: 5))
         app.buttons["batteryDay.refresh"].tap()
         XCTAssertTrue(compare.waitForExistence(timeout: 5))
-        XCTAssertTrue(pages.buttons["Energy plan"].isSelected)
+        XCTAssertTrue(app.buttons["Energy plan"].firstMatch.isSelected)
         pages.buttons["Today"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["batteryDay.chart"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.buttons.count, 3)
+        XCTAssertEqual(pages.buttons.count, 2)
     }
 
     @MainActor

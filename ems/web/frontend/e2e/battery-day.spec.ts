@@ -44,7 +44,7 @@ test("the day opens on demand, links decisions to the chart, and returns to now"
   await expect(day.locator(".bd-reading")).toContainText("Doel gemist");
   await day.locator("summary").click();
   await expect(day.locator(".bd-reading")).toContainText("Prijsgrens");
-  await day.getByRole("button",{name:"Nu",exact:true}).click();
+  await day.getByRole("button",{name:"Terug naar nu",exact:true}).click();
   await expect(slider).toHaveValue("615");
   for (const width of [320,390,780,1440]) {
     await page.setViewportSize({width,height:840});
@@ -89,7 +89,7 @@ test("the day dialog renders the EMS response for both calendar days", async ({p
   await expect(slider).toBeVisible();
   await expect(slider).toHaveAttribute("aria-valuetext", /\d\d:\d\d/);
   await dialog.getByRole("button",{name:"Gisteren"}).click();
-  await expect(dialog.getByRole("button",{name:"Nu",exact:true})).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"Terug naar nu",exact:true})).toBeVisible();
   await expect(slider).toHaveAttribute("aria-valuetext", /\d\d:\d\d/);
   await dialog.getByRole("button",{name:"Sluiten"}).click();
   await expect(dialog).toHaveCount(0);

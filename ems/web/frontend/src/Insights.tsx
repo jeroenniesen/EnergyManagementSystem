@@ -15,7 +15,7 @@ import { EnergyBehavior, type SeriesBucket } from "./EnergyBehavior";
 import { FinanceSection, useFinance } from "./FinanceSection";
 import { eur, eurDigits, eurWhole } from "./format";
 import { HeatingAdvice } from "./HeatingAdvice";
-import { localized } from "./i18n";
+import { localized, locale, tr } from "./i18n";
 import {
   BillHero,
   CostTips,
@@ -70,6 +70,7 @@ type TariffPolicy = {
 type TariffWarning = { code: string; severity: string; message: string };
 
 type Report = {
+  week_dates?: string[];
   period: string;
   label: string;
   partial: boolean;
@@ -113,7 +114,7 @@ const NL_THIS: Record<Period, string> = { day: "deze dag", week: "deze week", mo
 // Insights copy (SPEC §9.1). Score labels/explanations and report labels come from the API.
 const T = localized({
   nl: {
-    periodLabel: (p: Period) => ({ day: "Dag", week: "Week", month: "Maand", year: "Jaar" })[p],
+    periodLabel: (p: Period) => ({ day: "Dag", week: "Kalenderweek", month: "Maand", year: "Jaar" })[p],
     periodWord: (p: Period) => PERIOD_WORD[p][0],
     trendUp: (d: number, p: Period) => `▲ +${d} t.o.v. ${NL_PREV[p]}`,
     trendDown: (d: number, p: Period) => `▼ −${d} t.o.v. ${NL_PREV[p]}`,
@@ -164,7 +165,7 @@ const T = localized({
     sectionAria: "Inzichten en rapportage",
   },
   en: {
-    periodLabel: (p: Period) => ({ day: "Day", week: "Week", month: "Month", year: "Year" })[p],
+    periodLabel: (p: Period) => ({ day: "Day", week: "Calendar week", month: "Month", year: "Year" })[p],
     periodWord: (p: Period) => PERIOD_WORD[p][1],
     trendUp: (d: number, p: Period) => `▲ +${d} vs last ${PERIOD_WORD[p][1]}`,
     trendDown: (d: number, p: Period) => `▼ −${d} vs last ${PERIOD_WORD[p][1]}`,
@@ -567,7 +568,11 @@ export function Insights({
           ‹
         </button>
         <span className="day-label" data-testid="insights-label" aria-live="polite">
-          {report?.label ?? "…"}
+          {report?.period==="week" && report.week_dates?.length===2
+            ? report.week_dates.map(date => new Date(date+"T12:00:00").toLocaleDateString(locale(), {
+                day:"numeric",month:"short",year:"numeric",
+              })).join(" – ") + (report.partial ? tr(" · tot nu toe"," · so far") : "")
+            : report?.label ?? "…"}
         </span>
         <button
           type="button"

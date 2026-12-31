@@ -47,10 +47,10 @@ describe("homeConfidenceReasonNl", () => {
       homeConfidenceReasonNl(
         "Still learning your roof — under 2.0 days of forecast evidence so far.",
       ),
-    ).toMatch(/Nog je dak/);
+    ).toMatch(/nog weinig metingen/);
     expect(
       homeConfidenceReasonNl("Still learning your roof."),
-    ).toMatch(/Nog je dak/);
+    ).toMatch(/nog weinig metingen/);
     expect(
       homeConfidenceReasonNl(
         "Fresh data, calibrated forecast, battery responding — nothing is holding this plan back.",

@@ -87,6 +87,9 @@ struct ChatView: View {
                     }
                 }
             }
+            .onChange(of: router.assistantDay?.day, initial: true) { _, day in
+                if day != nil && topic == nil { selectedQuestion = "app.week" }
+            }
             .onChange(of: sessionSignature) { _, _ in
                 input = ""
                 selectedQuestion = nil
@@ -157,7 +160,8 @@ struct ChatView: View {
             FAQItem(key: "app.savings", question: String(localized: "How is my saving calculated?"),
                     answer: String(localized: "EMS compares the same home with and without a battery, keeping solar and usage equal. Savings include battery wear. Open Insights for the amounts.")),
             FAQItem(key: "app.charging", question: String(localized: "Who starts the car charger?"),
-                    answer: String(localized: "Set the timer on your car or charger yourself. In Car, check the advice and update the charge level after a trip.")),
+                    answer: goalText("Bij Auto zie je wie het laden regelt. Een proefplan verandert je laadschema niet.",
+                                     "Check Car to see who controls charging. A trial plan leaves your schedule unchanged.")),
             FAQItem(key: "app.wash", question: String(localized: "How do I use the wash tip?"),
                     answer: String(localized: "Check whether your appliance asks for a start or finish time. Set the timer yourself. EMS never starts your appliance."))
         ]
@@ -174,8 +178,16 @@ struct ChatView: View {
             contextual.append(FAQItem(key: "app.week", question: goalText("Waar komt mijn besparing vandaan?",
                                                                         "Where do my savings come from?"),
                                       answer: answer))
+        } else if let day = router.assistantDay {
+            contextual.append(FAQItem(key: "app.week", question: goalText("Mijn week", "My week"),
+                                      answer: day.day + goalText(" · Geen volledige berekening beschikbaar.",
+                                                                 " · No complete calculation available.")))
         }
-        return contextual + store.faqItems + local.filter { !keys.contains($0.key) }
+        let answers = store.faqItems.map { item in
+            FAQItem(key: item.key, question: goalText(item.questionNl ?? item.question, item.question),
+                    answer: goalText(item.answerNl ?? item.answer, item.answer))
+        }
+        return contextual + answers + local.filter { !keys.contains($0.key) }
     }
 
     private var activeQuestion: FAQItem? {
@@ -232,7 +244,8 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("What would you like to know?").font(.title2.bold())
                 Button { router.openDay() } label: {
-                    Label(goalText("Waarom kiest EMS hiervoor?", "Why did EMS choose this?"), systemImage: "calendar")
+                    Label(router.assistantDay != nil ? goalText("Terug naar mijn week", "Back to my week")
+                          : goalText("Waarom kiest EMS hiervoor?", "Why did EMS choose this?"), systemImage: "calendar")
                         .multilineTextAlignment(.leading).frame(minHeight: 44)
                 }.accessibilityIdentifier("assistant.openDay")
                 if store.isDemoMode {

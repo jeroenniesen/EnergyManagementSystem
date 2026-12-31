@@ -364,3 +364,17 @@ def test_new_ai_server_with_its_own_key_keeps_that_key(tmp_path, monkeypatch):
                                       "explainer.api_key": "other-key"})
         assert _key_set(c)
         assert seen[-1] == ("https://other.example/v1", "other-key")
+
+
+def test_automatic_car_faq_never_asks_to_anchor(tmp_path):
+    with TestClient(_app(tmp_path)) as client:
+        response = client.post("/api/settings", json={
+            "ev.advice_enabled": True, "ev.soc_source": "tibber", "ev.tibber_smart_charging": True,
+        })
+        assert response.status_code == 200
+        items = client.get("/api/faq").json()["items"]
+    assert all(row["question_nl"] and row["answer_nl"] for row in items)
+    car = next(row for row in items if row["key"] == "why_charge_car")
+    assert "Tibber regelt" in car["answer_nl"]
+    assert "anchor" not in car["answer"]
+    assert "invoer" not in car["answer_nl"]

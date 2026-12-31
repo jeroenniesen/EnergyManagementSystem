@@ -77,7 +77,7 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
   const departure = tr("Vergelijkbare vertrekken","Comparable departures");
   const samples = tr("Profielmetingen","Profile readings");
   return <section className="smart" aria-label={tr("Hoe slim laden we?","How smart is our charging?")}>
-    <div className="ride-between"><small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>
+    <div className="ride-between"><small>{tr("Tibber regelt het laden","Tibber controls charging")}</small>
       {trial.export_available && <button type="button" aria-expanded={page==="export"} onClick={()=>show(page==="export"?"home":"export")}>
         {tr("Exporteer","Export")} ↑</button>}</div>
     <div className="ride">

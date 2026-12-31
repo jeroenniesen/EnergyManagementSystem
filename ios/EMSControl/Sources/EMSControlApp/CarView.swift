@@ -10,9 +10,9 @@ enum CarDashboardDestination: Hashable {
 //   (a) the advisory charge-timing card,
 //       read from the dashboard snapshot's carPlan — a single fetched-every-cycle source;
 //   (b) "While the car charges" — the home BATTERY's behaviour during a charging session (master
-//       toggle + four modes + the fixed-watts stepper), saved immediately via POST /api/settings;
+//       toggle applies immediately, modes and watts use the explicit Save action),
 //   (c) the weekly-minimum schedule (ev.schedule), rendered read-first with native rows, edited +
-//       saved through the same immediate-save path;
+//       saved together with mode and watts,
 //   (d) a compact detected-sessions history (GET /api/car/sessions) with an honest empty state.
 // Sections (b)–(d) are backed by CarStore; (a) reads DashboardStore.
 extension CarPlanSnapshot {
@@ -294,10 +294,44 @@ struct CarView: View {
         .padding(.horizontal, 16)
     }
 
+    @ViewBuilder
+    private var saveStatus: some View {
+        switch store.saveState {
+        case .saved:
+            Label("Saved", systemImage: "checkmark.circle.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(themeColor(theme.accent))
+        case .error:
+            Label(store.saveError ?? "Couldn't save — try again.", systemImage: "exclamationmark.triangle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(themeColor(theme.error))
+                .fixedSize(horizontal: false, vertical: true)
+        case .saving:
+            Label("Saving…", systemImage: "arrow.triangle.2.circlepath")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(themeColor(theme.muted))
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private var draftControls: some View {
+        if store.hasDraft {
+            Text(goalText("Nog niet opgeslagen", "Unsaved changes")).font(.subheadline.bold())
+            HStack {
+                Button(goalText("Annuleren", "Cancel")) { store.discardDraft() }
+                Button("Save") { Task { await store.saveDraft() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(carPlan.canOperate == false || !store.loaded || store.errorMessage != nil)
+            }.disabled(store.saveState == .saving)
+        }
+        saveStatus
+    }
+
     private var chargingSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
             if carPlan.canOperate == false {
-                Label("Read-only access", systemImage: "eye")
+                Label(goalText("Alleen lezen · Vraag de beheerder om toegang", "Read only · Ask your administrator for access"), systemImage: "eye")
             }
             if dashboardStore.connectionRoute == .away {
                 Label(LocalizedStringKey(RemoteAccessFailure.notAvailableAway.messageKey),
@@ -305,7 +339,11 @@ struct CarView: View {
                     .font(.footnote)
                     .id(CarDashboardDestination.schedule)
             } else {
-                DisclosureGroup(String(localized: "Charging settings"), isExpanded: $settingsOpen) {
+                DisclosureGroup(goalText("Thuisaccu en weekschema", "Home battery and schedule"), isExpanded: $settingsOpen) {
+                    if carPlan.canOperate != false && !showSchedule {
+                        Text(goalText("De schakelaar werkt direct. Kies Opslaan voor de overige wijzigingen.",
+                                      "The switch takes effect immediately. Save to apply other changes.")).font(.footnote)
+                    }
                     ResidentPicker(title: String(localized: "Charging settings"), selection: $showSchedule,
                                    options: [false, true], theme: theme) { schedule in
                         schedule ? String(localized: "Schedule") : String(localized: "Home battery")
@@ -318,9 +356,10 @@ struct CarView: View {
                             CarModeCard(store: store, houseLoadW: houseLoadW, theme: theme)
                         }
                     }
-                    .disabled(carPlan.canOperate == false)
+                    .disabled(carPlan.canOperate == false || store.saveState == .saving || !store.loaded)
                 }
                 .id(CarDashboardDestination.schedule)
+                draftControls
             }
             CarSessionsCard(
                 zone: carPlan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current,
@@ -489,7 +528,7 @@ private struct CarChargingOffCard: View {
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
-            Button(goalText("Bekijk laadinstellingen", "View charging settings")) { showSettings = true }
+            Button(goalText("Laadadvies instellen", "Set up charging advice")) { showSettings = true }
                 .buttonStyle(.bordered)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("car.advice.settings")
@@ -521,15 +560,16 @@ private struct CarModeCard: View {
                 ))
                 .labelsHidden()
                 .tint(themeColor(theme.accent))
+                .disabled(store.draftMode != store.mode)
                 .accessibilityLabel("Special battery behaviour while the car charges")
             }
 
             if store.mode.holdEnabled {
-                Label(LocalizedStringKey(store.mode.mode.title), systemImage: "checkmark.circle")
+                Label(LocalizedStringKey(store.draftMode.mode.title), systemImage: "checkmark.circle")
                     .font(.subheadline.bold()).foregroundStyle(themeColor(theme.accent))
             }
             Text(store.mode.holdEnabled
-                ? goalText("Als je een andere modus kiest, slaat EMS die direct op.", "Choosing a different mode saves it immediately.")
+                ? goalText("Je keuze geldt na opslaan.", "Your selection takes effect on save.")
                 : goalText("Je thuisaccu volgt het gewone plan. Aanzetten activeert direct de opgeslagen modus.", "Your home battery follows its regular plan. Switching on immediately activates the saved mode."))
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
@@ -539,14 +579,14 @@ private struct CarModeCard: View {
                 ForEach(CarChargingMode.allCases, id: \.self) { mode in
                     CarModeRow(
                         mode: mode,
-                        selected: store.mode.mode == mode,
+                        selected: store.draftMode.mode == mode,
                         detail: detail(for: mode),
                         theme: theme
                     ) {
-                        Task { await store.setMode(mode) }
+                        store.editMode(mode)
                     }
 
-                    if store.mode.mode == mode, mode == .staticDischarge {
+                    if store.draftMode.mode == mode, mode == .staticDischarge {
                         wattsStepper
                     }
                 }
@@ -554,7 +594,6 @@ private struct CarModeCard: View {
             .disabled(!store.mode.holdEnabled)
             .opacity(store.mode.holdEnabled ? 1 : 0.5)
 
-            saveStatus
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -565,8 +604,8 @@ private struct CarModeCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Stepper(
                 value: Binding(
-                    get: { store.mode.dischargeW },
-                    set: { next in Task { await store.setDischargeW(next) } }
+                    get: { store.draftMode.dischargeW },
+                    set: { next in store.editMode(.staticDischarge, watts: next) }
                 ),
                 in: CarModeSettings.minW ... CarModeSettings.maxW,
                 step: CarModeSettings.stepW
@@ -576,12 +615,12 @@ private struct CarModeCard: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(themeColor(theme.text))
                     Spacer(minLength: 8)
-                    Text("\(store.mode.dischargeW) W")
+                    Text("\(store.draftMode.dischargeW) W")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(themeColor(theme.accent))
                 }
             }
-            if let houseLoadW, Double(store.mode.dischargeW) > houseLoadW {
+            if let houseLoadW, Double(store.draftMode.dischargeW) > houseLoadW {
                 Text(goalText("Meer dan je huis nu verbruikt. Een deel kan naar de auto gaan.", "Above current home use. Some battery power may go to the car."))
                     .font(.caption)
                     .foregroundStyle(themeColor(theme.warningText))
@@ -594,26 +633,7 @@ private struct CarModeCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    @ViewBuilder
-    private var saveStatus: some View {
-        switch store.saveState {
-        case .saved:
-            Label("Saved", systemImage: "checkmark.circle.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(themeColor(theme.accent))
-        case .error:
-            Label(store.saveError ?? "Couldn't save — try again.", systemImage: "exclamationmark.triangle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(themeColor(theme.error))
-                .fixedSize(horizontal: false, vertical: true)
-        case .saving:
-            Label("Saving…", systemImage: "arrow.triangle.2.circlepath")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(themeColor(theme.muted))
-        case .idle:
-            EmptyView()
-        }
-    }
+
 
     private func detail(for mode: CarChargingMode) -> String {
         if mode == .matchHomeLoad, let houseLoadW {
@@ -692,7 +712,7 @@ private struct CarScheduleCard: View {
     }
 
     private var subtitle: String {
-        let count = store.schedule.enabledDayCount
+        let count = store.draftSchedule.enabledDayCount
         if count == 0 {
             return String(localized: "Enable a day and set the minimum charge at departure.")
         }
@@ -705,7 +725,7 @@ private struct CarScheduleRow: View {
     let day: String
     let theme: EMSTheme
 
-    private var value: CarScheduleDay { store.schedule[day] }
+    private var value: CarScheduleDay { store.draftSchedule[day] }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -716,7 +736,7 @@ private struct CarScheduleRow: View {
                 Spacer(minLength: 8)
                 Toggle("", isOn: Binding(
                     get: { value.enabled },
-                    set: { next in Task { await store.updateScheduleDay(day) { $0.enabled = next } } }
+                    set: { next in store.editDay(day) { $0.enabled = next } }
                 ))
                 .labelsHidden()
                 .tint(themeColor(theme.accent))
@@ -727,7 +747,7 @@ private struct CarScheduleRow: View {
                 Stepper(
                     value: Binding(
                         get: { value.minPct },
-                        set: { next in Task { await store.updateScheduleDay(day) { $0.minPct = next } } }
+                        set: { next in store.editDay(day) { $0.minPct = next } }
                     ),
                     in: 0 ... 100,
                     step: 5
@@ -748,7 +768,7 @@ private struct CarScheduleRow: View {
                         get: { CarScheduleTime.toDate(value.readyBy) },
                         set: { next in
                             let hhmm = CarScheduleTime.toString(next)
-                            Task { await store.updateScheduleDay(day) { $0.readyBy = hhmm } }
+                            store.editDay(day) { $0.readyBy = hhmm }
                         }
                     ),
                     displayedComponents: .hourAndMinute
@@ -1424,16 +1444,40 @@ private struct RideCard: View {
         .padding(16).residentPanel(theme, prominent: true)
     }
 
+    @ViewBuilder private var departurePreview: some View {
+        if scenario.active {
+            Text(goalText("Oorspronkelijk vertrek · ", "Original departure · ") + time(journey.recommended.readyBy))
+                .font(.subheadline)
+            if car.parallel?.declared == true {
+                Text(goalText("Je echte vertrek wijzig je in Tibber.", "Change your actual departure in Tibber.")).font(.footnote)
+            }
+            Button(goalText("Terug naar mijn plan", "Back to my plan")) {
+                scenario = RideScenario()
+                selection = "now"
+            }.frame(minHeight: 44).accessibilityIdentifier("car.preview.reset")
+        } else if journey.simulation == true, journey.earlierSupported == true,
+                  !compare, journey.recommended.status != "met",
+                  let departure = ISOTimestamp.parse(journey.recommended.readyBy),
+                  departure.timeIntervalSinceNow > 3600 {
+            Button(goalText("Bekijk een uur eerder vertrek", "Preview leaving an hour earlier")) {
+                guard departure.timeIntervalSinceNow > 3600 else { return }
+                selection = "now"
+                scenario = RideScenario(earlier: 60)
+            }.frame(minHeight: 44).accessibilityIdentifier("car.preview.earlier")
+        }
+    }
+
     private var tripHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             let model = [car.car?.brand, car.car?.model].compactMap { $0 }.joined(separator: " ")
             Label((model.isEmpty ? "" : model + " · ") + connection + " · " + (car.parallel?.declared == true
-                ? goalText("Tibber ingesteld · EMS rekent mee", "Tibber selected · EMS simulates")
+                ? goalText("Tibber regelt het laden", "Tibber controls charging")
                 : String(localized: "Advice only")), systemImage: "bolt.car")
                 .font(.subheadline)
             Text((scenario.active || compare ? goalText("Voorbeeld · ", "Preview · ") : "") + title)
                 .font(.title2.bold()).accessibilityIdentifier("car.trip")
             Text(String(localized: "Departure") + " · " + time(option.readyBy) + goalText(" · doel ", " · target ") + pct(option.targetPct)).font(.subheadline)
+            departurePreview
             if !scenario.active, !compare, car.departureState == .planned, let finish = option.finishAt {
                 Text(goalText("EMS verwacht het doel rond ", "EMS estimates completion around ") + time(finish)).font(.footnote)
             }
@@ -1795,7 +1839,7 @@ private struct CarComparisonPanel: View {
                 VStack(alignment: .leading) { heading; toggle }
             }
             if data.declared {
-                Text(goalText("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates"))
+                Text(goalText("Tibber regelt het laden","Tibber controls charging"))
                     .font(.footnote).foregroundStyle(.secondary)
                 TrialChoices(labels: [goalText("Terugblik","History"), goalText("Proefplan","Trial plan"),
                                       goalText("Meetgegevens","Readings")], selection: $standalone)
@@ -2008,7 +2052,7 @@ private struct CarComparisonPanel: View {
         let planned = rows.compactMap { $0.plannedEur }.reduce(0, +)
         let diff = ((measured - planned) * 100).rounded() / 100
         let peak = min(measured, planned) < 0 ? 0 : max(measured, planned)
-        let direction = diff > 0 ? goalText("lager met EMS", "less with EMS") : goalText("hoger met EMS", "more with EMS")
+        let direction = diff > 0 ? goalText("lager in het proefplan", "lower in the trial plan") : goalText("hoger in het proefplan", "higher in the trial plan")
         return VStack(alignment: .leading, spacing: 12) {
             Text(goalText("Simulatie · ", "Simulation · ") + (diff == 0 ? goalText("Gelijke kosten", "Same cost")
                 : abs(diff).formatted(.currency(code: "EUR")) + " " + direction)).font(.title2.bold())
@@ -2021,8 +2065,8 @@ private struct CarComparisonPanel: View {
             } else {
                 let wins = rows.filter { ($0.measuredEur ?? 0) > ($0.plannedEur ?? 0) }.count
                 Text(goalText("EMS goedkoper bij ", "EMS cheaper for ") + "\(wins) / \(rows.count)" + goalText(" vertrekken", " departures"))
-                track(goalText("Gemeten laadpatroon", "Measured charging"), measured, peak, .blue)
-                track(goalText("EMS · simulatie", "EMS · simulation"), planned, peak, .mint)
+                track(goalText("Gemeten", "Measured"), measured, peak, .blue)
+                track(goalText("Proefplan", "Trial plan"), planned, peak, .mint)
             }
             DisclosureGroup(goalText("Hoe berekend?", "How is this calculated?")) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -2037,10 +2081,10 @@ private struct CarComparisonPanel: View {
                         if let a = s.measuredKwh, let b = s.plannedKwh {
                             Text(goalText("Vergelijkingsbasis", "Compared volume") + " · " + amount(min(a,b)))
                         }
-                        Text("Tibber · " + amount(s.measuredKwh) + " · ☀ " + amount(s.measuredSolar))
-                        Text("EMS · " + amount(s.plannedKwh) + " · ☀ " + amount(s.plannedSolar))
+                        Text(goalText("Gemeten · ","Measured · ") + amount(s.measuredKwh) + " · ☀ " + amount(s.measuredSolar))
+                        Text(goalText("Proefplan · ","Trial plan · ") + amount(s.plannedKwh) + " · ☀ " + amount(s.plannedSolar))
                         if let a = s.measuredStart, let b = s.plannedStart {
-                            Text("Start · Tibber " + time(a) + " · EMS " + time(b))
+                            Text(goalText("Start · Gemeten ","Start · Measured ") + time(a) + goalText(" · Proefplan "," · Trial plan ") + time(b))
                         }
                     }
                 }.font(.footnote)
@@ -2338,16 +2382,16 @@ private struct TrialMoments: View {
                     .foregroundStyle(.secondary)
             }
             if let a = row.measuredWindows, let b = row.plannedWindows {
-                TrialLane(name: "Tibber", color: .blue, start: start, end: row.departure, windows: a, time: time)
-                TrialLane(name: "EMS", color: .mint, start: start, end: row.departure, windows: b, time: time)
+                TrialLane(name: goalText("Gemeten","Measured"), color: .blue, start: start, end: row.departure, windows: a, time: time)
+                TrialLane(name: goalText("Proefplan","Trial plan"), color: .mint, start: start, end: row.departure, windows: b, time: time)
                 Text(time(start) + " – " + time(row.departure)).foregroundStyle(.secondary)
                 if (a+b).contains(where: { $0.solar }) {
                     Label(goalText("Volledig op eigen zon","Entirely solar"), systemImage: "sun.max.fill")
                         .foregroundStyle(.orange)
                 }
             }
-            measurement("Tibber", row.measuredStart, row.measuredSolar, row.measuredEur)
-            measurement("EMS", row.plannedStart, row.plannedSolar, row.plannedEur)
+            measurement(goalText("Gemeten","Measured"), row.measuredStart, row.measuredSolar, row.measuredEur)
+            measurement(goalText("Proefplan","Trial plan"), row.plannedStart, row.plannedSolar, row.plannedEur)
             TrialChoices(labels: [goalText("Waarom","Why"),goalText("Tijden","Times"),goalText("Kosten","Costs")],
                          selection: $focus)
             explanation.foregroundStyle(.secondary)
@@ -2362,8 +2406,8 @@ private struct TrialMoments: View {
     }
     @ViewBuilder private var explanation: some View {
         if focus == 1 {
-            Text("Tibber · " + (row.measuredWindows.map { trialPeriods($0,time) } ?? "—"))
-            Text("EMS · " + (row.plannedWindows.map { trialPeriods($0,time) } ?? "—"))
+            Text(goalText("Gemeten · ","Measured · ") + (row.measuredWindows.map { trialPeriods($0,time) } ?? "—"))
+            Text(goalText("Proefplan · ","Trial plan · ") + (row.plannedWindows.map { trialPeriods($0,time) } ?? "—"))
         } else if focus == 2 {
             Text(goalText("Dezelfde kwartierprijzen en hetzelfde verbruik in huis. Alleen het laadmoment verandert.",
                           "Same quarter-hour prices and household demand. Only the charging times change."))
@@ -2392,7 +2436,7 @@ private struct TrialPreview: View {
     }
     @ViewBuilder private func scenario(_ s: CarComparison.Scenario) -> some View {
         Text(goalText("Zo zou EMS laden","How EMS would charge")).font(.headline)
-        TrialLane(name: "EMS", color: .mint, start: plan.start, end: plan.departure, windows: s.windows, time: time)
+        TrialLane(name: goalText("Proefplan","Trial plan"), color: .mint, start: plan.start, end: plan.departure, windows: s.windows, time: time)
         Text(trialPeriods(s.windows,time)).font(.footnote)
         LabeledContent(goalText("Eigen zon","Solar"), value: amount(s.solarKwh))
         LabeledContent(goalText("Net","Grid"), value: amount(s.gridKwh))
@@ -2604,7 +2648,7 @@ private struct TrialHistoryList: View {
         }
         if actual == plan { return goalText("Gelijk", "Equal") }
         let amount = abs(actual - plan).formatted(.currency(code: "EUR"))
-        return goalText("Simulatie · ", "Simulation · ") + amount + " · " + (actual > plan ? goalText("lager met EMS", "less with EMS") : goalText("hoger met EMS", "more with EMS"))
+        return goalText("Simulatie · ", "Simulation · ") + amount + " · " + (actual > plan ? goalText("lager in het proefplan", "lower in the trial plan") : goalText("hoger in het proefplan", "higher in the trial plan"))
     }
 
     var body: some View {
@@ -2690,7 +2734,7 @@ private struct ChargingReviewView: View {
                 Text(outcome).font(.headline)
                 if let measured = report.measuredCents, let planned = report.plannedCents {
                     LabeledContent(goalText("Vertrekken vergeleken", "Departures compared"), value: String(report.compared))
-                    LabeledContent(goalText("Gemeten laadpatroon", "Measured charging"), value: money(Double(measured)))
+                    LabeledContent(goalText("Gemeten", "Measured"), value: money(Double(measured)))
                     LabeledContent(goalText("EMS-proefplan", "EMS trial plan"), value: money(Double(planned)))
                     Text(goalText("Proefplan goedkoper bij ", "Trial cheaper for ") + String(report.cheaper)
                          + goalText(" · duurder bij ", " · more expensive for ") + String(report.dearer))

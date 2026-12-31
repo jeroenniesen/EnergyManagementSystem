@@ -352,3 +352,14 @@ def test_relay_reminder_requires_the_original_signed_device(tmp_path):
     assert notifier.remind(handle, False, user="1", device="original", binding=binding)
     assert not notifier.remind(handle, True, user="1", device="another", binding=binding)
     assert notifier.remind(handle, True, user="1", device="original", binding=binding)
+
+
+def test_price_hour_keeps_original_offset_after_restart(tmp_path):
+    store = _store(tmp_path)
+    notifier = Notifier(store, {})
+    start = "2026-10-25T02:00:00+01:00"
+    details = dict(price_start=start, dedupe_key="price_opp:2026-10-25")
+    assert asyncio.run(notifier.send("negative_hour", "Price", "Hour", **details))
+    assert asyncio.run(notifier.send("negative_hour", "Price", "Hour", **details)) is None
+    rows = asyncio.run(_store(tmp_path).notifications_between("2000", "2100"))
+    assert [row["price_start"] for row in rows] == [start]

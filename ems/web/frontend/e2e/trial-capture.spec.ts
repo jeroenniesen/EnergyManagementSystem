@@ -79,7 +79,7 @@ test("the car history and week agree when the last reading is below an earlier h
   await expect(history).toContainText("Laatste meting onder doel");
   await expect(history).toContainText("Eerst bevestigd");
   await history.getByRole("button",{name:/Bekijk in de week/}).click();
-  const week=page.getByRole("dialog",{name:"Je week in detail"});
+  const week=page.getByRole("dialog",{name:"Week tot vertrek"});
   await expect(week).toContainText("0/1 zichtbare vertrekken op tijd bevestigd");
   await expect(week).toContainText("Laatste meting onder doel");
   await expect(week).toContainText("Geen kostenvergelijking");

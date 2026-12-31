@@ -2,11 +2,13 @@
 // (the backend grounds every answer + guards against invented numbers). Off unless AI is enabled.
 import { useEffect, useRef, useState } from "react";
 
-import { useI18n } from "./i18n";
+import { useI18n, locale } from "./i18n";
 import { apiFetch } from "./auth";
 
 type Msg = { role: "you" | "assistant"; text: string; source?: string };
-type Faq = { key: string; question: string; answer: string };
+type Faq = { key: string; question: string; answer: string; question_nl?: string; answer_nl?: string };
+
+const euro = (value:number|null)=>value==null?"—":value.toLocaleString(locale(),{style:"currency",currency:"EUR"});
 
 const SUGGESTIONS = [
   "Why isn't the battery charging right now?",
@@ -14,7 +16,7 @@ const SUGGESTIONS = [
   "How much am I saving today?",
 ];
 
-export function ChatPanel({ canOperate = true, openDay, weekAnswer }: { weekAnswer?: string; canOperate?: boolean; openDay?: () => void } = {}) {
+export function ChatPanel({ canOperate = true, openDay, weekAnswer }: { weekAnswer?: import("./RecentWeek").Day; canOperate?: boolean; openDay?: () => void } = {}) {
   const nl = useI18n().lang === "nl";
   const suggestions = nl ? [
     "Waarom laadt de batterij nu niet?",
@@ -85,13 +87,20 @@ export function ChatPanel({ canOperate = true, openDay, weekAnswer }: { weekAnsw
 
       {weekAnswer && <div className="day-panel">
         <b>{nl?"Waar komt mijn besparing vandaan?":"Where do my savings come from?"}</b>
-        <p>{weekAnswer}</p>
+        <p>{new Date(weekAnswer.day+"T12:00:00").toLocaleDateString(locale(),{dateStyle:"medium"})} · {" "}
+          {weekAnswer.has_data && weekAnswer.saved_eur!=null ? <>
+            {euro(weekAnswer.saved_eur)} {weekAnswer.provisional && (nl?"(voorlopig)":"(provisional)")}<br/>
+            {nl?"Zonder batterij":"Without battery"} {euro(weekAnswer.baseline_cost_eur)} − {" "}
+            {nl?"netkosten":"grid costs"} {euro(weekAnswer.grid_cost_eur)} − {" "}
+            {nl?"slijtage":"wear"} {euro(weekAnswer.battery_cost_eur)}
+          </> : nl?"Geen bedrag beschikbaar.":"No amount available."}
+        </p>
         <p>{nl?"EMS vergelijkt dezelfde woning met en zonder batterij. De kosten van het net en slijtage gaan van de geschatte kosten zonder batterij af.":
           "EMS compares the same home with and without the battery. Grid costs and wear are subtracted from the estimate without the battery."}</p>
       </div>}
       {openDay && <div className="personal-links">
         <button type="button" className="btn-ghost" onClick={openDay}>
-          {nl ? "Waarom kiest EMS hiervoor?" : "Why did EMS choose this?"} ›
+          {weekAnswer ? (nl?"Terug naar mijn week":"Back to my week") : (nl ? "Waarom kiest EMS hiervoor?" : "Why did EMS choose this?")} ›
         </button>
       </div>}
       {/* FAQ is interior chat-card content (not a density island; subordinate budget 0). */}
@@ -109,11 +118,11 @@ export function ChatPanel({ canOperate = true, openDay, weekAnswer }: { weekAnsw
                 aria-expanded={openFaq === f.key}
                 onClick={() => setOpenFaq(openFaq === f.key ? null : f.key)}
               >
-                {f.question}
+                {nl ? f.question_nl ?? f.question : f.question}
               </button>
               {openFaq === f.key && (
                 <p className="faq-answer" data-testid={`faq-answer-${f.key}`}>
-                  {f.answer}
+                  {nl ? f.answer_nl ?? f.answer : f.answer}
                 </p>
               )}
             </div>

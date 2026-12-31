@@ -245,8 +245,9 @@ export default function WeekReview({departure,zone,close}:{departure?:string;zon
       .catch(()=>{if(!req.signal.aborted)set(null)});
     return ()=>req.abort();
   },[attempt,departure,zone]);
-  return <dialog className="week-review" ref={ref} aria-label={tr("Je week in detail","Your week in detail")} onCancel={close}>
-    <header><b>{tr("Je week in detail","Your week in detail")}</b><button type="button" onClick={close}>{tr("Sluiten","Close")}</button></header>
+  const heading=departure?tr("Week tot vertrek","Week ending at departure"):tr("Laatste 7 dagen","Last 7 days");
+  return <dialog className="week-review" ref={ref} aria-label={heading} onCancel={close}>
+    <header><b>{heading}</b><button type="button" onClick={close}>{tr("Sluiten","Close")}</button></header>
     {data===undefined?<p role="status">{tr("Week ophalen…","Loading week…")}</p>:data===null?
       <button type="button" onClick={()=>retry(n=>n+1)}>{tr("Week niet beschikbaar. Opnieuw proberen","Week unavailable. Retry")}</button>:
       <WeekContent data={data} departure={departure}/>}

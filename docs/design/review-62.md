@@ -2,7 +2,7 @@
 
 31 december 2026 · [Interactief ontwerp](ems-eenvoud.html) · [Werkpakketten](../phase-62.md) · [Vorige review](review-61.md)
 
-**Advies** · Begin de bouw met de route van Vandaag naar Auto. In die route heeft verwarring de grootste gevolgen. De bewoner moet het verschil tussen een vroegere rit bekijken en de vertrektijd echt wijzigen al vóór de tik begrijpen. Toets dat met bewoners voordat de release wordt vrijgegeven.
+**Ontwerpkeuze** · De route van Vandaag naar Auto heeft voorrang. In die route heeft verwarring de grootste gevolgen. De bewoner moet het verschil tussen een vroegere rit bekijken en de vertrektijd echt wijzigen al vóór de tik begrijpen. Toets dat met bewoners voordat de release wordt vrijgegeven.
 
 ## UI/UX en visueel ontwerp
 
@@ -33,3 +33,25 @@ Aanvullende klikproeven in het Nederlands controleerden de verkenning en terugwe
 Voer na installatie van de frontendafhankelijkheden en Playwright Chromium vanuit de projectmap `node docs/design/check-eenvoud.cjs` uit. Geef desgewenst als argument een nieuw HTML-bestand mee voor een zelfstandige kopie. De controle staat los van de releasestraat.
 
 Open blijven onder meer echte gegevens, uitval en herstel, gewijzigde rechten, links vanuit pushberichten, native iOS Release, hardware en scharnier, VoiceOver en de gebruiksproef. Boek- en tafelstand zijn gesimuleerde indelingen. Het prototype toont geen volledige app en doet geen uitspraak over de nauwkeurigheid van de energieplanning.
+
+## Controle van de implementatie
+
+31 december 2026 · Lokale versie voor web, iPhone en Duo. Onderstaande beoordeling is een expertinspectie met voorbeeldgegevens en geautomatiseerde tests. Er zijn nog geen bewoners geobserveerd.
+
+### UI en interactie
+
+- **Vandaag en Mijn dag** · Het huis blijft herkenbaar. Een dreigend tekort bij vertrek gaat voor een vrijblijvende tip. Gisteren en Vandaag kiezen de datum. Energieplan heeft een eigen ingang. Bij een overstap vanuit de grafiek blijft het gekozen tijdstip leidend. Ontbreekt het tijdvak, dan legt de app dat uit.
+- **Auto** · Bij eerder vertrekken blijft de oorspronkelijke tijd zichtbaar. Teruggaan herstelt het plan. Conceptwijzigingen in het laadadvies en weekschema hebben een eigen opslagmoment. Een fout bij opslaan laat de invoer staan. De hoofdschakelaar werkt direct.
+- **Inzichten en Assistent** · Kalenderweek, laatste zeven dagen en de laadproef over 28 dagen hebben elk hun eigen periode. De terugweg uit uitleg behoudt de gekozen dag. Een nieuwe melding over negatieve prijzen bewaart de starttijd inclusief tijdzone. Oude meldingen zonder tijdvak kunnen minder precies zijn.
+
+### Vanuit de bewoner
+
+De belangrijkste vraag bij vertrek is of ik nog iets moet doen. Ik zie wie het laden regelt, welk doel geldt en wat EMS verwacht. Bij een oude meting vervalt de verwachting. Eerder vertrek verkennen verstuurt geen wijziging naar Tibber. Bij een verlopen prijsbericht kan ik het eerdere advies teruglezen zonder een nieuwe oproep om nu stroom te gebruiken. Bij de praktijkproef verdienen twee misverstanden extra aandacht. Ziet een bewoner het verschil tussen voorbeeld en opdracht? En begrijpt die dat een berekend prijsverschil geen uitbetaling is?
+
+### Uitgevoerde controles
+
+- Webproductiebouw en 458 unittests geslaagd. Gerichte Chromium-proef op afroep met 97 geslaagde controles, plus een aparte dashboardproef. Onder meer toetsenbord, smalle en brede vensters, fout bij opslaan, vertrek verkennen zonder schrijfopdracht, uitleg en terugkeer en verlopen berichten. Visuele inspectie op 390 en 1280 px. De bouw meldt nog grote bundels.
+- 317 XCTest- en 38 Swift Testing-tests geslaagd. Simulatorcontroles in Debug met voorbeeldhuishouden, geselecteerde tijd, gewijzigde schermindeling en uitgeschakeld advies. In Release op de Duo zijn de dagpagina’s, het plan en meldingen gecontroleerd. De brede koude start is apart beproefd op een Pro Max. De Duo-simulator bood bij draaien soms alleen een smal venster.
+- Gerichte backendtests voor onder meer daggegevens, meldingen, uitleg en weektotalen. De browserproef blijft buiten de standaardrelease.
+
+Voor praktijkacceptatie blijven de fysieke vouw en schermstanden, VoiceOver, echte ontvangst en opening van een push en de [bewonersproef](../phase-62.md) open. De zelfstandige slagingsgraad is nog onbekend.

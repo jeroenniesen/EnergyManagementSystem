@@ -141,7 +141,7 @@ struct SmartChargingDetails: View {
 
     @ViewBuilder private var overview: some View {
         HStack {
-            Text(goalText("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates"))
+            Text(goalText("Tibber regelt het laden","Tibber controls charging"))
                 .font(.footnote).foregroundStyle(.secondary)
             Spacer()
             if data.exportAvailable == true && !stale {

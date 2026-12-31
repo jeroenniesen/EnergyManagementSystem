@@ -102,7 +102,7 @@ Een korte aanwijzing op Vandaag en meer uitleg op de bestaande detailpagina's. [
 <a id="fase-62"></a>
 ## Fase 62 · Eén taak, één herkenbare route
 
-**Voorbereid, 31 december 2026.** De [productreview van fase 61](design/review-61.md) wordt een gezamenlijke ontwerpronde voor web, iPhone en Duo. Voor de volgende uitbreiding toetsen we eerst of een bewoner in vijf seconden ziet wat er gebeurt, wie het regelt en of er actie nodig is. Tibber houdt de laadregie.
+**Lokaal geïmplementeerd, 31 december 2026.** De verbeteringen uit de [productreview van fase 61](design/review-61.md) zijn doorgevoerd op web, iPhone en Duo. De praktijkproef met bewoners en de controle op een fysieke Duo staan nog open. Tibber houdt de laadregie.
 
 [Klikbaar ontwerp](design/ems-eenvoud.html) · [Werkvolgorde en acceptatie](phase-62.md) · [Ontwerpreview](design/review-62.md)
 

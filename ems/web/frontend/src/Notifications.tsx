@@ -22,6 +22,7 @@ export type NotificationItem = {
   read: boolean;
   delivered: string[];
   dedupe_key: string | null;
+  price_start?: string;
 };
 type NotificationsResp = { items: NotificationItem[]; unread: number };
 
@@ -47,9 +48,32 @@ function destination(key: string) {
     case "ev_plug_in":
     case "charge_blocked_by_cap": return {view:"car", label:tr("Bekijk laadplan auto","View car plan")} as const;
     case "ev_charging_expensive": return {view:"insights", label:tr("Bekijk inzichten","View insights")} as const;
-    case "negative_hour":
     case "appliance_tip": return {view:"dashboard", label:tr("Bekijk het advies","View advice")} as const;
   }
+}
+
+export function PriceHour({stamp}: {stamp?:string}) {
+  const start = Date.parse(stamp ?? "");
+  const end = start + 3600000;
+  const [now,tick] = useState(Date.now);
+  useEffect(()=>{
+    if (!Number.isFinite(end) || now >= end) return;
+    const timer = window.setTimeout(()=>tick(Date.now()), Math.min(end-now,60000));
+    return ()=>window.clearTimeout(timer);
+  },[now,end]);
+  const time=(ts:number)=>new Date(ts).toLocaleTimeString(locale(),{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const date=(ts:number)=>new Date(ts).toLocaleDateString(locale(),{day:"numeric",month:"short",year:"numeric"});
+  return <details>
+    <summary className="notif-item-title">{tr("Negatieve stroomprijs","Negative price")}
+      {Number.isFinite(start) && <span className="notif-item-body">{date(start)} · {time(start)} – {date(start)!==date(end)&&date(end)+" "}{time(end)}
+        {now>=end && tr(" · Dit uur is voorbij"," · This hour has passed")}</span>}
+    </summary>
+    {Number.isFinite(start)?<>
+      <small>{tr("Lokale tijd op dit toestel","Local time on this device")}</small>
+      {Array.from({length:4},(_,i)=><div key={i}>{time(start+i*900000)} – {time(start+(i+1)*900000)}</div>)}
+      {now<end&&<p>{tr("In dit uur ligt de stroomprijs inclusief kosten onder nul.","The price including fees is below zero during this hour.")}</p>}
+    </>:<span>{tr("Oorspronkelijk tijdvak niet beschikbaar.","Original time unavailable.")}</span>}
+  </details>;
 }
 
 export function NotificationBell({ canOperate = true, onSelect }: {
@@ -164,8 +188,10 @@ export function NotificationBell({ canOperate = true, onSelect }: {
                   className={`notif-item${n.read ? "" : " notif-unread"}`}
                   data-testid={`notif-item-${n.id}`}
                 >
-                  <span className="notif-item-title">{n.title}</span>
-                  <span className="notif-item-body">{n.body}</span>
+                  {n.key==="negative_hour"?<PriceHour stamp={n.price_start}/>:<>
+                    <span className="notif-item-title">{n.title}</span>
+                    <span className="notif-item-body">{n.body}</span>
+                  </>}
                   {n.key === "ev_tibber_link" && <a className="notif-preferences" href="#manage/settings/ev"
                     onClick={() => setOpen(false)}>{tr("Tibber-koppeling bekijken", "View Tibber connection")} ›</a>}
                   {target && <a className="notif-preferences" href={"#" + target.view}

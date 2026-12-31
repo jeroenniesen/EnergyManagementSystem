@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
-import { RecentWeek } from "./RecentWeek";
+import { RecentWeek, type Day as WeekDay } from "./RecentWeek";
 import { GoalProgress, type Progress } from "./GoalProgress";
 import "./batteryDay.css";
 import { HouseholdPlan, type Trial } from "./HouseholdPlan";
@@ -146,7 +146,7 @@ function Story({day, today, live}: {day: Day; today:()=>void; live:string}) {
     <section className="bd-body">
       <div className="bd-between">
         <b>{day.now===minute?tr("Nu","Now"):phase(point.kind)} · {point.time}</b>
-        {minute!==day.now&&<button onClick={()=>day.now==null?today():pick(day.now)}>{tr("Nu","Now")}</button>}
+        {minute!==day.now&&<button onClick={()=>day.now==null?today():pick(day.now)}>{tr("Terug naar nu","Back to now")}</button>}
       </div>
       <div className="bd-between">
         <div><strong className="bd-soc">{pct(point.soc)}</strong> {price(point.price)}</div>
@@ -155,7 +155,7 @@ function Story({day, today, live}: {day: Day; today:()=>void; live:string}) {
           <button aria-label={tr("Volgende keuze","Next decision")} disabled={index+1>=events.length} onClick={()=>choose(index+1)}>›</button>
         </div>
       </div>
-      {day.now===minute&&<div className="bd-live">Live · {live}</div>}
+      {day.now===minute&&<div className="bd-live">{tr("Nu gemeten","Measured now")} · {live}</div>}
       <DayChart day={day} selected={point} pick={pick}/>
       <div className="bd-key"><span>{tr("Gemeten","Measured")}</span>
         {day.now!=null&&<span>{tr("Verwachting","Forecast")}</span>}
@@ -254,12 +254,13 @@ function YesterdayReview({review}:{review:Review}){
   </section>;
 }
 
-export default function BatteryDay({close,live,progress,edit,solar,revision=0,chat}:{
+export default function BatteryDay({close,live,progress,edit,solar,revision=0,chat,initialDay,planTime,startPlan}:{
+  planTime?: number; startPlan?: boolean;
   solar?:Solar;
-  chat?:(answer:string)=>void;close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
+  initialDay?:string;chat?:(answer:WeekDay)=>void;close?:()=>void;live:string;progress?:Progress|null;edit?:()=>void;revision?:number;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
-  const [page,setPage]=useState<"today"|"yesterday"|"plan">("today");
+  const [page,setPage]=useState<"today"|"yesterday"|"plan">(startPlan?"plan":"today");
   const yesterday=page==="yesterday";
   const [loaded,setLoaded]=useState<{day:Day;yesterday:boolean}|null>(null);
   const day=loaded?.yesterday===yesterday ? loaded.day : null;
@@ -303,23 +304,25 @@ export default function BatteryDay({close,live,progress,edit,solar,revision=0,ch
       <div className="bd-switch bd-pages" role="group" aria-label={tr("Dagweergave","Day view")}>
         <button aria-pressed={yesterday} onClick={()=>setPage("yesterday")}>{tr("Gisteren","Yesterday")}</button>
         <button aria-pressed={page==="today"} onClick={()=>setPage("today")}>{tr("Vandaag","Today")}</button>
-        <button aria-pressed={page==="plan"} onClick={()=>setPage("plan")}>{tr("Energieplan","Energy plan")}</button>
       </div>
+      <button className="bd-plan" aria-pressed={page==="plan"} onClick={()=>setPage("plan")}>
+        <Icon name="planner"/>{tr("Energieplan","Energy plan")}
+      </button>
       <button onClick={()=>retry(n=>n+1)} aria-label={tr("Vernieuwen","Refresh")}>↻</button>
       {close && <button onClick={close} aria-label={tr("Sluiten","Close")}><Icon name="cross"/></button>}
     </header>
     {page==="plan" ? (!error && !day ? <p role="status">{tr("Laden…","Loading…")}</p> :
       !error && trial && Array.isArray(trial.plans) && trial.plans.length>0 &&
       trial.plans.every(p=>Array.isArray(p?.events)&&p.events.length)
-        ? <HouseholdPlan trial={trial} unavailable={unavailable}/> : unavailable) : <>
+        ? <HouseholdPlan initialTime={planTime} trial={trial} unavailable={unavailable}/> : unavailable) : <>
     {!close && !error && yesterday && day?.review && <YesterdayReview review={day.review}/>}
     {!close && !yesterday && edit && <div className="personal-links">
       {progress && <GoalProgress p={progress} edit={edit}/>}
       <button onClick={edit}>{tr("Batterij bedienen","Control battery")}</button>
     </div>}
-    {!close && !yesterday && chat && <RecentWeek pattern={day?.pattern} chat={chat}/>}
     {error?<p role="alert">{tr("Dagverloop niet beschikbaar. Controleer je verbinding en de versie van EMS.","Day unavailable. Check your connection and EMS version.")}</p>:
       day?<Story key={day.date} day={day} live={live} today={()=>setPage("today")}/>:<p role="status">{tr("Laden…","Loading…")}</p>}
+    {!close && !yesterday && chat && <RecentWeek initialDay={initialDay} pattern={day?.pattern} chat={chat}/>}
     {!close && !error && day && <DayInsights day={day} solar={yesterday ? null : solar}/>}
     </>}
   </>;

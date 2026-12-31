@@ -12,7 +12,7 @@ test("gaps are excluded, negative costs don't produce negative bar widths",()=>{
   const valid = {departure:"2026-12-19T13:00:00Z",target:80,reason:null,measured_eur:-1,planned_eur:2,
     measured_kwh:10,planned_kwh:10,measured_solar:2,planned_solar:3,planned_start:null,measured_start:null};
   const text=render({...config,sessions:[valid,{...valid,departure:"2026-12-20T13:00:00Z",measured_eur:40,reason:"gap"}]});
-  expect(text).toContain("more with EMS");
+  expect(text).toContain("higher in the trial plan");
   expect(text).toContain("1 excluded");
   expect(text).not.toContain("trial-track");
   const sessions = [valid, {...valid,departure:"2026-12-20T13:00:00Z",measured_eur:40,reason:"gap"},
@@ -22,13 +22,13 @@ test("gaps are excluded, negative costs don't produce negative bar widths",()=>{
   }}/>);
   expect(summary).toContain("0 / 1 departures");
   expect(summary).toContain("2 excluded");
-  expect(summary).toContain("more with EMS");
+  expect(summary).toContain("higher in the trial plan");
 });
 test("clear distinction between declaration and connection",()=>{
   setLangForTests("nl");
   expect(render({...config,declared:false})).toContain("Bevestig dit");
   expect(render({...config,needs_read_only:true})).toContain("Alleen lezen");
-  expect(render(config)).not.toContain("lager met EMS");
+  expect(render(config)).not.toContain("lager in het proefplan");
 });
 test("profile counts sessions separately and filters out unrelated or old departures",()=>{
   setLangForTests("en");
@@ -120,7 +120,7 @@ test("the summary labels the estimate, the departures list never assigns a Tibbe
   }}/>);
   expect(html).toContain("Simulatie");
   expect(html).toContain("Vertrekken tonen");
-  expect(html).toContain("hoger met EMS");
+  expect(html).toContain("hoger in het proefplan");
   expect(html).not.toContain("Tibber goedkoper");
   expect(html).toContain("EMS neemt het laden niet automatisch over");
 });

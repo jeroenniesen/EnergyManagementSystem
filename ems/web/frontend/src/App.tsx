@@ -656,7 +656,7 @@ export function App() {
   const [gridCostToday, setGridCostToday] = useState<number | null>(null);
   // "Jouw zet vandaag": cheapest window for a flexible appliance run (advice only).
   const todaysMove = useTodaysMove();
-  const [weekAnswer,setWeekAnswer] = useState("");
+  const [weekAnswer,setWeekAnswer] = useState<import("./RecentWeek").Day>();
   const prices = usePrices();
   const personal = usePersonalAdvice(prices?.personal_day);
   const usageToday = useUsageToday();
@@ -674,7 +674,7 @@ export function App() {
   const [lastReachableAt, setLastReachableAt] = useState<number | null>(null);
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
   const view = route.view;
-  useEffect(()=>{ if(view!=="chat" && view!=="day")setWeekAnswer(""); },[view]);
+  useEffect(()=>{ if(view!=="chat" && view!=="day")setWeekAnswer(undefined); },[view]);
   // Insights owns its selected period. Do not poll Today's monthly summary in parallel.
   const money = useMoneySummary(view === "dashboard" && !!auth?.authenticated);
   const manageTab = route.tab;
@@ -683,6 +683,14 @@ export function App() {
     : view === "setup" ? "manage"
     : view === "manage" && manageTab === "audit" ? "day" : view;
   const [guide, setGuide] = useState<GuidePage | null>(null);
+  const carDraft = useRef(false);
+  const markDraft = useCallback((dirty:boolean)=>{carDraft.current=dirty},[]);
+  const mayLeaveCar = (destination:ViewName) => {
+    if (!carDraft.current || destination==="car") return true;
+    if (!window.confirm(tr("Je wijzigingen bij Auto verwerpen?", "Discard your changes in Car?"))) return false;
+    carDraft.current=false;
+    return true;
+  };
   const [carSummary, setCarSummary] = useState<CarPlanResp | null>(null);
   const nextTrip = !error && carSummary?.enabled && !carSummary.skip_today?.active && !carSummary.needs_anchor && !carSummary.paused_for_away && carSummary.soc && !carSummary.soc.stale
     ? carSummary.plan?.deadlines[0] : undefined;
@@ -740,7 +748,12 @@ export function App() {
   }, []);
   useEffect(() => {
     const onHash = () => {
-      setRoute(routeFromHash(window.location.hash));
+      const next = routeFromHash(window.location.hash);
+      if (!mayLeaveCar(next.view)) {
+        window.history.replaceState(null,"","#car");
+        return;
+      }
+      setRoute(next);
       setSettingsSection(settingsSectionFromHash(window.location.hash));
     };
     // hashchange covers location.hash writes; popstate covers browser back/forward when the
@@ -803,6 +816,7 @@ export function App() {
   const [insightsPeriod, setInsightsPeriod] = useState<InsightsPeriod>("day");
 
   function navigate(next: ViewName, tab: ManageTab = "settings", section?: string) {
+    if (!mayLeaveCar(next)) return;
     // A link from a low dashboard card must not land halfway down the destination.
     if (next !== view || next === "day") window.scrollTo(0, 0);
     if (next === "day" && view === "day") setDayVisit(v => v + 1);
@@ -1212,6 +1226,9 @@ export function App() {
   // B-57: on demo/mock data, a persistent friendly nudge into real onboarding (Settings opens on
   // the Connection section by default). Dismissible for the session; back on next visit.
   const demoActive = !!home?.simulated && !demoDismissed;
+  const writingChip = liveWritingChip(status, decision?.reason ?? null);
+  const demo = status?.dev_mode === "mock" && writingChip.state !== "yes";
+  const visibleAlerts = alertsData?.alerts.filter(a=>!(demo && a.key==="dry_run_active" && a.severity==="info")) ?? [];
 
   // Auth gate (Task 10). Placed here — AFTER every hook above has already been called
   // unconditionally on every render — rather than at the top of the component: an early return
@@ -1244,7 +1261,7 @@ export function App() {
   // shared-token installs (no role) keep the single-owner behaviour. The server enforces this.
   const canManage = role === null || isAdmin;
   // #314: one chip. Idle tooltip is the latest /api/decision reason; grace copy is separate.
-  const writingChip = liveWritingChip(status, decision?.reason ?? null);
+
 
   // Shown under the time picker, never above it: a line that appears while someone drags through
   // the day would push the house and the picker away from under their finger.
@@ -1271,10 +1288,10 @@ export function App() {
           data-cause={writingChip.cause ?? undefined}
           title={writingChip.title}
         >
-          {writingChip.label}
+          {demo ? tr("Demo · Je bedient geen apparaten","Demo · No device control") : writingChip.label}
         </span>
         {/* B-99: demote redundant "Live sensoren"; keep Demo/mock as attention. */}
-        {status && showTopbarDataSource(status.dev_mode)
+        {!demo && status && showTopbarDataSource(status.dev_mode)
           && !showTopbarDataQuality(alertsData?.data_quality) && (
           <span
             className="badge badge-muted"
@@ -1304,10 +1321,10 @@ export function App() {
       <main className="app-main">
 
       {/* Server alerts only while reachable — never above the unreachable banner as "live". */}
-      {!error && alertsData && alertsData.alerts.length > 0 && (
+      {!error && visibleAlerts.length > 0 && (
         <section className="alerts" data-testid="alerts">
           {/* Sort by severity so a control-blocking issue never sits below a watch-only note. */}
-          {[...alertsData.alerts]
+          {[...visibleAlerts]
             .sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0))
             .map((a) => (
               <div
@@ -1365,6 +1382,12 @@ export function App() {
         </section>
       )}
 
+      {view === "day" && <Suspense fallback={<progress/>}>
+        <PersonalDay initialDay={weekAnswer?.day} chat={answer=>{setWeekAnswer(answer);navigate("chat");}} key={dayVisit} solar={dayStoryStale || error ? null : story?.recent_review?.matched_solar}
+          live={measuredTitle(error ? null : batteryFlow)}
+          progress={dayPlanStale || error ? null : batteryPlan?.graph?.goal_progress}
+          edit={() => setControlOpen(true)} revision={controlRevision}/>
+      </Suspense>}
       {(view === "day" || view === "insights") && (
         <div className="personal-links">
           {view === "insights" && <button className="btn-ghost" onClick={() => navigate("day")}><Icon name="planner"/>{s.nav.day}</button>}
@@ -1375,12 +1398,6 @@ export function App() {
           </>}
         </div>
       )}
-      {view === "day" && <Suspense fallback={<progress/>}>
-        <PersonalDay chat={answer=>{setWeekAnswer(answer);navigate("chat");}} key={dayVisit} solar={dayStoryStale || error ? null : story?.recent_review?.matched_solar}
-          live={measuredTitle(error ? null : batteryFlow)}
-          progress={dayPlanStale || error ? null : batteryPlan?.graph?.goal_progress}
-          edit={() => setControlOpen(true)} revision={controlRevision}/>
-      </Suspense>}
       {view === "dashboard" && !error && <VacationBanner away={away} />}
 
       {(view === "day" || view === "dashboard") && (
@@ -1436,7 +1453,7 @@ export function App() {
                     <span>{s.nav.battery}<small>{status?.soc_pct != null ? batteryPercent(status.soc_pct) + " · " : ""}{controlModeLabel(controlMode)}</small></span>
                     <Icon name="next" />
                   </button>
-                  <button type="button" data-testid="open-car-plan" onClick={() => navigate("car")}>
+                  {!carSummary?.journey?.recommended && <button type="button" data-testid="open-car-plan" onClick={() => navigate("car")}>
                     <Icon name="car" />
                     <span>{s.nav.charging}<small>{nextTrip
                       ? new Date(nextTrip.ready_by).toLocaleString(locale(), {
@@ -1444,7 +1461,7 @@ export function App() {
                         }) + " · ≥" + nextTrip.min_pct + "%"
                       : s.nav.schedule}</small></span>
                     <Icon name="next" />
-                  </button>
+                  </button>}
                 </div>
               )}
               <PriceNow prices={prices} />
@@ -1527,12 +1544,11 @@ export function App() {
                 meter={status} freshness={freshness} preview={preview} goal={goal} chartHere={chartHere}
                 progress={dayPlanStale ? null : batteryPlan?.graph?.goal_progress}
                 editGoal={() => {preview.setPlaying(false); preview.setPicked(null); setControlOpen(true);}}
-                simulated={home.simulated || status.dev_mode !== "live"}/>}
+                simulated={!demo && (home.simulated || status.dev_mode !== "live")}/>}
               {chartHere && previewReason(preview)}
               {demoActive && (
                 <div className="hero-demo-cta" data-testid="demo-cta">
                   <span>
-                    {HOME_HERO.demoLead}{" "}
                     <button
                       type="button"
                       className="hero-demo-link"
@@ -1663,7 +1679,7 @@ export function App() {
       {view === "car" && (
         // Lands on the Car section of Settings (feat/ux-batch-3's "ev" group) rather than just the
         // Settings tab in general — the schedule/picker used to live there.
-        <CarView onOpenSettings={canManage ? () => navigate("manage", "settings", "ev") : undefined}
+        <CarView onDirty={markDraft} onOpenSettings={canManage ? () => navigate("manage", "settings", "ev") : undefined}
           canOperate={canOperate} />
       )}
       </ScreenBoundary>

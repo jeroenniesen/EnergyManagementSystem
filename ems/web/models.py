@@ -239,6 +239,7 @@ class PlanResponse(APIResponseModel):
 
 
 class ReportResponse(APIResponseModel):
+    week_dates: list[str] | None = None
     period: Period | None = None
     window_start: str | None = None
     window_end: str | None = None

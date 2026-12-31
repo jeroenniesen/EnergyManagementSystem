@@ -1,6 +1,6 @@
 # Fase 62 · Eén taak, één herkenbare route
 
-**31 december 2026 · voorbereid voor ontwerpbesluit.** [Open het ontwerp](design/ems-eenvoud.html) · [Aanleiding](design/review-61.md) · [Ontwerpreview](design/review-62.md) · [Roadmap](roadmap-50-59.md#fase-62)
+**31 december 2026 · 62.1 t/m 62.6 lokaal geïmplementeerd, praktijkacceptatie en publicatie staan open.** [Open het ontwerp](design/ems-eenvoud.html) · [Aanleiding](design/review-61.md) · [Ontwerpreview](design/review-62.md) · [Roadmap](roadmap-50-59.md#fase-62)
 
 Een bewoner die voor het slapengaan kijkt, moet binnen vijf seconden kunnen zeggen of de auto klaar lijkt, wie het laden regelt en of er iets nodig is. Op een gewone dag staat het huis centraal. De vijf bestemmingen blijven Vandaag, Mijn dag, Auto, Inzichten en Assistent.
 
@@ -15,7 +15,7 @@ Het prototype gebruikt fictieve gegevens, één rit en vier momenten. Het is een
 
 ## Werkpakketten en acceptatie
 
-Begin met 62.1 en één gedeelde set voorbeeldsituaties. Bouw daarna Vandaag, Mijn dag en Auto als één doorlopende taak. Laat Inzichten en hulp dezelfde definities gebruiken. Toets iedere route op web en iOS voordat de wijzigingen samen worden uitgebracht.
+De tabel beschrijft de beoogde ervaring en de acceptatiecriteria. De [controle van de implementatie](design/review-62.md#controle-van-de-implementatie) onderscheidt de uitgevoerde tests van de resterende praktijkproeven.
 
 | Stap | Ontwerpbesluit | Controle vóór afronding |
 |---|---|---|
@@ -42,4 +42,4 @@ Gebruik bestaande rechten, meetkwaliteit, vervalregels en meldingsdrempels uit [
 - Herhaal de [twee reviews](ontwerpreview.md) op dezelfde daggegevens in beide apps. Test 320 px, breed web, iPhone en Duo dicht en open in beide richtingen, boekstand en tafelstand. Wissel tijdens een taak. Controleer toetsenbord, VoiceOver, grotere tekst, contrast, beperkte beweging en herstel na verbindingsverlies.
 - Controleer de bestaande routes en kostenberekeningen met vaste voorbeelden en echte fouttoestanden. Meet bij verkennen expliciet nul schrijfopdrachten. Herhaal de iOS Release-starttest met gekoppeld huishouden. Voer de browserproef gericht op afroep uit.
 - Laat bewoners zonder hints de vier taken hierboven uitvoeren met toestemming. Noteer per taak het aantal pogingen, zelfstandige successen, tijd en misverstanden. Richtpunt is 90% zelfstandig per toepasselijke taak. Een kritisch misverstand over bediening, vertrek of verdiend geld blokkeert publicatie. Rapporteer aantallen naast percentages.
-- Deze voorbereiding wijzigt geen algoritme, rechten, apparaatinstellingen, relay, Apple Watch of publicatieproces. Een overstap van Tibber naar EMS vraagt een eigen besluit.
+- Deze implementatie wijzigt geen algoritme, rechten, apparaatinstellingen, relay, Apple Watch of publicatieproces. Een overstap van Tibber naar EMS vraagt een eigen besluit.

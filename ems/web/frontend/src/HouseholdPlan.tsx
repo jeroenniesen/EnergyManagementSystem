@@ -78,9 +78,9 @@ function periods(events: Moment[]) {
   return groups;
 }
 
-export function HouseholdPlan({trial,unavailable}:{trial:Trial; unavailable:ReactNode}){
+export function HouseholdPlan({trial,unavailable,initialTime}:{initialTime?:number;trial:Trial; unavailable:ReactNode}){
   const [mode,choose]=useState("economic");
-  const [instant,pick]=useState("");
+  const [instant,pick]=useState(()=>initialTime!=null && Number.isFinite(initialTime)?new Date(initialTime).toISOString():"");
   const [detail,show]=useState<"cost"|"why"|Channel|null>(null);
   const [expired,expire]=useState("");
   useEffect(()=>{
@@ -96,8 +96,9 @@ export function HouseholdPlan({trial,unavailable}:{trial:Trial; unavailable:Reac
   if(!Number.isFinite(age) || age < -60_000 || age >= 600_000 || expired===trial.as_of) return unavailable;
   const plan=trial.plans.find(p=>p.mode===mode)??trial.plans[0];
   const events=plan.events;
-  const selected=events.find(e=>e.at===instant) ??
-    events.find(e=>e.until && Date.parse(e.at)<=Date.parse(instant) && Date.parse(instant)<Date.parse(e.until)) ?? events[0];
+  const match=events.find(e=>Date.parse(e.at)===Date.parse(instant)) ??
+    events.find(e=>e.until && Date.parse(e.at)<=Date.parse(instant) && Date.parse(instant)<Date.parse(e.until));
+  const selected=match ?? events[0];
   const days=events.filter((e,i)=>!i||e.date!==events[i-1].date);
   const flows=projectedFlow(selected);
   const page=events.filter(e=>e.date===selected.date);
@@ -111,6 +112,7 @@ export function HouseholdPlan({trial,unavailable}:{trial:Trial; unavailable:Reac
       <small>{trial.tibber ? tr("Tibber regelt het laden · EMS rekent mee","Tibber controls charging · EMS simulates") : tr("Proefplan · Dit verandert de aansturing niet","Preview · This does not change live control")}</small>
       {trial.plans.length>1&&<button aria-expanded={detail==="cost"} onClick={()=>show(detail==="cost"?null:"cost")}>{tr("Vergelijk","Compare")}</button>}
     </div>
+    {instant && !match && <p role="status">{tr("Dit tijdstip valt buiten het plan. Je ziet het eerste moment.", "This time is outside the plan. Showing its first moment.")}</p>}
     <div className="hp-days" role="group" aria-label={tr("Dag kiezen","Select day")}>
       {days.map(e=><button key={e.date} aria-pressed={e.date===selected.date} onClick={()=>select(e)}>
         {plan.outlook?.days[e.date] ? <span>{e.day}<small>{kwh(plan.outlook.days[e.date].solar+plan.outlook.days[e.date].grid)}</small></span> : e.day}{!plan.outlook && events.some(x=>x.date===e.date&&x.solar_w>0)&&<Icon name="solar"/>}

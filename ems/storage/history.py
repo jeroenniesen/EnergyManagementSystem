@@ -914,6 +914,7 @@ class HistoryStore:
                 "read INTEGER NOT NULL DEFAULT 0, delivered TEXT NOT NULL DEFAULT '[]', "
                 "dedupe_key TEXT)"
             )
+            await self._add_missing_columns(db, "notifications", {"price_start": "TEXT"})
             await db.execute("CREATE INDEX IF NOT EXISTS idx_notifications_ts ON notifications(ts)")
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_notifications_dedupe "
@@ -1635,6 +1636,7 @@ class HistoryStore:
     async def add_notification(
         self, ts: str, key: str, title: str, body: str, *,
         confidence: str | None = None, dedupe_key: str | None = None,
+        price_start: str | None = None,
     ) -> int | None:
         """Append one row to the notification outbox, or return None WITHOUT inserting if
         `dedupe_key` already matches an existing row (sparse by construction — B-20). The caller
@@ -1652,9 +1654,10 @@ class HistoryStore:
                         return None
                 cur = await db.execute(
                     "INSERT INTO notifications "
-                    "(ts, key, title, body, confidence, read, delivered, dedupe_key) "
-                    "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
-                    (ts, key, title, body, confidence, json.dumps(["in_app"]), dedupe_key),
+                    "(ts, key, title, body, confidence, read, delivered, dedupe_key, price_start) "
+                    "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                    (ts, key, title, body, confidence, json.dumps(["in_app"]), dedupe_key,
+                     price_start),
                 )
                 await db.commit()
                 return cur.lastrowid
@@ -1681,12 +1684,15 @@ class HistoryStore:
             async with self._conn() as db:
                 db.row_factory = aiosqlite.Row
                 cur = await db.execute(
-                    "SELECT id, ts, key, title, body, confidence, read, delivered, dedupe_key "
+                    "SELECT id, ts, key, title, body, confidence, read, delivered, dedupe_key, "
+                    "price_start "
                     "FROM notifications WHERE ts >= ? AND ts < ? ORDER BY ts ASC LIMIT ?",
                     (start_iso, end_iso, limit))
                 out = []
                 for r in await cur.fetchall():
                     row = dict(r)
+                    if row["price_start"] is None:
+                        del row["price_start"]
                     row["read"] = bool(row["read"])
                     try:
                         row["delivered"] = json.loads(row["delivered"]) if row["delivered"] else []

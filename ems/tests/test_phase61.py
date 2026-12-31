@@ -95,7 +95,9 @@ def test_negative_hour_only_after_fees_and_with_complete_prices(month, day, coun
         SimpleNamespace(start=first + i * STEP, eur_per_kwh=-0.04 if 40 <= i < 44 else 0.2)
         for i in range(count)
     ]
-    assert negative_window(slots, now, 0.03)["key"] == "negative_hour"
+    notice = negative_window(slots, now, 0.03)
+    assert notice["key"] == "negative_hour"
+    assert notice["price_start"] == slots[40].start.astimezone(SITE).isoformat()
     assert not negative_window(slots, now, 0.04)
     assert not negative_window(slots[:-1], now, 0)
     assert not negative_window(slots, now.replace(hour=21), 0)

@@ -6,9 +6,8 @@ import Observation
 // card) is read from the DashboardStore snapshot's carPlan — a single fetched-every-cycle source —
 // so this store owns only what lives behind GET/POST /api/settings and GET /api/car/sessions.
 //
-// Writes follow the web's immediate-save idiom (Car.tsx): optimistically patch local state, POST
-// only the changed key(s), roll back on failure. This is the app's first settings write; it is
-// audit-logged server-side like every settings change.
+// The master switch applies immediately. Mode, wattage and schedule share a single
+// reversible draft across layouts and tab changes. Never carry it to another installation.
 @MainActor
 @Observable
 public final class CarStore {
@@ -28,7 +27,13 @@ public final class CarStore {
     public private(set) var errorMessage: String?
     public private(set) var isDemo = false
 
-    // Immediate-save feedback for the mode + schedule sections (mirrors Car.tsx's status/error).
+    private var revision = 0
+    private var proposedMode: CarModeSettings?
+    private var proposedSchedule: CarSchedule?
+    public var draftMode: CarModeSettings { proposedMode ?? mode }
+    public var draftSchedule: CarSchedule { proposedSchedule ?? schedule }
+    public var hasDraft: Bool { proposedMode != nil || proposedSchedule != nil }
+
     public private(set) var saveState: SaveState = .idle
     public private(set) var saveError: String?
 
@@ -42,7 +47,8 @@ public final class CarStore {
     }
 
     public func refresh() async {
-        guard let client else { return }
+        guard let client, saveState != .saving else { return }
+        let requested = revision
 
         isLoading = true
         defer { isLoading = false }
@@ -52,7 +58,13 @@ public final class CarStore {
         do {
             let values = try await client.fetchSettings()
             let nextSessions = (try? await sessionsResult)?.sessions ?? []
-            guard key == serverKey, !Task.isCancelled else { return }
+            guard key == serverKey, requested == revision, !Task.isCancelled else { return }
+            // Keep the baseline paired with the draft during background refreshes.
+            if hasDraft {
+                sessions = nextSessions
+                errorMessage = nil
+                return
+            }
             mode = CarModeSettings.from(values: values)
             if let raw = values[CarSchedule.scheduleKey]?.string {
                 schedule = CarSchedule.parse(raw)
@@ -66,12 +78,12 @@ public final class CarStore {
             loaded = true
         } catch RemoteAccessFailure.notAvailableAway {
             let nextSessions = (try? await sessionsResult)?.sessions ?? []
-            guard key == serverKey, !Task.isCancelled else { return }
+            guard key == serverKey, requested == revision, !Task.isCancelled else { return }
             sessions = nextSessions
             errorMessage = RemoteAccessFailure.notAvailableAway.errorDescription
             loaded = true
         } catch {
-            guard key == serverKey, !Task.isCancelled else { return }
+            guard key == serverKey, requested == revision, !Task.isCancelled else { return }
             errorMessage = emsFailureMessage(error)
         }
     }
@@ -83,6 +95,9 @@ public final class CarStore {
         serverKey = nextKey
         isDemo = false
         if changed {
+            revision += 1
+            proposedMode = nil
+            proposedSchedule = nil
             mode = .default
             schedule = .default
             sessions = []
@@ -95,6 +110,9 @@ public final class CarStore {
 
     // Populate from coded demo fixtures (EMS_UI_DEMO=1) — no server to read/write.
     public func setDemo() {
+        revision += 1
+        proposedMode = nil
+        proposedSchedule = nil
         client = nil
         serverKey = "demo"
         isDemo = true
@@ -110,6 +128,7 @@ public final class CarStore {
     // MARK: - Writes (optimistic patch → POST changed keys → roll back on failure)
 
     public func setHoldEnabled(_ next: Bool) async {
+        guard saveState != .saving, proposedMode == nil else { return }
         let previous = mode
         mode.holdEnabled = next
         await save([CarModeSettings.holdKey: .bool(next)], rollback: previous)
@@ -143,6 +162,54 @@ public final class CarStore {
         await save([CarSchedule.scheduleKey: .string(schedule.jsonString())], rollbackSchedule: previous)
     }
 
+    public func editMode(_ next: CarChargingMode, watts: Int? = nil) {
+        guard saveState != .saving else { return }
+        var value = draftMode
+        value.mode = next
+        if next != .staticDischarge { value.dischargeW = mode.dischargeW }
+        if let watts { value.dischargeW = CarModeSettings.clampWatts(watts) }
+        proposedMode = value == mode ? nil : value
+        saveState = .idle
+    }
+
+    public func editDay(_ day: String, _ patch: (inout CarScheduleDay) -> Void) {
+        guard saveState != .saving else { return }
+        let value = draftSchedule.settingDay(day, patch)
+        proposedSchedule = value == schedule ? nil : value
+        saveState = .idle
+    }
+
+    public func discardDraft() {
+        guard saveState != .saving else { return }
+        proposedMode = nil
+        proposedSchedule = nil
+        saveError = nil
+        saveState = .idle
+    }
+
+    public func saveDraft() async {
+        guard hasDraft, loaded, errorMessage == nil, saveState != .saving, client != nil || isDemo else { return }
+        var changes: [String: JSONValue] = [:]
+        if let proposedMode {
+            if proposedMode.mode != mode.mode {
+                changes[CarModeSettings.modeKey] = .string(proposedMode.mode.rawValue)
+            }
+            if proposedMode.mode == .staticDischarge || proposedMode.dischargeW != mode.dischargeW {
+                changes[CarModeSettings.dischargeKey] = .number(Double(proposedMode.dischargeW))
+            }
+        }
+        if let proposedSchedule {
+            changes[CarSchedule.scheduleKey] = .string(proposedSchedule.jsonString())
+        }
+        let scope = serverKey
+        await post(changes) {}
+        guard serverKey == scope, saveState == .saved else { return }
+        mode = draftMode
+        schedule = draftSchedule
+        proposedMode = nil
+        proposedSchedule = nil
+    }
+
     // MARK: - Save helpers
 
     private func save(_ changes: [String: JSONValue], rollback: CarModeSettings) async {
@@ -154,6 +221,8 @@ public final class CarStore {
     }
 
     private func post(_ changes: [String: JSONValue], rollback: @escaping () -> Void) async {
+        revision += 1
+        let request = revision
         // Demo / disconnected: nothing to write to, so keep the optimistic patch and report saved.
         guard let client else {
             saveState = .saved
@@ -164,8 +233,10 @@ public final class CarStore {
         saveError = nil
         do {
             try await client.postSettings(changes)
+            guard revision == request else { return }
             saveState = .saved
         } catch {
+            guard revision == request else { return }
             rollback()
             saveError = (error as? LocalizedError)?.errorDescription
                 ?? "Couldn't save — try again."

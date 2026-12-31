@@ -469,7 +469,7 @@ export function CarCard({
             onClick={onOpenSettings}
             data-testid="car-enable-settings-link"
           >
-            {tr("Bekijk laadinstellingen", "View charging settings")}
+            {tr("Laadadvies instellen", "Set up charging advice")}
           </button>
         ) : (
           <span className="override-hint">{tr("Instellingen → Auto en laden","Settings → Car and charging")}</span>
@@ -549,7 +549,7 @@ export function CarCard({
         ) : (
           // Full (Car view): the schedule editor is right below this card — no link needed.
           <p className="override-hint" data-testid="car-schedule-below">
-            {tr("Stel je minimum in bij Laadinstellingen → Weekschema.", "Set your minimum under Charging settings → Weekly schedule.")}
+            {tr("Stel je minimum in bij Thuisaccu en weekschema.", "Set your minimum under Home battery and schedule.")}
           </p>
         )}
         {carError}

@@ -5,7 +5,7 @@ struct HouseholdPlanView: View {
     let trial: HouseholdPlan
     let theme: EMSTheme
     @State private var mode = "economic"
-    @State private var instant: String?
+    @State var instant: String? = nil
     @State private var detail: EnergyFlow.Channel?
     @State private var compare = false
     @State private var expanded = false
@@ -80,6 +80,10 @@ struct HouseholdPlanView: View {
 
     private func scene(_ current: HouseholdPlan.Moment, separateHouse: Bool = false, shortPane: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if instant != nil && plan.matching(instant) == nil {
+                Text(goalText("Dit tijdstip valt buiten het plan. Je ziet het eerste moment.",
+                              "This time is outside the plan. Showing its first moment.")).font(.footnote)
+            }
             if shortPane {
                 house(current).frame(maxWidth: 288).frame(maxWidth: .infinity)
             }

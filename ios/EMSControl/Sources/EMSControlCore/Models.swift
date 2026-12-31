@@ -1709,6 +1709,7 @@ public struct BatteryPlanSolarPoint: Codable, Equatable, Sendable, Identifiable 
 public struct ReportSnapshot: Codable, Equatable, Sendable {
     public let period: String?
     public let label: String?
+    public let weekDates: [String]?
     public let partial: Bool?
     public let provisional: Bool?
     public let flows: ReportFlows
@@ -1735,6 +1736,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     ) {
         self.period = period
         self.label = label
+        self.weekDates = nil
         self.partial = partial
         self.provisional = provisional
         self.flows = flows
@@ -1747,6 +1749,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case period
         case label
+        case weekDates
         case partial
         case provisional
         case flows
@@ -1760,6 +1763,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         period = try container.decodeIfPresent(String.self, forKey: .period)
         label = try container.decodeIfPresent(String.self, forKey: .label)
+        weekDates = try container.decodeIfPresent([String].self, forKey: .weekDates)
         partial = try container.decodeIfPresent(Bool.self, forKey: .partial)
         provisional = try container.decodeIfPresent(Bool.self, forKey: .provisional)
         flows = try container.decodeIfPresent(ReportFlows.self, forKey: .flows) ?? .empty
@@ -2661,6 +2665,8 @@ public struct FAQItem: Codable, Equatable, Identifiable, Sendable {
     public let key: String
     public let question: String
     public let answer: String
+    public var questionNl: String?
+    public var answerNl: String?
     public var id: String { key }
 
     public init(key: String, question: String, answer: String) {

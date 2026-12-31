@@ -54,9 +54,9 @@ export function DepartureLink({data, open, state}: {data: CarPlanResp; open: () 
   const trip = data.journey?.recommended;
   if (!state || (!trip && !(state === "waiting" && data.tibber_vehicle))) return null;
   return <button type="button" className="day-departure" onClick={open} data-state={state}>
-    <span><small>{tr("Auto", "Car")}{trip && " · " + new Date(trip.ready_by).toLocaleString(locale(), {
+    <span><small>{tr("Auto", "Car")}{state!=="check" && state!=="plug" && data.parallel?.declared && tr(" · Tibber regelt het laden"," · Tibber controls charging")}{trip && state!=="waiting" && " · " + new Date(trip.ready_by).toLocaleString(locale(), {
       timeZone: data.time_zone, weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
-    }) + " · " + trip.target_pct + "%"}</small><strong>{departureTitle(state, data)}</strong></span>
+    }) + tr(" · doel "," · target ") + trip.target_pct + "%"}</small><strong>{departureTitle(state, data)}</strong></span>
     <span aria-hidden="true">›</span>
   </button>;
 }

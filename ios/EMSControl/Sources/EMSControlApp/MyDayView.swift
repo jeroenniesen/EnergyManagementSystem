@@ -577,7 +577,7 @@ struct BatteryTimeline: View, DayPresentation {
                 HStack(spacing: 14) { links }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 4) { links }
             }
-            .sheet(isPresented: $showDay) { BatteryDaySheet(theme: theme) }
+            .sheet(isPresented: $showDay) { BatteryDaySheet(theme: theme, planTime: selected.flatMap { $0.measured ? nil : $0.time }) }
             if history {
                 if let solar = snapshot.energyStory.recentReview?.matchedSolar {
                     Text("Solar · matching intervals").bold().padding(.top, 10)
@@ -594,7 +594,8 @@ struct BatteryTimeline: View, DayPresentation {
 
     @ViewBuilder private var links: some View {
         Button { showDay = true } label: {
-            Label("Explore the day", systemImage: "chart.xyaxis.line")
+            Label(selected?.measured == false ? goalText("Bekijk energieplan", "View energy plan")
+                  : String(localized: "Explore the day"), systemImage: "chart.xyaxis.line")
                 .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
         }
         .accessibilityIdentifier("myDay.explore")
