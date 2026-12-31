@@ -97,6 +97,25 @@ async function mockScoresReport(page: Page) {
   );
 }
 
+// Keep the real dry-run alert from the mock server. In live watch-only mode
+// it must remain visible above the hero, even when the data is complete.
+async function mockLiveWatchOnly(page: Page) {
+  return mockRoute(page, "**/api/dashboard", async (route) => {
+    const response = await route.fetch();
+    const dashboard = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...dashboard,
+        status: {
+          ...dashboard.status, dev_mode: "live", dry_run: true,
+          dry_run_cause: "settings_dry_run", live_writing: false, live_writing_state: "no",
+        },
+      },
+    });
+  });
+}
+
 async function openMore(page: Page) {
   const more = page.getByTestId("home-more");
   if ((await more.getAttribute("open")) === null) {
@@ -868,6 +887,7 @@ test.describe("EMS dashboard", () => {
 
   test("approved dashboard hierarchy keeps four primary surfaces above one disclosure", async ({ page }) => {
     await mockScoresReport(page);
+    const watchOnly = await mockLiveWatchOnly(page);
     await page.goto("/");
     // B-99: data-quality is attention-only (hidden when complete); run-mode stays.
     for (const id of ["run-mode-badge", "home-state", "outcome-tiles",
@@ -875,6 +895,7 @@ test.describe("EMS dashboard", () => {
       await expect(page.getByTestId(id), `panel ${id} should render`).toBeVisible();
     }
     await expect(page.getByTestId("data-quality")).toHaveCount(0);
+    watchOnly.assertRequested();
     // B-101 / B-87: hero → tiles → PlanStory chart → More (Waarom / evening-peak after chart).
     const ordered = await Promise.all(["home-state", "outcome-tiles", "plan-story", "home-more"]
       .map((id) => page.getByTestId(id).boundingBox()));
@@ -2487,7 +2508,10 @@ test.describe("EMS dashboard", () => {
 
   // B-99: complete quality is quiet in the topbar; watch-only alert still surfaces.
   test("hides complete data-quality chip; still shows the watch-only alert", async ({ page }) => {
+    const watchOnly = await mockLiveWatchOnly(page);
     await page.goto("/");
+    await expect(page.getByTestId("run-mode-badge")).toHaveAttribute("data-cause", "settings_dry_run");
+    watchOnly.assertRequested();
     await expect(page.getByTestId("data-quality")).toHaveCount(0);
     await expect(page.getByTestId("alert-dry_run_active")).toContainText("Alleen advies. EMS stuurt de batterij niet aan.");
   });
@@ -4223,7 +4247,9 @@ test.describe("EMS dashboard", () => {
     await page.goto("/");
     const cta = page.getByTestId("demo-cta");
     await expect(cta).toBeVisible();
-    await expect(cta).toContainText("demo-huis");
+    await expect(page.getByTestId("run-mode-badge")).toHaveText("Demo · Je bedient geen apparaten");
+    await expect(page.getByTestId("alert-dry_run_active")).toHaveCount(0);
+    await expect(page.getByTestId("demo-cta-link")).toHaveText("Gebruik mijn echte huis →");
     // The link opens Manage → Settings (which lands on the Connection section by default).
     await page.getByTestId("demo-cta-link").click();
     await expect(page.getByTestId("nav-manage")).toHaveClass(/nav-active/);
