@@ -5,6 +5,22 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-31
+
+- Today shows when your car needs attention before departure. Explore an
+  earlier departure in Car without changing your schedule. Tibber still
+  controls charging when you use Tibber Smart Charging.
+- Follow a selected time from the chart into My day on the web and iPhone.
+  Yesterday and Today select dates. Energy plan has its own entry.
+- Compare the original trial plan with later forecasts and measured charging.
+  The weekly review shows its dates, and the ZIP export includes estimated
+  and measured charging costs where enough readings are available.
+- Review charging advice and schedule edits before saving. Price notifications
+  keep the original period so you can tell when advice has expired.
+- Fixed missing push notifications for paired phones when the Mac mini also
+  has a direct Apple push key. EMS now chooses a route per phone and respects
+  notification preferences and quiet hours. Existing pairings stay valid.
+
 ## [0.44.0] - 2026-12-27
 
 - Open Car → History on the web or iPhone to see how your actual charging
