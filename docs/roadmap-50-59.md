@@ -1,4 +1,4 @@
-# EMS-productroadmap · fase 50 t/m 61
+# EMS-productroadmap · fase 50 t/m 62
 
 **Vastgesteld op 24 december 2026.** De fasenummers, volgorde en doelen hieronder zijn het uitgangspunt voor productbeslissingen tot en met fase 59. De status geeft de stand bij vaststelling aan. We bundelen verwante fasen in één release.
 
@@ -98,6 +98,22 @@ Een korte aanwijzing op Vandaag en meer uitleg op de bestaande detailpagina's. [
 | 61.4 · Meldingen | Een aanhoudend risico op te weinig laadtijd of een volledig uur met negatieve prijzen. |
 | 61.5 · Terugblik | Een weektip met meetdekking, eigen gebruik van zonnestroom en vergelijking met de voorgaande week waar mogelijk. |
 | 61.6 · Hulp | Uitleg bij ontbrekende gegevens en terugkerende problemen bij de laadvergelijking. |
+
+<a id="fase-62"></a>
+## Fase 62 · Eén taak, één herkenbare route
+
+**Voorbereid, 31 december 2026.** De [productreview van fase 61](design/review-61.md) wordt een gezamenlijke ontwerpronde voor web, iPhone en Duo. Voor de volgende uitbreiding toetsen we eerst of een bewoner in vijf seconden ziet wat er gebeurt, wie het regelt en of er actie nodig is. Tibber houdt de laadregie.
+
+[Klikbaar ontwerp](design/ems-eenvoud.html) · [Werkvolgorde en acceptatie](phase-62.md) · [Ontwerpreview](design/review-62.md)
+
+| Onderdeel | Wat de bewoner merkt |
+|---|---|
+| 62.1 · Taal en bediening | Overal dezelfde betekenis voor gemeten, verwacht, proefplan en bedienen. |
+| 62.2 · Vandaag | Het huis blijft. Eén hoofdboodschap, met voorrang voor een noodzakelijke actie. |
+| 62.3 · Mijn dag | De grafiek en het huis volgen dezelfde tijd. Terug naar nu blijft bereikbaar. |
+| 62.4 · Auto | De verwachte accustand naast het doel. Eerder vertrek verkennen verandert niets bij Tibber. |
+| 62.5 · Inzichten | Bij elk bedrag staan de periode en de vergelijking. De laadproef staat apart. |
+| 62.6 · Instellingen, meldingen en hulp | Herkenbare terugweg, expliciet opslaan en uitleg bij de juiste meting of melding. |
 
 ## Kwaliteitsdoelen
 
