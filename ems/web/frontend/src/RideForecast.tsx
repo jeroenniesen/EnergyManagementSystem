@@ -66,7 +66,6 @@ export function ForecastControls({forecast:f,day,update,zone,tibber}:{forecast:R
       onClick={()=>{update(); f.exclude(f.away.includes(date)?f.away.filter(a=>a!==date):[...f.away,date])}}>
       {new Date(date+"T12:00:00Z").toLocaleDateString(locale(),{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"})}
       {" · "}{f.away.includes(date)?tr("Toch thuis","Restore availability"):tr("Weg van 08:00 tot 18:00","Away from 08:00 to 18:00")}</button>)}
-    {f.variant && <button className="away-day" onClick={()=>{update();f.reset()}}>{tr("Herstel verwachting","Reset forecast")}</button>}
   </div>
 }
 

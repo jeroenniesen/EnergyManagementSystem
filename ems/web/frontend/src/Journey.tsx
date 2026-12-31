@@ -125,9 +125,14 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
     <div hidden={activeTab!==0}>
     <section className="ride">
     <div className="ride-hero">
-      <small><Icon name="car"/> {model && model+" · "}{status} · {tibber ? tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates") : tr("Alleen advies", "Advice only")}</small>
+      <small><Icon name="car"/> {model && model+" · "}{status} · {tibber ? tr("Tibber regelt het laden","Tibber controls charging") : tr("Alleen advies", "Advice only")}</small>
       <h2 aria-live="polite">{example && tr("Voorbeeld · ", "Preview · ")}{titleText}</h2>
       <small>{tr("Vertrek","Departure")} · {when(option.ready_by)} · {tr("doel", "target")} {pct(option.target_pct)}</small>
+      {f.variant && <div className="ride-between">
+        <small>{tr("Oorspronkelijk vertrek","Original departure")} · {when(plan.recommended.ready_by)}
+          {tibber && tr(" · Wijzig je echte vertrek in Tibber."," · Change your actual departure in Tibber.")}</small>
+        <button onClick={()=>{f.reset();select("now")}}>{tr("Terug naar mijn plan","Back to my plan")}</button>
+      </div>}
       {timeZone && timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone &&
         <small>{tr("Huistijd · ","Home time · ")}{timeZone}</small>}
       {!example && stateNow==="check" && Number.isFinite(measured) &&
@@ -150,6 +155,8 @@ export function Journey({ data, plan, canEdit, refresh, settings }: {
       <ChargeCurve windows={option.windows} soc={soc} zone={timeZone} active={w??(departure?focus:undefined)} pick={select}/>
       {!option.windows.length && <div className="ride-level"><i style={{width:pct(current)}}/><b style={{left:pct(option.target_pct)}}/></div>}
       <div className="ride-actions">
+        {f.canShift && plan.simulation && !editing && !f.variant && !immediate && Date.parse(f.deadline)-3600000>Date.now() &&
+          <button onClick={()=>{select("now");f.shift(60)}}>{tr("Bekijk een uur eerder vertrek","Preview leaving an hour earlier")}</button>}
         {canEdit && data.next_trip_supported && <button aria-expanded={editing} onClick={()=>edit(!editing)}>
           <Icon name="planner"/>{tibber ? tr("Vertrek in EMS aanpassen","Edit EMS departure") : tr("Vertrek aanpassen","Edit departure")}</button>}
         {plan.recommended.status !== "met" && <button aria-pressed={immediate} onClick={()=>{compare(!immediate);f.reset();select("now");}}>

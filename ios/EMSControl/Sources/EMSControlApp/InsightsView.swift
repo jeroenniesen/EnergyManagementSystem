@@ -289,7 +289,7 @@ struct InsightsView: View {
             ), options: Array(InsightsPeriod.allCases), theme: theme, name: periodTitle)
             .disabled(store.client == nil)
 
-            let periodLabel = Text(store.report?.label == "Today" ? String(localized: "Today") : store.report?.label ?? store.anchor)
+            let periodLabel = Text(reportPeriodLabel(store.report, fallback: store.anchor))
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
                 .frame(maxWidth: .infinity)
@@ -346,10 +346,22 @@ private func L(_ nl: String, _ en: String) -> String {
     (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("nl") ? nl : en
 }
 
+private func reportPeriodLabel(_ report: ReportSnapshot?, fallback: String) -> String {
+    if report?.period == "week", let dates = report?.weekDates, dates.count == 2 {
+        let localDates = dates.compactMap { ISOTimestamp.parse($0 + "T12:00:00Z") }
+        if localDates.count == 2 {
+            let style = Date.FormatStyle(timeZone: .gmt).day().month(.abbreviated).year()
+            return localDates.map { $0.formatted(style) }.joined(separator: " – ")
+                + (report?.partial == true ? L(" · tot nu toe", " · so far") : "")
+        }
+    }
+    return report?.label == "Today" ? String(localized: "Today") : report?.label ?? fallback
+}
+
 private func periodTitle(_ period: InsightsPeriod) -> String {
     switch period {
     case .day: L("Dag", "Day")
-    case .week: L("Week", "Week")
+    case .week: L("Kalenderweek", "Calendar week")
     case .month: L("Maand", "Month")
     case .year: L("Jaar", "Year")
     }

@@ -18,6 +18,9 @@ public struct DemoDataStore {
             snapshot.batteryPlan = BatteryPlanSnapshot.demoScenarios[0]
         }
         #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-UITestAdviceOff") {
+            snapshot.carPlan = .empty
+        }
         if let fixture = ProcessInfo.processInfo.environment["EMS_UI_CAR_TRIAL"] {
             snapshot.carPlan.parallel = try JSONDecoder.ems.decode(CarComparison.self, from: Data(fixture.utf8))
             snapshot.carPlan.installationCheck?.receivedAt = Date()

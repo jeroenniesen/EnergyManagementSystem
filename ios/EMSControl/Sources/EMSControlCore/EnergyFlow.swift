@@ -16,6 +16,10 @@ public struct EnergyFlow: Sendable, Equatable {
 
     public let solar, grid, battery, car, home: Double?
 
+    public var exportingSolar: Bool {
+        (grid ?? 0) >= 1000 && (solar ?? 0) <= -1000 && (battery ?? -1) >= 0
+    }
+
     public subscript(_ channel: Channel) -> Double? {
         switch channel {
         case .solar: solar

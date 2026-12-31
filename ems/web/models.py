@@ -239,6 +239,7 @@ class PlanResponse(APIResponseModel):
 
 
 class ReportResponse(APIResponseModel):
+    week_dates: list[str] | None = None
     period: Period | None = None
     window_start: str | None = None
     window_end: str | None = None
@@ -293,6 +294,7 @@ class SavingsOutlook(APIResponseModel):
 
 
 class FinanceResponse(APIResponseModel):
+    week_check: dict[str, float | int | str | None] | None = None
     outlook: SavingsOutlook | None = None
     period: Period | None = None
     label: str | None = None

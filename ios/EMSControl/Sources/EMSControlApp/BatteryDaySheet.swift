@@ -3,6 +3,7 @@ import SwiftUI
 
 struct BatteryDaySheet: View {
     let theme: EMSTheme
+    var planTime: Date? = nil
     var openActivity: (() -> Void)? = nil
     @Environment(DashboardStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -12,6 +13,13 @@ struct BatteryDaySheet: View {
     // The energy plan uses today's data. Its presence must never drive the selection.
     private enum Page: Hashable { case yesterday, today, energyPlan }
     @State private var page: Page = .today
+    init(theme: EMSTheme, planTime: Date? = nil, openActivity: (() -> Void)? = nil) {
+        self.theme = theme
+        self.planTime = planTime
+        self.openActivity = openActivity
+        _page = State(initialValue: planTime == nil ? .today : .energyPlan)
+    }
+
     private var yesterday: Bool { page == .yesterday }
     @State private var loadedYesterday: Bool?
     @State private var expiredStamp: String?
@@ -19,17 +27,36 @@ struct BatteryDaySheet: View {
     @State private var failed = false
     @State private var revision = 0
 
+    private var dateChoices: some View {
+        HStack(spacing: 0) {
+            dayButton(.yesterday, String(localized: "Yesterday"))
+            dayButton(.today, String(localized: "Today"))
+        }
+        .background(.quaternary, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("batteryDay.pages")
+    }
+
+    private var planChoice: some View {
+        dayButton(.energyPlan, goalText("Energieplan", "Energy plan"))
+    }
+
+    private func dayButton(_ value: Page, _ label: String) -> some View {
+        Button { page = value } label: {
+            Text(label).font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(page == value ? themeColor(theme.accent).opacity(0.18) : .clear, in: Capsule())
+        }
+        .accessibilityAddTraits(page == value ? .isSelected : [])
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
-                Picker("Day", selection: $page) {
-                    Text("Yesterday").tag(Page.yesterday)
-                    Text("Today").tag(Page.today)
-                    Text(goalText("Energieplan", "Energy plan")).tag(Page.energyPlan)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("batteryDay.pages")
-                .padding(.horizontal)
+                ViewThatFits(in: .horizontal) {
+                    HStack { dateChoices; planChoice }.fixedSize(horizontal: true, vertical: false)
+                    VStack { dateChoices; planChoice }
+                }.padding(.horizontal)
                 if loadedYesterday == yesterday, let day {
                     if page == .energyPlan {
                         energyPlan(day.household)
@@ -127,7 +154,7 @@ struct BatteryDaySheet: View {
 
     @ViewBuilder private func energyPlan(_ plan: HouseholdPlan?) -> some View {
         if let plan, plan.usable, store.demoSessionActive || (plan.asOf != expiredStamp && plan.fresh(at: Date())) {
-            HouseholdPlanView(trial: plan, theme: theme)
+            HouseholdPlanView(trial: plan, theme: theme, instant: planTime?.ISO8601Format())
         } else {
             ContentUnavailableView {
                 Label(goalText("Nog geen actueel energieplan", "No current energy plan"), systemImage: "calendar.badge.clock")
@@ -174,13 +201,14 @@ private struct RecentWeekView: View {
     private var picked: FinanceDay? { days.first { $0.day == selected } ?? days.last }
 
     var body: some View {
-        DisclosureGroup(goalText("Mijn week", "My week"), isExpanded: $expanded) {
+        DisclosureGroup(goalText("Laatste 7 dagen", "Last 7 days"), isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 12) {
                 if loading {
                     ProgressView()
                 } else if let day = picked {
                     let total = priced.compactMap(\.savedEur).reduce(0, +)
-                    LabeledContent(goalText("Besparing", "Savings"), value: money(priced.isEmpty ? nil : total))
+                    WeekReviewButton()
+                    LabeledContent(goalText("Geschat accuvoordeel", "Estimated battery benefit"), value: money(priced.isEmpty ? nil : total))
                         .font(.headline)
                     Text("\(priced.count)/\(days.count) " + goalText("dagen met bedragen", "days priced") +
                          (priced.contains { $0.provisional == true } ? goalText(" · voorlopig", " · provisional") : ""))
@@ -196,6 +224,12 @@ private struct RecentWeekView: View {
                     Text(goalText("Geen weekgegevens beschikbaar.", "No weekly data available."))
                 }
             }.font(.subheadline).padding(.vertical, 10)
+        }
+        .onChange(of: router.returnWeekDay, initial: true) { _, date in
+            if let date {
+                selected = date
+                expanded = true
+            }
         }
         .task(id: expanded) {
             guard expanded else { return }
@@ -377,9 +411,6 @@ private struct BatteryDayContent: View {
                     if store.client != nil && !store.demoSessionActive { showsControl = true }
                 }
             }
-            if personal && !yesterday {
-                RecentWeekView(pattern: day.pattern)
-            }
             if personal, yesterday, let review = day.review {
                 YesterdayReview(review: review, theme: theme)
             }
@@ -394,6 +425,9 @@ private struct BatteryDayContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("personal.control")
+            }
+            if personal && !yesterday {
+                RecentWeekView(pattern: day.pattern)
             }
             if personal, let shift = day.shift {
                 comparison(shift)

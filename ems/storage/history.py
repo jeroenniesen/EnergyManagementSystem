@@ -914,6 +914,7 @@ class HistoryStore:
                 "read INTEGER NOT NULL DEFAULT 0, delivered TEXT NOT NULL DEFAULT '[]', "
                 "dedupe_key TEXT)"
             )
+            await self._add_missing_columns(db, "notifications", {"price_start": "TEXT"})
             await db.execute("CREATE INDEX IF NOT EXISTS idx_notifications_ts ON notifications(ts)")
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_notifications_dedupe "
@@ -936,6 +937,7 @@ class HistoryStore:
                 "solar_w REAL NOT NULL, personal_w REAL, battery_w REAL NOT NULL, "
                 "intent TEXT NOT NULL, CHECK (issued_at < target_start))"
             )
+            await self._add_missing_columns(db, "household_forecasts", {"end_soc": "REAL"})
             await db.execute(
                 "CREATE TABLE IF NOT EXISTS household_trips ("
                 "departure TEXT PRIMARY KEY, issued_at TEXT NOT NULL, trace TEXT NOT NULL, "
@@ -1444,10 +1446,10 @@ class HistoryStore:
         async with self._write_conn() as db:
             await db.executemany(
                 "INSERT INTO household_forecasts "
-                "(target_start, issued_at, load_w, solar_w, personal_w, battery_w, intent) "
+                "(target_start, issued_at, load_w, solar_w, personal_w, battery_w, intent,end_soc) "
                 "VALUES (:target_start, :issued_at, :load_w, :solar_w, "
-                ":personal_w, :battery_w, :intent) "
-                "ON CONFLICT(target_start) DO NOTHING", rows)
+                ":personal_w, :battery_w, :intent, :end_soc) "
+                "ON CONFLICT(target_start) DO NOTHING", ({"end_soc": None, **r} for r in rows))
             if trip:
                 await db.execute(
                     "INSERT INTO household_trips (departure, issued_at, trace) VALUES (?, ?, ?) "
@@ -1455,6 +1457,21 @@ class HistoryStore:
                     (trip["departure"], trip["issued_at"],
                      json.dumps(trip["trace"], allow_nan=False)))
             await db.commit()
+
+    async def week_readings(self, start_iso: str, end_iso: str) -> list[dict]:
+        """Aggregate locally. Export during discharge cannot be attributed to PV alone."""
+        async with self._conn() as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "WITH quarter AS (SELECT "
+                "CAST(strftime('%s',substr(ts,1,19)) AS INTEGER)/900*900 AS slot, "
+                "MAX(ts) AS last_at, AVG(MAX(0,solar_power_w)) AS pv, "
+                "AVG(MAX(0,solar_power_w + MIN(0,grid_power_w))) AS used, "
+                "MAX(grid_power_w < 0 AND battery_power_w > 0) AS uncertain "
+                "FROM raw_samples WHERE ts >= ? AND ts < ? GROUP BY slot) "
+                "SELECT quarter.*, (SELECT soc_pct FROM raw_samples WHERE ts = last_at LIMIT 1) "
+                "AS last_soc FROM quarter ORDER BY slot", (start_iso, end_iso))
+            return [dict(row) for row in await cur.fetchall()]
 
     async def household_between(
         self, start_iso: str, end_iso: str
@@ -1619,6 +1636,7 @@ class HistoryStore:
     async def add_notification(
         self, ts: str, key: str, title: str, body: str, *,
         confidence: str | None = None, dedupe_key: str | None = None,
+        price_start: str | None = None,
     ) -> int | None:
         """Append one row to the notification outbox, or return None WITHOUT inserting if
         `dedupe_key` already matches an existing row (sparse by construction — B-20). The caller
@@ -1636,9 +1654,10 @@ class HistoryStore:
                         return None
                 cur = await db.execute(
                     "INSERT INTO notifications "
-                    "(ts, key, title, body, confidence, read, delivered, dedupe_key) "
-                    "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
-                    (ts, key, title, body, confidence, json.dumps(["in_app"]), dedupe_key),
+                    "(ts, key, title, body, confidence, read, delivered, dedupe_key, price_start) "
+                    "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                    (ts, key, title, body, confidence, json.dumps(["in_app"]), dedupe_key,
+                     price_start),
                 )
                 await db.commit()
                 return cur.lastrowid
@@ -1665,12 +1684,15 @@ class HistoryStore:
             async with self._conn() as db:
                 db.row_factory = aiosqlite.Row
                 cur = await db.execute(
-                    "SELECT id, ts, key, title, body, confidence, read, delivered, dedupe_key "
+                    "SELECT id, ts, key, title, body, confidence, read, delivered, dedupe_key, "
+                    "price_start "
                     "FROM notifications WHERE ts >= ? AND ts < ? ORDER BY ts ASC LIMIT ?",
                     (start_iso, end_iso, limit))
                 out = []
                 for r in await cur.fetchall():
                     row = dict(r)
+                    if row["price_start"] is None:
+                        del row["price_start"]
                     row["read"] = bool(row["read"])
                     try:
                         row["delivered"] = json.loads(row["delivered"]) if row["delivered"] else []

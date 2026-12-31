@@ -1,6 +1,6 @@
 """Push through the relay, end-to-end encrypted (#502, docs/relay-push.md).
 
-For a Mini without its own APNs key: each paired phone registers an APNs token and an X25519 push
+Each paired phone registers an APNs token and an X25519 push
 key (``POST /api/remote/devices/self/push``). The Mini gets a relay *handle* for the token and from
 then on sends each notification as an HPKE blob only that phone can open; the relay and Apple see
 a handle and ciphertext, never the text. Nothing here may break a control cycle: ``send`` never
@@ -155,6 +155,8 @@ class RelayPush:
     async def send(self, key: str, title: str, body: str, *,
                    hold: Callable[[str], bool] | None = None,
                    only_tokens: set[str] | None = None,
+                   exclude: set[str] | None = None,
+                   reserve: Callable[[], bool] | None = None,
                    owner: str | None = None,
                    goal: Callable[[str, str], dict] | None = None) -> int:
         """Push to every registered phone; the number delivered to the relay. Never raises.
@@ -168,16 +170,22 @@ class RelayPush:
             found_targets = await self.devices.push_targets()
 
             def pick() -> list[dict[str, Any]]:
-                chosen = [t for t in found_targets if self.wants(t, key)]
-                if owner is not None:
-                    chosen = [t for t in chosen if owner == "device:" + t["device_id"]]
-                if only_tokens is not None:
-                    return [t for t in chosen if t["token"] in only_tokens]
-                if hold is not None:
-                    return [t for t in chosen if not hold(t["token"])]
+                chosen = []
+                seen = set(exclude or ())
+                for target in found_targets:
+                    token = target["token"]
+                    if owner is not None and owner != "device:" + target["device_id"]:
+                        continue
+                    if token in seen or (only_tokens is not None and token not in only_tokens):
+                        continue
+                    seen.add(token)
+                    if self.wants(target, key) and (hold is None or not hold(token)):
+                        chosen.append(target)
                 return chosen
 
             targets = await asyncio.to_thread(pick)
+            if not targets or (reserve is not None and not reserve()):
+                return 0
             sent, _ = await self._deliver(found, targets, key, title, body, goal)
             return sent
         except Exception as exc:

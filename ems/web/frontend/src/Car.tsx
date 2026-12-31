@@ -333,9 +333,10 @@ function CarModeSection({
 }
 
 export function CarView({
-  onOpenSettings,
+  onDirty, onOpenSettings,
   canOperate = true,
 }: {
+  onDirty?: (dirty:boolean)=>void;
   onOpenSettings?: () => void;
   // Reader read-only mode (auth slice 2 web): every mutating control here — the car-mode
   // toggle/radios/watts, the car picker, the capacity field, the schedule editor, and the sticky
@@ -550,6 +551,12 @@ export function CarView({
   }
   const changeCount = evChangeCount + Number(batteryDiff.mode) + Number(batteryDiff.dischargeW);
   const dirty = changeCount > 0;
+  useEffect(()=>{
+    onDirty?.(dirty);
+    function warn(e:BeforeUnloadEvent){e.preventDefault();e.returnValue=true;}
+    if(dirty) window.addEventListener("beforeunload",warn);
+    return ()=>{onDirty?.(false);window.removeEventListener("beforeunload",warn)};
+  },[dirty,onDirty]);
 
   async function save() {
     setStatus("saving");
@@ -641,8 +648,8 @@ export function CarView({
 
       </div>
       <details className="ride-settings" ref={settings}>
-      <summary>{tr("Laadinstellingen", "Charging settings")} · {tr("thuisaccu, auto en weekschema", "home battery, car and schedule")}</summary>
-      <p>{tr("De schakelaar werkt direct. Kies Opslaan om de modus of het schema te wijzigen.", "The switch takes effect immediately. Save to apply mode or schedule changes.")}</p>
+      <summary>{tr("Thuisaccu en weekschema", "Home battery and schedule")}</summary>
+      <p>{!canOperate ? tr("Alleen lezen. Vraag een beheerder om wijzigingen.", "Read only. Ask an administrator to make changes.") : tr("De schakelaar werkt direct. Kies Opslaan om de modus of het schema te wijzigen.", "The switch takes effect immediately. Save to apply mode or schedule changes.")}</p>
       {/* (b) Home-battery behaviour while the car charges. Mode and wattage are a draft in the
           save bar below; the master switch still posts on its own. */}
       <CarModeSection
@@ -760,12 +767,12 @@ export function CarView({
             <div className="settings-savebar-msg">
               {dirty && (
                 <span className="settings-dirty" data-testid="car-dirty">
-                  {changeCount} unsaved change{changeCount === 1 ? "" : "s"}
+                  {changeCount} {changeCount===1?tr("niet-opgeslagen wijziging","unsaved change"):tr("niet-opgeslagen wijzigingen","unsaved changes")}
                 </span>
               )}
               {status === "saved" && (
                 <span className="settings-msg-ok" data-testid="car-saved">
-                  Saved
+                  {tr("Opgeslagen","Saved")}
                 </span>
               )}
               {status === "error" && saveErr && (
@@ -774,12 +781,12 @@ export function CarView({
             </div>
             <div className="settings-savebar-actions">
               <button className="btn-ghost" data-testid="car-discard" onClick={reset}
-                disabled={!dirty}>
-                Discard
+                disabled={!dirty || status==="saving"}>
+                {tr("Annuleren","Cancel")}
               </button>
               <button className="btn-primary" data-testid="car-save" onClick={save}
                 disabled={!dirty || status === "saving"}>
-                {status === "saving" ? "Saving…" : "Save"}
+                {status === "saving" ? tr("Opslaan…","Saving…") : tr("Opslaan","Save")}
               </button>
             </div>
           </div>

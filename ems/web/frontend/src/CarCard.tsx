@@ -90,6 +90,7 @@ type Plan = {
 };
 
 export type CarPlanResp = {
+  focus?: string;
   car?: { brand?: string; model?: string } | null;
   tibber_vehicle?: VehicleReading;
   installation_check?: import("./InstallationCheck").Check;
@@ -457,8 +458,9 @@ export function CarCard({
       <section className="car-card" data-testid="car-card-disabled" data-density-kind="card">
         <CardHead />
         <p className="override-hint">
-          The charge planner is off. Turn on &quot;Show best-time-to-charge card&quot; to get
-          plug-in advice and SoC tracking.
+          <strong>{tr("Laadadvies staat uit", "Charging advice is off")}</strong><br/>
+          {tr("Met laadadvies zie je wanneer je het beste kunt laden. Dit verandert niets aan de aansturing.",
+              "Charging advice shows you when to charge. It does not change who controls charging.")}
         </p>
         {onOpenSettings ? (
           <button
@@ -467,10 +469,10 @@ export function CarCard({
             onClick={onOpenSettings}
             data-testid="car-enable-settings-link"
           >
-            Manage → Settings → Car
+            {tr("Laadadvies instellen", "Set up charging advice")}
           </button>
         ) : (
-          <span className="override-hint">Manage → Settings → Car</span>
+          <span className="override-hint">{tr("Instellingen → Auto en laden","Settings → Car and charging")}</span>
         )}
       </section>
     );
@@ -547,7 +549,7 @@ export function CarCard({
         ) : (
           // Full (Car view): the schedule editor is right below this card — no link needed.
           <p className="override-hint" data-testid="car-schedule-below">
-            {tr("Stel je minimum in bij Laadinstellingen → Weekschema.", "Set your minimum under Charging settings → Weekly schedule.")}
+            {tr("Stel je minimum in bij Thuisaccu en weekschema.", "Set your minimum under Home battery and schedule.")}
           </p>
         )}
         {carError}

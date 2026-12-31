@@ -1,3 +1,4 @@
+import { reason } from "./trialReason";
 import { useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
@@ -12,6 +13,12 @@ const reviewVehicle = vehicle.replace(/(id="|url\(#|href="#)([\w-]+)/g, "$1ic-$2
 type Profile = NonNullable<Parallel["profile"]>;
 type Page = "home" | "cost" | "profile" | "departure" | "export";
 const euros = (c: number) => (c / 100).toLocaleString(locale(), { style: "currency", currency: "EUR" });
+
+function revisionReason(key: string) {
+  if (key === "limit") return tr("Onvoldoende ruimte binnen de laad- of netlimiet.", "Insufficient charging or grid capacity.");
+  if (key === "battery") return tr("Het laden botst met het thuisaccuplan.", "Charging conflicts with the home battery plan.");
+  return reason(key);
+}
 
 function Download({profile: p}: {profile: Profile}) {
   const [status, set] = useState<"idle"|"busy"|"failed"|"sent">("idle");
@@ -55,7 +62,8 @@ function Counter({label, count, goal, onClick}: {label:string; count:number; goa
 }
 
 export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; profile:Profile; readings:()=>void}) {
-  const [page, show] = useState<Page>("home");
+  const [current, show] = useState<Page>("home");
+  const page = p.scope_known===false && current!=="export" ? "home" : current;
   const r = p.evaluation;
   const known = p.scope_known !== false;
   const delta = known && r && r.compared>0 && r.measured_cents!=null && r.planned_cents!=null ?
@@ -75,10 +83,11 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
     <div className="ride">
       <div className="ride-hero">
         <div className="ride-between"><h3>{tr("Hoe slim laden we?","How smart is our charging?")}</h3><small>{p.days} {tr("dagen","days")}</small></div>
+        {delta!==null && <small className="smart-estimate">{tr("Simulatie","Simulation")}</small>}
         <strong className={delta===null?"":delta>0?"lower":delta<0?"higher":""}>
           {delta===null ? heading : delta===0 ? tr("Gelijke kosten","Same cost") :
             euros(Math.abs(delta)) + (delta>0 ? tr(" lager"," less") : tr(" hoger"," more"))}</strong>
-        <p>{delta!==null ? tr("Geschatte netkosten voor huis en auto met het proefplan vergeleken met hoe je auto laadde.","Estimated grid costs for home and car with the trial plan compared with measured charging.") :
+        <p>{delta!==null ? tr("Geschatte netkosten voor huis en auto als je het EMS-plan had gevolgd.","Estimated grid costs for home and car if you had followed the EMS plan.") :
           !known ? tr("We kunnen je auto en laadpaal nog niet aan dezelfde installatie koppelen.","We cannot yet match your car and charger to this installation.") :
           guide ?? tr("Alleen plannen van vóór het laden tellen mee.","Only plans saved before charging count.")}</p>
         <div className="scene" data-sky="night" aria-hidden><CustomRide original={reviewVehicle}/></div>
@@ -86,10 +95,15 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
       <div className="ride-track smart-content" aria-live="polite">
         {page!=="home" && <button type="button" className="smart-back" onClick={()=>show("home")}>‹ {tr("Terug","Back")}</button>}
         {page==="home" && <>
-          <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review ?
-            tr("Genoeg metingen","Enough readings") : delta===null ? tr("Nog aan het meten","Collecting readings") :
+          <h3>{!known ? tr("Controleer je koppelingen","Check your connections") : p.review && delta!==null ?
+            tr("Klaar om te beoordelen","Ready for review") : delta===null ? tr("Nog aan het meten","Collecting readings") :
             tr("Voorlopige vergelijking","Preliminary comparison")}</h3>
           {r && delta!==null && <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper} / {r.compared} {tr("vertrekken","departures")} · {r.dearer}× {tr("duurder","more expensive")}</p>}
+          {trial.diagnosis==="meters" && <p>{tr("Drie vertrekken zonder betrouwbare vergelijking. Controleer of de autometer alleen de laadpaal meet.","Three departures without a reliable comparison. Check that the EV meter covers only the charger.")}</p>}
+          {trial.diagnosis==="departure" && <p>{tr("Bij drie vertrekken ontbrak een recente accustand. Controleer de autobron bij Auto en laden.","Three departures lacked a recent battery level. Check the source in Car and charging.")}</p>}
+          {trial.diagnosis==="short" && <p>{tr("De laatste drie laadbeurten waren te kort om van te leren. Een volgende lading van minstens 10 procentpunt kan helpen.","The last three top-ups were too small for learning. A future charge of at least 10 percentage points can help.")}</p>}
+          {trial.diagnosis==="setup" && delta!==null && guide && <p>{guide}</p>}
+          {known && p.review && delta!==null && <small>{tr("EMS neemt het laden niet automatisch over.","EMS will not take over charging automatically.")}</small>}
           {known && <>
             <Counter label={departure} count={p.comparable} goal={p.review_minimum} onClick={()=>show("departure")}/>
             <Counter label={samples} count={p.samples} goal={p.minimum} onClick={()=>show("profile")}/>
@@ -98,11 +112,14 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
             {delta!==null ? tr("Vergelijk de kosten","Compare costs") : tr("Bekijk meetgegevens","View readings")} →</button>
         </>}
         {page==="departure" && <>
-          <h3>{departure}</h3>
+          <h3>{tr("Laatste meting vóór vertrek","Last reading before departure")}</h3>
           {r && <>{count(tr("Doel bevestigd","Target confirmed"),r.confirmed)}
-            {count(tr("Onder doel","Below target"),r.below)}{count(tr("Onbekend","Unknown"),r.unknown)}</>}
+            {count(tr("Meting onder doel","Reading below target"),r.below)}{count(tr("Onbekend","Unknown"),r.unknown)}</>}
+          <h3>{tr("Kostenvergelijking","Cost comparison")}</h3>
+          {count(tr("Meegeteld","Included"),p.comparable)}
           {count(tr("Uitgesloten","Excluded"),p.departures-p.comparable)}
-          <small>{tr("De laatste accustand in de 15 minuten voor vertrek moet het doel bevestigen. Ook tarieven, laadvolume en metingen moeten kloppen.","The last reading within 15 minutes of departure must confirm the target. Rates, volume and readings must also match.")}</small>
+          {r && Object.entries(r.excluded).filter(([,n])=>n>0).map(([key,n])=><small key={key}>{n} × {reason(key)}</small>)}
+          <small>{tr("We kijken naar de laatste 15 minuten. Na een lage meting kan de auto nog hebben bijgeladen.","We use the final 15 minutes. The car may have continued charging after a low reading.")}</small>
           <button type="button" onClick={readings}>{tr("Bekijk meetgegevens","View readings")} ›</button>
         </>}
         {page==="profile" && <>
@@ -117,10 +134,21 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
           <h3>{tr("Netkosten","Grid costs")}</h3>
           {count(tr("Gemeten laadpatroon","Measured charging"),euros(r.measured_cents!))}
           {count(tr("EMS-proefplan","EMS trial plan"),euros(r.planned_cents!))}
+          {r.rolling && <>
+            <h3>{tr("Effect van bijsturen","Effect of replanning")}</h3>
+            <small>{r.rolling.count} {tr("vertrekken met beide plannen · gelijk huisverbruik","departures with both plans · same household demand")}</small>
+            {r.rolling.measured != null && r.rolling.initial != null && r.rolling.revised != null && <>
+              {count(tr("Gemeten","Measured"), euros(r.rolling.measured))}
+              {count(tr("Oorspronkelijk","Original"), euros(r.rolling.initial))}
+              {count(tr("Bijgesteld","Revised"), euros(r.rolling.revised))}
+            </>}
+            {Object.entries(r.rolling.excluded ?? {}).map(([key,n])=>
+              <small key={key}>{tr("Bijsturing uitgesloten","Replanning excluded")} · {n} × {revisionReason(key)}</small>)}
+          </>}
           <p>{tr("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.","Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown.")}</p>
           <button type="button" onClick={()=>show("departure")}>{tr("Welke ritten tellen mee?","Which departures count?")} ›</button>
         </>}
-        {page==="export" && trial.export_available && <Download profile={p}/>}
+        {page==="export" && (trial.export_available ? <Download profile={p}/> : <p>{tr("Ververs de laadgegevens.","Refresh charging data.")}</p>)}
       </div>
     </div>
   </section>;

@@ -235,6 +235,7 @@ def test_provisional_follows_coverage_on_finance_and_energy(tmp_path):
         assert client.get("/api/energy-distribution?date=2026-06-27").json()["provisional"] is True
         assert client.get("/api/energy-distribution?date=2026-06-26").json()["provisional"] is True
         week = client.get("/api/report?period=week&date=2026-06-28").json()
+        assert week["week_dates"] == ["2026-06-22", "2026-06-28"]
         by_day = {point["start"][:10]: point["provisional"] for point in week["series"]}
         assert by_day["2026-06-28"] is False
         assert by_day["2026-06-27"] is True

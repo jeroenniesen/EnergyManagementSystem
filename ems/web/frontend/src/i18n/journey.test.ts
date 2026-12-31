@@ -32,7 +32,7 @@ describe("journey screens follow the UI language", () => {
 
   it("English UI shows the API's own confidence reason", () => {
     const r = "Still learning your roof — few forecast days yet.";
-    expect(homeConfidenceReasonNl(r)).toMatch(/^Nog je dak/);
+    expect(homeConfidenceReasonNl(r)).toMatch(/^EMS heeft nog weinig metingen/);
     setLangForTests("en");
     expect(homeConfidenceReasonNl(r)).toBe(r);
   });

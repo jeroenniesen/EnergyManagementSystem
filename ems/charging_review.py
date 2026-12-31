@@ -95,6 +95,8 @@ def _evaluate(parallel):
     seen = set()
     differences = []
     actual = plan = samples = 0
+    adaptive = []
+    revision_exclusions = Counter()
     for row in parallel["sessions"]:
         age = row.get("age_days")
         if row.get("matched") is not True or type(age) is not int or not 0 <= age < days:
@@ -113,12 +115,25 @@ def _evaluate(parallel):
             actual += measured
             plan += planned
             differences.append(measured - planned)
+            second = row.get("rolling")
+            if second and not second.get("reason") and _number(second.get("cost_eur")):
+                adaptive.append((measured, planned, _cents(second["cost_eur"])))
+            elif second:
+                why = second.get("reason")
+                revision_exclusions[why if why in REASONS else "gap"] += 1
+
     if type(profile["departures"]) is not int or len(seen) != profile["departures"]:
         raise ValueError("Incomplete trial archive")
     return samples, dict(
         confirmed=levels["confirmed"],
         below=levels["below"],
         unknown=levels["unknown"],
+        **(dict(rolling=dict(
+            count=len(adaptive), measured=sum(x[0] for x in adaptive) if adaptive else None,
+            initial=sum(x[1] for x in adaptive) if adaptive else None,
+            revised=sum(x[2] for x in adaptive) if adaptive else None,
+            excluded=dict(sorted(revision_exclusions.items())),
+        )) if adaptive or revision_exclusions else {}),
         compared=len(differences),
         cheaper=sum(v > 0 for v in differences),
         dearer=sum(v < 0 for v in differences),

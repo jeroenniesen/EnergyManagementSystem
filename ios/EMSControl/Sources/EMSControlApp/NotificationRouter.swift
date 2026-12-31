@@ -4,6 +4,7 @@ import EMSControlCore
 enum DashboardDestination: Equatable {
     case home
     case washTip
+    case priceHour(String?)
     case incident(String)
 }
 
@@ -11,8 +12,12 @@ enum DashboardDestination: Equatable {
 @Observable
 final class NotificationRouter {
     var selectedTab: AppTab = .dashboard {
-        didSet { if selectedTab != .chat { assistantDay = nil } }
+        didSet {
+            if selectedTab != .chat { assistantDay = nil }
+            if selectedTab != .day { returnWeekDay = nil }
+        }
     }
+    private(set) var returnWeekDay: String?
     private(set) var assistantDay: FinanceDay?
     private(set) var navigationRevision = 0
     private(set) var dashboardDestination: DashboardDestination?
@@ -35,7 +40,7 @@ final class NotificationRouter {
         dashboardDestination = nil
         washNotificationText = key == "appliance_tip" ? body : nil
         switch key {
-        case "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap":
+        case "ev_departure_risk", "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap":
             selectedTab = .car
         case "appliance_tip":
             selectedTab = .dashboard
@@ -45,6 +50,9 @@ final class NotificationRouter {
             selectedTab = .insights
         case "charge_goal_risk", "charge_goal_reached", "weekly_digest":
             selectedTab = .day
+        case "negative_hour":
+            selectedTab = .dashboard
+            dashboardDestination = .priceHour(body)
         case "price_opportunity", "push_test":
             selectedTab = .dashboard
         case let key where key == "store_unhealthy" || key == "backup_failed"
@@ -67,6 +75,7 @@ final class NotificationRouter {
     }
 
     func openDay() {
+        returnWeekDay = assistantDay?.day
         dashboardDestination = nil
         washNotificationText = nil
         selectedTab = .day

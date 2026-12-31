@@ -264,6 +264,8 @@ def test_verified_pause_allows_economic_phase_choice_only_between_sessions():
     fixed = compare(s)
     assert fixed["planned_phases"] in (1, 3)
     mixed = compare(s.model_copy(update={"verified_switch_pause": 2}))
+    assert fixed["phase_changes"] == 0
+    assert 0 < mixed["phase_changes"] <= mixed["pauses"]
     blocks = mixed["forecast_strategy"]
     assert {q["phases"] for q in blocks} == {None, 1, 3}
     assert mixed["joint"]["status"] == "met"

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>EMS · Een uur thuis</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f2f9f8;background:radial-gradient(ellipse at 30% 20%,#193331 0,transparent 58%),#0b161a;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+main{width:min(1050px,94%);margin:auto;padding:28px 0 42px}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:18px;border-bottom:1px solid #ffffff20}header strong{display:flex;align-items:center;gap:9px;letter-spacing:.03em}
+svg,summary,.accent,.active,small{color:#65e8c5}h1{font-size:clamp(1.75rem,4vw,2.4rem);line-height:1.15;letter-spacing:-.04em;margin:28px 0 6px}
+p{margin:6px 0 16px;color:#b9ccce}nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+button{color:#d7e8e9;cursor:pointer;background:#1f3036;border:1px solid #ffffff18;font:inherit;border-radius:28px;min-height:44px;padding:8px 17px}
+button[aria-pressed=true]{background:#60e5c1;color:#0a2328;border-color:#60e5c1;font-weight:650}
+button:focus-visible,summary:focus-visible{outline:3px solid #fabe66;outline-offset:3px}
+.card{background:#15262b;border-radius:26px;overflow:hidden;border:1px solid #33494d;display:grid;grid-template-columns:1fr 1fr}
+section,aside{padding:clamp(17px,3vw,30px);min-width:0}section{display:flex;flex-direction:column;background:radial-gradient(ellipse at 52% 55%,#30515b,transparent 70%),linear-gradient(150deg,#233a48,#13282b)}
+h2{font-size:clamp(1.25rem,3vw,1.63rem);line-height:1.16;letter-spacing:-.025em;margin:10px 0}
+img{display:block;width:min(100%,360px);margin:auto}small{font-size:.875rem;font-weight:600}
+.time{display:grid;grid-template-columns:repeat(4,1fr);gap:6px} .time button{padding:10px 1px;border-radius:14px;font-variant-numeric:tabular-nums}
+.time span{display:block;font-size:.79rem;opacity:.82}
+h3{margin:24px 0 12px;font-size:1.05rem}
+.line{padding:6px 0;font-size:.95rem}.line b{font-variant-numeric:tabular-nums;text-align:right}
+.track{background:#ffffff0d;display:flex;overflow:hidden;height:8px;border-radius:6px;margin:8px 0}
+.track i:nth-child(1){background:#ffc369}.track i:nth-child(2){background:#80bffa}.track i:nth-child(3){background:#61e0c3}
+.mini{font-size:.88rem;color:#bed1d2}.total{margin-top:20px;border-top:1px solid #ffffff24;padding-top:16px}
+summary{cursor:pointer;min-height:44px;padding:10px 0}details p{font-size:.93rem;margin-bottom:8px}
+footer{padding:8px 0}footer p{max-width:75ch} [hidden]{display:none}
+@media(max-width:700px){.card{grid-template-columns:1fr}main{padding-top:14px}img{max-width:225px}nav button{flex:auto;font-size:.91rem;padding:8px 10px}header small{font-size:.79rem}.line{flex-wrap:wrap;gap:6px}h3{margin-top:15px}}
+@media(min-width:701px) and (max-width:900px){.line{flex-wrap:wrap}.time span{font-size:.71rem}}
+</style>
+<main>
+<header><strong><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 21H3V10L12 3 21 10V21H15M14 7 9 14H15L10 21"/></svg> EMS</strong><small>Proefplan · fictieve gegevens</small></header>
+<h1>Een uur thuis</h1>
+<p>De auto heeft vóór 12:30 nog 2 kWh nodig. Bekijk wat er voor de thuisaccu overblijft.</p>
+<nav aria-label="Kies een voorbeeld">
+<button data-key="sun">Volle zon</button><button data-key="cloud">Geen zon</button>
+<button data-key="evening">Dure piek</button><button data-key="transfer">Ruime reserve</button><button data-key="unknown">Meting ontbreekt</button>
+</nav>
+<div class="card">
+<section>
+<small>Tibber regelt het laden · EMS simuleert</small>
+<div aria-live="polite"><h2 id="heading"></h2><p id="reason"></p></div>
+<img alt="" src="data:image/webp;base64,__HOME__">
+<div id="summary"></div>
+</section>
+<aside>
+<div id="missing" hidden><h2>Controleer de fasegegevens</h2><p>In dit voorbeeld weten we niet over welke fasen de auto kan laden. Het gezamenlijke plan en het bedrag blijven daarom open.</p><p>Kijk in Mijn huis bij de laadpaal. Laat de bestaande regeling actief.</p></div>
+<div id="known">
+<div class="time" aria-label="Starttijd en inkoopprijs per kWh" role="group"></div>
+<div id="moment" aria-live="polite"></div>
+<details><summary>Hoe rekenen we dit uit?</summary><div id="math"></div></details>
+</div>
+</aside>
+</div>
+<footer class="mini"><p>Je verkent een simulatie. Je instellingen en vertrektijd blijven hetzelfde. Een echte wijziging van je vertrek geef je door in Tibber.</p></footer>
+</main>
+<script>
+const data=__DATA__;
+const byId=id=>document.getElementById(id);
+const fmt=(n,d=2)=>n.toLocaleString("nl-NL",{maximumFractionDigits:d});
+const euro=n=>n.toLocaleString("nl-NL",{style:"currency",currency:"EUR"});
+const kw=w=>fmt(w/1000)+" kW";
+const line=(label,value)=>'<div class="line"><span>'+label+'</span><b>'+value+'</b></div>';
+const info={
+sun:["Auto en thuisaccu laden samen","De eerste 15 minuten levert de zon genoeg voor je woning én beide accu’s."],
+cloud:["De auto gaat eerst","Zonder zon is er op de gedeelde fase te weinig ruimte voor beide accu’s. De thuisaccu laadt vanaf 12:30."],
+evening:["Energie bewaren voor later","Straks kost netstroom meer. De opgeslagen stroom is dan meer waard voor je huis."],
+transfer:["De thuisaccu kan helpen","Later dekt de zon het huisverbruik. In dit voorbeeld blijft er na het laden ruim 3 kWh over voor de avond."],
+unknown:["Eerst zekerheid over de aansluiting","We missen een fasemeting van de laadpaal. EMS kan geen betrouwbaar gezamenlijk plan maken."]};
+let key="sun",index=0;
+function render(){
+  const s=data[key],missing=!s.quarters;
+  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.key===key));
+  byId("heading").textContent=info[key][0];byId("reason").textContent=info[key][1];
+  byId("known").hidden=missing;byId("missing").hidden=!missing;byId("summary").innerHTML="";
+  if(missing)return;
+  byId("summary").innerHTML=line("Thuisaccu · 12:00 → 13:00",fmt(s.opening_wh/1000)+" → "+fmt(s.closing_wh/1000)+" kWh")+line("Beschermde avondreserve","3 kWh");
+  document.querySelectorAll(".time button").forEach((b,i)=>b.setAttribute("aria-pressed",index===i));
+  const q=s.quarters[index], grid=q.grid_w.reduce((a,b)=>a+b,0);
+  const a=q.car.solar_kwh,b=q.car.grid_kwh,c=q.battery_to_car_w/4000;
+  const bar=[a,b,c].map(n=>'<i style="width:'+100*n/(a+b+c||1)+'%"></i>').join("");
+  byId("moment").innerHTML='<h3>'+times[index]+' – '+times[index+1]+'</h3>'+
+    line("Zonnepanelen",kw(q.solar_w))+line(grid<0?"Naar het net":grid?"Uit het net":"Net in balans",kw(Math.abs(grid)))+
+    line("Woning",kw(q.house_w))+line(q.battery_w<0?"Thuisaccu levert":q.battery_w?"Thuisaccu laadt":"Thuisaccu in rust",kw(Math.abs(q.battery_w)))+
+    line("Auto",kw(q.car_w))+(q.car_w?'<div class="track" aria-hidden="true">'+bar+'</div><div class="mini">'+
+    [a?fmt(a)+" kWh zon":"",b?fmt(b)+" kWh net":"",c?fmt(c)+" kWh thuisaccu":""].filter(Boolean).join(" · ")+'</div>':'')+
+    '<div class="total">'+line("Netkosten dit kwartier",euro(q.net_eur))+line("Netkosten hele uur",euro(s.net_eur))+'</div>';
+  byId("math").innerHTML='<p>Netkosten zijn inkoop min teruglevering. Het huis gebruikt 1 kW. De gedeelde fase heeft in dit voorbeeld een grens van 5,5 kW. De tijdknoppen tonen inkoopprijzen per kWh.</p>'+
+    (key==="transfer"?line("Netkosten zonder hulp",euro(s.reference_net_eur))+line("Slijtage en verbruikte voorraad",euro(s.quarters.reduce((v,r)=>v+r.wear_eur+r.inventory_eur,0)))+line("Geschat voordeel hele uur",euro(s.transfer_advantage_eur))+
+    '<p>De ontlading heeft 90% rendement. Per kWh uit de voorraad rekenen we € 0,08 voor de energie en € 0,02 voor slijtage.</p>':'<p>Stroom die anders zou zijn teruggeleverd is € 0,05 per kWh waard. Dit zit al in het verschil in netkosten.</p>')+
+    '<p>Geen vaste kosten of ERE. De voorbeelden hebben verschillende startstanden en opwek. Vergelijk hun uurbedragen daarom niet als besparing.</p>';
+}
+const times=["12:00","12:15","12:30","12:45","13:00"];
+data.sun.tariffs.forEach((value,i)=>{let b=document.createElement("button");b.setAttribute("aria-label",times[i]+", "+euro(value)+" per kWh");b.innerHTML=times[i]+"<span>"+euro(value)+"</span>";b.onclick=()=>{index=i;render()};document.querySelector(".time").append(b)});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{key=b.dataset.key;render()});
+render()
+</script>
+</html>

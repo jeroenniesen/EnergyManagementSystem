@@ -21,3 +21,6 @@
   .smart .ride .ride-track {border-inline-start:none}
   .smart .art {max-height:148px}
 }
+.smart .smart-estimate {margin-top:16px;font-weight:650;letter-spacing:.04em}
+.smart .smart-estimate+strong {margin-top:3px}
+.smart .smart-content button {min-height:44px}

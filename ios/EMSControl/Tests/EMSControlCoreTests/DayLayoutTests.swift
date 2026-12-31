@@ -24,6 +24,22 @@ final class DayLayoutTests: XCTestCase {
         XCTAssertTrue(plan.periods(on: "2026-12-20").isEmpty)
     }
 
+    func testOutlookKeepsSelectionAfterIntervalsMerge() throws {
+        let json = """
+        {"mode":"economic","title":"Smart","detail":"Trial","low_risk":false,
+         "outlook":{"title":"Trial","note":"Friday","source":"Low","assumptions":"Home",
+                    "days":{"2027-01-02":{"solar":2,"grid":1,"cost":0.55}}},
+         "events":[{"at":"2027-01-01T22:00:00Z","date":"2027-01-01","time":"23:00","day":"Fri",
+         "end":"00:00","title":"Home","why":"Home","action":"hold","house_w":700,"solar_w":0,"car_w":0},
+         {"at":"2027-01-01T23:00:00Z","until":"2027-01-02T01:00:00Z","date":"2027-01-02",
+         "time":"00:00","day":"Sat","end":"02:00","title":"Car","why":"Test","action":"car_grid",
+         "house_w":700,"solar_w":0,"car_w":3000}]}
+        """
+        let plan = try JSONDecoder.ems.decode(HouseholdPlan.Option.self, from: Data(json.utf8))
+        XCTAssertEqual(plan.selection("2027-01-02T00:15:00Z")?.day, "Sat")
+        XCTAssertEqual(plan.outlook?.days["2027-01-02"]?.total, 3)
+    }
+
     func testReviewIsOptionalAndIndependentOfRecordedHistory() throws {
         func decode(_ review: String) throws -> BatteryDay {
             let json = """
@@ -121,5 +137,20 @@ final class DayLayoutTests: XCTestCase {
         }
         XCTAssertEqual(plan("on_track").nextActions(after: now), [steps[4], steps[3]])
         XCTAssertTrue(plan("data_stale").nextActions(after: now).isEmpty)
+    }
+}
+
+extension DayLayoutTests {
+    func testChargingBreakdownKeepsNegativeExportValuesAndSupportsOlderPlans() throws {
+        let json = """
+        {"at":"2026-12-19T13:00:00Z","date":"2026-12-19","time":"13:00","day":"Sat","end":"13:15",
+         "title":"Car","why":"Solar","action":"car_mixed","house_w":800,"solar_w":3800,"car_w":4000,
+         "charge":{"solar_kwh":0.75,"grid_kwh":0.25,"grid_eur":0.05,"export_eur":-0.03}}
+        """
+        let event = try JSONDecoder.ems.decode(HouseholdPlan.Moment.self, from: Data(json.utf8))
+        XCTAssertEqual(event.charge?.solarKwh, 0.75)
+        XCTAssertEqual(event.charge?.gridKwh, 0.25)
+        XCTAssertEqual(event.charge?.exportEur, -0.03)
+        XCTAssertEqual(event.charge?.gridEur, 0.05)
     }
 }

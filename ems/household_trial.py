@@ -5,6 +5,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from ems.charger_monitor import MAX_AGE
+from ems.departure_outlook import guarded, history
+from ems.planner.energy_budget import car_energy
 from ems.planner.household_shadow import evaluate_reserved
 from ems.planner.joint import STEP
 
@@ -22,7 +24,19 @@ def _action(battery, car, solar, house):
     return "export" if solar > house else "hold"
 
 
-def _events(now, zone, projection, inputs, plan):
+def _add_charge(event, q, power_w, duration):
+    """Value each partial quarter before merging timeline events. AC, before EV losses."""
+    if not q or q["buy"] is None or q["sell"] is None or event.get("charge", {}) is None:
+        event["charge"] = None
+        return
+    surplus = q["solar_w"] - q["house_w"] - q["battery_w"]
+    values = car_energy(surplus, power_w, duration.total_seconds() / 3600, q["buy"], q["sell"])
+    charge = event.setdefault("charge", {})
+    for key, value in values.items():
+        charge[key] = charge.get(key, 0.0) + value
+
+
+def _events(now, zone, projection, inputs, plan, *, priced=False):
     """Split at local midnight and partial EV windows, keeping instants unique on DST days."""
     home = {p.start.astimezone(UTC): p for p in projection["projected"]}
     quarters = {q["start"]: q for q in inputs.get("quarters", ())}
@@ -124,6 +138,8 @@ def _events(now, zone, projection, inputs, plan):
                     event[key] = (
                         None if prev is None or value is None else prev + (value - prev) * share
                     )
+            if car and priced:
+                _add_charge(events[-1], q, car, end - a)
             events[-1].update(
                 until=end.isoformat(),
                 car_end=end_pct,
@@ -159,7 +175,7 @@ def reserved(inputs, projection):
     return inputs
 
 
-def forecast(now, zone, projection, car_state, inputs, charger):
+def forecast(now, zone, projection, car_state, inputs, charger, learned=None):
     """Return only resident-facing forecast values, never credentials, IPs or raw readings."""
     if not projection or not projection["projected"] or projection["current_soc"] is None:
         return None
@@ -197,7 +213,8 @@ def forecast(now, zone, projection, car_state, inputs, charger):
     ):
         inputs = {}
     inputs = reserved(inputs, projection)
-    modes = evaluate_reserved(inputs) if inputs else {"home": None}
+    stress, changes, rte = guarded(inputs, zone, learned) if inputs else (None, 0, None)
+    modes = evaluate_reserved(inputs, stress=stress) if inputs else {"home": None}
     complete = bool(
         inputs
         and journey["home_complete"]
@@ -207,13 +224,28 @@ def forecast(now, zone, projection, car_state, inputs, charger):
     )
     plans = []
     for mode, plan in modes.items():
-        events = _events(now, zone, projection, inputs, plan)
+        priced = complete and plan["status"] in {"met", "planned"}
+        events = _events(now, zone, projection, inputs, plan, priced=priced)
         if not events:
             continue
-        priced = complete and plan["status"] in {"met", "planned"}
         plans.append(
             {
                 "mode": mode,
+                "outlook": dict(
+                    latest=plan["low_latest"],
+                    grid=plan["low_grid"] if plan["low_pv_status"] == "planned" else None,
+                    fallback=any(q.get("p10_w") is None for q in inputs["quarters"]),
+                    adjusted=changes,
+                    rte_pct=round(rte * 100, 1) if rte else None,
+                    learned=bool(journey.get("personal")),
+                    efficiency_pct=round(inputs["efficiency"] * 100, 1),
+                    max_w=inputs["max_w"],
+                )
+                if priced
+                and plan["status"] == "planned"
+                and inputs.get("grid_limit_w")
+                and inputs.get("phases") in (1, 3)
+                else None,
                 "events": events,
                 "status": (
                     "incomplete"
@@ -264,6 +296,25 @@ class HouseholdTrial:
         self._lock = asyncio.Lock()
         self._snapshot = None
         self._running = None
+        self._history = None
+        self._history_key = None
+
+    async def learn(self, ctx, now):
+        # Background only. Refresh once per UTC hour. Keep sensor addresses out of responses.
+        s = ctx.settings_cache
+        key = (
+            now.astimezone(UTC).replace(minute=0, second=0, microsecond=0),
+            str(ctx.site_tz),
+            s.get("battery.usable_kwh"),
+            s.get("meters.p1_ip"),
+            s.get("meters.solar_ip"),
+        )
+        if self._history_key != key:
+            self._history_key, self._history = key, None
+            try:
+                self._history = await history(ctx.store, ctx.site_tz, now, key[2])
+            except Exception:
+                _log.warning("No calibration history available")
 
     def remember(self, result):
         """Only compare two recent forecasts for the same trip, never an old command."""
@@ -283,11 +334,26 @@ class HouseholdTrial:
             if abs(diff) >= STEP:
                 after["previous_finish"] = before["finish"]
                 after["changed_at"] = result["as_of"]
+                if not old.get("provisional") and not result.get("provisional"):
+                    if result.get("notice") == "limited" and old.get("notice") != "limited":
+                        after["shift"] = "limit"
+                    elif old.get("notice") == "limited" and result.get("notice") is None:
+                        after["shift"] = "restored"
+                    elif before.get("solar_kwh") is not None and after.get("solar_kwh") is not None:
+                        delta = round(after["solar_kwh"] - before["solar_kwh"], 1)
+                        if abs(delta) >= 0.5:
+                            after["shift"] = "solar"
+                            after["solar_change"] = delta
             elif before.get("changed_at") and datetime.fromisoformat(
                 result["as_of"]
             ) - datetime.fromisoformat(before["changed_at"]) < timedelta(minutes=30):
                 after["previous_finish"] = before["previous_finish"]
                 after["changed_at"] = before["changed_at"]
+                if result.get("provisional") or old.get("notice") != result.get("notice"):
+                    return
+                for key in ("shift", "solar_change"):
+                    if key in before:
+                        after[key] = before[key]
 
     async def refresh(self, ctx, now, projection, *, evidence=None):
         from ems.web.routes.car import gather_car_plan
@@ -309,6 +375,8 @@ class HouseholdTrial:
             # Share a background calculation only for the same home plan, trip and
             # charger state. A new cap, stale reading or an edit bypasses it.
             snapshot = (
+                self._history_key,
+                settings.get("ev.tibber_smart_charging"),
                 projection,
                 car.get("trip_revision"),
                 car.get("soc"),
@@ -336,7 +404,9 @@ class HouseholdTrial:
                 if self._running is not None and not self._running.done():
                     return None
                 self._running = asyncio.create_task(
-                    asyncio.to_thread(forecast, now, ctx.site_tz, projection, car, inputs, charger)
+                    asyncio.to_thread(
+                        forecast, now, ctx.site_tz, projection, car, inputs, charger, self._history
+                    )
                 )
                 try:
                     result = await asyncio.shield(self._running)
@@ -347,14 +417,20 @@ class HouseholdTrial:
                     raise
                 if settings != ctx.settings_cache:
                     result = None
+                if result and result["departure"]:
+                    result["tibber"] = bool(settings.get("ev.tibber_smart_charging"))
                 self.remember(result)
                 self._snapshot = snapshot
                 if evidence is not None and result and inputs and car.get("journey"):
-                    evidence.update(inputs=inputs, reserved=reserved(inputs, projection),
-                                    personal=car["journey"].get("personal", False),
-                                    revision=car.get("trip_revision"),
-                                    existing=car["journey"]["recommended"],
-                                    source=(car.get("soc") or {}).get("source"))
+                    assigned = reserved(inputs, projection)
+                    evidence.update(
+                        inputs=inputs,
+                        reserved=assigned,
+                        personal=car["journey"].get("personal", False),
+                        revision=car.get("trip_revision"),
+                        existing=car["journey"]["recommended"],
+                        source=(car.get("soc") or {}).get("source"),
+                    )
                 return result
         except Exception:
             self.latest = None

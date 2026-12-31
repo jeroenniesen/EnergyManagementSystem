@@ -1311,7 +1311,7 @@ test.describe("EMS dashboard", () => {
     await expect(hero).toBeVisible();
     await expect(hero).toHaveAttribute("data-tone", /good|watching|controlling|attention/);
     // The verdict headline (the old status headline, absorbed into the hero) — Dutch-first (B-98).
-    await expect(page.getByTestId("hero-verdict")).toContainText("Aan het kijken");
+    await expect(page.getByTestId("hero-verdict")).toContainText("EMS kijkt mee");
     // One plain-language synthesis sentence (B-96) — Dutch on-track, not English API copy.
     const synth = page.getByTestId("hero-synthesis");
     await expect(synth).toHaveText("Op schema voor het nachtdoel vanavond");
@@ -1430,7 +1430,7 @@ test.describe("EMS dashboard", () => {
     await expect(chip).toHaveText("Gemiddeld vertrouwen");
     const reason = page.getByTestId("hero-confidence-reason");
     await expect(reason).toBeVisible();
-    await expect(reason).toContainText("Nog je dak");
+    await expect(reason).toContainText("nog weinig metingen");
   });
 
   test("#313 F-13: price_fallback Home shows amber fail-safe copy", async ({ page }) => {
@@ -1629,9 +1629,9 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("hero-synthesis")).toHaveText(
       "Batterij volgt het huidige plan",
     );
-    await expect(page.getByTestId("hero-verdict")).toContainText("Aan het kijken");
+    await expect(page.getByTestId("hero-verdict")).toContainText("EMS kijkt mee");
     await expect(page.getByTestId("confidence-chip")).toHaveText("Gemiddeld vertrouwen");
-    await expect(page.getByTestId("hero-confidence-reason")).toContainText("Nog je dak");
+    await expect(page.getByTestId("hero-confidence-reason")).toContainText("nog weinig metingen");
     await expect(page.getByTestId("battery-plan")).toHaveCount(0);
   });
 
@@ -2349,7 +2349,7 @@ test.describe("EMS dashboard", () => {
 
     // #314: one chip. The e2e server is mock/dry-run, so live writing is NEE — demo
     // (replaces the old "Alleen kijken" + separate cause chip).
-    await expect(page.getByTestId("run-mode-badge")).toHaveText("Live schrijven: NEE — demo");
+    await expect(page.getByTestId("run-mode-badge")).toHaveText("Demo · Je bedient geen apparaten");
     await expect(page.getByTestId("run-mode-badge")).toHaveAttribute("data-cause", "mock");
     await expect(page.getByTestId("run-mode-reason")).toHaveCount(0);
 
@@ -2583,7 +2583,7 @@ test.describe("EMS dashboard", () => {
     }> = [
       {
         status: { dry_run: true, dry_run_cause: "mock", dry_run_reason: "demo", dev_mode: "mock", live_writing: false, live_writing_state: "no" },
-        text: "Live schrijven: NEE — demo", cause: "mock", state: "no",
+        text: "Demo · Je bedient geen apparaten", cause: "mock", state: "no",
       },
       {
         status: { dry_run: true, dry_run_cause: "mock", dry_run_reason: "replay", dev_mode: "replay", live_writing: false, live_writing_state: "no" },
@@ -3217,7 +3217,8 @@ test.describe("EMS dashboard", () => {
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByTestId("data-source")).toHaveText("Demo");
+    await expect(page.getByTestId("data-source")).toHaveCount(0);
+    await expect(page.getByTestId("run-mode-badge")).toHaveText("Demo · Je bedient geen apparaten");
     await expect(page.getByTestId("device-health")).toBeVisible();
     await expect(page.getByTestId("device-health")).toHaveAttribute("data-quiet", "false");
     await expect(page.getByTestId("device-health-summary")).toContainText("Demo");

@@ -26,6 +26,39 @@ final class CarStoreTests: XCTestCase {
       "kwh": 9.5, "avg_kw": 3.2, "peak_kw": 3.4}], "days": 14}
     """.data(using: .utf8)!
 
+    func testDraftCombinesScheduleAndModeOnlyOnSave() async throws {
+        let transport = CarStoreRoutingTransport(settingsData: settingsJSON(), sessionsData: sessionsJSON)
+        let store = CarStore(client: APIClient(baseURL: baseURL, transport: transport))
+        await store.refresh()
+        store.editMode(.staticDischarge, watts: 1100)
+        store.editDay("tue") { $0.enabled = true }
+        await store.refresh()
+        XCTAssertNil(transport.lastPostBody)
+        XCTAssertEqual(store.mode.mode, .hold)
+        XCTAssertTrue(store.draftSchedule["tue"].enabled)
+        await store.saveDraft()
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(transport.lastPostBody)) as? [String: Any]
+        XCTAssertEqual(body?["control.car_charging_battery_mode"] as? String, "static_discharge")
+        XCTAssertEqual(body?["control.car_discharge_w"] as? Int, 1100)
+        XCTAssertNotNil(body?["ev.schedule"])
+        XCTAssertFalse(store.hasDraft)
+    }
+
+    func testFailedDraftCanBeDiscardedAndDoesNotCrossSessions() async {
+        let transport = CarStoreRoutingTransport(settingsData: settingsJSON(), sessionsData: sessionsJSON, postStatus: 401)
+        let store = CarStore(client: APIClient(baseURL: baseURL, transport: transport))
+        await store.refresh()
+        store.editMode(.staticDischarge)
+        await store.saveDraft()
+        XCTAssertTrue(store.hasDraft)
+        XCTAssertEqual(store.draftMode.mode, .staticDischarge)
+        store.discardDraft()
+        XCTAssertEqual(store.draftMode.mode, .hold)
+        store.editDay("tue") { $0.enabled = true }
+        store.setClient(nil)
+        XCTAssertFalse(store.hasDraft)
+    }
+
     func testRefreshLoadsModeScheduleAndSessions() async {
         let transport = CarStoreRoutingTransport(
             settingsData: settingsJSON(hold: false, mode: "match_home_load", watts: 1100),

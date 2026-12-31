@@ -50,3 +50,11 @@
 
 .hp-story .hp-step[data-grouped=true] {min-height:44px}
 .hp-story h4 {margin:8px 0 2px}
+
+.hp-breakdown {display:grid;gap:4px;padding-block:10px;border-block:1px solid var(--line);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+.hp-energy{font-size:.9rem;font-variant-numeric:tabular-nums;padding:6px 0}
+.hp-energy .bd-between{flex-wrap:wrap;gap:4px}
+.hp-share{background:#75b9fa;height:6px;border-radius:6px;overflow:hidden;margin:6px 0}
+.hp-share i{background:var(--amber);display:block;height:100%}
+.hp-days button span{min-width:0;overflow-wrap:anywhere}

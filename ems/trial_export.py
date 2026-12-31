@@ -9,12 +9,16 @@ from ems.charge_profile import WINDOW, completed_sessions, profile
 from ems.charging_review import _cents, evaluate, usable_sample
 from ems.export_package import build_zip
 from ems.household_review import stamp
+from ems.rolling_trial import Outcome
 from ems.tibber_trial import Result
 
 _DEPARTURE = (
     "start departure target start_pct level_at level_pct reached departure_status "
     "reason comparable profile_sample measured_kwh planned_kwh charger_kwh active_w "
-    "efficiency_pct measured_eur planned_eur difference_eur quarter_count"
+    "efficiency_pct measured_eur planned_eur difference_eur quarter_count "
+    "charge_estimate charge_actual "
+    "measured_solar planned_solar revised_eur revised_solar home_end_pct "
+    "revision_count revised_pauses phases revised_reason"
 ).split()
 _SESSION = "start end charger_wh homewizard_wh".split()
 _QUARTER = (
@@ -43,6 +47,16 @@ Oudere of uitgesloten vertrekken kunnen details missen (quarter_count = 0).
 buy/sell in EUR/kWh. home_net_kwh is zonder auto. *_priced_kwh is omgerekend
 naar gelijk volume. Sommeer *_eur per vertrek en rond dan af op centen.
 Afname en teruglevering kunnen binnen een kwartier wisselen.
+charge_estimate en charge_actual zijn de geraamde en gemeten extra netkosten
+voor de auto bij de respectieve laadvolumes, inclusief gemiste teruglevering.
+Ze zijn onderdeel van de netrekening. Tel ze niet op bij het huisbedrag.
+revised_eur en revised_solar gebruiken het bijgestelde plan bij hetzelfde laadvolume.
+*_solar is eigen zon in kWh. home_end_pct is de laatste thuisaccumeting bij vertrek.
+Het huisplan is gelijk gehouden, het verschil in eindvoorraad is dus nul.
+revised_pauses telt onderbrekingen tussen laadvensters. Dit plan houdt het
+faseprofiel vast. rolling.changes bevat de herzieningen, rolling.windows de
+uiteindelijke vensters met begin, einde en watt. Bedragen in profile.evaluation
+zijn centen. Vergelijk binnen rolling alleen dezelfde vertrekken.
 validatie.json – Invoer voor de vergelijking, bewaarde laadvensters, metingen,
 uitsluitingen en totalen in centen. Geen volledige herhaling van de optimalisatie.
 
@@ -104,6 +118,18 @@ def snapshot(trial, monitor, scope, now, zone):
             k: assumptions[k] for k in ("personal", "assumed_w", "efficiency")
         } if assumptions else None
         row["restored"] = item["restored"]
+        row.update(revised_eur=None, revised_solar=None, home_end_pct=None,
+                   revision_count=None, revised_pauses=None, phases=None, revised_reason=None)
+        if included and item.get("rolling"):
+            alt = Outcome.model_validate(item["rolling"])
+            row["rolling"] = alt.model_dump(mode="json")
+            row.update(revision_count=len(alt.changes), phases=alt.phases,
+                       revised_reason=alt.reason, home_end_pct=alt.home_pct,
+                       revised_pauses=alt.pauses)
+            if not alt.reason:
+                row.update(revised_eur=alt.cost_eur, revised_solar=alt.solar_kwh)
+        if not included:
+            row.update(measured_solar=None,planned_solar=None)
         for key in ("planned_windows", "measured_windows"):
             row[key] = _intervals(item.get(key), ("start", "end", "solar"))
         row["quarters"] = _intervals(item.get("quarters"), _QUARTER)

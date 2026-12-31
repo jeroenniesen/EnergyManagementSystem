@@ -431,6 +431,16 @@ def build_router(ctx: AppContext) -> APIRouter:
                 )
             except Exception:
                 logging.getLogger(__name__).warning("EV installation check unavailable")
+        from ems.resident_advice import car_focus, diagnosis
+
+        try:
+            if focus := car_focus(result, now):
+                result["focus"] = focus
+            if can_operate and declared and result.get("parallel"):
+                if diagnostic := diagnosis(result["parallel"]):
+                    result["parallel"]["diagnosis"] = diagnostic
+        except (ValueError, KeyError, TypeError, OverflowError):
+            logging.getLogger(__name__).warning("Car advice unavailable")
         result["can_operate"] = can_operate
         result["can_edit_departure"] = can_operate
         if not can_operate:

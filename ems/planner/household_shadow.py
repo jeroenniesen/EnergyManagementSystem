@@ -21,6 +21,7 @@ from ems.joint_shadow import (
     _profile_issues,
     _score,
     compare,
+    interruptions,
 )
 from ems.planner.car_journey import journey
 from ems.planner.joint import STEP, UNIT, Demand, _utc
@@ -28,7 +29,9 @@ from ems.planner.joint import STEP, UNIT, Demand, _utc
 SCHEMA = 1
 
 
-def evaluate_reserved(inputs: dict, *, solar_floor_pct: int = 60) -> dict:
+def evaluate_reserved(
+    inputs: dict, *, solar_floor_pct: int = 60, stress: dict | None = None
+) -> dict:
     """Aggregate shadow pass when verified per-phase flex profiles are unavailable.
 
     Preserve the binding home reservation, limits and tariffs from car_advice. Compare
@@ -40,7 +43,7 @@ def evaluate_reserved(inputs: dict, *, solar_floor_pct: int = 60) -> dict:
     if not 0 < len(inputs["quarters"]) <= 7 * 96 + 5:
         raise ValueError("Expected up to one week")
     low = []
-    for q in inputs["quarters"]:
+    for q in (stress or inputs)["quarters"]:
         pv = q.get("p10_w")
         if pv is None:
             pv = q["solar_w"] * solar_floor_pct / 100
@@ -62,8 +65,13 @@ def evaluate_reserved(inputs: dict, *, solar_floor_pct: int = 60) -> dict:
     stress_inputs: dict[str, Any] = inputs | {"quarters": low}
     for mode, flags in modes:
         base = journey(**inputs, **flags, include_export=True)
-        stress = journey(**stress_inputs, **flags, include_export=True)
-        result[mode] = base | {"low_pv_status": stress["status"], "low_pv_cost": stress["cost_eur"]}
+        low_plan = journey(**stress_inputs, **flags, include_export=True)
+        result[mode] = base | {
+            "low_pv_status": low_plan["status"],
+            "low_pv_cost": low_plan["cost_eur"],
+            "low_latest": low_plan["latest_start"],
+            "low_grid": low_plan["grid_kwh"],
+        }
     return result
 
 
@@ -140,6 +148,7 @@ def _candidate(snap: Session, low: Session, economic: bool):
     expected = _score(blind, requests)
     stressed = _score(blind.model_copy(update={"quarters": low.quarters}), requests)
     out |= {
+        **interruptions(profile, result.plan.steps),
         "phases": profile.connection.active_phases,
         "latest_start": result.latest_start.isoformat(),
         "expected": {k: expected.get(k) for k in METRICS},
@@ -292,6 +301,8 @@ def _advise(s: Session, floor: int, zone: ZoneInfo) -> dict:
             "preferred": preferred,
             "why": _why(chosen, accepted, cands),
             "phases": cand["phases"],
+            "pauses": cand["pauses"],
+            "phase_changes": cand["phase_changes"],
             "latest_start": cand["latest_start"],
             "cost_eur": cand["expected"]["net_eur"],
             "cost_known": cand["expected"]["net_eur"] is not None,

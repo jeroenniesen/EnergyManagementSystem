@@ -2,6 +2,14 @@ import EMSControlCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+private func revisionReason(_ key: String) -> String {
+    switch key {
+    case "limit": return goalText("Onvoldoende ruimte binnen de laad- of netlimiet.", "Insufficient charging or grid capacity.")
+    case "battery": return goalText("Het laden botst met het thuisaccuplan.", "Charging conflicts with the home battery plan.")
+    default: return comparisonReason(key)
+    }
+}
+
 private func trialMoney(_ cents: Double) -> String {
     (cents / 100).formatted(.currency(code: "EUR"))
 }
@@ -46,12 +54,13 @@ struct SmartChargingHero: View {
                 VStack(alignment: .leading) { title; period }
             }
             if let delta = profile.difference {
+                Text(goalText("Simulatie", "Simulation")).font(.subheadline.weight(.semibold))
                 Text(delta == 0 ? goalText("Gelijke kosten","Same cost") :
                     trialMoney(abs(delta)) + (delta > 0 ? goalText(" lager"," less") : goalText(" hoger"," more")))
                     .font(.largeTitle.bold().monospacedDigit())
                     .foregroundStyle(delta == 0 ? Color.primary : (delta > 0 ? Color.accentColor : Color.orange))
-                Text(goalText("Geschatte netkosten voor huis en auto met het proefplan vergeleken met hoe je auto laadde.",
-                              "Estimated grid costs for home and car with the trial plan compared with measured charging."))
+                Text(goalText("Geschatte netkosten voor huis en auto als je het EMS-plan had gevolgd.",
+                              "Estimated grid costs for home and car if you had followed the EMS plan."))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text(waiting).font(.title2.bold())
@@ -104,13 +113,30 @@ struct SmartChargingDetails: View {
         .font(.subheadline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("car.smartCharging")
+        .onChange(of: profile.scopeKnown) { _, known in
+            if known == false { page = .home }
+        }
     }
 
     private var headline: String {
         if profile.scopeKnown == false { return goalText("Controleer je koppelingen","Check your connections") }
-        if profile.review { return goalText("Genoeg metingen","Enough readings") }
+        if profile.review, profile.difference != nil { return goalText("Klaar om te beoordelen","Ready for review") }
         return profile.difference == nil ? goalText("Nog aan het meten","Collecting readings") :
             goalText("Voorlopige vergelijking","Preliminary comparison")
+    }
+
+    private var diagnosis: String? {
+        guard !stale else { return nil }
+        switch data.diagnosis {
+        case "meters": return goalText("Drie vertrekken zonder betrouwbare vergelijking. Controleer of de autometer alleen de laadpaal meet.",
+                                        "Three departures without a reliable comparison. Check that the EV meter covers only the charger.")
+        case "departure": return goalText("Bij drie vertrekken ontbrak een recente accustand. Controleer de autobron bij Auto en laden.",
+                                           "Three departures lacked a recent battery level. Check the source in Car and charging.")
+        case "short": return goalText("De laatste drie laadbeurten waren te kort om van te leren. Een volgende lading van minstens 10 procentpunt kan helpen.",
+                                       "The last three top-ups were too small for learning. A future charge of at least 10 percentage points can help.")
+        case "setup" where profile.difference != nil: return data.capture.map { goalText($0.guide.nl, $0.guide.en) }
+        default: return nil
+        }
     }
 
     @ViewBuilder private var overview: some View {
@@ -126,6 +152,11 @@ struct SmartChargingDetails: View {
             }
         }
         Text(headline).font(.headline)
+        if let diagnosis { Text(diagnosis).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
+        if profile.review, profile.difference != nil {
+            Text(goalText("EMS neemt het laden niet automatisch over.", "EMS will not take over charging automatically."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         if let report = profile.evaluation, profile.difference != nil {
             Text(goalText("Proefplan goedkoper bij ","Trial cheaper for ") + String(report.cheaper)
                  + " / " + String(report.compared) + goalText(" vertrekken"," departures")
@@ -170,6 +201,22 @@ struct SmartChargingDetails: View {
            let actual = r.measuredCents, let plan = r.plannedCents {
             LabeledContent(goalText("Gemeten laadpatroon","Measured charging"), value: trialMoney(Double(actual)))
             LabeledContent(goalText("EMS-proefplan","EMS trial plan"), value: trialMoney(Double(plan)))
+            if let both = r.rolling {
+                Text(goalText("Effect van bijsturen", "Effect of replanning")).font(.headline)
+                Text(String(both.count) + goalText(" vertrekken met beide plannen · gelijk huisverbruik",
+                                                  " departures with both plans · same household demand")).font(.footnote)
+                if let measured = both.measured, let initial = both.initial, let revised = both.revised {
+                    LabeledContent(goalText("Gemeten","Measured"), value: trialMoney(Double(measured)))
+                    LabeledContent(goalText("Oorspronkelijk","Original"), value: trialMoney(Double(initial)))
+                    LabeledContent(goalText("Bijgesteld","Revised"), value: trialMoney(Double(revised)))
+                }
+                if let excluded = both.excluded, !excluded.isEmpty {
+                    Text(goalText("Bijsturing uitgesloten", "Replanning excluded")).font(.subheadline)
+                    ForEach(excluded.keys.sorted(), id: \.self) { key in
+                        Text(String(excluded[key] ?? 0) + " × " + revisionReason(key)).font(.footnote)
+                    }
+                }
+            }
             Text(goalText("Simulatie bij gelijk laadvolume en hetzelfde overige huisverbruik, zonder ERE. Het Tibber-schema is onbekend.",
                           "Simulation for equal charge volumes and unchanged household demand, excluding ERE. The Tibber schedule is unknown."))
             Button(goalText("Welke ritten tellen mee?","Which departures count?")) { page = .departure }
@@ -177,15 +224,24 @@ struct SmartChargingDetails: View {
     }
 
     @ViewBuilder private var departures: some View {
-        Text(goalText("Vergelijkbare vertrekken","Comparable departures")).font(.headline)
+        Text(goalText("Laatste meting vóór vertrek","Last reading before departure")).font(.headline)
         if let r = profile.evaluation {
             LabeledContent(goalText("Doel bevestigd","Target confirmed"), value: String(r.confirmed))
-            LabeledContent(goalText("Onder doel","Below target"), value: String(r.below))
+            LabeledContent(goalText("Meting onder doel","Reading below target"), value: String(r.below))
             LabeledContent(goalText("Onbekend","Unknown"), value: String(r.unknown))
         }
+        Text(goalText("Kostenvergelijking","Cost comparison")).font(.headline)
+        LabeledContent(goalText("Meegeteld","Included"), value: String(profile.comparable))
         LabeledContent(goalText("Uitgesloten","Excluded"), value: String(profile.departures - profile.comparable))
-        Text(goalText("De laatste accustand in de 15 minuten voor vertrek moet het doel bevestigen. Ook tarieven, laadvolume en metingen moeten kloppen.",
-                      "The last reading within 15 minutes of departure must confirm the target. Rates, volume and readings must also match."))
+        if let reasons = profile.evaluation?.excluded {
+            ForEach(reasons.keys.sorted(), id: \.self) { key in
+                if let n = reasons[key], n > 0 {
+                    Text(String(n) + " × " + comparisonReason(key)).font(.footnote)
+                }
+            }
+        }
+        Text(goalText("We kijken naar de laatste 15 minuten. Na een lage meting kan de auto nog hebben bijgeladen.",
+                      "We use the final 15 minutes. The car may have continued charging after a low reading."))
         Button(goalText("Bekijk meetgegevens","View readings"), action: readings)
     }
 

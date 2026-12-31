@@ -270,7 +270,7 @@ def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
     now = datetime.now(UTC)
     notifier = Notifier(_store(tmp_path), {})
     notifier._now = lambda: now
-    notifier._push_apns = AsyncMock(return_value=True)
+    notifier._push_phones = AsyncMock(return_value=True)
     def remind(handle, cancel, user="1", token="phone"):
         import hashlib
 
@@ -292,12 +292,12 @@ def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
         now += timedelta(minutes=9)
         assert remind(ticket, False)
         await notifier.check_reminders(alert)
-        notifier._push_apns.assert_not_awaited()
+        notifier._push_phones.assert_not_awaited()
         now += timedelta(minutes=1)
         await notifier.check_reminders(alert)
         await notifier.check_reminders(alert)
         assert not remind(ticket, False)
-        notifier._push_apns.assert_awaited_once_with(
+        notifier._push_phones.assert_awaited_once_with(
             {}, "ev_plug_in", "Plug in", "Cable", ref="departure", only="phone", owner="user:1")
         assert "reminder" not in notifier._metadata("departure")["goal"]("phone", "user:1")
         for changed in [None, alert | {"goal_ref": "new"}, alert | {"confidence": "medium"}]:
@@ -315,7 +315,7 @@ def test_cable_reminder_one_phone_once_and_only_if_still_unplugged(tmp_path):
         assert remind(ticket, True)
         now += timedelta(minutes=10)
         await notifier.check_reminders(alert)
-        notifier._push_apns.assert_awaited_once()
+        notifier._push_phones.assert_awaited_once()
 
     asyncio.run(run())
 
@@ -352,3 +352,14 @@ def test_relay_reminder_requires_the_original_signed_device(tmp_path):
     assert notifier.remind(handle, False, user="1", device="original", binding=binding)
     assert not notifier.remind(handle, True, user="1", device="another", binding=binding)
     assert notifier.remind(handle, True, user="1", device="original", binding=binding)
+
+
+def test_price_hour_keeps_original_offset_after_restart(tmp_path):
+    store = _store(tmp_path)
+    notifier = Notifier(store, {})
+    start = "2026-10-25T02:00:00+01:00"
+    details = dict(price_start=start, dedupe_key="price_opp:2026-10-25")
+    assert asyncio.run(notifier.send("negative_hour", "Price", "Hour", **details))
+    assert asyncio.run(notifier.send("negative_hour", "Price", "Hour", **details)) is None
+    rows = asyncio.run(_store(tmp_path).notifications_between("2000", "2100"))
+    assert [row["price_start"] for row in rows] == [start]

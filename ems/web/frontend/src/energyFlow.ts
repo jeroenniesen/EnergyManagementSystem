@@ -17,6 +17,10 @@ const finite = (v: number | null) => (Number.isFinite(v) ? v : null);
 const source = (v: number | null) => (v == null ? null : finite(-v));
 const demand = (v: number | null) => (v != null && v >= 0 ? finite(v) : null);
 
+export function exportingSolar({grid, solar, battery}: Partial<Flows>): boolean {
+  return (grid ?? 0) >= 1000 && (solar ?? 0) <= -1000 && (battery ?? -1) >= 0;
+}
+
 export function currentFlows(m: Meter, freshness: Record<string, string> | null): Flows {
   const available = (name: string) => !freshness?.[name] || freshness[name] === "fresh";
   const solar = available("solar") ? source(demand(m.solar_power_w)) : null;

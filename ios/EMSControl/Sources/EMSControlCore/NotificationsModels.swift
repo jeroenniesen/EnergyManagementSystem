@@ -21,6 +21,7 @@ public struct NotificationItem: Codable, Equatable, Identifiable, Sendable {
     public var read: Bool
     public let delivered: [String]
     public let dedupeKey: String?
+    public var priceStart: String?
 
     public init(
         id: Int, ts: String, key: String, title: String, body: String,
@@ -39,7 +40,7 @@ public struct NotificationItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, ts, key, title, body, confidence, read, delivered, dedupeKey
+        case id, ts, key, title, body, confidence, read, delivered, dedupeKey, priceStart
     }
 
     // Tolerant decode: only `id` is required (it anchors Identifiable and mark-as-read);
@@ -54,6 +55,7 @@ public struct NotificationItem: Codable, Equatable, Identifiable, Sendable {
         confidence = try c.decodeIfPresent(String.self, forKey: .confidence)
         read = try c.decodeIfPresent(Bool.self, forKey: .read) ?? false
         delivered = try c.decodeIfPresent([String].self, forKey: .delivered) ?? []
+        priceStart = try c.decodeIfPresent(String.self, forKey: .priceStart)
         dedupeKey = try c.decodeIfPresent(String.self, forKey: .dedupeKey)
     }
 

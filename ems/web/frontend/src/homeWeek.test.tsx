@@ -23,7 +23,7 @@ test("show signed credits, losses and incomplete historical splits",()=>{
 });
 
 test("show the frozen comparison separately from a reward and skip unsupported comparisons",()=>{
-  const session={departure:"2026-03-29T05:00:00Z",target:80,reason:null,
+  const session={departure:"2026-03-29T05:00:00Z",target:80,reason:null,charge_estimate:0.35,charge_actual:0.65,
     reached:"2026-03-29T05:01:00Z",measured_eur:1.1,planned_eur:0.9,receipt:{fee:44},
     quarters:[{start:"2026-03-29T04:45:00Z",end:"2026-03-29T05:00:00Z",
       buy:0.3312,sell:-0.05,home_net_kwh:0.5,measured_kwh:1,planned_kwh:1.04,
@@ -32,6 +32,9 @@ test("show the frozen comparison separately from a reward and skip unsupported c
   expect(html).toContain("Stand bij vertrek onbekend");
   expect(html).toContain("Pas na vertrek bevestigd");
   expect(html).toContain("0,20 goedkoper");
+  expect(html).toContain("Laadkosten van de auto");
+  expect(html).toContain("0,35");
+  expect(html).toContain("0,65");
   expect(html).toContain("0,3312");
   expect(html).toContain("1,04 kWh");
   expect(html).toContain("1 kWh / 1 kWh");
@@ -40,6 +43,7 @@ test("show the frozen comparison separately from a reward and skip unsupported c
   expect(html).toContain("0,44");
   const excluded=renderToStaticMarkup(<Comparison r={{...session,reason:"limit"}} zone="Europe/Amsterdam"/>);
   expect(excluded).toContain("netgrens");
+  expect(excluded).not.toContain("Laadkosten van de auto");
   expect(excluded).not.toContain("goedkoper");
   expect(excluded).not.toContain("0,3312");
 });

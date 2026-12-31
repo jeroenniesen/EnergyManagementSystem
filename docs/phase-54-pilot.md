@@ -43,3 +43,17 @@ Gebruik het [lege scoreblad](phase-54-pilot.csv). Vul per toepasselijke taak 1 i
 - Noteer per type huis wat terugkeer uitlokte en welke problemen tot afhaken leidden. Noteer geen vermeende besparing als reden voor succes zonder een herleidbare berekening.
 - Rapporteer aantallen ja, nee en twijfel per prijs en de genoemde redenen. Zes huishoudens zijn voldoende om knelpunten te vinden. Een verkoopprijs of conversiepercentage kun je hiermee nog niet vaststellen.
 - Bespreek de uitkomsten voordat je een betaalde proef aanbiedt. Los kritieke misverstanden eerst op. Een echte betaalde proef vraagt een afzonderlijk voorstel en instemming.
+
+## Klaarzetten en lokaal tellen
+
+Lees vooraf de [taakdoorloop vanuit vier perspectieven](design/review-54.md). Voor een oefening met alleen fictieve kwartieren kun je ook het [interactieve energievoorbeeld](phase-60.md) gebruiken. Vraag wat er verandert als de zon wegvalt en waarom de thuisaccu bij een dure avond wordt ontzien. Houd dit extra gesprek apart van de zes taken.
+
+Maak een privékopie van het scoreblad buiten de repository. Gebruik UTF-8, puntkomma’s en één rij per huishouden. Vul bij beide toestemmingsvelden afzonderlijk `1` of `0` in. Laat bij weigering de bijbehorende gegevens leeg. Gebruik `demo` of `praktijk`, een willekeurige unieke code en een toekomstige verwijderdatum als `JJJJ-MM-DD`. Vul voor minuten, dagen en fouten hele aantallen in. Leeg betekent onbekend. Noteer bij een prijsgesprek `ja`, `nee` of `twijfel` en behoud `4,99` of `7,99` als voorbeeldprijs.
+
+Voer vanuit de projectmap uit met de privékopie als invoer.
+
+```sh
+python -m scripts.pilot54 < "$HOME/Privé/ems-proef.csv"
+```
+
+De uitvoer bevat alleen tellingen per groep. Vrije tekst en zelf genoemde prijzen beoordeel je lokaal. Zonder deelnemende huishoudens is de uitvoer `{}`. Het programma stopt bij een verstreken verwijderdatum van een deelnemer. Verwijder dan de gegevens zelf, ook uit eventuele kopieën. Het programma wijzigt geen bestanden.

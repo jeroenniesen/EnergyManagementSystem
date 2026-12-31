@@ -351,7 +351,7 @@ struct EnergyHomeView: View {
                 let kind = frame.measured ? String(localized: "Recorded") : String(localized: "Forecast")
                 Text(kind + (split ? "\n" : " · ") + frame.time.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
             } else {
-                Text(simulated ? "Simulation" : "Now")
+                Text(simulated && !demo ? "Simulation" : "Now")
             }
         }
         .monospacedDigit()

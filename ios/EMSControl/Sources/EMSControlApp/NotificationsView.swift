@@ -271,7 +271,13 @@ struct NotificationsListView: View {
                 Label("Recent notifications", systemImage: "bell")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(messages) { item in
-                    if ["appliance_tip", "weekly_digest", "charge_goal_risk", "charge_goal_reached", "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
+                    if item.key == "negative_hour" {
+                        DisclosureGroup {
+                            PriceHourSummary(stamp: item.priceStart, expanded: true)
+                        } label: {
+                            PriceHourSummary(stamp: item.priceStart, expanded: false)
+                        }
+                    } else if ["ev_departure_risk", "appliance_tip", "weekly_digest", "charge_goal_risk", "charge_goal_reached", "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap", "ev_charging_expensive"].contains(item.key) {
                         Button {
                             dismiss()
                             router.openNotification(key: item.key, body: item.body)
@@ -536,5 +542,66 @@ struct IncidentDetailView: View {
         let measured = try? await client.lastSourceReading(for: signal)
         if !Task.isCancelled { sourceMeasuredAt = measured }
         await notices
+    }
+}
+
+// Resolve the exact archived message after a push. Never substitute today's cheapest slot.
+struct PriceHourDetail: View {
+    let store: NotificationsStore
+    let bodyText: String?
+    @State private var loading = true
+
+    var body: some View {
+        ScrollView {
+            if loading {
+                ProgressView()
+            } else {
+                let item = store.items.first { $0.key == "negative_hour" && $0.body == bodyText }
+                PriceHourSummary(stamp: item?.priceStart, expanded: true).padding()
+            }
+        }
+        .navigationTitle(goalText("Negatieve stroomprijs", "Negative price"))
+        .task(id: bodyText) {
+            loading = true
+            await store.refresh()
+            if !Task.isCancelled { loading = false }
+        }
+    }
+}
+
+private struct PriceHourSummary: View {
+    let stamp: String?
+    let expanded: Bool
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 8) {
+                if !expanded { Label(goalText("Negatieve stroomprijs", "Negative price"), systemImage: "bolt") }
+                if let stamp, let start = ISOTimestamp.parse(stamp) {
+                    let end = start.addingTimeInterval(3600)
+                    let expired = context.date >= end
+                    let range = start.formatted(date: .abbreviated, time: .shortened) + " – "
+                        + end.formatted(date: .abbreviated, time: .shortened)
+                    Text(range).font(.subheadline)
+                    if expired {
+                        Text(goalText("Dit uur is voorbij", "This hour has passed")).bold()
+                    } else if expanded {
+                        Text(goalText("In dit uur ligt de stroomprijs inclusief kosten onder nul.",
+                                      "The price including fees is below zero during this hour."))
+                    }
+                    if expanded {
+                        Text(goalText("Lokale tijd op dit toestel", "Local time on this device")).font(.caption)
+                        ForEach(0..<4, id: \.self) { slot in
+                            let at = start.addingTimeInterval(Double(slot * 900))
+                            Text(at.formatted(date: .omitted, time: .shortened) + " – "
+                                 + at.addingTimeInterval(900).formatted(date: .omitted, time: .shortened))
+                                .monospacedDigit()
+                        }
+                    }
+                } else {
+                    Text(goalText("Oorspronkelijk tijdvak niet beschikbaar.", "Original time unavailable."))
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

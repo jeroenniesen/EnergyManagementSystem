@@ -1,3 +1,4 @@
+import { reason } from "./trialReason";
 import { SmartCharging } from "./SmartCharging";
 import { useState } from "react";
 import { locale, tr } from "./i18n";
@@ -28,12 +29,14 @@ export type Session = {
   measured_windows?:Span[]|null; planned_windows?:Span[]|null; charger_kwh?:number|null;
   receipt?:{state:string; joulo_wh:number|null; fee:number|null; cost:number|null; transactions:number}|null;
   departure: string; target: number; reason: string | null;
+  charge_actual?:number|null; charge_estimate?:number|null;
   measured_eur: number | null; planned_eur: number | null;
   measured_kwh: number | null; planned_kwh: number | null;
   measured_solar: number | null; planned_solar: number | null;
   measured_start: string | null; planned_start: string | null;
 };
 type Evaluation = {
+  rolling?: {count:number; measured:number|null; initial:number|null; revised:number|null; excluded?:Record<string,number>};
   confirmed:number; below:number; unknown:number; compared:number; cheaper:number; dearer:number;
   measured_cents:number|null; planned_cents:number|null; excluded:Record<string,number>;
 };
@@ -47,6 +50,7 @@ type Profile = {
 };
 type Copy = {nl:string; en:string};
 export type Parallel = {
+  diagnosis?:string;
   export_available?: boolean;
   capture?: {code:string; summary:Copy; guide:Copy};
   profile?:Profile;
@@ -54,17 +58,7 @@ export type Parallel = {
   source: string; declared: boolean; tracking: boolean; meter: boolean;
   needs_read_only?: boolean; reader: boolean; balancing: boolean; fuse?: string; sessions: Session[];
 };
-export function reason(key: string) {
-  switch(key) {
-    case "limit": return tr("Het proefplan zou de netgrens overschrijden.", "The trial would exceed the grid limit.");
-    case "energy": return tr("De geladen hoeveelheden verschillen.", "Different amounts of energy delivered.");
-    case "goal": return tr("Het vertrekdoel is niet bevestigd.", "Departure goal unconfirmed.");
-    case "battery": return tr("De thuisbatterij leverde stroom tijdens het laden.", "Home battery discharged while charging.");
-    case "price": return tr("Tarieven ontbreken.", "Missing prices.");
-    case "changed": return tr("De aansluiting of het doel veranderde.", "Connection or goal changed.");
-    default: return tr("De metingen zijn onvolledig of wijken af.", "Incomplete or inconsistent readings.");
-  }
-}
+export { reason } from "./trialReason";
 const money = (x:number) => x.toLocaleString(locale(), {style:"currency",currency:"EUR"});
 const kwh = (x:number|null) => x == null ? "—" : x.toLocaleString(locale(),{maximumFractionDigits:1})+" kWh";
 function Amount({label, value, max}: {label:string; value:number; max:number}) {
@@ -85,7 +79,7 @@ function ChargingReview({report:r}:{report:Evaluation}) {
       <p><strong>{delta===0 ? tr("Hetzelfde bedrag","Same cost") : money(Math.abs(delta)/100) +
         (delta>0 ? tr(" lager in het proefplan"," less in the trial plan") : tr(" hoger in het proefplan"," more in the trial plan"))}</strong></p>
       <div className="ride-between">{tr("Vertrekken vergeleken","Departures compared")}<strong>{r.compared}</strong></div>
-      <div className="ride-between">{tr("Gemeten laadpatroon","Measured charging")}<strong>{money(measured/100)}</strong></div>
+      <div className="ride-between">{tr("Gemeten","Measured")}<strong>{money(measured/100)}</strong></div>
       <div className="ride-between">{tr("EMS-proefplan","EMS trial plan")}<strong>{money(planned/100)}</strong></div>
       <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper}{tr(" · duurder bij "," · more expensive for ")}{r.dearer}</p>
       <small>{tr("Geschatte kosten voor het hele huis bij evenveel laden, zonder ERE. Het verschil is een simulatie.",
@@ -183,7 +177,7 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       {!page && <button type="button" aria-expanded={links} onClick={()=>setTab(links?0:2)}>{links?tr("Terug","Back"):tr("Koppelen","Connect")}</button>}
     </div>}
     {p.declared && <>
-      {!(tab===0 && p.profile && !one) && <small>{tr("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates")}</small>}
+      {!(tab===0 && p.profile && !one) && <small>{tr("Tibber regelt het laden","Tibber controls charging")}</small>}
       {!page && <Choices labels={[tr("Terugblik","History"),tr("Proefplan","Trial plan"),tr("Meetgegevens","Readings")]} index={tab} select={setTab}/>}
     </>}
     {p.declared && tab===1 ? p.active ? <Preview key={p.active.start} plan={p.active} when={when}/> :
@@ -221,11 +215,12 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
         <p>{tr("Na vertrek zie je hier wanneer je auto laadde en wanneer EMS zou laden.","After departure, see when your car charged and when EMS would have charged.")}</p>
         <button onClick={()=>setTab(1)}>{tr("Bekijk proefplan","View trial plan")}</button></>}
       {p.profile && p.sessions.length>0 && <>
-        <label className="ride-between">{tr("Periode","Period")}
+        <label className="ride-between">{tr("Vertrekken tonen","Show departures")}
           <select value={period} onChange={e=>{periodChange(Number(e.target.value));choose("");setOffset(0)}}>
             {[7,14,28,0].map(n=><option key={n} value={n}>{n?n+tr(" dagen"," days"):tr("Archief","Archive")}</option>)}
           </select>
         </label>
+        {period!==p.profile.days && p.declared && !one && <small>{tr("Alleen de lijst en het totaal hieronder veranderen. De kaart toont altijd de laatste ","Only the list and total below change. The card always covers the last ")}{p.profile.days}{tr(" dagen."," days.")}</small>}
         {!sessions.length && <small>{tr("Geen vertrekken voor deze installatie in deze periode. Kijk ook in het archief.","No departures for this installation in this period. Check the archive too.")}</small>}
         {!period && <small>{tr("Ook eerdere installaties staan hier. Alleen de huidige installatie telt mee voor het totaal.","Includes older installations. Only the current installation counts towards totals.")}</small>}
       </>}
@@ -233,7 +228,7 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
         {sessions.slice(start,start+4).map(s=><button key={s.departure} onClick={()=>choose(s.departure)}>
           <span>{when(s.departure)} · {s.target}%</span><small>{s.reason?reason(s.reason):
             s.measured_eur==null || s.planned_eur==null?"—":s.measured_eur===s.planned_eur?tr("Gelijk","Equal"):
-            tr("Simulatie · ","Simulation · ")+money(Math.abs(s.measured_eur-s.planned_eur))+" · "+(s.measured_eur>s.planned_eur?"EMS":"Tibber")+" "+tr("goedkoper","cheaper")}</small>
+            tr("Simulatie · ","Simulation · ")+money(Math.abs(s.measured_eur-s.planned_eur))+" · "+(s.measured_eur>s.planned_eur?tr("lager in het proefplan","lower in the trial plan"):tr("hoger in het proefplan","higher in the trial plan"))}</small>
         </button>)}
       </div>}
       {sessions.length>4 && !one && <div className="ride-between">
@@ -259,27 +254,27 @@ export function CarTrial({data,settings,page,open,frozen}:{data:CarPlanResp;sett
       </div>}
 
       {rows.length>0 && <>
-        <strong className="trial-total">{tr("Simulatie · ","Simulation · ")}{!diff?tr("Gelijke kosten","Same cost"):money(Math.abs(diff))+" "+(diff>0?tr("lager met EMS","less with EMS"):tr("hoger met EMS","more with EMS"))}</strong>
+        <strong className="trial-total">{tr("Simulatie · ","Simulation · ")}{!diff?tr("Gelijke kosten","Same cost"):money(Math.abs(diff))+" "+(diff>0?tr("lager in het proefplan","lower in the trial plan"):tr("hoger in het proefplan","higher in the trial plan"))}</strong>
         <small>{tr("Huis en auto samen. Het verschil telt niet mee als besparing.","Home and car combined. This difference is not counted as savings.")}</small>
         {!one && <div>{tr("EMS was in de simulatie goedkoper bij ","In simulation EMS was cheaper for ")}{wins} / {comparable.length} {tr("vertrekken.","departures.")}</div>}
         {one?.efficiency_pct!=null && <small>{tr("Geschat laadrendement","Estimated charging efficiency")} · {one.efficiency_pct}%</small>}
         {one && one.start ? <Moments key={one.departure} row={one} when={when}/> : <>
-        <Amount label={tr("Tibber · gemeten verbruik","Tibber · actual use")} value={tibber} max={max}/>
-        <Amount label={tr("EMS · simulatie","EMS · simulation")} value={ems} max={max}/></>}
+        <Amount label={tr("Gemeten","Measured")} value={tibber} max={max}/>
+        <Amount label={tr("Proefplan","Trial plan")} value={ems} max={max}/></>}
         <details><summary>{tr("Hoe berekend?","How is this calculated?")}</summary>
           <p>{tr("Geschatte stroomkosten van het hele huis, inclusief teruglevering. Alleen de laadtijden veranderen. Dezelfde tarieven en gemeten thuisbatterij. Slim laden is door jou opgegeven.","Estimated whole-home cost including exports. Only charging times change. Same tariffs and measured home battery. Smart Charging is self-reported.")}</p>
           <p>{tr("We vergelijken de laadtijden bij evenveel energie. Tot 5% verschil schalen we de grootste laadbeurt terug. De thuisbatterij zou in werkelijkheid anders kunnen reageren.", "We compare timing at equal energy. For differences up to 5%, we scale down the larger charge. The home battery might respond differently in practice.")}</p>
           <p>{tr("Dit is een schatting zonder vaste kosten of ERE. Het verschil is geen gerealiseerde besparing.","Estimate excluding fixed fees and ERE. The difference is not a realized saving.")}</p>
           {rows.map(r=><div key={r.departure}><b>{when(r.departure)} · {r.target}%</b>
             <div>{tr("Vergelijkingsbasis","Compared volume")} · {kwh(r.measured_kwh==null || r.planned_kwh==null?null:Math.min(r.measured_kwh,r.planned_kwh))}</div>
-            <div>Tibber · {kwh(r.measured_kwh)} · ☀ {kwh(r.measured_solar)}</div>
-            <div>EMS · {kwh(r.planned_kwh)} · ☀ {kwh(r.planned_solar)}</div>
-            {r.measured_start&&r.planned_start&&<small>Start · Tibber {when(r.measured_start)} · EMS {when(r.planned_start)}</small>}
+            <div>{tr("Gemeten","Measured")} · {kwh(r.measured_kwh)} · ☀ {kwh(r.measured_solar)}</div>
+            <div>{tr("Proefplan","Trial plan")} · {kwh(r.planned_kwh)} · ☀ {kwh(r.planned_solar)}</div>
+            {r.measured_start&&r.planned_start&&<small>Start · {tr("Gemeten","Measured")} {when(r.measured_start)} · {tr("Proefplan","Trial plan")} {when(r.planned_start)}</small>}
           </div>)}
         </details>
       </>}
       {one && !one.reason && !rows.length && <p>{tr("Niet meegeteld. De kosten zijn nog niet compleet.","Excluded. Cost data is incomplete.")}</p>}
-      {one?.reason && <p>{tr("Niet meegeteld. ","Excluded. ")}{reason(one.reason)} {one.reason==="energy" && "Tibber "+kwh(one.measured_kwh)+" · EMS "+kwh(one.planned_kwh)}</p>}
+      {one?.reason && <p>{tr("Niet meegeteld. ","Excluded. ")}{reason(one.reason)} {one.reason==="energy" && tr("Gemeten ","Measured ")+kwh(one.measured_kwh)+" · EMS "+kwh(one.planned_kwh)}</p>}
       {one?.reason && <button onClick={()=>setTab(2)}>{tr("Controleer metingen","Check readings")}</button>}
       {one?.assumptions && <small>{one.assumptions.personal?tr("Plan met eigen profiel","Plan with personal profile"):tr("Plan met instellingen","Plan with configured values")} · {kw(one.assumptions.assumed_w)} · {one.assumptions.efficiency.toLocaleString(locale(),{style:"percent",maximumFractionDigits:1})}</small>}
       {one && data.charging_costs && <Reward row={one}/>}
@@ -314,15 +309,15 @@ function Moments({row:r,when}:{row:Session;when:Clock}) {
   const a=r.measured_windows, b=r.planned_windows;
   return <>
     <small>{tr("Schatting voor huis en auto bij","Estimated home and car cost for")} {kwh(Math.min(r.measured_kwh!,r.planned_kwh!))}</small>
-    {a && b && <Bands start={r.start!} end={r.departure} series={[["Tibber",a],["EMS",b]]} when={when}/>}
-    <table className="trial-metrics"><thead><tr><td/><th>Tibber</th><th>EMS</th></tr></thead><tbody>
+    {a && b && <Bands start={r.start!} end={r.departure} series={[[tr("Gemeten","Measured"),a],[tr("Proefplan","Trial plan"),b]]} when={when}/>}
+    <table className="trial-metrics"><thead><tr><td/><th>{tr("Gemeten","Measured")}</th><th>{tr("Proefplan","Trial plan")}</th></tr></thead><tbody>
       <tr><th>Start</th><td>{r.measured_start?when(r.measured_start):"—"}</td><td>{r.planned_start?when(r.planned_start):"—"}</td></tr>
       <tr><th>{tr("Eigen zon","Solar")}</th><td>{kwh(r.measured_solar)}</td><td>{kwh(r.planned_solar)}</td></tr>
       <tr><th>{tr("Huis + auto","Home + car")}</th><td>{money(r.measured_eur!)}</td><td>{money(r.planned_eur!)}</td></tr>
     </tbody></table>
     <Choices labels={[tr("Waarom","Why"),tr("Tijden","Times"),tr("Kosten","Costs")]} index={focus} select={setFocus}/>
     {focus===0 ? <p>{tr("EMS kiest vooraf de voordeligste uren met ruimte voor de auto. Eigen zon telt mee tegen de prijs die je anders voor teruglevering krijgt.","EMS picks the cheapest available hours in advance. Solar is valued at the export income you give up.")}</p>
-      : focus===1 ? <p>Tibber · {periods(a??[],when)}<br/>EMS · {periods(b??[],when)}</p>
+      : focus===1 ? <p>{tr("Gemeten","Measured")} · {periods(a??[],when)}<br/>{tr("Proefplan","Trial plan")} · {periods(b??[],when)}</p>
       : <p>{tr("We rekenen per kwartier met dezelfde stroomprijzen en hetzelfde verbruik in huis. Alleen het laadmoment verandert.","We use the same prices and household demand each quarter hour. Only the charging times change.")}</p>}
   </>;
 }

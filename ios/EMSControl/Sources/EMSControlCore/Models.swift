@@ -1709,6 +1709,7 @@ public struct BatteryPlanSolarPoint: Codable, Equatable, Sendable, Identifiable 
 public struct ReportSnapshot: Codable, Equatable, Sendable {
     public let period: String?
     public let label: String?
+    public let weekDates: [String]?
     public let partial: Bool?
     public let provisional: Bool?
     public let flows: ReportFlows
@@ -1735,6 +1736,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     ) {
         self.period = period
         self.label = label
+        self.weekDates = nil
         self.partial = partial
         self.provisional = provisional
         self.flows = flows
@@ -1747,6 +1749,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case period
         case label
+        case weekDates
         case partial
         case provisional
         case flows
@@ -1760,6 +1763,7 @@ public struct ReportSnapshot: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         period = try container.decodeIfPresent(String.self, forKey: .period)
         label = try container.decodeIfPresent(String.self, forKey: .label)
+        weekDates = try container.decodeIfPresent([String].self, forKey: .weekDates)
         partial = try container.decodeIfPresent(Bool.self, forKey: .partial)
         provisional = try container.decodeIfPresent(Bool.self, forKey: .provisional)
         flows = try container.decodeIfPresent(ReportFlows.self, forKey: .flows) ?? .empty
@@ -2071,7 +2075,20 @@ public struct SavingsOutlook: Codable, Equatable, Sendable {
     public let projectionEur: Double?
 }
 
+public struct WeekCheck: Codable, Equatable, Sendable {
+    public let slots, matched, batterySamples: Int
+    public let share: Int?
+    public let tip: String
+    public let solar, expectedSolar, home, expectedHome, batteryError: Double?
+    public let solarError, homeError, priorSolarError, priorHomeError: Double?
+
+    public static let demo = WeekCheck(slots: 630, matched: 615, batterySamples: 610, share: 68,
+        tip: "solar", solar: 28.1, expectedSolar: 31, home: 33.4, expectedHome: 32.5,
+        batteryError: 3.2, solarError: 115, homeError: 127, priorSolarError: 148, priorHomeError: 136)
+}
+
 public struct FinanceSnapshot: Codable, Equatable, Sendable {
+    public var weekCheck: WeekCheck?
     public var outlook: SavingsOutlook? = nil
     public let period: String?
     public let label: String?
@@ -2292,6 +2309,7 @@ public struct CarJourney: Codable, Equatable, Sendable {
 }
 
 public struct CarComparison: Codable, Equatable, Sendable {
+    public var diagnosis: String?
     public struct Quarter: Codable, Equatable, Sendable, Identifiable {
         public var homeNetKwh: Double?
         public var measuredPricedKwh, plannedPricedKwh: Double?
@@ -2299,7 +2317,13 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let buy, sell, measuredKwh, plannedKwh, measuredEur, plannedEur: Double
         public var id: String { start }
     }
+    public struct Rolling: Codable, Equatable, Sendable {
+        public let count: Int
+        public let measured, initial, revised: Int?
+        public let excluded: [String: Int]?
+    }
     public struct Evaluation: Codable, Equatable, Sendable {
+        public var rolling: Rolling?
         public let confirmed, below, unknown, compared, cheaper, dearer: Int
         public let measuredCents, plannedCents: Int?
         public let excluded: [String: Int]
@@ -2364,6 +2388,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let assumptions: Assumptions?
         public let activeW, startPct: Double?
         public let efficiencyPct: Double?
+        public var chargeEstimate, chargeActual: Double?
         public let measuredEur, plannedEur, measuredKwh, plannedKwh: Double?
         public let measuredSolar, plannedSolar: Double?
         public let measuredStart, plannedStart: String?
@@ -2460,6 +2485,7 @@ public struct TibberVehicleStatus: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var focus: String?
     public struct SkipToday: Codable, Equatable, Sendable {
         public let active: Bool
     }
@@ -2639,6 +2665,8 @@ public struct FAQItem: Codable, Equatable, Identifiable, Sendable {
     public let key: String
     public let question: String
     public let answer: String
+    public var questionNl: String?
+    public var answerNl: String?
     public var id: String { key }
 
     public init(key: String, question: String, answer: String) {

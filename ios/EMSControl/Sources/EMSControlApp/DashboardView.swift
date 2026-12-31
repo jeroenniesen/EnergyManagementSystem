@@ -55,6 +55,7 @@ struct DashboardView: View {
 
     private enum Route: Hashable {
         case plan, notifications, system, washTip
+        case priceHour(String?)
         case incident(String)
     }
 
@@ -192,6 +193,8 @@ struct DashboardView: View {
                         systemAlerts: dashboardStore.failureState.hideServerAlerts
                             ? [] : dashboardStore.snapshot?.alerts.alerts ?? []
                     )
+                case let .priceHour(body):
+                    PriceHourDetail(store: notificationsStore, bodyText: body)
                 case .washTip:
                     WashAdviceView(notification: washNotificationText, theme: theme)
                 case let .incident(key):
@@ -389,7 +392,7 @@ struct DashboardView: View {
     // A confirmed issue belongs before the timeline. Keep the existing route and show it only once.
     private func needsCarAttention(_ snapshot: MobileDashboardSnapshot) -> Bool {
         let car = snapshot.carPlan
-        guard !dashboardStore.isStale, car.enabled, car.pausedForAway != true else { return false }
+        guard preview == nil, !dashboardStore.isStale, car.enabled, car.pausedForAway != true else { return false }
         switch car.departureState {
         case .plug, .check, .short: return true
         case .waiting: return car.tibberVehicle != nil || car.journey != nil
@@ -646,6 +649,7 @@ struct DashboardView: View {
         presentedRevision = revision
         switch destination {
         case .home: path = []
+        case let .priceHour(body): path = [.priceHour(body)]
         case .washTip:
             washNotificationText = notificationRouter.washNotificationText
             path = [.washTip]
@@ -994,9 +998,9 @@ struct DashboardView: View {
         return Button { openCar(summary.destination) } label: {
             if let departure {
                 let time = departure.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).hour().minute())
-                let target = car.journey.map { " · " + percent($0.recommended.targetPct) } ?? ""
+                let target = car.journey.map { goalText(" · doel ", " · target ") + percent($0.recommended.targetPct) } ?? ""
                 DashboardRow(symbol: "car", title: LocalizedStringKey(time + target), subtitle: summary.subtitle,
-                             eyebrow: "Next departure")
+                             eyebrow: car.parallel?.declared == true && car.departureState != .check && car.departureState != .plug ? LocalizedStringKey(goalText("Tibber regelt het laden", "Tibber controls charging")) : "Next departure")
                     .frame(minHeight: 80)
                     .contentShape(Rectangle())
             } else {
@@ -1092,7 +1096,7 @@ struct DashboardView: View {
         if plan.soc?.stale == true {
             return (String(localized: "Update car battery level"), .battery)
         }
-        if !dashboardStore.isStale, let headline = plan.departureHeadline {
+        if let headline = plan.departureHeadline {
             return (headline, .plan)
         }
         guard let chargingPlan = plan.plan, let deadline = chargingPlan.deadlines.first else {

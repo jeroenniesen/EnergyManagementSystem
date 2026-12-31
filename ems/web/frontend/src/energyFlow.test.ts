@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { currentFlows, flowFrames } from "./energyFlow";
+import { exportingSolar, currentFlows, flowFrames } from "./energyFlow";
 import type { EnergyStoryData } from "./EnergyStory";
 
 const meter = {
@@ -58,4 +58,12 @@ test("the house shows the level before charging and never bridges a missing quar
     ],
   } as EnergyStoryData);
   expect(frames.map(f => f.soc)).toEqual([42, 49, null]);
+});
+
+test("only recommend an appliance for fresh PV export without battery discharge", () => {
+  expect(exportingSolar(currentFlows(meter, null))).toBe(true);
+  expect(exportingSolar(currentFlows(meter, {battery:"stale"}))).toBe(false);
+  expect(exportingSolar(currentFlows({...meter,grid_power_w:1200}, null))).toBe(false);
+  expect(exportingSolar(currentFlows({...meter,battery_power_w:500}, null))).toBe(false);
+  expect(exportingSolar(currentFlows({...meter,solar_power_w:0}, null))).toBe(false);
 });

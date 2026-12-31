@@ -108,3 +108,15 @@ test("urgent car action appears exactly once and never outranks a home warning",
   expect(noCar).toContain("HOUSE");
   expect(noCar).toContain("Extra kosten tot nu toe");
 });
+
+test("the trial keeps the estimated level, goal and Tibber action together",()=>{
+  const d=data("shortfall","charging");
+  d.parallel={source:"tibber",declared:true,meter:true,reader:true,tracking:false,balancing:true,sessions:[]};
+  d.focus="risk";
+  const render=(fresh:boolean)=>renderToStaticMarkup(<DepartureLink data={d} state={readiness(d,fresh)} open={()=>{}}/>);
+  expect(render(true)).toContain("68% bij vertrek");
+  expect(render(true)).toContain("80%");
+  expect(render(true)).toContain("Controleer je vertrek in Tibber");
+  expect(render(false)).not.toContain("Tibber");
+  expect(render(false)).toContain("Controleer de laadkabel");
+});

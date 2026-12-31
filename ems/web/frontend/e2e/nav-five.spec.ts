@@ -2,13 +2,31 @@ import { expect, test } from "./test";
 
 // Five everyday destinations. Management and notifications remain separately accessible.
 test.describe("Five-item navigation", () => {
+  test("price notification opens the original four quarters without a stale prompt", async ({page})=>{
+    const item = {id: 21, key:"negative_hour", read:true, ts:"2024-12-01T18:00:00Z",
+      title:"Negatieve prijs", body:"Plan de vaatwasser", price_start:"2024-12-02T03:00:00+01:00"};
+    await page.route("**/api/notifications?**", r=>r.fulfill({json:{unread:0,
+      items:[item,{...item,id:20,price_start:null}]}}));
+    await page.goto("/#day");
+    await page.getByTestId("notif-bell").click();
+    const hour=page.getByTestId("notif-item-21");
+    await expect(hour).toContainText("Dit uur is voorbij");
+    await hour.locator("summary").click();
+    await expect(hour.locator("details > div")).toHaveCount(4);
+    await expect(hour).not.toContainText("Plan de vaatwasser");
+    const legacy=page.getByTestId("notif-item-20");
+    await legacy.locator("summary").click();
+    await expect(legacy).toContainText("Oorspronkelijk tijdvak niet beschikbaar");
+    await expect(page.getByTestId("personal-day")).toBeVisible();
+  });
+
   test("weekly breakdown keeps missing and negative savings distinct", async ({page})=>{
     await page.route("**/api/finance?period=week&rolling=true",r=>r.fulfill({json:{days:[
       {day:"2026-12-15",saved_eur:null,has_data:false},
       {day:"2026-12-16",saved_eur:-.32,has_data:true,baseline_cost_eur:1,grid_cost_eur:1.2,battery_cost_eur:.12},
     ]}}));
     await page.goto("/#day");
-    await page.getByRole("button",{name:/Mijn week/}).click();
+    await page.getByRole("button",{name:/Laatste 7 dagen/}).click();
     const bars = page.locator(".week-bars button");
     await expect(bars).toHaveCount(2);
     await bars.first().click();
@@ -16,6 +34,13 @@ test.describe("Five-item navigation", () => {
     await bars.last().click();
     await page.locator(".day-week").getByRole("button",{name:/Vraag het de assistent/}).click();
     await expect(page.getByTestId("chat")).toContainText("0,32");
+    await page.getByRole("button",{name:/Terug naar mijn week/}).click();
+    await expect(bars.last()).toHaveAttribute("aria-pressed","true");
+    await bars.first().click();
+    await page.locator(".day-week").getByRole("button",{name:/Vraag het de assistent/}).click();
+    await expect(page.getByTestId("chat")).toContainText("Geen bedrag beschikbaar");
+    await page.getByRole("button",{name:/Terug naar mijn week/}).click();
+    await expect(bars.first()).toHaveAttribute("aria-pressed","true");
   });
 
   test("five everyday destinations keep Assistant selected", async ({ page }) => {

@@ -1517,6 +1517,7 @@ def create_app(
     _device_unreachable_state: dict[str, DeviceUnreachableState] = {}
     _not_following_state = NotFollowingState()
     _device_unreachable_restored = False
+    last_departure_risk = None
     # Store-health escalation (B-49): in-memory per-day dedupe for the `store_unhealthy` alert. Kept
     # in memory (not the store's dedupe) so it stays robust even when the store is the dead thing.
     _store_unhealthy_state: dict[str, Any] = {"alerted_date": None}
@@ -3175,7 +3176,7 @@ def create_app(
         "dry-run before every live strategy") and on an install with no battery configured at all
         — so this gets its own tiny loop instead of piggybacking on the battery-write path.
         Device-unreachable is notify-only; it never opens a battery write."""
-        nonlocal _device_unreachable_restored
+        nonlocal _device_unreachable_restored, last_departure_risk
         if store is None or notifier is None:
             return
         now_local = now.astimezone(site_tz)
@@ -3210,7 +3211,7 @@ def create_app(
             _log.warning("B-75: typical-solar lookup failed (non-fatal)", exc_info=True)
 
         await _warm_live(now)
-        car_plan_resp = await gather_car_plan(ctx, now)
+        car_plan_resp = await gather_car_plan(ctx, now, personal=True)
         car_charging_now = _car_charging(now)
         monitor = getattr(app.state, "charger", None)
         reminder = plug_in_plan(
@@ -3306,6 +3307,39 @@ def create_app(
                 "Open Instellingen → Auto en laden om de koppeling te controleren.",
                 dedupe_key=f"ev_tibber_link:{now_local.date()}",
             )
+        # No additional readers. Require two consecutive observations before warning.
+        if dev_mode == "live":
+            from ems import vacation
+            from ems.resident_advice import confirm_risk, departure_warning, negative_window
+
+            previous, last_departure_risk = last_departure_risk, None
+            try:
+                absence = vacation.window(settings_cache)
+                away = bool(absence and absence[0] <= now_local.date() <= absence[1])
+                risk = None
+                if monitor and not away and _data_quality(now) == "complete":
+                    risk = departure_warning(
+                        car_plan_resp | {"charger": monitor.snapshot(now, settings_cache)},
+                        now, settings_cache.get("ev.tibber_smart_charging"),
+                    )
+                if risk:
+                    last_departure_risk, confirmed_risk = confirm_risk(previous, risk, now)
+                    if confirmed_risk:
+                        await notifier.send(**risk)
+                    ev_expensive = None
+                if (not risk and not away and price_slots_tomorrow
+                        and settings_cache.get("notify.appliance_tip", True)
+                        and not (absence and absence[0] <= tomorrow <= absence[1])
+                        and not isinstance(price_source, MockPriceSource)
+                        and not getattr(price_source, "serving_fixed_backup", False)):
+                    policy = policy_from_settings(settings_cache)
+                    fee = 0 if policy.price_includes_all_fees else policy.import_fee_eur_per_kwh
+                    tip = negative_window(price_slots_tomorrow, now_local, fee)
+                    if tip:
+                        await notifier.send(**tip)
+                        price_slots_tomorrow = []  # replace the in-app price note for this day
+            except Exception:
+                _log.warning("Optional resident notification unavailable")
         thr_min = int(settings_cache.get("notify.device_unreachable_minutes") or 15)
         thr = timedelta(minutes=max(5, thr_min))
 
@@ -5982,6 +6016,9 @@ def create_app(
                     comparison.skip("override", monitor, now)
                     continue
                 epoch = getattr(monitor, "connection_epoch", None)
+                if (forecast_due and ctx.settings_cache.get("ev.advice_enabled")
+                        and hasattr(store, "household_between")):
+                    await household.learn(ctx, now)
                 projection = await _forward_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
@@ -5996,7 +6033,9 @@ def create_app(
                 elif not trial or not projection:
                     comparison.skip("forecast", monitor, now)
                 elif hasattr(store, "record_household"):
-                    if not continuing and epoch == getattr(monitor, "connection_epoch", None):
+                    if (not continuing or comparison.active) and epoch == getattr(
+                        monitor, "connection_epoch", None
+                    ):
                         try:
                             await comparison.tick(
                                 ctx, monitor, override_store, _now_utc(), trial, evidence
@@ -7566,40 +7605,98 @@ def create_app(
             safe = rd.summary
             if dry_run:
                 safe += " EMS is read-only here — it can't command the battery."
-            items.append({"key": "battery_safe", "question": "Is my battery safe?", "answer": safe})
+            if not rd.sensing_ready:
+                safe_nl = "Metingen ontbreken. Controleer de meter en thuisaccu."
+            elif dry_run:
+                safe_nl = "EMS kijkt alleen mee en stuurt de thuisaccu niet aan."
+            elif rd.control_ready:
+                safe_nl = "EMS kan de thuisaccu aansturen. Kijk op Vandaag voor de actuele stand."
+            else:
+                safe_nl = "Controleer de installatiestatus. EMS kan nog niet sturen."
+            items.append({"key": "battery_safe", "question": "Is my battery safe?", "answer": safe,
+                          "question_nl": "Kan EMS de thuisaccu aansturen?", "answer_nl": safe_nl})
         except Exception:
             _log.debug("faq: 'is my battery safe?' item failed (non-fatal)", exc_info=True)
         try:
-            intent, reason, *_ = _effective_intent(now)
+            intent, reason, overridden, *_ = _effective_intent(now)
             if intent is not None and reason:
+                explanation = {
+                    "allow_self_consumption": "De thuisaccu helpt je minder stroom te kopen.",
+                    "hold_reserve": "De thuisaccu bewaart stroom voor later.",
+                    "grid_charge_to_target": "EMS plant netstroom voor je laaddoel.",
+                    "discharge_for_load": "De thuisaccu kan het verbruik in huis dekken.",
+                    "export_for_profit": "Het plan kiest voor terugleveren vanwege de stroomprijs.",
+                }.get(str(intent), "Bekijk het actuele energieplan bij Mijn dag.")
+                if overridden:
+                    explanation = "Een tijdelijke keuze heeft voorrang. " + explanation
                 items.append({"key": "why_mode", "question": "Why is it in this mode?",
-                              "answer": reason})
+                              "answer": reason, "question_nl": "Waarom kiest EMS deze stand?",
+                              "answer_nl": explanation})
         except Exception:
             _log.debug("faq: 'why this mode?' item failed (non-fatal)", exc_info=True)
         try:
             soc = _current_soc(now)
             if soc is not None:
                 need = _night_target_soc(soc)
+                if need.usable_kwh > 0:
+                    target = f"{need.target_soc_pct:.0f}%"
+                    night = f"Voor de nacht en de reserve samen rekent EMS op {target}."
+                    if need.on_track:
+                        night += " Je hebt nu genoeg."
+                    else:
+                        deficit = f"{need.deficit_kwh:.1f}".replace(".", ",")
+                        night += f" Daarvoor ontbreekt nog {deficit} kWh."
+                else:
+                    night = "De bruikbare accucapaciteit is onbekend."
                 items.append({"key": "tonight", "question": "What happens tonight?",
-                              "answer": need.reason})
+                              "answer": need.reason,
+                              "question_nl": "Hoeveel stroom heb ik vannacht nodig?",
+                              "answer_nl": night})
         except Exception:
             _log.debug("faq: 'what happens tonight?' item failed (non-fatal)", exc_info=True)
         try:
             if settings_cache.get("ev.advice_enabled"):
                 car = car_by_id(str(settings_cache.get("ev.car_id") or ""))
                 subject = f"Your {car.brand} {car.model}" if car is not None else "The car"
+                source = settings_cache.get("ev.soc_source", "manual")
+                provider = {"tibber": "Tibber", "home_assistant": "Home Assistant"}.get(source)
+                authority = settings_cache.get("ev.tibber_smart_charging")
+                if provider:
+                    reading = (
+                        f"{subject}’s battery level comes from {provider}. "
+                        "If it is out of date, wait for a recent reading."
+                    )
+                    reading_nl = (
+                        f"De accustand komt van {provider}. "
+                        "Wacht bij een oude meting op een nieuwe stand."
+                    )
+                else:
+                    reading = (
+                        f"{subject}'s SoC is estimated from the % you last anchored plus what "
+                        "the car meter has measured charging since. Since driving isn't modeled, "
+                        "re-anchor after a trip."
+                    )
+                    reading_nl = (
+                        "De schatting gebruikt je laatste invoer en de autometer. "
+                        "Werk de stand na een rit bij."
+                    )
+                control_en = ("Tibber controls charging. EMS only simulates." if authority else
+                              "EMS only advises. Set the schedule on the car or charger.")
+                control_nl = ("Tibber regelt het laden. EMS rekent mee." if authority else
+                              "EMS geeft advies. Stel het laden in op de auto of laadpaal.")
                 items.append({
                     "key": "why_charge_car",
                     "question": "Why should I charge the car then?",
                     "answer": (
-                        "The car card works out the cheapest way to hit each day's scheduled "
-                        "minimum by its ready-by time: it buys the cheapest priced slots before "
-                        "each deadline, and when solar is forecast in surplus during a slot, that "
-                        "slot only costs what the surplus would otherwise have earned feeding in "
-                        f"(often far cheaper, sometimes free). {subject}'s SoC is estimated from "
-                        "the % you last anchored plus what the car meter has measured charging "
-                        "since — driving isn't modeled, so re-anchor after a trip to keep the "
-                        "estimate honest."
+                        "The car card works out the cheapest hours before your ready-by time. "
+                        "Solar costs what you give up by not feeding in. "
+                        f"{reading} {control_en}"
+                    ),
+                    "question_nl": "Waarom op deze momenten laden?",
+                    "answer_nl": (
+                        "EMS zoekt de goedkoopste uren vóór vertrek. Zonnestroom telt mee "
+                        "tegen de vergoeding die je anders voor terugleveren krijgt. "
+                        f"{reading_nl} {control_nl}"
                     ),
                 })
         except Exception:

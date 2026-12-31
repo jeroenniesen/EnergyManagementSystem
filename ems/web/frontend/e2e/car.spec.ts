@@ -334,8 +334,8 @@ test.describe("Car view", () => {
 
     const card = page.getByTestId("car-card-disabled");
     await expect(card).toBeVisible();
-    await expect(card).toContainText("The charge planner is off");
-    await expect(card).toContainText("Show best-time-to-charge card");
+    await expect(card).toContainText("Laadadvies staat uit");
+    await expect(card).toContainText("Dit verandert niets aan de aansturing.");
 
     // Its button lands on Manage → Settings, deep-linked straight to the Car section — not just
     // the Settings tab in general.
@@ -549,6 +549,12 @@ test.describe("Car view — while the car charges (battery mode)", () => {
 
     await expect(page.getByTestId("car-save-error")).toContainText("Rejected");
     await expect(page.getByTestId("car-mode-static_discharge")).toHaveAttribute("aria-checked", "true");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByTestId("nav-day").click();
+    await expect(page.getByTestId("car-mode-static_discharge")).toHaveAttribute("aria-checked", "true");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByTestId("nav-day").click();
+    await expect(page.getByTestId("personal-day")).toBeVisible();
     expect(posts).toBe(1);
   });
 
@@ -750,7 +756,7 @@ test("journey preview shows the selected charge and never sends commands", async
   await ride.getByRole("button",{name:"Meer",exact:true}).click();
   await expect(ride).toContainText("Voorbeeld niet beschikbaar");
   await expect(ride).not.toContainText("net 25 kWh");
-  await ride.getByRole("button",{name:"Herstel verwachting"}).click();
+  await ride.getByRole("button",{name:"Terug naar mijn plan"}).click();
   await ride.getByRole("button",{name:"Terugblik",exact:true}).click();
   await expect(ride).toContainText("Nog geen vergelijking");
   await ride.getByRole("button",{name:"Meetgegevens",exact:true}).click();

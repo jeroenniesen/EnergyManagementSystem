@@ -140,15 +140,15 @@ final class DemoModeUITests: XCTestCase {
         app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         tabButton(app, "My day").tap()
-        let pages = app.segmentedControls["batteryDay.pages"]
+        let pages = app.descendants(matching: .any)["batteryDay.pages"].firstMatch
         XCTAssertTrue(pages.waitForExistence(timeout: 5))
-        pages.buttons["Energy plan"].tap()
+        app.buttons["Energy plan"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No current energy plan"].waitForExistence(timeout: 5))
         app.buttons["Try again"].firstMatch.tap()
-        XCTAssertTrue(pages.buttons["Energy plan"].isSelected)
+        XCTAssertTrue(app.buttons["Energy plan"].firstMatch.isSelected)
         pages.buttons["Yesterday"].tap()
         XCTAssertTrue(app.buttons["dayReview.details"].waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.buttons.count, 3)
+        XCTAssertEqual(pages.buttons.count, 2)
     }
 
     @MainActor
@@ -220,21 +220,21 @@ final class DemoModeUITests: XCTestCase {
         let day = tabButton(app, "My day")
         XCTAssertTrue(day.waitForExistence(timeout: 10))
         day.tap()
-        let pages = app.segmentedControls["batteryDay.pages"]
+        let pages = app.descendants(matching: .any)["batteryDay.pages"].firstMatch
         XCTAssertTrue(pages.waitForExistence(timeout: 5))
         XCTAssertTrue(pages.buttons["Today"].isSelected)
         pages.buttons["Yesterday"].tap()
         XCTAssertTrue(app.buttons["dayReview.details"].waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.buttons.count, 3)
-        pages.buttons["Energy plan"].tap()
+        XCTAssertEqual(pages.buttons.count, 2)
+        app.buttons["Energy plan"].firstMatch.tap()
         let compare = app.buttons["household.compare"]
         XCTAssertTrue(compare.waitForExistence(timeout: 5))
         app.buttons["batteryDay.refresh"].tap()
         XCTAssertTrue(compare.waitForExistence(timeout: 5))
-        XCTAssertTrue(pages.buttons["Energy plan"].isSelected)
+        XCTAssertTrue(app.buttons["Energy plan"].firstMatch.isSelected)
         pages.buttons["Today"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["batteryDay.chart"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.buttons.count, 3)
+        XCTAssertEqual(pages.buttons.count, 2)
     }
 
     @MainActor
@@ -397,6 +397,10 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["dashboard.settings"].waitForExistence(timeout: 10))
+        let today = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        today.name = "Vandaag"
+        today.lifetime = .keepAlways
+        add(today)
         let tab = tabButton(app, "Mijn dag")
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
         tab.tap()
@@ -1858,6 +1862,25 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    func testAdviceOffOpensNativeCarSettings() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL",
+                               "-UITestAdviceOff"]
+        app.launch()
+        tabButton(app, "Auto").tap()
+        let settings = app.buttons["car.advice.settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "advies-uit"
+        image.lifetime = .keepAlways
+        add(image)
+        settings.tap()
+        let toggle = app.descendants(matching: .any)["installation.ev.advice_enabled"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+    }
+
+    @MainActor
     func testWeekReviewNarrowCover() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -1878,6 +1901,14 @@ final class DemoModeUITests: XCTestCase {
         let grid = app.descendants(matching: .any)["week.grid"].firstMatch
         XCTAssertTrue(grid.waitForExistence(timeout: 4))
         XCTAssertGreaterThan(grid.frame.minY, day.frame.maxY)
+        let accuracy = app.descendants(matching: .any)["week.accuracy"].firstMatch
+        for _ in 0..<4 where !accuracy.isHittable { app.swipeUp() }
+        accuracy.tap()
+        XCTAssertTrue(app.staticTexts["Verwacht → gemeten"].firstMatch.waitForExistence(timeout: 4))
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "week.compact"
+        shot.lifetime = .keepAlways
+        add(shot)
         app.buttons["week.done"].firstMatch.tap()
     }
 
@@ -1900,6 +1931,8 @@ final class DemoModeUITests: XCTestCase {
             review.tap()
             let layout = horizontal ? "week.tabletop" : "week.columns"
             XCTAssertTrue(app.descendants(matching: .any)[layout].firstMatch.waitForExistence(timeout: 6))
+            let accuracy = app.descendants(matching: .any)["week.accuracy"].firstMatch
+            XCTAssertTrue(accuracy.waitForExistence(timeout: 5))
             let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week.day.'")).firstMatch
             XCTAssertTrue(day.waitForExistence(timeout: 5))
             day.tap()
@@ -1911,6 +1944,15 @@ final class DemoModeUITests: XCTestCase {
             } else {
                 XCTAssertLessThan(day.frame.maxX, breakdown.frame.minX)
             }
+            for _ in 0..<4 where !accuracy.isHittable { day.swipeUp() }
+            accuracy.tap()
+            let measured = app.staticTexts["Forecast → measured"].firstMatch
+            XCTAssertTrue(measured.waitForExistence(timeout: 4))
+            if !measured.isHittable { accuracy.swipeUp() }
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = layout
+            shot.lifetime = .keepAlways
+            add(shot)
             app.buttons["week.done"].firstMatch.tap()
             app.terminate()
         }

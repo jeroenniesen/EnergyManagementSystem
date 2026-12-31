@@ -38,7 +38,7 @@ PUSH_KEYS: frozenset[str] = frozenset({
     "store_unhealthy", "backup_failed",                # data at risk
     "watchdog_disk_low",
     "watchdog_control_silent", "watchdog_control_back",  # EMS runs, but stopped steering
-    "ev_tibber_link",
+    "ev_tibber_link", "ev_departure_risk", "negative_hour",
     "ev_plug_in",                                      # plug the car in
     "charge_goal_risk", "charge_goal_reached",
     "charge_blocked_by_cap",                           # #316: a planned charge is blocked
@@ -90,7 +90,7 @@ class Notifier:
         self._db_path = db_path or getattr(store, "db_path", None)
         self._apns_day: tuple[str, int] = ("", 0)  # (UTC date, pushes sent) — daily cap
         # #502: push through the relay (ems.remote.push.RelayPush), set by the app when the Mini
-        # can enrol with a relay. Used only when no APNs key of its own is configured.
+        # can enrol with a relay. Used for phones without a direct route.
         self.relay_push: Any = None
         # Site time zone for per-phone quiet hours (set by the app; UTC until then).
         self.tz: Any = UTC
@@ -162,10 +162,7 @@ class Notifier:
             # Reuse current preferences, registration, budget and encrypted route.
             # Do not create another history item or a second snooze ticket.
             args = (self._cfg(), result["key"], result["title"], result["body"])
-            if owner.startswith("device:"):
-                await self._push_relay(*args, ref=ref, only=token, owner=owner)
-            else:
-                await self._push_apns(*args, ref=ref, only=token, owner=owner)
+            await self._push_phones(*args, ref=ref, only=token, owner=owner)
 
     def _cfg(self) -> dict[str, Any]:
         return self._settings() if callable(self._settings) else self._settings
@@ -173,6 +170,7 @@ class Notifier:
     async def send(
         self, key: str, title: str, body: str, *,
         confidence: str | None = None, dedupe_key: str | None = None,
+        price_start: str | None = None,
         push_even_if_store_fails: bool = False, goal_ref: str | None = None,
     ) -> int | None:
         """Store + (optionally) push one notification. Returns the new row id, or None if it was
@@ -190,6 +188,7 @@ class Notifier:
             row_id = await self.store.add_notification(
                 datetime.now(UTC).isoformat(), key, title, body,
                 confidence=confidence, dedupe_key=dedupe_key,
+                **({"price_start": price_start} if price_start else {}),
             )
         except Exception as exc:
             _log.warning("notification store failed (non-fatal): %s: %s", type(exc).__name__, exc)
@@ -206,10 +205,8 @@ class Notifier:
         channels = ["in_app"]
         if push_worthy and await self._push_ntfy(cfg, title, body):
             channels.append("ntfy")
-        if await self._push_apns(cfg, key, title, body, ref=goal_ref):
-            channels.append("apns")
-        elif await self._push_relay(cfg, key, title, body, ref=goal_ref):
-            channels.append("relay")
+        delivered = await self._push_phones(cfg, key, title, body, ref=goal_ref)
+        channels.extend(delivered or {})
         if row_id is not None and len(channels) > 1:  # no row when the store write failed
             try:
                 await self.store.set_notification_delivered(row_id, channels)
@@ -286,7 +283,6 @@ class Notifier:
         try:
             import asyncio
 
-            from ems import apns
             from ems.storage import push_devices
 
             db = self._db_path
@@ -315,87 +311,79 @@ class Notifier:
                 for token in tokens:
                     push_devices.drop_deferred(db, token, key)
 
-            apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=db)
             for (key, title, body), tokens in (await asyncio.to_thread(ready)).items():
-                if apns_cfg is not None:
-                    devices = [d for d in await asyncio.to_thread(
-                        push_devices.list_devices, db, notification_key=key)
-                        if d.token in tokens]
-                    if not devices:  # unregistered or switched off since: nothing to send
-                        await asyncio.to_thread(drop, key, tokens)
-                        continue
-                    if not self._apns_budget_ok(cfg):
-                        break  # stays held; the cap resets tomorrow (stale rows drop then)
-                    result = await asyncio.to_thread(apns.deliver, apns_cfg, devices, title,
-                                                     body, key, post=self._apns_post)
-                    sent += result.sent
-                    if result.gone:
-                        await asyncio.to_thread(push_devices.delete_many, db, result.gone)
-                elif self.relay_push is not None and self.relay_push.available():
-                    if not self._apns_budget_ok(cfg):
-                        break
-                    sent += await self.relay_push.send(key, title, body,
-                                                       only_tokens=set(tokens))
+                delivered = await self._push_phones(cfg, key, title, body, deferred=set(tokens))
+                if delivered is None:
+                    break  # budget exhausted or routing unavailable, keep pending rows
+                sent += sum(delivered.values())
                 await asyncio.to_thread(drop, key, tokens)
         except Exception as exc:
             _log.warning("deferred push flush failed (non-fatal): %s", type(exc).__name__)
         return sent
 
-    async def _push_relay(self, cfg: dict[str, Any], key: str, title: str, body: str, *,
-                          ref: str | None = None, only: str | None = None,
-                          owner: str | None = None) -> bool:
-        """#502: end-to-end encrypted push through the relay, for a Mini without its own APNs key
-        (docs/relay-push.md §7). Same push keys and daily cap as direct APNs. Never raises."""
-        relay = self.relay_push
-        if relay is None:
-            return False
+    async def _push_phones(self, cfg: dict[str, Any], key: str, title: str, body: str, *,
+                           ref: str | None = None, only: str | None = None,
+                           owner: str | None = None,
+                           deferred: set[str] | None = None) -> dict[str, int] | None:
+        """One daily budget slot per alert. Direct registrations own their tokens even
+        when muted or rejected. Other paired phones use their encrypted relay route.
+        A reminder is bound to the exact phone and original owner on its original route.
+        """
+        import asyncio
+
+        from ems import apns
+        from ems.storage import push_devices
+
+        allocated: bool | None = None
+        delivered: dict[str, int] = {}
+
+        def reserve() -> bool:
+            nonlocal allocated
+            if allocated is None:
+                allocated = self._apns_budget_ok(cfg)
+            return allocated
+
+        def held(token: str) -> bool:
+            return deferred is None and self._held(token, key, title, body)
+
+        direct: set[str] = set()
+        db = self._db_path
+        metadata = self._metadata(ref, allow_reminder=key == "ev_plug_in" and only is None)
         try:
-            from ems import apns
-
-            if apns.ApnsConfig.from_settings(cfg, db_path=self._db_path) is not None:
-                return False  # the direct channel owns push on this Mini
-            if not relay.available() or not self._apns_budget_ok(cfg):
-                return False
-            return await relay.send(
-                key, title, body, hold=lambda token: (
-                    (only is not None and token != only) or self._held(token, key, title, body)
-                ), **({"owner": owner} if owner else {}),
-                **self._metadata(ref, allow_reminder=key == "ev_plug_in" and only is None)) > 0
-        except Exception as exc:
-            _log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
-            return False
-
-    async def _push_apns(self, cfg: dict[str, Any], key: str, title: str, body: str, *,
-                          ref: str | None = None, only: str | None = None,
-                          owner: str | None = None) -> bool:
-        """APNs (#483) to every registered iOS device. Never raises; drops tokens Apple rejects."""
-        if not self._db_path:
-            return False
-        try:
-            import asyncio
-
-            from ems import apns
-            from ems.storage import push_devices
-
-            apns_cfg = apns.ApnsConfig.from_settings(cfg, db_path=self._db_path)
-            if apns_cfg is None:
-                return False
-            devices = await asyncio.to_thread(
-                push_devices.list_devices, self._db_path, notification_key=key)
-            devices = await asyncio.to_thread(
-                lambda: [d for d in devices if (only is None or (only == d.token
-                         and owner == f"user:{d.user}"))
-                         and not self._held(d.token, key, title, body)])
-            if not devices or not self._apns_budget_ok(cfg):
-                return False
-            result = await asyncio.to_thread(
-                apns.deliver, apns_cfg, devices, title, body, key, post=self._apns_post,
-                **self._metadata(ref, allow_reminder=key == "ev_plug_in" and only is None),
-            )
-            if result.gone:
-                await asyncio.to_thread(push_devices.delete_many, self._db_path, result.gone)
-                _log.info("APNs: removed %d unregistered device(s)", len(result.gone))
-            return result.sent > 0
+            config = apns.ApnsConfig.from_settings(cfg, db_path=db) if db else None
+            if db and config is not None:
+                direct, devices = await asyncio.to_thread(push_devices.routing_snapshot, db, key)
+                eligible = [
+                    d for d in devices if (deferred is None or d.token in deferred)
+                    and (only is None or (d.token == only and owner == f"user:{d.user}"))
+                ]
+                targets = await asyncio.to_thread(
+                    lambda: [d for d in eligible if not held(d.token)])
+                if targets:
+                    if not reserve():
+                        return None
+                    result = await asyncio.to_thread(
+                        apns.deliver, config, targets, title, body, key,
+                        post=self._apns_post, **metadata,
+                    )
+                    if result.sent:
+                        delivered["apns"] = result.sent
+                    if result.gone:
+                        await asyncio.to_thread(push_devices.delete_many, db, result.gone)
         except Exception as exc:
             _log.warning("APNs push failed (non-fatal): %s", type(exc).__name__)
-            return False
+            if allocated is None:
+                return None  # unknown direct ownership, never bypass a preference
+
+        relay = self.relay_push
+        try:
+            if relay and (owner is None or owner.startswith("device:")) and relay.available():
+                count = await relay.send(
+                    key, title, body, exclude=direct, reserve=reserve, hold=held,
+                    only_tokens={only} if only else deferred, owner=owner, **metadata,
+                )
+                if count:
+                    delivered["relay"] = count
+        except Exception as exc:
+            _log.warning("relay push failed (non-fatal): %s", type(exc).__name__)
+        return None if allocated is False else delivered
