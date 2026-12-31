@@ -1,6 +1,8 @@
-# EMS-productroadmap · fase 50 t/m 59
+# EMS-productroadmap · fase 50 t/m 60
 
 **Vastgesteld op 24 december 2026.** De fasenummers, volgorde en doelen hieronder zijn het uitgangspunt voor productbeslissingen tot en met fase 59. De status geeft de stand bij vaststelling aan. We bundelen verwante fasen in één release.
+
+**Toegevoegd op 31 december 2026.** [Fase 60 · Eén energieplan voor huis en auto](#fase-60) bouwt voort op de laadproef van fase 52 en 53. De verkoopproef van fase 54 kan onafhankelijk doorgaan.
 
 ## Van eerste gebruik naar aantoonbare waarde
 
@@ -50,6 +52,34 @@ Neem personalisatie mee in het gezamenlijke ontwerp voor fase 55–57. De illust
 ### Fase 58.7 en 59 · Een herkenbaar huis
 
 [Probeer het interactieve ontwerp](design/ems-huis.html) en lees de [UI/UX-review en doorloop vanuit de bewoner](design/review-58-7-59.md). Begin bij Vandaag om het uiterlijk te delen of kies Installatie om voorbeeldapparaten te koppelen. Dit is een ontwerp met testgegevens. Tibber blijft het laden regelen.
+
+<a id="fase-60"></a>
+
+## Fase 60 · Eén energieplan voor huis en auto
+
+**Gepland.** De bewoner kiest de gewenste accustand en vertrektijd. EMS laat zien hoeveel zon de auto kan benutten, wat de thuisaccu voor de avond bewaart en wanneer netstroom nodig wordt. De bewoner hoeft geen laadmodus of aantal fasen te kiezen.
+
+De [meerdaagse proefplanning](joint-shadow.md) rekent al tot zeven dagen vooruit. De [laadproef van fase 53](phase-53.md) vergelijkt een vooraf vastgelegd plan met gemeten laden. Nu onderzoeken we of het huishouden als geheel voordeliger uitkomt als EMS de verdeling tussentijds opnieuw berekent. We beginnen met één auto en één laadpaal. Zonder auto of laadpaal blijft de bestaande thuisaccuplanning werken.
+
+**Tibber blijft het laden regelen.** Stappen 60.1 t/m 60.6 draaien als simulatie naast de bestaande regeling. Ze wijzigen geen apparaatinstellingen, laadopdrachten of vertrektijden bij Tibber. De lokale lastverdeling van Peblar en de koppeling met Joulo blijven intact.
+
+| Stap | Wat we toevoegen | Hoe we het toetsen |
+|---|---|---|
+| **60.1 · Waarde van een kWh** | Vergelijk direct verbruik, opslag, laden en terugleveren met inkoopprijs, terugleververgoeding, omzettingsverlies, slijtage en verwachte waarde later op de dag. | Reken een zonnige middag en een goedkope nacht na. Tel opgeslagen energie één keer mee. Houd ERE en Joulo apart. Respecteer de gekozen modus ‘Iedere nacht vol’. |
+| **60.2 · Vermogen verdelen** | Verdeel de beschikbare energie per kwartier over huis, thuisaccu en auto. Laat beide tegelijk laden als de bevestigde installatiegrenzen dat toelaten. | Test gelijktijdig laden, een piek op één fase en een ontbrekende fasemeting. Gebruik alleen bevestigde laadprofielen. Laat de lokale lastverdeling leidend. |
+| **60.3 · Avondreserve beschermen** | Voorkom dat de thuisaccu onbedoeld de auto voedt. Overweeg dit in de simulatie alleen bij aantoonbaar voordeel na verliezen en slijtage, met behoud van reserve en laadverplichtingen. | Simuleer goedkoop nachtladen met een dure avond erna. Vergelijk ook een situatie waarin de overdracht wél loont en toon waarom. |
+| **60.4 · Zon tot vertrek** | Herbereken over meerdere dagen hoeveel laden kan wachten. Bepaal ook bij tegenvallende zon het laatste haalbare moment voor bijladen uit het net. | Test vertrek op vrijdag met een zonnige en een bewolkte week, een eerder vertrek en een losgekoppelde auto. Meld een onhaalbaar doel tijdig. |
+| **60.5 · Bijsturen bij veranderingen** | Pas het proefplan aan op verse metingen. Overbrug korte wolken in de simulatie met een begrensde wachttijd en voorkom snel wisselen tussen stoppen, één en drie fasen. | Speel een wisselvallige dag na met extra huisverbruik, begrenzing en meetuitval. Tel onderbrekingen en fasewissels. Bewaar het oorspronkelijke plan en de reden voor elke herziening. |
+| **60.6 · Praktijkbewijs** | Breid ‘Hoe slim laden we?’ en de bestaande ZIP uit met de totale huishoudkosten, eigen zon, resterende thuisaccu en doelbereik voor het oorspronkelijke en het bijgestelde proefplan. | Vergelijk met gemeten laden bij gelijk laadvolume en verreken verschillen in eindvoorraad. Gebruik bij elke herziening alleen destijds beschikbare gegevens. Toon ook nadelen, onbekende uitkomsten en uitsluitingen. Het gemeten patroon onthult het Tibber-schema niet. |
+| **60.7 · Besluit over een beperkte proef** | Beoordeel samen met de bewoner of een begeleide, omkeerbare overdracht uit fase 53.6 verantwoord is. | Vereis afzonderlijke toestemming, één actieve regelaar, bevestigde lokale begrenzing, werkende Joulo-verrekening en bewezen herstel bij uitval. Bij onduidelijke vrijgave start geen tweede regelaar. |
+
+### Wanneer is het plan overtuigend?
+
+Vijf bruikbare profielmetingen en tien vergelijkbare vertrekken uit fase 53 zijn het startpunt voor evaluatie. Beoordeel daarna kosten, vertrekgereedheid en betrouwbaarheid samen. Leg vóór een eventuele praktijkproef de acceptatie- en stopcriteria vast. De tellers geven nooit automatisch toestemming voor aansturing.
+
+Toets op web, iOS en alle Duo-standen of een bewoner bij aansluiten en na een wijziging begrijpt wie laadt, of het vertrekdoel haalbaar blijft en waarom het advies verandert. Laat de bewoner een eerder vertrek verkennen zonder het weekschema te wijzigen. Maak duidelijk waar de echte vertrektijd bij Tibber wordt aangepast.
+
+**Ontwerpreferenties** · [Victron Dynamic ESS](https://www.victronenergy.com/media/pg/Dynamic_ESS/en/introduction.html), [Optimal Vehicle Charging-bèta](https://community.victronenergy.com/t/beta-optimal-vehicle-charging/64744) en [Peblar-zonneladen](https://peblar.com/nl/articles/peblar-firmware-update-1.8.0-release-notes). Controleer de mogelijkheden van elke installatie via de eigen adapter en de [installatiecheck](peblar-commissioning.md).
 
 ## Kwaliteitsdoelen
 
