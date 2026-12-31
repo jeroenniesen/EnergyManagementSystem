@@ -116,6 +116,7 @@ from ems.detectors import (
     open_incidents_from_notifications,
     plug_in_plan,
     price_opportunity,
+    projected_level_at,
     typical_daily_solar_kwh,
 )
 from ems.device_health import build_device_health
@@ -581,6 +582,9 @@ async def _run_control_silence_check(
         )
 
 
+_HOUSEHOLD_INTERVAL = 300
+
+
 async def _run_detectors(
     store: HistoryStore | None,
     notifier: Notifier | None,
@@ -591,6 +595,7 @@ async def _run_detectors(
     car_plan: dict[str, Any] | None = None,
     car_charging_now: bool = False,
     projected_soc_at_peak: float | None = None,
+    peak_at: datetime | None = None,
     needed_soc: float | None = None,
     confidence_level: str | None = None,
     price_slots_tomorrow: list[Any] | None = None,
@@ -633,7 +638,7 @@ async def _run_detectors(
          (p50_by_slot_tomorrow or {}, typical_daily_kwh)),
         ("ev_plug_in_reminder", ev_plug_in_reminder, (car_plan, car_charging_now)),
         ("evening_peak_risk", evening_peak_risk,
-         (projected_soc_at_peak, needed_soc, confidence_level)),
+         (projected_soc_at_peak, needed_soc, confidence_level, peak_at)),
         ("price_opportunity", price_opportunity, (price_slots_tomorrow or [],)),
     ]
     for name, fn, args in checks:
@@ -3218,6 +3223,7 @@ def create_app(
             car_plan_resp, monitor.snapshot(now, settings_cache) if monitor else None,
         )
 
+        peak_at = None
         projected_soc_at_peak: float | None = None
         needed_soc: float | None = None
         confidence_level: str | None = None
@@ -3225,12 +3231,8 @@ def create_app(
             fp = await _forward_projection()
             if fp is not None and fp["deadline"] is not None:
                 deadline = fp["deadline"]
-                projected = fp["projected"]
-                at_or_after = next((p for p in projected if p.start >= deadline), None)
-                projected_soc_at_peak = (
-                    at_or_after.soc_pct if at_or_after is not None
-                    else (projected[-1].soc_pct if projected else None)
-                )
+                peak_at = deadline
+                projected_soc_at_peak = projected_level_at(fp, deadline)
                 needed_soc = fp["need"].target_soc_pct
                 confidence_level = plan_confidence(
                     data_quality=_data_quality(now),
@@ -3365,7 +3367,7 @@ def create_app(
             store, notifier, now_local,
             p50_by_slot_tomorrow=p50_tomorrow, typical_daily_kwh=typical_daily_kwh,
             car_plan=reminder, car_charging_now=car_charging_now,
-            projected_soc_at_peak=projected_soc_at_peak, needed_soc=needed_soc,
+            projected_soc_at_peak=projected_soc_at_peak, needed_soc=needed_soc, peak_at=peak_at,
             confidence_level=confidence_level, price_slots_tomorrow=price_slots_tomorrow,
             device_states=_device_unreachable_state,
             battery_last_fresh_at=battery_last, p1_last_fresh_at=p1_last,
@@ -5976,10 +5978,55 @@ def create_app(
         }
 
     household = HouseholdTrial()
+    replay: dict = {}
+
+    async def _record_replay(now, fp, trial, evidence, generation):
+        from ems.planner.parallel import compare, observation
+
+        settings = dict(ctx.settings_cache)
+        rec = must_charge_box.get("rec")
+        protected = rec is not None and now < min(rec.deadline, rec.expires)
+        reading = control_ctx.sample_cache.get("house_observation")
+        # Projection may have refreshed the coalesced P1 sample since the tick began.
+        observed_at = _now_utc()
+        from ems.planner.personal_trial import prediction
+
+        inputs = evidence.get("inputs") if trial.get("departure") else None
+        model = household.calibration
+        if settings.get("ev.advice_enabled") and (
+            not inputs or evidence.get("source") in (None, "manual")
+        ):
+            # Unknown car demand isn't evidence for a home-only comparison.
+            result = dict(as_of=now.isoformat(), status="no_trip",
+                          meter=observation(observed_at, reading, settings))
+        else:
+            snapshot = fp | dict(
+                protected=protected, floor_pct=_effective_floor_soc(), observed_at=observed_at,
+                bought_today=await asyncio.to_thread(control.already_bought_today_kwh, now),
+                throughput=await asyncio.to_thread(control.cycle_throughput_today, now),
+                unverified=(trial.get("provisional")
+                            or trial.get("notice") in ("unverified", "plug")),
+            )
+            result = await asyncio.to_thread(
+                compare, now, site_tz, snapshot, settings, reading, inputs, model
+            )
+        if model and not protected and result["status"] != "protected":
+            point = prediction(now, fp, model)
+            if point:
+                result["point"] = point
+            result["accuracy"] = household.validation
+            if model.rte:
+                result["rte_pct"] = round(model.rte * 100, 1)
+        if (settings != ctx.settings_cache or override_box["ov"].active(_now_utc())
+                or generation != control_ctx.forward_cache.get("generation")):
+            return
+        await store.record_replay(result)
+        replay.update(report=result, departure=trial["departure"], target=trial["target"],
+                      generation=generation)
 
     async def _household_loop(stop: asyncio.Event) -> None:
         # Only the background task records evidence. No device writes or notifications.
-        next_forecast = asyncio.get_running_loop().time() + 300
+        next_forecast = asyncio.get_running_loop().time() + _HOUSEHOLD_INTERVAL
         while not stop.is_set():
             comparison = app.state.ev_comparison
             remaining = next_forecast - asyncio.get_running_loop().time()
@@ -5998,7 +6045,8 @@ def create_app(
             comparison.wake.clear()
             forecast_due = asyncio.get_running_loop().time() >= next_forecast
             if forecast_due:
-                next_forecast = asyncio.get_running_loop().time() + 300
+                replay.clear()
+                next_forecast = asyncio.get_running_loop().time() + _HOUSEHOLD_INTERVAL
             try:
                 now = _now_utc()
                 # A completed trip may have no remaining forecast.
@@ -6016,9 +6064,9 @@ def create_app(
                     comparison.skip("override", monitor, now)
                     continue
                 epoch = getattr(monitor, "connection_epoch", None)
-                if (forecast_due and ctx.settings_cache.get("ev.advice_enabled")
-                        and hasattr(store, "household_between")):
+                if forecast_due and hasattr(store, "household_between"):
                     await household.learn(ctx, now)
+                generation = control_ctx.forward_cache.get("generation")
                 projection = await _forward_projection()
                 evidence: dict = {}
                 trial = await household.refresh(ctx, now, projection, evidence=evidence)
@@ -6047,6 +6095,12 @@ def create_app(
                         from ems.household_review import archive
                         await archive(store, site_tz, projection, trial, evidence, _now_utc(),
                                       projection["solar_slots"])
+                        if hasattr(store, "record_replay"):
+                            try:
+                                await _record_replay(now, projection, trial, evidence,
+                                                     generation)
+                            except Exception:
+                                _log.warning("Parallel household replay skipped", exc_info=True)
             except Exception:
                 _log.warning("Household trial skipped", exc_info=True)
 
@@ -6128,6 +6182,14 @@ def create_app(
                     if ctx.vehicle and ctx.vehicle.selection() == "tibber":
                         status = ctx.vehicle.details(now)["status"]
                     result["household"] = present(trial, language, tibber_status=status)
+                    report = replay.get("report")
+                    if (report and replay["departure"] == trial["departure"]
+                            and replay["target"] == trial["target"]
+                            and replay["generation"] == control_ctx.forward_cache.get("generation")
+                            and timedelta(0) <= now - datetime.fromisoformat(report["as_of"])
+                            < timedelta(minutes=6)):
+                        from ems.web.household import replay_summary
+                        result["household"]["replay"] = replay_summary(report, language, site_tz)
             except Exception:
                 _log.warning("Day detail without household trial", exc_info=True)
         return result

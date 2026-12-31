@@ -10,7 +10,7 @@ from ems.charging_review import _cents, evaluate, usable_sample
 from ems.export_package import build_zip
 from ems.household_review import stamp
 from ems.rolling_trial import Outcome
-from ems.tibber_trial import Result
+from ems.tibber_trial import Candidate, Result
 
 _DEPARTURE = (
     "start departure target start_pct level_at level_pct reached departure_status "
@@ -18,7 +18,8 @@ _DEPARTURE = (
     "efficiency_pct measured_eur planned_eur difference_eur quarter_count "
     "charge_estimate charge_actual "
     "measured_solar planned_solar revised_eur revised_solar home_end_pct "
-    "revision_count revised_pauses phases revised_reason"
+    "revision_count revised_pauses phases revised_reason "
+    "candidate_eur candidate_solar candidate_starts candidate_reason"
 ).split()
 _SESSION = "start end charger_wh homewizard_wh".split()
 _QUARTER = (
@@ -59,6 +60,15 @@ uiteindelijke vensters met begin, einde en watt. Bedragen in profile.evaluation
 zijn centen. Vergelijk binnen rolling alleen dezelfde vertrekken.
 validatie.json – Invoer voor de vergelijking, bewaarde laadvensters, metingen,
 uitsluitingen en totalen in centen. Geen volledige herhaling van de optimalisatie.
+
+candidate_eur en candidate_solar vergelijken de nieuwe laadplanning met dezelfde
+huisbelasting en hetzelfde laadvolume. Filter op niet-lege candidate_eur voor
+alle drie bedragen. candidate_starts telt laadstarts. Een leeg bedrag betekent
+dat de proef ontbreekt of niet vergelijkbaar is. De thuisaccu blijft gelijk.
+prognoses.csv – Indien beschikbaar, maximaal 14 dagen. Eerste prognose 15 tot
+30 minuten vooraf. Vermogens in W. Vergelijk base_ en trial_ met load (huis
+zonder auto) en solar. Voor huis alleen house_known=1, voor zon sun_known=1
+en base_solar >= 100. Het gaat om gemiddelde absolute afwijking per kwartier.
 
 English: UTC, decimal comma. Filter comparable=1. Difference = observed minus
 simulated whole-home cost for equal charge volume. Sum interval costs per
@@ -120,6 +130,15 @@ def snapshot(trial, monitor, scope, now, zone):
         row["restored"] = item["restored"]
         row.update(revised_eur=None, revised_solar=None, home_end_pct=None,
                    revision_count=None, revised_pauses=None, phases=None, revised_reason=None)
+        row.update(candidate_eur=None, candidate_solar=None, candidate_starts=None,
+                   candidate_reason=None)
+        if included and item.get("candidate"):
+            candidate = Candidate.model_validate(item["candidate"])
+            row["candidate_reason"] = candidate.reason
+            if not candidate.reason:
+                row.update(candidate_eur=candidate.cost_eur, candidate_solar=candidate.solar_kwh,
+                           candidate_starts=candidate.starts,
+                           candidate_windows=candidate.model_dump(mode="json")["windows"])
         if included and item.get("rolling"):
             alt = Outcome.model_validate(item["rolling"])
             row["rolling"] = alt.model_dump(mode="json")
@@ -166,7 +185,14 @@ def build_trial_zip(data):
         dict(q, departure=row["departure"])
         for row in departures for q in row["quarters"] or ()
     )
+    extra = {}
+    if "forecast_points" in data:
+        extra["prognoses.csv"] = _csv(
+            ("issued_at target base_load trial_load load house_known "
+             "base_solar trial_solar solar sun_known").split(),
+            data["forecast_points"])
     return build_zip({
+        **extra,
         "LEESMIJ.txt": _NOTES,
         "vertrekken.csv": _csv(_DEPARTURE, departures),
         "laadsessies.csv": _csv(_SESSION, data["sessions"]),

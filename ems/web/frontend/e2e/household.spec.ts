@@ -18,7 +18,10 @@ test("the trial changes the drawing, preserves the original graph and sends no c
       assumptions:"Aannames · 1,5 kW",source:"Lage zonverwachting",
       days:{"2027-07-05":{solar:1.5,grid:0,cost:0.09},"2027-07-06":{solar:1.5,grid:0.5,cost:0.15}}},
     message:"Sluit je auto aan.",detail:"Klaar om 14:15",events:[first,second,tomorrow]};
-  const household={as_of:new Date().toISOString(),target:63,due:"di 6 · 14:15",home_target:35,battery_due:"ma 5 · 12:00",
+  const household={replay:{title:"Hoe verhouden de plannen zich?",lines:[
+      "Proefberekening zonder aansturing · 11:00","Laadstarts · 3 → 2",
+      "Alleen het totaal is bekend. De belasting per fase is onzeker."]},
+    as_of:new Date().toISOString(),target:63,due:"di 6 · 14:15",home_target:35,battery_due:"ma 5 · 12:00",
     plans:[base,{...base,mode:"immediate",title:"Zo snel mogelijk",cost:1.55,events:[second,tomorrow]}]};
   await page.route("**/api/battery-day?**",route=>route.fulfill({json:{
     date:"2027-07-05",duration:1440,now:660,events:[],household,
@@ -38,11 +41,14 @@ test("the trial changes the drawing, preserves the original graph and sends no c
   await trial.locator(".hp-days button").last().click();
   await expect(trial.locator(".hp-days button").last()).toHaveAttribute("aria-pressed","true");
   await expect(trial.locator(".hp-energy")).toContainText("0,5 kWh");
+  await trial.getByTestId("parallel-replay").locator("summary").click();
+  await expect(trial.getByTestId("parallel-replay")).toContainText("Laadstarts · 3 → 2");
   await trial.getByRole("button",{name:"Waarom?"}).click();
-  await expect(trial.locator(".hp-info")).toContainText("13:15");
+  await expect(trial.locator(".hp-info").filter({hasText:"13:15"})).toContainText("13:15");
   await trial.getByRole("button",{name:"Vergelijk"}).click();
   await trial.getByRole("button",{name:/Zo snel mogelijk/}).click();
   await expect(trial.locator(".hp-house")).toContainText("Zo snel mogelijk");
+  await expect(trial.locator(".hp-days button").last()).toHaveAttribute("aria-pressed","true");
   for (const width of [320,390,635,720,950,1440]){
     await page.setViewportSize({width,height:900});
     expect(await trial.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);

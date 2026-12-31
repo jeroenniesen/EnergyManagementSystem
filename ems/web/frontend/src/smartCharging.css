@@ -24,3 +24,8 @@
 .smart .smart-estimate {margin-top:16px;font-weight:650;letter-spacing:.04em}
 .smart .smart-estimate+strong {margin-top:3px}
 .smart .smart-content button {min-height:44px}
+
+.smart-comparison {border-block:1px solid var(--line);padding-block:4px}
+.smart-comparison summary {color:var(--accent-text);cursor:pointer;padding-block:12px;font-weight:600;min-height:44px}
+.smart-comparison[open]>*+* {display:block;margin-block:10px}
+.smart-comparison[open]>.ride-between {display:flex;flex-wrap:wrap;gap:6px}

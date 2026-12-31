@@ -104,6 +104,8 @@ test("the 28-day card drills down and sends just one read per ZIP request", asyn
         session_kwh:82,scope_known:true,learned:false,review:false,
         evaluation:{confirmed:6,below:1,unknown:1,compared:6,cheaper:4,dearer:2,
           measured_cents:3168,planned_cents:2826,excluded:{goal:2},
+          candidate:{count:2,measured:875,initial:930,trial:945,cheaper:0,dearer:2,
+            solar_wh:1300,measured_solar_wh:900,excluded:{missing:3,energy:1}},
           rolling:{count:3,measured:1580,initial:1160,revised:1267,excluded:{limit:1}}}}};
     await route.fulfill({response,json:data});
   });
@@ -126,6 +128,11 @@ test("the 28-day card drills down and sends just one read per ZIP request", asyn
   }
   await card.getByText("Vergelijk de kosten",{exact:false}).click();
   await expect(card).toContainText("31,68");
+  await card.getByText("Nieuwe laadplanning",{exact:false}).click();
+  await expect(card).toContainText("9,45");
+  await expect(card).toContainText("0,9 → 1,3 kWh");
+  await expect(card).toContainText("2× duurder");
+  await expect(card).toContainText("3 × Geen nieuwe simulatie");
   await expect(card).toContainText("3 vertrekken met beide plannen");
   await expect(card).toContainText("12,67");
   await expect(card).toContainText("Bijsturing uitgesloten · 1 ×");

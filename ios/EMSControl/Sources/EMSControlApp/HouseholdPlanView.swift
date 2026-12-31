@@ -15,6 +15,14 @@ struct HouseholdPlanView: View {
     private var accent: Color { themeColor(theme.accent) }
     private var plan: HouseholdPlan.Option { trial.plans.first { $0.mode == mode } ?? trial.plans[0] }
 
+    private func clock(_ current: HouseholdPlan.Moment) -> String? {
+        guard let instant, let date = ISOTimestamp.parse(instant),
+              let zone = trial.zone.flatMap({ TimeZone(identifier: $0) }),
+              plan.matching(instant)?.id == current.id,
+              date != ISOTimestamp.parse(current.at) else { return nil }
+        return date.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+    }
+
     private func pick(_ moment: HouseholdPlan.Moment) {
         instant = moment.at
         detail = nil
@@ -27,7 +35,7 @@ struct HouseholdPlanView: View {
                     table.arrange {
                         ScrollView {
                             VStack(spacing: 4) {
-                                Text(current.time + " · " + current.title).font(.subheadline.bold())
+                                Text((clock(current) ?? current.time) + " · " + current.title).font(.subheadline.bold())
                                 house(current).frame(maxWidth: max(260, (table.top - 44) * 400 / 252))
                             }.frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
@@ -73,7 +81,7 @@ struct HouseholdPlanView: View {
     }
 
     private func house(_ current: HouseholdPlan.Moment) -> some View {
-        HomeScene(power: EnergyFlow(trial: current), date: ISOTimestamp.parse(current.at) ?? Date(),
+        HomeScene(power: EnergyFlow(trial: current), date: ISOTimestamp.parse(clock(current) == nil ? current.at : (instant ?? current.at)) ?? Date(),
                   sky: nil, theme: theme, motion: motion, live: false,
                   detail: $detail, playing: .constant(false), includeCar: trial.target != nil)
     }
@@ -128,7 +136,7 @@ struct HouseholdPlanView: View {
                               "Provisional advice. Some data is missing.")).font(.footnote).foregroundStyle(.secondary)
             }
             HStack {
-                Text(current.day + " · " + current.time).monospacedDigit().foregroundStyle(accent)
+                Text(current.day + " · " + (clock(current) ?? current.time)).monospacedDigit().foregroundStyle(accent)
                 Spacer()
                 if current.id != plan.events.first?.id {
                     Button(goalText("Naar nu", "Back to now")) { pick(plan.events[0]) }
@@ -144,11 +152,19 @@ struct HouseholdPlanView: View {
             if let detail {
                 EnergyDetail(channel: detail, power: EnergyFlow(trial: current), theme: theme)
             }
+            let point = current.levels(at: instant)
+            if clock(current) != nil {
+                Text(goalText("Gemiddeld vermogen", "Average power") + " · " + current.time + " – " + current.end)
+                    .font(.footnote)
+                if point == nil {
+                    Text(goalText("Accustanden bij begin blok", "Battery levels at start of interval")).font(.footnote)
+                }
+            }
             let row = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 18))
             row {
-                level(goalText("Thuis", "Home"), current.homePct, trial.homeTarget, accent)
+                level(goalText("Thuis", "Home"), point == nil ? current.homePct : point?.home, trial.homeTarget, accent)
                 if let target = trial.target {
-                    level(goalText("Auto", "Car"), current.carPct, target, themeColor(HexColor("#ce7498")))
+                    level(goalText("Auto", "Car"), point == nil ? current.carPct : point?.car, target, themeColor(HexColor("#ce7498")))
                 }
             }
         }
@@ -216,6 +232,13 @@ struct HouseholdPlanView: View {
                 Text(plan.detail).font(.footnote).foregroundStyle(.secondary)
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            if let replay = trial.replay {
+                DisclosureGroup(replay.title) {
+                    ForEach(replay.lines, id: \.self) { line in
+                        Text(line).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.accessibilityIdentifier("household.parallel")
+            }
             if let index = plan.events.firstIndex(where: { $0.id == current.id }), index+1 < plan.events.count {
                 Button(goalText("Volgend moment", "Next event")) { pick(plan.events[index+1]) }
                     .frame(minHeight: 44).accessibilityIdentifier("household.next")
@@ -300,7 +323,7 @@ struct HouseholdPlanView: View {
                     ForEach(trial.plans) { choice in
                         Button {
                             mode = choice.mode
-                            pick(choice.events[0])
+                            detail = nil
                             compare = false
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {

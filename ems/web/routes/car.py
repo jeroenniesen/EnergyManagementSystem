@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -146,6 +147,8 @@ async def gather_car_plan(
             "skip_today": _skip_today_payload(ctx, now),
             "next_trip_supported": ctx.store is not None,
         }
+
+    soc = soc | {"estimated": soc.get("source") in (None, "manual")}
 
     # --- weekly schedule → concrete, tz-aware deadlines (empty ⇒ prompt to set a schedule) ---
     schedule = parse_schedule(s.get("ev.schedule"))
@@ -320,8 +323,12 @@ def build_router(ctx: AppContext) -> APIRouter:
         # Take one coherent snapshot without yielding or touching the live devices.
         try:
             data = snapshot(trial, monitor, scope, now, str(ctx.site_tz))
+            if scope and hasattr(ctx.store, "replay_points"):
+                from ems.planner.personal_trial import validation
+                accuracy, points = await validation(ctx.store, now)
+                data.update(forecast_accuracy=accuracy, forecast_points=points)
             content = await asyncio.to_thread(build_trial_zip, data)
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, sqlite3.Error):
             raise HTTPException(409, "Trial data unavailable") from None
         return Response(content, media_type="application/zip", headers={
             "Content-Disposition": 'attachment; filename="EMS-laadproef.zip"',

@@ -1576,14 +1576,17 @@ export function App() {
       <div className="energy-notices">
       {/* Keep the tariff choice visible below the daily plan and price. */}
       {view === "dashboard" && !error && canManage && exportChange?.show_on_home && (
-        <SalderingCard change={exportChange}>
+        <SalderingCard change={exportModelBanner?.exportModelConfirmed
+          ? {...exportChange, export_model: exportModelBanner.exportPriceModel}
+          : exportChange}>
+          {exportModelBanner && !exportModelBanner.exportModelConfirmed && (
           <ExportModelConfirmBanner
             values={exportModelBanner}
             ended={salderingEndedFrom(exportChange)}
             onSaved={(patch) =>
               setExportModelBanner((prev) => (prev ? { ...prev, ...patch } : prev))
             }
-          />
+          />)}
         </SalderingCard>
       )}
       {view === "dashboard" && !error && canManage && !exportChange?.show_on_home && (

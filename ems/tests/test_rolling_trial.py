@@ -138,7 +138,7 @@ def test_stale_or_restarted_comparison_and_single_private_zip():
             "meters.car_ip": "private",
             "ev.battery_kwh": 20,
         }
-        ctx = SimpleNamespace(store=store, vehicle=vehicle, settings_cache=settings)
+        ctx = SimpleNamespace(store=store, vehicle=vehicle, settings_cache=settings, site_tz=UTC)
         monitor = SimpleNamespace(
             connection_epoch=1,
             latest=SimpleNamespace(total_wh=0),
@@ -168,12 +168,25 @@ def test_stale_or_restarted_comparison_and_single_private_zip():
             )
             if i == 20:
                 checkpoint = store.set_many.call_args.args[0][ACTIVE_KEY]
+                damaged = ParallelTrial(
+                    active=checkpoint | {"candidate": checkpoint["candidate"][:1]}
+                )
+                assert damaged.active["candidate"] is None
+                assert damaged.active["windows"]
                 worker = ParallelTrial(active=json.loads(json.dumps(checkpoint)))
+                assert worker.active["candidate"][1][0] == at(30)
                 assert worker.active["rolling"]["changes"][0]["effective"] == at(30)
         assert not worker.active
+        preserved = ParallelTrial([worker.recent[0] | {"candidate": {"unexpected": True}}])
+        assert preserved.recent[0]["candidate"] is None
+        assert preserved.recent[0]["planned_eur"] == 0.41
         scope = worker.recent[0]["installation"]
         assert scope
         data = snapshot(worker, monitor, scope, at(65), "UTC")
+        candidate = data["profile"]["evaluation"]["candidate"]
+        assert candidate["count"] == 1
+        assert candidate["trial"] == 26 and candidate["solar_wh"] == 1000
+        assert candidate["initial"] == 41
         report = data["profile"]["evaluation"]["rolling"]
         assert report["count"] == 1
         assert report["initial"] - report["revised"] == 15

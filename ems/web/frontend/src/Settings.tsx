@@ -2073,7 +2073,7 @@ export function Settings({
       {/* These actions save immediately. Do not let a refresh discard a draft. */}
       <fieldset className="settings-immediate" disabled={dirty || status === "saving" || !canOperate}>
         <ExportModelConfirmBanner
-          values={exportModelFromSettingsValues(values)}
+          values={active === "prices" ? exportModelFromSettingsValues(values) : null}
           ended={schema ? schema.some((f) => f.key === "prices.export_price_model"
             && (f.disabled_options ?? []).includes("net_metering")) : undefined}
           onSaved={(patch) => {

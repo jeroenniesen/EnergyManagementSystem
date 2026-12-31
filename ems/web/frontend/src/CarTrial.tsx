@@ -36,6 +36,9 @@ export type Session = {
   measured_start: string | null; planned_start: string | null;
 };
 type Evaluation = {
+  candidate?: {count:number; measured:number|null; initial:number|null; trial:number|null;
+    cheaper:number; dearer:number; solar_wh:number|null; measured_solar_wh:number|null;
+    excluded:Record<string,number>};
   rolling?: {count:number; measured:number|null; initial:number|null; revised:number|null; excluded?:Record<string,number>};
   confirmed:number; below:number; unknown:number; compared:number; cheaper:number; dearer:number;
   measured_cents:number|null; planned_cents:number|null; excluded:Record<string,number>;

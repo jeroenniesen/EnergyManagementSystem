@@ -939,6 +939,10 @@ class HistoryStore:
             )
             await self._add_missing_columns(db, "household_forecasts", {"end_soc": "REAL"})
             await db.execute(
+                "CREATE TABLE IF NOT EXISTS household_replays ("
+                "issued_at TEXT PRIMARY KEY, report TEXT NOT NULL)"
+            )
+            await db.execute(
                 "CREATE TABLE IF NOT EXISTS household_trips ("
                 "departure TEXT PRIMARY KEY, issued_at TEXT NOT NULL, trace TEXT NOT NULL, "
                 "CHECK (issued_at < departure))"
@@ -1439,6 +1443,29 @@ class HistoryStore:
                 cur = await db.execute("PRAGMA user_version")
                 return int((await cur.fetchone())[0])
 
+    async def record_replay(self, report: dict) -> None:
+        """Isolated comparison snapshots. Never used for learning or control."""
+        encoded = json.dumps(report, allow_nan=False)
+        cutoff = datetime.fromisoformat(report["as_of"]).astimezone(UTC) - timedelta(days=14)
+        async with self._write_conn() as db:
+            await db.execute("DELETE FROM household_replays WHERE issued_at < ?",
+                             (cutoff.isoformat(),))
+            await db.execute(
+                "INSERT OR IGNORE INTO household_replays (issued_at, report) VALUES (?, ?)",
+                (report["as_of"], encoded),
+            )
+            await db.commit()
+
+    async def replay_points(self, start_iso: str, end_iso: str) -> list:
+        """Read only anonymous quarter forecasts from the bounded replay log."""
+        async with self._conn() as db:
+            cur = await db.execute(
+                "SELECT issued_at, json_extract(report, '$.point') FROM household_replays "
+                "WHERE issued_at >= ? AND issued_at < ? AND json_valid(report) "
+                "ORDER BY issued_at", (start_iso, end_iso))
+            return [(issued, json.loads(point)) for issued, point in await cur.fetchall()
+                    if isinstance(point, str) and point.startswith("{")]
+
     async def record_household(self, rows: list[dict], trip: dict | None) -> None:
         """One immutable forecast per UTC quarter and one comparison per departure."""
         if not rows and not trip:
@@ -1517,6 +1544,7 @@ class HistoryStore:
                 "DELETE FROM observations WHERE slot_start < ?", (cutoff_iso,))
             await db.execute(
                 "DELETE FROM household_forecasts WHERE target_start < ?", (cutoff_iso,))
+            await db.execute("DELETE FROM household_replays WHERE issued_at < ?", (cutoff_iso,))
             await db.execute("DELETE FROM household_trips WHERE departure < ?", (cutoff_iso,))
             await db.commit()
             return cur.rowcount or 0

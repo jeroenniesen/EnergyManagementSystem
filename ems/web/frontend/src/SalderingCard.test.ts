@@ -31,3 +31,13 @@ describe("saldering card (homeowner review gap 1)", () => {
     expect(renderToStaticMarkup(createElement(SalderingCard, { change: null }))).toBe("");
   });
 });
+
+test("a fixed tariff stays fixed even after a previous automatic switch", () => {
+  const html = renderToStaticMarkup(createElement(SalderingCard, {
+    change:{...base,phase:"switched",will_switch:false,days_left:0,export_model:"fixed"},
+  }));
+  expect(html).toContain("vaste terugleververgoeding");
+  expect(html).toContain("Energiecontract");
+  expect(html).not.toContain("beursprijs");
+  expect(html).not.toContain("Je hoeft niets te doen");
+});

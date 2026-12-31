@@ -120,7 +120,7 @@ struct SmartChargingDetails: View {
 
     private var headline: String {
         if profile.scopeKnown == false { return goalText("Controleer je koppelingen","Check your connections") }
-        if profile.review, profile.difference != nil { return goalText("Klaar om te beoordelen","Ready for review") }
+        if profile.review, profile.difference != nil { return goalText("Oorspronkelijk plan klaar voor beoordeling","Original plan ready for review") }
         return profile.difference == nil ? goalText("Nog aan het meten","Collecting readings") :
             goalText("Voorlopige vergelijking","Preliminary comparison")
     }
@@ -201,6 +201,9 @@ struct SmartChargingDetails: View {
            let actual = r.measuredCents, let plan = r.plannedCents {
             LabeledContent(goalText("Gemeten laadpatroon","Measured charging"), value: trialMoney(Double(actual)))
             LabeledContent(goalText("EMS-proefplan","EMS trial plan"), value: trialMoney(Double(plan)))
+            if let candidate = r.candidate {
+                CandidateCosts(result: candidate, total: r.compared, profile: profile)
+            }
             if let both = r.rolling {
                 Text(goalText("Effect van bijsturen", "Effect of replanning")).font(.headline)
                 Text(String(both.count) + goalText(" vertrekken met beide plannen · gelijk huisverbruik",
@@ -249,9 +252,61 @@ struct SmartChargingDetails: View {
         Text(goalText("Profielmetingen","Profile readings")).font(.headline)
         LabeledContent(goalText("Afgeronde laadbeurten","Completed sessions"), value: String(profile.sessions))
         LabeledContent(goalText("Bruikbare metingen","Usable readings"), value: String(profile.samples))
+        if profile.learned, let watts = profile.activeW, let efficiency = profile.efficiencyPct {
+            LabeledContent(goalText("Typisch laadvermogen","Typical charging power"),
+                           value: (watts / 1000).formatted(.number.precision(.fractionLength(0...1))) + " kW")
+            LabeledContent(goalText("Geschat laadverlies","Estimated charging loss"),
+                           value: (100-efficiency).formatted(.number.precision(.fractionLength(0...1))) + "%")
+        }
         Text(goalText("Een vergelijkbaar vertrek met minstens 10 procentpunt extra lading, voldoende actieve laadtijd en een betrouwbaar rendement.",
                       "A comparable departure with at least 10 percentage points gained, sufficient active charging and reliable efficiency."))
         Button(goalText("Bekijk meetgegevens","View readings"), action: readings)
+    }
+}
+
+private struct CandidateCosts: View {
+    let result: CarComparison.Candidate
+    let total: Int
+    let profile: CarComparison.Profile
+
+    private func kWh(_ wh: Int) -> String {
+        (Double(wh) / 1000).formatted(.number.precision(.fractionLength(0...2)))
+    }
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(profile.learned && result.count >= profile.reviewMinimum
+                     ? goalText("Genoeg metingen voor beoordeling","Enough readings for review")
+                     : goalText("Nog aan het meten","Collecting readings")).font(.headline)
+                Text(goalText("Voor beoordeling","For review") + " · \(profile.minimum) " +
+                     goalText("profielmetingen","profile readings") + " · \(profile.reviewMinimum) " +
+                     goalText("ritten met beide plannen","trips with both plans")).font(.footnote)
+                Text(goalText("Alleen dezelfde ritten, bij gelijk laadvolume. Tibber regelt het laden.",
+                              "Same departures and charge volume only. Tibber still controls charging."))
+                    .font(.footnote)
+                if result.count > 0, let actual = result.measured, let original = result.initial, let trial = result.trial {
+                    LabeledContent(goalText("Gemeten onder Tibber", "Measured under Tibber"), value: trialMoney(Double(actual)))
+                    LabeledContent(goalText("Oorspronkelijk EMS-plan", "Original EMS plan"), value: trialMoney(Double(original)))
+                    LabeledContent(goalText("Nieuwe simulatie", "New simulation"), value: trialMoney(Double(trial)))
+                    if let sun = result.measuredSolarWh, let simulated = result.solarWh {
+                        LabeledContent(goalText("Eigen zon · gemeten → nieuw","Own solar · measured → new"),
+                                       value: kWh(sun) + " → " + kWh(simulated) + " kWh")
+                    }
+                    Text(goalText("Nieuw tegenover gemeten","New vs measured") +
+                         " · \(result.cheaper)× " + goalText("goedkoper","cheaper") +
+                         " · \(result.dearer)× " + goalText("duurder","dearer")).font(.footnote)
+                }
+                ForEach(result.excluded.keys.sorted(), id: \.self) { key in
+                    Text(String(result.excluded[key] ?? 0) + " × " +
+                         (key == "missing" ? goalText("Geen nieuwe simulatie","No new simulation") : revisionReason(key)))
+                        .font(.footnote)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+        } label: {
+            Text(goalText("Nieuwe laadplanning","New charging plan") + " · \(result.count) / \(total)")
+                .frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

@@ -125,6 +125,11 @@ def _events(now, zone, projection, inputs, plan, *, priced=False):
                     }
                 )
             else:
+                # Retain exact projected quarter boundaries behind a compact display row.
+                events[-1].setdefault("levels", {})[a.isoformat()] = {
+                    "home": round(level, 1) if level is not None and p else None,
+                    "car": car_pct,
+                }
                 # Show time-weighted averages over the whole selected interval.
                 event = events[-1]
                 share = (end - a) / (end - datetime.fromisoformat(event["at"]))
@@ -277,6 +282,9 @@ def forecast(now, zone, projection, car_state, inputs, charger, learned=None):
     return {
         "as_of": now.isoformat(),
         "zone": str(zone),
+        "estimated_car": bool(
+            inputs and soc.get("estimated", soc.get("source") in (None, "manual"))
+        ),
         "plans": plans,
         "notice": notice,
         "provisional": bool(inputs and not complete),
@@ -297,6 +305,8 @@ class HouseholdTrial:
         self._snapshot = None
         self._running = None
         self._history = None
+        self.calibration = None
+        self.validation = {}
         self._history_key = None
 
     async def learn(self, ctx, now):
@@ -311,10 +321,18 @@ class HouseholdTrial:
         )
         if self._history_key != key:
             self._history_key, self._history = key, None
+            self.calibration = None
+            self.validation = {}
             try:
-                self._history = await history(ctx.store, ctx.site_tz, now, key[2])
+                self._history, self.calibration = await history(ctx.store, ctx.site_tz, now, key[2])
             except Exception:
                 _log.warning("No calibration history available")
+            if hasattr(ctx.store, "replay_points"):
+                try:
+                    from ems.planner.personal_trial import validation
+                    self.validation, _ = await validation(ctx.store, now)
+                except Exception:
+                    _log.warning("No paired forecast history available")
 
     def remember(self, result):
         """Only compare two recent forecasts for the same trip, never an old command."""
@@ -426,6 +444,7 @@ class HouseholdTrial:
                     evidence.update(
                         inputs=inputs,
                         reserved=assigned,
+                        calibration=self.calibration,
                         personal=car["journey"].get("personal", False),
                         revision=car.get("trip_revision"),
                         existing=car["journey"]["recommended"],

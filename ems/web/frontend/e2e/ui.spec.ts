@@ -4745,8 +4745,18 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       const banner = page.getByTestId("export-model-banner");
       await expect(banner).toBeVisible();
-      await expect(banner).toContainText("Saldering stopt op 1 januari 2027");
+      await expect(banner).toContainText("Hoe rekenen we je teruglevering?");
       await expect(page.locator(".topbar")).not.toContainText("Saldering stopt");
+    });
+
+    test("can defer without writing or confirming a tariff", async ({ page }) => {
+      const readSaved = await mockUnconfirmedExport(page);
+      await page.goto("/");
+      await page.getByRole("button", {name: "Weet ik nog niet", exact: true}).click();
+      await expect(page.getByRole("status").filter({hasText: "EMS rekent voorlopig"})).toContainText("Dynamisch");
+      await page.getByRole("button", {name: "Vergoeding kiezen"}).click();
+      await expect(page.getByTestId("export-model-fixed")).toBeVisible();
+      expect(readSaved()).toEqual({});
     });
 
     test("hides after choosing saldering and posts export model + confirmed", async ({ page }) => {
@@ -4771,6 +4781,7 @@ test.describe("EMS dashboard", () => {
       const readSaved = await mockUnconfirmedExport(page);
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("group-prices").click();
       await expect(page.getByTestId("export-model-banner")).toBeVisible();
       await page.getByTestId("export-model-saldering").click();
       await expect(page.getByTestId("export-model-banner")).toBeHidden();

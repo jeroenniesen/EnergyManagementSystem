@@ -20,12 +20,18 @@ extension CarPlanSnapshot {
         guard let departureState, let plan = journey?.recommended else { return nil }
         switch departureState {
         case .waiting: return goalText("Geen actuele accustand", "No recent battery reading")
-        case .enough: return goalText("Je vertrekdoel is gehaald", "Departure target reached")
+        case .enough:
+            if soc?.isEstimate != false {
+                return (soc?.ageHours ?? 24) >= 24
+                    ? goalText("Controleer de geschatte accustand", "Check the estimated battery level")
+                    : goalText("Volgens de schatting heb je genoeg", "Estimated to have enough charge")
+            }
+            return goalText("Je vertrekdoel is gehaald", "Departure target reached")
         case .plug: return goalText("Sluit je auto aan", "Plug in your car")
         case .check: return goalText("Controleer de laadkabel", "Check the charging cable")
         case .short:
             let level = goalText("Ongeveer ", "About ") + String(Int(plan.endPct.rounded(.down))) + goalText("% bij vertrek", "% at departure")
-            guard focus == "risk", parallel?.declared == true else { return level }
+            guard parallel?.declared == true else { return level }
             return level + goalText(" · Controleer je vertrek in Tibber", " · Check departure in Tibber")
         case .incomplete: return goalText("Je plan is nog niet compleet", "Your plan is incomplete")
         case .planned:
@@ -1099,7 +1105,7 @@ private struct TripOverview: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Current charge")
                                 if let hours = car.soc?.ageHours {
-                                    Text(carChargeAge(hours, source: car.soc?.sourceLabel))
+                                    Text(carChargeAge(hours, source: car.soc?.isEstimate == true ? nil : car.soc?.sourceLabel))
                                         .font(.footnote).foregroundStyle(themeColor(theme.muted))
                                 }
                             }
@@ -1291,7 +1297,7 @@ private struct RideCard: View {
             return pct(option.endPct) + goalText(" bij vertrek in plaats van ", " at departure instead of ") + pct(option.targetPct)
         }
         switch option.status {
-        case "met": return String(localized: "Ready to leave")
+        case "met": return car.soc?.isEstimate != false ? goalText("Geschatte accustand", "Estimated battery level") : String(localized: "Ready to leave")
         case "incomplete": return String(localized: "Your plan is incomplete")
         default:
             if let finish = option.finishAt {
@@ -1306,7 +1312,12 @@ private struct RideCard: View {
             return goalText("Het laadvermogen is nu beperkt.", "Charging power is currently limited.")
         }
         switch option.status {
-        case "met": return String(localized: "No charging needed.")
+        case "met":
+            if car.soc?.isEstimate != false {
+                return goalText("Controleer de stand in de auto. Ritten sinds de invoer zijn onbekend.",
+                                "Check the car’s battery level. Trips since entry are unknown.")
+            }
+            return String(localized: "No charging needed.")
         case "shortfall": return String(localized: "Set a lower target or leave later.")
         default: return String(localized: "Some information is missing.")
         }
@@ -1456,7 +1467,7 @@ private struct RideCard: View {
                 selection = "now"
             }.frame(minHeight: 44).accessibilityIdentifier("car.preview.reset")
         } else if journey.simulation == true, journey.earlierSupported == true,
-                  !compare, journey.recommended.status != "met",
+                  !compare, journey.recommended.status != "met", journey.recommended.status != "shortfall",
                   let departure = ISOTimestamp.parse(journey.recommended.readyBy),
                   departure.timeIntervalSinceNow > 3600 {
             Button(goalText("Bekijk een uur eerder vertrek", "Preview leaving an hour earlier")) {
@@ -1489,6 +1500,14 @@ private struct RideCard: View {
                 Text(goalText("Laatste signaal van de laadpaal · ", "Last charger signal · ") +
                      stamp.formatted(Date.FormatStyle(timeZone: zone).day().month(.abbreviated).hour().minute()))
                     .font(.footnote)
+            }
+            if car.soc?.isEstimate != false, let hours = car.soc?.ageHours {
+                Text(goalText("Geschat · ", "Estimated · ") + carChargeAge(hours)).font(.footnote)
+            }
+            if option.status == "shortfall" {
+                let gap = max(0, Int(ceil(option.targetPct - option.endPct)))
+                Text(String(gap) + (gap == 1 ? goalText(" procentpunt tekort", " percentage point short")
+                                           : goalText(" procentpunten tekort", " percentage points short"))).font(.footnote)
             }
             if option.status != "met" || scenario.active || compare { Text(guidance).font(.footnote) }
             illustration
@@ -1662,7 +1681,7 @@ private struct RideCard: View {
                 Text(explanation).font(.footnote)
             }
             if journey.simulation == true, !compare, option.status != "met" {
-                RideWhatIf(tibber:car.parallel?.declared == true, zone: zone, window: focus, deadline: journey.earlierSupported == true ? ISOTimestamp.parse(journey.recommended.readyBy) : nil, scenario: $scenario, selection: $selection)
+                RideWhatIf(tibber:car.parallel?.declared == true, zone: zone, window: focus, deadline: journey.earlierSupported == true && journey.recommended.status != "shortfall" ? ISOTimestamp.parse(journey.recommended.readyBy) : nil, scenario: $scenario, selection: $selection)
                 if scenario.active {
                     if scenario.forecast?.version == journey.version, !scenario.failed {
                         let grid = option.gridKwh.formatted(.number.precision(.fractionLength(0...1)))
@@ -1817,7 +1836,7 @@ private struct CarComparisonPanel: View {
             return goalText("We wachten op een nieuwe meting van Tibber. Je hoeft niets in te vullen.",
                             "Waiting for a new Tibber reading. No manual entry needed.")
         }
-        if data.source == "manual" || car.soc?.sourceLabel == nil || car.soc?.stale == true {
+        if data.source == "manual" || car.soc?.isEstimate != false || car.soc?.stale == true {
             return goalText("Een actuele, automatische accustand is nodig.", "A fresh automatic battery reading is required.")
         }
         if car.charger?.state == "unplugged" { return goalText("Sluit de auto aan.", "Plug in your car.") }

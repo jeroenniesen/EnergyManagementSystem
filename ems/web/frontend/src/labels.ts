@@ -1326,7 +1326,7 @@ export const CHARGE_BLOCKED_BY_CAP = localized({
 /** #341 / audit F-11 — export model confirmation banner (Home + Settings, not topbar). */
 export const EXPORT_MODEL_BANNER = localized({
   nl: {
-    title: "Saldering stopt op 1 januari 2027",
+    title: "Hoe rekenen we je teruglevering?",
     titleAfter: "Hoe krijg je betaald voor teruglevering?",
     body:
       "Tot 1 januari telt teruggeleverde stroom weg tegen je verbruik. Daarna betaalt je " +
@@ -1334,7 +1334,7 @@ export const EXPORT_MODEL_BANNER = localized({
       "Kies hoe we nu al moeten rekenen.",
     bodyAfter:
       "Saldering is gestopt. Kies hoe je leverancier teruglevering betaalt. Het bedrag van een " +
-      "vaste vergoeding stel je in bij Instellingen, onder Prijzen.",
+      "vaste vergoeding stel je in bij Instellingen → Energiecontract.",
     saldering: "Ik saldeer nog tot 1 januari",
     from2027: "Dynamisch: beursprijs min belasting",
     fixed: "Vaste vergoeding per kWh",
@@ -1342,7 +1342,7 @@ export const EXPORT_MODEL_BANNER = localized({
     saving: "Opslaan…",
   },
   en: {
-    title: "Net metering ends on 1 January 2027",
+    title: "How should we value your exports?",
     titleAfter: "How are you paid for export?",
     body:
       "Until 1 January, exported power nets against what you use. After that your supplier " +
@@ -1350,7 +1350,7 @@ export const EXPORT_MODEL_BANNER = localized({
       "value export now.",
     bodyAfter:
       "Net metering has ended. Choose how your supplier pays for export. Set the amount of a " +
-      "fixed tariff in Settings, under Prices.",
+      "fixed tariff in Settings → Energy contract.",
     saldering: "I net-meter until 1 January",
     from2027: "Dynamic: spot price minus tax",
     fixed: "Fixed price per kWh",

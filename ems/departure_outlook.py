@@ -58,7 +58,11 @@ async def history(store, zone, now, usable):
     raw = await store.raw_between(
         (end - timedelta(days=14)).isoformat(), end.isoformat(), limit=130000
     )
-    return await asyncio.to_thread(calibrate, observed, forecasts, raw, usable, zone, end)
+    from ems.planner.personal_trial import Calibration
+
+    original = await asyncio.to_thread(calibrate, observed, forecasts, raw, usable, zone, end)
+    model = await asyncio.to_thread(Calibration, observed, zone, end, original[1], original[2])
+    return original, model
 
 
 def guarded(inputs, zone, learned):

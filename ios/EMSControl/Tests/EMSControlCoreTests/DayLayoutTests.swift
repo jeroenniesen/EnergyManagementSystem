@@ -3,6 +3,13 @@ import XCTest
 @testable import EMSControlCore
 
 final class DayLayoutTests: XCTestCase {
+    func testBatterySourceHasPriorityOverDisplayLabel() throws {
+        let manual = try JSONDecoder.ems.decode(CarSoc.self, from: Data(#"{"source":"manual","source_label":"Manual"}"#.utf8))
+        let auto = try JSONDecoder.ems.decode(CarSoc.self, from: Data(#"{"source":"tibber","estimated":false}"#.utf8))
+        XCTAssertTrue(manual.isEstimate)
+        XCTAssertFalse(auto.isEstimate)
+    }
+
     func testPlanGroupsOnlyConsecutiveChoicesWithoutLosingTheirPreviews() throws {
         let intervals = [("16:15", "17:00"), ("17:00", "21:00"), ("21:00", "21:45"),
                          ("21:45", "22:00"), ("22:15", "22:30"), ("22:30", "23:00")]
@@ -33,10 +40,13 @@ final class DayLayoutTests: XCTestCase {
          "end":"00:00","title":"Home","why":"Home","action":"hold","house_w":700,"solar_w":0,"car_w":0},
          {"at":"2027-01-01T23:00:00Z","until":"2027-01-02T01:00:00Z","date":"2027-01-02",
          "time":"00:00","day":"Sat","end":"02:00","title":"Car","why":"Test","action":"car_grid",
+         "levels":{"2027-01-02T00:15:00+00:00":{"home":42,"car":64}},
          "house_w":700,"solar_w":0,"car_w":3000}]}
         """
         let plan = try JSONDecoder.ems.decode(HouseholdPlan.Option.self, from: Data(json.utf8))
         XCTAssertEqual(plan.selection("2027-01-02T00:15:00Z")?.day, "Sat")
+        XCTAssertEqual(plan.events.last?.levels(at: "2027-01-02T00:15:00Z")?.home, 42)
+        XCTAssertNil(plan.events.last?.levels(at: "2027-01-02T00:16:00Z"))
         XCTAssertEqual(plan.outlook?.days["2027-01-02"]?.total, 3)
     }
 

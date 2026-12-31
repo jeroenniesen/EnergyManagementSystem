@@ -15,7 +15,7 @@
 // re-anchor form. The full variant (compact=false) is what the dedicated Car view renders.
 // The one write here (POST /api/car/soc, the manual SoC anchor) reuses the exact auth-header +
 // 401/422 handling pattern as OverrideCard's `apply()` (see Override.tsx).
-import { readiness, departureTitle } from "./departureStatus";
+import { readiness, departureTitle, estimatedLevel } from "./departureStatus";
 import { useReadingAge } from "./ChargerCard";
 import { TibberReading, type VehicleReading } from "./TibberVehicle";
 import { useEffect, useState } from "react";
@@ -33,6 +33,8 @@ const CAR_AWAY = localized({
 });
 
 type Soc = {
+  estimated?: boolean;
+  source?: string;
   source_label?: string;
   soc_pct: number;
   anchor_pct: number;
@@ -530,7 +532,7 @@ export function CarCard({
       <section className="car-card" data-testid="car-card" data-density-kind="card">
         <CardHead />
         {skipTodayRow}
-        {!data.soc?.source_label && data.car_meter_configured === false && (
+        {estimatedLevel(data.soc) && data.car_meter_configured === false && (
           <p className="advisor-hint" data-testid="car-meter-missing">
             No EV meter is configured, so update the car level after driving or charging.
           </p>
@@ -568,7 +570,9 @@ export function CarCard({
     ? {cls:"car-tick-bad", badge:"badge-amber", label:departureTitle(signal, data)}
     : compact && hasJourney && data.journey?.recommended.status === "shortfall"
     ? {cls:"car-tick-bad", badge:"badge-danger", label:tr("Doel in gevaar","Target at risk")}
-    : deadlineStatus(nextDeadline);
+    : nextDeadline.already_met && estimatedLevel(soc)
+      ? { cls: "car-tick", badge: "badge", label: tr("geschat", "estimated") }
+      : deadlineStatus(nextDeadline);
   const { cells, startMs } = buildCells(Date.now(), plan.slots);
   const midnightTicks = midnightsIn(startMs, data.time_zone);
   const deadlineMarkers = plan.deadlines
@@ -614,7 +618,8 @@ export function CarCard({
           {soc.soc_pct.toFixed(1)}%
         </span>
         <span className="car-soc-meta">
-          {soc.source_label
+          {!Number.isFinite(soc.age_hours) ? tr("Ouderdom onbekend","Age unknown")
+            : !estimatedLevel(soc) && soc.source_label
             ? `${soc.source_label} · ${Math.round(soc.age_hours * 60)} min`
             : tr(`schatting · ${Math.round(soc.age_hours)} uur sinds invoer`, `estimated · anchored ${Math.round(soc.age_hours)}h ago`)}
         </span>
@@ -626,7 +631,7 @@ export function CarCard({
         {/* Re-anchoring is a full-view action — the compact dashboard card sends you to the Car
             tab instead (the pencil + inline form would crowd the one-glance summary). Reader read-only
             mode (auth slice 2 web) additionally hides this — POST /api/car/soc is OPERATE-tier. */}
-        {!compact && canOperate && (
+        {!compact && canOperate && estimatedLevel(soc) && (
           <button
             type="button"
             className="car-edit-btn"
@@ -653,7 +658,7 @@ export function CarCard({
       )}
       {carError}
 
-      {!compact && !soc.source_label && data.car_meter_configured === false && (
+      {!compact && estimatedLevel(soc) && data.car_meter_configured === false && (
         <p className="advisor-hint" data-testid="car-meter-missing">
           No EV meter is configured, so this estimate only changes when you update it manually.
         </p>

@@ -2322,7 +2322,13 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let measured, initial, revised: Int?
         public let excluded: [String: Int]?
     }
+    public struct Candidate: Codable, Equatable, Sendable {
+        public let count, cheaper, dearer: Int
+        public let measured, initial, trial, solarWh, measuredSolarWh: Int?
+        public let excluded: [String: Int]
+    }
     public struct Evaluation: Codable, Equatable, Sendable {
+        public var candidate: Candidate?
         public var rolling: Rolling?
         public let confirmed, below, unknown, compared, cheaper, dearer: Int
         public let measuredCents, plannedCents: Int?
@@ -2568,6 +2574,10 @@ public struct CarPlanSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct CarSoc: Codable, Equatable, Sendable {
+    public var estimated: Bool?
+    public var isEstimate: Bool {
+        source == "manual" || (estimated ?? (source == nil && sourceLabel == nil))
+    }
     public var source: String?
     public let sourceLabel: String?
     public let socPct: Double?

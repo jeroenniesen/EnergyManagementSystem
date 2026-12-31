@@ -5,6 +5,21 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-31
+
+- In My day → Energy plan, compare two EMS simulations for your home,
+  battery and car. Check the measured current per phase where available
+  and see how closely the personal home and solar forecasts matched the
+  readings over the past 14 days.
+- Under Car → History → How smart is our charging?, compare charging
+  measured under Tibber with both EMS plans for the same departures.
+  The ZIP includes the new trial data and available forecast comparisons.
+- The new planner runs in parallel. Tibber Smart Charging and your existing
+  home battery controls continue to work as before.
+- Estimated car battery levels are labelled more clearly. Selecting a time
+  in a combined block keeps that time, peak alerts use the local date and
+  time, and the feed-in tariff question can be deferred on the web.
+
 ## [0.45.0] - 2026-12-31
 
 - Today shows when your car needs attention before departure. Explore an

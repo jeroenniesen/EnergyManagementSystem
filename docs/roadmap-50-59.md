@@ -1,4 +1,4 @@
-# EMS-productroadmap · fase 50 t/m 62
+# EMS-productroadmap · fase 50 t/m 64
 
 **Vastgesteld op 24 december 2026.** De fasenummers, volgorde en doelen hieronder zijn het uitgangspunt voor productbeslissingen tot en met fase 59. De status geeft de stand bij vaststelling aan. We bundelen verwante fasen in één release.
 
@@ -114,6 +114,22 @@ Een korte aanwijzing op Vandaag en meer uitleg op de bestaande detailpagina's. [
 | 62.4 · Auto | De verwachte accustand naast het doel. Eerder vertrek verkennen verandert niets bij Tibber. |
 | 62.5 · Inzichten | Bij elk bedrag staan de periode en de vergelijking. De laadproef staat apart. |
 | 62.6 · Instellingen, meldingen en hulp | Herkenbare terugweg, expliciet opslaan en uitleg bij de juiste meting of melding. |
+
+## Fase 63 · Gezamenlijke belasting
+
+De [parallelle proef](phase-63-64.md) vergelijkt vraag van huis, thuisaccu en auto met de netaansluiting. De meting vermeldt expliciet of fasestromen beschikbaar zijn. Test eerst op de eigen installatie, ook zonder auto. De dagelijkse aansturing blijft ongewijzigd.
+
+## Fase 64 · Een plan per piek en vertrek
+
+EMS vergelijkt twee simulaties voor dezelfde periode. We toetsen zonnestroom per kwartier, het tekort bij elke piek, de reserve, de accu bij vertrek en het aantal laadstarts. Tibber houdt de laadregie. De vergelijking is nog geen onderbouwing voor een overstap.
+
+## Fase 65 · Een persoonlijke raming
+
+[Lokale proef](phase-65-66.md) met verbruik per weekdag en kwartier, zon per dagdeel, laadvermogen, laadverlies en rendement van de thuisaccu. Het overzicht vergelijkt beide ramingen met dezelfde latere metingen.
+
+## Fase 66 · Praktijkvergelijking
+
+[Beoordeling per vertrek](phase-65-66.md) op web, iPhone en Duo. De terugblik en de ZIP vergelijken gemeten laden onder Tibber en twee vooraf vastgelegde EMS-plannen. De drempels zijn een startpunt voor beoordeling. Tibber houdt de laadregie.
 
 ## Kwaliteitsdoelen
 

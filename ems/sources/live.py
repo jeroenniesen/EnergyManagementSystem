@@ -59,6 +59,19 @@ class HomeWizardMeter:
 # --- sign normalisation (SPEC §4.1), pure + unit-tested against real captured payloads ---
 
 
+def _phase_currents(payload: dict | None) -> tuple[float, ...]:
+    from math import isfinite
+
+    if not payload:
+        return ()
+    values = [payload.get(f"active_current_l{line}_a") for line in (1, 2, 3)]
+    if values[1:] == [None, None]:
+        values = values[:1]
+    if not all(type(v) in (float, int) and -1000 < v < 1000 and isfinite(v) for v in values):
+        return ()
+    return tuple(abs(float(v)) for v in values)
+
+
 def grid_w(p1: dict) -> float:
     """P1 net grid flow, already +import / −export — matches the domain convention directly."""
     return float(p1["active_power_w"])
@@ -202,6 +215,7 @@ class LiveSource:
             ev_power_w=self._last["ev"],
             soc_pct=self._last["soc"],
             total_gas_m3=gas_value,
+            phase_current_a=_phase_currents(p1_payload) if "grid" in fresh else (),
             meter_counters=tuple(counters),
         )
         return sample, fresh

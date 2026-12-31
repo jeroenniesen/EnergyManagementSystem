@@ -39,6 +39,8 @@ final class APIClientTests: XCTestCase {
         "samples":5,"comparable":7,"departures":8,"sessions":11,"session_kwh":105.2,"active_w":8500,
         "evaluation":{"confirmed":7,"below":0,"unknown":1,"compared":7,"cheaper":3,"dearer":2,
             "measured_cents":312,"planned_cents":350,"excluded":{"gap":1},
+            "candidate":{"count":2,"initial":105,"trial":100,"measured":120,"cheaper":1,"dearer":0,
+                "solar_wh":1243,"measured_solar_wh":59,"excluded":{"missing":5}},
             "rolling":{"count":0,"initial":null,"measured":null,"revised":null,"excluded":{"limit":1}}},
         "efficiency_pct":89.1,"learned":true,"review":false},"sessions":[
         {"departure":"a","target":80,"age_days":6,"matched":true,
@@ -56,6 +58,10 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(data.profile?.reviewMinimum, 10)
         XCTAssertEqual(data.profile?.evaluation?.plannedCents, 350)
         XCTAssertEqual(data.profile?.evaluation?.excluded["gap"], 1)
+        let candidate = try XCTUnwrap(data.profile?.evaluation?.candidate)
+        XCTAssertEqual(candidate.measuredSolarWh, 59)
+        XCTAssertEqual(candidate.trial, 100)
+        XCTAssertEqual(candidate.excluded["missing"], 5)
         let rolling = try XCTUnwrap(data.profile?.evaluation?.rolling)
         XCTAssertEqual(rolling.excluded?["limit"], 1)
         XCTAssertNil(rolling.revised)
