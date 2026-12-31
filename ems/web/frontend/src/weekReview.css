@@ -74,3 +74,9 @@
   .wr-hero { padding:8px; }
   .wr-scene :is(img,.own-house) { max-height:118px; object-fit:contain; }
 }
+.week-check {border-top:1px solid currentColor; border-color:color-mix(in srgb,currentColor 14%,transparent); padding-block-start:12px; font-variant-numeric:tabular-nums}
+.week-check summary {cursor:pointer; font-weight:600; padding-block:12px; min-height:44px}
+.week-check table {width:100%; margin-block:10px; text-align:end; font-size:.9em}
+.week-check th:first-child {text-align:start}
+.week-check th,.week-check td {padding:4px 0; overflow-wrap:anywhere}
+.week-check small {display:block}

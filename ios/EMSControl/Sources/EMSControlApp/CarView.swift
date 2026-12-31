@@ -23,9 +23,20 @@ extension CarPlanSnapshot {
         case .enough: return goalText("Je vertrekdoel is gehaald", "Departure target reached")
         case .plug: return goalText("Sluit je auto aan", "Plug in your car")
         case .check: return goalText("Controleer de laadkabel", "Check the charging cable")
-        case .short: return goalText("Ongeveer ", "About ") + String(Int(plan.endPct.rounded(.down))) + goalText("% bij vertrek", "% at departure")
+        case .short:
+            let level = goalText("Ongeveer ", "About ") + String(Int(plan.endPct.rounded(.down))) + goalText("% bij vertrek", "% at departure")
+            guard focus == "risk", parallel?.declared == true else { return level }
+            return level + goalText(" · Controleer je vertrek in Tibber", " · Check departure in Tibber")
         case .incomplete: return goalText("Je plan is nog niet compleet", "Your plan is incomplete")
         case .planned:
+            if focus == "limited" {
+                return goalText("Je laadpaal begrenst nu het vermogen", "Your charger is limiting power")
+            }
+            if focus == "solar", plan.solarKwh >= 1 {
+                let quantity = plan.solarKwh.formatted(.number.precision(.fractionLength(0...1)))
+                return goalText("Laat de auto aangesloten · ", "Leave your car plugged in · ") + quantity +
+                    goalText(" kWh zon mogelijk in het proefplan", " kWh of solar possible in the trial")
+            }
             return String(Int(plan.targetPct.rounded(.down))) + (charger == nil
                 ? goalText("% lijkt haalbaar als je aansluit", "% looks achievable if plugged in")
                 : goalText("% lijkt haalbaar voor vertrek", "% looks achievable by departure"))
@@ -466,16 +477,23 @@ private struct ChargerMeterCard: View {
 // Shown as the hero when the EV feature is off.
 private struct CarChargingOffCard: View {
     let theme: EMSTheme
+    @State private var showSettings = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Car charging", systemImage: "bolt.car.fill")
+            Label(goalText("Laadadvies staat uit", "Charging advice is off"), systemImage: "bolt.car.fill")
                 .font(.headline)
                 .foregroundStyle(themeColor(theme.text))
-            Text("Car charging is off. Turn it on in the web app's Settings → Car to get a cheapest-time-to-charge plan here.")
+            Text(goalText("Met laadadvies zie je wanneer je het beste kunt laden. Dit verandert niets aan de aansturing.",
+                          "Charging advice shows you when to charge. It does not change who controls charging."))
                 .font(.footnote)
                 .foregroundStyle(themeColor(theme.muted))
                 .fixedSize(horizontal: false, vertical: true)
+            Button(goalText("Bekijk laadinstellingen", "View charging settings")) { showSettings = true }
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("car.advice.settings")
+                .sheet(isPresented: $showSettings) { SettingsView(initialPage: .car) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

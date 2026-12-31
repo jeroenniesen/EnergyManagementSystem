@@ -1406,7 +1406,7 @@ export function App() {
             openCar={()=>{setGuide(null);navigate("car")}}/>}
       </Suspense>
       {!error && (
-        <MyDay appearance={canManage?()=>navigate("manage","settings","house"):undefined} firstWeek={firstWeek} guide={()=>setGuide(firstWeek===7?"week":firstWeek&&firstWeek>=3?"today":"start")} zone={carSummary?.time_zone} usageNote={<UsageNote state={personal}/>} move={personal.custom ? null : todaysMove.move} openDay={() => navigate("day")}
+        <MyDay skipSuggestion={personal.custom || !!error || band!=="ok"} appearance={canManage?()=>navigate("manage","settings","house"):undefined} firstWeek={firstWeek} guide={()=>setGuide(firstWeek===7?"week":firstWeek&&firstWeek>=3?"today":"start")} zone={carSummary?.time_zone} usageNote={<UsageNote state={personal}/>} move={personal.custom ? null : todaysMove.move} openDay={() => navigate("day")}
           battery={batteryFlow} grid={flows?.grid} solar={flows?.solar} goal={goal}
           plan={dayPlanStale ? null : batteryPlan}
           story={dayStoryStale ? null : story}

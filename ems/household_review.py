@@ -44,6 +44,7 @@ def snapshot(projection, observed, issued, zone, solar_slots):
                 personal_w=model.predict(start),
                 battery_w=p.battery_w,
                 intent=p.intent.value,
+                end_soc=getattr(p, "soc_pct", None),
             )
         )
     return rows

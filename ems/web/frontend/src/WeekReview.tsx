@@ -9,7 +9,14 @@ import type { CarPlanResp } from "./CarCard";
 import house from "./assets/home/day.webp";
 import "./weekReview.css";
 
-type Data = {days:WeekDay[]; car:CarPlanResp|null};
+type Check = {
+  slots:number; matched:number; share:number|null; tip:string;
+  solar:number|null; expected_solar:number|null; home:number|null; expected_home:number|null;
+  battery_samples:number; battery_error:number|null;
+  home_error:number|null; solar_error:number|null;
+  prior_solar_error?:number; prior_home_error?:number;
+};
+type Data = {days:WeekDay[]; car:CarPlanResp|null; check?:Check};
 const date = (key:string,short=false) => new Date(key+"T12:00:00Z").toLocaleDateString(locale(),{
   timeZone:"UTC",weekday:"short",day:"numeric",month:short?undefined:"short"
 });
@@ -120,6 +127,12 @@ export function Comparison({r,zone}:{r:Session;zone:string}){
         tr("Gemeten was ","Actual cost was ")+eur(-diff/100)+tr(" lager."," lower.")}</p>
       <p>{tr("Voor de kosten rekenen we beide laadpatronen om naar de kleinste van de twee hoeveelheden. Het huisverbruik blijft gelijk. Het verschil telt niet mee als besparing.","We price both schedules at the smaller charge volume, keeping home demand fixed. The difference is excluded from savings.")}</p>
       <Line label={tr("Zon · gemeten / simulatie","Solar · measured / simulated")} value={kwh(r.measured_solar)+" / "+kwh(r.planned_solar)}/>
+      {r.charge_estimate!=null && r.charge_actual!=null && <details>
+        <summary>{tr("Laadkosten van de auto","Car charging costs")}</summary>
+        <Line label={tr("Verwacht in het proefplan","Trial forecast")} value={eur(r.charge_estimate)}/>
+        <Line label={tr("Op basis van metingen","Based on readings")} value={eur(r.charge_actual)}/>
+        <small>{tr("Bij de eigen laadvolumes, inclusief gemiste teruglevering. Al verwerkt in de netkosten.","At each plan’s own volume, including lost exports. Already included in grid costs.")}</small>
+      </details>}
       <details><summary>{tr("Vergelijk de laaduren","Compare charging times")}</summary><Intervals r={r} zone={zone}/></details>
     </>}
     <details><summary>{tr("Meetgegevens en Joulo","Readings and Joulo")}</summary>
@@ -132,6 +145,35 @@ export function Comparison({r,zone}:{r:Session;zone:string}){
       <small>{tr("Een vergoeding staat los van de besparing van je thuisaccu.","Rewards are separate from battery savings.")}</small>
     </details>
   </>;
+}
+
+function WeeklyCheck({c}:{c:Check}) {
+  const tips: Record<string,string> = {
+    solar:tr("Zet de vaatwasser aan als je zonnestroom teruglevert.","Run the dishwasher when you’re exporting solar power."),
+    usage:tr("Je huis gebruikte meer dan verwacht. Bekijk de piekuren in Mijn dag.","Your home used more than expected. Review peak hours in My day."),
+    clouds:tr("Je wekte minder op dan verwacht. Bekijk ook de planning bij minder zon.","You generated less than expected. Check the plan for less sunshine too."),
+    coverage:tr("Er ontbreken metingen of verwachtingen. Bekijk de installatiestatus als dit zo blijft.","Some readings or forecasts are missing. Check installation status if this continues."),
+    early:tr("De vergelijking groeit met elk gemeten kwartier.","Each measured quarter adds to the comparison."),
+    routine:tr("Bekijk voor het volgende wasmoment de tip op Vandaag.","See Today for your next laundry window.")
+  };
+  const n=(v:number)=>v.toLocaleString(locale(),{maximumFractionDigits:1});
+  return <section className="week-check">
+    {c.share!=null && <b>{c.share}% {tr("van je zonnestroom zelf gebruikt","of your solar used at home")}</b>}
+    <p>{tips[c.tip]}</p>
+    <details>
+      <summary>{tr("Verwacht en gemeten","Forecast and actuals")}</summary>
+      <small>{c.matched}/{c.slots} {tr("kwartieren met een verwachting én een meting","completed quarters with both readings and forecasts")}</small>
+      {c.matched>0 && c.expected_solar!=null && c.solar!=null && c.expected_home!=null && c.home!=null && <>
+        <table><thead><tr><th>kWh</th><th>{tr("Verwacht","Forecast")}</th><th>{tr("Gemeten","Measured")}</th></tr></thead>
+          <tbody><tr><th>{tr("Zon","Solar")}</th><td>{n(c.expected_solar)}</td><td>{n(c.solar)}</td></tr>
+          <tr><th>{tr("Huis","Home")}</th><td>{n(c.expected_home)}</td><td>{n(c.home)}</td></tr></tbody></table>
+        <small>{tr("Huis zonder auto. Gemiddelde absolute afwijking per kwartier","Home excludes the car. Mean absolute error per quarter")}</small>
+        {c.solar_error!=null && c.home_error!=null && <p>{tr("Zon","Solar")} {n(c.solar_error)} W · {tr("Huis","Home")} {n(c.home_error)} W</p>}
+        {c.prior_solar_error!=null && c.prior_home_error!=null && <small>{tr("Een week eerder","One week earlier")} · {n(c.prior_solar_error)} W / {n(c.prior_home_error)} W</small>}
+        {c.battery_error!=null && <p>{tr("Thuisaccu","Home battery")} · {n(c.battery_error)} {tr("procentpunt","percentage points")} ({c.battery_samples}×)</p>}
+      </>}
+    </details>
+  </section>;
 }
 
 export function WeekContent({data,departure}:{data:Data;departure?:string}){
@@ -164,6 +206,7 @@ export function WeekContent({data,departure}:{data:Data;departure?:string}){
       <button type="button" aria-pressed={!key} onClick={()=>{choose(undefined);setDay(undefined)}}>{tr("Weekberekening","Week calculation")}</button>
       {sessions.length>0 && <p>{tr("Tibber regelt het laden","Tibber controls charging")} · {trips.filter(t=>t.onTime).length}/{trips.length} {tr("zichtbare vertrekken op tijd bevestigd","visible departures confirmed on time")}</p>}
       {sessions.length>0 && <small>{comparable}/{sessions.length} {tr("vergelijkbaar","comparable")} · {tr("De meting toont wanneer de auto laadde. Het schema van Tibber kennen we niet.","Measurements show when the car charged. Tibber’s schedule is unknown.")}</small>}
+      {data.check && <WeeklyCheck c={data.check}/>}
       {car===null && <p>{tr("Autogegevens niet beschikbaar.","Car data unavailable.")}</p>}
     </div>
     <div className="wr-detail" aria-live="polite" key={r?.departure??key??"week"}>
@@ -198,7 +241,7 @@ export default function WeekReview({departure,zone,close}:{departure?:string;zon
     set(undefined);
     const anchor=departure&&homeZone(zone)?"&date="+homeDate(new Date(departure),zone):"";
     Promise.all([read("/api/finance?period=week&rolling=true"+anchor),read("/api/car/plan?review=true").catch(()=>null)])
-      .then(([fin,car])=>{if(!req.signal.aborted)set(Array.isArray(fin?.days)?{days:fin.days.slice(-7),car}:null)})
+      .then(([fin,car])=>{if(!req.signal.aborted)set(Array.isArray(fin?.days)?{days:fin.days.slice(-7),car,check:fin.week_check}:null)})
       .catch(()=>{if(!req.signal.aborted)set(null)});
     return ()=>req.abort();
   },[attempt,departure,zone]);

@@ -1092,7 +1092,7 @@ struct DashboardView: View {
         if plan.soc?.stale == true {
             return (String(localized: "Update car battery level"), .battery)
         }
-        if !dashboardStore.isStale, let headline = plan.departureHeadline {
+        if let headline = plan.departureHeadline {
             return (headline, .plan)
         }
         guard let chargingPlan = plan.plan, let deadline = chargingPlan.deadlines.first else {

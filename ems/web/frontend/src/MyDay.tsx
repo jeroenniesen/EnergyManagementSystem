@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { DayCurve, useEnergyPreview, type EnergyPreview } from "./EnergyHome";
-import type { Frame } from "./energyFlow";
+import { exportingSolar, type Frame } from "./energyFlow";
 import type { CarPlanResp } from "./CarCard";
 import { homeHour } from "./homeWeek";
 import { DepartureLink, readiness } from "./departureStatus";
@@ -268,7 +268,7 @@ function Timeline({ story, plan, dryRun, manual, battery, grid, solar, goal, pre
 }
 
 export function MyDay(props: DayData & {
-  appearance?:()=>void; firstWeek?:number; guide?: () => void; zone?: string; usageNote?: ReactNode;
+  skipSuggestion?:boolean; appearance?:()=>void; firstWeek?:number; guide?: () => void; zone?: string; usageNote?: ReactNode;
   bill?: {grid?:number|null; baseline?:number|null; wear?:number|null};
   move?: DashboardMove|null; openDay: () => void; advice: ReactNode; savings: ReactNode; moment: ReactNode;
   trip?: {data: CarPlanResp; open: () => void; prioritize: boolean};
@@ -279,7 +279,8 @@ export function MyDay(props: DayData & {
   const {trip} = props;
   const {fresh} = useReadingAge(trip?.data.charger);
   const state = trip ? readiness(trip.data, fresh) : null;
-  const urgent = trip?.prioritize && (state==="plug" || state==="check" || state==="short" || state==="waiting");
+  const needsAttention = state==="plug" || state==="check" || state==="short" || state==="waiting";
+  const urgent = trip?.prioritize && needsAttention;
   const departure = trip && <DepartureLink data={trip.data} state={state} open={trip.open}/>;
   const [prefs, setPrefs] = useState(() => {
     try { return preferences(localStorage.getItem(storageKey)); } catch { return defaults; }
@@ -302,6 +303,8 @@ export function MyDay(props: DayData & {
   const extra = props.measured != null && props.measured < 0;
   const estimate = canForecast ? props.expected : null;
   const chartInPlan = !!interactive && visible.slice(0, 2).includes("decisions");
+  const surplus = !needsAttention && canForecast && !props.goal && !props.skipSuggestion
+    && exportingSolar({battery:props.battery,grid:props.grid,solar:props.solar}) && !trip?.data.focus;
   const blocks = {
     advice: props.advice, savings: props.savings,
     decisions: <Timeline {...props} withChart={chartInPlan} preview={interactive ? preview : undefined}
@@ -309,7 +312,10 @@ export function MyDay(props: DayData & {
     summary: <div className="day-panel day-summary">
       <b>{morning ? tr("Goedemorgen", "Good morning") : evening ? tr("Goedenavond", "Good evening") : tr("Goedemiddag", "Good afternoon")}</b>
       {(!props.house || prefs.hidden.includes("decisions")) && <Briefing {...props} />}
-      {morning && props.move?.kind==="shift" && !prefs.hidden.includes("advice") &&
+      {surplus && !prefs.hidden.includes("advice") && <p className="personal-briefing">
+        {tr("Je levert nu zonnestroom terug. Een goed moment om een apparaat aan te zetten.",
+          "You’re exporting solar power. Now is a good time to run an appliance.")}</p>}
+      {!surplus && !needsAttention && !trip?.data.focus && morning && props.move?.kind==="shift" && !prefs.hidden.includes("advice") &&
         <button type="button" className="day-glass" onClick={()=>{
           const el=document.querySelector<HTMLElement>(".todays-move");
           el?.scrollIntoView({block:"nearest"});

@@ -35,7 +35,7 @@ final class NotificationRouter {
         dashboardDestination = nil
         washNotificationText = key == "appliance_tip" ? body : nil
         switch key {
-        case "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap":
+        case "ev_departure_risk", "ev_plug_in", "ev_tibber_link", "charge_blocked_by_cap":
             selectedTab = .car
         case "appliance_tip":
             selectedTab = .dashboard
@@ -45,7 +45,7 @@ final class NotificationRouter {
             selectedTab = .insights
         case "charge_goal_risk", "charge_goal_reached", "weekly_digest":
             selectedTab = .day
-        case "price_opportunity", "push_test":
+        case "negative_hour", "price_opportunity", "push_test":
             selectedTab = .dashboard
         case let key where key == "store_unhealthy" || key == "backup_failed"
             || key.hasPrefix("battery_") || key.hasPrefix("p1_") || key.hasPrefix("watchdog_"):

@@ -16,6 +16,7 @@ _DEPARTURE = (
     "start departure target start_pct level_at level_pct reached departure_status "
     "reason comparable profile_sample measured_kwh planned_kwh charger_kwh active_w "
     "efficiency_pct measured_eur planned_eur difference_eur quarter_count "
+    "charge_estimate charge_actual "
     "measured_solar planned_solar revised_eur revised_solar home_end_pct "
     "revision_count revised_pauses phases revised_reason"
 ).split()
@@ -46,6 +47,9 @@ Oudere of uitgesloten vertrekken kunnen details missen (quarter_count = 0).
 buy/sell in EUR/kWh. home_net_kwh is zonder auto. *_priced_kwh is omgerekend
 naar gelijk volume. Sommeer *_eur per vertrek en rond dan af op centen.
 Afname en teruglevering kunnen binnen een kwartier wisselen.
+charge_estimate en charge_actual zijn de geraamde en gemeten extra netkosten
+voor de auto bij de respectieve laadvolumes, inclusief gemiste teruglevering.
+Ze zijn onderdeel van de netrekening. Tel ze niet op bij het huisbedrag.
 revised_eur en revised_solar gebruiken het bijgestelde plan bij hetzelfde laadvolume.
 *_solar is eigen zon in kWh. home_end_pct is de laatste thuisaccumeting bij vertrek.
 Het huisplan is gelijk gehouden, het verschil in eindvoorraad is dus nul.

@@ -25,6 +25,7 @@ _PREFS_DDL = (
     "token TEXT PRIMARY KEY, user TEXT, alerts INTEGER NOT NULL, tips INTEGER NOT NULL)"
 )
 _TIPS = {
+    "negative_hour", "ev_departure_risk",
     "appliance_tip", "weekly_digest", "low_solar_tomorrow", "price_opportunity",
     "ev_charging_expensive",  # advice only: EMS never stops the charger
 }
@@ -32,7 +33,7 @@ TIP_KEYS = frozenset(_TIPS)  # the "tips" category; every other pushed key is an
 
 # Homeowner review gap 4: finer choices per phone. Old apps only know alerts/tips, so each new
 # category falls back to the tips choice when the phone never set it.
-CAR_KEYS = frozenset({"ev_charging_expensive"})
+CAR_KEYS = frozenset({"ev_charging_expensive", "ev_departure_risk"})
 WEEKLY_KEYS = frozenset({"weekly_digest"})
 # Always delivered, also in quiet hours: something is down, data is at risk, the battery ignores
 # EMS, or the resident must act now (plug the car in, a planned charge is blocked).
@@ -43,6 +44,7 @@ URGENT_KEYS = frozenset({
 })  # recoveries too: an outage push at night must not wait for its all-clear until morning
 # Only true while it happens: in quiet hours these are skipped (the in-app copy stays), not held.
 SKIP_IN_QUIET_KEYS = frozenset({
+    "negative_hour", "ev_departure_risk",
     "ev_charging_expensive", "charge_goal_risk", "charge_goal_reached",
 })
 _EXTRA_COLUMNS = (("car", "INTEGER"), ("weekly", "INTEGER"), ("quiet_start", "TEXT"),

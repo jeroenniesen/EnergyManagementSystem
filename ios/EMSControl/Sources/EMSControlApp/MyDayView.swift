@@ -162,6 +162,15 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var showSurplus: Bool {
+        guard !store.isStale, !manual, !paused, goal == nil, !layout.hidden.contains(.advice),
+              snapshot.carPlan.focus == nil, snapshot.carPlan.departureState != .waiting,
+              snapshot.carPlan.departureState != .check, !preferences.custom(store.priceOverview?.personalDay, at: Date())
+        else { return false }
+        let flow = EnergyFlow(status: snapshot.status, freshness: snapshot.freshness)
+        return flow.exportingSolar
+    }
+
     private var summary: some View {
         let hour = HomeWeek.calendar(snapshot.carPlan).component(.hour, from: store.demoSessionActive ? snapshot.generatedAt : Date())
         let evening = hour >= 18 || hour < 5
@@ -169,7 +178,11 @@ struct MyDayView<Advice: View, Savings: View, Schedule: View, Timeline: View>: V
         let plan = snapshot.batteryPlan
         return VStack(alignment: .leading, spacing: 10) {
             Text(greeting).font(.headline)
-            if !store.isStale, !store.demoSessionActive, (5..<12).contains(hour),
+            if showSurplus {
+                Text(goalText("Je levert nu zonnestroom terug. Een goed moment om een apparaat aan te zetten.",
+                              "You’re exporting solar power. Now is a good time to run an appliance."))
+                    .font(.subheadline)
+            } else if snapshot.carPlan.focus == nil, !store.isStale, !store.demoSessionActive, (5..<12).contains(hour),
                !layout.hidden.contains(.advice),
                !preferences.custom(store.priceOverview?.personalDay,at:Date()),
                case let .wait(start, _, saving)? = store.washAdvice(at: Date()).advice {

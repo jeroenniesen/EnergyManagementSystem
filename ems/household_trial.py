@@ -334,11 +334,26 @@ class HouseholdTrial:
             if abs(diff) >= STEP:
                 after["previous_finish"] = before["finish"]
                 after["changed_at"] = result["as_of"]
+                if not old.get("provisional") and not result.get("provisional"):
+                    if result.get("notice") == "limited" and old.get("notice") != "limited":
+                        after["shift"] = "limit"
+                    elif old.get("notice") == "limited" and result.get("notice") is None:
+                        after["shift"] = "restored"
+                    elif before.get("solar_kwh") is not None and after.get("solar_kwh") is not None:
+                        delta = round(after["solar_kwh"] - before["solar_kwh"], 1)
+                        if abs(delta) >= 0.5:
+                            after["shift"] = "solar"
+                            after["solar_change"] = delta
             elif before.get("changed_at") and datetime.fromisoformat(
                 result["as_of"]
             ) - datetime.fromisoformat(before["changed_at"]) < timedelta(minutes=30):
                 after["previous_finish"] = before["previous_finish"]
                 after["changed_at"] = before["changed_at"]
+                if result.get("provisional") or old.get("notice") != result.get("notice"):
+                    return
+                for key in ("shift", "solar_change"):
+                    if key in before:
+                        after[key] = before[key]
 
     async def refresh(self, ctx, now, projection, *, evidence=None):
         from ems.web.routes.car import gather_car_plan

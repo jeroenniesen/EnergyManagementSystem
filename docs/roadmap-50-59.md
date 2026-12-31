@@ -1,4 +1,4 @@
-# EMS-productroadmap · fase 50 t/m 60
+# EMS-productroadmap · fase 50 t/m 61
 
 **Vastgesteld op 24 december 2026.** De fasenummers, volgorde en doelen hieronder zijn het uitgangspunt voor productbeslissingen tot en met fase 59. De status geeft de stand bij vaststelling aan. We bundelen verwante fasen in één release.
 
@@ -85,6 +85,19 @@ Vijf bruikbare profielmetingen en tien vergelijkbare vertrekken uit fase 53 zijn
 Toets op web, iOS en alle Duo-standen of een bewoner bij aansluiten en na een wijziging begrijpt wie laadt, of het vertrekdoel haalbaar blijft en waarom het advies verandert. Laat de bewoner een eerder vertrek verkennen zonder het weekschema te wijzigen. Maak duidelijk waar de echte vertrektijd bij Tibber wordt aangepast.
 
 **Ontwerpreferenties** · [Victron Dynamic ESS](https://www.victronenergy.com/media/pg/Dynamic_ESS/en/introduction.html), [Optimal Vehicle Charging-bèta](https://community.victronenergy.com/t/beta-optimal-vehicle-charging/64744) en [Peblar-zonneladen](https://peblar.com/nl/articles/peblar-firmware-update-1.8.0-release-notes). Controleer de mogelijkheden van elke installatie via de eigen adapter en de [installatiecheck](peblar-commissioning.md).
+
+## Fase 61 · Wat is nu handig?
+
+Een korte aanwijzing op Vandaag en meer uitleg op de bestaande detailpagina's. [Uitwerking](phase-61.md) en [productreview](design/review-61.md). Tibber houdt de laadregie.
+
+| Onderdeel | Wat de bewoner ziet |
+|---|---|
+| 61.1 · Vandaag | Aandacht voor vertrek krijgt voorrang op een tip over zonnestroom of de was. |
+| 61.2 · Planwijziging | De eerdere eindtijd naast de nieuwe en, waar aantoonbaar, de gewijzigde laadlimiet of hoeveelheid zon. |
+| 61.3 · Verwacht en gemeten | Dezelfde kwartieren voor huis en zon, de afwijking van de thuisaccu en de laadkosten per vergelijkbare rit. |
+| 61.4 · Meldingen | Een aanhoudend risico op te weinig laadtijd of een volledig uur met negatieve prijzen. |
+| 61.5 · Terugblik | Een weektip met meetdekking, eigen gebruik van zonnestroom en vergelijking met de voorgaande week waar mogelijk. |
+| 61.6 · Hulp | Uitleg bij ontbrekende gegevens en terugkerende problemen bij de laadvergelijking. |
 
 ## Kwaliteitsdoelen
 

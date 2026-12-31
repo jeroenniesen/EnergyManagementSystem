@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import date as date_cls
 from datetime import timedelta
 
@@ -52,7 +53,14 @@ def build_router(ctx: AppContext, service: ReportService) -> APIRouter:
             start = end - timedelta(days=7)
             label = f"{start.date()} – {anchor}"
             partial = start <= now_local < end
-        return await service.finance(start, end, now_local, period, label, partial)
+        data = await service.finance(start, end, now_local, period, label, partial)
+        if rolling and period == "week" and ctx.store and hasattr(ctx.store, "week_readings"):
+            from ems.week_check import week_check
+            try:
+                data["week_check"] = await week_check(ctx.store, start, end, now_local, ctx.site_tz)
+            except Exception:
+                logging.getLogger(__name__).warning("Weekly forecast check unavailable")
+        return data
 
     @router.get("/api/savings", response_model=SavingsResponse, response_model_exclude_unset=True)
     def savings_endpoint() -> SavingsResponse:

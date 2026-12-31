@@ -53,6 +53,8 @@ class Quarter(BaseModel):
 class Result(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     rolling: Outcome | None = None
+    charge_estimate: float | None = None
+    charge_actual: float | None = None
     installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     assumptions: Assumptions | None = None
     active_w: int | None = Field(default=None, gt=150)
@@ -122,6 +124,7 @@ def freeze(trial, inputs, start, meter, identity):
     ):
         return None
     return dict(
+        charge_estimate=plan.get("cost"),
         start=start,
         departure=end.isoformat(),
         target=inputs["target_pct"],
@@ -233,12 +236,16 @@ def score(run, rows, delivered_wh):
     common = min(energy)
     lanes = [[], []]
     buckets = {}
+    car_cost = 0.0
     for a, until, factor, base, car, planned, buy, sell, sun in intervals:
         key = floor(a)
         if key not in buckets:
             buckets[key] = dict(start=a, buy=buy, sell=sell, home_net_kwh=0.0)
         bucket = buckets[key]
         bucket["home_net_kwh"] += base * factor
+        # Incremental cost of the real charging pattern, including forgone exports.
+        car_cost += factor * ((base + car) * (buy if base + car >= 0 else sell)
+                              - base * (buy if base >= 0 else sell))
         bucket["end"] = until
         for i, watts in enumerate((car, planned)):
             power = watts * common / energy[i]
@@ -260,6 +267,8 @@ def score(run, rows, delivered_wh):
                     lanes[i].append(Span(start=a, end=until, solar=sunny))
     return result(
         run,
+        charge_estimate=run.get("charge_estimate"),
+        charge_actual=cents(car_cost) if run.get("charge_estimate") is not None else None,
         active_w=active_median(powers),
         # Only pair the final counter with a reading covering all active charge.
         efficiency_pct=None
@@ -420,6 +429,8 @@ class ParallelTrial:
             details = review and archive and row.get("matched")
             if row.get("reason") or not row.get("matched"):
                 row.pop("rolling", None)
+                row.pop("charge_actual", None)
+                row.pop("charge_estimate", None)
             elif row.get("rolling") and not details:
                 row["rolling"] = {
                     k: v for k, v in row["rolling"].items() if k not in ("windows", "changes")

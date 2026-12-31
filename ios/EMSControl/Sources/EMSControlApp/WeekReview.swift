@@ -26,6 +26,7 @@ private struct WeekReview: View {
     @Environment(\.dismiss) private var dismiss
     let departure: String?
     @State private var days: [FinanceDay]?
+    @State private var check: WeekCheck?
     @State private var car: CarPlanSnapshot?
     @State private var loading = true
     @State private var attempt = 0
@@ -39,7 +40,7 @@ private struct WeekReview: View {
                     if days.isEmpty {
                         Text(goalText("Nog geen weekgegevens.", "No weekly data yet."))
                     } else {
-                        ReviewPages(days: days, car: car, now: store.demoSessionActive ?
+                        ReviewPages(days: days, car: car, check: check, now: store.demoSessionActive ?
                                     store.snapshot?.generatedAt ?? Date() : Date(), departure: departure)
                     }
                 } else {
@@ -54,7 +55,9 @@ private struct WeekReview: View {
         }
         .task(id: attempt) {
             loading = true
+            check = nil
             if store.demoSessionActive {
+                if departure == nil { check = .demo }
                 car = store.snapshot?.carPlan
                 days = store.snapshot.map { snapshot in
                     let calendar = HomeWeek.calendar(snapshot.carPlan)
@@ -72,6 +75,7 @@ private struct WeekReview: View {
                 let data = try? await client.recentWeek(ending: anchor, calendar: calendar)
                 guard !Task.isCancelled else { return }
                 car = plan
+                check = data?.weekCheck
                 days = data.map { Array($0.days.suffix(7)) }
             }
             loading = false
@@ -100,6 +104,7 @@ private struct ReviewPages: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let days: [FinanceDay]
     let week: HomeWeek
+    let check: WeekCheck?
     let car: CarPlanSnapshot?
     let now: Date
     let trips: [HomeWeek.Departure]
@@ -111,7 +116,8 @@ private struct ReviewPages: View {
         row?.quarters?.firstIndex { $0.measuredKwh > 0 || $0.plannedKwh > 0 } ?? 0
     }
 
-    init(days: [FinanceDay], car: CarPlanSnapshot?, now: Date, departure: String?) {
+    init(days: [FinanceDay], car: CarPlanSnapshot?, check: WeekCheck?, now: Date, departure: String?) {
+        self.check = check
         self.days = days
         self.car = car
         self.now = now
@@ -185,6 +191,7 @@ private struct ReviewPages: View {
             } else if car == nil {
                 Text(goalText("Autogegevens niet beschikbaar.", "Car data unavailable."))
             }
+            if let check { WeeklyAccuracy(check: check) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding()
         .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 22)).padding(12)
@@ -215,6 +222,61 @@ private struct ReviewPages: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding()
         .id(chosen ?? day ?? "week")
+    }
+}
+
+private struct WeeklyAccuracy: View {
+    let check: WeekCheck
+
+    private var tip: String {
+        switch check.tip {
+        case "solar": goalText("Zet de vaatwasser aan als je zonnestroom teruglevert.",
+                               "Run the dishwasher when you’re exporting solar power.")
+        case "usage": goalText("Je huis gebruikte meer dan verwacht. Bekijk de piekuren in Mijn dag.",
+                               "Your home used more than expected. Review peak hours in My day.")
+        case "clouds": goalText("Je wekte minder op dan verwacht. Bekijk ook de planning bij minder zon.",
+                                "You generated less than expected. Check the plan for less sunshine too.")
+        case "coverage": goalText("Er ontbreken metingen of verwachtingen. Bekijk de installatiestatus als dit zo blijft.",
+                                  "Some readings or forecasts are missing. Check installation status if this continues.")
+        case "early": goalText("De vergelijking groeit met elk gemeten kwartier.",
+                               "Each measured quarter adds to the comparison.")
+        default: goalText("Bekijk voor het volgende wasmoment de tip op Vandaag.", "See Today for your next laundry window.")
+        }
+    }
+
+    private func n(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    var body: some View {
+        Divider()
+        if let share = check.share {
+            Text(String(share) + goalText("% van je zonnestroom zelf gebruikt", "% of your solar used at home")).bold()
+        }
+        Text(tip).font(.subheadline)
+        DisclosureGroup(goalText("Verwacht en gemeten", "Forecast and actuals")) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("\(check.matched)/\(check.slots) " + goalText("kwartieren met een verwachting én een meting", "completed quarters with both readings and forecasts"))
+                if let pv = check.solar, let load = check.home, let forecast = check.expectedSolar, let expected = check.expectedHome {
+                    Text(goalText("Verwacht → gemeten", "Forecast → measured")).bold()
+                    Text(goalText("Zon", "Solar") + " · \(n(forecast)) → \(n(pv)) kWh")
+                    Text(goalText("Huis zonder auto", "Home excluding car") + " · \(n(expected)) → \(n(load)) kWh")
+                }
+                if let solar = check.solarError, let home = check.homeError {
+                    Text(goalText("Gemiddelde absolute afwijking per kwartier", "Mean absolute error per quarter")).bold()
+                    Text(goalText("Zon", "Solar") + " \(n(solar)) W · " + goalText("Huis", "Home") + " \(n(home)) W")
+                    if let s = check.priorSolarError, let h = check.priorHomeError {
+                        Text(goalText("Een week eerder", "One week earlier") + " · \(n(s)) W / \(n(h)) W")
+                    }
+                }
+                if let error = check.batteryError {
+                    Text(goalText("Thuisaccu", "Home battery") + " · \(n(error)) " +
+                         goalText("procentpunt", "percentage points") + " (\(check.batterySamples)×)")
+                }
+            }
+            .font(.footnote).monospacedDigit().frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        }.fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("week.accuracy")
     }
 }
 
@@ -344,6 +406,15 @@ private struct ReviewTrip: View {
         if let start = row.start { LabeledContent(goalText("Plan vastgelegd", "Plan saved"), value: time(start)) }
         if row.comparable, let a = row.measuredEur, let b = row.plannedEur {
             comparison(a, b)
+            if let estimate = row.chargeEstimate, let actual = row.chargeActual {
+                DisclosureGroup(goalText("Laadkosten van de auto", "Car charging costs")) {
+                    LabeledContent(goalText("Verwacht in het proefplan", "Trial forecast"), value: money(estimate))
+                    LabeledContent(goalText("Op basis van metingen", "Based on readings"), value: money(actual))
+                    Text(goalText("Bij de eigen laadvolumes, inclusief gemiste teruglevering. Al verwerkt in de netkosten.",
+                                  "At each plan’s own volume, including lost exports. Already included in grid costs."))
+                        .font(.footnote)
+                }
+            }
             DisclosureGroup(goalText("Vergelijk de laaduren", "Compare charging times")) {
                 QuarterList(row: row, time: time, index: $interval)
             }

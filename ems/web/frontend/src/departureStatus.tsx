@@ -33,9 +33,18 @@ export function departureTitle(state: Readiness, data: CarPlanResp) {
     case "enough": return tr("Je vertrekdoel is gehaald", "Departure target reached");
     case "plug": return tr("Sluit je auto aan", "Plug in your car");
     case "check": return tr("Controleer de laadkabel", "Check the charging cable");
-    case "short": return tr("Ongeveer ", "About ") + Math.floor(plan!.end_pct) + tr("% bij vertrek", "% at departure");
+    case "short": return data.focus==="risk" && data.parallel?.declared ?
+      tr("Ongeveer ", "About ") + Math.floor(plan!.end_pct) +
+      tr("% bij vertrek · Controleer je vertrek in Tibber","% at departure · Check departure in Tibber") :
+      tr("Ongeveer ", "About ") + Math.floor(plan!.end_pct) + tr("% bij vertrek", "% at departure");
     case "incomplete": return tr("Je plan is nog niet compleet", "Your plan is incomplete");
-    case "planned": return Math.floor(plan!.target_pct) +
+    case "planned":
+      if (data.focus==="limited") return tr("Je laadpaal begrenst nu het vermogen","Your charger is limiting power");
+      if (data.focus==="solar" && plan && plan.solar_kwh>=1)
+        return tr("Laat de auto aangesloten · ","Leave your car plugged in · ")+
+          plan.solar_kwh.toLocaleString(locale(),{maximumFractionDigits:1})+
+          tr(" kWh zon mogelijk in het proefplan"," kWh of solar possible in the trial");
+      return Math.floor(plan!.target_pct) +
       (data.charger ? tr("% lijkt haalbaar voor vertrek", "% looks achievable by departure")
         : tr("% lijkt haalbaar als je aansluit", "% looks achievable if plugged in"));
   }

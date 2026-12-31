@@ -29,6 +29,7 @@ export type Session = {
   measured_windows?:Span[]|null; planned_windows?:Span[]|null; charger_kwh?:number|null;
   receipt?:{state:string; joulo_wh:number|null; fee:number|null; cost:number|null; transactions:number}|null;
   departure: string; target: number; reason: string | null;
+  charge_actual?:number|null; charge_estimate?:number|null;
   measured_eur: number | null; planned_eur: number | null;
   measured_kwh: number | null; planned_kwh: number | null;
   measured_solar: number | null; planned_solar: number | null;
@@ -49,6 +50,7 @@ type Profile = {
 };
 type Copy = {nl:string; en:string};
 export type Parallel = {
+  diagnosis?:string;
   export_available?: boolean;
   capture?: {code:string; summary:Copy; guide:Copy};
   profile?:Profile;

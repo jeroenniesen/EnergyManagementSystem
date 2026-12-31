@@ -1517,6 +1517,7 @@ def create_app(
     _device_unreachable_state: dict[str, DeviceUnreachableState] = {}
     _not_following_state = NotFollowingState()
     _device_unreachable_restored = False
+    last_departure_risk = None
     # Store-health escalation (B-49): in-memory per-day dedupe for the `store_unhealthy` alert. Kept
     # in memory (not the store's dedupe) so it stays robust even when the store is the dead thing.
     _store_unhealthy_state: dict[str, Any] = {"alerted_date": None}
@@ -3175,7 +3176,7 @@ def create_app(
         "dry-run before every live strategy") and on an install with no battery configured at all
         — so this gets its own tiny loop instead of piggybacking on the battery-write path.
         Device-unreachable is notify-only; it never opens a battery write."""
-        nonlocal _device_unreachable_restored
+        nonlocal _device_unreachable_restored, last_departure_risk
         if store is None or notifier is None:
             return
         now_local = now.astimezone(site_tz)
@@ -3210,7 +3211,7 @@ def create_app(
             _log.warning("B-75: typical-solar lookup failed (non-fatal)", exc_info=True)
 
         await _warm_live(now)
-        car_plan_resp = await gather_car_plan(ctx, now)
+        car_plan_resp = await gather_car_plan(ctx, now, personal=True)
         car_charging_now = _car_charging(now)
         monitor = getattr(app.state, "charger", None)
         reminder = plug_in_plan(
@@ -3306,6 +3307,39 @@ def create_app(
                 "Open Instellingen → Auto en laden om de koppeling te controleren.",
                 dedupe_key=f"ev_tibber_link:{now_local.date()}",
             )
+        # No additional readers. Require two consecutive observations before warning.
+        if dev_mode == "live":
+            from ems import vacation
+            from ems.resident_advice import confirm_risk, departure_warning, negative_window
+
+            previous, last_departure_risk = last_departure_risk, None
+            try:
+                absence = vacation.window(settings_cache)
+                away = bool(absence and absence[0] <= now_local.date() <= absence[1])
+                risk = None
+                if monitor and not away and _data_quality(now) == "complete":
+                    risk = departure_warning(
+                        car_plan_resp | {"charger": monitor.snapshot(now, settings_cache)},
+                        now, settings_cache.get("ev.tibber_smart_charging"),
+                    )
+                if risk:
+                    last_departure_risk, confirmed_risk = confirm_risk(previous, risk, now)
+                    if confirmed_risk:
+                        await notifier.send(**risk)
+                    ev_expensive = None
+                if (not risk and not away and price_slots_tomorrow
+                        and settings_cache.get("notify.appliance_tip", True)
+                        and not (absence and absence[0] <= tomorrow <= absence[1])
+                        and not isinstance(price_source, MockPriceSource)
+                        and not getattr(price_source, "serving_fixed_backup", False)):
+                    policy = policy_from_settings(settings_cache)
+                    fee = 0 if policy.price_includes_all_fees else policy.import_fee_eur_per_kwh
+                    tip = negative_window(price_slots_tomorrow, now_local, fee)
+                    if tip:
+                        await notifier.send(**tip)
+                        price_slots_tomorrow = []  # replace the in-app price note for this day
+            except Exception:
+                _log.warning("Optional resident notification unavailable")
         thr_min = int(settings_cache.get("notify.device_unreachable_minutes") or 15)
         thr = timedelta(minutes=max(5, thr_min))
 

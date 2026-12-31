@@ -158,6 +158,24 @@ def present(trial, language, *, tibber_status=None):
             if plan.get("previous_finish"):
                 old = label(plan["previous_finish"])
                 detail += t(f" · eerder berekend voor {old}", f" · previously {old}")
+                if plan.get("shift") == "limit":
+                    detail += t(
+                        ". De laadpaal meldt nu een lagere limiet.",
+                        ". The charger now reports a lower limit.",
+                    )
+                elif plan.get("shift") == "restored":
+                    detail += t(
+                        ". De eerdere laadlimiet is opgeheven.",
+                        ". The previous charging limit has lifted.",
+                    )
+                elif plan.get("shift") == "solar":
+                    change = plan["solar_change"]
+                    amount = f"{abs(change):.1f}"
+                    direction = "meer" if change > 0 else "minder"
+                    detail += t(
+                        f". Het plan gebruikt {amount.replace('.', ',')} kWh {direction} zon.",
+                        f". The plan uses {amount} kWh {'more' if change > 0 else 'less'} solar.",
+                    )
         elif plan["status"] == "met":
             detail = t("Laaddoel al bereikt", "Charge target already reached")
         elif plan["status"] == "incomplete":
@@ -194,10 +212,14 @@ def present(trial, language, *, tibber_status=None):
                     f"Minder zon? Reken dan op {number(grid)} kWh uit het net.",
                     f"Less sun? Allow for {number(grid)} kWh from the grid.",
                 )
-                note = t(
-                    f"Uiterste start bij minder zon in dit proefplan · {label(latest)}",
-                    f"Latest start with less sun in this simulation · {label(latest)}",
-                ) if latest else t("Uiterste start onbekend.", "Latest start unknown.")
+                note = (
+                    t(
+                        f"Uiterste start bij minder zon in dit proefplan · {label(latest)}",
+                        f"Latest start with less sun in this simulation · {label(latest)}",
+                    )
+                    if latest
+                    else t("Uiterste start onbekend.", "Latest start unknown.")
+                )
             else:
                 title = t(
                     "Met minder zon is het doel onzeker.", "With less sun the target is uncertain."

@@ -293,6 +293,7 @@ class SavingsOutlook(APIResponseModel):
 
 
 class FinanceResponse(APIResponseModel):
+    week_check: dict[str, float | int | str | None] | None = None
     outlook: SavingsOutlook | None = None
     period: Period | None = None
     label: str | None = None

@@ -936,6 +936,7 @@ class HistoryStore:
                 "solar_w REAL NOT NULL, personal_w REAL, battery_w REAL NOT NULL, "
                 "intent TEXT NOT NULL, CHECK (issued_at < target_start))"
             )
+            await self._add_missing_columns(db, "household_forecasts", {"end_soc": "REAL"})
             await db.execute(
                 "CREATE TABLE IF NOT EXISTS household_trips ("
                 "departure TEXT PRIMARY KEY, issued_at TEXT NOT NULL, trace TEXT NOT NULL, "
@@ -1444,10 +1445,10 @@ class HistoryStore:
         async with self._write_conn() as db:
             await db.executemany(
                 "INSERT INTO household_forecasts "
-                "(target_start, issued_at, load_w, solar_w, personal_w, battery_w, intent) "
+                "(target_start, issued_at, load_w, solar_w, personal_w, battery_w, intent,end_soc) "
                 "VALUES (:target_start, :issued_at, :load_w, :solar_w, "
-                ":personal_w, :battery_w, :intent) "
-                "ON CONFLICT(target_start) DO NOTHING", rows)
+                ":personal_w, :battery_w, :intent, :end_soc) "
+                "ON CONFLICT(target_start) DO NOTHING", ({"end_soc": None, **r} for r in rows))
             if trip:
                 await db.execute(
                     "INSERT INTO household_trips (departure, issued_at, trace) VALUES (?, ?, ?) "
@@ -1455,6 +1456,21 @@ class HistoryStore:
                     (trip["departure"], trip["issued_at"],
                      json.dumps(trip["trace"], allow_nan=False)))
             await db.commit()
+
+    async def week_readings(self, start_iso: str, end_iso: str) -> list[dict]:
+        """Aggregate locally. Export during discharge cannot be attributed to PV alone."""
+        async with self._conn() as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "WITH quarter AS (SELECT "
+                "CAST(strftime('%s',substr(ts,1,19)) AS INTEGER)/900*900 AS slot, "
+                "MAX(ts) AS last_at, AVG(MAX(0,solar_power_w)) AS pv, "
+                "AVG(MAX(0,solar_power_w + MIN(0,grid_power_w))) AS used, "
+                "MAX(grid_power_w < 0 AND battery_power_w > 0) AS uncertain "
+                "FROM raw_samples WHERE ts >= ? AND ts < ? GROUP BY slot) "
+                "SELECT quarter.*, (SELECT soc_pct FROM raw_samples WHERE ts = last_at LIMIT 1) "
+                "AS last_soc FROM quarter ORDER BY slot", (start_iso, end_iso))
+            return [dict(row) for row in await cur.fetchall()]
 
     async def household_between(
         self, start_iso: str, end_iso: str

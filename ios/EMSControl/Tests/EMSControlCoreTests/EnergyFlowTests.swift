@@ -30,6 +30,25 @@ final class EnergyFlowTests: XCTestCase {
         XCTAssertEqual(pulse.offset(at: t + 0.75), pulse.offset(at: t + 3600))
     }
 
+    func testOnlySuggestUsingSurplusFromSolar() {
+        func flow(_ grid: Double, _ battery: Double, _ fresh: FreshnessSnapshot = .empty) -> EnergyFlow {
+            let status = StatusSnapshot(dryRun: true, devMode: "mock", socPct: 60, gridPowerW: grid,
+                                        solarPowerW: 2500, batteryPowerW: battery, houseLoadW: 1100, nonEvLoadW: 1100)
+            return EnergyFlow(status: status, freshness: fresh)
+        }
+        XCTAssertTrue(flow(-1200, -200).exportingSolar)
+        XCTAssertFalse(flow(-1600, 200).exportingSolar)
+        XCTAssertFalse(flow(1200, 0).exportingSolar)
+        XCTAssertFalse(flow(-1200, -200, .init(values: ["battery": "stale"])).exportingSolar)
+    }
+
+    func testForecastCoverageKeepsMissingBatteryErrorUnknown() throws {
+        let data = Data(#"{"slots":96,"matched":1,"battery_samples":0,"tip":"coverage","expected_home":0.5}"#.utf8)
+        let check = try JSONDecoder.ems.decode(WeekCheck.self, from: data)
+        XCTAssertEqual(check.expectedHome, 0.5)
+        XCTAssertNil(check.batteryError)
+    }
+
     func testMeterSignsAndVehicleSplit() throws {
         let demo = try DemoDataStore().dashboardSnapshot()
         let flow = EnergyFlow(status: demo.status, freshness: demo.freshness)

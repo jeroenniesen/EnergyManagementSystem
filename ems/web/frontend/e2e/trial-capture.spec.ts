@@ -70,7 +70,8 @@ test("the car history and week agree when the last reading is below an earlier h
     await route.fulfill({response,json:data});
   });
   await page.route("**/api/finance?period=week&rolling=true*",r=>r.fulfill({
-    json:{days:[{day:"2026-03-29",has_data:true,saved_eur:0.14,grid_cost_eur:2.1}]}
+    json:{week_check:{slots:615,matched:610,share:66,tip:"solar",solar:18,expected_solar:21,home:40,expected_home:39,
+      solar_error:110,home_error:112,battery_error:4,battery_samples:592},days:[{day:"2026-03-29",has_data:true,saved_eur:0.14,grid_cost_eur:2.1}]}
   }));
   await page.goto("/#car");
   await page.locator(".ev-trial select[aria-label='Vertrek']").selectOption(departure);
@@ -83,6 +84,13 @@ test("the car history and week agree when the last reading is below an earlier h
   await expect(week).toContainText("Laatste meting onder doel");
   await expect(week).toContainText("Geen kostenvergelijking");
   await expect(week).not.toContainText("goedkoper");
+  await week.getByText("Verwacht en gemeten").click();
+  await expect(week.locator(".week-check")).toContainText("4 procentpunt");
+  for (const width of [320,390,678,852,1280]) {
+    await page.setViewportSize({width,height:820});
+    if (process.env.EMS_SCREENSHOTS) await week.screenshot({path:process.env.EMS_SCREENSHOTS+"/week-"+width+".png"});
+    expect(await week.locator(".week-check").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  }
 });
 
 test("the 28-day card drills down and sends just one read per ZIP request", async ({ page }) => {
@@ -91,7 +99,7 @@ test("the 28-day card drills down and sends just one read per ZIP request", asyn
     const response=await route.fetch();
     const data=await response.json();
     data.parallel={declared:true,tracking:false,source:"tibber",sessions:[],meter:true,reader:true,
-      export_available:true,
+      diagnosis:"meters",export_available:true,
       profile:{days:28,minimum:5,review_minimum:10,samples:4,departures:8,comparable:6,sessions:9,
         session_kwh:82,scope_known:true,learned:false,review:false,
         evaluation:{confirmed:6,below:1,unknown:1,compared:6,cheaper:4,dearer:2,
@@ -110,6 +118,8 @@ test("the 28-day card drills down and sends just one read per ZIP request", asyn
   await page.getByRole("button",{name:"Terugblik",exact:true}).first().click();
   const card=page.getByRole("region",{name:"Hoe slim laden we?"});
   await expect(card).toContainText("3,42");
+  await expect(card).toContainText("Controleer of de autometer");
+  if (process.env.EMS_SCREENSHOTS) await card.screenshot({path:process.env.EMS_SCREENSHOTS+"/smart.png"});
   for (const width of [320,390,678,852,1280]) {
     await page.setViewportSize({width,height:820});
     expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);

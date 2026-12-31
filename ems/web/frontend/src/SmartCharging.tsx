@@ -99,6 +99,10 @@ export function SmartCharging({trial, profile:p, readings}: {trial:Parallel; pro
             tr("Klaar om te beoordelen","Ready for review") : delta===null ? tr("Nog aan het meten","Collecting readings") :
             tr("Voorlopige vergelijking","Preliminary comparison")}</h3>
           {r && delta!==null && <p>{tr("Proefplan goedkoper bij ","Trial cheaper for ")}{r.cheaper} / {r.compared} {tr("vertrekken","departures")} · {r.dearer}× {tr("duurder","more expensive")}</p>}
+          {trial.diagnosis==="meters" && <p>{tr("Drie vertrekken zonder betrouwbare vergelijking. Controleer of de autometer alleen de laadpaal meet.","Three departures without a reliable comparison. Check that the EV meter covers only the charger.")}</p>}
+          {trial.diagnosis==="departure" && <p>{tr("Bij drie vertrekken ontbrak een recente accustand. Controleer de autobron bij Auto en laden.","Three departures lacked a recent battery level. Check the source in Car and charging.")}</p>}
+          {trial.diagnosis==="short" && <p>{tr("De laatste drie laadbeurten waren te kort om van te leren. Een volgende lading van minstens 10 procentpunt kan helpen.","The last three top-ups were too small for learning. A future charge of at least 10 percentage points can help.")}</p>}
+          {trial.diagnosis==="setup" && delta!==null && guide && <p>{guide}</p>}
           {known && p.review && delta!==null && <small>{tr("EMS neemt het laden niet automatisch over.","EMS will not take over charging automatically.")}</small>}
           {known && <>
             <Counter label={departure} count={p.comparable} goal={p.review_minimum} onClick={()=>show("departure")}/>

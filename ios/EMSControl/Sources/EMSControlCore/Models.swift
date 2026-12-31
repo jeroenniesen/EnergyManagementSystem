@@ -2071,7 +2071,20 @@ public struct SavingsOutlook: Codable, Equatable, Sendable {
     public let projectionEur: Double?
 }
 
+public struct WeekCheck: Codable, Equatable, Sendable {
+    public let slots, matched, batterySamples: Int
+    public let share: Int?
+    public let tip: String
+    public let solar, expectedSolar, home, expectedHome, batteryError: Double?
+    public let solarError, homeError, priorSolarError, priorHomeError: Double?
+
+    public static let demo = WeekCheck(slots: 630, matched: 615, batterySamples: 610, share: 68,
+        tip: "solar", solar: 28.1, expectedSolar: 31, home: 33.4, expectedHome: 32.5,
+        batteryError: 3.2, solarError: 115, homeError: 127, priorSolarError: 148, priorHomeError: 136)
+}
+
 public struct FinanceSnapshot: Codable, Equatable, Sendable {
+    public var weekCheck: WeekCheck?
     public var outlook: SavingsOutlook? = nil
     public let period: String?
     public let label: String?
@@ -2292,6 +2305,7 @@ public struct CarJourney: Codable, Equatable, Sendable {
 }
 
 public struct CarComparison: Codable, Equatable, Sendable {
+    public var diagnosis: String?
     public struct Quarter: Codable, Equatable, Sendable, Identifiable {
         public var homeNetKwh: Double?
         public var measuredPricedKwh, plannedPricedKwh: Double?
@@ -2370,6 +2384,7 @@ public struct CarComparison: Codable, Equatable, Sendable {
         public let assumptions: Assumptions?
         public let activeW, startPct: Double?
         public let efficiencyPct: Double?
+        public var chargeEstimate, chargeActual: Double?
         public let measuredEur, plannedEur, measuredKwh, plannedKwh: Double?
         public let measuredSolar, plannedSolar: Double?
         public let measuredStart, plannedStart: String?
@@ -2466,6 +2481,7 @@ public struct TibberVehicleStatus: Codable, Equatable, Sendable {
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {
+    public var focus: String?
     public struct SkipToday: Codable, Equatable, Sendable {
         public let active: Bool
     }

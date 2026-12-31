@@ -334,8 +334,8 @@ test.describe("Car view", () => {
 
     const card = page.getByTestId("car-card-disabled");
     await expect(card).toBeVisible();
-    await expect(card).toContainText("The charge planner is off");
-    await expect(card).toContainText("Show best-time-to-charge card");
+    await expect(card).toContainText("Laadadvies staat uit");
+    await expect(card).toContainText("Dit verandert niets aan de aansturing.");
 
     // Its button lands on Manage → Settings, deep-linked straight to the Car section — not just
     // the Settings tab in general.

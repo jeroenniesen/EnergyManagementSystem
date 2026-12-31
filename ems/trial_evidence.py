@@ -41,6 +41,7 @@ class Assumptions(Evidence):
 
 
 class Checkpoint(Evidence):
+    charge_estimate: float | None = None
     rolling: Rolling | None = None
     assumptions: Assumptions | None = None
     installation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")

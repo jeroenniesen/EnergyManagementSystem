@@ -125,6 +125,20 @@ struct SmartChargingDetails: View {
             goalText("Voorlopige vergelijking","Preliminary comparison")
     }
 
+    private var diagnosis: String? {
+        guard !stale else { return nil }
+        switch data.diagnosis {
+        case "meters": return goalText("Drie vertrekken zonder betrouwbare vergelijking. Controleer of de autometer alleen de laadpaal meet.",
+                                        "Three departures without a reliable comparison. Check that the EV meter covers only the charger.")
+        case "departure": return goalText("Bij drie vertrekken ontbrak een recente accustand. Controleer de autobron bij Auto en laden.",
+                                           "Three departures lacked a recent battery level. Check the source in Car and charging.")
+        case "short": return goalText("De laatste drie laadbeurten waren te kort om van te leren. Een volgende lading van minstens 10 procentpunt kan helpen.",
+                                       "The last three top-ups were too small for learning. A future charge of at least 10 percentage points can help.")
+        case "setup" where profile.difference != nil: return data.capture.map { goalText($0.guide.nl, $0.guide.en) }
+        default: return nil
+        }
+    }
+
     @ViewBuilder private var overview: some View {
         HStack {
             Text(goalText("Tibber ingesteld · EMS rekent mee","Tibber selected · EMS simulates"))
@@ -138,6 +152,7 @@ struct SmartChargingDetails: View {
             }
         }
         Text(headline).font(.headline)
+        if let diagnosis { Text(diagnosis).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
         if profile.review, profile.difference != nil {
             Text(goalText("EMS neemt het laden niet automatisch over.", "EMS will not take over charging automatically."))
                 .font(.footnote).foregroundStyle(.secondary)

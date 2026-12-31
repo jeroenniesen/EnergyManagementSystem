@@ -38,7 +38,7 @@ PUSH_KEYS: frozenset[str] = frozenset({
     "store_unhealthy", "backup_failed",                # data at risk
     "watchdog_disk_low",
     "watchdog_control_silent", "watchdog_control_back",  # EMS runs, but stopped steering
-    "ev_tibber_link",
+    "ev_tibber_link", "ev_departure_risk", "negative_hour",
     "ev_plug_in",                                      # plug the car in
     "charge_goal_risk", "charge_goal_reached",
     "charge_blocked_by_cap",                           # #316: a planned charge is blocked
