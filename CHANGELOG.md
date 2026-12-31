@@ -5,6 +5,21 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-31
+
+- In My day → Energy plan, both trial plans now reserve the same overnight
+  battery charge when Every night full is on. Review the past 14 days for
+  readings below your current reserve and gaps in the measurements.
+- Car → History explains when only one plan was recorded before charging.
+  The installation check uses your charger's own circuit and phases.
+- From 1 January 2027, dynamic export credits use the market price less
+  your export fee. Missing market prices are flagged as estimates. Contract
+  changes preserve earlier rates by local delivery day.
+- In Insights → Your bill, compare EMS and Tibber on the same completed days.
+  Expand the comparison to see imports, exports and excluded days.
+- Tibber Smart Charging stays in control of the car. Your overnight home
+  battery setting is unchanged.
+
 ## [0.46.0] - 2026-12-31
 
 - In My day → Energy plan, compare two EMS simulations for your home,
