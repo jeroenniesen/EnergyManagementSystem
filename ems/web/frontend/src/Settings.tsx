@@ -1856,7 +1856,15 @@ export function Settings({
 
               {active === "house" && (isAdmin || !identityAuth) && (
                 <details className="install-note" data-testid="house-connection">
-                  <summary>{tr("Netaansluiting en laadgroep", "Grid connection and charger circuit")}</summary>
+                  <summary>
+                    {tr("Netaansluiting en laadgroep", "Grid connection and charger circuit")}
+                    {values["ev.circuit_a"] != null && <small aria-live="polite">
+                      {" · "}{tr("Opgeslagen laadgroep", "Saved charger circuit")}{" · "}
+                      {Number(values["ev.circuit_a"]) > 0
+                        ? String(values["ev.circuit_a"]) + tr(" A per fase", " A per phase")
+                        : tr("Onbekend", "Unknown")}
+                    </small>}
+                  </summary>
                   <p>{tr("Controleer de waarden in de meterkast. Kies Opslaan onder aan het scherm. De hoofdzekering begrenst ook de thuisbatterij.",
                     "Check the ratings at the meter. Choose Save at the bottom of the screen. The main fuse also limits home battery charging.")}</p>
                   {schema.filter(f => ["control.grid_fuse", "control.grid_limit_w", "ev.circuit_a"].includes(f.key)

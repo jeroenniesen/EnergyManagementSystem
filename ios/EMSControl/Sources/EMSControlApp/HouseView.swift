@@ -394,6 +394,16 @@ struct HouseView: View {
                         Label(node.title,systemImage:node.icon).font(.headline)
                     }
                     if node.kind == "charger" {
+                        if let amps = session.data?.numbers[.circuit] {
+                            NavigationLink {
+                                InstallationView(page: .meters, session: session, split: false, navigate: { _ in })
+                                    .navigationTitle(goalText("Netaansluiting", "Grid connection"))
+                            } label: {
+                                LabeledContent(goalText("Opgeslagen laadgroep", "Saved charger circuit"),
+                                    value: amps > 0 ? amps.formatted() + goalText(" A per fase", " A per phase") : goalText("Onbekend", "Unknown"))
+                            }
+                            .accessibilityIdentifier("house.chargerCircuit")
+                        }
                         Picker("",selection: Binding(get:{model.balance},set:{model.balance=$0})) {
                             Text(goalText("Aansluiting","Connection")).tag(false)
                             Text("Load balancing").tag(true)

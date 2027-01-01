@@ -9,6 +9,9 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 from pathlib import Path
 
+from ems.cars import by_id
+from ems.ev_limits import charging_limits
+from ems.ev_schedule import parse_schedule
 from ems.house_layout import KEY as HOUSE_KEY
 from ems.house_layout import Layout
 from ems.settings import effective_settings
@@ -68,6 +71,7 @@ def audit(path, now):
             "ev.advice_enabled",
             "ev.tibber_smart_charging",
             "ev.car_id",
+            "ev.schedule",
             "battery.min_reserve_soc",
             "strategy.nightly_full",
             HOUSE_KEY,
@@ -79,7 +83,10 @@ def audit(path, now):
         }
         settings = effective_settings(raw)
         layout = (raw.get(HOUSE_KEY) or {}).get("active")
-        issue = installation_issue(settings, Layout.model_validate(layout) if layout else None)
+        layout = Layout.model_validate(layout) if layout else None
+        issue = installation_issue(settings, layout)
+        limits = charging_limits(settings, by_id(settings["ev.car_id"]), layout)
+        schedule = parse_schedule(settings["ev.schedule"])
         stored = {
             k: json.loads(v)
             for k, v in db.execute(
@@ -105,6 +112,20 @@ def audit(path, now):
             advice=settings["ev.advice_enabled"],
             tibber_declared=settings["ev.tibber_smart_charging"],
             wiring_issue=issue,
+            configuration=dict(
+                fuse_key_present="control.grid_fuse" in raw,
+                watts_key_present="control.grid_limit_w" in raw,
+                effective_fuse=settings["control.grid_fuse"],
+                effective_grid_limit_w=settings["control.grid_limit_w"],
+                active_charger_count=sum(n.kind == "charger" for n in layout.nodes)
+                if layout
+                else 0,
+                advice_phases=limits.phases,
+                circuit_key_present="ev.circuit_a" in raw,
+                circuit_a=settings["ev.circuit_a"],
+                ac_limit_kw=limits.kw,
+                scheduled_days=sum(day["enabled"] for day in schedule.values()),
+            ),
             stored_checkpoint=active,
             stored_departures=len(stored.get(KEY, [])),
             missed_28d=dict(Counter(history.recent(now))),

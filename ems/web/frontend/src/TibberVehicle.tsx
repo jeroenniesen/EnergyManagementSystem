@@ -8,7 +8,40 @@ export type VehicleReading = {
   status: string; linked: boolean; pct?: number; reported_at?: string;
   checked_at?: string; estimated_pct?: number; fresh?: boolean;
 };
-type Status = VehicleReading & { can_submit_secret?: boolean; allow_http_secret?: boolean; resume_error?: string; failed_flow?: string; revision: string; managed: boolean; name?: string; relay_callback?: string; resume_flow?: string; check?: string };
+type Inventory = {
+  fields: { group: string; field: string; shape: string; unit?: string | null }[];
+  contact: string; other: number; other_dates: number; missing: string[];
+  resolutions: string[] | null; retention_days: number | null;
+};
+
+function VehicleFields({ report }: { report: Inventory }) {
+  const age: Record<string, string> = {
+    recent: "< 5 min", current: "5–15 min", older: "> 15 min",
+  };
+  return <details>
+    <summary>{tr("Wat deelt Tibber?", "What does Tibber share?")}</summary>
+    <div className="tv-stack">
+      <small>{tr("Laatste controle. Een laadgrens zegt niets over je vertrektijd. EMS gebruikt je eigen rit of weekschema.",
+        "Last check. A charge limit does not give a departure time. EMS uses your trip or weekly schedule.")}</small>
+      <span>{tr("Contact met de auto", "Vehicle contact")} · {age[report.contact] ?? tr("Onbekend","Unknown")}</span>
+      {report.fields.map(f => <code key={f.group + f.field}>{f.field} · {f.shape} {f.unit} ({f.group})</code>)}
+      <small>{tr("Overige velden", "Other fields")} · {report.other} ({report.other_dates} {tr("met datumtype","date fields")})</small>
+      {!!report.missing.length && <small>{tr("Ontbreekt","Missing")} · {report.missing.join(", ")}</small>}
+      <span>{tr("Beschikbare historie", "History support")} · {report.resolutions?.join(", ") ||
+        (report.resolutions ? tr("Geen bekende intervallen","No recognized intervals") : tr("Onbekend","Unknown"))}
+        {report.retention_days != null && " · " + report.retention_days + tr(" dagen"," days")}</span>
+      <small>{tr("Alleen veldinformatie en de ouderdom van het contact. Geen accupercentage of identificatie.",
+        "Only field information and contact age. No battery level or identifiers.")}</small>
+      <details>
+        <summary>{tr("Veldrapport", "Field report")}</summary>
+        <textarea readOnly aria-label={tr("Veldrapport", "Field report")} rows={4} onFocus={e => e.currentTarget.select()}
+          value={JSON.stringify(report)} />
+      </details>
+    </div>
+  </details>;
+}
+
+type Status = VehicleReading & { diagnostics?: Inventory | null; can_submit_secret?: boolean; allow_http_secret?: boolean; resume_error?: string; failed_flow?: string; revision: string; managed: boolean; name?: string; relay_callback?: string; resume_flow?: string; check?: string };
 type Flow = { flow: string; relay?: boolean; check?: string; url?: string; cars?: { key: string; name: string }[] };
 
 function message(code: string) {
@@ -233,6 +266,7 @@ export function TibberVehicle({ready}: {ready:boolean}) {
           <span>{tr("EMS werkt je accustand automatisch bij. Tibber blijft het laden regelen.","EMS updates the battery level automatically. Tibber still schedules charging.")}</span>
           <a className="tv-primary" href="#car">{tr("Bekijk mijn auto","View my car")} ›</a>
         </>}
+        {info.diagnostics && <VehicleFields report={info.diagnostics}/>}
         <details open={["authorization","changed","invalid","storage","offline","limited"].includes(info.status)}>
           <summary>{tr("Verbinding beheren","Manage connection")}</summary>
           <div className="tv-stack">

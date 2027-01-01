@@ -106,6 +106,13 @@ final class APIClientTests: XCTestCase {
         let rejected = try step(#"{"failed_flow":"attempt","resume_error":"client_auth"}"#)
         XCTAssertEqual(rejected.resumeError, "client_auth")
         XCTAssertNil(rejected.resumeFlow)
+        XCTAssertNil(rejected.diagnostics)
+        let report = try step(#"{"diagnostics":{"fields":[{"field":"connector.status","shape":"null","group":"attributes"}],"other":0,"other_dates":0,"contact":"older","missing":[],"retention_days":30,"resolutions":["day"]}}"#)
+        let malformed = try step(#"{"status":"current","pct":0,"diagnostics":{"fields":false}}"#)
+        XCTAssertNil(malformed.diagnostics)
+        XCTAssertEqual(malformed.pct, 0)
+        XCTAssertEqual(report.diagnostics?.retentionDays, 30)
+        XCTAssertEqual(report.diagnostics?.fields.first?.shape, "null")
         XCTAssertNil(try step(#"{"status":"unlinked"}"#).relayCallback)
     }
 

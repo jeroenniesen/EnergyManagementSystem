@@ -3,6 +3,12 @@
 from ems.charger_monitor import MAX_AGE
 
 
+def price_horizon_short(quarters):
+    """Distinguish a known price prefix from a gap or an entirely missing feed."""
+    known = [q.get("buy") is not None for q in quarters]
+    return bool(known and known[0] and not known[-1] and not any(known[known.index(False):]))
+
+
 def reason(data, monitor, comparison, now):
     trial = data["parallel"]
     charger = data.get("charger") or {}
@@ -67,6 +73,8 @@ def reason(data, monitor, comparison, now):
     skipped = comparison.last_skip(monitor, now)
     if skipped in ("override", "error", "known"):
         return skipped
+    if journey.get("price_horizon_short"):
+        return "horizon"
     if data.get("provisional_prices") or journey.get("prices_complete") is False:
         return "prices"
     if journey.get("battery_may_supply_car"):
@@ -233,6 +241,12 @@ MESSAGES = {
         "Departure already reviewed",
         "Elk vertrek telt één keer.",
         "Each departure counts once.",
+    ),
+    "horizon": (
+        "Prijzen nog niet bekend tot vertrek", "Prices do not yet cover departure",
+        "EMS probeert het opnieuw zolang de auto nog niet heeft geladen. "
+        "Vertrek je eerder? Pas je volgende rit aan.",
+        "EMS will retry until charging starts. Leaving sooner? Update your next trip.",
     ),
     "prices": (
         "Wachten op tarieven",

@@ -280,7 +280,7 @@ from ems.web.routes.backups import build_router as build_backups_router
 from ems.web.routes.battery_plan import BatteryPlanDeps, battery_plan
 from ems.web.routes.battery_plan import build_router as build_battery_plan_router
 from ems.web.routes.car import build_router as build_car_router
-from ems.web.routes.car import gather_car_plan
+from ems.web.routes.car import gather_car_plan, request_trial_capture
 from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
@@ -7327,6 +7327,14 @@ def create_app(
                         go_live.WATCH_ONLY_KEY, go_live.OPERATIONAL_KEY)),
                      "actor": getattr(principal, "username", None), "event": "go_live"},
                 )
+        # A resident can complete the installation or set a departure after plugging in.
+        # Only wake the existing shadow worker. It rechecks all pre-charge conditions.
+        if clean.keys() & {
+            "ev.car_id", "ev.soc_source", "ev.schedule", "ev.circuit_a", "ev.charger_kw",
+            "ev.advice_enabled",
+            "ev.tibber_smart_charging", "control.grid_fuse", "control.grid_limit_w",
+        }:
+            request_trial_capture(request, settings_cache)
         # Tell the caller if any saved key needs a restart to take effect (connection / operational
         # mode are read at startup) — so the UI never implies operational control is live when it
         # isn't. Mask secrets in the response exactly like GET — never echo a stored token back.

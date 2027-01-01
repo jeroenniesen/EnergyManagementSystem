@@ -13,6 +13,7 @@ from ems.ev_planner import SLOT, _slot_fields
 from ems.feed_in import FeedIn, component
 from ems.planner.car_journey import journey
 from ems.settings import GRID_FUSE_PRESET_W
+from ems.trial_capture import price_horizon_short
 
 
 def advice(
@@ -164,6 +165,7 @@ def advice(
         "advisory_only": True,
         "home_complete": all(t in home for t in starts),
         "prices_complete": not estimated_export and all(q["buy"] is not None for q in quarters),
+        "price_horizon_short": price_horizon_short(quarters),
         "export_estimated": estimated_export,
         "solar_complete": all(t in solar for t in starts),
     }

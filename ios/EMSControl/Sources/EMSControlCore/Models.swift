@@ -2504,6 +2504,26 @@ public struct TibberVehicleStatus: Codable, Equatable, Sendable {
     public let flow, url, relayCallback, check, resumeFlow, resumeError: String?
     public let relay, waiting: Bool?
     public let cars: [Choice]?
+    public struct Inventory: Codable, Equatable, Sendable {
+        public struct Field: Codable, Equatable, Sendable {
+            public let group, field, shape: String
+            public let unit: String?
+        }
+        public let fields: [Field]
+        public let contact: String
+        public let other, otherDates: Int
+        public let missing: [String]
+        public let resolutions: [String]?
+        public let retentionDays: Int?
+    }
+    public let diagnostics: Inventory?
+}
+
+// A malformed or newer field report must never block pairing or the battery reading.
+private extension KeyedDecodingContainer {
+    func decodeIfPresent(_ type: TibberVehicleStatus.Inventory.Type, forKey key: Key) throws -> TibberVehicleStatus.Inventory? {
+        try? decode(type, forKey: key)
+    }
 }
 
 public struct CarPlanSnapshot: Codable, Equatable, Sendable {

@@ -540,8 +540,8 @@ struct InstallationView: View {
                 }
                 if model.numbers[.circuit] != nil {
                     editor(.circuit, model)
-                    Text(goalText("Vul de stroomsterkte van de laadgroep per fase in. Laat op 0 als je die niet weet.",
-                                  "Enter the circuit rating per phase. Leave at 0 if unknown."))
+                    Text(goalText("Neem het aantal ampère per fase van de aparte groepsautomaat. De laadlimiet van je laadpaal kan afwijken. Laat op 0 bij twijfel.",
+                                  "Use the dedicated circuit breaker rating per phase. The charger limit may differ. Leave at 0 if unknown."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 toggle(.loadBalancing, "Dynamic load balancing at the charger", model)

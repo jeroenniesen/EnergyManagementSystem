@@ -3,6 +3,55 @@ import Network
 import SafariServices
 import SwiftUI
 
+private struct VehicleFields: View {
+    let report: TibberVehicleStatus.Inventory
+
+    private var history: String {
+        var result = goalText("Onbekend", "Unknown")
+        if let values = report.resolutions {
+            result = values.isEmpty ? goalText("Geen bekende intervallen", "No recognized intervals") : values.joined(separator: ", ")
+        }
+        if let days = report.retentionDays { result += " · \(days)" + goalText(" dagen", " days") }
+        return result
+    }
+
+    private var reportText: String? {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        guard let data = try? encoder.encode(report) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    var body: some View {
+        DisclosureGroup(goalText("Wat deelt Tibber?", "What does Tibber share?")) {
+            let age = ["recent": "< 5 min", "current": "5–15 min", "older": "> 15 min"]
+            Text(goalText("Laatste controle. Een laadgrens zegt niets over je vertrektijd. EMS gebruikt je eigen rit of weekschema.",
+                          "Last check. A charge limit does not give a departure time. EMS uses your trip or weekly schedule."))
+            Text(goalText("Contact met de auto", "Vehicle contact") + " · " + (age[report.contact] ?? goalText("Onbekend", "Unknown")))
+            ForEach(report.fields.indices, id: \.self) { i in
+                let field = report.fields[i]
+                Text(verbatim: "\(field.field) · \(field.shape) \(field.unit ?? "") (\(field.group))")
+                    .font(.footnote.monospaced()).textSelection(.enabled)
+            }
+            Text(goalText("Overige velden", "Other fields") + " · \(report.other) (\(report.otherDates) " + goalText("met datumtype)", "date fields)"))
+            if !report.missing.isEmpty {
+                Text(goalText("Ontbreekt", "Missing") + " · " + report.missing.joined(separator: ", "))
+            }
+            Text(goalText("Beschikbare historie", "History support") + " · " + history)
+            Text(goalText("Alleen veldinformatie en de ouderdom van het contact. Geen accupercentage of identificatie.",
+                          "Only field information and contact age. No battery level or identifiers."))
+                .foregroundStyle(.secondary)
+            if let text = reportText {
+                DisclosureGroup(goalText("Veldrapport", "Field report")) {
+                    Text(verbatim: text).textSelection(.enabled).font(.caption.monospaced())
+                }
+            }
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct LinkedCarAction {
     let open: @MainActor () -> Void
 }
@@ -474,6 +523,7 @@ private struct VehicleWizard: View {
                     openLinkedCar?.open()
                 }
             }
+            if let report = value.diagnostics { VehicleFields(report: report) }
             DisclosureGroup(goalText("Verbinding beheren", "Manage connection"), isExpanded: $manage) {
                 Button(goalText("Controleer verbinding", "Check connection")) { run("check") }
                 if value.managed != true {

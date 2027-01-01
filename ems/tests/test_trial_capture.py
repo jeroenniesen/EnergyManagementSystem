@@ -76,12 +76,22 @@ def test_checkpoint_only_before_first_charge(charged):
         level = dict(source="tibber", anchor_ts=now.isoformat(), soc_pct=78)
         vehicle = SimpleNamespace(snapshot=lambda *_: (level, None))
         ctx = SimpleNamespace(settings_cache=SETTINGS, store=history, vehicle=vehicle)
+        if not charged:
+            partial = list(inputs["quarters"])
+            partial[-1] = partial[-1] | {"buy": None}
+            await trial.tick(ctx, monitor, storage, now, plan | {"provisional": True},
+                             dict(inputs=inputs | {"quarters": partial}, source="tibber"))
+            assert trial.last_skip(monitor, now) == "horizon"
+            storage.set_many.assert_not_awaited()
         await trial.tick(ctx, monitor, storage, now, plan, dict(inputs=inputs, source="tibber"))
         if charged:
             storage.set_many.assert_not_awaited()
         else:
             assert ACTIVE_KEY in storage.set_many.await_args.args[0]
             assert trial.active and trial.active["meter"] == 500
+            trial.wake.clear()
+            trial.request_capture(SETTINGS, monitor)
+            assert not trial.wake.is_set()
 
     asyncio.run(simulate())
 
@@ -97,6 +107,7 @@ def test_checkpoint_only_before_first_charge(charged):
         ("met", {"journey": {"recommended": {"status": "met"}}}),
         ("provisional", {"journey": {"solar_complete": False}}),
         ("prices", {"provisional_prices": True}),
+        ("horizon", {"journey": {"price_horizon_short": True, "prices_complete": False}}),
         ("battery", {"journey": {"battery_may_supply_car": True}}),
         ("started", {"charger": {"state": "charging", "age_s": 0}}),
         ("plug", {"charger": {"state": "unplugged", "age_s": 0}}),
@@ -216,3 +227,39 @@ def test_capture_endpoint_distinguishes_missed_and_completed(tmp_path, monkeypat
         monitor.trial_recorded = True
         assert status()["code"] == "ended"
         assert not trial.active and not trial.recent
+
+
+@pytest.mark.parametrize("rates,expected", [
+    ([0, -.05, None, None], True), ([None, None], False), ([.3, None, .3, None], False),
+    ([.3, .4], False), ([], False)
+])
+def test_short_price_horizon_requires_a_known_prefix(rates, expected):
+    from ems.trial_capture import price_horizon_short
+
+    assert price_horizon_short([dict(buy=rate) for rate in rates]) is expected
+
+
+def test_only_committed_edits_wake_trial_worker(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from ems.tests.test_car_plan_api import _app
+
+    with TestClient(_app(tmp_path)) as c:
+        assert c.post("/api/settings", json={"ev.advice_enabled": True}).is_success
+        assert c.post("/api/car/soc", json={"pct": 80}).is_success
+        wake = Mock()
+        monkeypatch.setattr(c.app.state.ev_comparison, "request_capture", wake)
+        trip = dict(ready_by=(datetime.now(UTC) + timedelta(hours=12)).isoformat(), min_pct=45)
+        assert c.get("/api/car/next-trip", params=trip).is_success
+        wake.assert_not_called()
+        assert c.put("/api/car/next-trip", json=trip).is_success
+        assert wake.call_count == 1
+        assert c.delete("/api/car/next-trip").is_success
+        assert wake.call_count == 2
+        assert c.post("/api/settings", json={"ev.circuit_a": 16}).is_success
+        assert wake.call_count == 3
+        wake.side_effect = RuntimeError
+        saved = c.post("/api/settings", json={"ev.circuit_a": 10})
+        assert saved.is_success and saved.json()["values"]["ev.circuit_a"] == 10
+        assert c.put("/api/car/next-trip", json=trip).is_success
+        assert c.delete("/api/car/next-trip").is_success

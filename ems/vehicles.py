@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 
+from ems.sources.tibber_inventory import describe
 from ems.sources.vehicle import VehicleLevel, VehicleReader
 from ems.sources.vehicle_ha import HomeAssistantVehicle
 from ems.sources.vehicle_tibber import GrantUnreadable, TibberVehicle
@@ -40,6 +41,7 @@ class VehicleMonitor:
         self.env = env
         self.changed = asyncio.Event()
         self.lock = asyncio.Lock()
+        self.inventory = None
         self.local: TibberVehicle | None = None
         self.charger = lambda: None
         self.last_check = self.baseline = self.error = None
@@ -87,6 +89,7 @@ class VehicleMonitor:
             and not (key == "home_assistant" and refresh_ha)
         ):
             return
+        self.inventory = None
         self.key = key
         self.model_id = car_id
         self.reader = None
@@ -120,14 +123,17 @@ class VehicleMonitor:
             await self._poll()
 
     async def _poll(self):
-        reader = self.reader
+        reader, revision = self.reader, self.revision
         if reader is None or self.key != self.selection():
             return
+        if isinstance(reader, TibberVehicle):
+            reader.inventory = None
         try:
             async with asyncio.timeout(20):
                 level = await reader.read()
-            if self.reader is not reader:
+            if self.reader is not reader or self.revision != revision:
                 return
+            recovered = self.error is not None
             self.error = None
             if (
                 self.reader is reader
@@ -138,13 +144,34 @@ class VehicleMonitor:
                 self.accept(level)
             elif level.reported_at > datetime.now(UTC):
                 self.error = "invalid"
+            elif (
+                recovered
+                and level == self.latest
+                and datetime.now(UTC) - level.reported_at <= MAX_AGE
+            ):
+                # The same reading can become usable again after a temporary outage.
+                # Preserve the original timestamp and charger baseline.
+                self._notify_level()
         except Exception as exc:
-            if self.reader is reader:
+            if self.reader is reader and self.revision == revision:
                 self.error = failure(exc)
         finally:
-            if self.reader is reader:
+            if self.reader is reader and self.revision == revision:
+                if isinstance(reader, TibberVehicle):
+                    self.inventory = reader.inventory
                 self.last_check = datetime.now(UTC)
                 self.failed_since = (self.failed_since or self.last_check) if self.error else None
+
+    def tibber_diagnostics(self, now):
+        if (
+            self.key == self.selection() == "tibber"
+            and self.model_id == self.settings.get("ev.car_id")
+            and self.inventory
+            and self.last_check
+            and timedelta(0) <= now - self.last_check <= MAX_AGE
+        ):
+            return describe(self.inventory, now)
+        return None
 
     def needs_attention(self, now):
         if self.selection() != "tibber" or self.key != "tibber":
@@ -162,6 +189,9 @@ class VehicleMonitor:
         charger = self.charger()
         if charger and abs((level.reported_at - datetime.now(UTC)).total_seconds()) <= 90:
             self.baseline = counter(charger, datetime.now(UTC), self.settings)
+        self._notify_level()
+
+    def _notify_level(self):
         if self.on_level:
             try:
                 self.on_level()
