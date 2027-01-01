@@ -32,6 +32,18 @@ COPY scripts ./scripts
 RUN uv sync --frozen --no-dev && install -d -o 65532 -g 65532 -m 0700 /var/lib/ems
 COPY --from=frontend /app/ems/web/static/dist ./ems/web/static/dist
 
+# A private checkout (umask 077) gives COPY root-only files. Keep root ownership
+# and grant Core's group read/traverse access inside the image only. Never touch
+# the data volume. Test the final tree with the same identity as managed Core.
+RUN chgrp -R 65532 ems scripts config.yaml && chmod -R u=rwX,g=rX,o= ems scripts config.yaml
+USER 65532:65532
+RUN .venv/bin/python -B -c 'import ems, ems.config' && \
+    test -r ems/main.py && test -r scripts/pilot.yaml && test -r scripts/container-watch.yaml && \
+    test -r config.yaml && test -r ems/web/static/dist/index.html && test ! -w ems/main.py
+# Preserve the original default for the dev entrypoint and derived build stages.
+# Both managed Core and the isolated compose pilot explicitly run as 65532:65532.
+USER root
+
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8080

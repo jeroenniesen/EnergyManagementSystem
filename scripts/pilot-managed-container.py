@@ -23,7 +23,42 @@ from ems.supervisor.container import (  # noqa: E402
     status,
 )
 from ems.supervisor.container_cli import socket_path  # noqa: E402
-from ems.supervisor.docker import LABEL, Engine  # noqa: E402
+from ems.supervisor.docker import ID, LABEL, Blocked, Docker, Engine, Offline  # noqa: E402
+
+
+def startup_failure(docker: Docker, cid: str) -> str:
+    """Classify a failed disposable boot before cleanup. Never forward raw logs."""
+    if not cid or not ID.fullmatch(cid) or docker.install.profile != "isolated":
+        return "diagnostics_unavailable"
+    try:
+        item = docker.inspect(cid)
+        if not item:
+            return "container_missing"
+        state = item["State"]
+        if state.get("OOMKilled"):
+            return "out_of_memory"
+        code = state.get("ExitCode")
+        summary = f"exit={code}" if type(code) is int else "unknown_exit"
+        if state.get("Error"):
+            return summary + " engine_error"
+        result = subprocess.run(
+            ["docker", "--host", "unix://" + str(docker.engine.path), "logs", "--tail", "80", cid],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=5,
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                if line.startswith(b"PermissionError:"):
+                    if b"/app/ems/" in line or b"/app/scripts/" in line:
+                        return summary + " image_permissions"
+                    return summary + " permission_denied"
+                for kind in (b"ModuleNotFoundError", b"ImportError", b"sqlite3.OperationalError"):
+                    if line.startswith(kind + b":"):
+                        return summary + " " + kind.decode()
+        return summary
+    except (Blocked, Offline, OSError, subprocess.SubprocessError, KeyError, TypeError):
+        return "diagnostics_unavailable"
 
 
 def trial(home: Path, engine: Engine, image: str, profile: str) -> None:
@@ -35,6 +70,9 @@ def trial(home: Path, engine: Engine, image: str, profile: str) -> None:
             result = manager.tick(db)
             if result == phase:
                 return
+            if result == "start_limit":
+                cid = db.execute("SELECT cid FROM controller").fetchone()[0]
+                raise RuntimeError(f"start_limit ({startup_failure(docker, cid)})")
             if result not in ("starting", "warming", "stopping"):
                 raise RuntimeError(result)
             time.sleep(1)
