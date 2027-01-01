@@ -16,6 +16,11 @@ from .service import read_status, serve
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["container"]:
+        from .container_cli import main as container_main
+
+        container_main(sys.argv[2:])
+        return
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("action", choices=["check", "prepare", "status", "revert", "run", "self-test"])
     action = cli.parse_args().action

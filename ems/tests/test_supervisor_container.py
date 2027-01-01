@@ -1,0 +1,304 @@
+"""Container supervisor failure boundaries, without requiring Docker on CI."""
+
+import copy
+import os
+import plistlib
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from ems.supervisor import container, protocol
+from ems.supervisor.docker import LABEL, Blocked, Engine, Installation, Offline
+from ems.supervisor.launcher import launcher
+
+IMAGE = "sha256:" + "1" * 64
+CID = "a" * 64
+
+
+class FakeEngine(Engine):
+    def __init__(self):
+        super().__init__(Path("/unused"))
+        self.volume = self.item = None
+        self.daemon = "first"
+        self.users = []
+        self.starts = self.stops = 0
+        self.offline = False
+        self.lose_reply = False
+
+    def request(self, method, path, body=None, *, missing=False):
+        if self.offline:
+            raise Offline
+        if path == "/info":
+            return {"ID": self.daemon}
+        if path.startswith("/images/"):
+            return {
+                "Id": IMAGE,
+                "Os": "linux",
+                "Config": {"Labels": {"org.ems.core.protocol": "1"}},
+            }
+        if path == "/volumes/create":
+            self.volume = body
+            return {}
+        if path.startswith("/volumes/"):
+            return self.volume
+        if path.startswith("/containers/json?"):
+            return self.users
+        if path.startswith("/containers/create?"):
+            spec = copy.deepcopy(body)
+            host = spec.pop("HostConfig")
+            host["Privileged"] = False
+            self.item = {
+                "NetworkSettings": {"Networks": {host["NetworkMode"]: {}}},
+                "Config": spec,
+                "HostConfig": host,
+                "Image": IMAGE,
+                "Id": CID,
+                "Mounts": [
+                    {
+                        "Type": "volume",
+                        "Name": self.volume["Name"],
+                        "Destination": "/var/lib/ems",
+                        "RW": True,
+                    }
+                ],
+                "State": {"Status": "created"},
+            }
+            return {"Id": CID}
+        if path.endswith("/json"):
+            return self.item
+        if path == f"/containers/{CID}/start":
+            self.starts += 1
+            self.item["State"] = {
+                "Status": "running",
+                "StartedAt": str(self.starts),
+                "Health": {"Status": "healthy"},
+            }
+        elif path == f"/containers/{CID}/kill?signal=SIGTERM":
+            self.stops += 1
+        elif path == f"/containers/{CID}/exec":
+            return {"Id": CID}
+        elif path == f"/exec/{CID}/start":
+            return {}
+        else:
+            raise AssertionError(path)
+        if self.lose_reply:
+            raise Offline
+        return {}
+
+
+@pytest.fixture
+def pilot(tmp_path):
+    home = tmp_path / "pilot"
+    engine = FakeEngine()
+    adapter = container.prepare(home, engine, IMAGE, "isolated")
+    with closing(container.database(home)) as db:
+        yield home, engine, db, container.Manager(adapter)
+
+
+def test_lost_replies_and_manager_recovery(pilot):
+    home, engine, db, manager = pilot
+    assert manager.tick(db) == "stopped"
+    container.command(home, "start")
+    engine.offline = True
+    assert manager.tick(db) == "engine_offline"
+    assert container.status(home)["short_start_budget_used"] == 0
+    engine.offline = False
+    engine.lose_reply = True
+    assert manager.tick(db) == "engine_offline"
+    assert container.Manager(manager.adapter).tick(db) == "healthy"
+    assert engine.starts == 1
+    container.command(home, "restart")
+    assert manager.tick(db) == "engine_offline"
+    manager = container.Manager(manager.adapter)
+    assert manager.tick(db) == "stopping"
+    db.execute("UPDATE controller SET sent=unixepoch()-151")
+    assert manager.tick(db) == "stop_timeout"
+    assert engine.stops == 1
+    engine.item["State"]["Status"] = "exited"
+    assert manager.tick(db) == "engine_offline"
+    assert manager.tick(db) == "healthy"
+    assert engine.starts == 2 and engine.stops == 1
+    assert container.status(home)["desired"] == "running"
+
+
+def test_repeated_crash_requires_operator_retry(pilot):
+    home, engine, db, manager = pilot
+    container.command(home, "start")
+    for _ in range(3):
+        assert manager.tick(db) == "starting"
+        engine.item["State"] = {"Status": "exited", "ExitCode": 1}
+    assert container.Manager(manager.adapter).tick(db) == "start_limit"
+    assert engine.starts == 3
+    container.command(home, "retry")
+    assert manager.tick(db) == "starting"
+    engine.item["State"]["Health"]["Status"] = "unhealthy"
+    assert manager.tick(db) == "degraded"
+    assert engine.stops == 0
+    engine.item["State"]["Health"]["Status"] = "healthy"
+    assert manager.tick(db) == "healthy"
+    manager.healthy_since -= 121
+    assert manager.tick(db) == "healthy"
+    assert container.status(home)["short_start_budget_used"] == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected"),
+    [
+        ("daemon", "another", "engine_changed"),
+        ("volume", None, "volume_mismatch"),
+        ("users", [{"Id": "other"}], "volume_conflict"),
+        ("item", None, "container_missing"),
+    ],
+)
+def test_conflicts_never_start_or_destroy(pilot, field, value, expected):
+    home, engine, db, manager = pilot
+    setattr(engine, field, value)
+    container.command(home, "start")
+    assert manager.tick(db) == expected
+    assert engine.starts == engine.stops == 0
+    with pytest.raises(Blocked, match="stop_first"):
+        container.command(home, "recreate")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda i: i.update(Id="c" * 64),
+        lambda i: i.update(Image="sha256:" + "2" * 64),
+        lambda i: i["Config"]["Labels"].pop(LABEL),
+        lambda i: i["HostConfig"].update(Privileged=True),
+        lambda i: i["HostConfig"].update(NetworkMode="host"),
+        lambda i: i["HostConfig"].update(RestartPolicy={"Name": "always"}),
+        lambda i: i["Mounts"].append({"Type": "bind"}),
+        lambda i: i["Config"].update(Env=[]),
+        lambda i: i["Config"]["Env"].append("EMS_WEB_BIND=0.0.0.0"),
+        lambda i: i["NetworkSettings"]["Networks"].update(extra={}),
+    ],
+)
+def test_modified_container_not_signalled(pilot, change):
+    home, engine, db, manager = pilot
+    container.command(home, "start")
+    assert manager.tick(db) == "starting"
+    change(engine.item)
+    container.command(home, "stop")
+    assert manager.tick(db) == "container_mismatch"
+    assert engine.stops == 0
+
+
+def test_recreate_requires_exclusive_lock_and_volume(pilot):
+    home, engine, db, manager = pilot
+    fd = protocol.lock(home / "supervisor.lock")
+    try:
+        with pytest.raises(BlockingIOError):
+            container.command(home, "recreate")
+    finally:
+        os.close(fd)
+    engine.item = engine.volume = None
+    with pytest.raises(Blocked, match="volume_mismatch"):
+        container.recreate(db, manager.adapter)
+
+
+def test_watch_profiles_and_packaged_cli(pilot):
+    home, engine, db, manager = pilot
+    with pytest.raises(Blocked):
+        Installation("a" * 32, "latest", "local", "first")
+    local = Installation("a" * 32, IMAGE, "local", "first").spec()
+    assert local["HostConfig"]["PortBindings"] == {
+        "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18080"}]
+    }
+    assert "EMS_CONFIG_PATH=/app/scripts/container-watch.yaml" in local["Env"]
+    assert manager.adapter.install.spec()["HostConfig"]["NetworkMode"] == "none"
+    subprocess.run(
+        [sys.executable, "-I", "-S", str(home / "supervisor.pyz"), "container", "--help"],
+        check=True,
+    )
+
+
+def test_lease_is_required_for_managed_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("EMS_CONTAINER_MANAGED", "1")
+    monkeypatch.delenv("EMS_EVENT_FD", raising=False)
+    monkeypatch.setattr(protocol, "Path", lambda _: tmp_path / "lease")
+    channel = protocol.Channel()
+    assert channel.status() == "detached"
+    (tmp_path / "lease").touch()
+    assert channel.status() == "managed"
+    os.utime(tmp_path / "lease", (1, 1))
+    assert channel.status() == "detached"
+
+
+def test_launchers_have_only_isolated_host_command(tmp_path):
+    home = tmp_path / "with spaces"
+    python = Path("/opt/python3")
+    name, data = launcher(home, "darwin", python)
+    assert name.endswith(".plist")
+    assert plistlib.loads(data)["ProgramArguments"] == [
+        str(python),
+        "-I",
+        "-S",
+        str(home / "supervisor.pyz"),
+        "container",
+        "run",
+    ]
+    name, data = launcher(home, "linux", python)
+    assert name.endswith(".service")
+    assert f'"{home}/supervisor.pyz" "container" "run"' in data.decode()
+    with pytest.raises(ValueError):
+        launcher(tmp_path / "%i", "linux", python)
+
+
+def test_clean_restarts_and_durable_stop(pilot):
+    home, engine, db, manager = pilot
+    container.command(home, "start")
+    for _ in range(4):
+        assert manager.tick(db) == "starting"
+        assert manager.tick(db) == "healthy"
+        engine.item["State"].update(Status="exited", ExitCode=143)
+    container.command(home, "stop")
+    assert container.Manager(manager.adapter).tick(db) == "stopped"
+    assert engine.starts == 4
+
+
+def test_both_profiles_have_host_lock():
+    from ems.config import load_config
+
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    for filename in ("pilot.yaml", "container-watch.yaml"):
+        cfg = load_config(str(scripts / filename))
+        assert cfg.dry_run and cfg.yaml_dry_run
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="Host manager refuses root")
+def test_standalone_host_manager_without_docker(tmp_path):
+    import json
+    import time
+
+    home = tmp_path / (
+        "Library/Application Support/EMS/Container"
+        if sys.platform == "darwin"
+        else ".local/share/ems/container"
+    )
+    engine = FakeEngine()
+    engine.path = tmp_path / "offline.sock"
+    container.prepare(home, engine, IMAGE, "isolated")
+    cmd = [sys.executable, "-I", "-S", str(home / "supervisor.pyz"), "container"]
+    env = {"HOME": str(tmp_path)}
+    subprocess.run([*cmd, "start"], env=env, check=True, capture_output=True)
+    manager = subprocess.Popen([*cmd, "run"], env=env)
+    try:
+        until = time.monotonic() + 6
+        while container.status(home)["last_event"] != "engine_offline":
+            assert manager.poll() is None and time.monotonic() < until
+            time.sleep(0.05)
+        result = json.loads(subprocess.check_output([*cmd, "status"], env=env))
+        assert result["desired"] == "running" and result["last_check_unix"]
+        assert result["short_start_budget_used"] == 0
+        with pytest.raises(BlockingIOError):
+            container.command(home, "recreate")
+    finally:
+        manager.terminate()
+        manager.wait(timeout=5)
+    assert manager.returncode == 0
+    assert container.status(home)["last_event"] == "detached"

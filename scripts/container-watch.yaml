@@ -1,0 +1,8 @@
+# Dedicated local observation deployment. No physical control, even after settings changes.
+dev:
+  mode: live
+control:
+  dry_run: true
+web:
+  bind: 0.0.0.0
+  port: 8080

@@ -1,4 +1,4 @@
-# EMS Supervisor · phase 74
+# EMS Supervisor · phases 74 and 74.5
 
 This opt-in pilot separates process ownership from the EMS application. Normal install,
 upgrade, relay and iOS releases do not enroll a host. No API accepts commands. The
@@ -17,10 +17,9 @@ verifies volume retention and deletes its own test project. The Dockerfile copie
 config.yaml, so only build a clean tree with the public starter config. Never publish
 an image built from a production checkout.
 
-Docker owns the test container. It cannot inherit Mac file descriptors across the VM.
-A production appliance adapter must bind an immutable image identity to an exclusive
-volume, observe readiness, protect against multiple active containers, and provide
-an independent recovery path on the host. A Mac VM must demonstrate cold boot,
+The [managed container pilot](managed-container.md) adds an independent host
+Supervisor, a pinned image and an exclusive volume. Use this path for new appliance
+experiments. Both container profiles have a fixed watch-only lock. A Mac VM must demonstrate cold boot,
 sleep recovery, LAN discovery, USB access where needed and durable native Linux storage
 before migrating a real controller. [Docker Desktop settings](https://docs.docker.com/desktop/settings-and-maintenance/settings/)
 describe the Linux VM on macOS and optional startup on sign-in. Test real startup

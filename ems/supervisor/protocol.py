@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import socket
+import time
 from pathlib import Path
 
 PROTOCOL = 1
@@ -68,6 +69,12 @@ class Channel:
 
     def status(self) -> str:
         if self.socket is None:
+            if os.environ.get("EMS_CONTAINER_MANAGED") == "1":
+                try:
+                    age = time.time() - Path("/tmp/ems-supervisor").stat().st_mtime
+                    return "managed" if 0 <= age < 45 else "detached"
+                except OSError:
+                    return "detached"
             return "external"
         try:
             if self.socket.recv(1, socket.MSG_PEEK):
