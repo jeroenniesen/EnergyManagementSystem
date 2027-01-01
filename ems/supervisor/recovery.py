@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import IO
 
 from . import container, updates
-from .docker import ID, Blocked, Docker
+from .docker import ID, Blocked, Docker, Installation
 from .native import sync_directory
 from .protocol import lock
 from .service import record
@@ -62,7 +62,7 @@ def worker(
     engine = old.engine
     if engine.request("GET", "/info")["ID"] != old.install.daemon:
         raise Blocked("engine_changed")
-    old.verify_image()
+    old.verify_image(trial=archive is not None)
     binary = "/usr/local/bin/docker" if sys.platform == "darwin" else "/usr/bin/docker"
     args = [
         binary,
@@ -163,22 +163,82 @@ def preview(home: Path, archive: Path, key: bytes) -> dict:
         return {"info": info, "cid": cid, "revision": revision, "digest": fingerprint(archive)}
 
 
+def _previous(old: Docker, previous: dict) -> Docker:
+    # Only an update may nominate its exact predecessor. Never trust a browser
+    # supplied image, volume or path, nor an old pointer left by data restore.
+    try:
+        install = Installation(**previous["installation"])
+        if not ID.fullmatch(previous["cid"]) or type(previous["sequence"]) is not int:
+            raise Blocked("invalid_predecessor")
+        if not isinstance(previous["replaced_at"], int) or "version" not in previous:
+            raise Blocked("invalid_predecessor")
+    except (TypeError, KeyError) as exc:
+        raise Blocked("invalid_predecessor") from exc
+    if (
+        previous.get("successor") != old.install.key
+        or install.key == old.install.key
+        or install.daemon != old.install.daemon
+        or install.profile != old.install.profile
+    ):
+        raise Blocked("invalid_predecessor")
+    prior = Docker(old.engine, install)
+    prior.verify_image(trial=True)
+    item = prior.inspect(previous["cid"])
+    if not item or item["State"]["Status"] != "exited":
+        raise Blocked("previous_not_stopped")
+    return prior
+
+
+def preview_rollback(home: Path, archive: Path, key: bytes) -> dict:
+    """Prepare a scrubbed snapshot from the old volume with the old image."""
+    with maintenance(home) as (old, db, cid, revision):
+        row = updates.state(db)
+        previous = json.loads(row["previous"] or "{}")
+        prior = _previous(old, previous)
+        with archive.open("xb") as file:
+            worker(prior, key, output=file)
+        info = worker(prior, key, archive=archive)
+        info["rollback_at"] = previous["replaced_at"]
+        record(db, "rollback_verified")
+        return {
+            "info": info,
+            "cid": cid,
+            "revision": revision,
+            "digest": fingerprint(archive),
+            "previous": previous,
+            "update_revision": row["revision"],
+        }
+
+
 def restore(home: Path, archive: Path, key: bytes, approved: dict) -> None:
     with maintenance(home) as (old, db, cid, revision):
         if cid != approved["cid"] or revision != approved["revision"]:
             raise Blocked("stale_restore")
         if approved["digest"] != fingerprint(archive):
             raise Blocked("stale_restore")
-        new = Docker(old.engine, replace(old.install, key=uuid.uuid4().hex))
+        previous = approved.get("previous")
+        source = old
+        if previous is not None:
+            row = updates.state(db)
+            if (
+                row["revision"] != approved["update_revision"]
+                or json.loads(row["previous"] or "{}") != previous
+            ):
+                raise Blocked("stale_restore")
+            source = _previous(old, previous)
+        new = Docker(old.engine, replace(source.install, key=uuid.uuid4().hex))
         new.provision()
         try:
-            info = worker(old, key, archive=archive, destination=new)
+            info = worker(source, key, archive=archive, destination=new)
         except Exception:
             # Remove only this attempt's new, unreferenced volume on the same daemon.
             # If ownership is uncertain, leave it for manual inspection.
             if new.inspect(None) is None:
                 new.engine.request("DELETE", "/volumes/" + new.install.volume)
             raise
+        if previous is not None:
+            info["rollback_at"] = previous["replaced_at"]
+            _previous(old, previous)
         if info != approved["info"] or new.inspect(None) is not None:
             raise Blocked("restore_mismatch")
         identity = new.create()
@@ -193,7 +253,7 @@ def restore(home: Path, archive: Path, key: bytes, approved: dict) -> None:
             raise Blocked("restore_conflict")
         # No restore of release trust, update sequence or sessions. A single transaction
         # selects the new generation, which remains stopped until a separate local start.
-        previous = json.dumps({"installation": asdict(old.install), "cid": cid})
+        retained = json.dumps({"installation": asdict(old.install), "cid": cid})
         db.execute(
             """UPDATE controller SET cid=?,revision=revision+1,ready_boot=NULL,
                    termination=NULL,sent=NULL""",
@@ -202,6 +262,15 @@ def restore(home: Path, archive: Path, key: bytes, approved: dict) -> None:
         db.execute(
             """UPDATE updates SET current_key=?,previous=?,revision=revision+1,
                    result='restored',offered=NULL,next_check=0""",
-            (new.install.key, previous),
+            (new.install.key, retained),
         )
-        record(db, "restored_stopped", reset=True)
+        if previous is not None:
+            # Keep the anti-replay high-water mark and quarantine this successor.
+            # Never reactivate its credentials or run A against B's newer schema.
+            db.execute("UPDATE active SET build=?", (source.install.image,))
+            db.execute(
+                """UPDATE updates SET blocked=max(blocked,installed),installed=?,
+                         installed_version=?,result='rollback_stopped'""",
+                (previous["sequence"], previous["version"]),
+            )
+        record(db, "rollback_stopped" if previous is not None else "restored_stopped", reset=True)

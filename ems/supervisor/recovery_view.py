@@ -135,6 +135,8 @@ def overview(session: str, report: dict, download: bool) -> str:
 <input id="key" name="key" type="password" required maxlength="64" autocapitalize="off">
 <small>De controle verandert je installatie niet.</small>"""
     restore = form("preview", session, "Back-up controleren", fields) if stopped else ""
+    if stopped and report.get("rollback_available"):
+        restore += form("rollback", session, "Vorige EMS-versie controleren", secondary=True)
     hint = "" if stopped else notice(report["hint"], True)
     return f"""<h1>Back-up en herstel</h1><p>Beheer je gegevens op deze computer.</p>
 <section class="row"><div><small>EMS Core</small><h2>{status}</h2></div>{button}</section>
@@ -155,10 +157,17 @@ def confirm(session: str, info: dict | None) -> str:
         Bewaar die buiten deze computer voordat je het bestand downloadt.</p>"""
         fields = code_field()
     else:
-        title = "Gegevens terugzetten"
-        when = datetime.fromtimestamp(info["created"]).astimezone().strftime("%d-%m-%Y · %H:%M %Z")
+        rollback = "rollback_at" in info
+        title = "Vorige EMS-versie terugzetten" if rollback else "Gegevens terugzetten"
+        word = "TERUG" if rollback else "HERSTEL"
+        date_label = "Versiewissel" if rollback else "Back-up van"
+        when = (
+            datetime.fromtimestamp(info.get("rollback_at", info["created"]))
+            .astimezone()
+            .strftime("%d-%m-%Y · %H:%M %Z")
+        )
         details = f"""<h2>Proefherstel geslaagd</h2>
-<dl><div><dt>Back-up van</dt><dd>{escape(when)}</dd></div>
+<dl><div><dt>{date_label}</dt><dd>{escape(when)}</dd></div>
 <div><dt>EMS-versie</dt><dd>{escape(str(info["version"]))}</dd></div>
 <div><dt>Metingen</dt><dd>{int(info["samples"])}</dd></div>
 <div><dt>Instellingen</dt><dd>{int(info["settings"])}</dd></div></dl>
@@ -167,8 +176,8 @@ def confirm(session: str, info: dict | None) -> str:
 telefoon, relay en auto opnieuw. EMS blijft gestopt en start alleen in meekijkmodus.</p>"""
         fields = (
             code_field()
-            + """<label for="confirm">Typ HERSTEL om te bevestigen</label>
-<input id="confirm" name="confirm" required pattern="HERSTEL">"""
+            + f"""<label for="confirm">Typ {word} om te bevestigen</label>
+<input id="confirm" name="confirm" required pattern="{word}">"""
         )
     return f"""<div class="narrow"><h1>{title}</h1><section>{details}
 {form("apply", session, title, fields)}

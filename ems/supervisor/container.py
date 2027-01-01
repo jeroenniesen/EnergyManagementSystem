@@ -76,6 +76,17 @@ def recreate(db: sqlite3.Connection, adapter: Docker) -> None:
 
 
 def command(home: Path, action: str) -> None:
+    try:
+        fd = lock(home / "maintenance.lock")
+    except BlockingIOError as exc:
+        raise Blocked("maintenance_in_progress") from exc
+    try:
+        _command(home, action)
+    finally:
+        os.close(fd)
+
+
+def _command(home: Path, action: str) -> None:
     if (home / "updates").exists():
         with closing(database(home)) as db:
             if updates.state(db)["phase"] in ("draining", "trial", "rollback"):

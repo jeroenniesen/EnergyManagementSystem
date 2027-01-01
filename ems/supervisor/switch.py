@@ -37,7 +37,7 @@ def candidate(old: Docker, key: str, target: Release) -> Docker:
 
 
 def create_trial(old: Docker, new: Docker, release: Release, cid: str) -> str:
-    new.verify_image()
+    new.verify_image(trial=True)
     new.provision()
     item = old.inspect(cid)
     if not item or item["State"]["Status"] != "exited":

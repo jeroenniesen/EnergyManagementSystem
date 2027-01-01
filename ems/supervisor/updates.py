@@ -230,7 +230,8 @@ class Updater:
                 db.execute(
                     """UPDATE updates SET phase='returning',blocked=?,selected=NULL,
                         planned=NULL,offered=NULL""",
-                    (target.sequence,),
+                    # A slow copy may be retried after a fresh check and explicit approval.
+                    (row["blocked"] if row["result"] == "update_timeout" else target.sequence,),
                 )
             return None
         try:
@@ -245,7 +246,7 @@ class Updater:
                     raise Blocked("unclean_stop")
                 # If interrupted while launching, missing trial means rollback.
                 with db:
-                    db.execute("UPDATE updates SET phase='trial', deadline=unixepoch()+300")
+                    db.execute("UPDATE updates SET phase='trial', deadline=unixepoch()+600")
                 worker = switch.create_trial(old, new, target, cid)
                 with db:
                     db.execute("UPDATE updates SET worker=?", (worker,))
@@ -273,7 +274,16 @@ class Updater:
             return "rolling_back"
         # Sole commit point. Reopening the journal now always selects B, including after
         # power loss before its first start. Never restore stale grants after this point.
-        backup = json.dumps({"installation": asdict(old.install), "cid": cid})
+        backup = json.dumps(
+            {
+                "installation": asdict(old.install),
+                "cid": cid,
+                "sequence": row["installed"],
+                "version": row["installed_version"],
+                "replaced_at": int(time.time()),
+                "successor": new.install.key,
+            }
+        )
         with db:
             db.execute("UPDATE active SET build=?,failures=0", (target.image,))
             db.execute(

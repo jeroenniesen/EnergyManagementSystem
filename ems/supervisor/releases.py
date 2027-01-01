@@ -145,6 +145,7 @@ def stage(docker: Docker, target: Release, *, local: bool, download: bool) -> No
         or candidate["Architecture"] != target.arch
         or (not local and ref not in (candidate.get("RepoDigests") or []))
         or (candidate["Config"].get("Labels") or {}).get("org.ems.update") != "1"
+        or (candidate["Config"].get("Labels") or {}).get("org.ems.trial") != "full-1"
         or (candidate["Config"].get("Labels") or {}).get("org.ems.core.protocol") != "1"
     ):
         raise Blocked("incompatible_image")

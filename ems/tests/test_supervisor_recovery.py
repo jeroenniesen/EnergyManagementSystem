@@ -61,6 +61,20 @@ def test_recovery_portal(tmp_path, monkeypatch):
             )
             send("/apply", session=session, code=confirm, confirm="HERSTEL")
             assert applied == [b"fixture"] and not portal.upload.exists()
+
+            def rollback(home, path, key):
+                path.write_bytes(b"previous")
+                return {"info": dict(info, rollback_at=1), "previous": {"sequence": 1}}
+
+            monkeypatch.setattr(server.recovery, "preview_rollback", rollback)
+            assert b"TERUG" in send("/rollback", session=session)[1]
+            confirm = codes[-1].split()[-1]
+            send("/apply", session=session, code=confirm, confirm="HERSTEL")
+            assert applied == [b"fixture"]
+            send("/rollback", session=session)
+            confirm = codes[-1].split()[-1]
+            send("/apply", session=session, code=confirm, confirm="TERUG")
+            assert applied == [b"fixture", b"previous"]
             portal.until = 0
             assert send("/diagnostics", session=session)[0] == 403
         finally:

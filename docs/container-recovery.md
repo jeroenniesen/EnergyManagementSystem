@@ -55,6 +55,26 @@ retired before any future handover. The page can download a status-only
 diagnostic JSON when the engine is unavailable. If the manager directory or
 engine is lost, prepare a new installation first.
 
+## Controlled rollback after the switch
+
+Keep the Supervisor running. Request a stop and wait for confirmation. Export
+the failed generation first if possible. Use **Vorige EMS-versie controleren**
+on the local page. This requires the exact stopped predecessor, its full-1
+image, the original volume and a matching installation journal on the same
+Docker Engine. A data-only restore does not nominate a rollback target.
+
+The Supervisor rehearses a restore from the predecessor using a temporary
+encrypted archive. Check the switch time, version and counts. All subsequent
+measurements and changes stay on the retained volume. Credentials and accounts
+return to the earlier snapshot subject to the exclusions below. To proceed,
+enter the fresh code from the terminal and type **TERUG**. To cancel, choose
+**Terug zonder wijzigingen**.
+
+The restored installation gets a fresh volume and remains stopped. Start it
+separately, verify readiness and reconnect integrations. The newer release
+sequence stays blocked and update trust stays on the host. This is a one-step
+recovery. Retained volumes require separate cleanup after verification.
+
 ## Scope and limits
 
 - Each archive uses a fresh 32-byte key and AES-GCM. It carries the database,

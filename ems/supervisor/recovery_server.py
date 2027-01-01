@@ -42,6 +42,10 @@ def report(home: Path) -> dict:
         result["phase"] = update.get("phase", "idle")
         with closing(container.database(home)) as db:
             cid = db.execute("SELECT cid FROM controller").fetchone()[0]
+            current, prior = db.execute("SELECT current_key,previous FROM updates").fetchone()
+            result["rollback_available"] = bool(
+                current and prior and json.loads(prior).get("successor") == current
+            )
         item = container.runtime(home).inspect(cid)
         if not item:
             raise Blocked("container_missing")
@@ -288,6 +292,13 @@ class Handler(BaseHTTPRequestHandler):
             p.clear()
             p.challenge("Back-up maken")
             self.page(view.confirm(p.session, None))
+        elif self.path == "/rollback":
+            p.clear()
+            key = secrets.token_bytes(32)
+            p.approved = recovery.preview_rollback(p.home, p.upload, key)
+            p.key = key
+            p.challenge("Vorige EMS-versie terugzetten")
+            self.page(view.confirm(p.session, p.approved["info"]))
         elif self.path == "/preview":
             raw = fields.get("key", "")
             if not re.fullmatch("[a-zA-Z0-9_-]{43}", raw):
@@ -308,7 +319,8 @@ class Handler(BaseHTTPRequestHandler):
                 p.reject()
             p.code = ""
             if p.approved and p.key:
-                if fields.get("confirm") != "HERSTEL":
+                rollback = "previous" in p.approved
+                if fields.get("confirm") != ("TERUG" if rollback else "HERSTEL"):
                     raise Blocked("confirmation_required")
                 recovery.restore(p.home, p.upload, p.key, p.approved)
                 p.clear()

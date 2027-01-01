@@ -490,3 +490,64 @@ def test_operator_stop_clears_only_post_switch_states(pilot, monkeypatch, phase)
     assert updates.state(db)["installed"] == 5
     assert updates.state(db)["previous"] == "{}"
     assert engine.starts == 0
+
+
+def test_trial_timeout_requires_new_approval_but_allows_retry(update_site, monkeypatch):
+    from ems.supervisor import updates
+
+    updater, _, old, db, refresh = update_site
+    updates.request(db, "schedule", 2)
+    refresh()
+    monkeypatch.setattr(updates.switch, "drain", lambda *_: True)
+    assert refresh() == "update_draining"
+    with db:
+        db.execute("UPDATE updates SET phase='trial', deadline=0, blocked=1")
+    assert updater.check(db, old, False) == "rolling_back"
+    monkeypatch.setattr(updates.switch, "finish_trial", lambda *_: "running")
+    assert updater.check(db, old, False) == "waiting_for_trial_exit"
+    monkeypatch.setattr(updates.switch, "finish_trial", lambda *_: "missing")
+    assert updater.check(db, old, False) is None
+    updater.observed(db, "healthy")
+    row = updates.state(db)
+    assert row["blocked"] == 1 and not row["selected"] and not row["offered"]
+    updates.request(db, "check")
+    refresh()
+    updates.request(db, "schedule", 2)
+
+
+def test_manager_skips_maintenance_transaction(pilot, monkeypatch):
+    from ems.supervisor import recovery
+
+    home, engine, db, manager = pilot
+    manager.home = home
+    monkeypatch.setattr(container, "runtime", lambda _: manager.adapter)
+    with recovery.maintenance(home):
+        assert manager.tick(db) == "maintenance"
+        with pytest.raises(Blocked, match="maintenance_in_progress"):
+            container.command(home, "start")
+    assert manager.tick(db) == "stopped"
+    assert not engine.starts
+
+
+def test_recovery_requires_exact_predecessor_and_boot_support(pilot):
+    from dataclasses import asdict, replace
+
+    from ems.supervisor import recovery
+
+    _, _, _, manager = pilot
+    old = manager.adapter
+    with pytest.raises(Blocked, match="invalid_predecessor"):
+        recovery._previous(old, {})
+    previous = dict(
+        installation=asdict(replace(old.install, key="1" * 32)),
+        cid=CID,
+        sequence=0,
+        version=None,
+        replaced_at=42,
+        successor="2" * 32,
+    )
+    with pytest.raises(Blocked, match="invalid_predecessor"):
+        recovery._previous(old, previous)
+    previous["successor"] = old.install.key
+    with pytest.raises(Blocked, match="unsupported_trial"):
+        recovery._previous(old, previous)

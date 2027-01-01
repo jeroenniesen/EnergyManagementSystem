@@ -22,7 +22,7 @@ from ems.supervisor.docker import LABEL, Engine  # noqa: E402
 
 def test_switch(home, engine, images, owned):
     repo = home.parent / "mirror"
-    original, candidate, broken = images
+    original, candidate, broken, late = images
     arch = engine.request("GET", f"/images/{candidate}/json")["Architecture"]
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     signers = pilot_signers()
@@ -112,14 +112,24 @@ def test_switch(home, engine, images, owned):
         assert engine.request("GET", f"/containers/{old.name}/json")["State"]["Status"] == "exited"
         marker()
         print("Signed update passed. Previous generation retained.", flush=True)
-        # Third image passes the import probe but exits on real process startup.
+        # The third image only fails when booting a populated schema.
         update(3, version, candidate, broken)
         updates.request(db, "check")
         wait(lambda h, r: r["highest"] == 3)
         updates.request(db, "schedule", 3)
+        wait(lambda h, r: h == "healthy" and r["result"] == "rolled_back")
+        assert updates.state(db)["installed"] == 2
+        assert manager.adapter.install.image == candidate
+        marker()
+        print("Database startup failure caught before commit. Candidate 2 remained healthy.")
+        # Fourth image only fails outside the rehearsal's disposable database.
+        update(4, version, candidate, late)
+        updates.request(db, "check")
+        wait(lambda h, r: r["highest"] == 4)
+        updates.request(db, "schedule", 4)
         wait(lambda h, r: h == "start_limit" and r["result"] == "recovery_required")
         assert recovery_server.report(home)["can_stop"]
-        assert manager.adapter.install.image == broken
+        assert manager.adapter.install.image == late
         container.command(home, "stop")
         wait(lambda h, r: h == "stopped" and r["phase"] == "idle")
         assert updates.state(db)["result"] == "stopped_unverified"
@@ -127,7 +137,7 @@ def test_switch(home, engine, images, owned):
         key = secrets.token_bytes(32)
         archive = recovery.export(home, key)
         assert archive.stat().st_size > 100
-        assert updates.state(db)["installed"] == 3
+        assert updates.state(db)["installed"] == 4
         assert engine.request("GET", f"/containers/{old.name}/json")["State"]["Status"] == "exited"
         print("Post-commit failure. Bounded retries, explicit stop and verified export.")
 
@@ -156,8 +166,28 @@ def test_switch(home, engine, images, owned):
                     engine.request("GET", f"/containers/{failed.name}/json")["State"]["Status"]
                     == "exited"
                 )
-        assert updates.state(db)["installed"] == 3
+        assert updates.state(db)["installed"] == 4
         print("Fresh enrollment restored and healthy. Failed Core stayed stopped.")
+
+        rollback = home.parent / "rollback.emsbackup"
+        approval = recovery.preview_rollback(home, rollback, key)
+        assert approval["previous"]["sequence"] == 2
+        recovery.restore(home, rollback, key, approval)
+        reverted = container.runtime(home)
+        owned.add(reverted.install.key)
+        assert reverted.install.image == candidate
+        assert reverted.install.key != approval["previous"]["installation"]["key"]
+        assert container.status(home)["desired"] == "stopped"
+        row = updates.state(db)
+        assert row["highest"] == row["blocked"] == 4 and row["installed"] == 2
+        container.command(home, "start")
+        wait(lambda h, r: h == "healthy")
+        assert (
+            engine.request("GET", f"/containers/{failed.name}/json")["State"]["Status"] == "exited"
+        )
+        container.command(home, "stop")
+        wait(lambda h, r: h == "stopped")
+        print("Controlled rollback to sequence 2 healthy. Sequence 4 quarantined.")
 
 
 def run():
@@ -182,8 +212,21 @@ def run():
                 images.append(engine.request("GET", f"/images/{tag}/json")["Id"])
             tag = "ems75-test-" + uuid.uuid4().hex
             # The fault is confined to a disposable Docker layer.
+            condition = '__import__("os").path.isfile(__import__("os").environ["EMS_DB_PATH"])'
             recipe = f"""FROM {tags[-1]}
-RUN sed -i '3i if __name__ == "__main__": raise SystemExit(42)' /app/ems/main.py
+RUN sed -i '3i if __name__ == "__main__" and {condition}: raise SystemExit(42)' /app/ems/main.py
+"""
+            subprocess.run(
+                build + ["build", "-q", "--network=none", "-t", tag, "-"],
+                input=recipe.encode(),
+                check=True,
+            )
+            tags.append(tag)
+            images.append(engine.request("GET", f"/images/{tag}/json")["Id"])
+            tag = "ems75-test-" + uuid.uuid4().hex
+            condition = '__import__("os").getenv("EMS_DB_PATH") == "/var/lib/ems/ems.sqlite"'
+            recipe = f"""FROM {tags[1]}
+RUN sed -i '3i if __name__ == "__main__" and {condition}: raise SystemExit(42)' /app/ems/main.py
 """
             subprocess.run(
                 build + ["build", "-q", "--network=none", "-t", tag, "-"],

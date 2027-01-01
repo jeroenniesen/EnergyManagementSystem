@@ -1,12 +1,12 @@
-# Signed Core updates · phase 75
+# Signed Core updates · phases 75 and 76
 
-This is an opt-in pilot for a **fresh phase 75 managed container** on the Mac
+This is an opt-in pilot for a **fresh managed container with the full-1 trial label** on the Mac
 reference host or a Linux test host. The local operator owns the installation.
 The Supervisor checks for releases automatically and executes a scheduled,
 explicitly approved version. It cannot enroll itself, apply future versions
-without approval, update its own binary or update the OS. There is no new HTTP,
-relay or mobile administration endpoint. Existing native installations, previous
-zipapps and release workflows stay unchanged.
+without approval, update its own binary or update the OS. Recovery uses a separate local operator page. Existing native installations and
+previous Supervisor zipapps require separate adoption. They do not gain managed
+container updates by installing a new native release.
 
 ## Reproduce the end-to-end test
 
@@ -21,7 +21,7 @@ uv pip install --python "$verifier" --require-hashes -r tools/updates/requiremen
 "$verifier" scripts/pilot-updates.py
 ```
 
-The test builds three distinct local images of the same Core version and generates
+The test builds four distinct local images of the same Core version and generates
 disposable keys for four TUF roles. It never uses live data, credentials or devices.
 The Core containers and the trial worker use Docker's networkless profile.
 
@@ -32,14 +32,18 @@ The Core containers and the trial worker use Docker's networkless profile.
    Check the offline trial, reconstruct the manager from its journal immediately
    after the commit, and confirm the candidate becomes healthy with the previous
    container stopped. A marker on the data volume must survive both tests.
-3. Approve an image that passes the import probe but exits on real startup.
+3. Approve an image that exits when it starts with an existing database.
+   Verify the rehearsal catches this and sequence 2 remains healthy.
+4. Approve an image that exits only at the final, active database path.
    Check the start limit, explicit operator stop, maintenance unlock and
    verified encrypted export from the stopped installation. The installed
    sequence must remain unchanged after the stop.
-4. Export from the failed build and restore to a fresh enrollment on the same
+5. Export from the failed build and restore to a fresh enrollment on the same
    Engine using the compatible working build. Verify the replacement reaches
    readiness while the failed Core stays stopped.
-5. Remove only the test resources. The test simulates a manager restart. A physical
+6. On the original installation, restore the previous image and its scrubbed
+   data on a new volume, start separately and verify sequence 4 stays blocked.
+7. Remove only the test resources. The test simulates a manager restart. A physical
    power cut, cross-version database migration on hardware and a production registry
    transfer still need separate qualification.
 
@@ -120,8 +124,13 @@ Only a watch-only Core with a configuration lock accepts the private drain
 request inside its own container. After a clean exit, the original storage is
 kept intact. The networkless reader mounts it read-only, copies the full data
 directory including WAL and keys, creates a SQLite backup and checks integrity,
-migrations and secret readability on the copy. A mock ASGI boot checks readiness
-without running a second controller or refreshing the user's grants.
+migrations and secret readability on the copy. A second disposable SQLite snapshot and the settings key are used for a real
+`python -m ems.main` boot under the fixed pilot configuration. Grant files stay out
+of the snapshot. The private loopback checks require two consecutive readiness
+responses from the same boot, then a clean exit. Allow extra disk for the second
+snapshot. The candidate must support `org.ems.trial=full-1`. The rehearsal has
+a ten-minute deadline including copies and migration. A timeout requires another
+check and explicit approval. It does not permanently quarantine the version.
 
 Before commit, failure returns to the previous Core once the trial has stopped.
 A stuck or unidentifiable worker requires operator investigation. Never start a
@@ -133,10 +142,10 @@ automatically would be unsafe. `recovery_required` needs operator intervention.
 If startup fails in `committed` or `returning`, use the
 [local recovery page](container-recovery.md) to request a stop with the Supervisor
 running. Once the exact container is confirmed stopped, status becomes `idle`
-with `stopped_unverified`. Export the data before further work. A data restore
-uses the current image. If that image cannot boot, restore on a fresh trusted
-compatible pilot instead. A running trial or unverified container blocks this
-procedure. There is no post-commit executable downgrade command.
+with `stopped_unverified`. Export the data before further work. An ordinary restore uses the current image. To return to the exact previous
+image and its own data, follow the controlled rollback procedure on the recovery
+page. If those resources are unavailable, restore a verified export on a fresh
+compatible pilot. A running trial or unverified container blocks recovery.
 
 The stopped prior volume is the local rollback copy. It is not a portable backup.
 Previous images, stopped containers and failed trial volumes can contain sensitive

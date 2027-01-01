@@ -145,7 +145,7 @@ class Docker:
         ):
             raise Blocked("volume_mismatch")
 
-    def verify_image(self) -> None:
+    def verify_image(self, *, trial: bool = False) -> None:
         i = self.install
         image = self.engine.request("GET", f"/images/{i.image}/json", missing=True)
         if (
@@ -155,6 +155,8 @@ class Docker:
             or (image["Config"].get("Labels") or {}).get("org.ems.core.protocol") != "1"
         ):
             raise Blocked("unsupported_image")
+        if trial and image["Config"]["Labels"].get("org.ems.trial") != "full-1":
+            raise Blocked("unsupported_trial")
 
     def provision(self) -> None:
         i = self.install

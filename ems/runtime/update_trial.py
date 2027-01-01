@@ -5,12 +5,12 @@ import os
 import shutil
 import sqlite3
 import sys
-import tempfile
 from contextlib import closing
 from importlib.metadata import version
 from pathlib import Path
 
-from ems.runtime.supervisor_probe import check_copy, probe
+from ems.runtime.supervisor_probe import check_copy
+from ems.runtime.trial_boot import full_boot
 from ems.storage.history import LATEST_SCHEMA_VERSION, HistoryStore
 
 
@@ -65,10 +65,7 @@ def main():
     os.environ.pop("EMS_DB_PATH", None)
     os.environ.pop("EMS_CONTAINER_MANAGED", None)
     clone(Path("/source"), Path("/var/lib/ems"), Path("/app/scripts/pilot.yaml"))
-    # Never boot real account data during the trial, even in watch-only mode.
-    with tempfile.TemporaryDirectory() as tmp:
-        os.environ["EMS_DB_PATH"] = str(Path(tmp) / "trial.sqlite")
-        probe()
+    full_boot(Path("/var/lib/ems"))
 
 
 if __name__ == "__main__":

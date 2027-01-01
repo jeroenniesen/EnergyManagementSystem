@@ -18,7 +18,8 @@ from typing import BinaryIO
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from ems.runtime.supervisor_probe import check_copy, probe
+from ems.runtime.supervisor_probe import check_copy
+from ems.runtime.trial_boot import full_boot
 from ems.runtime.update_trial import migrate
 from ems.storage.history import LATEST_SCHEMA_VERSION
 
@@ -213,10 +214,7 @@ def main():
         seal(work, info, key, sys.stdout.buffer)
     elif sys.argv[1] == "restore":
         info = restore(sys.stdin.buffer, key, work)
-        with tempfile.TemporaryDirectory() as tmp:
-            os.environ["EMS_CONFIG_PATH"] = str(CONFIG)
-            os.environ["EMS_DB_PATH"] = str(Path(tmp) / "trial.sqlite")
-            probe()
+        full_boot(work)
         print(json.dumps(info))
     else:
         raise ValueError("operation")
