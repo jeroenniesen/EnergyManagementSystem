@@ -103,6 +103,12 @@ class BatteryReader(Protocol):
     def read_power_soc(self) -> tuple[float, float]: ...
 
 
+class RoleRoute(Protocol):
+    def route(
+        self, payloads: dict[str, dict], towers: list, sample: RawSample, fresh: set[str],
+    ) -> tuple[RawSample, set[str]]: ...
+
+
 class LiveSource:
     """Compose HomeWizard meters (grid/solar/ev) + an optional read-only battery client
     (battery power + SoC). Read-only; never commands a device."""
@@ -126,16 +132,24 @@ class LiveSource:
         # Last good value per signal, so a single failed read reuses the prior number for load
         # reconstruction while that signal is (correctly) reported as not-fresh this cycle.
         self._last = {"grid": 0.0, "solar": 0.0, "ev": 0.0, "battery": 0.0, "soc": 0.0}
+        # Full payloads of the last read, for the extra data in the device overview (ems.devices
+        # picks the fields). Meters that did not answer are absent.
+        self.payloads: dict[str, dict] = {}
+        # Set by ems.roles.attach: compares, and later answers, through the device roles.
+        self.roles: RoleRoute | None = None
 
     def read_sample(self) -> tuple[RawSample, set[str]]:
         fresh: set[str] = set()
+        # Two reads can overlap (recorder and dashboard). Each keeps to its own answers.
+        values = dict(self._last)
         p1_payload: dict | None = None
         # Raw payloads of the meters read OK this cycle, for their cumulative kWh registers.
         payloads: dict[str, dict] = {}
+        towers: list = []
 
         def attempt(signal: str, read: Callable[[], float]) -> None:
             try:
-                self._last[signal] = read()
+                values[signal] = self._last[signal] = read()
                 fresh.add(signal)
             except Exception as exc:
                 # Keep last value; the signal ages to STALE/MISSING (fail-safe). Log it so a
@@ -157,9 +171,15 @@ class LiveSource:
         def read_battery() -> None:
             assert self.battery is not None
             try:
-                power_w, soc = self.battery.read_power_soc()
-                self._last["battery"] = power_w
-                self._last["soc"] = soc
+                # The cluster also hands over the towers it added up, for the device roles.
+                cluster = getattr(self.battery, "read_cluster", None)
+                if cluster is not None:
+                    power_w, soc, found = cluster()
+                    towers.extend(found)
+                else:
+                    power_w, soc = self.battery.read_power_soc()
+                values["battery"] = self._last["battery"] = power_w
+                values["soc"] = self._last["soc"] = soc
                 fresh.update({"battery", "soc"})
             except Exception as exc:
                 _log.warning("battery read failed (%s: %s); battery/soc not fresh",
@@ -195,6 +215,7 @@ class LiveSource:
                          type(exc).__name__, exc)
         # Counters are best-effort and NOT freshness signals: a payload without registers, or one
         # that fails to parse, just records nothing (daily totals fall back to power-based).
+        self.payloads = payloads
         counters: list[MeterCounter] = []
         for role in ("p1", "solar", "car"):
             payload = payloads.get(role)
@@ -209,15 +230,17 @@ class LiveSource:
             if counter is not None:
                 counters.append(counter)
         sample = RawSample(
-            grid_power_w=self._last["grid"],
-            solar_power_w=self._last["solar"],
-            battery_power_w=self._last["battery"],
-            ev_power_w=self._last["ev"],
-            soc_pct=self._last["soc"],
+            grid_power_w=values["grid"],
+            solar_power_w=values["solar"],
+            battery_power_w=values["battery"],
+            ev_power_w=values["ev"],
+            soc_pct=values["soc"],
             total_gas_m3=gas_value,
             phase_current_a=_phase_currents(p1_payload) if "grid" in fresh else (),
             meter_counters=tuple(counters),
         )
+        if self.roles is not None:
+            return self.roles.route(payloads, towers, sample, fresh)
         return sample, fresh
 
     def read(self) -> RawSample:

@@ -3,6 +3,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { apiFetch } from "./auth";
 import { Icon, type IconName } from "./icons";
 import { tr, locale } from "./i18n";
+import { watts } from "./power";
 import { receiveArt, type Appearance, ArtEditor, PersonalHouse, artValues, useArt } from "./PersonalArt";
 import house from "./assets/home/day.webp";
 import "./HouseSettings.css";
@@ -63,15 +64,11 @@ const symbols: Record<string, IconName> = {
   solar: "solar",
   heat: "winter",
   load: "bulb",
-  charger: "car",
+  charger: "bolt",
 };
-const watts = (w?: number | null) =>
-  w == null
-    ? "—"
-    : (w / 1000).toLocaleString(locale(), { maximumFractionDigits: 2 }) + " kW";
 function names(): Record<string, string> {
   return {
-    grid: tr("P1-hoofdmeter", "P1 grid meter"),
+    grid: tr("Netmeter (P1)", "Grid meter (P1)"),
     meter: tr("Tussenmeter", "Submeter"),
     charger: tr("Laadpaal", "Charger"),
     heat: tr("Verwarming", "Heating"),
@@ -941,7 +938,7 @@ function Household({
                 "Read only. An administrator can edit this layout.",
               ),
             )}
-          {actions}
+          {(screen !== "add" || dirty) && actions}
         </section>
       </div>
     </fieldset>

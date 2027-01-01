@@ -80,33 +80,103 @@ class PlugStore:
             CREATE TABLE IF NOT EXISTS plug_intervals(
             slot INTEGER,id TEXT,energy REAL,seconds REAL,estimated INTEGER,
             PRIMARY KEY(slot,id));
+            -- Beside the tables above, so an older EMS version can still read those.
+            CREATE TABLE IF NOT EXISTS plug_details(
+            id TEXT PRIMARY KEY,purpose TEXT NOT NULL DEFAULT 'appliance',
+            switching INTEGER NOT NULL DEFAULT 0,hardware TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS plug_archive(
+            id TEXT PRIMARY KEY,platform TEXT,name TEXT,kind TEXT,room TEXT,parent TEXT,
+            purpose TEXT,removed REAL);
             """)
 
     def targets(self):
         with self.connection() as db:
-            return [dict(r) for r in db.execute("SELECT id,platform,source FROM smart_plugs")]
+            return [
+                dict(r)
+                for r in db.execute(
+                    """SELECT p.id,p.platform,p.source,p.name,
+                    COALESCE(d.purpose,'appliance') purpose,COALESCE(d.switching,0) switching,
+                    COALESCE(d.hardware,'') hardware
+                    FROM smart_plugs p LEFT JOIN plug_details d ON d.id=p.id"""
+                )
+            ]
 
-    def credential(self, source):
+    @staticmethod
+    def _label(platform, source):
+        # The HomeWizard label dates from before there were more brands with a secret.
+        return "socket." + source if platform == "homewizard" else f"plug.{platform}.{source}"
+
+    def credential(self, source, platform="homewizard"):
         with self.connection() as db:
             row = db.execute(
-                "SELECT credential FROM smart_plugs WHERE platform='homewizard' AND source=?",
-                (source,),
+                "SELECT credential FROM smart_plugs WHERE platform=? AND source=?",
+                (platform, source),
             ).fetchone()
-            if row:
+            if row and row[0]:
                 return secret_box.decrypt_value(
-                    secret_box.load_key(self.path), "socket." + source, json.loads(row[0])
+                    secret_box.load_key(self.path), self._label(platform, source),
+                    json.loads(row[0]),
                 )
         return None
 
-    def save(self, values, platform, source, token, reading, ts):
-        uid = uuid.uuid4().hex
-        encrypted = (
-            json.dumps(
-                secret_box.encrypt_value(secret_box.load_key(self.path), "socket." + source, token)
+    def _encrypt(self, platform, source, token):
+        if not token:
+            return None
+        key = secret_box.load_key(self.path)
+        return json.dumps(secret_box.encrypt_value(key, self._label(platform, source), token))
+
+    def details(self, uid, **values):
+        """Set purpose, switching or hardware of one plug. Unnamed fields keep their value."""
+        with self.connection() as db:
+            if not db.execute("SELECT 1 FROM smart_plugs WHERE id=?", (uid,)).fetchone():
+                raise ValueError("missing")
+            db.execute("INSERT OR IGNORE INTO plug_details(id) VALUES(?)", (uid,))
+            for column in ("purpose", "switching", "hardware"):
+                if column in values:
+                    db.execute(
+                        f"UPDATE plug_details SET {column}=? WHERE id=?", (values[column], uid))
+
+    def relink(self, uid, platform, source, token, reading, ts):
+        """New access for the same plug, or another plug that takes over its place.
+
+        History stays. A different plug starts counting from its own register, so the difference
+        between two registers is never booked as use."""
+        encrypted = self._encrypt(platform, source, token)
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT platform,source FROM smart_plugs WHERE id=?", (uid,)).fetchone()
+            if not row:
+                raise ValueError("missing")
+            if tuple(row) == (platform, source):
+                db.execute("UPDATE smart_plugs SET credential=? WHERE id=?", (encrypted, uid))
+                return
+            db.execute(
+                "UPDATE smart_plugs SET platform=?,source=?,credential=?,ts=?,watts=?,kwh=?,"
+                "counter_ts=? WHERE id=?",
+                (platform, source, encrypted, ts, reading.watts, reading.kwh,
+                 ts if reading.kwh is not None else None, uid),
             )
-            if token
-            else None
-        )
+            # Another device: the permission to switch was given for the old one.
+            db.execute("UPDATE plug_details SET switching=0,hardware='' WHERE id=?", (uid,))
+
+    def archive(self, uid, ts):
+        """Unlink the plug but keep what it measured."""
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                """INSERT INTO plug_archive SELECT p.id,p.platform,p.name,p.kind,p.room,p.parent,
+                COALESCE(d.purpose,'appliance'),? FROM smart_plugs p
+                LEFT JOIN plug_details d ON d.id=p.id WHERE p.id=?""", (ts, uid)
+            ).rowcount:
+                raise ValueError("missing")
+            db.execute("DELETE FROM smart_plugs WHERE id=?", (uid,))
+            db.execute("DELETE FROM plug_details WHERE id=?", (uid,))
+
+    def save(self, values, platform, source, token, reading, ts, *,
+             purpose="appliance", switching=False):
+        uid = uuid.uuid4().hex
+        encrypted = self._encrypt(platform, source, token)
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT count(*) FROM smart_plugs").fetchone()[0] >= 32:
@@ -125,23 +195,31 @@ class PlugStore:
                     ts if reading.kwh is not None else None,
                 ),
             )
+            db.execute("INSERT INTO plug_details(id,purpose,switching) VALUES(?,?,?)",
+                       (uid, purpose, int(switching)))
         return uid
 
     def change(self, uid, values):
         with self.connection() as db:
             if values is None:
-                db.execute("DELETE FROM smart_plugs WHERE id=?", (uid,))
-                db.execute("DELETE FROM plug_intervals WHERE id=?", (uid,))
+                for table in ("smart_plugs", "plug_details", "plug_archive", "plug_intervals"):
+                    db.execute(f"DELETE FROM {table} WHERE id=?", (uid,))
             elif not db.execute(
                 "UPDATE smart_plugs SET name=?,kind=?,room=?,parent=? WHERE id=?", (*values, uid)
             ).rowcount:
                 raise ValueError("missing")
 
-    def record(self, measurements, ts):
+    def record(self, measurements, ts, sources=None):
+        """`sources` is which plug each reading came from. A plug replaced meanwhile is skipped,
+        because its old register says nothing about the new one."""
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            for row in db.execute("SELECT id,ts,watts,kwh,counter_ts FROM smart_plugs").fetchall():
-                uid, last_seen, w, k, counter_ts = row
+            for row in db.execute(
+                    "SELECT id,ts,watts,kwh,counter_ts,platform,source FROM smart_plugs"
+            ).fetchall():
+                uid, last_seen, w, k, counter_ts, *plug = row
+                if sources is not None and sources.get(uid) != tuple(plug):
+                    continue
                 value = measurements.get(uid)
                 if value is None or not value.usable or ts <= last_seen:
                     continue
@@ -175,6 +253,7 @@ class PlugStore:
                     (ts, value.watts, value.kwh, ts if value.kwh is not None else counter_ts, uid),
                 )
             db.execute("DELETE FROM plug_intervals WHERE slot<?", (ts - 370 * 86400,))
+            db.execute("DELETE FROM plug_archive WHERE removed<?", (ts - 370 * 86400,))
 
     def report(self, now, period, anchor=None):
         stamp = now.timestamp()
@@ -196,12 +275,27 @@ class PlugStore:
             rows = [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,platform,name,kind,room,parent,ts,watts,kwh FROM smart_plugs "
-                    "ORDER BY rowid"
+                    """SELECT p.id,platform,name,kind,room,parent,ts,watts,kwh,
+                    COALESCE(d.purpose,'appliance') purpose,COALESCE(d.switching,0) switching,
+                    0 archived FROM smart_plugs p LEFT JOIN plug_details d ON d.id=p.id
+                    ORDER BY p.rowid"""
                 )
             ]
+            if not live:
+                # A removed plug whose history was kept still explains the periods it measured.
+                rows += [
+                    dict(r)
+                    for r in db.execute(
+                        """SELECT id,platform,name,kind,room,parent,removed ts,NULL watts,NULL kwh,
+                        purpose,0 switching,1 archived FROM plug_archive WHERE id IN
+                        (SELECT id FROM plug_intervals WHERE slot>=? AND slot<?) ORDER BY rowid""",
+                        (start.timestamp(), cutoff),
+                    )
+                ]
             if not rows:
-                return dict(devices=[], house=None, other=None, conflict=False)
+                return dict(devices=[], others=[], house=None, other=None, conflict=False)
+            # A car or balcony panels on a plug already count in their own place.
+            counted = {r["id"] for r in rows if r["purpose"] == "appliance"}
             house = None
             stats = {}
             if live:
@@ -265,7 +359,9 @@ class PlugStore:
                     data["bins"][key] = data["bins"].get(key, 0) + energy
         unmatched = False
         for row in rows:
-            row["offline"] = not 0 <= stamp - row.pop("ts") <= 150
+            row["read_at"] = datetime.fromtimestamp(row["ts"], UTC).isoformat()
+            row["archived"], row["switching"] = bool(row["archived"]), bool(row["switching"])
+            row["offline"] = row["archived"] or not 0 <= stamp - row.pop("ts") <= 150
             row["counter"] = row.pop("kwh") is not None
             if row["offline"]:
                 row["watts"] = None
@@ -275,11 +371,13 @@ class PlugStore:
             row["estimated"] = data.get("estimated", False)
             row["partial"] = not live and data.get("seconds", 0) + 150 < cutoff - start.timestamp()
             row["series"] = [dict(label=k, value=v) for k, v in data.get("bins", {}).items()]
-            unmatched |= data.get("unmatched", False)
-        measured = sum(r["value"] or 0 for r in rows)
+            unmatched |= row["id"] in counted and data.get("unmatched", False)
+        devices = [r for r in rows if r["id"] in counted]
+        measured = sum(r["value"] or 0 for r in devices)
         conflict = house is not None and (measured > house + 1e-6 or unmatched)
         return dict(
-            devices=rows,
+            devices=devices,
+            others=[r for r in rows if r["id"] not in counted],
             house=house,
             conflict=conflict,
             other=None if conflict or house is None else max(0, house - measured),

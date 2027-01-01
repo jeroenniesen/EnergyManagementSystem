@@ -33,6 +33,64 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(fields["token"])
     }
 
+    func testDeviceOverviewKeepsUnknownApartFromZero() async throws {
+        let data = Data("""
+        {"as_of":"2027-01-01T12:00:00+00:00","demo":false,"editable":true,"appliances_pending":false,"devices":[
+        {"id":"plug-a","kind":"plug","name":{"nl":"Droger","en":"Dryer"},"brand":"Shelly","model":"Plug S",
+        "room":"","state":"fresh","parts":[],"plug":"a","purpose":"appliance","access_lost":false,
+        "settings":[{"key":"led","name":{"nl":"Lampje","en":"Light"},"value":"off","confirm":"","allowed":true,
+        "options":[{"key":"off","name":{"nl":"Uit","en":"Off"}}]}],
+        "actions":[{"key":"turn_off","name":{"nl":"Zet uit","en":"Turn off"},"confirm":true,"allowed":false}],
+        "entities":[{"key":"power","name":{"nl":"Vermogen","en":"Power"},"unit":"W","extra":false,"value":0,
+        "text":null,"estimated":false,"state":"fresh","at":"2027-01-01T12:00:00.123456+00:00"},
+        {"key":"voltage","name":{"nl":"Spanning","en":"Voltage"},"unit":"V","extra":true,"value":null,
+        "text":null,"estimated":false,"state":"missing","at":null}]}]}
+        """.utf8)
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        let overview = try await client.deviceOverview()
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/devices")
+        let plug = try XCTUnwrap(overview.devices.first)
+        XCTAssertEqual(plug.main.first?.value, 0)
+        XCTAssertNil(plug.more.first?.value)
+        XCTAssertEqual(plug.more.first?.isMissing, true)
+        XCTAssertEqual(plug.actions.first?.allowed, false)
+        XCTAssertTrue(plug.offered.isEmpty)
+        XCTAssertNil(plug.isOn)
+        XCTAssertEqual(plug.summary.map(\.key), ["power"])
+        XCTAssertEqual(plug.accessLost, false)
+        XCTAssertEqual(plug.lastReading, Date(timeIntervalSince1970: 1_798_804_800))
+    }
+
+    func testPlugRefusalKeepsItsReason() async throws {
+        let transport = RecordingTransport(data: Data(#"{"detail":"locked"}"#.utf8), status: 422)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        do {
+            try await client.runPlug(PlugCommand(id: "a", action: "turn_off", confirm: true))
+            XCTFail("A refusal must throw")
+        } catch let refusal as PlugRefusal {
+            XCTAssertEqual(refusal.detail, "locked")
+        }
+    }
+
+    func testPowerDirectionDependsOnTheDevice() {
+        XCTAssertEqual(PowerDirection(kind: "grid", watts: -420), .exporting)
+        XCTAssertEqual(PowerDirection(kind: "battery", watts: -420), .charging)
+        XCTAssertNil(PowerDirection(kind: "plug", watts: 85))
+        XCTAssertNil(PowerDirection(kind: "grid", watts: nil))
+    }
+
+    func testPlugCommandIsOneTap() async throws {
+        let transport = RecordingTransport(data: Data(#"{"ok":true}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        try await client.runPlug(PlugCommand(id: "a", action: "turn_off", confirm: true))
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/settings/plugs/command")
+        let body = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(fields["action"] as? String, "turn_off")
+        XCTAssertEqual(fields["confirm"] as? Bool, true)
+    }
+
     func testTrialZIPUsesAuthenticatedLocalReadAndRejectsFallbackHTML() async throws {
         let zip = Data([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])
         let transport = RecordingTransport(data: zip)
@@ -1233,12 +1291,16 @@ final class APIClientTests: XCTestCase {
 private final class RecordingTransport: HTTPTransport, @unchecked Sendable {
     var lastRequest: URLRequest?
     let data: Data
+    let status: Int
 
-    init(data: Data) { self.data = data }
+    init(data: Data, status: Int = 200) {
+        self.data = data
+        self.status = status
+    }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         lastRequest = request
-        return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }
 

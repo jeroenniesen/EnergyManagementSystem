@@ -361,7 +361,11 @@ def build_router(
     @router.get("/api/consumers")
     def get_consumers() -> dict:
         """Selected appliances + status — insight only, no start/stop."""
-        return gather_consumers(wired, ctx.settings_cache)
+        payload = gather_consumers(wired, ctx.settings_cache)
+        # An unreachable vendor gives an empty list. Keep what was last really read.
+        if payload["devices"]:
+            ctx.consumers_seen = (payload, current_time())
+        return payload
 
     @router.get("/api/appliance-tip")
     def current_appliance_tip(horizon: str | None = None) -> dict:

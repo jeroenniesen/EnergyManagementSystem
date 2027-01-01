@@ -1,9 +1,10 @@
 // Activity shares the audit route so saved links and keyboard navigation keep working.
+import { AllDevices } from "./AllDevices";
 import { type ReactNode } from "react";
 
 import { AuditView } from "./AuditView";
 import { GoLive } from "./GoLive";
-import { localized, useI18n } from "./i18n";
+import { localized, useI18n, tr } from "./i18n";
 import { AccountTokens } from "./AccountTokens";
 import { apiFetch, clearToken } from "./auth";
 import { Profile } from "./Profile";
@@ -115,6 +116,8 @@ export function UserAccount({
     <section className="manage-workspace" data-testid="user-account">
       <div className="manage-panel" data-testid="manage-panel">
         <Profile user={user} identityAuth canManage={false} />
+        <h2>{tr("Alle apparaten", "All devices")}</h2>
+        <AllDevices />
         <RemoteSection isAdmin={false} identityAuth />
         <AccountTokens />
         <button

@@ -5,6 +5,25 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Settings → My home → All devices shows everything EMS reads in one place:
+  grid meter, solar, home battery, charger, car, appliances and smart plugs.
+  Under More data you see what else a device reports, such as voltage per phase
+  or Wi-Fi signal. Also in the iPhone app.
+- Connect Shelly plugs (Gen2 and newer, such as the Plug S Gen3) directly, with
+  or without a password.
+- Switch a smart plug on and off and change its own settings, such as what it
+  does after a power cut. Off until you allow it per plug, at home as an
+  administrator. EMS never switches a plug by itself.
+- Tell EMS what a plug measures: an appliance, charging the car or solar
+  panels. A car or solar panels no longer count as an appliance.
+- Give a plug a new password or replace it and keep its history. When you
+  remove a plug you choose whether its history stays.
+- EMS now also calculates every reading through the new device model and
+  compares it with the current calculation. Nothing changes in how your battery
+  is controlled. After a week without any difference an administrator can switch
+  to the new calculation and, for example, let a smart plug measure solar. Going
+  back to 0.48.0 is not safe after you choose another device there.
+
 ## [0.48.0] - 2027-01-01
 
 - In Settings → My home → Add meter or device, connect a smart plug and

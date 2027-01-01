@@ -363,16 +363,17 @@ export function AddDevice(props: Props) {
     heat: tr("Warmtepomp of boiler", "Heat pump or boiler"),
     load: tr("Overige verbruikers", "Other loads"),
   };
+  const [brand, plugBrand] = useState<"shelly" | "homewizard">();
   async function discover() {
     searching(true);
     try {
-      const r = await apiFetch("/api/setup/discover?house=true", {
+      const r = await apiFetch("/api/setup/discover?house=true&plugs=true", {
         method: "POST",
       });
       if (!r.ok) throw Error();
       set(
         (await r.json()).devices.filter((d: Found) =>
-          ["charger", "kwh", "battery", "p1"].includes(d.kind),
+          ["charger", "kwh", "battery", "p1", "plug"].includes(d.kind),
         ),
       );
     } catch {
@@ -391,7 +392,8 @@ export function AddDevice(props: Props) {
       pick(key);
     else add(key);
   }
-  if (kind === "plug") return <SmartPlugs mode="add" close={() => pick("")} />;
+  if (kind === "plug")
+    return <SmartPlugs mode="add" platform={brand} close={() => pick("")} />;
   const hasCharger = snapshot.layout.nodes.some((n) => n.kind === "charger");
   const hasBattery = snapshot.layout.nodes.some((n) => n.kind === "battery");
   return (
@@ -446,6 +448,8 @@ export function AddDevice(props: Props) {
                   onClick={() =>
                     d.kind === "p1" && setup
                       ? (persistSetupStep("p1"), setup())
+                      : d.kind === "plug"
+                        ? (plugBrand(d.brand === "Shelly" ? "shelly" : "homewizard"), pick("plug"))
                       : select(
                           d.kind === "kwh" || d.kind === "p1"
                             ? "meter"
@@ -457,7 +461,7 @@ export function AddDevice(props: Props) {
                   <Icon
                     name={
                       d.kind === "charger"
-                        ? "car"
+                        ? "bolt"
                         : d.kind === "battery"
                           ? "battery-level"
                           : "insights"
@@ -475,8 +479,8 @@ export function AddDevice(props: Props) {
             </>
           )}
           <div className="hh-options">
-            <button type="button" className="hh-node" disabled={dirty} onClick={()=>pick("plug")}>
-              <PlugIcon/><span>Smart plug<small>HomeWizard · Matter · Home Assistant</small></span>
+            <button type="button" className="hh-node" disabled={dirty} onClick={()=>{ plugBrand(undefined); pick("plug"); }}>
+              <PlugIcon/><span>{tr("Slimme stekker", "Smart plug")}<small>Shelly · HomeWizard · Matter · Home Assistant</small></span>
             </button>
             {categories.map((c) => (
               <button

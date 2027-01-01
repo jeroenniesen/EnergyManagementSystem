@@ -21,6 +21,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ems import roles
 from ems.control.go_live import (
     GO_LIVE_STAMP_KEY,
     LIVE_WATCH_SINCE_KEY,
@@ -138,7 +139,8 @@ def stage(backup: str | Path, db_path: str) -> None:
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     [(WATCH_ONLY_KEY, "true"), (OPERATIONAL_KEY, "false")])
                 db.executemany("DELETE FROM runtime_state WHERE key = ?",
-                               [(GO_LIVE_STAMP_KEY,), (LIVE_WATCH_SINCE_KEY,)])
+                               [(GO_LIVE_STAMP_KEY,), (LIVE_WATCH_SINCE_KEY,),
+                                (roles.EVIDENCE_KEY,)])
             _keep_access(db, db_path)
         os.replace(part, target)
     except BaseException:

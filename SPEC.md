@@ -1227,4 +1227,17 @@ Each milestone is independently useful and testable.
 
 ### Appliance metering (phases 72 and 73)
 
-[Smart plugs](docs/smart-plugs.md) provide an optional read-only breakdown of recorded non-EV home load. HomeWizard v2, local Matter Server and Home Assistant share a measurement model. The collector runs independently of the control cycle. Plug readings never increase household demand, modify planner inputs or actuate a device. Previous periods follow the Insights calendar on web and iOS. Missing data, estimates and conflicting totals are distinguished from measured zero.
+[Smart plugs](docs/smart-plugs.md) provide an optional read-only breakdown of recorded non-EV home load. HomeWizard v2, Shelly (Gen2 and newer), local Matter Server and Home Assistant share a measurement model. The collector runs independently of the control cycle. Plug readings never increase household demand or modify planner inputs, unless the owner gives a plug a device role (below). EMS never switches a plug by itself. The owner can switch one by hand, at home as administrator, after allowing it for that plug (default off). Turning off needs confirmation and every command is logged. Previous periods follow the Insights calendar on web and iOS. Missing data, estimates and conflicting totals are distinguished from measured zero.
+
+### Device model and device roles
+
+Every device is described the same way: **connection → device → part → entity → setting or action**. Entity keys and units are fixed (`ems/devices.py`). Readings EMS calculates with are shown first, everything else a device reports is extra: shown, never stored and never calculated with. Unknown is never zero. The overview reads only what EMS already holds, so opening it costs no device request. Developer notes: [docs/device-model.md](docs/device-model.md).
+
+A **role** is a question EMS calculates with: grid, battery, solar and car charging. Grid and battery have exactly one source. Solar and car charging may add up several sources. If one of them is silent the total is unknown, never lower. House load is reconstructed (§4) and is not a device.
+
+Roles run in two stages (`ems/roles.py`):
+
+1. **Shadow** (default). The existing route decides. Every read is also calculated through the roles and compared exactly. A difference is recorded and restarts the proof.
+2. **Leading**. Possible only after at least seven days without a difference, covering at least 160 separate hours, one outage of a device and one restart. An administrator has to switch it on. The comparison continues for roles that keep their own meter. When the two disagree, that signal is not fresh, and for grid or charge level this means `AUTO` (§8.11).
+
+Another device for a leading role, including another address that is not provably the same meter, puts EMS in Watch only and clears the go-live stamp and watching period. The go-live checks have to pass again. Battery writes are unchanged: one writer, the same validator and guardrails.

@@ -273,6 +273,7 @@ from ems.web.plan_view import (
 )
 from ems.web.ratelimit import FixedWindowRateLimiter
 from ems.web.routes import home_journey
+from ems.web.routes import roles as roles_routes
 from ems.web.routes.accuracy import build_router as build_accuracy_router
 from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
 from ems.web.routes.auth import build_router as build_auth_router
@@ -286,6 +287,7 @@ from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
 from ems.web.routes.dashboard_refresh import build_router as build_dashboard_refresh_router
+from ems.web.routes.devices import build_router as build_devices_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -2309,6 +2311,8 @@ def create_app(
             except Exception:
                 _log.exception("remote access did not start (local control is unaffected)")
         plug_task = await plugs.start()
+        serial_task = asyncio.create_task(roles_routes.remember(
+            getattr(source, "roles", None), settings_cache, only_missing=True))
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
         from ems.runtime.maintenance import listen
         maintenance = await listen(
@@ -2324,6 +2328,9 @@ def create_app(
                 maintenance.close()
                 await maintenance.wait_closed()
             stop.set()
+            serial_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await serial_task
             if plug_task is not None:
                 plug_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -2727,6 +2734,12 @@ def create_app(
 
     def _boot_live_capable() -> bool:
         return _boot_live_devices() and _prices_kind() == "live"
+
+    async def _reset_go_live() -> None:
+        """Another device steers the numbers: the watching period and go-live start over."""
+        _live_watch_box["since"] = None
+        if override_store is not None:
+            await override_store.delete(go_live.GO_LIVE_STAMP_KEY, go_live.LIVE_WATCH_SINCE_KEY)
 
     def _go_live_readiness(now: datetime) -> go_live.GoLiveReadiness:
         reachable: bool | None = None
@@ -4269,6 +4282,7 @@ def create_app(
             # F-48 / #342: sampled days past noon that still lack an energy+finance rollup.
             "rollup_missing_count": len(rollup_gaps),
             "caught_errors": CAUGHT_ERRORS.snapshot(),
+            "device_roles": source.roles.report() if getattr(source, "roles", None) else None,
         }
 
     @app.get("/api/charge-need")
@@ -5251,7 +5265,9 @@ def create_app(
         baseline = getattr(app.state, "restart_fingerprint", None)
         if baseline is None:
             return False
-        return _restart_settings_fingerprint(settings_cache) != baseline
+        roles = getattr(source, "roles", None)
+        return (_restart_settings_fingerprint(settings_cache) != baseline
+                or bool(getattr(roles, "pending", False) or plugs.unchecked))
 
     async def _do_restart_trigger() -> None:
         """Response-attached background task: Starlette sends the 202 body, THEN awaits this. Runs
@@ -7212,6 +7228,11 @@ def create_app(
             if away_err:
                 return JSONResponse({"detail": "invalid settings",
                                      "errors": {"away.end": away_err}}, status_code=422)
+        # Another meter or battery under a leading device role is a new installation to check.
+        device_replaced = await roles_routes.replaced(
+            getattr(source, "roles", None), settings_cache, clean)
+        if device_replaced:
+            clean = {**clean, go_live.WATCH_ONLY_KEY: True}
         folder = clean.get("history.second_backup_folder")
         if folder and folder != settings_cache.get("history.second_backup_folder"):
             try:
@@ -7351,6 +7372,10 @@ def create_app(
                 return JSONResponse({"detail": "limits_changed"}, status_code=409)
         else:
             await settings_store.set_many(clean)
+        if device_replaced:
+            await _reset_go_live()
+            await roles_routes.remember(
+                getattr(source, "roles", None), {**settings_cache, **clean})
         if go_live_lift and override_store is not None:
             # Stamp the confirmed go-live; boot requires it (enforce_go_live_stamp).
             await override_store.set_many({go_live.GO_LIVE_STAMP_KEY: _now_utc().isoformat()})
@@ -7566,7 +7591,8 @@ def create_app(
     _discover_lock = asyncio.Lock()
 
     @app.post("/api/setup/discover")
-    async def post_setup_discover(request: Request, house: bool = False) -> JSONResponse:
+    async def post_setup_discover(request: Request, house: bool = False, plugs: bool = False,
+    ) -> JSONResponse:
         """Look for supported devices on the home network (onboarding). ADMIN, session only.
 
         Read-only: HomeWizard ``GET /api`` and Indevolt ``GetData`` on private /24 addresses this
@@ -7591,7 +7617,8 @@ def create_app(
             from ems import mdns
 
             result = await discovery.discover(
-                subnets, browse=mdns.browse, **({"house": True} if house else {})
+                subnets, browse=mdns.browse, **({"house": True} if house else {}),
+                **({"plugs": True} if plugs else {}),
             )
             _log.info(
                 "setup discovery: %d device(s) on %s in %d ms",
@@ -8052,6 +8079,25 @@ def create_app(
     plugs = Plugs(ctx, lambda req: auth_store is None
                   and _effective_web_token() is not None and _authorized(req))
     app.include_router(plugs.router())
+    if getattr(source, "roles", None) is not None:
+        source.roles.plugs = lambda: roles_routes.plug_watts(plugs, _now_utc())
+
+    async def _back_to_watch_only() -> None:
+        if settings_store is None:
+            raise RuntimeError("settings unavailable")
+        await settings_store.set_many({go_live.WATCH_ONLY_KEY: True})
+        settings_cache.update(effective_settings(await settings_store.all()))
+        await _reset_go_live()
+
+    plugs.in_role = lambda uid: roles_routes.in_role(getattr(source, "roles", None), uid)
+    plugs.replaced = _back_to_watch_only
+    app.include_router(roles_routes.build_router(ctx, plugs, _back_to_watch_only))
+    app.include_router(build_devices_router(
+        ctx, plugs,
+        lambda: (control_ctx.tower_cache["towers"], control_ctx.tower_cache["at"]),
+        _now_utc,
+        lambda: battery or getattr(controller, "driver", None),
+    ))
     register_vehicle_link(app, ctx, lambda req: auth_store is None
                           and _effective_web_token() is not None and _authorized(req), audit_store)
     app.include_router(build_house_router(

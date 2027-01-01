@@ -61,6 +61,8 @@ class Recorder:
         self.last_success_at: datetime | None = None
         self.last_error: str | None = None
         self.consecutive_failures = 0
+        # Last reading with the signals that really answered, for the read-only device overview.
+        self.latest: tuple[RawSample, datetime, frozenset[str]] | None = None
         # Counts readings clamped by the plausibility guard (defense-in-depth against a future
         # sensor/comms glitch) — surfaced on /api/diagnostics so an operator can SEE it happening.
         self.clamped_samples = 0
@@ -99,6 +101,7 @@ class Recorder:
             if self.clamped_samples == 1 or self.clamped_samples % 12 == 0:
                 _log.warning("implausible reading clamped (%d so far): %s",
                              self.clamped_samples, ", ".join(clamped))
+        self.latest = (raw, now, frozenset(fresh))
         assessment = assess_reconstruction(raw)
         derived = assessment.derived
         self.last_reconstruction_flags = assessment.flags

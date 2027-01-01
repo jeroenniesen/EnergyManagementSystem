@@ -107,6 +107,10 @@ def build_app(*, _startup: bool = False):
             http=http_runtime,
         )
     )
+    # Device roles (SPEC "Device roles"): calculated next to the current route on every read, and
+    # only leading after a proven week and an administrator's choice.
+    from ems import roles
+    roles.attach(source, str(db_path))
     # Narrow reason for diagnostics (operational ON but a floor blocks). Broad primary cause for
     # the Watching-only badge is computed live in /api/status (#178). Disk peek + restart_pending
     # refine this further inside create_app so a fixed-but-unreloaded yaml is not mislabeled.

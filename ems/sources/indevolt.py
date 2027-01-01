@@ -225,6 +225,7 @@ class IndevoltClusterReader:
         quiesce: DeviceQuiesce | None = None,
     ) -> None:
         self._clients = list(clients)
+        self.addresses = [c.ip for c in self._clients]
         self._cap_cache: dict[str, float] = {}
         self._role_cache: dict[str, str] = {}
         # F1: shared with the write path so device reads back off while a SetData sequence (+ settle
@@ -327,8 +328,13 @@ class IndevoltClusterReader:
             self._cache = (self._clock(), towers)
             return towers
 
-    def read_power_soc(self) -> tuple[float, float]:
-        online = [t for t in self.read_towers() if t.online and t.soc_pct is not None]
+    def read_cluster(self) -> tuple[float, float, list[TowerReading]]:
+        """Power, charge level and the tower readings they were calculated from."""
+        towers = self.read_towers()
+        online = [t for t in towers if t.online and t.soc_pct is not None]
         if not online:
             raise BatteryUnavailable("no Indevolt tower reachable")
-        return sum(t.power_w for t in online), aggregate_soc(online)
+        return sum(t.power_w for t in online), aggregate_soc(online), towers
+
+    def read_power_soc(self) -> tuple[float, float]:
+        return self.read_cluster()[:2]

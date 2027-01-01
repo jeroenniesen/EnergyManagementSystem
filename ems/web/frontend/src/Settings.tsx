@@ -1,3 +1,4 @@
+import { AllDevices } from "./AllDevices";
 import { TibberVehicle } from "./TibberVehicle";
 import { BatteryOptions } from "./BatteryOptions";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -174,6 +175,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     battery: "Thuisaccu",
     prices: "Energiecontract",
     consumers: "Apparaten",
+    devices: "Alle apparaten",
     site: "Zon & locatie",
     control: "Bediening & veiligheid",
     planner: "Planner-economie",
@@ -194,6 +196,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     battery: "Home battery",
     prices: "Energy contract",
     consumers: "Appliances",
+    devices: "All devices",
     site: "Solar & location",
     control: "Control & safety",
     planner: "Planner economics",
@@ -210,6 +213,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
 const GROUP_HINT = localized<Record<string, string>>({
   nl: {
     overview: "De laatste metingen van je batterij en meters.",
+    devices: "Alles wat EMS uitleest, met de laatste metingen.",
     diagnostics: "Controleer je batterij en de laatste meterstanden.",
     strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
     connection: "Lees je echte apparaten uit, of gebruik de ingebouwde simulator.",
@@ -237,6 +241,7 @@ const GROUP_HINT = localized<Record<string, string>>({
   },
   en: {
     overview: "Latest readings from your battery and meters.",
+    devices: "Everything EMS reads, with the latest readings.",
     diagnostics: "Check your battery and the latest meter readings.",
     strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
     connection: "Read your real devices, or run the built-in simulator.",
@@ -993,6 +998,9 @@ export function Settings({
 
   useEffect(() => {
     refreshRestartCapability();
+    // A device choice is not a setting here, but it waits for a restart as well.
+    window.addEventListener("ems:restart-needed", refreshRestartCapability);
+    return () => window.removeEventListener("ems:restart-needed", refreshRestartCapability);
   }, []);
 
   // Poll /health/live until it answers with a DIFFERENT boot_id than the one the 202 carried —
@@ -1576,6 +1584,7 @@ export function Settings({
   if (auth?.authenticated) present.add("access");
   present.add("overview");
   present.add("house");
+  present.add("devices");
   present.add("diagnostics");
   present.add("remote");
   present.add("away");
@@ -1593,7 +1602,7 @@ export function Settings({
   };
   const labels = [tr("Energie","Energy"),tr("Dagelijks","Everyday"),tr("Systeem","System")];
   const iconFor = (id:string) => ({
-    grid:"control", charger:"ev", house:"meters", delivery:"notify", "@car":"ev",
+    grid:"control", charger:"ev", house:"meters", devices:"overview", delivery:"notify", "@car":"ev",
     "@profile":"ui","@system":"diagnostics","@audit":"overview","@setup":"connection","@golive":"control"
   } as Record<string,string>)[id] ?? id;
   const q = search.trim().toLowerCase();
@@ -1646,6 +1655,7 @@ export function Settings({
       " · "+tr("Load balancing","Load balancing")+" "+(values["house.charger_load_balancing"]?tr("aan","on"):tr("uit","off")),
     meters:tr("P1 en tussenmeters","P1 and submeters"),
     house:tr("Meter of apparaat toevoegen · Peblar · illustraties","Add meter or device · Peblar · artwork"),
+    devices:tr("Metingen van accu, meters, laadpaal, auto en stekkers","Readings of battery, meters, charger, car and plugs"),
     strategy:tr("Elke nacht vol","Full every night")+" · "+(values["strategy.nightly_full"]?tr("Aan","On"):tr("Uit","Off")),
     battery:tr("Capaciteit, reserves en grenzen","Capacity, reserves and limits"),
     ev:tr("Bron van je accustand en slim laden","Battery source and smart charging"),
@@ -2024,6 +2034,7 @@ export function Settings({
                   setValues(prev => ({ ...prev, ...value }));
                   setEdited(prev => ({ ...prev, ...value }));
                 }} /></div>}
+              {active === "devices" && <AllDevices />}
               {(active === "overview" || active === "diagnostics") && (
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}
                   open={openSection} onStatus={setLiveStatus} />

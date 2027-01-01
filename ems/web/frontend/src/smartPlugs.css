@@ -135,16 +135,6 @@
   background: var(--accent-text);
   border-radius: 4px;
 }
-@container (max-width:335px) {
-  .sp-tabs {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .sp .sp-line {
-    font-size: 14px;
-    gap: 6px;
-  }
-}
-
 .sp .sp-confirm {
   display: flex;
   gap: 12px;
@@ -157,4 +147,91 @@
   flex: none;
   margin: 0;
   accent-color: var(--accent);
+}
+
+.sp {
+  text-align: left;
+}
+.sp .sp-now {
+  max-width: 55%;
+  text-align: right;
+}
+.sp .sp-line[aria-expanded="true"] > svg:last-child {
+  rotate: 90deg;
+}
+.sp .sp-warn {
+  color: var(--warn-text);
+}
+.sp .sp-danger {
+  color: var(--danger);
+}
+/* Touch keeps the hover of the last tap, so the main button may not turn grey. */
+.sp .sp-primary:hover:not(:disabled) {
+  background: var(--accent);
+  color: #082821;
+}
+/* Already inside a settings card. */
+.sp-flat {
+  padding-inline: 0;
+}
+.sp-group + .sp-group {
+  margin-top: 24px;
+}
+.sp-group h3 {
+  font-size: 1em;
+  margin-bottom: 0;
+}
+.sp .sp-state {
+  margin: 0;
+  font-weight: 600;
+}
+.sp-sum b:focus {
+  outline: none;
+}
+
+.sp-rows {
+  margin: 0 0 10px;
+}
+.sp details {
+  margin-bottom: 14px;
+}
+.sp-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.sp-rows dd {
+  margin: 0;
+  text-align: right;
+}
+.sp summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.sp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sp-actions button {
+  flex: 1;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+@container (max-width:335px) {
+  .sp-tabs {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .sp .sp-line {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .sp .sp-now {
+    max-width: 45%;
+  }
 }

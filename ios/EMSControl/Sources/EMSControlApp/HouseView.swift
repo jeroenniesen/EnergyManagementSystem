@@ -4,7 +4,7 @@ import EMSControlCore
 private let kinds = ["charger","meter","battery","solar","heat","load"]
 private func caption(_ key: String) -> String {
     switch key {
-    case "grid": goalText("P1-hoofdmeter", "P1 grid meter")
+    case "grid": goalText("Netmeter (P1)", "Grid meter (P1)")
     case "meter": goalText("Tussenmeter", "Submeter")
     case "charger": goalText("Laadpaal", "Charger")
     case "heat": goalText("Verwarming", "Heating")
@@ -31,7 +31,7 @@ private func caption(_ key: String) -> String {
 
 private func powerText(_ watts: Int?) -> String {
     guard let watts else { return "—" }
-    return (Double(watts) / 1000).formatted(.number.precision(.fractionLength(0...2))) + " kW"
+    return wattText(Double(watts))
 }
 
 private extension HouseNode {

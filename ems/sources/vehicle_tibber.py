@@ -4,11 +4,13 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
 import stat
 import tempfile
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -202,4 +204,24 @@ def observation(data, device_id):
         raise ValueError("Unexpected vehicle")
     # Never substitute the charge target, range or the charger power.
     [level] = [c for c in data["capabilities"] if c["id"] == "storage.stateOfCharge"]
-    return VehicleLevel.parse(level["value"], level["unit"], data["status"]["lastSeen"])
+    reading = VehicleLevel.parse(level["value"], level["unit"], data["status"]["lastSeen"])
+    return replace(reading, extras=_extras(data["capabilities"]))
+
+
+def _extras(capabilities):
+    """Range and charge limit as the car reports them, for the device overview only."""
+    result = []
+    for source, key, scales in (
+        ("range.remaining", "range", {"km": 1, "m": 0.001, "mi": 1.609344}),
+        ("storage.targetStateOfCharge", "charge_limit", {"%": 1, "percent": 1}),
+    ):
+        found = [c for c in capabilities if c["id"] == source]
+        if len(found) != 1 or found[0].get("unit") not in scales:
+            continue
+        try:
+            value = float(found[0]["value"]) * scales[found[0]["unit"]]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value >= 0:
+            result.append((key, value))
+    return tuple(result)

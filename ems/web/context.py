@@ -112,3 +112,5 @@ class AppContext:
     charger_snapshot: Callable[[datetime, dict], dict] | None = None
     house_layout: Layout | None = None
     house_observations: dict | None = None
+    # Last appliance list read for another screen, so the device overview need not ask again.
+    consumers_seen: tuple[dict, datetime] | None = None

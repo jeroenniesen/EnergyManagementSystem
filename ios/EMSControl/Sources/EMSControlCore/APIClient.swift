@@ -444,6 +444,17 @@ public struct APIClient: Sendable {
                                      body: JSONEncoder().encode(draft))
     }
 
+    public func deviceOverview() async throws -> DeviceOverview {
+        try await get("api/devices", as: DeviceOverview.self)
+    }
+
+    public func runPlug(_ command: PlugCommand) async throws {
+        guard !isAway, !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
+        struct Done: Decodable { let ok: Bool }
+        let _: Done = try await jsonRequest("api/settings/plugs/command", method: "POST",
+                                            body: JSONEncoder().encode(command))
+    }
+
     public func houseLayout(_ action: HouseAction? = nil, current: HouseSnapshot? = nil,
                             layout: HouseLayout? = nil) async throws -> HouseSnapshot {
         guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
@@ -873,6 +884,10 @@ public struct APIClient: Sendable {
             if request.url == url("api/settings/tibber-vehicle"),
                let issue = try? JSONDecoder().decode(VehicleLinkError.self, from: data) {
                 throw issue
+            }
+            if request.url == url("api/settings/plugs/command"),
+               let refusal = try? JSONDecoder().decode(PlugRefusal.self, from: data) {
+                throw refusal
             }
             throw APIClientError.httpStatus(response.statusCode)
         }

@@ -1,7 +1,7 @@
 """Read-only port. A vehicle reports its own state of charge, never charger energy."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
@@ -12,6 +12,8 @@ import httpx
 class VehicleLevel:
     pct: float
     reported_at: datetime
+    # Other readings of the car, already in the unit of ems.devices. Shown, never calculated with.
+    extras: tuple[tuple[str, float], ...] = field(default=(), compare=False)
 
     def __post_init__(self):
         if (

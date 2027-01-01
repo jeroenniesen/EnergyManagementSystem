@@ -234,7 +234,8 @@ def test_ha_one_outlet_two_sensors():
 def test_credential_failure_does_not_trigger_rediscovery(store, monkeypatch, caplog):
     plugs = Plugs(SimpleNamespace(store=SimpleNamespace(db_path=store.path)), lambda _: False)
     uid = store.save(VALUES, "homewizard", "one", "fake", Reading(330), NOW.timestamp())
-    plugs.addresses["one"] = "10.0.0.1"
+    addresses = plugs.adapters["homewizard"].addresses
+    addresses["one"] = "10.0.0.1"
 
     def bad_token(_):
         raise ValueError("private-error")
@@ -242,6 +243,6 @@ def test_credential_failure_does_not_trigger_rediscovery(store, monkeypatch, cap
     monkeypatch.setattr(plugs.store, "credential", bad_token)
     for _ in range(2):
         asyncio.run(plugs.sample())
-    assert uid in plugs.credential_failures and "one" in plugs.addresses
+    assert uid in plugs.credential_failures and "one" in addresses
     assert "private-error" not in caplog.text
     assert caplog.text.count("credentials could not be read") == 1

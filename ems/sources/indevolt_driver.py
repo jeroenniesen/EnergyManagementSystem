@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 
 from ems.battery_limits import DEFAULT_MIN_TARGET_SOC_PCT
 from ems.domain import CapabilityReport, PhysicalMode
@@ -173,6 +174,7 @@ class IndevoltBatteryDriver:
         self.charge_power_w = int(charge_power_w)
         self.discharge_power_w = int(discharge_power_w if discharge_power_w is not None
                                      else charge_power_w)
+        self.probed: tuple[CapabilityReport, datetime] | None = None
         self.reader = reader or IndevoltReadClient(ip, port=port, timeout=timeout)
         # The device is slow under shared load (HA + app + cluster) and intermittently times out;
         # retry a write a couple times so a transient slow response doesn't false-fail it.
@@ -214,7 +216,7 @@ class IndevoltBatteryDriver:
         else:
             max_charge = float(self.charge_power_w)
             max_discharge = float(self.discharge_power_w)
-        return CapabilityReport(
+        report = CapabilityReport(
             services=("charge", "discharge"),
             energy_mode_options=("self_consumption", "real_time_control"),
             has_standby=True,
@@ -229,6 +231,9 @@ class IndevoltBatteryDriver:
             min_power_w=float(_MIN_POWER_W),
             min_target_soc=float(_MIN_SOC),
         )
+        # For the device overview, which must never ask the battery anything itself.
+        self.probed = (report, datetime.now(UTC))
+        return report
 
     def current_mode(self) -> PhysicalMode:
         return mode_from_data(self.reader.read_keys([K_MODE, K_STATE]))

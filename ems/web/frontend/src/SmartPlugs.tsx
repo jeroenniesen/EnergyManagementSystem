@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
+import { watts } from "./power";
 import { Icon } from "./icons";
 import { pollVisible } from "./pollVisible";
 import "./smartPlugs.css";
 
 type Period = "now" | "day" | "week" | "month" | "year";
-type Platform = "homewizard" | "matter" | "ha";
+type Platform = "homewizard" | "shelly" | "matter" | "ha";
+type Purpose = "appliance" | "car" | "solar";
 type Source = {
   id: string;
   name: string;
@@ -14,6 +16,7 @@ type Source = {
   kwh: number | null;
   used: boolean;
   usable: boolean;
+  linked?: string;
 };
 type Draft = {
   id: string;
@@ -21,6 +24,8 @@ type Draft = {
   kind: string;
   room: string;
   parent: string;
+  purpose: Purpose;
+  switching: boolean;
 };
 type Device = Draft & {
   platform: Platform;
@@ -31,11 +36,13 @@ type Device = Draft & {
   partial: boolean;
   offline: boolean;
   credential_error?: boolean;
+  archived?: boolean;
   series: { label: string; value: number }[];
 };
 type Report = {
   editable: boolean;
   devices: Device[];
+  others?: Device[];
   house: number | null;
   other: number | null;
   conflict: boolean;
@@ -45,21 +52,24 @@ type Report = {
 type ResponseBody = {
   options?: Source[];
   confirm?: boolean;
+  password?: boolean;
   watts?: number | null;
   kwh?: number | null;
   id?: string;
+  restart_required?: boolean;
 };
 const names = {
   homewizard: "HomeWizard",
+  shelly: "Shelly",
   matter: "Matter",
   ha: "Home Assistant",
 };
 const changed = "ems-plugs-updated";
 const display = (n: number | null | undefined, unit = "kWh") =>
-  n == null
-    ? "—"
+  n == null || unit === "W"
+    ? watts(n)
     : n.toLocaleString(locale(), {
-        maximumFractionDigits: unit === "W" ? 0 : 2,
+        maximumFractionDigits: 2,
       }) +
       " " +
       unit;
@@ -134,17 +144,27 @@ export function SmartPlugs({
   initial = "day",
   anchor,
   close,
+  platform,
+  plug = "",
+  relinking = false,
+  done,
 }: {
-  mode?: "add" | "setup" | "today" | "insights";
+  mode?: "add" | "manage" | "setup" | "today" | "insights";
   initial?: Period;
   anchor?: string;
   close?: () => void;
+  platform?: Platform;
+  /** The plug to manage, in mode "manage". */
+  plug?: string;
+  relinking?: boolean;
+  /** Called after saving or cancelling, for a screen that only wants the wizard. */
+  done?: (message: string) => void;
 }) {
   const [period, choose] = useState<Period>(
     mode === "insights" ? initial : "now",
   );
-  const [focus, show] = useState(""),
-    [edit, editing] = useState(false);
+  const [focus, show] = useState(plug),
+    [edit, editing] = useState(mode === "manage");
   const { data, error } = useData(period, anchor);
   const [add, adding] = useState(mode === "add");
   const compact = mode === "today" || mode === "setup";
@@ -152,8 +172,14 @@ export function SmartPlugs({
   const [saved, notice] = useState("");
   const unit = period === "now" ? "W" : "kWh";
   const list = data?.devices ?? [];
-  const device = list.find((x) => x.id === focus);
+  const others = (data?.others ?? []).filter((x) => !x.archived);
+  const device = [...list, ...others].find((x) => x.id === focus);
   function finish(msg = "") {
+    if (done) {
+      if (msg) window.dispatchEvent(new Event(changed));
+      done(msg);
+      return;
+    }
     adding(false);
     editing(false);
     show("");
@@ -171,29 +197,31 @@ export function SmartPlugs({
         {error
           ? tr("Apparaten niet bereikbaar", "Appliances unavailable")
           : tr("Apparaten ophalen…", "Loading appliances…")}
-        {close && (
-          <button type="button" onClick={close}>
+        {(close || done) && (
+          <button type="button" onClick={() => finish()}>
             {tr("Terug", "Back")}
           </button>
         )}
       </div>
     );
-  if (compact && !list.length) return null;
+  if (compact && !list.length && !(mode === "setup" && others.length)) return null;
   if (add || edit)
     return (
       <div className="sp">
-        {data.editable ? (
+        {data.editable && (!edit || device) ? (
           <Wizard
             key={device?.id ?? "new"}
             data={data}
             current={edit ? device : undefined}
+            first={platform}
+            relinking={relinking}
             finish={finish}
           />
         ) : (
           <p>
             {tr(
               "Koppel thuis als beheerder met live metingen.",
-              "Pair at home as an administrator with live readings.",
+              "Link at home as an administrator with live readings.",
             )}
             <button type="button" onClick={() => finish()}>
               {tr("Terug", "Back")}
@@ -304,7 +332,9 @@ export function SmartPlugs({
                       <small>
                         {[
                           d.room,
-                          d.credential_error
+                          d.archived
+                            ? tr("Verwijderd", "Removed")
+                            : d.credential_error
                             ? tr("Toegang ontbreekt", "Access unavailable")
                             : d.offline
                               ? "Offline"
@@ -374,9 +404,9 @@ export function SmartPlugs({
                           })}
                         </p>
                       )}
-                      {data.editable && (
+                      {data.editable && !d.archived && (
                         <button type="button" onClick={() => editing(true)}>
-                          {tr("Apparaat beheren", "Manage appliance")}
+                          {tr("Stekker beheren", "Manage plug")}
                         </button>
                       )}
                     </div>
@@ -399,11 +429,35 @@ export function SmartPlugs({
           ) : (
             <p>
               {tr(
-                "Zie wat de vaatwasser of droger verbruikt met een smart plug.",
+                "Zie wat de vaatwasser of droger verbruikt met een slimme stekker.",
                 "Use a smart plug to see how much your dishwasher or dryer uses.",
               )}
             </p>
           )}
+          {data.editable &&
+            others.map((d) => (
+              <button
+                type="button"
+                className="sp-line"
+                key={d.id}
+                onClick={() => {
+                  show(d.id);
+                  editing(true);
+                }}
+              >
+                <span>
+                  <b>{d.name}</b>
+                  <small>
+                    {d.credential_error
+                      ? tr("Toegang ontbreekt", "Access unavailable")
+                      : d.purpose === "car"
+                        ? tr("Auto · telt niet mee als apparaat", "Car · not counted as an appliance")
+                        : tr("Zonnepanelen · telt niet mee als apparaat", "Solar panels · not counted as an appliance")}
+                  </small>
+                </span>
+                <Icon name="next" />
+              </button>
+            ))}
           {data.editable && mode !== "setup" && (
             <button
               type="button"
@@ -413,7 +467,7 @@ export function SmartPlugs({
                 adding(true);
               }}
             >
-              ＋ {tr("Smart plug toevoegen", "Add smart plug")}
+              ＋ {tr("Slimme stekker toevoegen", "Add smart plug")}
             </button>
           )}
           {mode === "add" && (
@@ -427,17 +481,35 @@ export function SmartPlugs({
   );
 }
 
+/** What to check when a brand gives no result. */
+function nothing(platform: Platform): string {
+  return {
+    shelly: tr("Zit de stekker in het stopcontact en staat hij in de Shelly-app op je wifi? EMS moet op hetzelfde netwerk zitten.",
+               "Is the plug powered and on your Wi-Fi in the Shelly app? EMS has to be on the same network."),
+    homewizard: tr("Zet in de HomeWizard-app de lokale API van de Energy Socket aan. EMS moet op hetzelfde netwerk zitten.",
+                   "Turn on the local API of the Energy Socket in the HomeWizard app. EMS has to be on the same network."),
+    matter: tr("Deel de stekker eerst met de Matter Server op de EMS-computer.",
+               "First share the plug with the Matter Server on the EMS computer."),
+    ha: tr("Home Assistant heeft een sensor in watt of kWh nodig die de laatste tien minuten is bijgewerkt.",
+           "Home Assistant needs a sensor in watts or kWh that was updated in the last ten minutes."),
+  }[platform];
+}
+
 function Wizard({
   data,
   current,
+  first,
+  relinking = false,
   finish,
 }: {
   data: Report;
   current?: Device;
+  first?: Platform;
+  relinking?: boolean;
   finish: (msg?: string) => void;
 }) {
-  const [step, go] = useState(current ? 4 : 0),
-    [platform, via] = useState<Platform>(current?.platform ?? "homewizard");
+  const [step, go] = useState(current && !relinking ? 4 : 0),
+    [platform, via] = useState<Platform>(current?.platform ?? first ?? "homewizard");
   const [options, set] = useState<Source[]>([]),
     [reading, read] = useState<ResponseBody>({});
   const [draft, update] = useState<Draft>({
@@ -446,24 +518,48 @@ function Wizard({
     room: current?.room ?? "",
     kind: current?.kind ?? "other",
     parent: current?.parent ?? "",
+    purpose: current?.purpose ?? "appliance",
+    switching: current?.switching ?? false,
   });
+  // Set while an existing plug gets new access or is replaced. Its name and history stay.
+  const [target, relink] = useState(relinking ? (current?.id ?? "") : "");
+  const [password, type] = useState(""),
+    [removing, remove] = useState(false);
   const [busy, wait] = useState(false),
     [error, fail] = useState(""),
     [group, select] = useState(0);
   const [distinct, confirmDistinct] = useState(false);
-  const mixed = !current && data.devices.some((d) => d.platform !== platform);
-  async function send(action: string, p = platform, id = draft.id) {
+  // With a hardware address EMS notices a double link itself. Without one, only the resident can.
+  const mixed =
+    !current && [...data.devices, ...(data.others ?? [])].some((d) => d.platform !== platform);
+  async function send(action: string, p = platform, id = draft.id, extra = {}) {
     wait(true);
     fail("");
     try {
       const r = await apiFetch("/api/settings/plugs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, platform: p, ...draft, id }),
+        body: JSON.stringify({
+          action,
+          platform: p,
+          ...draft,
+          id,
+          target,
+          ...(action === "check" ? { password } : {}),
+          ...extra,
+        }),
       });
       if (!r.ok) {
+        const code = (await r.json().catch(() => ({}))).detail;
         fail(
-          r.status === 409
+          code === "wrong_password"
+            ? tr("Dit wachtwoord klopt niet.", "That password is not correct.")
+            : code === "in_role"
+              ? tr(
+                  "EMS rekent met deze stekker. Kies eerst een andere bron bij Alle apparaten.",
+                  "EMS calculates with this plug. First choose another source under All devices.",
+                )
+            : r.status === 409
             ? tr(
                 "Controleer de stekker opnieuw. Deze keuze is verlopen of al gekoppeld.",
                 "Check again. This choice expired or was linked already.",
@@ -481,19 +577,27 @@ function Wizard({
         return;
       }
       const result: ResponseBody = await r.json();
-      if (action === "discover") {
+      if (result.restart_required) window.dispatchEvent(new Event("ems:restart-needed"));
+      if (action === "discover" || result.options) {
+        type("");
         confirmDistinct(false);
         set(result.options ?? []);
         go(1);
       } else if (action === "check") {
         update({ ...draft, id });
         read(result);
+        if (!result.password) type("");
         go(2);
       } else
         finish(
           action === "remove"
             ? tr("Stekker verwijderd", "Plug removed")
-            : draft.name + tr(" · Opgeslagen", " · Saved"),
+            : result.restart_required
+              ? tr(
+                  "Gekoppeld. Herstart EMS. Daarna kijkt EMS alleen mee tot je opnieuw live gaat.",
+                  "Linked. Restart EMS. After that EMS only watches until you go live again.",
+                )
+              : draft.name + tr(" · Opgeslagen", " · Saved"),
         );
     } catch {
       fail(tr("Geen verbinding met EMS.", "Unable to reach EMS."));
@@ -501,12 +605,22 @@ function Wizard({
       wait(false);
     }
   }
+  const replacing = !!target;
+  // A new step replaces the button that had the focus, and can start above the visible part.
+  const top = useRef<HTMLElement>(null),
+    seen = useRef(-1);
+  useEffect(() => {
+    if (seen.current !== -1 || current) top.current?.focus();
+    seen.current = step;
+  }, [step]);
   return (
     <fieldset disabled={busy} className="sp-form">
       <div className="sp-sum">
-        <b>
-          {current
-            ? tr("Beheren", "Manage")
+        <b ref={top} tabIndex={-1}>
+          {replacing
+            ? tr("Opnieuw koppelen: ", "Link again: ") + current?.name
+            : current
+            ? current.name + tr(" beheren", ": manage")
             : tr("Stap ", "Step ") + (step + 1) + " / 5"}
         </b>
         <button type="button" onClick={() => finish()}>
@@ -516,7 +630,7 @@ function Wizard({
       {step === 0 && (
         <>
           <h3>{tr("Hoe wil je verbinden?", "How do you want to connect?")}</h3>
-          {(["homewizard", "matter", "ha"] as Platform[]).map((p, i) => (
+          {(["shelly", "homewizard", "matter", "ha"] as Platform[]).map((p, i) => (
             <button
               className="sp-line"
               type="button"
@@ -532,6 +646,10 @@ function Wizard({
                 <small>
                   {
                     [
+                      tr(
+                        "Gen2 en nieuwer, zoals de Plug S Gen3",
+                        "Gen2 and newer, such as the Plug S Gen3",
+                      ),
                       tr(
                         "Energy Socket op je thuisnetwerk",
                         "Energy Socket on your network",
@@ -553,8 +671,8 @@ function Wizard({
           ))}
           <small>
             {tr(
-              "EMS meet alleen. Kies één bron per stekker.",
-              "EMS only measures. Choose one source per plug.",
+              "EMS schakelt nooit zelf. Kies één bron per stekker.",
+              "EMS never switches by itself. Choose one source per plug.",
             )}
           </small>
         </>
@@ -563,28 +681,37 @@ function Wizard({
         <>
           <h3>{names[platform]}</h3>
           {!options.length && (
-            <p>{tr("Geen stekkers gevonden.", "No plugs found.")}</p>
+            <>
+              <p>{tr("Geen stekkers gevonden.", "No plugs found.")}</p>
+              <small>{nothing(platform)}</small>
+            </>
           )}
           {options.map((o) => (
             <button
               type="button"
               className="sp-line"
               key={o.id}
-              disabled={o.used || !o.usable}
+              disabled={
+                !o.usable || (o.linked ? o.linked !== target : o.used)
+              }
               onClick={() => void send("check", platform, o.id)}
             >
               <span>
                 <b>{o.name}</b>
                 <small>
-                  {o.used
-                    ? tr("Al gekoppeld", "Already paired")
+                  {o.linked && o.linked === target
+                    ? tr("Deze stekker", "This plug")
+                    : o.used
+                    ? tr("Al gekoppeld", "Already linked")
                     : !o.usable
                       ? tr("Geen energiemeting", "No energy readings")
                       : o.watts != null
                         ? display(o.watts, "W")
                         : o.kwh != null
                           ? display(o.kwh)
-                          : tr("Toegang vragen", "Request access")}
+                          : platform === "shelly"
+                            ? tr("Wachtwoord nodig", "Password needed")
+                            : tr("Toegang vragen", "Request access")}
                 </small>
               </span>
               <Icon name="next" />
@@ -598,7 +725,29 @@ function Wizard({
       {step === 2 && (
         <>
           <h3>{options.find((o) => o.id === draft.id)?.name}</h3>
-          {reading.confirm ? (
+          {reading.password ? (
+            <form
+              className="sp-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send("check");
+              }}
+            >
+              <label>
+                {tr("Wachtwoord uit de Shelly-app", "Password from the Shelly app")}
+                <input
+                  type="password"
+                  autoComplete="off"
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => type(e.target.value)}
+                />
+              </label>
+              <button className="sp-primary" type="submit" disabled={!password}>
+                {tr("Verbinden", "Connect")}
+              </button>
+            </form>
+          ) : reading.confirm ? (
             <>
               <p>
                 {tr(
@@ -616,18 +765,23 @@ function Wizard({
             </>
           ) : (
             <>
-              <p>
-                {reading.watts != null && display(reading.watts, "W")}{" "}
-                {reading.kwh != null
-                  ? " · " + tr("Teller ", "Meter ") + display(reading.kwh)
-                  : tr(" · kWh wordt geschat", " · kWh is estimated")}
-              </p>
+              <p>{tr("De verbinding werkt. De stekker meet nu:", "The connection works. The plug now reads:")}</p>
+              <dl className="sp-rows">
+                <div><dt>{tr("Vermogen", "Power")}</dt><dd>{display(reading.watts, "W")}</dd></div>
+                <div>
+                  <dt>{tr("Meterstand", "Meter reading")}</dt>
+                  <dd>{reading.kwh != null ? display(reading.kwh)
+                    : tr("geschat uit vermogen", "estimated from power")}</dd>
+                </div>
+              </dl>
               <button
                 type="button"
                 className="sp-primary"
-                onClick={() => go(3)}
+                onClick={() => (replacing ? void send("relink") : go(3))}
               >
-                {tr("Kies het apparaat", "Choose appliance")}
+                {replacing
+                  ? tr("Koppelen en geschiedenis houden", "Link and keep history")
+                  : tr("Kies het apparaat", "Choose appliance")}
               </button>
             </>
           )}
@@ -636,6 +790,24 @@ function Wizard({
       {step === 3 && (
         <>
           <h3>{tr("Wat is er aangesloten?", "What is plugged in?")}</h3>
+          {([
+            ["solar", tr("Zonnepanelen", "Solar panels")],
+            ["car", tr("Auto", "Car")],
+          ] as [Purpose, string][]).map(([purpose, name]) => (
+            <button
+              type="button"
+              className="sp-line"
+              key={purpose}
+              onClick={() => {
+                update({ ...draft, kind: "other", name, purpose });
+                go(4);
+              }}
+            >
+              {name}
+              <Icon name="next" />
+            </button>
+          ))}
+          <b>{tr("Of een apparaat", "Or an appliance")}</b>
           <div className="sp-grid">
             {[
               tr("Keuken", "Kitchen"),
@@ -664,6 +836,7 @@ function Wizard({
                   update({
                     ...draft,
                     kind: k.id,
+                    purpose: "appliance",
                     name: k.id === "other" ? "" : tr(k.nl, k.en),
                   });
                   go(4);
@@ -679,7 +852,7 @@ function Wizard({
         <>
           {(["name", "room"] as const).map((f) => (
             <label key={f}>
-              {f === "name" ? tr("Naam", "Name") : tr("Ruimte", "Room")}
+              {f === "name" ? tr("Naam", "Name") : tr("Ruimte (mag leeg blijven)", "Room (optional)")}
               <input
                 value={draft[f]}
                 maxLength={40}
@@ -687,9 +860,31 @@ function Wizard({
               />
             </label>
           ))}
+          <label>
+            {tr("Wat meet deze stekker?", "What does this plug measure?")}
+            <select
+              value={draft.purpose}
+              onChange={(e) => update({ ...draft, purpose: e.target.value as Purpose })}
+            >
+              <option value="appliance">{tr("Een apparaat", "An appliance")}</option>
+              <option value="car">{tr("Het laden van de auto", "Charging the car")}</option>
+              <option value="solar">{tr("Zonnepanelen", "Solar panels")}</option>
+            </select>
+          </label>
+          <label className="sp-confirm">
+            <input
+              type="checkbox"
+              checked={draft.switching}
+              onChange={(e) => update({ ...draft, switching: e.target.checked })}
+            />
+            {tr(
+              "In EMS aan en uit kunnen zetten",
+              "Allow switching on and off in EMS",
+            )}
+          </label>
           {!!data.parents.length && (
             <label>
-              {tr("Waar wordt dit al gemeten?", "Already measured by")}
+              {tr("Gemeten door", "Measured by")}
               <select
                 value={draft.parent}
                 onChange={(e) => update({ ...draft, parent: e.target.value })}
@@ -718,12 +913,11 @@ function Wizard({
               )}
             </label>
           )}
-          <small>
-            {tr(
-              "De meting telt één keer mee in het huisverbruik.",
-              "This reading counts once in home use.",
-            )}
-          </small>
+          {draft.purpose !== "appliance" && (
+            <small>
+              {tr("Telt niet mee in Verbruik per apparaat.", "Does not count in Appliance usage.")}
+            </small>
+          )}
           <button
             className="sp-primary"
             type="button"
@@ -732,49 +926,62 @@ function Wizard({
           >
             {tr("Opslaan", "Save")}
           </button>
-          {current && (
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    tr(
-                      "Stekker en meetgeschiedenis verwijderen?",
-                      "Remove plug and measurement history?",
-                    ),
-                  )
-                )
-                  void send("remove");
-              }}
-            >
-              {tr("Verwijderen", "Remove")}
-            </button>
+          {current && !removing && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  relink(current.id);
+                  go(0);
+                }}
+              >
+                {tr("Opnieuw koppelen of vervangen", "Link again or replace")}
+              </button>
+              <button type="button" onClick={() => remove(true)}>
+                {tr("Verwijderen", "Remove")}
+              </button>
+            </>
+          )}
+          {current && removing && (
+            <div role="group" aria-label={tr("Verwijderen", "Remove")} className="sp-form">
+              <b>{tr("Wat doen we met de meetgeschiedenis?", "What about the measurement history?")}</b>
+              <button type="button" onClick={() => void send("remove", platform, current.id, { keep_history: true })}>
+                {tr("Stekker weg, geschiedenis houden", "Remove plug, keep history")}
+              </button>
+              <button type="button" className="sp-danger" onClick={() => void send("remove", platform, current.id)}>
+                {tr("Alles verwijderen", "Remove everything")}
+              </button>
+              <button type="button" onClick={() => remove(false)}>
+                {tr("Toch niet", "Never mind")}
+              </button>
+            </div>
           )}
         </>
       )}
       {busy && <p role="status">{tr("Even geduld…", "One moment…")}</p>}
       {error && (
-        <p role="alert">
+        <p role="alert" className="sp-warn">
           {error}{" "}
           {step === 0 &&
             (platform === "matter"
               ? tr(
-                  "Deel je stekker eerst met Matter Server op de EMS-host.",
-                  "First share your plug with Matter Server on the EMS host.",
+                  "Deel de stekker eerst met de Matter Server op de EMS-computer.",
+                  "First share the plug with the Matter Server on the EMS computer.",
                 )
               : platform === "ha"
                 ? tr(
-                    "Koppel Home Assistant onder Apparaten.",
-                    "Link Home Assistant under Appliances.",
+                    "Koppel Home Assistant bij Slimme apparaten.",
+                    "Link Home Assistant under Smart appliances.",
                   )
                 : "")}
         </p>
       )}
-      {step > 0 && !current && (
+      {step > 0 && (!current || replacing) && (
         <button
           type="button"
           onClick={() => {
             fail("");
+            type("");
             go(step - 1);
           }}
         >
