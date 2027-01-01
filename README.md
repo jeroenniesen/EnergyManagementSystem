@@ -37,12 +37,24 @@ for your account (`loginctl enable-linger "$USER"`, subject to your administrato
 ```bash
 git clone https://github.com/jeroenniesen/EnergyManagementSystem.git
 cd EnergyManagementSystem
-git checkout "$(git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1)"  # latest release; skip for main
+# Choose a published version on GitHub Releases. A git tag alone may still be pending.
+git checkout --detach vX.Y.Z  # replace with that version
 ./scripts/install.sh        # auto-start for macOS/Linux
 ./scripts/install.sh --foreground  # run in this terminal, no service
 # or: make install / make dev
 ```
 </details>
+
+### Isolated deployment pilots
+
+Start with the [Dutch Mac mini installation and test guide](docs/mac-mini-pilot.md) to try the container alongside an existing EMS installation.
+
+See [managed containers](docs/managed-container.md) for the watch-only Mac and Linux
+pilot, [signed updates](docs/container-updates.md) for version selection and rollback,
+[local recovery](docs/container-recovery.md) for encrypted export and test restores,
+and [EMS Supervisor](docs/supervisor.md) for the opt-in native macOS handover.
+Existing installations stay on their current launcher. A native pilot must return to
+the original launcher before an in-place upgrade.
 
 ### Upgrading
 
@@ -57,8 +69,9 @@ curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem
 # wait a week first:    ./scripts/upgrade.sh --channel quiet   (--channel direct: newest at once)
 ```
 
-`upgrade.sh` **backs up** `config.yaml` (and any `*.local.yaml` / `secrets.yaml`) under
-`ems/data/upgrade-backups/<timestamp>/`, updates the code to the newest `vX.Y.Z` release tag
+`upgrade.sh` first checks for a published release. If verification fails it leaves
+the installation in place. It **backs up** `config.yaml` (and any `*.local.yaml` / `secrets.yaml`) under
+`ems/data/upgrade-backups/<timestamp>/`, updates the code to the selected published `vX.Y.Z` release
 (git checkout, or a release tarball without git; never backwards),
 **restores your operator `config.yaml`**, verifies live arming keys did not drift back to the
 tracked `mock` / `dry_run: true` starter, then rebuilds and restarts the LaunchAgent or

@@ -45,3 +45,8 @@ docs/
 .worktrees/
 .tools/
 *.png
+
+# Local pilot identity material
+**/secrets/
+**/*.p8
+**/*.sqlite*

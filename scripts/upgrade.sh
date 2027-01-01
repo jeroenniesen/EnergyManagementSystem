@@ -2,7 +2,7 @@
 #
 # Upgrade a RUNNING install to the latest release — preserving operator configuration.
 #
-# By default this installs the newest tagged release (vMAJOR.MINOR.PATCH, see docs/releasing.md),
+# By default this installs the newest eligible published release (vMAJOR.MINOR.PATCH, see docs/releasing.md),
 # not whatever is on main. Follow main instead with --branch main, or pin a release with --ref.
 #
 #   curl -fsSL https://raw.githubusercontent.com/jeroenniesen/EnergyManagementSystem/main/scripts/upgrade.sh | bash
@@ -50,6 +50,13 @@
 # Smoke:  ./scripts/upgrade.sh --dry-run
 # Tests:  uv run pytest ems/tests/test_upgrade_preserve.py
 set -euo pipefail
+
+# The managed agent owns the Core lifecycle until the original service is restored.
+if [ "$(uname -s)" = Darwin ] && grep -q 'supervisor[.]pyz' \
+  "$HOME/Library/LaunchAgents/com.jeroenniesen.ems.plist" 2>/dev/null; then
+  echo "Managed by EMS Supervisor. See docs/supervisor.md before changing this service." >&2
+  exit 1
+fi
 
 REPO_URL="${EMS_REPO_URL:-https://github.com/jeroenniesen/EnergyManagementSystem}"
 RELEASES_API="${EMS_RELEASES_API:-https://api.github.com/repos/jeroenniesen/EnergyManagementSystem/releases}"
@@ -362,6 +369,13 @@ run_install() {
   fi
 }
 
+remember_channel() {
+  if [ -n "$CHANNEL_GIVEN" ]; then
+    mkdir -p "$DATA_DIR"
+    printf '%s\n' "$CHANNEL" > "$CHANNEL_FILE"
+  fi
+}
+
 backup_files() {
   mkdir -p "$BACKUP_DIR"
   chmod 700 "$BACKUP_DIR"  # config, tokens and the whole history
@@ -414,9 +428,7 @@ backup_files() {
     echo "data_dir_created=1" >> "$manifest"
   fi
 
-  if [ -n "$CHANNEL_GIVEN" ]; then
-    printf '%s\n' "$CHANNEL" > "$CHANNEL_FILE"
-  fi
+  remember_channel
   backup_database
   backup_code
 
@@ -431,8 +443,8 @@ if [ "$DRY_RUN" = 1 ]; then
   [ -f "$CONFIG" ] && run_preserve snapshot "$CONFIG" || true
   if [ -d "$TARGET/.git" ] && command -v git >/dev/null 2>&1; then
     case "$MODE" in
-      release) say "Would: git fetch --tags + check out the newest vX.Y.Z release tag (config.yaml side-stepped then restored; falls back to origin/main when no release exists)" ;;
-      tag)     say "Would: git fetch --tags + check out release $REF (config.yaml side-stepped then restored)" ;;
+      release) say "Would: check the published stable release and its origin/main ancestry" ;;
+      tag)     say "Would: check the publication and ancestry of release $REF (config.yaml side-stepped then restored)" ;;
       *)       say "Would: git fetch + ff-only merge of origin/${BRANCH} (config.yaml side-stepped then restored)" ;;
     esac
     # Tracked dirty only (--untracked-files=no): never treat ems/data as blocking.
@@ -454,6 +466,80 @@ if [ "$DRY_RUN" = 1 ]; then
   fi
   ok "Dry-run complete — no changes made"
   exit 0
+fi
+
+# Git tags can predate publication (including the relay-first reservation).
+# Resolve once, before touching the service, config, channel file or backups.
+# True when release tag $1 is older than $2.
+older_release() {
+  local a="${1#v}" b="${2#v}"
+  [ "$a" != "$b" ] || return 1
+  if [ "${a%%-*}" = "${b%%-*}" ]; then
+    # 1.2.0-rc.1 comes before 1.2.0; two pre-releases of the same version are not compared.
+    [ "$a" != "${a%%-*}" ] && [ "$b" = "${b%%-*}" ]
+    return
+  fi
+  [ "$(printf '%s\n%s\n' "${a%%-*}" "${b%%-*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${a%%-*}" ]
+}
+
+published_release() {
+  local url="$RELEASES_API/latest"
+  if [ "$MODE" = tag ]; then
+    url="$RELEASES_API/tags/$REF"
+  elif [ "$CHANNEL" = quiet ]; then
+    url="$RELEASES_API?per_page=100"
+  fi
+  curl -fsSL --connect-timeout 10 --max-time 40 "$url" | run_python -c '
+import json, re, sys
+from datetime import datetime, timedelta, timezone
+ref, channel, days = sys.argv[1:]
+data = json.load(sys.stdin)
+many = not ref and channel == "quiet"
+if not isinstance(data, list if many else dict):
+    sys.exit("Invalid release metadata")
+before = datetime.now(timezone.utc) - timedelta(days=int(days) if many else 0)
+tags = []
+for r in data if many else [data]:
+    tag = r["tag_name"]
+    if r["draft"] is not False or not r["published_at"]:
+        continue
+    if ref:
+        if tag != ref:
+            continue
+    elif r["prerelease"] is not False or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        continue
+    if datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")) <= before:
+        tags.append(tag)
+if not many and not tags:
+    sys.exit("Release is not published")
+print(tags[0] if ref else max(tags, key=lambda t: [int(p) for p in t[1:].split(".")], default=""))
+' "$REF" "$CHANNEL" "$QUIET_DAYS"
+}
+
+if [ "$MODE" != branch ]; then
+  RELEASE_TAG="$(published_release)" || die "Cannot verify a published release. Keeping the current installation."
+  if [ -z "$RELEASE_TAG" ]; then
+    remember_channel
+    ok "No eligible release on the quiet channel. Keeping the current installation."
+    exit 0
+  fi
+  if [ -d "$TARGET/.git" ] && command -v git >/dev/null 2>&1; then
+    git fetch --no-tags origin "refs/heads/main:refs/remotes/origin/main" \
+      "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+    RELEASE_COMMIT="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+    git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/main \
+      || die "Release $RELEASE_TAG is not on main."
+    if [ "$MODE" = release ] && ! git merge-base --is-ancestor "$RELEASE_COMMIT" HEAD; then
+      installed_tags="$(git tag --points-at HEAD)"
+      while IFS= read -r installed; do
+        if is_version_tag "$installed" && older_release "$RELEASE_TAG" "$installed"; then
+          remember_channel
+          ok "Already on a newer version than $RELEASE_TAG. Keeping the current installation."
+          exit 0
+        fi
+      done <<<"$installed_tags"
+    fi
+  fi
 fi
 
 backup_files
@@ -621,41 +707,10 @@ restore_dirty_tree_after_merge() {
   fi
 }
 
-# Newest stable release tag known locally (after a fetch --tags); empty when there is none.
-latest_local_release_tag() {
-  git tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
-}
-
-# Newest stable release from GitHub (for installs without git, and for the quiet channel: a tag does
-# not tell when its release came out). Quiet: from the list of releases. Direct: follow the /releases/latest
-# redirect, which needs no API token and no JSON parser. Empty when no release is published.
-latest_remote_release_tag() {
-  local url tag
-  if [ "$CHANNEL" = "quiet" ]; then
-    curl -fsSL "$RELEASES_API?per_page=100" 2>/dev/null | run_python -c 'import json, re, sys
-from datetime import datetime, timedelta, timezone
-before = datetime.now(timezone.utc) - timedelta(days=int(sys.argv[1]))
-tags = [
-    r["tag_name"] for r in json.load(sys.stdin)
-    if not r["draft"] and not r["prerelease"]
-    and re.fullmatch(r"v\d+\.\d+\.\d+", r["tag_name"])
-    and datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")) <= before
-]
-print(max(tags, key=lambda t: [int(p) for p in t[1:].split(".")], default=""))' "$QUIET_DAYS" 2>/dev/null || true
-    return 0
-  fi
-  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest" 2>/dev/null || true)"
-  tag="${url##*/tag/}"
-  if [ "$tag" != "$url" ] && is_version_tag "$tag"; then
-    printf '%s\n' "$tag"
-  fi
-}
-
 update_via_git_tag() {
   local tag="$1"
   local target_sha head_sha
-  target_sha="$(git rev-parse "refs/tags/${tag}^{commit}")"
+  target_sha="$RELEASE_COMMIT"
   head_sha="$(git rev-parse HEAD)"
   if [ "$target_sha" = "$head_sha" ]; then
     ok "Already on ${tag} — rebuilding only"
@@ -674,12 +729,12 @@ update_via_git_tag() {
     git checkout HEAD -- config.yaml
   fi
   stash_or_backup_dirty_tree
-  if git show "${tag}:config.yaml" >/dev/null 2>&1; then
-    git checkout "$tag" -- config.yaml
+  if git show "${target_sha}:config.yaml" >/dev/null 2>&1; then
+    git checkout "$target_sha" -- config.yaml
   fi
 
   say "Checking out release ${tag}..."
-  if ! git checkout --quiet --detach "$tag"; then
+  if ! git checkout --quiet --detach "$target_sha"; then
     restore_operator_config
     die "git checkout ${tag} failed. Resolve manually, then re-run. Your config backup is at:
     $BACKUP_DIR/config.yaml
@@ -697,27 +752,8 @@ update_via_git_tag() {
 
 update_via_git() {
   if [ "$MODE" != "branch" ]; then
-    say "Fetching release tags..."
-    git fetch --tags --force origin
-    local tag="$REF"
-    if [ "$MODE" = "release" ]; then
-      if [ "$CHANNEL" = "quiet" ]; then
-        tag="$(latest_remote_release_tag)"
-      else
-        tag="$(latest_local_release_tag)"
-      fi
-    fi
-    if [ -z "$tag" ] && [ "$CHANNEL" = "quiet" ]; then
-      ok "No release has been out for $QUIET_DAYS days yet, or the list could not be read: rebuilding only"
-      return 0
-    fi
-    if [ -n "$tag" ]; then
-      git rev-parse -q --verify "refs/tags/${tag}" >/dev/null \
-        || die "Release ${tag} not found. See $REPO_URL/releases"
-      update_via_git_tag "$tag"
-      return 0
-    fi
-    warn "No release has been published yet — following origin/${BRANCH} instead"
+    update_via_git_tag "$RELEASE_TAG"
+    return 0
   fi
   # Brace ${BRANCH}: under set -u, macOS bash can treat unbraced $BRANCH + U+2026
   # ellipsis glued to the name as an unbound parameter. Keep the ellipsis literal.
@@ -772,18 +808,6 @@ update_via_git() {
   restore_dirty_tree_after_merge
 }
 
-# True when release tag $1 is older than $2.
-older_release() {
-  local a="${1#v}" b="${2#v}"
-  [ "$a" != "$b" ] || return 1
-  if [ "${a%%-*}" = "${b%%-*}" ]; then
-    # 1.2.0-rc.1 comes before 1.2.0; two pre-releases of the same version are not compared.
-    [ "$a" != "${a%%-*}" ] && [ "$b" = "${b%%-*}" ]
-    return
-  fi
-  [ "$(printf '%s\n%s\n' "${a%%-*}" "${b%%-*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${a%%-*}" ]
-}
-
 # Download the package that belongs to a release and check it against its SHA256SUMS.
 download_release() {
   local tag="$1" dest="$2" file="ems-$1.tar.gz" base="$REPO_URL/releases/download/$1" want got
@@ -806,14 +830,8 @@ download_release() {
 
 update_via_tarball() {
   local tag="" work tmp
-  if [ "$MODE" = "tag" ]; then
-    tag="$REF"
-  elif [ "$MODE" = "release" ]; then
-    tag="$(latest_remote_release_tag)"
-    if [ -z "$tag" ] && [ "$CHANNEL" = "quiet" ]; then
-      ok "No release has been out for $QUIET_DAYS days yet, or the list could not be read: rebuilding only"
-      return 0
-    fi
+  if [ "$MODE" != branch ]; then tag="$RELEASE_TAG"; fi
+  if [ "$MODE" = release ]; then
     if [ -n "$tag" ] && [ -f "$TARGET/RELEASE" ] \
        && older_release "$tag" "$(tr -d '[:space:]' < "$TARGET/RELEASE")"; then
       warn "This install is already newer than ${tag}: keeping its code"
@@ -825,9 +843,6 @@ update_via_tarball() {
   if [ -n "$tag" ]; then
     download_release "$tag" "$work"
   else
-    if [ "$MODE" = "release" ]; then
-      warn "No release has been published yet — downloading ${BRANCH} instead"
-    fi
     say "Downloading ${BRANCH} (git unavailable)..."
     mkdir "$tmp"
     curl -fsSL "$REPO_URL/archive/refs/heads/${BRANCH}.tar.gz" | tar -xz -C "$tmp" --strip-components=1

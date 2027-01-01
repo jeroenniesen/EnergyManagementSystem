@@ -1424,3 +1424,18 @@ def test_restart_safe_auto_reject_sets_unconfirmed_and_dedupes_audit():
     assert controller.last_command_unconfirmed is True
     assert first[0]["detail"]["outcome"] == "unconfirmed"
     assert again == []
+
+def test_detached_supervisor_cannot_relaunch(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("EMS_SUPERVISED", "1")
+    db = str(tmp_path / "ems.sqlite")
+    _seed_user(db, "admin", "pw12345678", "admin")
+    app = _full_app(db)
+    with TestClient(app) as c:
+        app.state.supervisor = SimpleNamespace(status=lambda: "detached")
+        app.state.request_restart = lambda: pytest.fail("must not stop Core")
+        h = _login(c, "admin", "pw12345678")
+        assert not c.get("/api/auth/me", headers=h).json()["restart_available"]["available"]
+        assert c.post("/api/system/restart", headers=h, json={}).status_code == 409
+        assert c.get("/api/diagnostics", headers=h).json()["supervisor"] == "detached"

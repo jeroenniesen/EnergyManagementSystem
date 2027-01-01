@@ -42,6 +42,13 @@ jobs:
       - name: Type check (mypy)
         run: uv run mypy
 
+      - name: Verify isolated update trust chain
+        run: |
+          verifier="$RUNNER_TEMP/ems-verifier"
+          uv venv --python 3.12 "$verifier"
+          uv pip install --python "$verifier/bin/python" --require-hashes -r tools/updates/requirements.txt
+          "$verifier/bin/python" -m unittest discover -s tools/updates
+
       - name: Test (pytest)
         run: uv run pytest ems/tests -m "not slow"
 

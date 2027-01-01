@@ -12,6 +12,7 @@ RUN cd ems/web/frontend && npm run build
 
 # Stage 2 — lean Python 3.12 runtime serving the API + the built SPA (no runtime CDN).
 FROM python:3.12-slim
+LABEL org.ems.core.protocol="1" org.ems.update="1" org.ems.trial="full-1"
 WORKDIR /app
 
 # Official static-binary install method (no pip/pipx bootstrap needed). Pinned — not :latest —
@@ -23,11 +24,12 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.25 /uv /usr/local/bin/uv
 # (--frozen) and without the dev group (pytest/ruff). All runtime deps ship prebuilt wheels for
 # manylinux/amd64+arm64 (checked against uv.lock), so no compiler toolchain is needed here.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY ems ./ems
 COPY config.yaml ./config.yaml
 COPY scripts ./scripts
+RUN uv sync --frozen --no-dev && install -d -o 65532 -g 65532 -m 0700 /var/lib/ems
 COPY --from=frontend /app/ems/web/static/dist ./ems/web/static/dist
 
 ENV PATH="/app/.venv/bin:$PATH"

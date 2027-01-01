@@ -4,6 +4,7 @@ name: iOS
 # runner. Kept in its own workflow file (rather than a job with an `if:`)
 # so the paths filter applies at trigger time, not job-skip time.
 on:
+  workflow_call:
   pull_request:
     paths:
       - "ios/**"
@@ -14,7 +15,7 @@ on:
       - "ios/**"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ios-checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -32,6 +32,10 @@ on:
       ref:
         type: string
         required: true
+      reserved_sha:
+        type: string
+        required: false
+        default: ""
 
 # One rollout at a time; never cancel one halfway (the VM finishes its own update anyway).
 concurrency:
@@ -60,26 +64,32 @@ jobs:
       ref: ${{ steps.ref.outputs.ref }}
       commit: ${{ steps.image.outputs.commit }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
       - name: Release to deploy
         id: ref
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_REF: ${{ inputs.ref }}
+          RESERVED: ${{ inputs.reserved_sha }}
         run: |
           set -euo pipefail
-          ref="$INPUT_REF"
-          if [ -z "$ref" ]; then
-            ref=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)
-            [ -n "$ref" ] || { echo "::error::no published release yet; run Release first"; exit 1; }
+          if [ -n "$RESERVED" ]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$GITHUB_SHA" = "$RESERVED"
+            test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
+            resolved=$(bash scripts/release-guard.sh reserved "$INPUT_REF" "$RESERVED")
+          elif [ -n "$INPUT_REF" ]; then
+            resolved=$(bash scripts/release-guard.sh published "$INPUT_REF")
+          else
+            resolved=$(bash scripts/release-guard.sh latest)
           fi
-          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$ref is not a stable release tag vX.Y.Z"; exit 1; }
+          read -r ref sha <<<"$resolved"
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git checkout --quiet --detach "$sha"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "Deploying the relay of $ref"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.ref.outputs.ref }}
-          fetch-depth: 0
 
       - name: The release's relay image passed relay-image.yml on main
         id: image
@@ -89,7 +99,7 @@ jobs:
           set -euo pipefail
           commit=$(git log -1 --format=%H HEAD -- relay .github/workflows/relay-image.yml)
           [ -n "$commit" ] || { echo "::error::no relay commit in this release"; exit 1; }
-          ok=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/relay-image.yml/runs?head_sha=${commit}&event=push&status=success&per_page=1" --jq .total_count)
+          ok=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/relay-image.yml/runs?head_sha=${commit}&branch=main&event=push&status=success&per_page=1" --jq .total_count)
           if [ "$ok" = 0 ]; then
             echo "::error::relay-image.yml has no successful main run for ${commit}: that image was not built, scanned and tested. Fix main and release a patch."
             exit 1
@@ -101,7 +111,7 @@ jobs:
     name: Promote and roll out on the relay VM
     needs: preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     # Environment-scoped: only this job can get an Azure token (federated credential subject
     # repo:<owner>/<repo>:environment:relay-production) or move :stable. Restrict the environment
     # to `main` and tags `v*`.
@@ -116,13 +126,14 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      HOST: ${{ vars.RELAY_UPTIME_HOST }}
       REF: ${{ needs.preflight.outputs.ref }}
       COMMIT: ${{ needs.preflight.outputs.commit }}
     steps:
       - name: Check environment variables
         run: |
           missing=""
-          for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+          for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID HOST; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
@@ -142,18 +153,6 @@ jobs:
         with:
           cosign-release: v3.1.6   # same version the relay host verifies with
 
-      - name: Verify the image as the relay host will, then promote it to stable
-        id: promote
-        run: |
-          set -euo pipefail
-          digest=$(docker buildx imagetools inspect "${IMAGE}:sha-${COMMIT}" --format '{{json .Manifest}}' | jq -r .digest)
-          case "$digest" in sha256:*) ;; *) echo "::error::cannot resolve ${IMAGE}:sha-${COMMIT}"; exit 1 ;; esac
-          cosign verify "${IMAGE}@${digest}" --certificate-identity "$SIGNER" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          docker buildx imagetools create -t "${IMAGE}:stable" "${IMAGE}@${digest}"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo ":stable -> ${IMAGE}@${digest} (sha-${COMMIT:0:7}, $REF)"
-
       - name: Azure login (OIDC, no stored secret)
         run: |
           set -euo pipefail
@@ -163,6 +162,26 @@ jobs:
           az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" \
             --federated-token "$oidc" --allow-no-subscriptions -o none
           az account set -s "$AZURE_SUBSCRIPTION_ID"
+
+      - name: Verify the image as the relay host will, then promote it to stable
+        id: promote
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "${IMAGE}:sha-${COMMIT}" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::cannot resolve ${IMAGE}:sha-${COMMIT}"; exit 1 ;; esac
+          cosign verify "${IMAGE}@${digest}" --certificate-identity "$SIGNER" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          if ! previous=$(docker buildx imagetools inspect "${IMAGE}:stable" --format '{{json .Manifest}}' | jq -er .digest); then
+            echo "::error::Missing stable rollback image. Verify registry access and restore a signed baseline before rollout."
+            exit 1
+          fi
+          [[ "$previous" =~ ^sha256:[0-9a-f]{64}$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cosign verify "${IMAGE}@${previous}" --certificate-identity "$SIGNER" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools create -t "${IMAGE}:stable" "${IMAGE}@${digest}"
+          echo ":stable -> ${IMAGE}@${digest} (sha-${COMMIT:0:7}, $REF)"
 
       - name: Run the VM's own updater (verify signature, health check, rollback)
         env:
@@ -190,7 +209,7 @@ jobs:
             echo "| Running on the VM | \`$running\` |"
             echo "| Updater exit | \`$(sed -n 's/^update-exit=//p' <<<"$out" | tail -1)\` |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if ! grep -q '^update-exit=0$' <<<"$out"; then
+          if ! grep -q '^update-exit=0$' <<<"$out" || ! grep -q '^relay-active=yes$' <<<"$out"; then
             echo "::error::the relay updater failed; it rolled back to the previous image if the new one was unhealthy (see the log above)"
             exit 1
           fi
@@ -199,25 +218,38 @@ jobs:
             exit 1
           fi
 
-      - name: Azure logout
-        if: always()
-        run: az logout || true
-
-  verify:
-    name: External health check
-    needs: rollout
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      HOST: ${{ vars.RELAY_UPTIME_HOST }}
-    steps:
       - name: /health, certificate and tunnel endpoint (as relay-uptime.yml)
         run: |
           set -euo pipefail
-          [ -n "$HOST" ] || { echo "::warning::RELAY_UPTIME_HOST is not set; skipping the external check"; exit 0; }
           curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --max-time 10 "https://$HOST/health"
           echo | openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error 2>/dev/null \
             | openssl x509 -noout -enddate -checkend 1209600
           code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-all-errors \
                    --max-time 10 "https://$HOST/v1/tunnel")
           [ "$code" = 401 ] || { echo "::error::expected 401 from /v1/tunnel, got $code"; exit 1; }
+
+      - name: Restore verified stable digest and reconcile host on rollout failure
+        if: failure() && steps.promote.outputs.previous != '' && steps.promote.outputs.previous != steps.promote.outputs.digest
+        env:
+          PREVIOUS: ${{ steps.promote.outputs.previous }}
+          FAILED: ${{ steps.promote.outputs.digest }}
+        run: |
+          set -euo pipefail
+          current=$(docker buildx imagetools inspect "$IMAGE:stable" --format '{{json .Manifest}}' | jq -er .digest)
+          if [ "$current" = "$FAILED" ]; then
+            docker buildx imagetools create -t "$IMAGE:stable" "$IMAGE@$PREVIOUS"
+          elif [ "$current" != "$PREVIOUS" ]; then
+            echo "::error::Stable moved independently. Inspect the relay before retrying."
+            exit 1
+          fi
+          script='systemctl start ems-relay-update.service &&
+            systemctl is-active --quiet ems-relay.service &&
+            podman healthcheck run ems-relay &&
+            echo "restored=$(cat /var/lib/ems-relay/digest)"'
+          out=$(az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
+            --scripts "$script" --query 'value[0].message' -o tsv)
+          grep -Fxq "restored=$PREVIOUS" <<<"$out" || { echo "::error::Relay recovery unconfirmed"; exit 1; }
+
+      - name: Azure logout
+        if: always()
+        run: az logout || true

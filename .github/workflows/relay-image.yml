@@ -34,6 +34,9 @@ permissions:
 jobs:
   test:
     name: Relay image (build, scan, integration)
+    outputs:
+      release: ${{ steps.src.outputs.release }}
+      commit: ${{ steps.src.outputs.commit }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -41,19 +44,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The weekly / manual rebuild builds the latest stable release, never unreleased main.
-      - name: Source to build
+      - name: Pin source for both testing and publication
         id: src
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag=""
-          if [ "${GITHUB_EVENT_NAME}" = "schedule" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            tag="$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-            if [ -n "$tag" ]; then
-              git checkout --quiet --detach "$tag"
-            else
-              echo "::notice::No release yet; rebuilding main without promoting it"
-            fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            resolved=$(bash scripts/release-guard.sh latest)
+            read -r tag commit <<<"$resolved"
+            git checkout --quiet --detach "$commit"
           fi
           echo "release=$tag" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -102,29 +103,12 @@ jobs:
     outputs:
       image: ${{ steps.name.outputs.image }}
       digest: ${{ steps.build.outputs.digest }}
-      release: ${{ steps.src.outputs.release }}
-      commit: ${{ steps.src.outputs.commit }}
+      release: ${{ needs.test.outputs.release }}
+      commit: ${{ needs.test.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      # The weekly / manual rebuild builds the latest stable release, never unreleased main.
-      - name: Source to build
-        id: src
-        run: |
-          set -euo pipefail
-          tag=""
-          if [ "${GITHUB_EVENT_NAME}" = "schedule" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            tag="$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-            if [ -n "$tag" ]; then
-              git checkout --quiet --detach "$tag"
-            else
-              echo "::notice::No release yet; rebuilding main without promoting it"
-            fi
-          fi
-          echo "release=$tag" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          ref: ${{ needs.test.outputs.commit }}
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
@@ -149,7 +133,7 @@ jobs:
           push: true
           pull: true
           no-cache: ${{ github.event_name == 'schedule' }}
-          tags: ${{ steps.name.outputs.image }}:sha-${{ steps.src.outputs.commit }}${{ steps.src.outputs.release && format('-rebuild-{0}', github.run_id) || '' }}
+          tags: ${{ steps.name.outputs.image }}:sha-${{ needs.test.outputs.commit }}${{ needs.test.outputs.release && format('-rebuild-{0}', github.run_id) || '' }}
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=relay-publish
@@ -221,6 +205,9 @@ jobs:
 
   promote:
     name: Promote the rebuilt release to stable
+    concurrency:
+      group: relay-production
+      cancel-in-progress: false
     # Only the weekly / manual rebuild of a release. Main builds wait for release.yml.
     if: needs.publish.outputs.release != ''
     needs: [publish, verify]
@@ -230,6 +217,20 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Refuse withdrawn or superseded releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.publish.outputs.release }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+        run: |
+          set -euo pipefail
+          resolved=$(bash scripts/release-guard.sh latest)
+          test "$resolved" = "$RELEASE $COMMIT"
+          bash scripts/release-guard.sh newest "$RELEASE"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

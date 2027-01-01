@@ -420,6 +420,7 @@ class ControlLoopCounters(APIResponseModel):
 
 
 class DiagnosticsResponse(APIResponseModel):
+    supervisor: Literal["managed", "detached", "external"] | None = None
     overall: CheckStatus | None = None
     checks: list[DiagnosticCheck] | None = None
     cache: dict[str, int] | None = None

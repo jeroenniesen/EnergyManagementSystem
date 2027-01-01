@@ -1,0 +1,27 @@
+# Disposable, network-isolated Core pilot on Linux or Docker Desktop.
+# No production data, host socket, LAN, published ports or access to the charger.
+services:
+  core:
+    build: .
+    network_mode: none
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - pilot-data:/var/lib/ems
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m,mode=1777
+    environment:
+      EMS_CONFIG_PATH: /app/scripts/pilot.yaml
+      EMS_DB_PATH: /var/lib/ems/ems.sqlite
+      EMS_REMOTE_PORT: "off"
+      EMS_SUPPLIER_PRESETS_OFFLINE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8080/health/ready',timeout=4))['status']=='ready'"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+volumes:
+  pilot-data:

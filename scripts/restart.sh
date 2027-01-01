@@ -3,6 +3,13 @@
 # on restart). Most other settings apply instantly and need no restart.
 set -euo pipefail
 
+# The managed agent owns the Core lifecycle until the original service is restored.
+if [ "$(uname -s)" = Darwin ] && grep -q 'supervisor[.]pyz' \
+  "$HOME/Library/LaunchAgents/com.jeroenniesen.ems.plist" 2>/dev/null; then
+  echo "Managed by EMS Supervisor. See docs/supervisor.md before changing this service." >&2
+  exit 1
+fi
+
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"

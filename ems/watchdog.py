@@ -582,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
                                  description="External EMS watchdog (#478).")
     ap.add_argument("--once", action="store_true",
                     help="one tick and exit (the only mode; launchd/systemd schedule the ticks)")
-    ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--config", default=os.environ.get("EMS_CONFIG_PATH") or "config.yaml")
     ap.add_argument("--alert-after-min", type=float, default=15.0)
     args = ap.parse_args(argv)
     # WARNING: the launchd log file isn't rotated, so only alerts and problems land in it (httpx
