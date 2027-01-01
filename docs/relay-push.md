@@ -9,7 +9,7 @@ stays in the relay's Key Vault. A Mini asks the relay to deliver a push, and onl
 it: the relay and Apple see an opaque blob and a neutral text.
 
 ```
-phone ──(LAN, signed device request)──► Mini: APNs token + push public key
+phone ──(signed device request)──► Mini: APNs token + push public key
 Mini  ──(signed relay API)────────────► relay: register token → handle
 Mini  ──(signed relay API: handle, HPKE blob)──► relay ──► APNs ──► phone (NSE decrypts)
 relay ── Mini silent for 20 min ──► APNs ──► phone: "Your EMS is offline" (neutral, not encrypted)
@@ -24,7 +24,7 @@ relay ── Mini silent for 20 min ──► APNs ──► phone: "Your EMS is
 - The app also keeps, in the shared group: the paired `mini_id` (the first label of the remote URL
   host, `<mini_id>.home.<domain>`) and the highest counter seen (section 5).
 
-## 2. Phone → Mini: register for push (LAN only)
+## 2. Phone → Mini: register for push
 
 `POST {lan}/api/remote/devices/self/push`, a **signed device request** (`docs/remote-pairing.md`
 §3) **with a JSON body**; the body's SHA-256 is part of the signed message. Body at most 2 KiB.
@@ -48,13 +48,15 @@ own. The app sends them with every registration and registers again when the use
   phone only (key `push_test`, whatever its alert/tip choice), the whole way: sealed on the Mini,
   through the relay and Apple, opened by the NSE. `200 {"sent": true}`; `409 not_registered`; `404 not_enrolled` (no relay on this
   Mini); `429 rate_limited` (once a minute per phone); `502` with the relay's error code.
-  The app's "Send test via relay" button in Settings uses it, at home.
+  The app's "Send test via relay" button in Settings uses it.
 - Unpairing or revoking the device also drops its push registration (and its relay handle).
 
-The app registers after pairing and whenever iOS hands it a new APNs token, at home only. Turning
-push off or unpairing while away reaches the Mini only at the next launch at home; until then a
-push shows the neutral fallback (after unpairing the key is gone) or, with push switched off in the
-app only, its text. LAN clients can still register directly via `POST /api/push/devices` (#483).
+The app registers after pairing and when iOS issues a new APNs token. An administrator phone
+with [full management](remote-pairing.md) can register, unregister, change notification
+preferences and request a test through its pinned connection while away. For other paired
+phones the relay registration still waits for the home network. Pairing and renewal are local.
+A password login or approved administrator phone can also use direct notifications
+through `POST /api/push/devices` and the existing per-user push preferences.
 The two kinds of registrations can coexist on one Mini.
 
 ## 3. Mini → relay API

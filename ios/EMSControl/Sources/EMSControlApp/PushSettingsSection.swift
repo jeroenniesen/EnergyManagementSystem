@@ -6,10 +6,10 @@ struct PushSettingsSection: View {
     @Environment(DashboardStore.self) private var dashboardStore
     @State private var relayTest: RelayPushTestOutcome?
     @State private var isSendingRelayTest = false
-    let hasLANLogin: Bool
+    let hasPushClient: Bool
     let isPaired: Bool
 
-    private var isAvailable: Bool { hasLANLogin || isPaired }
+    private var isAvailable: Bool { hasPushClient || isPaired }
 
     var body: some View {
         Section {
@@ -22,7 +22,7 @@ struct PushSettingsSection: View {
             .disabled(!isAvailable || registration.isChangingPreference || registration.isSendingTest)
 
             if registration.isEnabled
-                && ((hasLANLogin && registration.preferencesSupported)
+                && ((hasPushClient && registration.preferencesSupported)
                     || (isPaired && registration.relayRegistration != nil)) {
                 Group {
                     Toggle("Action alerts", isOn: Binding(
@@ -37,7 +37,7 @@ struct PushSettingsSection: View {
                     ))
                 }
                 .disabled(registration.isChangingPreference || registration.isRegistering)
-                if hasLANLogin && registration.categoriesSupported {
+                if hasPushClient && registration.categoriesSupported {
                     // Not disabled while a save runs: the time wheels must keep turning.
                     extraChoices.disabled(registration.isRegistering)
                 }
@@ -47,7 +47,7 @@ struct PushSettingsSection: View {
                 Label("Tomorrow’s battery plan is ready.", systemImage: "bell.badge")
                     .font(.subheadline)
             }
-            if hasLANLogin {
+            if hasPushClient {
                 Button("push.sendTest") {
                     Task { await registration.sendTest() }
                 }
@@ -73,7 +73,7 @@ struct PushSettingsSection: View {
                          ? "iOS notification permission is off"
                          : "iOS notifications are allowed")
                 }
-                if hasLANLogin {
+                if hasPushClient {
                     if let configured = registration.apnsConfigured {
                         Text(configured ? "push.configured" : "push.unconfigured")
                     }
@@ -84,7 +84,7 @@ struct PushSettingsSection: View {
                         Text("Test received on this iPhone at \(date.formatted(date: .omitted, time: .shortened))")
                     }
                 }
-                if isPaired && !hasLANLogin && registration.isEnabled {
+                if isPaired && !hasPushClient && registration.isEnabled {
                     Text("push.choicesAtHome")
                 }
                 if let relayTest { Text(LocalizedStringKey(relayTest.messageKey)) }
@@ -92,7 +92,7 @@ struct PushSettingsSection: View {
             }
         }
         .task(id: registration.session) {
-            if hasLANLogin { await registration.refreshStatus() }
+            if hasPushClient { await registration.refreshStatus() }
         }
     }
 

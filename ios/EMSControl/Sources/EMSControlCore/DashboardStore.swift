@@ -41,10 +41,15 @@ public final class DashboardStore {
         return client
     }
 
-    /// Only installation reads may also use the paired phone's signed local client.
+    public var managementClient: APIClient? {
+        guard !demoSessionActive, let client, !client.restrictedPhone else { return nil }
+        return client
+    }
+
+    /// Other paired phones can still read installation details on the LAN.
     public var installationReadClient: APIClient? {
-        guard !demoSessionActive, let client, !client.isAway else { return nil }
-        if client.usesDeviceAuthentication && connectionRoute != .home { return nil }
+        guard !demoSessionActive, let client, !client.restrictedAway else { return nil }
+        if client.restrictedPhone && connectionRoute != .home { return nil }
         return client
     }
 
@@ -144,6 +149,14 @@ public final class DashboardStore {
                 response = try await deviceClient.fetchDashboard()
             }
             guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
+            if let signed = self.client, signed.usesDeviceAuthentication {
+                let updated = await signed.refreshingPhoneAccess()
+                guard generation == sessionGeneration, refresh == refreshGeneration, !Task.isCancelled else { return }
+                if signed.phoneManagement != updated.phoneManagement {
+                    self.client = updated
+                    connectionRevision &+= 1
+                }
+            }
             // Upgrade an existing installation on its first authenticated refresh.
             if widgetConfig.goalScope == nil { widgetConfig.newGoalScope() }
             // A house edit may finish while this dashboard request is in flight.

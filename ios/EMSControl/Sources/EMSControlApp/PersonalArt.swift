@@ -152,7 +152,7 @@ struct AppearanceSettings: View {
     private func save() async {
         guard !editor.busy, let code = editor.draft, let base = editor.editingRevision, !conflict else { return }
         if store.demoSessionActive { local = code; editor.expanded = false; return }
-        guard let client = store.lanClient, !client.isAway else {
+        guard let client = store.managementClient else {
             editor.error = goalText("Meld je thuis aan als beheerder.", "Sign in at home as admin.")
             return
         }

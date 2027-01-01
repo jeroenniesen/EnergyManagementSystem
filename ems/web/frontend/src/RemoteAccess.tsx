@@ -33,10 +33,7 @@ export type RemoteStatus = {
 const T = localized({
   nl: {
     title: "Ook buiten de deur",
-    intro:
-      "Bekijk je EMS ook buiten je eigen netwerk, via de EMS-relay. Alleen bekijken: bedienen op "
-      + "afstand kan nog niet. De verbinding is versleuteld tot op deze Mini; de relay kan niet "
-      + "meekijken.",
+    intro: "Gebruik de EMS-app ook onderweg. Kies per gekoppelde iPhone welke bediening je toestaat. De verbinding is versleuteld tot op je Mini.",
     sessionOnly:
       "Je bent ingelogd met een access token. Toegang op afstand beheer je alleen met je "
       + "wachtwoord: log uit en log opnieuw in met je gebruikersnaam en wachtwoord.",
@@ -107,10 +104,7 @@ const T = localized({
   },
   en: {
     title: "Away from home",
-    intro:
-      "View your EMS outside your home network too, through the EMS relay. View only: remote "
-      + "control is not available yet. The connection is encrypted all the way to this Mini; the "
-      + "relay cannot read it.",
+    intro: "Use EMS on the go. Choose what each paired iPhone can control. The connection is encrypted all the way to your Mini.",
     sessionOnly:
       "You are signed in with an access token. Remote access is managed with your password only: "
       + "log out and sign in again with your username and password.",

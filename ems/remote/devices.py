@@ -110,6 +110,52 @@ REMOTE_CONTROL_BODY_PATHS = frozenset({
 REMOTE_INTENTS = frozenset({"hold_reserve"})
 MAX_SIGNED_BODY = 2048
 
+# Only calls made by the native app. Never a browser session, a general admin
+# token, pairing, token issuance, user management, software updates or backups.
+PHONE_READS = frozenset({
+    "/api/settings", "/api/settings/diagnostics", "/api/settings/house",
+    "/api/devices", "/api/plugs", "/api/car/trial-export", "/api/car/plan",
+    "/api/audit", "/api/sky", "/api/push/status", "/health/ready",
+})
+PHONE_WRITES = frozenset({
+    ("POST", "/api/settings"), ("POST", "/api/settings/house"),
+    ("POST", "/api/settings/house/peblar"), ("POST", "/api/settings/tibber-vehicle"),
+    ("POST", "/api/settings/plugs"), ("POST", "/api/settings/plugs/command"),
+    ("POST", "/api/setup/discover"), ("POST", "/api/notifications/read"),
+    ("POST", "/api/car/soc"), ("PUT", "/api/car/next-trip"), ("DELETE", "/api/car/next-trip"),
+    ("POST", "/api/push/devices"), ("DELETE", "/api/push/devices"), ("POST", "/api/push/test"),
+    ("POST", "/api/chat"), ("POST", "/api/remote/devices/self/push"),
+    ("DELETE", "/api/remote/devices/self/push"), ("POST", "/api/remote/devices/self/push/test"),
+})
+PHONE_ROUTES = PHONE_WRITES | frozenset(("GET", path) for path in PHONE_READS)
+# Keep bodyless methods bodyless, even on a fully approved phone.
+PHONE_BODY_ROUTES = PHONE_WRITES - {
+    ("POST", "/api/remote/devices/self/push/test"), ("DELETE", "/api/remote/devices/self/push"),
+    ("DELETE", "/api/car/next-trip"), ("POST", "/api/setup/discover"),
+}
+PHONE_BODY_LIMIT = 65536
+# Corresponds to InstallationField, InstallationChoice, vacation and CarStore.
+# Neither credentials nor general server settings can be written through this route.
+PHONE_SETTINGS = frozenset({
+    "ev.battery_kwh", "ev.car_id", "ev.soc_source", "ev.schedule", "ev.advice_enabled",
+    "ev.tibber_smart_charging", "control.car_charging_battery_mode", "control.car_discharge_w",
+    "strategy.nightly_full", "battery.usable_kwh", "battery.min_reserve_soc",
+    "battery.night_reserve_kwh", "planner.max_daily_grid_charge_kwh",
+    "control.operational", "control.dry_run", "site.kwp", "site.tilt", "site.azimuth",
+    "prices.supplier_markup_eur_per_kwh", "grid_fees.import_fee_eur_per_kwh",
+    "grid_fees.export_fee_eur_per_kwh", "prices.fixed_feed_in_eur_per_kwh",
+    "prices.export_price_model", "away.start", "away.end", "away.pause_car_advice",
+})
+PHONE_LIMITS = ({"control.grid_fuse", "control.grid_limit_w", "ev.circuit_a"},
+                {"ev.charger_kw", "house.charger_load_balancing"})
+
+
+def can_manage_phone(principal) -> bool:
+    return bool(principal and getattr(principal, "kind", None) == DEVICE_KIND
+                and getattr(principal, "device_id", None)
+                and getattr(principal, "role", None) == "admin"
+                and getattr(principal, "phone_management", False) is True)
+
 
 class PairingError(Exception):
     """A refused claim. ``code`` is safe to return: invalid_request, invalid_code,
@@ -244,7 +290,7 @@ class DeviceStore:
                 await db.execute(ddl)
             cur = await db.execute("PRAGMA table_info(remote_devices)")
             have = {r[1] for r in await cur.fetchall()}
-            for name, kind in (*_PUSH_COLUMNS, ("control", "INTEGER")):  # added after #502
+            for name, kind in (*_PUSH_COLUMNS, ("control", "INTEGER"), ("management", "INTEGER")):
                 if name not in have:
                     await db.execute(f"ALTER TABLE remote_devices ADD COLUMN {name} {kind}")
             self._ready = True
@@ -382,7 +428,9 @@ class DeviceStore:
             await db.close()
         return Principal(user_id=row["user_id"], username=row["username"], role=row["role"],
                          token_id=-1, kind=DEVICE_KIND, token_tier=DEVICE_TIER,
-                         device_id=row["id"], remote_control=bool(row["control"]),
+                         device_id=row["id"], remote_control=bool(row["control"]) or (
+                             row["role"] == "admin" and row["management"] == 1),
+                         phone_management=row["role"] == "admin" and row["management"] == 1,
                          device_name=row["name"])
 
     def _verify(self, row, scope: Mapping[str, Any], headers: Mapping[str, str],
@@ -400,7 +448,8 @@ class DeviceStore:
             length = headers.get("content-length", "0").strip() or "0"
             if length != "0" or "transfer-encoding" in headers:
                 raise bad
-        elif scope.get("path") not in DEVICE_BODY_PATHS | REMOTE_CONTROL_BODY_PATHS:
+        elif (scope.get("path") not in DEVICE_BODY_PATHS | REMOTE_CONTROL_BODY_PATHS
+              and (scope.get("method"), scope.get("path")) not in PHONE_BODY_ROUTES):
             raise bad
         if abs(server_time - ts) > SKEW_S:
             raise bad
@@ -528,7 +577,7 @@ class DeviceStore:
         db = await self._connect()
         try:
             sql = ("SELECT d.id, d.name, u.username, d.created_at, d.last_used_at, d.expires_at, "
-                   "d.renewed_at, d.control FROM remote_devices d "
+                   "d.renewed_at, d.control, d.management, u.role FROM remote_devices d "
                    "JOIN users u ON u.id = d.user_id "
                    "WHERE d.revoked_at IS NULL")
             args: tuple = ()
@@ -545,8 +594,29 @@ class DeviceStore:
             r["expired"] = (datetime.fromisoformat(r["expires_at"]) <= now
                             or now - idle_ref > DEVICE_IDLE)
             r["control"] = bool(r["control"])
+            admin = r.pop("role") == "admin"
+            grant = r.pop("management")
+            if user_id is None and (admin or grant):
+                r["management"] = bool(grant)
             del r["renewed_at"]
         return rows
+
+    async def set_management(self, device_id: str, enabled: bool) -> bool:
+        """One paired phone only. Re-check the current owner on every signed request."""
+        db = await self._connect()
+        try:
+            now = self._now()
+            cur = await db.execute(
+                """UPDATE remote_devices SET management = ?
+                   WHERE id = ? AND revoked_at IS NULL AND
+                   (? = 0 OR (expires_at > ? AND coalesce(last_used_at, renewed_at) >= ?
+                   AND user_id IN (SELECT id FROM users
+                                   WHERE role='admin' AND coalesce(disabled, 0)=0)))""",
+                (int(enabled), device_id, int(enabled), now.isoformat(),
+                 (now - DEVICE_IDLE).isoformat()))
+            return cur.rowcount == 1
+        finally:
+            await db.close()
 
     async def set_control(self, device_id: str, enabled: bool) -> str:
         """Admin: allow (or stop) battery control from this phone away from home. Returns "ok",

@@ -129,6 +129,15 @@ final class RemoteAccessSession {
         await task.value
     }
 
+    private func pushClient(_ pairing: RemoteCredentials, signer: any DeviceSigner) async -> APIClient? {
+        guard let route = await router?.freshRoute(), !isChanging, credentials?.keyID == pairing.keyID else { return nil }
+        if route == .home { return signedLANClient(pairing, signer: signer) }
+        guard let client = try? client(for: route, lanToken: nil) else { return nil }
+        let updated = await client.refreshingPhoneAccess()
+        guard updated.phoneManagement, !isChanging, credentials?.keyID == pairing.keyID else { return nil }
+        return updated
+    }
+
     private func applyRelayPush(_ change: RelayPushChange, pairingID: UUID) async {
         guard !isChanging, syncedRelayPush != change, let credentials, credentials.keyID == pairingID,
               let signer else { return }
@@ -136,8 +145,7 @@ final class RemoteAccessSession {
             // Until this pairing has a push key, there is no relay registration to remove.
             guard let state = try? relayPush.load(), state.pairingID == pairingID else { return }
         }
-        guard await router?.freshRoute() == .home, !isChanging, self.credentials?.keyID == pairingID else { return }
-        let client = signedLANClient(credentials, signer: signer)
+        guard let client = await pushClient(credentials, signer: signer) else { return }
         syncedRelayPush = nil
         do {
             switch change {
@@ -158,9 +166,9 @@ final class RemoteAccessSession {
 
     func sendRelayPushTest() async -> RelayPushTestOutcome {
         guard !isChanging, let credentials, let signer else { return .failed }
-        guard await router?.freshRoute() == .home, !isChanging else { return .notAtHome }
+        guard let client = await pushClient(credentials, signer: signer) else { return .notAtHome }
         do {
-            try await signedLANClient(credentials, signer: signer).testRelayPush()
+            try await client.testRelayPush()
             return .sent
         } catch APIClientError.httpStatus(404) {
             return .miniNotEnrolled  // this Mini has no relay (yet)

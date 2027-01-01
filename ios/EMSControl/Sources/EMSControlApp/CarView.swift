@@ -102,7 +102,7 @@ struct CarView: View {
               let journey = carPlan.journey, let soc = carPlan.soc?.socPct else { return nil }
         return RideCard(journey: journey, car: carPlan, soc: soc, theme: theme,
                         editable: carPlan.nextTripSupported == true && carPlan.canOperate != false
-                            && dashboardStore.client != nil && dashboardStore.connectionRoute != .away,
+                            && dashboardStore.client != nil && dashboardStore.client?.restrictedAway != true,
                         scenario: $scenario, trialTab: $trialTab, showHouse: $showHouse,
                         selection: $rideSelection, compare: $compareNow, edit: $editsNextTrip, history: $history)
     }
@@ -287,7 +287,7 @@ struct CarView: View {
                 }
                 if !needsReading { batteryPanel }
                 if ride == nil, carPlan.nextTripSupported == true, carPlan.soc?.stale == false,
-                   dashboardStore.client != nil, dashboardStore.connectionRoute != .away {
+                   dashboardStore.client != nil, dashboardStore.client?.restrictedAway != true {
                     Button(carPlan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
                         editsNextTrip = true
                     }
@@ -339,7 +339,7 @@ struct CarView: View {
             if carPlan.canOperate == false {
                 Label(goalText("Alleen lezen · Vraag de beheerder om toegang", "Read only · Ask your administrator for access"), systemImage: "eye")
             }
-            if dashboardStore.connectionRoute == .away {
+            if dashboardStore.client?.restrictedAway == true {
                 Label(LocalizedStringKey(RemoteAccessFailure.notAvailableAway.messageKey),
                       systemImage: "lock")
                     .font(.footnote)

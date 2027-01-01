@@ -289,6 +289,29 @@ def build_router(ctx: AppContext) -> APIRouter:
         await _drop_push(request, device_id)
         return Response(status_code=204)
 
+    @router.post("/api/remote/devices/{device_id}/management", response_model=None)
+    async def remote_device_management(request: Request, device_id: str):
+        # /api/remote requires a local interactive administrator session.
+        store = _devices(request)
+        if store is None:
+            return _off()
+        body = await _json(request)
+        enabled = body.get("enabled")
+        if type(enabled) is not bool or (enabled and body.get("confirm") != device_id):
+            return JSONResponse({"detail": "confirm_phone"}, status_code=422)
+        if not await store.set_management(device_id, enabled):
+            return JSONResponse({"detail": "active_admin_phone_required"}, status_code=409)
+        audit = getattr(ctx, "audit_store", None)
+        if audit is not None:
+            from datetime import UTC, datetime
+
+            await audit.append(
+                datetime.now(UTC).isoformat(), "auth",
+                f"Phone management {'allowed' if enabled else 'stopped'}",
+                {"action": "phone_management", "device_id": device_id, "enabled": enabled,
+                 "by": getattr(_principal(request), "username", None)})
+        return {"device_id": device_id, "management": enabled}
+
     @router.post("/api/remote/devices/{device_id}/control", response_model=None)
     async def remote_device_control(request: Request, device_id: str):
         store = _devices(request)

@@ -31,7 +31,7 @@ from ems.consumers.plug_model import (
 )
 from ems.consumers.shelly import Shelly
 from ems.devices import PLATFORMS
-from ems.web.authz import Tier, effective_rank
+from ems.web.authz import Tier, effective_rank, restricted_remote
 from ems.web.ratelimit import FixedWindowRateLimiter
 
 _log = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ class Plugs:
         )
 
     def admin(self, request):
-        if request.scope.get("ems_remote") or not self.enabled:
+        if restricted_remote(request) or not self.enabled:
             return False
         p = request.scope.get("auth_principal")
         return (
@@ -514,7 +514,8 @@ class Plugs:
             p = request.scope.get("auth_principal")
             async with self.lock:
                 try:
-                    return await self.change(body, getattr(p, "token_id", None))
+                    owner = getattr(p, "device_id", None) or getattr(p, "token_id", None)
+                    return await self.change(body, owner)
                 except HTTPException:
                     raise
                 except sqlite3.IntegrityError:

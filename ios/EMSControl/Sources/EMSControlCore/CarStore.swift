@@ -246,6 +246,6 @@ public final class CarStore {
 
     private static func serverKey(_ client: APIClient?) -> String {
         guard let client else { return "none" }
-        return "\(client.baseURL.absoluteString)|\(client.token ?? "")"
+        return "\(client.baseURL.absoluteString)|\(client.token ?? "")|\(client.phoneManagement)"
     }
 }

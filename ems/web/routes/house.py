@@ -11,7 +11,7 @@ from ems.house_layout import BALANCE, KEY, Change, Layout, assess, readings, see
 from ems.sources import submeter
 from ems.storage.settings import SettingsConflict
 from ems.url_safety import normalize_private_ipv4
-from ems.web.authz import Tier, effective_rank
+from ems.web.authz import Tier, effective_rank, restricted_remote
 from ems.web.routes import home_journey, peblar
 from ems.web.routes.consumers import gather_consumers
 from ems.web.routes.house_import import meter_record, reserved
@@ -49,7 +49,7 @@ def build_router(
         return effective_rank(p.role, p.kind, p.token_tier) >= int(Tier.ADMIN)
 
     def can_pair(request):
-        if request.scope.get("ems_remote"):
+        if restricted_remote(request):
             return False
         if request.scope.get("auth_principal") is None:
             return legacy_pairing is not None and legacy_pairing(request)
@@ -138,7 +138,8 @@ def build_router(
 
     async def device_check(request, body):
         """Read one HomeWizard meter before anything is saved. First-time setup may use it too."""
-        owner = getattr(request.scope.get("auth_principal"), "kind", None) == "session"
+        owner = (getattr(request.scope.get("auth_principal"), "kind", None) == "session"
+                 or request.scope.get("ems_phone_management") is True)
         live = getattr(request.app.state, "installation_live", False)
         if not can_pair(request) or not (live or owner):
             raise HTTPException(403, "local_admin_required")
@@ -210,7 +211,7 @@ def build_router(
             )
             home_journey.load(request.app.state, values)
             data["appearance"] = request.app.state.house_art
-            if _admin(request) and not request.scope.get("ems_remote"):
+            if _admin(request) and not restricted_remote(request):
                 data["journey"] = home_journey.validated(
                     home_journey.Journey, values.get(home_journey.progress_key(request))
                 )
@@ -320,14 +321,15 @@ def build_router(
         if storage is None:
             raise HTTPException(503, "storage_unavailable")
         if body.get("action") in ("appearance", "journey"):
-            if request.scope.get("ems_remote"):
+            if restricted_remote(request):
                 raise HTTPException(403, "local_admin_required")
             return await home_journey.save(request, body, storage, lock, now_utc, evidence)
         if body.get("action") == "battery_preview":
             addresses = body.get("addresses")
             # Like discovery, explicit first-time Setup is available to an
             # interactive local owner before the live source has been wired.
-            owner = getattr(request.scope.get("auth_principal"), "kind", None) == "session"
+            owner = (getattr(request.scope.get("auth_principal"), "kind", None) == "session"
+                     or request.scope.get("ems_phone_management") is True)
             live = getattr(request.app.state, "installation_live", False)
             if not can_pair(request) or not (live or (owner and addresses is not None)):
                 raise HTTPException(403, "local_admin_required")

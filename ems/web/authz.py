@@ -181,6 +181,11 @@ def is_exempt(path: str, method: str) -> bool:
     return path in EXEMPT_PATHS or (path == PAIR_CLAIM_PATH and method.upper() == "POST")
 
 
+def restricted_remote(request) -> bool:
+    """Only the access middleware can set this flag, after verifying the signed request."""
+    return bool(request.scope.get("ems_remote") and not request.scope.get("ems_phone_management"))
+
+
 def role_satisfies(role: str, tier: Tier) -> bool:
     return _ROLE_RANK.get(role, -1) >= int(tier)
 

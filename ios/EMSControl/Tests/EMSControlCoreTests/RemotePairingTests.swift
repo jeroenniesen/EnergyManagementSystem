@@ -1221,3 +1221,64 @@ func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
         #expect(scheduled)
     }
 }
+
+@Test @MainActor func managementFollowsOneSignedPhoneAtHomeAndAway() async throws {
+    let saved = credentials()
+    let store = InMemoryRemoteCredentialStore()
+    store.save(saved)
+    let keys = TestSigningKeys()
+    for route in [ConnectionRoute.home, .away] {
+        let transport = PairingTransport { request in
+            if request.url?.path == "/api/auth" {
+                return (200, Data(#"""
+                {"required":true,"authenticated":true,"phone_management":true,"user":{"username":"owner","role":"admin"}}
+                """#.utf8))
+            }
+            if request.httpMethod == "POST" {
+                return (200, Data(#"{"values":{"ev.circuit_a":16}}"#.utf8))
+            }
+            return (200, Data(#"""
+            {"installation_admin":true,"configured_limits":["control.grid_limit_w"],
+             "values":{"ev.circuit_a":0,"control.grid_fuse":"3x25","control.grid_limit_w":17250}}
+            """#.utf8))
+        }
+        let session = RemoteAccessSession(
+            store: store, keys: keys, lan: transport, probe: PairingTransport { _ in (200, Data()) },
+            remoteTransport: { _, _ in transport }, now: { epoch }
+        )
+        try session.restore()
+        let paired = try session.client(for: route, lanToken: nil)
+        #expect(paired.restrictedPhone)
+        let client = await paired.refreshingPhoneAccess()
+        #expect(client.phoneManagement)
+        #expect(client.isAway == (route == .away))
+        var draft = try await client.fetchInstallation()
+        #expect(draft.access == .admin)
+        draft.edit(.circuit, text: "16", winter: true)
+        let values = try await client.saveInstallation(draft, page: .meters, winter: true)
+        #expect(values["ev.circuit_a"] == .number(16))
+        let request = try #require(await transport.requests.last)
+        #expect(request.url?.path == "/api/settings")
+        #expect(request.value(forHTTPHeaderField: "X-EMS-Expected-Limits") == nil)
+        let data = try #require(request.httpBody)
+        let payload = try JSONDecoder().decode([String:JSONValue].self, from: data)
+        #expect(payload["_expected_limits"] == .object([
+            "ev.circuit_a": .null, "control.grid_fuse": .null, "control.grid_limit_w": .number(17250)
+        ]))
+        _ = try assertSigned(request, by: keys.signer, forDevice: saved)
+        await transport.setReply { _ in (200, Data(#"{"removed":true}"#.utf8)) }
+        _ = try await client.unregisterPushDevice(token: "mock")
+        let push = try #require(await transport.requests.last)
+        #expect(push.url?.path == "/api/push/devices")
+        #expect(push.httpMethod == "DELETE")
+        _ = try assertSigned(push, by: keys.signer, forDevice: saved)
+        await transport.setReply { _ in
+            (200, Data(#"{"required":true,"authenticated":true,"user":{"username":"owner","role":"admin"}}"#.utf8))
+        }
+        let revoked = await client.refreshingPhoneAccess()
+        #expect(revoked.restrictedPhone)
+        await #expect(throws: RemoteAccessFailure.homeLoginRequired) {
+            _ = try await revoked.saveInstallation(draft, page: .meters, winter: true)
+        }
+    }
+}

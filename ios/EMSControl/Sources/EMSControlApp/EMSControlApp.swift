@@ -32,7 +32,7 @@ struct EMSControlApp: App {
     }
 
     private var pushSession: PushRegistration.Session {
-        .init(client: dashboardStore.demoSessionActive ? nil : dashboardStore.lanClient)
+        .init(client: dashboardStore.managementClient)
     }
 
     private struct RelayPushSession: Equatable {
@@ -45,7 +45,8 @@ struct EMSControlApp: App {
         let push = appDelegate.pushRegistration
         let pairingID = dashboardStore.demoSessionActive ? nil : dashboardStore.remotePairingID
         let registration = push.isEnabled ? push.relayRegistration : nil
-        let ready = dashboardStore.connectionRoute == .home && !dashboardStore.isChangingRemotePairing
+        let ready = (dashboardStore.connectionRoute == .home || dashboardStore.client?.phoneManagement == true)
+            && !dashboardStore.isChangingRemotePairing
             && (!push.isEnabled || registration != nil)
         return RelayPushSession(pairingID: pairingID, ready: ready, registration: registration)
     }

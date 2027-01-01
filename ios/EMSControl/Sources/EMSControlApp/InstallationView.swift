@@ -96,14 +96,14 @@ final class InstallationSession {
             return
         }
         checkingHome = false
-        if store.client?.isAway == true {
+        if store.client?.restrictedAway == true {
             await checkHome(store)
             guard !Task.isCancelled, store.connectionRevision == current else { return }
         }
         guard let client = store.installationReadClient ?? store.client else { return }
         do {
             let response: InstallationSettings
-            if client.isAway {
+            if client.restrictedAway {
                 response = try await client.fetchPlanPreferences()
             } else {
                 guard store.installationReadClient != nil else { return }
@@ -159,7 +159,7 @@ final class InstallationSession {
             return
         }
         guard let client = store.installationReadClient ?? store.client,
-              !client.usesDeviceAuthentication || draft.canChangePlan else { return }
+              !client.restrictedPhone || draft.canChangePlan else { return }
         saving = true
         defer { if revision == current { saving = false } }
         do {
@@ -336,17 +336,17 @@ struct InstallationView: View {
                     .font(.title2.bold()).listRowBackground(Color.clear)
             }
             if page == .notifications {
-                PushSettingsSection(hasLANLogin: !store.demoSessionActive && store.lanClient != nil,
+                PushSettingsSection(hasPushClient: !store.demoSessionActive && store.managementClient != nil,
                                     isPaired: !store.demoSessionActive && store.isRemotelyPaired)
                     .listRowBackground(themeColor(theme.panel))
-            } else if store.client?.isAway == true, !store.demoSessionActive,
+            } else if store.client?.restrictedAway == true, !store.demoSessionActive,
                       (page == .battery || page == .car), !session.failed {
                 if session.revision == store.connectionRevision, let model = session.data {
                     controls(model)
                 } else {
                     ProgressView("Loading settings…").listRowBackground(Color.clear)
                 }
-            } else if store.client?.isAway == true, session.failed, page == .battery || page == .car {
+            } else if store.client?.restrictedAway == true, session.failed, page == .battery || page == .car {
                 Section {
                     Text(goalText("Plankeuzes niet beschikbaar. Controleer je verbinding en de versie van EMS thuis.",
                                   "Plan preferences unavailable. Check your connection and EMS version at home."))
@@ -357,10 +357,18 @@ struct InstallationView: View {
                     if session.checkingHome {
                         ProgressView("Checking home connection…")
                     } else {
-                        Label("No local connection to EMS", systemImage: "house")
-                        Text("Check that your phone and EMS are on the same network and that EMS has local network access in iOS Settings.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Button("Try again") { Task { await session.checkHome(store) } }
+                        if store.client?.restrictedAway == true {
+                            Label(goalText("Volledig beheer nodig", "Full management required"), systemImage: "lock")
+                            Text(goalText("Geef deze beheerderstelefoon eenmalig toegang in de webinterface onder Instellingen → Toegang op afstand → Telefoons.",
+                                          "Approve this administrator’s phone once in the web interface under Settings → Remote access → Phones."))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Button("Try again") { Task { await store.refresh() } }
+                        } else {
+                            Label("No local connection to EMS", systemImage: "house")
+                            Text("Check that your phone and EMS are on the same network and that EMS has local network access in iOS Settings.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Button("Try again") { Task { await session.checkHome(store) } }
+                        }
                     }
                 }.listRowBackground(themeColor(theme.panel))
             } else if session.revision == store.connectionRevision, let model = session.data {
@@ -425,7 +433,7 @@ struct InstallationView: View {
             }
         }
         .sheet(isPresented: $editTrip) {
-            if let plan = store.snapshot?.carPlan, let client = store.lanClient {
+            if let plan = store.snapshot?.carPlan, let client = store.managementClient {
                 CarNextTripEditor(client: client, initialTrip: plan.nextTrip,
                                   nextDeadline: plan.plan?.deadlines.first, revision: plan.tripRevision)
                     .environment(\.timeZone, plan.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
@@ -485,7 +493,7 @@ struct InstallationView: View {
             }
             if model.access == .admin, let client = store.lanClient, let destination = installationWebLink(client.baseURL, fragment: "setup") {
                 Link(destination: destination) { Label("Open Setup in EMS", systemImage: "arrow.up.right.square") }
-            } else if let client = store.installationReadClient, client.usesDeviceAuthentication,
+            } else if let client = store.installationReadClient, client.restrictedPhone,
                       let destination = installationWebLink(client.baseURL, fragment: "manage/settings/" + (page == .solar ? "site" : page.rawValue)) {
                 Link(destination: destination) { Label("Open settings in browser", systemImage: "safari") }
             }
@@ -506,10 +514,10 @@ struct InstallationView: View {
                 }
                 if store.demoSessionActive {
                     Text("Example data. Changes last until you close Settings.")
-                } else if store.installationReadClient?.usesDeviceAuthentication == true {
+                } else if store.installationReadClient?.restrictedPhone == true {
                     if model.canChangePlan {
-                        Text(goalText("Je kunt je plan hier aanpassen. Installatiebeheer blijft lokaal.",
-                                      "You can edit your plan here. Installation management stays local."))
+                        Text(goalText("Je kunt je plan hier aanpassen. Voor installatiebeheer geef je deze iPhone volledig beheer bij Telefoons.",
+                                      "You can edit your plan here. For installation settings, allow full management under Phones."))
                     } else {
                         Text(goalText("Alleen lezen. Controleer je beheerdersrol en de toestemming bij Telefoons in EMS.",
                                       "Read only. Check your admin role and permission under Phones in EMS."))
@@ -537,7 +545,7 @@ struct InstallationView: View {
 
     @ViewBuilder private func controls(_ model: InstallationSettings) -> some View {
         let changes = model.changes(for: page, winter: winter)
-        if store.client?.isAway == true && !store.demoSessionActive {
+        if store.client?.restrictedAway == true && !store.demoSessionActive {
             if page == .battery { nightlySection(model) }
             Section {
                 if page == .battery {
@@ -935,7 +943,7 @@ private extension InstallationView {
                     Text(verbatim: "Home Assistant").tag("home_assistant")
                 }.disabled(!model.editable(.carSource) || session.saving)
                 if current == "tibber" || store.demoSessionActive {
-                    if store.demoSessionActive || (model.editable(.carSource) && store.installationReadClient?.usesDeviceAuthentication == false) {
+                    if store.demoSessionActive || (model.editable(.carSource) && store.installationReadClient?.restrictedPhone == false) {
                         TibberVehicleSettings(ready: store.demoSessionActive || (!session.dirty && !session.saving && model.selection(.advice)?.bool == true))
                             .id(store.connectionRevision)
                     } else if let url = store.installationReadClient?.baseURL,
@@ -972,7 +980,7 @@ private extension InstallationView {
                     }
                 }
                 if plan.enabled, plan.nextTripSupported == true, plan.canOperate != false,
-                   model.access != .readOnly, store.lanClient != nil, !store.demoSessionActive {
+                   model.access != .readOnly, store.managementClient != nil, !store.demoSessionActive {
                     Button(plan.nextTrip == nil ? "Set a one-time departure" : "Change the one-time departure") {
                         editTrip = true
                     }.disabled(session.saving || model.dirty(.car))
@@ -991,12 +999,12 @@ private extension InstallationView {
     }
 
     @ViewBuilder func browserSection() -> some View {
-        if let client = store.installationReadClient,
+        if let client = store.installationReadClient, !client.isAway,
            let url = installationWebLink(client.baseURL, fragment: "manage/settings/" + (page == .contract ? "prices" : "ev")) {
             Section {
                 Link(destination: url) { Label("Open settings in browser", systemImage: "safari") }
             } footer: {
-                if client.usesDeviceAuthentication {
+                if client.restrictedPhone {
                     Text(goalText("Voor installatiebeheer meld je je lokaal aan als beheerder.",
                                   "For installation management, sign in locally as an administrator."))
                 }

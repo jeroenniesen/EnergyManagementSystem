@@ -2725,6 +2725,7 @@ public struct AuthUser: Codable, Equatable, Sendable {
 }
 
 public struct AuthStatus: Codable, Equatable, Sendable {
+    public var phoneManagement: Bool?
     public let required: Bool
     public let authenticated: Bool
     /// Set by the identity-auth server (`GET /api/auth`) when zero users exist: the operator must
