@@ -10,11 +10,14 @@ from fastapi.testclient import TestClient
 
 from ems import devices
 from ems.consumers.mock import MockConsumerSource
+from ems.consumers.plug_model import Details
+from ems.consumers.plug_model import Reading as PlugReading
 from ems.consumers.selection import MOCK_DEVICE_IDS_KEY
 from ems.domain import MeterCounter, RawSample
 from ems.sources.charger import Reading, State
 from ems.sources.indevolt import TowerReading
 from ems.sources.mock import MockSource
+from ems.sources.vehicle_tibber import observation
 from ems.storage.history import HistoryStore
 from ems.storage.settings import SettingsStore
 from ems.web.api import create_app
@@ -131,6 +134,55 @@ def test_plug_offline_has_no_power_but_keeps_todays_use():
     assert rows(plug)["energy_today"]["value"] == 1.25
 
 
+def test_plug_extras_settings_and_actions():
+    row = {"id": "a1", "name": "Droger", "platform": "shelly", "room": "", "watts": 85, "value": 1,
+           "offline": False, "read_at": NOW.isoformat(), "switching": False}
+    details = Details("Shelly Plug S Gen3", "1.7.1", {"switch": True, "voltage": 231.0},
+                      {"power_on_state": "restore", "led": "off"}, ("turn_on", "turn_off"), "aabb")
+    latest = {"a1": (PlugReading(85, 1, details), NOW)}
+    [plug] = devices.plugs([row], NOW, latest)
+    assert rows(plug)["switch"]["text"]["nl"] == "Aan"
+    assert rows(plug)["voltage"]["value"] == 231 and rows(plug)["voltage"]["extra"]
+    assert {s["key"]: s["allowed"] for s in plug["settings"]} == {
+        "power_on_state": False, "led": True}
+    assert [a["allowed"] for a in plug["actions"]] == [False, False]
+    assert "aabb" not in json.dumps(plug)
+    [plug] = devices.plugs([row | {"switching": True}], NOW, latest)
+    assert [(a["allowed"], a["confirm"]) for a in plug["actions"]] == [(True, False), (True, True)]
+
+
+def test_solar_on_a_plug_shows_production():
+    row = {"id": "a1", "name": "Balkon", "platform": "shelly", "watts": 0, "offline": False,
+           "read_at": NOW.isoformat(), "purpose": "solar"}
+
+    def power(platform, watts, **values):
+        reading = PlugReading(watts, 1, Details(values=values))
+        [plug] = devices.plugs([row | {"platform": platform}], NOW, {"a1": (reading, NOW)})
+        assert "energy_today" not in rows(plug)
+        return rows(plug)["power"]["value"]
+
+    assert power("shelly", 0.0, feed_in=310.0) == 310
+    assert power("shelly", 2.0) == 0
+    assert power("matter", 300.0) == 300
+
+
+def test_meter_extras_come_from_the_same_answer_without_private_fields():
+    payloads = {"p1": {"active_voltage_l1_v": 229.5, "active_power_l1_w": -420,
+                       "voltage_sag_l1_count": 2, "voltage_sag_l2_count": 1,
+                       "wifi_ssid": "PrivateNet", "unique_id": "secret", "wifi_strength": 80},
+                "solar": {"active_voltage_v": 230}}
+    observation = (SAMPLE, NOW, frozenset({"grid"}))
+    probed = (SimpleNamespace(p1_paired=True, max_charge_w=2400, max_discharge_w=2400), NOW)
+    found = {d["id"]: d for d in devices.metered(
+        observation, ROLES, (None, None), NOW, live=True, payloads=payloads, probed=probed)}
+    grid = rows(found["grid"])
+    assert (grid["voltage_l1"]["value"], grid["voltage_sags"]["value"]) == (229.5, 3)
+    assert grid["power_l1"]["value"] == -420
+    assert "voltage" not in rows(found["solar"])  # not fresh in this reading
+    assert rows(found["battery"])["meter_link"]["text"]["nl"] == "In orde"
+    assert "PrivateNet" not in json.dumps(found) and "secret" not in json.dumps(found)
+
+
 def test_appliance_no_longer_chosen_disappears():
     seen = ({"devices": [{"id": "w1", "integration": "ha", "name": "Was",
                           "capabilities": {"reports_power": True},
@@ -171,7 +223,8 @@ def test_endpoint_asks_no_device_and_shows_nothing_private():
         site_tz=ZoneInfo("Europe/Amsterdam"))
     app = FastAPI()
     app.include_router(build_router(
-        ctx, SimpleNamespace(enabled=False, store=None), lambda: (TOWERS, NOW), lambda: NOW))
+        ctx, SimpleNamespace(enabled=False, store=None, admin=lambda _: False),
+        lambda: (TOWERS, NOW), lambda: NOW))
     with TestClient(app) as client:
         response = client.get("/api/devices")
     assert response.status_code == 200
@@ -205,3 +258,15 @@ def test_overview_matches_status_and_waits_for_an_appliance_reading(tmp_path):
         body = client.get("/api/devices").json()
         assert body["appliances_pending"] is False
         assert body["devices"][-1]["kind"] == "appliance"
+
+
+def test_tibber_car_reports_range_and_limit():
+    data = {"id": "c", "status": {"lastSeen": NOW.isoformat()}, "capabilities": [
+        {"id": "storage.stateOfCharge", "value": 71, "unit": "%"},
+        {"id": "range.remaining", "value": 312000, "unit": "m"},
+        {"id": "storage.targetStateOfCharge", "value": 80, "unit": "percent"}]}
+    level = observation(data, "c")
+    assert dict(level.extras) == {"range": 312, "charge_limit": 80}
+    soc = {"soc_pct": 71, "anchor_ts": NOW.isoformat()}
+    assert rows(devices.car("Tesla", soc, NOW, level))["range"]["value"] == 312
+    assert "range" not in rows(devices.car("Tesla", soc | {"estimated": True}, NOW, level))

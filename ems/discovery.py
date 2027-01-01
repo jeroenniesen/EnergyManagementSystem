@@ -49,9 +49,9 @@ CONCURRENCY = 96
 
 @dataclass(frozen=True)
 class FoundDevice:
-    kind: str  # "battery" | "p1" | "kwh"
+    kind: str  # "battery" | "p1" | "kwh" | "charger" | "plug" (only when asked for)
     ip: str
-    brand: str  # "Indevolt" | "HomeWizard"
+    brand: str  # "Indevolt" | "HomeWizard" | "Peblar" | "Shelly"
     model: str
     detail: str = ""
     # HomeWizard found via mDNS whose local API v1 is off: EMS can't read it until the user
@@ -170,6 +170,26 @@ def homewizard_from_mdns(v1: list, v2: list) -> list[FoundDevice]:
     return list(found.values())
 
 
+SHELLY_MDNS = "_shelly._tcp.local"
+
+
+def plugs_from_mdns(homewizard: list, shelly: list) -> list[FoundDevice]:
+    """Smart plugs, to point to the step that links them. Nothing is read from a plug here."""
+    found: dict[str, FoundDevice] = {}
+    for inst in homewizard:
+        txt = getattr(inst, "txt", {}) or {}
+        ip = getattr(inst, "ipv4", "")
+        if ip and str(txt.get("product_type") or "") == "HWE-SKT":
+            found[ip] = FoundDevice("plug", ip, "HomeWizard", "Energy Socket")
+    for inst in shelly:
+        ip = getattr(inst, "ipv4", "")
+        txt = getattr(inst, "txt", {}) or {}
+        # First-generation models have another interface, which EMS does not read.
+        if ip and str(txt.get("gen") or "") not in ("", "1"):
+            found[ip] = FoundDevice("plug", ip, "Shelly", str(txt.get("app") or "Shelly")[:40])
+    return list(found.values())
+
+
 # (ip, port) -> JSON body or None. Injected in tests.
 Probe = Callable[[str, int], Awaitable[object | None]]
 PortCheck = Callable[[str, int], Awaitable[bool]]
@@ -235,6 +255,7 @@ async def discover(
     house: bool = False,
     concurrency: int = CONCURRENCY,
     browse: Browse | None = None,
+    plugs: bool = False,
 ) -> dict:
     """Sweep ``subnets`` (plus, when ``browse`` is given, ask mDNS for HomeWizard meters) and
     return ``{"devices": [...], "subnets": [...], "duration_ms": n}``. A meter the sweep could
@@ -268,7 +289,15 @@ async def discover(
         except Exception as exc:
             _log.info("mDNS lookup failed (sweep results only): %s", exc)
             return []
-        return homewizard_from_mdns(v1, v2)
+        meters = homewizard_from_mdns(v1, v2)
+        if not plugs:
+            return meters
+        try:
+            shelly = await asyncio.to_thread(browse, SHELLY_MDNS)
+        except Exception as exc:
+            _log.info("mDNS lookup for Shelly failed: %s", exc)
+            shelly = []
+        return meters + plugs_from_mdns([*v1, *v2], shelly)
 
     tasks = [check(ip, port) for ip in hosts for port in (HOMEWIZARD_PORT, INDEVOLT_PORT)]
     results, mdns_devices = await asyncio.gather(
@@ -276,7 +305,7 @@ async def discover(
     devices = [r for r in results if isinstance(r, FoundDevice)]
     seen = {d.ip for d in devices}
     devices.extend(d for d in mdns_devices if d.ip not in seen)
-    order = {"battery": 0, "p1": 1, "kwh": 2}
+    order = {"battery": 0, "p1": 1, "kwh": 2, "charger": 3, "plug": 4}
     devices.sort(key=lambda d: (order.get(d.kind, 9), ipaddress.IPv4Address(d.ip)))
     return {
         "devices": [d.to_dict() for d in devices],

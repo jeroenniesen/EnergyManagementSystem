@@ -273,6 +273,7 @@ from ems.web.plan_view import (
 )
 from ems.web.ratelimit import FixedWindowRateLimiter
 from ems.web.routes import home_journey
+from ems.web.routes import roles as roles_routes
 from ems.web.routes.accuracy import build_router as build_accuracy_router
 from ems.web.routes.advisor_planner import build_router as build_advisor_planner_router
 from ems.web.routes.auth import build_router as build_auth_router
@@ -2715,6 +2716,12 @@ def create_app(
     def _boot_live_capable() -> bool:
         return _boot_live_devices() and _prices_kind() == "live"
 
+    async def _reset_go_live() -> None:
+        """Another device steers the numbers: the watching period and go-live start over."""
+        _live_watch_box["since"] = None
+        if override_store is not None:
+            await override_store.delete(go_live.GO_LIVE_STAMP_KEY, go_live.LIVE_WATCH_SINCE_KEY)
+
     def _go_live_readiness(now: datetime) -> go_live.GoLiveReadiness:
         reachable: bool | None = None
         if control is not None:
@@ -4254,6 +4261,7 @@ def create_app(
             # F-48 / #342: sampled days past noon that still lack an energy+finance rollup.
             "rollup_missing_count": len(rollup_gaps),
             "caught_errors": CAUGHT_ERRORS.snapshot(),
+            "device_roles": source.roles.report() if getattr(source, "roles", None) else None,
         }
 
     @app.get("/api/charge-need")
@@ -7197,6 +7205,10 @@ def create_app(
             if away_err:
                 return JSONResponse({"detail": "invalid settings",
                                      "errors": {"away.end": away_err}}, status_code=422)
+        # Another meter or battery under a leading device role is a new installation to check.
+        if await roles_routes.replaced(getattr(source, "roles", None), settings_cache, clean):
+            clean = {**clean, go_live.WATCH_ONLY_KEY: True}
+            await _reset_go_live()
         folder = clean.get("history.second_backup_folder")
         if folder and folder != settings_cache.get("history.second_backup_folder"):
             try:
@@ -7551,7 +7563,8 @@ def create_app(
     _discover_lock = asyncio.Lock()
 
     @app.post("/api/setup/discover")
-    async def post_setup_discover(request: Request, house: bool = False) -> JSONResponse:
+    async def post_setup_discover(request: Request, house: bool = False, plugs: bool = False,
+    ) -> JSONResponse:
         """Look for supported devices on the home network (onboarding). ADMIN, session only.
 
         Read-only: HomeWizard ``GET /api`` and Indevolt ``GetData`` on private /24 addresses this
@@ -7576,7 +7589,8 @@ def create_app(
             from ems import mdns
 
             result = await discovery.discover(
-                subnets, browse=mdns.browse, **({"house": True} if house else {})
+                subnets, browse=mdns.browse, **({"house": True} if house else {}),
+                **({"plugs": True} if plugs else {}),
             )
             _log.info(
                 "setup discovery: %d device(s) on %s in %d ms",
@@ -8037,10 +8051,24 @@ def create_app(
     plugs = Plugs(ctx, lambda req: auth_store is None
                   and _effective_web_token() is not None and _authorized(req))
     app.include_router(plugs.router())
+    if getattr(source, "roles", None) is not None:
+        source.roles.plugs = lambda: roles_routes.plug_watts(plugs, _now_utc())
+
+    async def _back_to_watch_only() -> None:
+        if settings_store is None:
+            raise RuntimeError("settings unavailable")
+        await settings_store.set_many({go_live.WATCH_ONLY_KEY: True})
+        settings_cache.update(effective_settings(await settings_store.all()))
+        await _reset_go_live()
+
+    plugs.in_role = lambda uid: roles_routes.in_role(getattr(source, "roles", None), uid)
+    plugs.replaced = _back_to_watch_only
+    app.include_router(roles_routes.build_router(ctx, plugs, _back_to_watch_only))
     app.include_router(build_devices_router(
         ctx, plugs,
         lambda: (control_ctx.tower_cache["towers"], control_ctx.tower_cache["at"]),
         _now_utc,
+        lambda: battery or getattr(controller, "driver", None),
     ))
     register_vehicle_link(app, ctx, lambda req: auth_store is None
                           and _effective_web_token() is not None and _authorized(req), audit_store)

@@ -77,6 +77,9 @@ class Plugs:
         }
         # Last reading per plug with its extra device data. Shown, never stored.
         self.latest: dict[str, tuple[Reading, datetime]] = {}
+        self.purposes: dict[str, tuple[str, str]] = {}  # id -> purpose, platform
+        self.in_role = lambda uid: False  # set by the app: EMS calculates with this plug
+        self.replaced = None  # set by the app: puts EMS back in Watch only
         self.credential_failures = set()
         self.limiter = FixedWindowRateLimiter(max_calls=40, window_seconds=60)
         self.ready = False
@@ -160,9 +163,12 @@ class Plugs:
             *(group(*item) for item in self.adapters.items()), return_exceptions=True
         )
         now = datetime.now(UTC)
-        linked_ids = {t["id"] for t in targets}
-        self.latest = {k: v for k, v in self.latest.items() if k in linked_ids}
-        self.latest.update({k: (v, now) for k, v in readings.items()})
+        # The meter thread reads both for the device roles, so replace them in one step.
+        self.purposes = {t["id"]: (t["purpose"], t["platform"]) for t in targets}
+        self.latest = {
+            **{k: v for k, v in self.latest.items() if k in self.purposes},
+            **{k: (v, now) for k, v in readings.items()},
+        }
         if readings:
             await asyncio.to_thread(self.store.record, readings, now.timestamp())
 
@@ -215,12 +221,14 @@ class Plugs:
                 )
             return {"options": options}
         if body.action == "remove":
+            if await asyncio.to_thread(self.in_role, body.id):
+                raise HTTPException(409, "in_role")
             if body.keep_history:
                 await asyncio.to_thread(self.store.archive, body.id, time.time())
             else:
                 await asyncio.to_thread(self.store.change, body.id, None)
             self.credential_failures.discard(body.id)
-            self.latest.pop(body.id, None)
+            self.latest = {k: v for k, v in self.latest.items() if k != body.id}
             return {"ok": True}
         if body.action in ("save", "edit"):
             if (
@@ -231,6 +239,10 @@ class Plugs:
                 raise HTTPException(422, "invalid_device")
             values = (body.name, body.kind, body.room, body.parent)
             if body.action == "edit":
+                before = next((t["purpose"] for t in targets if t["id"] == body.id), None)
+                if body.purpose not in (None, before) and await asyncio.to_thread(
+                        self.in_role, body.id):
+                    raise HTTPException(409, "in_role")
                 await asyncio.to_thread(self.store.change, body.id, values)
                 await self.choices(body.id, body)
                 return {"ok": True}
@@ -266,6 +278,9 @@ class Plugs:
             if not body.target:
                 raise HTTPException(422, "invalid_device")
             uid = body.target
+            # Another plug under a device role is a new installation to check first.
+            if not current and self.replaced and await asyncio.to_thread(self.in_role, uid):
+                await self.replaced()
             await asyncio.to_thread(self.store.relink, uid, *access)
             self.credential_failures.discard(uid)
         else:
@@ -274,7 +289,8 @@ class Plugs:
         details = item["reading"].details
         if details and details.hardware:
             await asyncio.to_thread(self.store.details, uid, hardware=details.hardware)
-        self.latest[uid] = (item["reading"], datetime.fromtimestamp(item["ts"], UTC))
+        self.latest = self.latest | {
+            uid: (item["reading"], datetime.fromtimestamp(item["ts"], UTC))}
         self.pending = {
             k: v
             for k, v in self.pending.items()

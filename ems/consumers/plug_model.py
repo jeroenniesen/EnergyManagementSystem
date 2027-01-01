@@ -89,6 +89,17 @@ def flow(watts) -> tuple[float | None, float | None]:
     return max(0.0, value), max(0.0, -value)
 
 
+def production(reading: Reading, platform: str) -> float | None:
+    """Solar power of panels on a plug. Brands that report a direction show what flows back, so a
+    small draw at night is 0. Other plugs only know an amount, and the resident said it is solar."""
+    fed_in = reading.details.values.get("feed_in") if reading.details else None
+    if fed_in is not None:
+        return float(fed_in)
+    if reading.watts is None:
+        return None
+    return 0.0 if platform in ("homewizard", "shelly") else reading.watts
+
+
 def known(values: Mapping[str, Value | None]) -> dict[str, Value]:
     """Only what the device really reported. Missing stays missing, never zero."""
     return {k: v for k, v in values.items() if v is not None and v != ""}

@@ -432,6 +432,8 @@ class DiagnosticsResponse(APIResponseModel):
     decision_reason: dict[str, object] | None = None
     # F-48 / #342: sampled days past noon that still lack an energy+finance rollup.
     rollup_missing_count: int | None = None
+    # How the device roles compare with the current route (ems.roles). None without live meters.
+    device_roles: dict[str, object] | None = None
     # Errors the code caught and carried on from, per logger, since this process started.
     caught_errors: dict[str, object] | None = None
 

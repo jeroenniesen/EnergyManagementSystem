@@ -1,0 +1,197 @@
+"""Device roles: what EMS calculates with, and how far the proof of the new route is.
+
+Choosing is for an administrator at home, signed in with a password, exactly like going live.
+Another device for solar or the car puts EMS back in Watch only until the go-live checks pass
+again. Nothing changes in the running process: a choice applies at the next start."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from ems.consumers.plug_model import production
+from ems.control import go_live
+from ems.roles import CONFIG_KEY, METER, PLUG, PLUG_MAX_AGE, Config, Roles, sources
+from ems.web.authz import Tier, effective_rank
+from ems.web.context import AppContext
+from ems.web.routes.plugs import Plugs
+
+_log = logging.getLogger(__name__)
+
+SERIALS_KEY = "roles.serials"
+# Settings whose change can mean another device for a role, with the meter's own identity check.
+_METERS = ("meters.p1_ip", "meters.solar_ip", "meters.car_ip")
+_BATTERY = ("battery.indevolt_ip", "battery.indevolt_ips_extra")
+
+
+class Choice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    leading: bool
+    solar: list[str] = Field(default_factory=lambda: [METER], min_length=1, max_length=8)
+    ev: list[str] = Field(default_factory=lambda: [METER], min_length=1, max_length=8)
+    confirm: bool = False
+
+
+def in_role(roles: Roles | None, uid: str) -> bool:
+    """A plug EMS calculates with, now or after the next start. Unreadable counts as yes."""
+    if roles is None:
+        return False
+    try:
+        stored = Config.parse(roles.state.get(CONFIG_KEY))
+    except Exception:
+        return True
+    key = PLUG + uid
+    return any(key in (*c.solar, *c.ev) for c in (stored, roles.config))
+
+
+def plug_watts(plugs: Plugs, now: datetime) -> dict[str, float]:
+    """Solar and car plugs that answered recently, in the direction of their role."""
+    result = {}
+    for uid, (reading, at) in plugs.latest.items():
+        purpose = plugs.purposes.get(uid, ("", ""))
+        if not -PLUG_MAX_AGE <= now - at <= PLUG_MAX_AGE:
+            continue
+        value = None
+        if purpose[0] == "solar":
+            value = production(reading, purpose[1])
+        elif purpose[0] == "car":
+            value = reading.watts
+        if value is not None:
+            result[uid] = value
+    return result
+
+
+def _serial(ip: str) -> str:
+    from ems.sources.live import _httpx_get
+
+    return str(_httpx_get(f"http://{ip}/api", 4.0).get("serial") or "")
+
+
+async def serials(settings: Mapping[str, Any],
+                  ask: Callable[[str], str] | None = None) -> dict[str, str]:
+    """Identity of the meters in use, so a new address for the same meter is not a new meter."""
+    found = {}
+    for key in _METERS:
+        if ip := str(settings.get(key) or "").strip():
+            try:
+                found[key] = await asyncio.to_thread(ask or _serial, ip)
+            except Exception:
+                _log.info("device roles: %s did not give its serial number", key)
+    return {k: v for k, v in found.items() if v}
+
+
+async def replaced(roles: Roles | None, settings: Mapping[str, Any], clean: Mapping[str, Any],
+                   ask: Callable[[str], str] | None = None) -> bool:
+    """True when saving `clean` gives a leading role another device, or none."""
+    if roles is None or not roles.config.leading:
+        return False
+
+    def changed(key: str) -> bool:
+        old, new = (str(s.get(key) or "").strip() for s in (settings, clean))
+        return key in clean and old != new
+
+    if any(changed(k) for k in _BATTERY):
+        return True  # the battery interface gives EMS no identity to compare
+    moved = [k for k in _METERS if changed(k)]
+    if not moved:
+        return False
+    try:
+        known = await asyncio.to_thread(roles.state.get, SERIALS_KEY) or {}
+    except Exception:
+        known = {}
+    now = await serials({k: clean[k] for k in moved}, ask)
+    return any(not now.get(k) or now[k] != known.get(k) for k in moved)
+
+
+def build_router(ctx: AppContext, plugs: Plugs,
+                 watch_only: Callable[[], Awaitable[None]]) -> APIRouter:
+    router = APIRouter()
+
+    def current() -> Roles | None:
+        return getattr(ctx.source, "roles", None)
+
+    def may_choose(request: Request) -> bool:
+        if not plugs.admin(request):
+            return False
+        p = request.scope.get("auth_principal")
+        rank = effective_rank(p.role, p.kind, p.token_tier) if p else None
+        return go_live.actor_may_go_live(p, admin_rank=int(Tier.ADMIN), rank=rank)
+
+    async def options() -> dict[str, list[dict[str, str]]]:
+        linked = await asyncio.to_thread(plugs.store.targets) if plugs.store and plugs.enabled \
+            else []
+        result = {}
+        for role, purpose, attribute in (("solar", "solar", "solar"), ("ev", "car", "car")):
+            own = [{"key": METER, "name": ""}] if getattr(ctx.source, attribute, None) else []
+            result[role] = own + [{"key": PLUG + t["id"], "name": t["name"]}
+                                  for t in linked if t["purpose"] == purpose]
+        return result
+
+    async def saved(roles: Roles) -> Config | None:
+        try:
+            return Config.parse(await asyncio.to_thread(roles.state.get, CONFIG_KEY))
+        except Exception:
+            return None
+
+    @router.get("/api/roles")
+    async def get_roles(request: Request) -> dict[str, Any]:
+        roles = current()
+        if roles is None:
+            return {"available": False, "editable": False}
+        chosen = await saved(roles)
+        return {
+            "available": True, "editable": may_choose(request), **roles.report(),
+            "options": await options(),
+            "chosen": chosen.dump() if chosen else None,
+            "pending": roles.broken or chosen != roles.config,
+        }
+
+    @router.post("/api/settings/roles")
+    async def choose(request: Request, body: Choice) -> dict[str, Any]:
+        if not may_choose(request):
+            raise HTTPException(403, "local_admin_required")
+        roles = current()
+        if roles is None:
+            raise HTTPException(409, "unavailable")
+        try:
+            wanted = Config(body.leading, sources(body.solar), sources(body.ev))
+        except ValueError:
+            raise HTTPException(422, "invalid_source") from None
+        # The stored choice counts, not the running one: two saves before a restart must not skip
+        # the go-live check. An unreadable choice is always a change.
+        before = await saved(roles)
+        now = datetime.now(UTC)
+        if wanted.leading and not (before and before.leading) and not roles.evidence.passed(now):
+            raise HTTPException(409, "not_proven")
+        default = Config()
+        if not wanted.leading and (wanted.solar, wanted.ev) != (default.solar, default.ev):
+            raise HTTPException(422, "invalid_source")
+        offered = await options()
+        for role, chosen in (("solar", wanted.solar), ("ev", wanted.ev)):
+            known = {o["key"] for o in offered[role]} | {METER}
+            if not set(chosen) <= known:
+                raise HTTPException(422, "invalid_source")
+        moved = before is None or (before.solar, before.ev) != (wanted.solar, wanted.ev)
+        if moved and not body.confirm:
+            raise HTTPException(409, "confirm_required")
+        if moved:
+            await watch_only()  # first, so a failure below leaves EMS on the safe side
+        if wanted.leading:
+            await asyncio.to_thread(
+                roles.state.put, SERIALS_KEY, await serials(ctx.settings_cache))
+        await asyncio.to_thread(roles.state.put, CONFIG_KEY, wanted.dump())
+        if ctx.audit_store is not None:
+            p = request.scope.get("auth_principal")
+            await ctx.audit_store.append(
+                now.isoformat(), "config_change",
+                "Device roles changed" + (", back to Watch only" if moved else ""),
+                {**wanted.dump(), "watch_only": moved, "actor": getattr(p, "username", None)})
+        return {"restart_required": True, "watch_only": moved}
+
+    return router

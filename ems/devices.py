@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from ems.consumers.plug_model import ACTIONS, SETTINGS, SWITCH_ACTIONS, production
 from ems.freshness import DEFAULT_STALE_AFTER_S, Freshness, classify
 
 Text = dict[str, str]
@@ -44,8 +45,56 @@ ENTITIES: dict[str, tuple[Text, str, bool]] = {
     "current_l3": (words("Stroom fase 3", "Current phase 3"), "A", True),
     "limit": (words("Ingestelde laadgrens", "Charging limit"), "A", True),
     "phases": (words("Aantal fasen", "Phases"), "", True),
+    "power_l1": (words("Vermogen fase 1", "Power phase 1"), "W", True),
+    "power_l2": (words("Vermogen fase 2", "Power phase 2"), "W", True),
+    "power_l3": (words("Vermogen fase 3", "Power phase 3"), "W", True),
+    "voltage": (words("Spanning", "Voltage"), "V", True),
+    "voltage_l1": (words("Spanning fase 1", "Voltage phase 1"), "V", True),
+    "voltage_l2": (words("Spanning fase 2", "Voltage phase 2"), "V", True),
+    "voltage_l3": (words("Spanning fase 3", "Voltage phase 3"), "V", True),
+    "current": (words("Stroom", "Current"), "A", True),
+    "frequency": (words("Netfrequentie", "Grid frequency"), "Hz", True),
+    "power_factor": (words("Arbeidsfactor", "Power factor"), "", True),
+    "reactive_power": (words("Blindvermogen", "Reactive power"), "var", True),
+    "apparent_power": (words("Schijnbaar vermogen", "Apparent power"), "VA", True),
+    "power_failures": (words("Stroomstoringen", "Power failures"), "", True),
+    "long_power_failures": (words("Lange stroomstoringen", "Long power failures"), "", True),
+    "voltage_sags": (words("Spanningsdips", "Voltage sags"), "", True),
+    "month_peak": (words("Hoogste vermogen deze maand", "Highest power this month"), "W", True),
+    "feed_in": (words("Levert nu terug", "Feeding in now"), "W", True),
+    "returned_total": (words("Meterstand teruglevering", "Export reading"), "kWh", True),
+    "switch": (words("Schakelaar", "Switch"), "", True),
+    "temperature": (words("Temperatuur", "Temperature"), "°C", True),
+    "signal": (words("Wifi-signaal", "Wi-Fi signal"), "dBm", True),
+    "signal_strength": (words("Wifi-sterkte", "Wi-Fi strength"), "%", True),
+    "uptime": (words("Aan sinds herstart", "Time since restart"), "h", True),
+    "update": (words("Nieuwe software", "New firmware"), "", True),
+    "problem": (words("Storing", "Fault"), "", True),
+    "max_charge": (words("Laadvermogen in EMS", "Charging power in EMS"), "W", True),
+    "max_discharge": (words("Ontlaadvermogen in EMS", "Discharging power in EMS"), "W", True),
+    "meter_link": (words("Koppeling met de netmeter", "Link to the grid meter"), "", True),
+    "limit_reason": (words("Laadgrens bepaald door", "Charging limit set by"), "", True),
+    "range": (words("Actieradius", "Range"), "km", True),
+    "charge_limit": (words("Laadgrens van de auto", "Charge limit of the car"), "%", True),
     "firmware": (words("Softwareversie", "Firmware"), "", True),
 }
+
+# HomeWizard field -> entity key. Everything not listed stays out, such as the Wi-Fi name.
+_METER_EXTRAS = {
+    **{f"active_power_l{i}_w": f"power_l{i}" for i in (1, 2, 3)},
+    "active_voltage_v": "voltage",
+    **{f"active_voltage_l{i}_v": f"voltage_l{i}" for i in (1, 2, 3)},
+    "active_current_a": "current",
+    "active_frequency_hz": "frequency",
+    "active_power_factor": "power_factor",
+    "active_reactive_power_var": "reactive_power",
+    "active_apparent_power_va": "apparent_power",
+    "any_power_fail_count": "power_failures",
+    "long_power_fail_count": "long_power_failures",
+    "montly_power_peak_w": "month_peak",  # the vendor's own spelling
+    "wifi_strength": "signal_strength",
+}
+_ON = {True: words("Aan", "On"), False: words("Uit", "Off")}
 
 BATTERY_MODES = {
     "self-consumption": words("Zelfconsumptie", "Self-consumption"),
@@ -71,6 +120,7 @@ PLATFORMS = {
     "matter": "Matter",
     "ha": "Home Assistant",
     "smartthings": "SmartThings",
+    "shelly": "Shelly",
 }
 
 Observation = tuple[Any, datetime, frozenset[str]]
@@ -119,6 +169,7 @@ def device(
     *,
     room: str = "",
     parts: Iterable[dict] = (),
+    **details: Any,
 ) -> dict[str, Any]:
     """A device is as current as its main readings. Optional extras never make it look broken."""
     rows = list(entities)
@@ -133,12 +184,32 @@ def device(
         "state": state,
         "entities": rows,
         "parts": list(parts),
-    }
+        # What only some devices have: model, purpose, settings and actions (see `plugs`).
+        "model": "",
+        "settings": [],
+        "actions": [],
+    } | details
 
 
 def _optional(key: str, value: float | None, at: datetime | None, now: datetime) -> list[dict]:
     """Extra data only appears when the device really reports it."""
     return [] if value is None else [entity(key, value, at, now)]
+
+
+def _meter_extras(payload: Mapping[str, Any] | None, at: datetime | None,
+                  now: datetime) -> list[dict]:
+    """Everything else a HomeWizard meter said in the same answer."""
+    if not payload:
+        return []
+
+    def number(field: str) -> float | None:
+        value = payload.get(field)
+        return value if type(value) in (int, float) else None
+
+    rows = [row for field, key in _METER_EXTRAS.items()
+            for row in _optional(key, number(field), at, now)]
+    sags = [v for i in (1, 2, 3) if (v := number(f"voltage_sag_l{i}_count")) is not None]
+    return rows + (_optional("voltage_sags", sum(sags), at, now) if sags else [])
 
 
 def newest(*observations: Observation | None) -> Observation | None:
@@ -154,6 +225,8 @@ def metered(
     now: datetime,
     *,
     live: bool,
+    payloads: Mapping[str, Mapping[str, Any]] | None = None,
+    probed: tuple[Any, datetime] | None = None,
 ) -> list[dict]:
     """Grid meter, solar meter, car meter and battery from one shared reading."""
     sample, at, fresh = observation or (None, None, frozenset())
@@ -162,6 +235,9 @@ def metered(
         # The sample repeats an old value, or 0, for a device that did not answer.
         value = getattr(sample, attribute, None) if key in fresh else None
         return entity(name, value, at, now)
+
+    def extras(meter: str, key: str) -> list[dict]:
+        return _meter_extras((payloads or {}).get(meter) if key in fresh else None, at, now)
 
     counters = {c.meter: c for c in getattr(sample, "meter_counters", ())}
 
@@ -185,17 +261,20 @@ def metered(
                        export_low="export_t1_kwh", export_normal="export_t2_kwh"),
             *_optional("gas_total", getattr(sample, "total_gas_m3", None), at, now),
             *(entity(f"current_l{i}", a, at, now) for i, a in enumerate(currents[:3], 1)),
+            *extras("p1", "grid"),
         ]))
     if "solar" in roles:
         result.append(device("solar", "solar", words("Zonnepanelen", "Solar panels"), meter_brand, [
             signal("solar", "solar_power_w", "power"),
             # This meter counts production as export (see ems.sources.live.solar_w).
             *registers("solar", production_total="export_kwh"),
+            *extras("solar", "solar"),
         ]))
     if "battery" in roles:
         result.append(device(
             "battery", "battery", words("Thuisaccu", "Home battery"), "Indevolt" if live else "",
-            [signal("battery", "battery_power_w", "power"), signal("soc", "soc_pct", "soc")],
+            [signal("battery", "battery_power_w", "power"), signal("soc", "soc_pct", "soc"),
+             *_battery_limits(probed, now)],
             parts=_towers(towers, now),
         ))
     if "car" in roles:
@@ -203,8 +282,22 @@ def metered(
         result.append(device("car-meter", "car-meter", name, meter_brand, [
             signal("ev", "ev_power_w", "power"),
             *registers("car", energy_total="import_kwh"),
+            *extras("car", "ev"),
         ]))
     return result
+
+
+def _battery_limits(probed: tuple[Any, datetime] | None, now: datetime) -> list[dict]:
+    """From the last time EMS checked what the battery can do. May be a while ago."""
+    if probed is None:
+        return []
+    report, at = probed
+    linked = words("In orde", "Working") if report.p1_paired else words("Ontbreekt", "Missing")
+    return [
+        entity("meter_link", None, at, now, text=linked, stale=False),
+        entity("max_charge", report.max_charge_w, at, now, stale=False),
+        entity("max_discharge", report.max_discharge_w, at, now, stale=False),
+    ]
 
 
 def _towers(towers: tuple[list | None, datetime | None], now: datetime) -> list[dict]:
@@ -248,18 +341,28 @@ def charger(snapshot: Mapping[str, Any], reading: Any, now: datetime) -> dict:
         rows += _optional("limit", None if limit is None else limit / 1000, at, now)
         rows += _optional("phases", snapshot.get("phase_count"), at, now)
         rows += _optional("energy_total", None if total is None else total / 1000, at, now)
-        if firmware := getattr(reading, "firmware", None):
-            rows.append(entity("firmware", None, at, now, text=words(firmware, firmware)))
+        for key, attribute in (("limit_reason", "limit_source"), ("firmware", "firmware")):
+            if value := getattr(reading, attribute, None):
+                rows.append(entity(key, None, at, now, text=words(value, value)))
+    codes = [*getattr(reading, "errors", ()), *getattr(reading, "warnings", ())]
+    if codes and text:
+        listed = ", ".join(str(c) for c in codes)
+        rows.append(entity("problem", None, at or now, now,
+                           text=words(f"Code {listed}", f"Code {listed}")))
     return device("charger", "charger", words("Laadpaal", "Charger"), label, rows)
 
 
-def car(name: str, soc: Mapping[str, Any] | None, now: datetime) -> dict:
+def car(name: str, soc: Mapping[str, Any] | None, now: datetime, level: Any = None) -> dict:
     """The same charge level the Car screen shows, including a level the resident typed in."""
     soc = soc or {}
     return device("car", "car", words(name or "Auto", name or "Car"),
                   str(soc.get("source_label") or ""), [
         entity("soc", soc.get("soc_pct"), parse(soc.get("anchor_ts")), now,
                estimated=bool(soc.get("estimated")), stale=bool(soc.get("stale"))),
+        # Only next to the level from the same message of the car.
+        *(row for key, value in (getattr(level, "extras", ()) if soc.get("soc_pct") is not None
+                                 and not soc.get("estimated") else ())
+          for row in _optional(key, value, level.reported_at, now)),
     ])
 
 
@@ -288,19 +391,60 @@ def appliances(seen: tuple[Mapping[str, Any], datetime] | None, chosen: set[tupl
     return result
 
 
-def plugs(rows: Iterable[Mapping[str, Any]], now: datetime) -> list[dict]:
+def plugs(rows: Iterable[Mapping[str, Any]], now: datetime,
+          latest: Mapping[str, tuple[Any, datetime]] | None = None) -> list[dict]:
     """Smart plugs from the recorded report for today. An offline plug has no current power."""
     result = []
     for row in rows:
+        if row.get("archived"):
+            continue
         at, offline = parse(row["read_at"]), bool(row["offline"])
+        reading, seen = (latest or {}).get(str(row["id"]), (None, None))
+        details = getattr(reading, "details", None)
+        purpose = str(row.get("purpose") or "appliance")
+        power = row.get("watts")
+        if purpose == "solar" and reading is not None and not offline:
+            power = production(reading, str(row["platform"]))
+        entities = [entity("power", power, at, now, stale=offline)]
+        if purpose == "appliance":
+            entities.append(entity(
+                "energy_today", row.get("value"), at, now, stale=offline,
+                estimated=bool(row.get("estimated") or row.get("partial"))))
+        model, settings, actions = "", [], []
+        if details:
+            model = details.model
+            for key, value in details.values.items():
+                if key not in ENTITIES:
+                    continue
+                if isinstance(value, bool):
+                    entities.append(entity(key, None, seen, now, stale=offline, text=_ON[value]))
+                elif isinstance(value, str):
+                    entities.append(
+                        entity(key, None, seen, now, stale=offline, text=words(value, value)))
+                else:
+                    entities.append(entity(key, value, seen, now, stale=offline))
+            if details.firmware:
+                entities.append(entity("firmware", None, seen, now, stale=offline,
+                                       text=words(details.firmware, details.firmware)))
+            switching = bool(row.get("switching"))
+            settings = [_setting(k, v) | {"allowed": switching or k != "power_on_state"}
+                        for k, v in details.settings.items() if k in SETTINGS]
+            actions = [{"key": k, "name": words(*ACTIONS[k]), "confirm": k == "turn_off",
+                        "allowed": switching or k not in SWITCH_ACTIONS}
+                       for k in details.actions if k in ACTIONS]
         result.append(device(
             "plug-" + str(row["id"]), "plug", words(row["name"], row["name"]),
-            PLATFORMS.get(row["platform"], ""), [
-                entity("power", row.get("watts"), at, now, stale=offline),
-                entity("energy_today", row.get("value"), at, now, stale=offline,
-                       estimated=bool(row.get("estimated") or row.get("partial"))),
-            ], room=str(row.get("room") or "")))
+            PLATFORMS.get(row["platform"], ""), entities, room=str(row.get("room") or ""),
+            model=model, settings=settings, actions=[] if offline else actions,
+            plug=str(row["id"]), purpose=purpose, switching=bool(row.get("switching")),
+            access_lost=bool(row.get("credential_error"))))
     return result
+
+
+def _setting(key: str, value: str) -> dict:
+    name, options = SETTINGS[key]
+    return {"key": key, "name": words(*name), "value": value,
+            "options": [{"key": k, "name": words(*label)} for k, label in options.items()]}
 
 
 def parse(stamp: object) -> datetime | None:

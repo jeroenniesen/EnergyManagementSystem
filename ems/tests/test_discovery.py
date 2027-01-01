@@ -92,3 +92,21 @@ def test_discover_endpoint_admin_only_and_writes_nothing(tmp_path, monkeypatch):
         assert body["subnets"] == ["192.168.1.0/24"]
         assert body["devices"][0]["kind"] == "p1"
         assert c.get("/api/settings", headers=h).json()["values"] == before
+
+
+def test_plugs_are_only_found_when_asked_for():
+    from types import SimpleNamespace
+
+    def browse(service):
+        return {
+            discovery.HW_MDNS_V1: [SimpleNamespace(
+                ipv4="192.168.1.60", txt={"product_type": "HWE-SKT", "serial": "x"})],
+            discovery.SHELLY_MDNS: [
+                SimpleNamespace(ipv4="192.168.1.61", txt={"gen": "3", "app": "PlugSG3"}),
+                SimpleNamespace(ipv4="192.168.1.62", txt={"gen": "1"})],
+        }.get(service, [])
+
+    assert asyncio.run(discover([], browse=browse))["devices"] == []
+    found = asyncio.run(discover([], browse=browse, plugs=True))["devices"]
+    assert [(d["kind"], d["brand"], d["ip"]) for d in found] == [
+        ("plug", "HomeWizard", "192.168.1.60"), ("plug", "Shelly", "192.168.1.61")]

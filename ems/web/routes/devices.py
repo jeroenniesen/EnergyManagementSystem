@@ -41,7 +41,7 @@ async def _car(ctx: AppContext, now: datetime) -> dict | None:
     if soc is None and anchor is not None and not issue:
         soc = await car_soc_estimate(ctx, now, anchor_pct=anchor[0], anchor_ts=anchor[1])
         soc = soc and soc | {"estimated": True}
-    return devices.car(name, soc, now)
+    return devices.car(name, soc, now, getattr(ctx.vehicle, "latest", None))
 
 
 def build_router(
@@ -49,6 +49,7 @@ def build_router(
     plugs: Plugs,
     towers: Callable[[], tuple[list | None, datetime | None]],
     now_utc: Callable[[], datetime],
+    driver: Callable[[], Any] = lambda: None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -60,7 +61,10 @@ def build_router(
             (ctx.house_observations or {}).get("house_observation"),
             ctx.recorder.latest if ctx.recorder else None,
         )
-        found = devices.metered(observation, _roles(ctx.source, live), towers(), now, live=live)
+        found = devices.metered(
+            observation, _roles(ctx.source, live), towers(), now, live=live,
+            payloads=getattr(ctx.source, "payloads", None),
+            probed=getattr(driver(), "probed", None))
 
         monitor = getattr(request.app.state, "charger", None)
         if monitor is not None:
@@ -82,12 +86,17 @@ def build_router(
             if plugs.enabled and plugs.store:
                 report = await asyncio.to_thread(
                     plugs.store.report, now.astimezone(ctx.site_tz), "day")
-                found += devices.plugs(report["devices"], now)
+                rows = [*report["devices"], *report["others"]]
+                for row in rows:
+                    row["credential_error"] = row["id"] in plugs.credential_failures
+                found += devices.plugs(rows, now, plugs.latest)
         except Exception:
             _log.warning("devices: smart plugs unavailable", exc_info=True)
         return {
             "as_of": now.isoformat(),
             "demo": not live,
+            # Settings and switching only at home, for an administrator.
+            "editable": plugs.admin(request),
             # Chosen appliances that no screen has read since EMS started.
             "appliances_pending": bool(chosen) and ctx.consumers_seen is None,
             "devices": found,
