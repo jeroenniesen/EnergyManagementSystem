@@ -1,7 +1,7 @@
 import SwiftUI
 import EMSControlCore
 
-private let plugUpdated = Notification.Name("EMSPlugUpdated")
+let plugUpdated = Notification.Name("EMSPlugUpdated")
 private let platforms = ["homewizard": "HomeWizard", "shelly": "Shelly", "matter": "Matter", "ha": "Home Assistant"]
 
 private func measuredPlug(_ number: Double?, live: Bool) -> String {

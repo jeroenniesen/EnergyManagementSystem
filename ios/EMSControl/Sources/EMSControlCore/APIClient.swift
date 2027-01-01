@@ -286,9 +286,10 @@ public struct APIClient: Sendable {
         try await get(insightsPath("api/tibber/bill", period: period, anchor: anchor), as: TibberBillSnapshot.self)
     }
 
-    /// Today's (site-local) house use split by source — history rollup, no device reads.
-    public func fetchUsageToday() async throws -> UsageToday {
-        try await get("api/energy-distribution", as: UsageToday.self)
+    /// Where the energy came from and went, from recorded history (no device reads). Today is asked
+    /// without a period, as an older server knows it; only a newer server echoes `period`.
+    public func fetchEnergyFlows(_ period: PlugPeriod) async throws -> EnergyFlows {
+        try await get("api/energy-distribution" + (period == .day ? "" : "?period=\(period.rawValue)"), as: EnergyFlows.self)
     }
 
     public func fetchOpportunities() async throws -> OpportunitiesSnapshot {

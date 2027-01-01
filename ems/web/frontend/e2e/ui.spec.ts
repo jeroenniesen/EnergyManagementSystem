@@ -891,19 +891,18 @@ test.describe("EMS dashboard", () => {
     const watchOnly = await mockLiveWatchOnly(page);
     await page.goto("/");
     // B-99: data-quality is attention-only (hidden when complete); run-mode stays.
-    for (const id of ["run-mode-badge", "home-state", "outcome-tiles",
+    for (const id of ["run-mode-badge", "home-state", "outcome-tiles", "energy-destinations",
       "plan-story", "home-more", "alerts"]) {
       await expect(page.getByTestId(id), `panel ${id} should render`).toBeVisible();
     }
     await expect(page.getByTestId("data-quality")).toHaveCount(0);
     watchOnly.assertRequested();
-    // B-101 / B-87: hero → tiles → PlanStory chart → More (Waarom / evening-peak after chart).
-    const ordered = await Promise.all(["home-state", "outcome-tiles", "plan-story", "home-more"]
+    // Owner, 2027-01-01: home with the battery's plan, then prices and the day, then where the
+    // energy goes. Everything else follows. Waarom / evening-peak stay after the chart (B-101).
+    const ordered = await Promise.all(["home-state", "plan-story", "energy-destinations", "outcome-tiles", "home-more"]
       .map((id) => page.getByTestId(id).boundingBox()));
     expect(ordered.every(Boolean)).toBe(true);
-    expect(ordered[0]!.y).toBeLessThan(ordered[1]!.y);
-    expect(ordered[1]!.y).toBeLessThan(ordered[2]!.y);
-    expect(ordered[2]!.y).toBeLessThan(ordered[3]!.y);
+    for (let i = 1; i < ordered.length; i++) expect(ordered[i - 1]!.y).toBeLessThan(ordered[i]!.y);
     const heroBox = ordered[0]!;
     for (const id of ["run-mode-badge", "alerts"]) {
       const safetyBox = await page.getByTestId(id).boundingBox();
@@ -925,7 +924,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("error")).toHaveCount(0);
   });
 
-  // B-101: restore B-87 order — chart immediately after tiles; Nu/Waarom + evening-peak below.
+  // B-101: Nu/Waarom + evening-peak sit below the chart, never above it.
   for (const viewport of [
     { name: "desktop", width: 1280, height: 900 },
     { name: "phone", width: 390, height: 844 },
@@ -957,15 +956,15 @@ test.describe("EMS dashboard", () => {
       await page.goto("/");
       for (const id of [
         "home-state",
-        "outcome-tiles",
         "plan-story",
         "battery-action-why",
         "evening-peak-coverage",
+        "outcome-tiles",
         "home-more",
       ]) {
         await expect(page.getByTestId(id), `${viewport.name} ${id}`).toBeVisible();
       }
-      // DOM document order (not just Y) — Nu/Waarom must not park between tiles and chart.
+      // DOM document order (not just Y) — Nu/Waarom must not park above the chart.
       const domOrder = await page.evaluate((ids) => {
         const nodes = ids.map((id) => document.querySelector(`[data-testid="${id}"]`));
         if (nodes.some((node) => !node)) return null;
@@ -977,18 +976,18 @@ test.describe("EMS dashboard", () => {
           );
         });
       }, [
-        "outcome-tiles",
         "plan-story",
         "battery-action-why",
         "evening-peak-coverage",
+        "outcome-tiles",
         "home-more",
       ]);
       expect(domOrder, `${viewport.name} DOM order`).toEqual([true, true, true, true, true]);
       const boxes = await Promise.all([
-        "outcome-tiles",
         "plan-story",
         "battery-action-why",
         "evening-peak-coverage",
+        "outcome-tiles",
         "home-more",
       ].map((id) => page.getByTestId(id).boundingBox()));
       expect(boxes.every(Boolean), `${viewport.name} geometry`).toBe(true);
@@ -1006,7 +1005,7 @@ test.describe("EMS dashboard", () => {
 
   // Polish R4: one smoke group — fold order + ≤2 topbar chips + no PlanStory footer KPI.
   test.describe("polish smoke: fold order / chips / no footer KPI", () => {
-    test("tiles → PlanStory → Waarom → More; ≤2 chips; no story-footer", async ({ page }) => {
+    test("PlanStory → Waarom → energy → tiles → More; ≤2 chips; no story-footer", async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 900 });
       const healthyLive = await mockRoute(page, "**/api/dashboard", async (route) => {
         const response = await route.fetch();
@@ -1075,8 +1074,8 @@ test.describe("EMS dashboard", () => {
       await routePlanStory(page);
       await page.goto("/");
 
-      // Fold order (DOM + geometry): tiles → chart → Waarom → More.
-      const foldIds = ["outcome-tiles", "plan-story", "battery-action-why", "home-more"] as const;
+      // Fold order (DOM + geometry): chart → Waarom → energy → tiles → More.
+      const foldIds = ["plan-story", "battery-action-why", "energy-destinations", "outcome-tiles", "home-more"] as const;
       for (const id of foldIds) {
         await expect(page.getByTestId(id), id).toBeVisible();
       }
@@ -1252,12 +1251,10 @@ test.describe("EMS dashboard", () => {
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expect(page.getByTestId("home-state")).toBeVisible();
       await expect(page.getByTestId("plan-story")).toBeVisible();
-      const boxes = await Promise.all(["home-state", "outcome-tiles", "plan-story", "home-more"]
+      const boxes = await Promise.all(["home-state", "plan-story", "energy-destinations", "outcome-tiles", "home-more"]
         .map((id) => page.getByTestId(id).boundingBox()));
       expect(boxes.every(Boolean)).toBe(true);
-      expect(boxes[0]!.y).toBeLessThan(boxes[1]!.y);
-      expect(boxes[1]!.y).toBeLessThan(boxes[2]!.y);
-      expect(boxes[2]!.y).toBeLessThan(boxes[3]!.y);
+      for (let i = 1; i < boxes.length; i++) expect(boxes[i - 1]!.y).toBeLessThan(boxes[i]!.y);
     });
   }
 

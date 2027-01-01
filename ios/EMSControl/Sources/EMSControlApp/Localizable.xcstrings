@@ -8156,16 +8156,6 @@
         }
       }
     },
-    "%@ used today": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vandaag %@ verbruikt"
-          }
-        }
-      }
-    },
     "Cheap hours": {
       "localizations": {
         "nl": {

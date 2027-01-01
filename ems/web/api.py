@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from datetime import date as date_cls
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -123,7 +123,7 @@ from ems.device_health import build_device_health
 from ems.diagnostics import build_diagnostics, overall_status
 from ems.domain import BatteryIntent, IntelligenceState, PhysicalMode
 from ems.economics import EconomicSnapshot
-from ems.energy_flow import build_daily_flows
+from ems.energy_flow import build_daily_flows, build_flows, flows_now
 from ems.ev_advisor import advise_charge_window
 from ems.feed_in import FeedIn
 from ems.finance import (
@@ -6290,12 +6290,26 @@ def create_app(
         }
 
     @app.get("/api/energy-distribution")
-    async def energy_distribution(date: str | None = None) -> dict:
+    async def energy_distribution(
+        date: str | None = None, period: Literal["day", "week", "now"] = "day",
+    ) -> dict:
         """A single LOCAL day's energy distribution (the Sankey view): where the day's energy came
         from and went, in kWh. Rolled up on demand from recorded history — NOT on the dashboard
         poll, and bounded to one day's rows, so it adds no device load (energy review: minimum
-        load). `date` is YYYY-MM-DD in the site timezone; omitted = today."""
+        load). `date` is YYYY-MM-DD in the site timezone; omitted = today.
+
+        `period=week` covers the local week (from Monday) that holds `date`; `period=now` gives the
+        newest recorded sample in watts. Both echo `period`, so a client can tell an older server,
+        which ignores the parameter and answers with the day."""
         now_local = _now_utc().astimezone(site_tz)
+        if period == "now":
+            rows: tuple[list[dict], list[dict]] = ([], [])
+            if store is not None:
+                # As fresh as /api/plugs?period=now wants it, so both describe the same moment.
+                window = ((now_local - timedelta(seconds=420)).astimezone(UTC).isoformat(),
+                          (now_local + timedelta(seconds=1)).astimezone(UTC).isoformat())
+                rows = (await store.raw_between(*window), await store.derived_between(*window))
+            return flows_now(*rows, label=now_local.date().isoformat())
         if date:
             try:
                 d = date_cls.fromisoformat(date)
@@ -6305,6 +6319,23 @@ def create_app(
                 )  # type: ignore[return-value]
         else:
             d = now_local.date()
+        if period == "week":
+            monday = d - timedelta(days=d.weekday())
+            start = datetime(monday.year, monday.month, monday.day, tzinfo=site_tz)
+            end = start + timedelta(days=7)
+            found: tuple[list[dict], list[dict]] = ([], [])
+            if store is not None and start <= now_local:
+                limit = history_row_cap((end - start).total_seconds(), _sample_cadence_seconds())
+                span = (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat())
+                found = (await store.raw_between(*span, limit=limit),
+                         await store.derived_between(*span, limit=limit))
+            # Off the event loop: a week is some two thousand samples or more.
+            flows = await asyncio.to_thread(
+                build_flows, *found, start, end, label=monday.isoformat(),
+                partial=start <= now_local < end,
+                sample_interval_seconds=_sample_cadence_seconds(),
+                max_hold_seconds=2 * _sample_cadence_seconds())
+            return {**flows.to_dict(), "period": "week", "unit": "kWh"}
         day_start = datetime(d.year, d.month, d.day, tzinfo=site_tz)
         day_end = day_start + timedelta(days=1)
         partial = d == now_local.date()
@@ -6322,7 +6353,7 @@ def create_app(
             body["provisional"] = day_is_provisional(
                 has_rollup=has_rollup, sample_coverage=coverage,
             )
-            return body
+            return {**body, "period": "day", "unit": "kWh"}
 
         # No store, or a future day → an honest empty distribution (has_data False), never an error.
         if store is None or d > now_local.date():

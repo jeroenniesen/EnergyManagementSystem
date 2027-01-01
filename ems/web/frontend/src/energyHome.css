@@ -61,7 +61,7 @@
   min-width: 0;
   margin: 0;
 }
-.energy-facts > :is(.price-now, .usage-today) {
+.energy-facts > .price-now {
   box-shadow: var(--shadow);
   border: 0;
 }

@@ -69,7 +69,7 @@ test("Today balances the house and a multi-step plan without losing controls", a
   await expect(page.getByTestId("todays-move")).toBeVisible();
   await expect(page.getByTestId("money-card")).toBeVisible();
   await expect(page.getByTestId("price-now")).toBeVisible();
-  await expect(page.getByTestId("usage-today")).toBeVisible();
+  await expect(page.getByTestId("energy-destinations")).toBeVisible();
   const stepsList = line.locator(".decision-line > li");
   const more = line.getByRole("button", { name: "Meer uitleg" });
   await expect(stepsList).toHaveCount(4);
@@ -84,20 +84,21 @@ test("Today balances the house and a multi-step plan without losing controls", a
       return {
         overflow: el.scrollWidth - el.clientWidth,
         house: box(".energy-hero"), day: box(".energy-brief"), plans: box(".plan-links"),
-        price: box(".price-now"), usage: box(".usage-today"),
+        price: box(".price-now"), energy: box(".ed"),
       };
     });
     expect(bounds.overflow, "width " + width).toBeLessThanOrEqual(1);
     if (width >= 768) {
       expect(bounds.day.left).toBeGreaterThanOrEqual(bounds.house.right);
       expect(Math.abs(bounds.plans.left - bounds.house.left)).toBeLessThan(2);
-      expect(bounds.price.top).toBeCloseTo(bounds.plans.top);
-      expect(bounds.usage.top).toBeCloseTo(bounds.plans.top);
-      expect(Math.abs(bounds.usage.right - bounds.day.right)).toBeLessThan(2);
-      expect(bounds.plans.top).toBeGreaterThanOrEqual(Math.max(bounds.house.bottom, bounds.day.bottom));
+      expect(Math.abs(bounds.energy.right - bounds.day.right)).toBeLessThan(2);
     } else {
       expect(bounds.day.top).toBeGreaterThanOrEqual(bounds.house.bottom);
     }
+    // The three main parts come first: home and plan, price and day, where the energy goes.
+    expect(bounds.price.top).toBeGreaterThanOrEqual(Math.max(bounds.house.bottom, bounds.day.bottom));
+    expect(bounds.energy.top).toBeGreaterThanOrEqual(bounds.price.bottom);
+    expect(bounds.plans.top).toBeGreaterThanOrEqual(bounds.energy.bottom);
   }
 
   const home = page.getByTestId("energy-home");

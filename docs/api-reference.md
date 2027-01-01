@@ -434,6 +434,10 @@ For timed requests, the optional POST booleans notify_risk (default true) and no
 
 The battery plan graph adds optional goal_progress. Its original, actual and forecast arrays use timestamped percentages. Events describe changes in state, estimated completion and observed charging power. The last result stays visible for 24 hours unless replaced or cleared. Only a fresh measurement at or within two minutes after the deadline can confirm reached or missed. Without one, the result is unknown. All times are offset-aware. Watch-only mode never steers or sends goal notifications.
 
+## Where the energy goes
+
+- `GET /api/energy-distribution?period=day&date=YYYY-MM-DD` returns recorded energy from source to use (`solar_to_home`, `grid_to_car` and so on). Period accepts `day` (default), `week` (the local week from Monday that holds the date) and `now`. Day and week are in kWh. `now` ignores the date and gives the newest recorded sample of at most seven minutes old in watts, with `home`, `car` and `at`. The answer carries `period` and `unit`. An older server ignores `period` and answers with the day without these two fields. `has_data` is false when nothing usable was recorded. No device is contacted.
+
 ## Smart plugs
 
 - `GET /api/plugs?period=day&date=YYYY-MM-DD` returns the recorded household breakdown. Period accepts now (W), day, week, month and year (kWh). The optional date selects a local calendar period. A null value means unknown. The response includes devices, house, other, conflict, editable, parents and kinds. A remote read cannot enrol a plug.

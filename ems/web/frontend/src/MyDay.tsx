@@ -274,6 +274,8 @@ export function MyDay(props: DayData & {
   trip?: {data: CarPlanResp; open: () => void; prioritize: boolean};
   compare?: (preview: EnergyPreview) => ReactNode;
   house?: (preview: EnergyPreview, chartHere: boolean) => ReactNode; canPreview: boolean; facts: ReactNode;
+  /** The next main parts of the dashboard, right below the home and its plan. */
+  main?: ReactNode;
 }) {
   const preview = useEnergyPreview(props.story, props.goal);
   const {trip} = props;
@@ -382,6 +384,7 @@ export function MyDay(props: DayData & {
         {shortDay && props.facts}
       </div>
     </div>
+    {props.main}
     {cards.length > 2 && <div className="day-extras">{cards.slice(2)}</div>}
     {!shortDay && props.facts}
   </div>;
