@@ -554,6 +554,12 @@ function Wizard({
         fail(
           code === "wrong_password"
             ? tr("Dit wachtwoord klopt niet.", "That password is not correct.")
+            : code === "identity_unverified"
+              ? tr("EMS kan de stekker niet herkennen. Controleer de toegang en probeer opnieuw.",
+                   "EMS cannot identify the plug. Check access and try again.")
+            : code === "duplicate"
+              ? tr("Deze stekker is al gekoppeld. Verwijder eerst de dubbele koppeling.",
+                   "This plug is already linked. Remove the duplicate connection first.")
             : code === "in_role"
               ? tr(
                   "EMS rekent met deze stekker. Kies eerst een andere bron bij Alle apparaten.",

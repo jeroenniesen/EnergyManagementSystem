@@ -290,7 +290,7 @@ async def matter():
     return matter_readings(await matter_call("get_nodes"))
 
 
-def ha_readings(states, now):
+def ha_readings(states, now, *, for_command=False):
     result = {}
     for entity in states:
         key = entity.get("entity_id", "")
@@ -302,7 +302,7 @@ def ha_readings(states, now):
             continue
         try:
             stamp = datetime.fromisoformat(entity.get("last_reported") or entity["last_updated"])
-            if not -30 <= (now - stamp).total_seconds() <= 600:
+            if not -30 <= (now - stamp).total_seconds() <= (600 if for_command else 150):
                 continue
         except (ValueError, TypeError, KeyError):
             continue
@@ -321,9 +321,11 @@ def ha_readings(states, now):
         source = "pair:" + key.removesuffix(suffix) if key.endswith(suffix) else key
         old_label, old = result.get(source, (None, Reading()))
         reading = (
-            Reading(value, old.kwh, Details(values={"feed_in": fed_in} if fed_in else {}), stamp)
+            Reading(value, old.kwh, Details(values={"feed_in": fed_in} if fed_in else {}),
+                    stamp, old.counter_at)
             if power
-            else Reading(old.watts, value, old.details, old.at)
+            else Reading(old.watts, value, old.details,
+                         old.at if old.watts is not None else stamp, stamp)
         )
         label = str(attrs.get("friendly_name") or key)[:64]
         result[source] = (label if power else old_label or label, reading)
@@ -395,14 +397,11 @@ def ha_details(source, device, states, reading):
 
 
 class HomeAssistant:
-    DEVICE_SECONDS = 3600  # the device registry rarely changes
-
     def __init__(self, settings, transport=None):
         self.settings = settings
         self.transport = transport  # tests only
-        self.devices = {}
-        self.asked = {}
-        self.switches = {}
+        self.denied_until = 0.0
+        self.denied_account = None
 
     def _client(self):
         settings = self.settings
@@ -418,25 +417,27 @@ class HomeAssistant:
 
     async def _registry(self, client, sensors):
         """Without an administrator token this stays empty and only power and energy remain."""
-        now = time.monotonic()
-        wanted = [s for s in sensors
-                  if now - self.asked.get(s, -self.DEVICE_SECONDS) >= self.DEVICE_SECONDS]
-        if not wanted:
-            return
+        account = (self.settings.get("consumers.ha.url"), self.settings.get("consumers.ha.token"))
+        if not sensors or (self.denied_account == account and time.monotonic() < self.denied_until):
+            return {}
         try:
             response = await client.post(
-                "/api/template", json={"template": _HA_TEMPLATE % json.dumps(wanted)})
+                "/api/template", json={"template": _HA_TEMPLATE % json.dumps(sensors)})
             if response.status_code in (401, 403):
-                self.asked.update(dict.fromkeys(wanted, now))  # no administrator: ask hourly
+                self.denied_account = account
+                self.denied_until = time.monotonic() + 3600
             response.raise_for_status()
+            self.denied_account = None
             found = json.loads(response.text)
         except (httpx.HTTPError, ValueError):
-            return
-        self.asked.update(dict.fromkeys(wanted, now))
-        if isinstance(found, dict):
-            self.devices.update({k: v for k, v in found.items() if isinstance(v, dict)})
+            return {}
+        if not isinstance(found, dict):
+            return {}
+        return {k: v for k, v in found.items() if isinstance(v, dict)}
 
-    async def readings(self, only=None):
+    async def readings(self, only=None, *, command=None):
+        # Keep the association local to this one status + registry snapshot. A sensor
+        # can disappear or move between devices without its entity name changing.
         async with self._client() as client:
             response = await client.get("/api/states")
             if response.status_code in (401, 403):
@@ -444,20 +445,34 @@ class HomeAssistant:
             response.raise_for_status()
             rows = response.json()
             states = {s.get("entity_id"): s for s in rows if isinstance(s, dict)}
-            found = ha_readings(rows, datetime.now(UTC))
+            found = ha_readings(rows, datetime.now(UTC), for_command=command is not None)
             wanted = list(found)[:256] if only is None else [s for s in found if s in only]
             chosen = {source: _ha_sensor(source, states) for source in wanted}
-            await self._registry(client, [s for s in chosen.values() if s])
+            devices = await self._registry(client, [s for s in chosen.values() if s])
+            if command:
+                source, action, expected = command
+                device = devices.get(chosen.get(source))
+                if not device:
+                    raise Refused("unsupported")
+                details, switch = ha_details(source, device, states, found[source][1])
+                if expected is not None and details.hardware != expected:
+                    raise Refused("identity_changed" if details.hardware else "identity_unverified")
+                if not switch or action not in details.actions:
+                    raise Refused("unsupported")
+                response = await client.post(
+                    f"/api/services/switch/{action}", json={"entity_id": switch})
+                if response.status_code in (401, 403):
+                    raise AccessDenied
+                response.raise_for_status()
+                return {}
         result = {}
         for source, sensor in chosen.items():
             label, reading = found[source]
-            device = self.devices.get(sensor)
-            self.switches.pop(source, None)
+            device = devices.get(sensor)
             if device:
-                details, switch = ha_details(source, device, states, reading)
-                reading = Reading(reading.watts, reading.kwh, details, reading.at)
-                if details.actions:
-                    self.switches[source] = switch
+                details, _ = ha_details(source, device, states, reading)
+                reading = Reading(reading.watts, reading.kwh, details,
+                                  reading.at, reading.counter_at)
             result[source] = (label, reading)
         return result
 
@@ -470,20 +485,10 @@ class HomeAssistant:
     async def sample(self, linked):
         return {k: v[1] for k, v in (await self.readings(set(linked))).items()}
 
-    async def run(self, source, secret, action):
+    async def run(self, source, secret, action, *, expected=None):
         if action not in SWITCH_ACTIONS:
             raise Refused("unsupported")
-        # Read first: the switch has to belong to this outlet right now.
-        await self.readings({source})
-        switch = self.switches.get(source)
-        if not switch:
-            raise Refused("unsupported")
-        async with self._client() as client:
-            response = await client.post(
-                f"/api/services/switch/{action}", json={"entity_id": switch})
-            if response.status_code in (401, 403):
-                raise AccessDenied
-            response.raise_for_status()
+        await self.readings({source}, command=(source, action, expected))
 
     async def configure(self, source, secret, key, value):
         raise Refused("unsupported")

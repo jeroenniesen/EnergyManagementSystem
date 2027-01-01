@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 
 from ems import cars, devices
 from ems.consumers.selection import INTEGRATION_DEVICE_ID_KEYS, opted_in_ids
+from ems.roles import CONFIG_KEY, METER, PLUG, Config
 from ems.web.context import AppContext
 from ems.web.routes.car import car_soc_estimate
 from ems.web.routes.plugs import Plugs
@@ -42,6 +43,37 @@ async def _car(ctx: AppContext, now: datetime) -> dict | None:
         soc = await car_soc_estimate(ctx, now, anchor_pct=anchor[0], anchor_ts=anchor[1])
         soc = soc and soc | {"estimated": True}
     return devices.car(name, soc, now, getattr(ctx.vehicle, "latest", None))
+
+
+async def source_changes(source, plugs: Plugs) -> list[dict]:
+    """Pending changes for the device overview. Never send hardware identifiers."""
+    roles = getattr(source, "roles", None)
+    if roles is None or roles.broken or not roles.pending:
+        return []
+    chosen = Config.parse(await asyncio.to_thread(roles.state.get, CONFIG_KEY))
+    linked = await asyncio.to_thread(plugs.store.targets) if plugs.store and plugs.enabled else []
+    names = {PLUG + t["id"]: t["name"] for t in linked}
+
+    def labels(keys, meter):
+        result = []
+        for key in keys:
+            if key == METER:
+                if getattr(source, meter, None) is not None:
+                    result.append(devices.words("De ingestelde meter", "The configured meter"))
+            elif key in names:
+                result.append(devices.words(names[key], names[key]))
+            else:
+                result.append(devices.words("Bron ontbreekt", "Source missing"))
+        return result
+
+    changes = []
+    for role, meter in (("solar", "solar"), ("ev", "car")):
+        active = getattr(roles.config, role) if roles.config.leading else (METER,)
+        saved = getattr(chosen, role) if chosen.leading else (METER,)
+        if set(active) != set(saved):
+            changes.append(dict(role=role, active=labels(active, meter),
+                                saved=labels(saved, meter)))
+    return changes
 
 
 def build_router(
@@ -94,7 +126,13 @@ def build_router(
                 found += devices.plugs(rows, now, plugs.latest)
         except Exception:
             _log.warning("devices: smart plugs unavailable", exc_info=True)
+        changes = []
+        try:
+            changes = await source_changes(ctx.source, plugs)
+        except Exception:
+            _log.warning("devices: source changes unavailable", exc_info=True)
         return {
+            "source_changes": changes,
             "as_of": now.isoformat(),
             "demo": not live,
             # Settings and switching only at home, for an administrator.

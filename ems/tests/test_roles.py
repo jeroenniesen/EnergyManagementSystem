@@ -233,10 +233,11 @@ def api(house):
             log.append(row)
 
     plugs = SimpleNamespace(
-        admin=lambda r: r.headers.get("who") == "admin", enabled=True,
+        admin=lambda r: r.headers.get("who") == "admin", enabled=True, lock=asyncio.Lock(),
         store=SimpleNamespace(targets=lambda: [
-            {"id": "a", "name": "Balkon", "purpose": "solar"},
-            {"id": "b", "name": "Was", "purpose": "appliance"}]))
+            dict(id="a", name="Balkon", purpose="solar", hardware="", blocked=False, power=True),
+            dict(id="b", name="Was", purpose="appliance", hardware="", blocked=False, power=True),
+            dict(id="c", name="Teller", purpose="car", hardware="", blocked=False, power=False)]))
     ctx = SimpleNamespace(source=house.source, audit_store=Audit(), settings_cache={})
     app = FastAPI()
     app.include_router(routes.build_router(ctx, plugs, watch_only))
@@ -403,3 +404,99 @@ def test_a_role_choice_offers_a_restart(tmp_path):
         assert pending() is False
         route.pending = True
         assert pending() is True
+
+
+def test_proof_needs_real_measurements_and_recovery(house):
+    house.read(60)
+    house.source.solar.payload = None
+    for hour in range(168):
+        if hour == 80:
+            house.start()
+        house.read(60)
+    assert house.roles.evidence.hours == 1
+    assert not house.roles.evidence.passed(house.now)
+    house.source.solar.payload = SOLAR
+    house.read(60)
+    assert house.roles.evidence.outages == 1
+    assert house.roles.evidence.hours == 2
+
+
+def test_pre_coverage_proof_cannot_release_roles(house):
+    house.state.put(EVIDENCE_KEY, dict(devices="battery,ev,grid,solar,", hours=200,
+                                       since=(NOW - timedelta(days=8)).isoformat(),
+                                       outages=1, restarts=1))
+    house.start()
+    assert not house.roles.evidence.passed(NOW)
+
+
+@pytest.mark.anyio
+async def test_missing_role_does_not_repeat_power_in_history(tmp_path):
+    from unittest.mock import AsyncMock, Mock
+
+    from ems.sense import Recorder
+
+    h = House(tmp_path, leading=True, ev=("plug:a",))
+    watts = {"a": 1200}
+    h.roles.plugs = lambda: watts
+    store = AsyncMock()
+    rec = Recorder(h.source, store, Mock())
+    await rec.sense_once(h.now)
+    watts.clear()
+    for _ in range(12):
+        h.now += timedelta(minutes=5)
+        await rec.sense_once(h.now)
+    assert "ev" not in rec.latest[2]
+    assert "missing_role" in rec.last_reconstruction_flags
+    assert store.record.await_count == 1
+    assert store.record_meter_counters.await_count == 13
+    watts["a"] = 0
+    await rec.sense_once(h.now + timedelta(minutes=5))
+    assert store.record.await_count == 2
+    assert store.record.call_args.args[1].ev_power_w == 0
+
+
+def test_energy_counter_alone_cannot_answer_a_power_role(api, monkeypatch):
+    proven(api, monkeypatch)
+    options = api.client.get("/api/roles").json()["options"]["ev"]
+    assert options[-1]["issue"] == "power_required"
+    response = choose(api, ev=["plug:c"], confirm=True)
+    assert response.status_code == 422 and response.json()["detail"] == "power_required"
+    assert not api.calls
+
+
+def test_show_current_and_next_source_until_restart(api, monkeypatch):
+    from ems.web.routes.devices import source_changes
+
+    proven(api, monkeypatch)
+    choose(api, solar=["plug:a"], confirm=True)
+    state = api.client.get("/api/roles").json()
+    assert state["solar"] == ["meter"] and state["chosen"]["solar"] == ["plug:a"]
+    plugs = SimpleNamespace(enabled=True, store=SimpleNamespace(
+        targets=lambda: [dict(id="a", name="Balkon")]))
+    [change] = asyncio.run(source_changes(api.house.source, plugs))
+    assert change["active"][0]["en"] == "The configured meter"
+    assert change["saved"][0]["nl"] == "Balkon"
+    api.house.start()
+    assert asyncio.run(source_changes(api.house.source, plugs)) == []
+
+
+def test_restored_sources_are_inactive_until_proven_and_confirmed(api, monkeypatch):
+    restored = Config(leading=False, solar=("plug:a",))
+    api.house.state.put(CONFIG_KEY, restored.dump())
+    api.house.start()
+    state = api.client.get("/api/roles").json()
+    assert state["solar"] == ["meter"] and state["chosen"] == restored.dump()
+    assert not state["pending"]
+    assert choose(api, solar=["plug:a"], confirm=True).json()["detail"] == "not_proven"
+    proven(api, monkeypatch)
+    assert choose(api, solar=["plug:a"]).json()["detail"] == "confirm_required"
+    assert choose(api, solar=["plug:a"], confirm=True).json()["watch_only"]
+
+
+def test_damaged_preferences_do_not_prevent_backup(house):
+    import sqlite3
+
+    with sqlite3.connect(house.state.db_path) as db:
+        house.state.put(CONFIG_KEY, ["invalid"])
+        roles.reset_after_restore(db)
+    assert house.state.get(CONFIG_KEY) == Config().dump()

@@ -165,20 +165,52 @@ class Plugs:
                 elif value is not None:
                     readings[t["id"]] = value
                     self.credential_failures.discard(t["id"])
-                    hardware = value.details.hardware if value.details else ""
-                    if hardware and hardware != t["hardware"]:
-                        await asyncio.to_thread(self.store.details, t["id"], hardware=hardware)
 
         await asyncio.gather(
             *(group(*item) for item in self.adapters.items()), return_exceptions=True
         )
+        # Commands already hold the write lock. Polling only needs it to publish.
+        if only is not None:
+            await self._publish(targets, readings)
+        else:
+            async with self.lock:
+                await self._publish(targets, readings)
+
+    async def _hold(self, uid):
+        self.latest.pop(uid, None)
+        self.credential_failures.add(uid)
+        await asyncio.to_thread(self.store.block, uid)
+        if self.replaced and await asyncio.to_thread(self.in_role, uid):
+            self.unchecked.add(uid)
+            await self.replaced()
+
+    async def _publish(self, previous, readings):
         now = datetime.now(UTC)
-        # A plug can be replaced or removed while the others were still answering.
-        asked = {t["id"]: (t["platform"], t["source"]) for t in targets}
+        asked = {t["id"]: (t["platform"], t["source"]) for t in previous}
+        original = {t["id"]: t for t in previous}
         targets = await asyncio.to_thread(self.store.targets)
-        readings = {
-            t["id"]: readings[t["id"]] for t in targets
-            if t["id"] in readings and asked.get(t["id"]) == (t["platform"], t["source"])}
+        accepted = {}
+        for t in targets:
+            uid = t["id"]
+            value = readings.get(uid)
+            if t["blocked"]:
+                self.credential_failures.add(uid)
+                continue
+            if value is None or t != original.get(uid):
+                continue
+            if t["hardware"] and not value.hardware:
+                # A missing registry cannot prove or disprove a replacement.
+                self.credential_failures.add(uid)
+                continue
+            changed = t["hardware"] and value.hardware != t["hardware"]
+            if changed or self.twin(targets, t["platform"], t["source"], value):
+                await self._hold(uid)
+                continue
+            if value.hardware and not t["hardware"]:
+                await asyncio.to_thread(self.store.details, uid, hardware=value.hardware)
+                t["hardware"] = value.hardware
+            accepted[uid] = value
+        readings = accepted
         # The meter thread reads both for the device roles, so replace them in one step.
         self.purposes = {t["id"]: (t["purpose"], t["platform"]) for t in targets}
         self.latest = {
@@ -257,12 +289,15 @@ class Plugs:
                 raise HTTPException(422, "invalid_device")
             values = (body.name, body.kind, body.room, body.parent)
             if body.action == "edit":
-                before = next((t["purpose"] for t in targets if t["id"] == body.id), None)
+                entry = next((t for t in targets if t["id"] == body.id), None)
+                if entry and entry["blocked"] and body.switching:
+                    raise HTTPException(409, "relink_required")
+                before = entry["purpose"] if entry else None
                 if body.purpose not in (None, before) and await asyncio.to_thread(
                         self.in_role, body.id):
                     raise HTTPException(409, "in_role")
-                await asyncio.to_thread(self.store.change, body.id, values)
-                await self.choices(body.id, body)
+                details = body.model_dump(include={"purpose", "switching"}, exclude_none=True)
+                await asyncio.to_thread(self.store.details, body.id, labels=values, **details)
                 return {"ok": True}
         item = self.pending.get(body.id)
         if not item or item["owner"] != owner or item["platform"] != platform:
@@ -312,7 +347,12 @@ class Plugs:
                 raise HTTPException(422, "invalid_device")
             uid = body.target
             # Another plug under a device role is a new installation to check first.
-            restart = not current and await asyncio.to_thread(self.in_role, uid)
+            old = next(t for t in targets if t["id"] == uid)
+            if old["hardware"] and not item["reading"].hardware:
+                raise HTTPException(422, "identity_unverified")
+            replacement = (not current or current["blocked"] or (
+                current["hardware"] and current["hardware"] != item["reading"].hardware))
+            restart = bool(replacement and await asyncio.to_thread(self.in_role, uid))
             if restart:
                 # The running process keeps steering, so the new plug may not answer yet.
                 self.unchecked.add(uid)
@@ -332,11 +372,9 @@ class Plugs:
                         and other["source"].split("/")[0] == source.split("/")[0]
                         and other["id"] != uid):
                     await asyncio.to_thread(
-                        self.store.relink, other["id"], platform, other["source"], *access[2:])
+                        self.store.update_credential, other["id"], platform,
+                        other["source"], item["token"])
                     self.credential_failures.discard(other["id"])
-        details = item["reading"].details
-        if details and details.hardware:
-            await asyncio.to_thread(self.store.details, uid, hardware=details.hardware)
         self.latest = self.latest | {
             uid: (item["reading"], datetime.fromtimestamp(item["ts"], UTC))}
         self.pending = {
@@ -368,21 +406,14 @@ class Plugs:
             (t for t in targets
              if hardware and t["hardware"] == hardware and t["platform"] != platform), None)
 
-    async def choices(self, uid, body):
-        values = {}
-        if body.purpose is not None:
-            values["purpose"] = body.purpose
-        if body.switching is not None:
-            values["switching"] = int(body.switching)
-        if values:
-            await asyncio.to_thread(self.store.details, uid, **values)
-
     async def command(self, body):
         """Switch a plug or change one of its own settings. Always a person, never the planner."""
         targets = await asyncio.to_thread(self.store.targets)
         target = next((t for t in targets if t["id"] == body.id), None)
         if target is None:
             raise HTTPException(404, "missing")
+        if target["blocked"]:
+            raise HTTPException(409, "relink_required")
         details = self.latest[body.id][0].details if body.id in self.latest else None
         if body.action:
             allowed = details is not None and body.action in details.actions
@@ -405,7 +436,13 @@ class Plugs:
         adapter, source = self.adapters[target["platform"]], target["source"]
         try:
             secret = (await self.secrets([target])).get(source)
-            if body.action:
+            if isinstance(adapter, sockets.Matter) and target["hardware"]:
+                live, _ = await adapter.check(source, secret, "")
+                if live.hardware != target["hardware"]:
+                    raise Refused("identity_changed" if live.hardware else "identity_unverified")
+            if isinstance(adapter, sockets.HomeAssistant):
+                await adapter.run(source, secret, body.action, expected=target["hardware"])
+            elif body.action:
                 await adapter.run(source, secret, body.action)
             else:
                 await adapter.configure(source, secret, body.setting, body.value)
@@ -413,6 +450,8 @@ class Plugs:
             self.credential_failures.add(body.id)
             raise HTTPException(409, "access_denied") from None
         except Refused as exc:
+            if exc.code == "identity_changed":
+                await self._hold(body.id)
             raise HTTPException(422, exc.code) from None
         what = (ACTIONS[body.action][1] if body.action
                 else f"{SETTINGS[body.setting][0][1]}: {SETTINGS[body.setting][1][body.value][1]}")

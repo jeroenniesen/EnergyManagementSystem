@@ -32,6 +32,10 @@ Vergelijk bij een aangesloten apparaat de start- en eindstand met de eigen app v
 
 Kies bij het toevoegen **Een apparaat**, **Het laden van de auto** of **Zonnepanelen**. Alleen apparaten tellen mee in Verbruik per apparaat. Zo telt een auto of balkonpaneel aan een stekker niet dubbel.
 
+Voor de berekening van autoladen of zonneproductie heeft EMS ook een meting in watt nodig. Een stekker die alleen kWh doorgeeft, kan wel het verbruik van een apparaat bijhouden. Als je een stekker voor een ander doel gaat gebruiken, blijven eerdere metingen bij hun oorspronkelijke doel staan.
+
+Bij een bronwissel zie je op het web en op de iPhone welke bron nu meet en welke na de herstart gaat meten. Zolang een gekozen bron geen actuele meting levert, laat EMS een gat in de gezamenlijke verbruikshistorie. Herhaalde berichten van Home Assistant met dezelfde meettijd tellen maar één keer.
+
 ## Extra gegevens, instellingen en schakelen
 
 **Instellingen → Mijn huis → Alle apparaten** toont alles wat EMS uitleest. Onder *Meer gegevens* staat wat de stekker verder meldt, zoals spanning, temperatuur en wifi-signaal. Die gegevens worden getoond, niet bewaard, en tellen nergens in mee.
@@ -45,7 +49,11 @@ Kies bij het toevoegen **Een apparaat**, **Het laden van de auto** of **Zonnepan
 
 Schakelen staat per stekker uit tot je het toestaat bij **Stekker beheren**. Dat geldt ook voor *Na stroomuitval* en *Vergrendeld op aan*, want die kunnen de stekker ook aan- of uitzetten. Uitzetten vraagt altijd een bevestiging. Schakelen en instellen kan alleen thuis als beheerder en staat in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
 
+Na het terugzetten van een back-up blijven je meetbronnen als voorkeur bewaard. EMS gebruikt eerst de oorspronkelijke meters. Na een nieuwe proefweek kun je de andere bronnen opnieuw bevestigen. Controleer de aansluitingen en geef per stekker opnieuw toestemming als je die wilt bedienen.
+
 ## Opnieuw koppelen, vervangen en verwijderen
+
+Herkent EMS een ander apparaat onder dezelfde naam, dan blokkeert het de koppeling. Controleer welke stekker het is en koppel hem opnieuw. Home Assistant moet bij elke schakelopdracht kunnen bevestigen dat de schakelaar nog bij de sensor hoort. Sommige apparaten geven geen hardwarecode door. Controleer bij die apparaten zelf op dubbele koppelingen.
 
 - **Opnieuw koppelen of vervangen** geeft een stekker een nieuw wachtwoord of token, of zet een andere stekker op zijn plek. Naam en geschiedenis blijven. Bij een andere stekker begint de teller opnieuw en staat schakelen weer uit. Rekent EMS met die stekker, dan gaat EMS terug naar **Alleen meekijken** en telt de nieuwe stekker pas mee na een herstart.
 - Bij **Verwijderen** kies je of de meetgeschiedenis blijft. Een stekker waarmee EMS rekent kun je pas verwijderen als je een andere bron hebt gekozen.

@@ -138,3 +138,25 @@ test("a Shelly plug asks for its password and can be replaced", async ({ page })
   await expect.poll(() => sent.at(-1)).toMatchObject({ action: "relink", id: "x", target: "a" });
   expect(sent.at(-1)).not.toHaveProperty("password");
 });
+
+test("a pending source is distinct from the active one until restart", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.route("**/api/devices", (r) => r.fulfill({ json: overview }));
+  let restarted = false;
+  await page.route("**/api/roles", (r) => r.fulfill({ json: {
+    ...roles, leading: true, pending: !restarted, ev: ["meter"],
+    solar: [restarted ? "plug:a" : "meter"],
+    chosen: { leading: true, solar: ["plug:a"], ev: ["meter"] },
+    options: { solar: [{ key: "meter", name: "" }, { key: "plug:a", name: "Balkon" }],
+      ev: [{ key: "meter", name: "" }, { key: "plug:b", name: "Teller", issue: "power_required" }] },
+  } }));
+  await page.goto("/#manage/settings/devices");
+  const section = page.getByTestId("device-roles");
+  await expect(section).toContainText("Nu in gebruik · De ingestelde meter");
+  await expect(section).toContainText("Na herstart · Balkon");
+  await expect(section.getByRole("checkbox", { name: /Teller/ })).toBeDisabled();
+  restarted = true;
+  await page.reload();
+  await expect(section.locator("dl")).toContainText("Balkon");
+  await expect(section).not.toContainText("Na herstart");
+});

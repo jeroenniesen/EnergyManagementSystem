@@ -9,7 +9,9 @@ export type Roles = {
   leading?: boolean;
   broken?: boolean;
   pending?: boolean;
-  options?: Record<Role, { key: string; name: string }[]>;
+  solar?: string[];
+  ev?: string[];
+  options?: Record<Role, { key: string; name: string; issue?: string | null }[]>;
   chosen?: { leading: boolean; solar: string[]; ev: string[] } | null;
   evidence?: {
     since: string | null;
@@ -70,9 +72,14 @@ export function RolesView({ data, save, busy = false, note = "" }: {
     );
     if (!change || window.confirm(warning)) save({ ...next, confirm: change });
   }
-  // The choice in use. A meter that is not there has no row.
-  const used = (role: Role) => (data.options?.[role] ?? [])
-    .filter((o) => stored[role].includes(o.key)).map((o) => o.name || meter).join(" + ");
+  function sources(role: Role, keys: string[]) {
+    return keys.map((key) => {
+      const match = data.options?.[role]?.find((o) => o.key === key);
+      if (match) return match.name || meter;
+      return key === "meter" ? "" : tr("Bron ontbreekt", "Source missing");
+    }).filter(Boolean).join(" + ");
+  }
+  const restored = !stored.leading && (!same(stored.solar, ["meter"]) || !same(stored.ev, ["meter"]));
   const unreadable = !!data.broken && !data.chosen;
   const waiting = !!data.pending && !unreadable;
   return (
@@ -89,10 +96,22 @@ export function RolesView({ data, save, busy = false, note = "" }: {
       <dl className="sp-rows">
         <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("Netmeter (P1)", "Grid meter (P1)")}</dd></div>
         <div><dt>{tr("Thuisaccu", "Home battery")}</dt><dd>Indevolt</dd></div>
-        {(["solar", "ev"] as Role[]).map((role) => used(role) && (
-          <div key={role}><dt>{names[role]}</dt><dd>{used(role)}</dd></div>
-        ))}
+        {!unreadable && (["solar", "ev"] as Role[]).map((role) => {
+          const active = data[role] ?? stored[role];
+          const now = sources(role, active);
+          const changed = waiting && !same(active, stored[role]);
+          if (!now && !changed) return null;
+          return <div key={role}><dt>{names[role]}</dt><dd>
+            {changed && tr("Nu in gebruik · ", "In use · ")}{now || "—"}
+            {changed && <><br />{tr("Na herstart · ", "After restart · ")}
+              {sources(role, stored[role]) || "—"}</>}
+          </dd></div>;
+        })}
       </dl>
+      {restored && !waiting && (
+        <p>{tr("Je eerdere bronnen zijn bewaard. Na de proefweek kun je ze opnieuw bevestigen.",
+               "Your previous sources are saved. Confirm them again after the trial week.")}</p>
+      )}
       {waiting ? (
         <p role="status">
           {tr("Je keuze is opgeslagen en geldt na een herstart van EMS.",
@@ -118,7 +137,7 @@ export function RolesView({ data, save, busy = false, note = "" }: {
       )}
       {data.editable && (stored.leading || proof.passed || unreadable) && (
         <fieldset className="sp-form" disabled={busy}>
-          {stored.leading && (["solar", "ev"] as Role[]).map((role) => {
+          {(stored.leading || restored) && (["solar", "ev"] as Role[]).map((role) => {
             const options = data.options?.[role] ?? [];
             if (options.every((o) => o.key === "meter")) return null;
             return (
@@ -128,6 +147,7 @@ export function RolesView({ data, save, busy = false, note = "" }: {
                   <label className="sp-confirm" key={o.key}>
                     <input
                       type="checkbox"
+                      disabled={!!o.issue && !draft[role].includes(o.key)}
                       checked={draft[role].includes(o.key)}
                       onChange={(e) => edit({
                         ...draft,
@@ -135,6 +155,9 @@ export function RolesView({ data, save, busy = false, note = "" }: {
                       })}
                     />
                     {o.name || meter}
+                    {o.issue === "power_required" && tr(" · Actueel vermogen in watt nodig", " · Live power in watts required")}
+                    {o.issue === "duplicate_link" && tr(" · Verwijder de dubbele koppeling", " · Remove the duplicate link")}
+                    {o.issue === "relink_required" && tr(" · Controleer de koppeling", " · Check connection")}
                   </label>
                 ))}
               </div>
@@ -162,7 +185,9 @@ export function RolesView({ data, save, busy = false, note = "" }: {
               {tr("Terug naar de oude rekenwijze", "Back to the old calculation")}
             </button>
           ) : (
-            <button type="button" className="sp-primary" onClick={() => submit({ ...stored, leading: true }, false)}>
+            <button type="button" className="sp-primary"
+              disabled={restored && (!wanted.solar.length || !wanted.ev.length)}
+              onClick={() => submit({ ...(restored ? wanted : stored), leading: true }, restored)}>
               {tr("Nieuwe rekenwijze gebruiken", "Use the new calculation")}
             </button>
           )}
@@ -207,6 +232,11 @@ export function DeviceRoles() {
           if (code === "restart_first")
             tell(tr("Je hebt een adres gewijzigd. Herstart EMS en laat de vergelijking opnieuw lopen.",
                     "You changed an address. Restart EMS and let the comparison run again."));
+          else if (code === "duplicate_link")
+            tell(tr("Verwijder eerst de dubbele koppeling.", "Remove the duplicate link first."))
+          else if (code === "power_required" || code === "relink_required")
+            tell(tr("Controleer of de stekker gekoppeld is en vermogen meet.",
+                    "Check that the plug is linked and measures power."))
           else if (!r.ok) tell(tr("Niet opgeslagen. Probeer opnieuw.", "Not saved. Try again."));
           else window.dispatchEvent(new Event("ems:restart-needed"));
           await load();

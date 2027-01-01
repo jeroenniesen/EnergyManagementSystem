@@ -35,7 +35,9 @@ final class APIClientTests: XCTestCase {
 
     func testDeviceOverviewKeepsUnknownApartFromZero() async throws {
         let data = Data("""
-        {"as_of":"2027-01-01T12:00:00+00:00","demo":false,"editable":true,"appliances_pending":false,"devices":[
+        {"as_of":"2027-01-01T12:00:00+00:00","demo":false,"editable":true,"appliances_pending":false,
+        "source_changes":[{"role":"ev","active":[{"nl":"Meter","en":"Meter"}],
+        "saved":[{"nl":"Garage","en":"Garage"}]}],"devices":[
         {"id":"plug-a","kind":"plug","name":{"nl":"Droger","en":"Dryer"},"brand":"Shelly","model":"Plug S",
         "room":"","state":"fresh","parts":[],"plug":"a","purpose":"appliance","access_lost":false,
         "settings":[{"key":"led","name":{"nl":"Lampje","en":"Light"},"value":"off","confirm":"","allowed":true,
@@ -50,6 +52,8 @@ final class APIClientTests: XCTestCase {
         let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
         let overview = try await client.deviceOverview()
         XCTAssertEqual(transport.lastRequest?.url?.path, "/api/devices")
+        XCTAssertEqual(overview.sourceChanges?.first?.active.first?.nl, "Meter")
+        XCTAssertEqual(overview.sourceChanges?.first?.saved.first?.en, "Garage")
         let plug = try XCTUnwrap(overview.devices.first)
         XCTAssertEqual(plug.main.first?.value, 0)
         XCTAssertNil(plug.more.first?.value)

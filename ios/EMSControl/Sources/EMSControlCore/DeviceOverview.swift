@@ -85,6 +85,13 @@ public struct DeviceOverview: Decodable, Sendable {
         public var isSmall: Bool { kind == "plug" || kind == "appliance" }
     }
 
+    public struct SourceChange: Decodable, Identifiable, Sendable {
+        public let role: String
+        public let active, saved: [Words]
+        public var id: String { role }
+    }
+
+    public let sourceChanges: [SourceChange]?
     public let demo, editable, appliancesPending: Bool
     public let devices: [Device]
 }

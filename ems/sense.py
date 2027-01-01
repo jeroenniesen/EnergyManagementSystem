@@ -112,7 +112,16 @@ class Recorder:
                     "reconstructed load quarantined from learning (%d so far): %s",
                     self.invalid_reconstructions, ", ".join(assessment.flags),
                 )
-        await self.store.record(now.isoformat(), raw, derived)
+        # Combined history rows require complete power measurements (NOT NULL).
+        # Leave a gap instead of recording the display's held values or a fake zero.
+        # Independent registers, prices, forecasts and freshness still advance below.
+        roles = getattr(self.source, "roles", None)
+        if roles is None or not roles.config.leading or roles.required_signals() <= fresh:
+            await self.store.record(now.isoformat(), raw, derived)
+        else:
+            self.last_reconstruction_flags = (*assessment.flags, "missing_role")
+            if assessment.valid_for_learning:
+                self.invalid_reconstructions += 1
         for sig in fresh:
             self.freshness.mark(sig, now)
         await self._persist_prices()
