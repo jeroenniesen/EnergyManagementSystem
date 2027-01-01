@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ems.bill_check import check_bill
-from ems.feed_in import HISTORY, NL, FeedIn, on_day, remember
+from ems.feed_in import HISTORY, NL, TIBBER_MARKUP, FeedIn, on_day, remember
 from ems.finance import day_finance
 from ems.planner.trading import TradingConfig, _build_path_t
 from ems.replay import ReplayConfig
@@ -185,6 +185,7 @@ def test_settings_api_saves_prior_contract_without_control_or_credentials(tmp_pa
             response = client.post("/api/settings", json={
                 "prices.export_price_model": "fixed", "prices.fixed_feed_in_eur_per_kwh": value})
             assert response.status_code == 200
+            assert HISTORY not in response.json()["values"]
     stored = asyncio.run(store.all())
     assert set(stored[HISTORY]) == {"2027-02-01"}
     previous = stored[HISTORY]["2027-02-01"]
@@ -222,3 +223,33 @@ def test_second_edit_before_new_year_preserves_earlier_months():
         assert prior["grid_fees.export_fee_eur_per_kwh"] == .0248
         assert ReplayConfig.from_settings(restored).for_day(day).feed_in.model == "net_metering"
     assert on_day(restored, "2027-01-01")["grid_fees.export_fee_eur_per_kwh"] == .04
+
+
+@pytest.mark.parametrize("supplier", ["", "tibber"])
+@pytest.mark.parametrize("spot", [.061, 0, -.05])
+def test_tibber_estimate_takes_the_purchase_fee_out(supplier, spot):
+    # An install upgraded in January has earlier days without a split. The stored preset markup
+    # may still be the outdated 0.018.
+    settings = effective_settings({
+        "prices.supplier": supplier, "prices.supplier_markup_eur_per_kwh": .018,
+        "grid_fees.export_fee_eur_per_kwh": .018 if supplier else 0.0})
+    total = 1.21 * spot + TIBBER_MARKUP + .1065
+    value, source = FeedIn.from_settings(settings).quote(total, START)
+    assert value == pytest.approx(spot) and source == "estimate"
+
+
+def test_other_suppliers_keep_their_own_markup_in_the_estimate():
+    settings = effective_settings({
+        "prices.supplier": "other", "prices.supplier_markup_eur_per_kwh": .03,
+        "grid_fees.export_fee_eur_per_kwh": .03})
+    total = 1.21 * .061 + .03 + .1065
+    assert FeedIn.from_settings(settings).quote(total, START)[0] == pytest.approx(.061)
+
+
+def test_published_dutch_tibber_split_is_the_bare_market_price():
+    # Two real Dutch quarters (community.home-assistant.io/t/485842, 15 March 2024). The total rises
+    # 1.21 times as fast as `energy`, and what remains is the 2024 energy tax plus Tibber's fee. So
+    # `energy` excludes VAT and the fee.
+    low, high = (.0461, .2092), (.0479, .2114)
+    assert (high[1] - low[1]) / (high[0] - low[0]) == pytest.approx(1.21, abs=.07)
+    assert low[1] - 1.21 * low[0] - 1.21 * .1088 == pytest.approx(.0218, abs=.0002)

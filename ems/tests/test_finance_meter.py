@@ -19,7 +19,7 @@ from ems.storage.history import (
 )
 from ems.storage.settings import SettingsStore
 from ems.tests.conftest import NO_HISTORY_PURGE
-from ems.web.api import _FINANCE_CALC_VERSION, create_app
+from ems.web.api import create_app, finance_version
 
 T0 = datetime(2026, 6, 28, tzinfo=UTC)
 
@@ -173,7 +173,7 @@ def test_switch_changes_new_days_and_keeps_stored_ones(home):
     day = (today - timedelta(days=1)).date().isoformat()
     older = (today - timedelta(days=2)).date().isoformat()
     asyncio.run(store.upsert_daily_finance(older, {
-        "day": older, "has_data": True, "grid_import_kwh": 9.6, "calc_v": _FINANCE_CALC_VERSION}))
+        "day": older, "has_data": True, "grid_import_kwh": 9.6, "calc_v": finance_version(older)}))
 
     with _client(store, **{"history.money_from_meter": True}) as client:
         week = client.get(f"/api/finance?period=month&date={day}").json()["days"]

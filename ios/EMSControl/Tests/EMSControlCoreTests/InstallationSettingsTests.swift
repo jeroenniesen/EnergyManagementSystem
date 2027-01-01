@@ -115,6 +115,17 @@ final class InstallationSettingsTests: XCTestCase {
         }
     }
 
+    func testSavedExportFeeStaysApartFromTheMarkup() throws {
+        var data = InstallationSettings.demo
+        data.edit(.exportFee, text: "0.015", winter: false)
+        let saved = try XCTUnwrap(data.changes(for: .contract, winter: false))
+        XCTAssertEqual(saved["grid_fees.export_fee_eur_per_kwh"], .number(0.035))
+        data.accept(saved, for: .contract)
+        XCTAssertEqual(try XCTUnwrap(data.value(.exportFee)), 0.015, accuracy: 0.00001)
+        data.edit(.markup, text: "0.025", winter: false)
+        XCTAssertEqual(data.changes(for: .contract, winter: false)?["grid_fees.export_fee_eur_per_kwh"], .number(0.04))
+    }
+
     func testExampleTracksFeesAndExportModel() throws {
         var data = InstallationSettings.demo
         data.select(.export, .string("fixed"))

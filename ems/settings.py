@@ -1746,9 +1746,11 @@ def effective_settings(stored: Any) -> dict[str, Any]:
 def public_values(values: dict[str, Any]) -> dict[str, Any]:
     """Effective values with secrets masked (never leak a token over the API). A masked secret is
     reported as "" plus a parallel `<key>.__set` boolean is added so the UI can show 'set'."""
+    from ems.feed_in import HISTORY
     from ems.planner.programs import KEY
     out = dict(values)
     out.pop(KEY, None)
+    out.pop(HISTORY, None)
     out.pop(PEBLAR_CONNECTION, None)
     out.pop(PEBLAR_TOKEN, None)
     for key in SECRET_KEYS - {PEBLAR_TOKEN}:

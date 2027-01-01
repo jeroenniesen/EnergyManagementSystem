@@ -55,7 +55,7 @@ def build_router(ctx: AppContext) -> APIRouter:
         """Same numbers as /api/finance: recompute rows of an older formula version and fill
         days EMS ran but nobody viewed, through the shared per-day path (it persists, so a few
         requests catch up a long history). Days before the first stored row are not invented."""
-        from ems.web.api import _FINANCE_CALC_VERSION
+        from ems.web.api import finance_version
 
         if not rows:
             return rows
@@ -65,7 +65,8 @@ def build_router(ctx: AppContext) -> APIRouter:
         cur = today - timedelta(days=1)
         while cur >= first:
             row = by_day.get(cur.isoformat())
-            if row is None or (row.get("data") or {}).get("calc_v") != _FINANCE_CALC_VERSION:
+            if row is None or (row.get("data") or {}).get("calc_v") != finance_version(
+                    cur.isoformat()):
                 todo.append(cur)
             cur -= timedelta(days=1)
         for day in todo[:REFRESH_PER_REQUEST]:

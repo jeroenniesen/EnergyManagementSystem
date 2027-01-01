@@ -5,6 +5,16 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Estimated export values for Tibber no longer include Tibber's purchase fee.
+  This corrects days in January recorded before you updated to 0.47.0.
+- Trading and car advice work again from 1 January 2027 with suppliers other
+  than Tibber. Their market price was lost, so EMS refused to trade.
+- On iPhone, saving your export fee and then changing the markup no longer
+  adds the markup to the fee.
+- A day's stored amounts are kept when part of its measurements has since been
+  cleaned up.
+- Saved since install no longer recalculates recent 2027 days on every visit.
+
 ## [0.47.0] - 2026-12-31
 
 - In My day → Energy plan, both trial plans now reserve the same overnight
