@@ -7,8 +7,8 @@ import logging
 import secrets
 import sqlite3
 import time
+from datetime import UTC, datetime
 from datetime import date as Date
-from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -16,6 +16,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ems.consumers import sockets
 from ems.consumers.plug_history import CATALOG, KINDS, PlugStore
+from ems.consumers.plug_model import (
+    ACTIONS,
+    SETTINGS,
+    SWITCH_ACTIONS,
+    AccessDenied,
+    NeedsAccess,
+    PlugAdapter,
+    Reading,
+    Refused,
+)
+from ems.consumers.shelly import Shelly
 from ems.web.authz import Tier, effective_rank
 from ems.web.ratelimit import FixedWindowRateLimiter
 
@@ -24,13 +35,30 @@ _log = logging.getLogger(__name__)
 
 class Change(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    action: Literal["discover", "check", "save", "edit", "remove"]
-    platform: Literal["homewizard", "matter", "ha"] = "homewizard"
+    action: Literal["discover", "check", "save", "edit", "relink", "remove"]
+    platform: Literal["homewizard", "shelly", "matter", "ha"] = "homewizard"
     id: str = Field(default="", max_length=64)
     name: str = Field(default="", max_length=40, pattern=r"^[^\x00-\x1f]*$")
     room: str = Field(default="", max_length=40, pattern=r"^[^\x00-\x1f]*$")
     kind: str = Field(default="other", max_length=24)
     parent: str = Field(default="", max_length=48)
+    password: str = Field(default="", max_length=128)
+    # Older apps do not send these. None keeps what was stored.
+    purpose: Literal["appliance", "car", "solar"] | None = None
+    switching: bool | None = None
+    target: str = Field(default="", max_length=64)  # relink: the plug that gets new access
+    keep_history: bool = False  # remove: unlink but keep what was measured
+
+
+class Command(BaseModel):
+    """One tap: an action, or one setting that lives in the plug itself."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str = Field(max_length=64)
+    action: str = Field(default="", max_length=24)
+    setting: str = Field(default="", max_length=24)
+    value: str = Field(default="", max_length=24)
+    confirm: bool = False
 
 
 class Plugs:
@@ -40,7 +68,15 @@ class Plugs:
         self.store = PlugStore(ctx.store.db_path) if ctx.store else None
         self.lock = asyncio.Lock()
         self.pending = {}
-        self.addresses = {}
+        self.adapters: dict[str, PlugAdapter] = {
+            "homewizard": sockets.HomeWizard(),
+            "shelly": Shelly(),
+            "matter": sockets.Matter(),
+            # The live settings dict, so a changed address or token applies at once.
+            "ha": sockets.HomeAssistant(getattr(ctx, "settings_cache", {})),
+        }
+        # Last reading per plug with its extra device data. Shown, never stored.
+        self.latest: dict[str, tuple[Reading, datetime]] = {}
         self.credential_failures = set()
         self.limiter = FixedWindowRateLimiter(max_calls=40, window_seconds=60)
         self.ready = False
@@ -85,51 +121,50 @@ class Plugs:
                 _log.warning("Smart plug storage unavailable")
         return None
 
-    async def sample(self):
+    async def secrets(self, targets):
+        """Stored access per source. A secret that cannot be read stops only its own plug."""
+        result = {}
+        for t in targets:
+            try:
+                result[t["source"]] = await asyncio.to_thread(
+                    self.store.credential, t["source"], t["platform"])
+            except Exception:
+                if t["id"] not in self.credential_failures:
+                    _log.warning("Smart plug credentials could not be read")
+                self.credential_failures.add(t["id"])
+        return result
+
+    async def sample(self, only=None):
         targets = await asyncio.to_thread(self.store.targets)
-        if not targets:
-            return
         readings = {}
 
-        async def group(platform):
-            subset = [t for t in targets if t["platform"] == platform]
-            if not subset:
+        async def group(platform, adapter):
+            subset = [t for t in targets
+                      if t["platform"] == platform and (only is None or t["id"] == only)]
+            linked = await self.secrets(subset)
+            if not linked:
                 return
-            if platform != "homewizard":
-                found = await sockets.catalog(platform, self.ctx.settings_cache)
-                for t in subset:
-                    if t["source"] in found:
-                        readings[t["id"]] = found[t["source"]][1]
-                return
-            if any(t["source"] not in self.addresses for t in subset):
-                self.addresses.update(await asyncio.to_thread(sockets.sockets))
-            sem = asyncio.Semaphore(5)
-
-            async def poll(target):
-                serial = target["source"]
-                async with sem:
-                    try:
-                        token = await asyncio.to_thread(self.store.credential, serial)
-                    except Exception:
-                        if target["id"] not in self.credential_failures:
-                            _log.warning("Smart plug credentials could not be read")
-                        self.credential_failures.add(target["id"])
-                        return
-                    self.credential_failures.discard(target["id"])
-                    try:
-                        if token and serial in self.addresses:
-                            readings[target["id"]] = await sockets.wizard(
-                                self.addresses[serial], serial, token
-                            )
-                    except Exception:
-                        self.addresses.pop(serial, None)
-
-            await asyncio.gather(*(poll(t) for t in subset))
+            found = await adapter.sample(linked)
+            for t in subset:
+                value = found.get(t["source"])
+                if isinstance(value, AccessDenied):
+                    self.credential_failures.add(t["id"])
+                elif value is not None:
+                    readings[t["id"]] = value
+                    self.credential_failures.discard(t["id"])
+                    hardware = value.details.hardware if value.details else ""
+                    if hardware and hardware != t["hardware"]:
+                        await asyncio.to_thread(self.store.details, t["id"], hardware=hardware)
 
         await asyncio.gather(
-            *(group(p) for p in ("homewizard", "matter", "ha")), return_exceptions=True
+            *(group(*item) for item in self.adapters.items()), return_exceptions=True
         )
-        await asyncio.to_thread(self.store.record, readings, time.time())
+        now = datetime.now(UTC)
+        linked_ids = {t["id"] for t in targets}
+        self.latest = {k: v for k, v in self.latest.items() if k in linked_ids}
+        self.latest.update({k: (v, now) for k, v in readings.items()})
+        if readings:
+            await asyncio.to_thread(self.store.record, readings, now.timestamp())
 
     def expire(self):
         now = time.monotonic()
@@ -150,39 +185,42 @@ class Plugs:
         platform = body.platform
         now = time.monotonic()
         self.expire()
+        adapter = self.adapters[platform]
+        targets = await asyncio.to_thread(self.store.targets)
         if body.action == "discover":
-            targets = await asyncio.to_thread(self.store.targets)
             used = {t["source"] for t in targets if t["platform"] == platform}
             self.pending = {k: v for k, v in self.pending.items() if v["owner"] != owner}
-            if platform == "homewizard":
-                self.addresses.update(await asyncio.to_thread(sockets.sockets))
-                found = {
-                    x: ("Energy Socket · " + x[-4:].upper(), sockets.Reading())
-                    for x in self.addresses
-                }
-            else:
-                found = await sockets.catalog(platform, self.ctx.settings_cache)
+            mine = [t for t in targets if t["platform"] == platform]
+            found = await adapter.discover(await self.secrets(mine))
             options = []
-            for key, (label, reading) in list(found.items())[:256]:
+            for key, (label, reading, locked) in list(found.items())[:256]:
                 ident = secrets.token_hex(16)
-                if key not in used:
-                    self.pending[ident] = dict(
-                        platform=platform, source=key, expires=now + 600, owner=owner, token=None
-                    )
+                twin = self.twin(targets, platform, key, reading)
+                # A linked plug stays selectable, to give it a new password or token.
+                self.pending[ident] = dict(
+                    platform=platform, source=key, expires=now + 600, owner=owner, token=None
+                )
                 options.append(
                     dict(
                         id=ident,
                         name=label,
-                        used=key in used,
+                        used=key in used or twin is not None,
                         watts=reading.watts,
                         kwh=reading.kwh,
-                        usable=platform == "homewizard" or reading.usable,
+                        usable=locked or reading.usable,
+                        locked=locked,
+                        linked=next((t["id"] for t in targets if t["platform"] == platform
+                                     and t["source"] == key), ""),
                     )
                 )
             return {"options": options}
         if body.action == "remove":
-            await asyncio.to_thread(self.store.change, body.id, None)
+            if body.keep_history:
+                await asyncio.to_thread(self.store.archive, body.id, time.time())
+            else:
+                await asyncio.to_thread(self.store.change, body.id, None)
             self.credential_failures.discard(body.id)
+            self.latest.pop(body.id, None)
             return {"ok": True}
         if body.action in ("save", "edit"):
             if (
@@ -194,42 +232,121 @@ class Plugs:
             values = (body.name, body.kind, body.room, body.parent)
             if body.action == "edit":
                 await asyncio.to_thread(self.store.change, body.id, values)
+                await self.choices(body.id, body)
                 return {"ok": True}
         item = self.pending.get(body.id)
         if not item or item["owner"] != owner or item["platform"] != platform:
             raise HTTPException(409, "expired")
         source = item["source"]
-        if any(
-            t["platform"] == platform and t["source"] == source
-            for t in await asyncio.to_thread(self.store.targets)
-        ):
+        current = next(
+            (t for t in targets if t["platform"] == platform and t["source"] == source), None)
+        if current and body.target != current["id"]:
             raise HTTPException(409, "duplicate")
+        if body.target and body.target not in {t["id"] for t in targets}:
+            raise HTTPException(409, "expired")
         if body.action == "check" or ("reading" in item and time.time() - item["ts"] > 150):
-            if platform == "homewizard":
-                ip = self.addresses[source]
-                if not item["token"]:
-                    item["token"] = await sockets.wizard(ip, source)
-                if not item["token"]:
-                    return {"confirm": True}
-                reading = await sockets.wizard(ip, source, item["token"])
-            else:
-                reading = (await sockets.catalog(platform, self.ctx.settings_cache))[source][1]
+            try:
+                reading, item["token"] = await adapter.check(source, item["token"], body.password)
+            except NeedsAccess as exc:
+                return {exc.step: True}
+            except Refused as exc:
+                raise HTTPException(422, exc.code) from None
             if not reading.usable:
                 raise HTTPException(422, "no_measurements")
+            others = [t for t in targets if t["id"] != body.target]
+            if self.twin(others, platform, source, reading):
+                raise HTTPException(409, "duplicate")
             item.update(reading=reading, ts=time.time())
             if body.action == "check":
                 return dict(watts=reading.watts, kwh=reading.kwh)
         if "reading" not in item or time.time() - item["ts"] > 150:
             raise HTTPException(409, "expired")
-        uid = await asyncio.to_thread(
-            self.store.save, values, platform, source, item["token"], item["reading"], item["ts"]
-        )
+        access = (platform, source, item["token"], item["reading"], item["ts"])
+        if body.action == "relink":
+            if not body.target:
+                raise HTTPException(422, "invalid_device")
+            uid = body.target
+            await asyncio.to_thread(self.store.relink, uid, *access)
+            self.credential_failures.discard(uid)
+        else:
+            uid = await asyncio.to_thread(self.store.save, values, *access)
+            await self.choices(uid, body)
+        details = item["reading"].details
+        if details and details.hardware:
+            await asyncio.to_thread(self.store.details, uid, hardware=details.hardware)
+        self.latest[uid] = (item["reading"], datetime.fromtimestamp(item["ts"], UTC))
         self.pending = {
             k: v
             for k, v in self.pending.items()
             if (v["platform"], v["source"]) != (platform, source)
         }
         return {"id": uid}
+
+    @staticmethod
+    def twin(targets, platform, source, reading):
+        """The same physical plug, already linked through another platform."""
+        hardware = reading.details.hardware if reading.details else ""
+        return next(
+            (t for t in targets
+             if hardware and t["hardware"] == hardware and t["platform"] != platform), None)
+
+    async def choices(self, uid, body):
+        values = {}
+        if body.purpose is not None:
+            values["purpose"] = body.purpose
+        if body.switching is not None:
+            values["switching"] = int(body.switching)
+        if values:
+            await asyncio.to_thread(self.store.details, uid, **values)
+
+    async def command(self, body):
+        """Switch a plug or change one of its own settings. Always a person, never the planner."""
+        targets = await asyncio.to_thread(self.store.targets)
+        target = next((t for t in targets if t["id"] == body.id), None)
+        if target is None:
+            raise HTTPException(404, "missing")
+        details = self.latest[body.id][0].details if body.id in self.latest else None
+        if body.action:
+            allowed = details is not None and body.action in details.actions
+            powers = body.action in SWITCH_ACTIONS
+        else:
+            allowed = (
+                details is not None and body.setting in details.settings
+                and body.value in SETTINGS[body.setting][1]
+            )
+            # A plug that stays off after a power cut can thaw a freezer too.
+            powers = body.setting == "power_on_state"
+        if not allowed:
+            raise HTTPException(422, "unsupported")
+        if powers and not target["switching"]:
+            raise HTTPException(403, "switching_off")
+        if (body.action == "turn_off" or (powers and body.value == "off")) and not body.confirm:
+            raise HTTPException(409, "confirm_required")
+        adapter, source = self.adapters[target["platform"]], target["source"]
+        try:
+            secret = (await self.secrets([target])).get(source)
+            if body.action:
+                await adapter.run(source, secret, body.action)
+            else:
+                await adapter.configure(source, secret, body.setting, body.value)
+        except AccessDenied:
+            self.credential_failures.add(body.id)
+            raise HTTPException(409, "access_denied") from None
+        except Refused as exc:
+            raise HTTPException(422, exc.code) from None
+        what = (ACTIONS[body.action][1] if body.action
+                else f"{SETTINGS[body.setting][0][1]}: {SETTINGS[body.setting][1][body.value][1]}")
+        if getattr(self.ctx, "audit_store", None) is not None:
+            await self.ctx.audit_store.append(
+                datetime.now(UTC).isoformat(), "config", f"Smart plug {target['name']}: {what}",
+                {"plug": target["name"], "action": body.action, "setting": body.setting,
+                 "value": body.value})
+        # Show the result of the tap, not the state from up to a minute ago.
+        try:
+            await self.sample(only=body.id)
+        except Exception:
+            _log.debug("Smart plug reading after a command failed", exc_info=True)
+        return {"ok": True}
 
     def router(self):
         router = APIRouter()
@@ -248,9 +365,9 @@ class Plugs:
                     self.store.report, datetime.now(self.ctx.site_tz), period, date
                 )
                 if self.enabled
-                else {"devices": [], "conflict": False}
+                else {"devices": [], "others": [], "conflict": False}
             )
-            for row in data["devices"]:
+            for row in [*data["devices"], *data["others"]]:
                 row["credential_error"] = row["id"] in self.credential_failures
             return dict(
                 **data, editable=editable, parents=self.parents() if editable else [], kinds=CATALOG
@@ -270,6 +387,22 @@ class Plugs:
                     raise
                 except sqlite3.IntegrityError:
                     raise HTTPException(409, "duplicate") from None
+                except Exception:
+                    raise HTTPException(503, "unavailable") from None
+
+        @router.post("/api/settings/plugs/command")
+        async def command(request: Request, body: Command):
+            if not self.admin(request):
+                raise HTTPException(403, "local_admin_required")
+            if bool(body.action) == bool(body.setting):
+                raise HTTPException(422, "unsupported")
+            if self.lock.locked() or not self.limiter.allow("plugs"):
+                raise HTTPException(429, "busy")
+            async with self.lock:
+                try:
+                    return await self.command(body)
+                except HTTPException:
+                    raise
                 except Exception:
                     raise HTTPException(503, "unavailable") from None
 

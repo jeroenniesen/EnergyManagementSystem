@@ -22,6 +22,7 @@ _LEGACY_ACCESS_CAP = _TIER_RANK["operate"]
 # Writes any 'user' may perform (the old _WRITE_API_PATHS set).
 OPERATE_PATHS = frozenset({
     "/api/settings/plugs",
+    "/api/settings/plugs/command",  # both are also in ADMIN_PATHS, which wins
     "/api/override",
     "/api/override/must-charge",
     "/api/battery-options",
@@ -107,6 +108,7 @@ _ADMIN_PREFIXES = ("/api/users", "/api/invites", "/api/remote", "/api/backups")
 # access token may ever trigger a restart, only an interactive admin.
 ADMIN_PATHS = frozenset({
     "/api/settings/plugs",
+    "/api/settings/plugs/command",
     "/api/settings/tibber-vehicle",
     "/api/settings/house/peblar",
     "/api/export/package",
