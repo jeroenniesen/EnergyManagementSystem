@@ -96,6 +96,10 @@ check_ems_live
 
 De scripts verwijderen hun eigen tijdelijke Docker-resources. Controleer na afloop of er onverwachte proefresources over zijn. Geen `docker system prune`, geen verwijdering op naam alleen. Laat bij twijfel alles staan en rapporteer. Laat de afzonderlijke testmap beschikbaar voor onderzoek.
 
+**Bij een vroege startfout in de eerste containerproef** stopt de Supervisor na drie pogingen. Het script meldt bij `start_limit` zo mogelijk de exitcode en een foutcategorie voordat het opruimt. `image_permissions` wijst op een leesfout in de code of scripts in het image. `out_of_memory` betekent dat Docker een geheugentekort meldt. Geef alleen de korte foutmelding door. Het verwachte `start_limit` bij de opzettelijke fout in de updateproef staat hier los van.
+
+Houd `umask 077` aan. Het Dockerfile maakt de programmabestanden binnen het image leesbaar voor de groep van Core en controleert dit tijdens de build als gebruiker 65532. De rechten op de Mac en het datavolume blijven ongewijzigd. Gebruik voor een herhaling een nieuwe testmap met de gecontroleerde commit.
+
 ### 4. Rapporteer de uitkomst
 
 Meld de korte commit, status van de GitHub-checks, Docker- en Python-versie, de healthcodes vóór, tussen en na de proeven, per proef geslaagd of geblokkeerd, eventuele achtergebleven proefresources en of de bestaande installatie ongemoeid is gebleven. Geef bij fouten de stap en een korte opgeschoonde foutmelding. Deel geen sleutels, tokens, adressen, volledige logs of database-inhoud.

@@ -3,6 +3,7 @@
 import copy
 import os
 import plistlib
+import runpy
 import subprocess
 import sys
 from contextlib import closing
@@ -122,6 +123,33 @@ def test_lost_replies_and_manager_recovery(pilot):
     assert manager.tick(db) == "healthy"
     assert engine.starts == 2 and engine.stops == 1
     assert container.status(home)["desired"] == "running"
+
+
+def test_pilot_start_failure_only_reports_known_categories(pilot, monkeypatch, capsys):
+    _, engine, _, manager = pilot
+    script = Path(__file__).resolve().parents[2] / "scripts/pilot-managed-container.py"
+    with monkeypatch.context() as context:
+        context.setattr(sys, "path", sys.path.copy())
+        failure = runpy.run_path(str(script))["startup_failure"]
+    engine.item["State"] = {"Status": "exited", "ExitCode": 1}
+    calls = []
+
+    def logs(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(
+            command, 0, stdout=b"private\nPermissionError: [Errno 13] '/app/ems/private'\n"
+        )
+
+    monkeypatch.setattr(subprocess, "run", logs)
+    assert failure(manager.adapter, CID) == "exit=1 image_permissions"
+    assert calls == [["docker", "--host", "unix:///unused", "logs", "--tail", "80", CID]]
+    engine.item["State"]["OOMKilled"] = True
+    assert failure(manager.adapter, CID) == "out_of_memory"
+    engine.item["State"]["OOMKilled"] = False
+    engine.item["Config"]["Labels"][LABEL] = "other"
+    assert failure(manager.adapter, CID) == "diagnostics_unavailable"
+    assert len(calls) == 1
+    assert capsys.readouterr() == ("", "")
 
 
 def test_repeated_crash_requires_operator_retry(pilot):
