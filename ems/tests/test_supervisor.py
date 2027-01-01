@@ -305,7 +305,19 @@ def test_recovery_portability_and_authentication(site, tmp_path, monkeypatch):
 
     from cryptography.exceptions import InvalidTag
 
+    from ems.consumers.plug_history import PlugStore
+    from ems.consumers.plug_model import Reading
+    from ems.roles import CONFIG_KEY, EVIDENCE_KEY, Config, State
     from ems.runtime import recovery
+
+    plugs = PlugStore(str(site.database))
+    plugs.init()
+    uid = plugs.save(("Charge", "other", "", ""), "ha", "car", None, Reading(500),
+                     100, purpose="car", switching=True)
+    choice = Config(leading=True, ev=("plug:" + uid,)).dump()
+    state = State(str(site.database))
+    state.put(CONFIG_KEY, choice)
+    state.put(EVIDENCE_KEY, {"hours": 200})
 
     monkeypatch.setattr(recovery, "CONFIG", site.root / "config.yaml")
     work, restored = tmp_path / "scratch", tmp_path / "restored"
@@ -339,6 +351,11 @@ def test_recovery_portability_and_authentication(site, tmp_path, monkeypatch):
             recovery.restore(BytesIO(invalid), wrong, restored)
         assert not list(restored.iterdir())
     assert recovery.restore(BytesIO(data), key, restored) == info
+    recovered = State(str(restored / recovery.DB))
+    assert recovered.get(CONFIG_KEY) == dict(choice, leading=False)
+    assert recovered.get(EVIDENCE_KEY) is None
+    assert not PlugStore(recovered.db_path).targets()[0]["switching"]
+    assert plugs.targets()[0]["switching"]
     with closing(sqlite3.connect(restored / recovery.DB)) as db:
         settings = dict(db.execute("SELECT key,value FROM settings"))
         assert settings["ev.circuit_a"] == "13"

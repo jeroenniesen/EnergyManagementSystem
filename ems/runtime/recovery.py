@@ -18,6 +18,7 @@ from typing import BinaryIO
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from ems.roles import CONFIG_KEY, reset_after_restore
 from ems.runtime.supervisor_probe import check_copy
 from ems.runtime.trial_boot import full_boot
 from ems.runtime.update_trial import migrate
@@ -56,7 +57,12 @@ def scrub(db: sqlite3.Connection) -> None:
             if table in tables:
                 db.execute(f"DELETE FROM {table}")
         if "runtime_state" in tables:
-            db.execute("DELETE FROM runtime_state WHERE key != 'car.tibber.comparisons.v1'")
+            # Source choices are installation data. Never restore proof or live authority.
+            db.execute("DELETE FROM runtime_state WHERE key NOT IN "
+                       "('car.tibber.comparisons.v1', ?)", (CONFIG_KEY,))
+            reset_after_restore(db)
+        elif "plug_details" in tables:
+            db.execute("UPDATE plug_details SET switching=0")
         db.execute("""DELETE FROM settings WHERE key='web.auth_token' OR key LIKE 'remote.%'
                    OR key LIKE 'notify.apns_%' OR key LIKE 'notify.ntfy_%'""")
         db.executemany(

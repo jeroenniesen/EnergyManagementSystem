@@ -246,3 +246,45 @@ def test_credential_failure_does_not_trigger_rediscovery(store, monkeypatch, cap
     assert uid in plugs.credential_failures and "one" in addresses
     assert "private-error" not in caplog.text
     assert caplog.text.count("credentials could not be read") == 1
+
+
+def test_one_frozen_hub_measurement_never_becomes_ten_minutes_of_energy(store):
+    row = dict(entity_id="sensor.test_power", state="1200", last_updated=NOW.isoformat(),
+               attributes={"unit_of_measurement": "W"})
+    key = "pair:sensor.test"
+    uid = store.save(VALUES, "ha", key, None, Reading(1200, at=NOW), NOW.timestamp())
+    for minute in range(1, 11):
+        now = NOW + timedelta(minutes=minute)
+        found = sockets.ha_readings([row], now)
+        if minute > 2:
+            assert not found
+        elif found:
+            store.record({uid: found[key][1]}, now.timestamp())
+    [device] = store.report(now, "day")["devices"]
+    assert device["value"] is None and device["offline"]
+
+
+def test_paired_hub_counters_keep_their_own_time(store):
+    later = NOW + timedelta(seconds=60)
+    uid = store.save(VALUES, "ha", "pair:sensor.test", None,
+                     Reading(500, 3, at=NOW, counter_at=NOW), NOW.timestamp())
+    store.record({uid: Reading(500, 3.01, at=NOW, counter_at=later)}, later.timestamp())
+    with store.connection() as db:
+        row = db.execute("SELECT ts,counter_ts FROM smart_plugs").fetchone()
+        assert tuple(row) == (NOW.timestamp(), later.timestamp())
+    assert store.report(later, "day")["devices"][0]["value"] == pytest.approx(0.01)
+
+
+@pytest.mark.parametrize("period", ["day", "month", "year"])
+def test_historical_appliance_purpose_survives_reuse_and_can_be_erased(store, period):
+    ts = NOW.timestamp()
+    uid = store.save(VALUES, "ha", "one", None, Reading(500, 2), ts)
+    store.record({uid: Reading(500, 2.01)}, ts + 60)
+    store.details(uid, purpose="solar")
+    store.change(uid, ("Panel", "other", "", ""))
+    later = NOW + timedelta(days=1)
+    [old] = store.report(later, period, NOW.date())["devices"]
+    assert old["archived"] and old["name"] == VALUES[0]
+    assert old["value"] == pytest.approx(0.01)
+    store.change(uid, None)
+    assert not store.report(later, period, NOW.date())["devices"]

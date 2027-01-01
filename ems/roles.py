@@ -68,6 +68,22 @@ class Config:
         return {"leading": self.leading, "solar": list(self.solar), "ev": list(self.ev)}
 
 
+def reset_after_restore(db: sqlite3.Connection) -> None:
+    """Preserve preferred inputs, never the authority to lead or switch hardware."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                  "AND name='plug_details'").fetchone():
+        db.execute("UPDATE plug_details SET switching=0")
+    db.execute("DELETE FROM runtime_state WHERE key=?", (EVIDENCE_KEY,))
+    row = db.execute("SELECT value FROM runtime_state WHERE key=?", (CONFIG_KEY,)).fetchone()
+    if row:
+        try:
+            choice = Config.parse(json.loads(row[0]))
+        except (ValueError, TypeError, RecursionError):
+            choice = Config()
+        db.execute("UPDATE runtime_state SET value=? WHERE key=?",
+                   (json.dumps(replace(choice, leading=False).dump()), CONFIG_KEY))
+
+
 def sources(raw: object) -> tuple[str, ...]:
     if not isinstance(raw, (list, tuple)) or len(raw) > 8 or len(set(raw)) != len(raw):
         raise ValueError("roles")
@@ -217,6 +233,7 @@ class Evidence:
     hours: int = 0
     last_hour: str = ""
     outages: int = 0
+    awaiting_recovery: bool = False
     restarts: int = 0
     last_difference: str = ""
     different: list[str] = field(default_factory=list)
@@ -229,7 +246,7 @@ class Evidence:
         return {
             "days": days >= MIN_DAYS,
             "hours": self.hours >= MIN_HOURS,
-            "outage": self.outages >= 1,
+            "outage": self.outages >= 1 and not self.awaiting_recovery,
             "restart": self.restarts >= 1,
         }
 
@@ -294,11 +311,11 @@ class Roles:
             _log.exception("device roles could not be read; EMS stays on automatic")
             self.config, self.broken = Config(leading=True), True
         self.evidence = self._load()
-        self._missing: set[str] | None = None
         self._last = dict.fromkeys(self.ORDER, 0.0)
 
     def _load(self) -> Evidence:
-        devices = ",".join([*sorted(self.installed), self.identity])
+        # Previous proof counted hours when every meter was silent.
+        devices = ",".join(["coverage-v2", *sorted(self.installed), self.identity])
         try:
             saved = Evidence(**self.state.get(EVIDENCE_KEY))
         except Exception:
@@ -330,6 +347,16 @@ class Roles:
                 # Leading without an answer means no fresh signal at all, so AUTO.
                 return (sample, set()) if self.config.leading else (sample, fresh)
 
+    def required_signals(self) -> set[str]:
+        """A missing selected source invalidates a combined load sample."""
+        needed = self.installed & {"grid", "battery"}
+        if "battery" in needed:
+            needed.add("soc")
+        for role, sources_used in (("ev", self.config.ev), ("solar", self.config.solar)):
+            if any(s != METER or role in self.installed for s in sources_used):
+                needed.add(role)
+        return needed
+
     def _standard(self) -> list[str]:
         """Roles still answered by their own meter, so both routes must agree."""
         chosen = {"solar": self.config.solar, "ev": self.config.ev}
@@ -353,19 +380,22 @@ class Roles:
                                      different=wrong)
             self._save()
             return wrong
-        if not proof.since:
-            proof.since, save = now.isoformat(), True
-        proof.samples += 1
-        hour = now.astimezone(UTC).strftime("%Y-%m-%dT%H")
-        if hour != proof.last_hour:
-            proof.last_hour, save = hour, True
-            proof.hours += 1
         expected = self.installed | ({"soc"} if "battery" in self.installed else set())
         missing = expected - fresh
-        # A device that dropped out while EMS watched, and was handled the same way by both.
-        if self._missing is not None and missing - self._missing:
-            proof.outages, save = proof.outages + 1, True
-        self._missing = missing
+        if not missing:
+            if not proof.since:
+                proof.since, save = now.isoformat(), True
+            if proof.awaiting_recovery:
+                proof.awaiting_recovery, save = False, True
+                proof.outages += 1
+            proof.samples += 1
+            hour = now.astimezone(UTC).strftime("%Y-%m-%dT%H")
+            if hour > proof.last_hour:
+                proof.last_hour, save = hour, True
+                proof.hours += 1
+        elif proof.since and not proof.awaiting_recovery:
+            # Matching silence tests outage handling, never measurement coverage.
+            proof.awaiting_recovery, save = True, True
         if save:
             self._save()
         return []
@@ -389,7 +419,8 @@ class Roles:
         with self.lock:
             return {
                 "leading": self.config.leading and not self.broken, "broken": self.broken,
-                "solar": list(self.config.solar), "ev": list(self.config.ev),
+                "solar": list(self.config.solar) if self.config.leading else [METER],
+                "ev": list(self.config.ev) if self.config.leading else [METER],
                 "evidence": self.evidence.report(self.clock()),
             }
 

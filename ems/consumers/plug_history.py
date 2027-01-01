@@ -84,6 +84,11 @@ class PlugStore:
             CREATE TABLE IF NOT EXISTS plug_details(
             id TEXT PRIMARY KEY,purpose TEXT NOT NULL DEFAULT 'appliance',
             switching INTEGER NOT NULL DEFAULT 0,hardware TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS plug_safety(
+            id TEXT PRIMARY KEY,blocked INTEGER NOT NULL DEFAULT 0,
+            power INTEGER NOT NULL DEFAULT 0);
+            INSERT OR IGNORE INTO plug_safety(id,power)
+            SELECT id,watts IS NOT NULL FROM smart_plugs;
             CREATE TABLE IF NOT EXISTS plug_archive(
             id TEXT PRIMARY KEY,platform TEXT,name TEXT,kind TEXT,room TEXT,parent TEXT,
             purpose TEXT,removed REAL);
@@ -96,8 +101,10 @@ class PlugStore:
                 for r in db.execute(
                     """SELECT p.id,p.platform,p.source,p.name,
                     COALESCE(d.purpose,'appliance') purpose,COALESCE(d.switching,0) switching,
-                    COALESCE(d.hardware,'') hardware
-                    FROM smart_plugs p LEFT JOIN plug_details d ON d.id=p.id"""
+                    COALESCE(d.hardware,'') hardware,COALESCE(s.blocked,0) blocked,
+                    COALESCE(s.power,0) power
+                    FROM smart_plugs p LEFT JOIN plug_details d ON d.id=p.id
+                    LEFT JOIN plug_safety s ON s.id=p.id"""
                 )
             ]
 
@@ -125,16 +132,65 @@ class PlugStore:
         key = secret_box.load_key(self.path)
         return json.dumps(secret_box.encrypt_value(key, self._label(platform, source), token))
 
-    def details(self, uid, **values):
+    @staticmethod
+    def _unique(db, uid, platform, hardware):
+        # Multiple outlets of a strip share a MAC within one adapter. Across
+        # adapters we cannot prove outlet independence, so refuse the second link.
+        if hardware and db.execute(
+            "SELECT 1 FROM plug_details d JOIN smart_plugs p USING(id) "
+            "WHERE d.hardware=? AND p.platform!=? AND p.id!=?", (hardware, platform, uid)
+        ).fetchone():
+            raise sqlite3.IntegrityError("duplicate outlet")
+
+    def block(self, uid):
+        """Keep the original identity until an explicit relink, even after restart."""
+        with self.connection() as db:
+            db.execute("UPDATE plug_safety SET blocked=1 WHERE id=?", (uid,))
+            db.execute("UPDATE plug_details SET switching=0 WHERE id=?", (uid,))
+            db.execute("UPDATE smart_plugs SET ts=0,watts=NULL,kwh=NULL,counter_ts=NULL "
+                       "WHERE id=?", (uid,))
+
+    @staticmethod
+    def _split_history(db, uid):
+        if not db.execute("SELECT 1 FROM plug_intervals WHERE id=?", (uid,)).fetchone():
+            return
+        # Reuse the archived-device projection. Keep the public live id stable.
+        previous = uid + "." + uuid.uuid4().hex[:16]
+        db.execute("""INSERT INTO plug_archive SELECT ?,platform,name,kind,room,parent,
+                   purpose,unixepoch() FROM smart_plugs JOIN plug_details USING(id)
+                   WHERE id=?""", (previous, uid))
+        db.execute("UPDATE plug_intervals SET id=? WHERE id=?", (previous, uid))
+        db.execute("UPDATE smart_plugs SET ts=0,watts=NULL,kwh=NULL,counter_ts=NULL "
+                   "WHERE id=?", (uid,))
+
+    def details(self, uid, *, labels=None, **values):
         """Set purpose, switching or hardware of one plug. Unnamed fields keep their value."""
         with self.connection() as db:
-            if not db.execute("SELECT 1 FROM smart_plugs WHERE id=?", (uid,)).fetchone():
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT platform FROM smart_plugs WHERE id=?", (uid,)).fetchone()
+            if not row:
                 raise ValueError("missing")
+            self._unique(db, uid, row[0], values.get("hardware"))
             db.execute("INSERT OR IGNORE INTO plug_details(id) VALUES(?)", (uid,))
+            if "purpose" in values and db.execute(
+                "SELECT 1 FROM plug_details WHERE id=? AND purpose!=?", (uid, values["purpose"])
+            ).fetchone():
+                self._split_history(db, uid)
             for column in ("purpose", "switching", "hardware"):
                 if column in values:
                     db.execute(
                         f"UPDATE plug_details SET {column}=? WHERE id=?", (values[column], uid))
+
+            if labels is not None:
+                db.execute("UPDATE smart_plugs SET name=?,kind=?,room=?,parent=? WHERE id=?",
+                           (*labels, uid))
+
+    def update_credential(self, uid, platform, source, token):
+        """Another outlet on this strip shares access, never its measurement or identity."""
+        encrypted = self._encrypt(platform, source, token)
+        with self.connection() as db:
+            db.execute("UPDATE smart_plugs SET credential=? "
+                       "WHERE id=? AND platform=? AND source=?", (encrypted, uid, platform, source))
 
     def relink(self, uid, platform, source, token, reading, ts):
         """New access for the same plug, or another plug that takes over its place.
@@ -145,20 +201,33 @@ class PlugStore:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT platform,source FROM smart_plugs WHERE id=?", (uid,)).fetchone()
+                "SELECT platform,source,hardware,blocked FROM smart_plugs "
+                "LEFT JOIN plug_details USING(id) LEFT JOIN plug_safety USING(id) WHERE id=?",
+                (uid,)).fetchone()
             if not row:
                 raise ValueError("missing")
-            if tuple(row) == (platform, source):
+            if row["hardware"] and not reading.hardware:
+                raise ValueError("identity_unverified")
+            self._unique(db, uid, platform, reading.hardware)
+            if (tuple(row[:2]) == (platform, source) and not row["blocked"]
+                    and (not row["hardware"] or row["hardware"] == reading.hardware)):
+                if reading.hardware:
+                    db.execute("UPDATE plug_details SET hardware=? WHERE id=?",
+                               (reading.hardware, uid))
                 db.execute("UPDATE smart_plugs SET credential=? WHERE id=?", (encrypted, uid))
                 return
             db.execute(
                 "UPDATE smart_plugs SET platform=?,source=?,credential=?,ts=?,watts=?,kwh=?,"
                 "counter_ts=? WHERE id=?",
-                (platform, source, encrypted, ts, reading.watts, reading.kwh,
-                 ts if reading.kwh is not None else None, uid),
+                (platform, source, encrypted, reading.measured_at(ts), reading.watts, reading.kwh,
+                 reading.counted_at(ts) if reading.kwh is not None else None, uid),
             )
             # Another device: the permission to switch was given for the old one.
-            db.execute("UPDATE plug_details SET switching=0,hardware='' WHERE id=?", (uid,))
+            db.execute("INSERT OR IGNORE INTO plug_details(id) VALUES(?)", (uid,))
+            db.execute("UPDATE plug_details SET switching=0,hardware=? WHERE id=?",
+                       (reading.hardware, uid))
+            db.execute("INSERT OR REPLACE INTO plug_safety(id,power) VALUES(?,?)",
+                       (uid, reading.watts is not None))
 
     def archive(self, uid, ts):
         """Unlink the plug but keep what it measured."""
@@ -170,6 +239,7 @@ class PlugStore:
                 LEFT JOIN plug_details d ON d.id=p.id WHERE p.id=?""", (ts, uid)
             ).rowcount:
                 raise ValueError("missing")
+            db.execute("DELETE FROM plug_safety WHERE id=?", (uid,))
             db.execute("DELETE FROM smart_plugs WHERE id=?", (uid,))
             db.execute("DELETE FROM plug_details WHERE id=?", (uid,))
 
@@ -179,6 +249,7 @@ class PlugStore:
         encrypted = self._encrypt(platform, source, token)
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._unique(db, uid, platform, reading.hardware)
             if db.execute("SELECT count(*) FROM smart_plugs").fetchone()[0] >= 32:
                 raise ValueError("limit")
             db.execute(
@@ -189,21 +260,25 @@ class PlugStore:
                     source,
                     encrypted,
                     *values,
-                    ts,
+                    reading.measured_at(ts),
                     reading.watts,
                     reading.kwh,
-                    ts if reading.kwh is not None else None,
+                    reading.counted_at(ts) if reading.kwh is not None else None,
                 ),
             )
-            db.execute("INSERT INTO plug_details(id,purpose,switching) VALUES(?,?,?)",
-                       (uid, purpose, int(switching)))
+            db.execute("INSERT INTO plug_details(id,purpose,switching,hardware) VALUES(?,?,?,?)",
+                       (uid, purpose, int(switching), reading.hardware))
+            db.execute("INSERT INTO plug_safety(id,power) VALUES(?,?)",
+                       (uid, reading.watts is not None))
         return uid
 
     def change(self, uid, values):
         with self.connection() as db:
             if values is None:
-                for table in ("smart_plugs", "plug_details", "plug_archive", "plug_intervals"):
-                    db.execute(f"DELETE FROM {table} WHERE id=?", (uid,))
+                for table in ("smart_plugs", "plug_details", "plug_safety",
+                              "plug_archive", "plug_intervals"):
+                    db.execute(f"DELETE FROM {table} WHERE id=? OR instr(id,?)=1",
+                               (uid, uid + "."))
             elif not db.execute(
                 "UPDATE smart_plugs SET name=?,kind=?,room=?,parent=? WHERE id=?", (*values, uid)
             ).rowcount:
@@ -221,17 +296,24 @@ class PlugStore:
                 if sources is not None and sources.get(uid) != tuple(plug):
                     continue
                 value = measurements.get(uid)
-                if value is None or not value.usable or ts <= last_seen:
+                if value is None or not value.usable:
                     continue
+                measured = value.measured_at(ts)
+                counted = value.counted_at(ts) if value.kwh is not None else None
+                if measured <= last_seen and (counted is None or counted <= (counter_ts or 0)):
+                    continue
+                if value.watts is not None:
+                    db.execute("UPDATE plug_safety SET power=1 WHERE id=? AND power=0", (uid,))
                 # Once a counter is present keep it as the sole energy source.
                 # A power-only update must not erase the baseline or count twice.
                 prev = counter_ts if counter_ts is not None else last_seen
-                energy, estimated = delta((w, k), value, ts - prev)
+                end = counted if counted is not None else measured
+                energy, estimated = delta((w, k), value, end - prev)
                 if energy is not None:
                     # Split across tariff and local day boundaries in proportion to overlap.
                     slot = int(prev // 900) * 900
-                    while slot < ts:
-                        span = min(slot + 900, ts) - max(prev, slot)
+                    while slot < end:
+                        span = min(slot + 900, end) - max(prev, slot)
                         db.execute(
                             """INSERT INTO plug_intervals VALUES(?,?,?,?,?)
                         ON CONFLICT(slot,id) DO UPDATE SET energy=energy+excluded.energy,
@@ -241,17 +323,18 @@ class PlugStore:
                             (
                                 slot,
                                 uid,
-                                energy * span / (ts - prev),
+                                energy * span / (end - prev),
                                 span,
-                                2 if ts - prev > 150 else int(estimated),
+                                2 if end - prev > 150 else int(estimated),
                             ),
                         )
                         slot += 900
-                db.execute(
-                    "UPDATE smart_plugs SET ts=?,watts=?,kwh=COALESCE(?,kwh),counter_ts=? "
-                    "WHERE id=?",
-                    (ts, value.watts, value.kwh, ts if value.kwh is not None else counter_ts, uid),
-                )
+                if measured > last_seen:
+                    db.execute("UPDATE smart_plugs SET ts=?,watts=? WHERE id=?",
+                               (measured, value.watts, uid))
+                if counted is not None and counted > (counter_ts or 0):
+                    db.execute("UPDATE smart_plugs SET kwh=?,counter_ts=? WHERE id=?",
+                               (value.kwh, counted, uid))
             db.execute("DELETE FROM plug_intervals WHERE slot<?", (ts - 370 * 86400,))
             db.execute("DELETE FROM plug_archive WHERE removed<?", (ts - 370 * 86400,))
 

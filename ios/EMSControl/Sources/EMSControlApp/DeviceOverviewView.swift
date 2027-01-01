@@ -40,6 +40,9 @@ struct DeviceOverviewView: View {
     var body: some View {
         List {
             if let overview, !store.demoSessionActive {
+                ForEach(overview.sourceChanges ?? []) { change in
+                    SourceChangeSection(change: change)
+                }
                 devices(overview.devices.filter { !$0.isSmall }, title: goalText("Energie in huis", "Home energy"))
                 devices(overview.devices.filter(\.isSmall),
                         title: goalText("Stekkers en apparaten", "Plugs and appliances"))
@@ -146,6 +149,21 @@ struct DeviceOverviewView: View {
             return goalText("Laatste meting ", "Last reading ")
                 + at.formatted(.dateTime.weekday(.abbreviated).hour().minute())
         default: return ""
+        }
+    }
+}
+
+private struct SourceChangeSection: View {
+    let change: DeviceOverview.SourceChange
+
+    private func names(_ sources: [DeviceOverview.Words]) -> String {
+        sources.isEmpty ? "—" : sources.map(say).joined(separator: " + ")
+    }
+
+    var body: some View {
+        Section(change.role == "solar" ? goalText("Zon", "Solar") : goalText("Autoladen", "Car charging")) {
+            LabeledContent(goalText("Nu in gebruik", "In use"), value: names(change.active))
+            LabeledContent(goalText("Na herstart", "After restart"), value: names(change.saved))
         }
     }
 }

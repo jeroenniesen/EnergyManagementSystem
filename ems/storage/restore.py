@@ -138,9 +138,9 @@ def stage(backup: str | Path, db_path: str) -> None:
                     "INSERT INTO settings (key, value) VALUES (?, ?) "
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     [(WATCH_ONLY_KEY, "true"), (OPERATIONAL_KEY, "false")])
+                roles.reset_after_restore(db)
                 db.executemany("DELETE FROM runtime_state WHERE key = ?",
-                               [(GO_LIVE_STAMP_KEY,), (LIVE_WATCH_SINCE_KEY,),
-                                (roles.EVIDENCE_KEY,)])
+                               [(GO_LIVE_STAMP_KEY,), (LIVE_WATCH_SINCE_KEY,)])
             _keep_access(db, db_path)
         os.replace(part, target)
     except BaseException:

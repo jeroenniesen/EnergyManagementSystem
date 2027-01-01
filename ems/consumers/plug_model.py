@@ -67,6 +67,20 @@ class Reading:
     # When the device said so, for a hub that passes on older readings. None: just now.
     at: datetime | None = field(default=None, compare=False)
 
+    counter_at: datetime | None = field(default=None, compare=False)
+
+    @property
+    def hardware(self) -> str:
+        return self.details.hardware if self.details else ""
+
+    def measured_at(self, received: float) -> float:
+        return min(received, self.at.timestamp()) if self.at else received
+
+    def counted_at(self, received: float) -> float:
+        if self.counter_at:
+            return min(received, self.counter_at.timestamp())
+        return self.measured_at(received)
+
     @property
     def usable(self) -> bool:
         return self.watts is not None or self.kwh is not None

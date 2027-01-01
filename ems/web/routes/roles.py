@@ -48,7 +48,7 @@ def in_role(roles: Roles | None, uid: str) -> bool:
     except Exception:
         return True
     key = PLUG + uid
-    return any(key in (*c.solar, *c.ev) for c in (stored, roles.config))
+    return any(c.leading and key in (*c.solar, *c.ev) for c in (stored, roles.config))
 
 
 def plug_watts(plugs: Plugs, now: datetime) -> dict[str, float]:
@@ -160,14 +160,28 @@ def build_router(ctx: AppContext, plugs: Plugs,
         rank = effective_rank(p.role, p.kind, p.token_tier) if p else None
         return go_live.actor_may_go_live(p, admin_rank=int(Tier.ADMIN), rank=rank)
 
-    async def options() -> dict[str, list[dict[str, str]]]:
+    async def options() -> dict[str, list[dict[str, Any]]]:
         linked = await asyncio.to_thread(plugs.store.targets) if plugs.store and plugs.enabled \
             else []
         result = {}
         for role, purpose, attribute in (("solar", "solar", "solar"), ("ev", "car", "car")):
             own = [{"key": METER, "name": ""}] if getattr(ctx.source, attribute, None) else []
-            result[role] = own + [{"key": PLUG + t["id"], "name": t["name"]}
-                                  for t in linked if t["purpose"] == purpose]
+            choices: list[dict[str, Any]] = list(own)
+            for t in linked:
+                if t["purpose"] != purpose:
+                    continue
+                issue = None
+                if any(
+                    t["hardware"] and t["hardware"] == other["hardware"]
+                    and t["platform"] != other["platform"] for other in linked
+                ):
+                    issue = "duplicate_link"
+                elif t["blocked"]:
+                    issue = "relink_required"
+                elif not t["power"]:
+                    issue = "power_required"
+                choices.append({"key": PLUG + t["id"], "name": t["name"], "issue": issue})
+            result[role] = choices
         return result
 
     async def saved(roles: Roles) -> Config | None:
@@ -193,6 +207,19 @@ def build_router(ctx: AppContext, plugs: Plugs,
     async def choose(request: Request, body: Choice) -> dict[str, Any]:
         if not may_choose(request):
             raise HTTPException(403, "local_admin_required")
+        # No plug may be removed, reassigned or replaced between validation and save.
+        async with plugs.lock:
+            roles, wanted, moved = await save_choice(body)
+        await remember(roles, ctx.settings_cache)
+        if ctx.audit_store is not None:
+            p = request.scope.get("auth_principal")
+            await ctx.audit_store.append(
+                datetime.now(UTC).isoformat(), "config_change",
+                "Device roles changed" + (", back to Watch only" if moved else ""),
+                {**wanted.dump(), "watch_only": moved, "actor": getattr(p, "username", None)})
+        return {"restart_required": True, "watch_only": moved}
+
+    async def save_choice(body: Choice) -> tuple[Roles, Config, bool]:
         roles = current()
         if roles is None:
             raise HTTPException(409, "unavailable")
@@ -215,9 +242,17 @@ def build_router(ctx: AppContext, plugs: Plugs,
             raise HTTPException(422, "invalid_source")
         offered = await options()
         for role, chosen in (("solar", wanted.solar), ("ev", wanted.ev)):
-            known = {o["key"] for o in offered[role]} | {METER}
+            for option in offered[role]:
+                if option["key"] in chosen and option.get("issue"):
+                    raise HTTPException(422, option["issue"])
+            known = {o["key"] for o in offered[role]}
+            if chosen == (METER,):
+                known.add(METER)  # default for homes without a dedicated meter
             if not set(chosen) <= known:
                 raise HTTPException(422, "invalid_source")
+        # A restored preference has no authority until re-proven and confirmed.
+        if before and not before.leading:
+            before = default
         moved = before is None or (before.solar, before.ev) != (wanted.solar, wanted.ev)
         if moved and not body.confirm:
             raise HTTPException(409, "confirm_required")
@@ -225,13 +260,6 @@ def build_router(ctx: AppContext, plugs: Plugs,
             await watch_only()  # first, so a failure below leaves EMS on the safe side
         await asyncio.to_thread(roles.state.put, CONFIG_KEY, wanted.dump())
         roles.pending = roles.broken or wanted != roles.config
-        await remember(roles, ctx.settings_cache)
-        if ctx.audit_store is not None:
-            p = request.scope.get("auth_principal")
-            await ctx.audit_store.append(
-                now.isoformat(), "config_change",
-                "Device roles changed" + (", back to Watch only" if moved else ""),
-                {**wanted.dump(), "watch_only": moved, "actor": getattr(p, "username", None)})
-        return {"restart_required": True, "watch_only": moved}
+        return roles, wanted, moved
 
     return router

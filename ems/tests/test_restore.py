@@ -346,3 +346,26 @@ def test_low_disk_space_notifies_once_until_there_is_room_again(tmp_path, monkey
                             lambda _p, f=free: SimpleNamespace(free=int(f * gb)))
         asyncio.run(_run_disk_check(str(db), notifier, state))
     assert notifier.sent == ["watchdog_disk_low"] * 2
+
+
+def test_restore_preserves_role_choices_but_clears_plug_permission_and_proof(tmp_path):
+    from ems.consumers.plug_history import PlugStore
+    from ems.consumers.plug_model import Reading
+    from ems.roles import CONFIG_KEY, EVIDENCE_KEY, Config, State
+
+    backup = _backup(tmp_path)
+    plugs = PlugStore(str(backup))
+    plugs.init()
+    uid = plugs.save(("Garage", "other", "", ""), "ha", "car", None,
+                     Reading(500), 100, purpose="car", switching=True)
+    choice = Config(leading=True, ev=("plug:" + uid,)).dump()
+    state = State(str(backup))
+    state.put(CONFIG_KEY, choice)
+    state.put(EVIDENCE_KEY, {"hours": 200})
+    live = _database(tmp_path / "ems.sqlite")
+    restore.stage(backup, live)
+    assert restore.apply_pending(live)
+    assert not PlugStore(str(live)).targets()[0]["switching"]
+    assert State(str(live)).get(CONFIG_KEY) == dict(choice, leading=False)
+    assert State(str(live)).get(EVIDENCE_KEY) is None
+    assert plugs.targets()[0]["switching"]

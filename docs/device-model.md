@@ -31,7 +31,9 @@ A new extra reading needs one line in `ENTITIES`. The web and iPhone app show it
 
 ## The proof
 
-`Roles.route` runs behind every `LiveSource.read_sample`. `GET /api/roles` shows the progress. A difference is logged by name (`soc`, `counters`), never with values, and restarts the seven days. Another set of configured devices or another address also starts over, and the choice is refused (`restart_first`) while a changed address waits for a restart. Restoring a backup clears the proof.
+`Roles.route` runs behind every `LiveSource.read_sample`. `GET /api/roles` shows the progress. A difference is logged by name (`soc`, `counters`), never with values, and restarts the seven days. Another set of configured devices or another address also starts over, and the choice is refused (`restart_first`) while a changed address waits for a restart. Count an hour only when all installed signals have answered together. A drop in coverage counts as an outage once full coverage returns. Upgrading from the earlier proof format starts the comparison over. Restoring a native or container backup keeps the chosen inputs as inactive preferences, returns to shadow until a new trial and confirmation, clears the proof and turns off manual switching permissions. Verify each physical outlet before granting permission again.
+
+A role needs a power measurement. Energy counters alone remain useful for appliance reports. The role options expose an issue when the source needs power or a new link. A pending choice and the current sources remain separate until restart. The device overview includes the active and saved names for changed sources, without hardware identifiers.
 
 ## Going back to an older version
 

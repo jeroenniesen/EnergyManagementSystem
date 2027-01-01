@@ -85,6 +85,15 @@ describe("device roles", () => {
     expect(view).toContain("niet leesbaar");
     expect(view).not.toContain("niets te doen");
   });
+  it("separates active and pending sources, and explains unavailable power", () => {
+    const view = html({ ...roles, leading: true, pending: true, solar: ["meter"],
+      chosen: { leading: true, solar: ["plug:a"], ev: ["meter"] },
+      options: { solar: [{ key: "meter", name: "" }, { key: "plug:a", name: "Balkon" }],
+        ev: [{ key: "plug:b", name: "Teller", issue: "power_required" }] } });
+    expect(view).toMatch(/Nu in gebruik · .*De ingestelde meter.*Na herstart · .*Balkon/);
+    expect(view).toContain("Actueel vermogen in watt nodig");
+    expect(view).toMatch(/type="checkbox" disabled/);
+  });
   it("lets solar come from another measured device", () => {
     const view = html({ ...roles, leading: true, chosen: { leading: true, solar: ["meter"], ev: ["meter"] },
       options: { solar: [{ key: "meter", name: "" }, { key: "plug:a", name: "Balkon" }], ev: [{ key: "meter", name: "" }] } });

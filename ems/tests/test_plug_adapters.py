@@ -476,7 +476,7 @@ async def test_home_assistant_adds_the_rest_of_the_device():
     await plug.run(source, None, "turn_off")
     assert fake.services == [("/api/services/switch/turn_off", {"entity_id": "switch.kitchen"})]
     assert (await plug.sample({source: None}))[source].details.values["switch"] is False
-    assert fake.templates == 1
+    assert fake.templates == 3  # fresh identity for every poll and command
 
 
 @pytest.mark.anyio
@@ -798,3 +798,130 @@ def test_removing_can_keep_what_was_measured(api):
 def test_host_is_kept_private():
     assert "address" in Host.__dataclass_fields__  # never part of Details
     assert "address" not in Reading.__dataclass_fields__
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("change", ["absent", "new_mac", "registry_offline"])
+async def test_switch_needs_a_current_confirmed_association(change):
+    fake = FakeHome()
+    replaced = False
+
+    def handle(request):
+        if replaced and change == "absent" and request.url.path == "/api/states":
+            return httpx.Response(200, json=[])
+        if replaced and request.url.path == "/api/template":
+            if change == "registry_offline":
+                return httpx.Response(503)
+            original = fake.handle(request)
+            return httpx.Response(200, text=original.text.replace("AA:BB:", "00:11:"))
+        return fake.handle(request)
+
+    plug = home(SimpleNamespace(handle=handle))
+    key = "pair:sensor.kitchen"
+    before, _ = await plug.check(key, None, "")
+    replaced = True
+    with pytest.raises(Refused):
+        await plug.run(key, None, "turn_off", expected=before.hardware)
+    assert not fake.services
+
+
+def test_changed_hardware_is_held_even_after_restart_and_relink_resets_counter(api):
+    from unittest.mock import AsyncMock
+
+    from ems.consumers.plug_model import Details
+    from ems.web.routes.roles import plug_watts
+
+    source = "pair:sensor.kitchen"
+    old = Reading(20, 0.76, Details(hardware="000000000001"))
+    uid = api.store.save(("Car", "other", "", ""), "ha", source, None, old,
+                         NOW.timestamp(), purpose="car", switching=True)
+    api.plugs.adapters = {"ha": home(FakeHome())}
+    api.plugs.in_role = lambda _: True
+    api.plugs.replaced = AsyncMock()
+    asyncio.run(api.plugs.sample())
+    [target] = api.store.targets()
+    assert target["hardware"] == old.hardware and not target["switching"]
+    assert target["blocked"] and api.plugs.replaced.await_count == 1
+    assert not plug_watts(api.plugs, datetime.now(UTC))
+    api.store.init()
+    assert api.store.targets()[0]["blocked"]
+    assert api.client.post(COMMAND, json={"id": uid, "action": "turn_on"}).status_code == 409
+
+    def post(action, **kw):
+        return api.client.post(WRITE, json=dict(action=action, platform="ha", target=uid, **kw))
+
+    [choice] = post("discover").json()["options"]
+    assert post("check", id=choice["id"]).is_success
+    assert post("relink", id=choice["id"]).json()["restart_required"]
+    [target] = api.store.targets()
+    assert not target["blocked"] and not target["switching"] and target["hardware"] == MAC
+    with api.store.connection() as db:
+        assert not db.execute("SELECT 1 FROM plug_intervals").fetchone()
+
+
+def test_second_checked_platform_must_revalidate_at_save(api):
+    import sqlite3
+
+    from ems.consumers.plug_model import Details
+
+    reading = Reading(500, details=Details(hardware=MAC))
+    name = ("Test", "other", "", "")
+    api.store.save(name, "ha", "one", None, reading, 1)
+    with pytest.raises(sqlite3.IntegrityError):
+        api.store.save(name, "shelly", PLUG, None, reading, 2)
+    assert len(api.store.targets()) == 1
+
+
+def test_sibling_password_refresh_does_not_unblock_or_reset_its_counter(api):
+    from ems.consumers.plug_model import Details
+
+    uid = api.store.save(("Lamp", "other", "", ""), "shelly", PLUG, None,
+                         Reading(10, 5, Details(hardware=MAC)), 1)
+    api.store.block(uid)
+    api.store.update_credential(uid, "shelly", PLUG, "updated")
+    assert api.store.credential(PLUG, "shelly") == "updated"
+    assert api.store.targets()[0]["blocked"]
+    with api.store.connection() as db:
+        assert db.execute("SELECT kwh FROM smart_plugs").fetchone()[0] is None
+
+
+def test_relink_requires_identity_if_previously_known(api):
+    from ems.consumers.plug_model import Details
+
+    uid = api.store.save(("Lamp", "other", "", ""), "ha", "lamp", None,
+                         Reading(10, 5, Details(hardware=MAC)), 1)
+    api.store.block(uid)
+    with pytest.raises(ValueError, match="identity_unverified"):
+        api.store.relink(uid, "ha", "lamp", None, Reading(10, 6), 2)
+    assert api.store.targets()[0]["blocked"] and api.store.targets()[0]["hardware"] == MAC
+
+
+@pytest.mark.anyio
+async def test_denied_home_assistant_registry_backs_off_without_reusing_a_switch():
+    fake = FakeHome(admin=False)
+    plug = home(fake)
+    source = "pair:sensor.kitchen"
+    for _ in range(2):
+        assert (await plug.sample({source: None}))[source].watts == 500
+    assert fake.templates == 1
+    assert not fake.services
+
+
+@pytest.mark.anyio
+async def test_idle_ha_switch_still_requires_a_current_registry():
+    fake = FakeHome()
+
+    def handle(request):
+        result = fake.handle(request)
+        if request.url.path != "/api/states":
+            return result
+        data = result.json()
+        for item in data:
+            item["last_updated"] = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+        return httpx.Response(200, json=data)
+
+    plug = home(SimpleNamespace(handle=handle))
+    source = "pair:sensor.kitchen"
+    assert not await plug.sample({source: None})
+    await plug.run(source, None, "turn_off", expected=MAC)
+    assert len(fake.services) == 1
