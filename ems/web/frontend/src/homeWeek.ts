@@ -6,6 +6,7 @@ export type WeekDay = {
   grid_cost_eur?: number | null;
   import_cost_eur?: number | null;
   export_credit_eur?: number | null;
+  tax_refund_eur?: number | null;
   baseline_cost_eur?: number | null;
   battery_cost_eur?: number | null;
   saved_eur?: number | null;
@@ -57,6 +58,8 @@ export function homeWeek(days: WeekDay[]) {
     ? Math.round(priced.reduce((n,d) => n + d[field]!, 0)*100)/100 : null;
   return {count:priced.length, grid:sum("grid_cost_eur"), saved:sum("saved_eur"),
     buy:sum("import_cost_eur"), credit:sum("export_credit_eur"), wear:sum("battery_cost_eur"), baseline:sum("baseline_cost_eur"),
+    // Absent unless the supplier refunds; those days simply have nothing to add.
+    refund:Math.round(priced.reduce((n,d)=>n+(d.tax_refund_eur ?? 0),0)*100)/100,
     partial:priced.some(d=>(d.price_coverage ?? 1)<1 || (d.sample_coverage ?? 1)<1),
     provisional:priced.some(d=>d.provisional), dates:new Set(week.map(d=>d.day))};
 }

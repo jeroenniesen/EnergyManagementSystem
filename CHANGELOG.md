@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- If your supplier refunds the energy tax on grid power your battery feeds back
+  (Settings → `prices.battery_tax_refund`, off by default), the money overviews
+  now count that refund too. Before, only trading did. It counts from the day
+  you turn it on, never before 2027, and only for grid power that was really
+  exported, not for solar or charging loss.
 - Estimated export values for Tibber no longer include Tibber's purchase fee.
   This corrects days in January recorded before you updated to 0.47.0.
 - Trading and car advice work again from 1 January 2027 with suppliers other
