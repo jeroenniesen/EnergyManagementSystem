@@ -25,6 +25,13 @@
 # Flags: --foreground (run in this terminal, skip auto-start)   --no-start (set up only)
 set -euo pipefail
 
+# The managed agent owns the Core lifecycle until the original service is restored.
+if [ "$(uname -s)" = Darwin ] && grep -q 'supervisor[.]pyz' \
+  "$HOME/Library/LaunchAgents/com.jeroenniesen.ems.plist" 2>/dev/null; then
+  echo "Managed by EMS Supervisor. See docs/supervisor.md before changing this service." >&2
+  exit 1
+fi
+
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 NODE_VERSION="v22.24.0"

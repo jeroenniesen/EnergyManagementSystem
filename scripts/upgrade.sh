@@ -51,6 +51,13 @@
 # Tests:  uv run pytest ems/tests/test_upgrade_preserve.py
 set -euo pipefail
 
+# The managed agent owns the Core lifecycle until the original service is restored.
+if [ "$(uname -s)" = Darwin ] && grep -q 'supervisor[.]pyz' \
+  "$HOME/Library/LaunchAgents/com.jeroenniesen.ems.plist" 2>/dev/null; then
+  echo "Managed by EMS Supervisor. See docs/supervisor.md before changing this service." >&2
+  exit 1
+fi
+
 REPO_URL="${EMS_REPO_URL:-https://github.com/jeroenniesen/EnergyManagementSystem}"
 RELEASES_API="${EMS_RELEASES_API:-https://api.github.com/repos/jeroenniesen/EnergyManagementSystem/releases}"
 QUIET_DAYS=7

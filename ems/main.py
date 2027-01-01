@@ -33,6 +33,7 @@ from ems.storage.control_state import ControlStateStore
 from ems.storage.history import HistoryStore
 from ems.storage.restore import apply_pending as apply_pending_restore
 from ems.storage.settings import SettingsStore
+from ems.supervisor.protocol import Channel, claim
 from ems.web.api import create_app
 from ems.web_bind import (
     boot_onboarding_posture,
@@ -50,13 +51,19 @@ _STATIC_DIR = Path(__file__).parent / "web" / "static" / "dist"
 configure_logging()
 
 
-def build_app():
-    cfg = load_config("config.yaml")
+def build_app(*, _startup: bool = False):
+    config_path = os.environ.get("EMS_CONFIG_PATH") or "config.yaml"
+    cfg = load_config(config_path)
     # Anchor a relative db_path to the repo root so it doesn't depend on the process CWD.
     db_path = Path(cfg.db_path)
     if not db_path.is_absolute():
         db_path = _REPO_ROOT / db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    # Claim before pending restores, migrations, constructors or any device access.
+    # This descriptor stays open for the entire process, including graceful shutdown.
+    if _startup:
+        global _owner_fd
+        _owner_fd = claim(db_path)
     # A backup the owner chose to restore, before anything opens the database.
     apply_pending_restore(str(db_path))
     store = HistoryStore(str(db_path))
@@ -145,7 +152,7 @@ def build_app():
         dry_run_block_reason=dry_run_block_reason,
         config_dry_run=bool(cfg.dry_run),
         boot_settings_dry_run=boot_settings_dry_run,
-        config_path="config.yaml",
+        config_path=config_path,
         dev_mode=dev_mode,
         tz=tz,
         store=store,
@@ -180,6 +187,8 @@ def build_app():
         live_watch_capable=bool(dev_mode == "live" and live_control_capable(eff)),
         go_live_boot_action=go_live_boot,
     )
+    if _startup:
+        app.state.supervisor = Channel()
     return app, cfg
 
 
@@ -194,7 +203,7 @@ def _remote_port() -> int | None:
     return port if 0 < port < 65536 else None
 
 
-app, _cfg = build_app()
+app, _cfg = build_app(_startup=True)
 
 
 def main() -> None:

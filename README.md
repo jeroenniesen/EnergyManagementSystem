@@ -44,6 +44,12 @@ git checkout "$(git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1)"  
 ```
 </details>
 
+### Isolated deployment pilots
+
+See [EMS Supervisor](docs/supervisor.md) for a disposable Docker Core test and the
+opt-in, same-version macOS handover. Existing installations stay on their current
+launcher. A managed pilot must return to the original launcher before an in-place upgrade.
+
 ### Upgrading
 
 To update a running install (macOS or Linux) to the latest release without losing configuration:

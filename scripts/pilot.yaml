@@ -1,0 +1,6 @@
+dev:
+  mode: mock
+control:
+  dry_run: true
+web:
+  bind: 127.0.0.1

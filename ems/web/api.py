@@ -2007,6 +2007,10 @@ def create_app(
             except Exception:
                 _log.warning("shutdown-restore audit append failed (non-fatal)", exc_info=True)
 
+    def can_relaunch() -> bool:
+        channel = getattr(app.state, "supervisor", None)
+        return _is_supervised() and (channel is None or channel.status() != "detached")
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         # Shared outbound client: install as process default for module helpers (explainer /
@@ -2287,7 +2291,7 @@ def create_app(
         start_stall_watchdog(
             stall_seconds=float(stall_raw),
             # Without a supervisor an exit would end EMS instead of restarting it.
-            restart_on_control_silence=lambda: _is_supervised() and bool(
+            restart_on_control_silence=lambda: can_relaunch() and bool(
                 settings_cache.get("control.restart_when_silent", False)),
         )
         # #501 remote listener: a second loopback socket behind the RemoteGate (deny by default).
@@ -2307,6 +2311,8 @@ def create_app(
         plug_task = await plugs.start()
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
         try:
+            if channel := getattr(_app.state, "supervisor", None):
+                channel.started(_app.state.boot_id)
             yield
         finally:
             stop.set()
@@ -4238,6 +4244,8 @@ def create_app(
         lock_status = StorageContext().lock_status()
         return {
             "overall": overall_status(checks),
+            "supervisor": (channel.status() if (
+                channel := getattr(app.state, "supervisor", None)) else "external"),
             "checks": [c.to_dict() for c in checks],
             "cache": cache_stats,
             "readiness": readiness,
@@ -5304,7 +5312,7 @@ def create_app(
                 return _forbidden_error()
             # Fail cheap first: a self-SIGTERM with no supervisor just takes the process down for
             # good — refuse (no exit) and tell the operator to use the manual script.
-            if not _is_supervised():
+            if not can_relaunch():
                 return JSONResponse(
                     {"detail": "not supervised; restart manually via scripts/restart.sh",
                      "reason": "not_supervised"},
@@ -7927,7 +7935,7 @@ def create_app(
         report_for_window=_report_for_window,
         effective_web_token=_effective_web_token,
         audit_auth=_audit_auth,
-        is_supervised=_is_supervised,
+        is_supervised=can_relaunch,
         restart_pending=_restart_pending,
         decision_reason=_canonical_decision_reason,
         car_projection=_forward_projection,

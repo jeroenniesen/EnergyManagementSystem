@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Stop + remove the auto-start service. Leaves your data (ems/data) and the checkout intact.
 set -euo pipefail
+
+# The managed agent owns the Core lifecycle until the original service is restored.
+if [ "$(uname -s)" = Darwin ] && grep -q 'supervisor[.]pyz' \
+  "$HOME/Library/LaunchAgents/com.jeroenniesen.ems.plist" 2>/dev/null; then
+  echo "Managed by EMS Supervisor. See docs/supervisor.md before changing this service." >&2
+  exit 1
+fi
 LABEL="com.jeroenniesen.ems"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 WD_PLIST="$HOME/Library/LaunchAgents/com.jeroenniesen.ems.watchdog.plist"

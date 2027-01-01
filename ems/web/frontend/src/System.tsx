@@ -52,6 +52,7 @@ type ControlLoopCounters = {
   last_outcome: string | null;
 };
 type Diag = {
+  supervisor?: "managed" | "detached" | "external";
   overall: "ok" | "warn" | "fail";
   checks: Check[];
   readiness?: Readiness;
@@ -508,6 +509,15 @@ export function SystemView({
       {r && (
         <p className={`system-readiness home-${tone}`} data-testid="system-readiness">
           {r.summary}
+        </p>
+      )}
+
+      {diag.supervisor && diag.supervisor !== "external" && (
+        <p className="system-readiness" role="status">
+          {diag.supervisor === "managed"
+            ? tr("EMS Supervisor bewaakt deze installatie.", "EMS Supervisor monitors this installation.")
+            : tr("EMS draait. De verbinding met Supervisor is verbroken. Controleer de installatie.",
+                "EMS is running. Supervisor disconnected. Check the host.")}
         </p>
       )}
 
