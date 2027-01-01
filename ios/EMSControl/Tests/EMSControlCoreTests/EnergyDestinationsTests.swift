@@ -73,5 +73,8 @@ final class EnergyDestinationsTests: XCTestCase {
             flows: flows(["has_data": true, "period": "now", "unit": "W", "grid_to_home": 180]), devices: [], conflict: false))
         XCTAssertTrue(now.live)
         XCTAssertEqual(now.home, 180)
+        let started = try XCTUnwrap(EnergyDestinations(
+            flows: flows(["has_data": true, "unit": "W", "grid_to_home": 300]), devices: [plug("Droger", 2400)], conflict: true))
+        XCTAssertEqual(started.note, .apart)
     }
 }

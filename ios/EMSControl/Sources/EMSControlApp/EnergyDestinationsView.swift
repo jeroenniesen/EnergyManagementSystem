@@ -114,7 +114,7 @@ struct EnergyDestinationsView: View {
                 guard !Task.isCancelled else { return }
                 failed = true
             }
-            try? await Task.sleep(for: .seconds(asked == .now ? 60 : 600))
+            try? await Task.sleep(for: .seconds(asked == .now || failed ? 60 : 600))
         }
     }
 
@@ -272,7 +272,7 @@ struct EnergyDestinationsView: View {
         let solar = share(row.fromSolar)
         switch row.kind {
         case .device:
-            var parts = [share(model.home > 0 ? row.value / model.home : 0) + goalText(" van het verbruik in huis.", " of home use.")]
+            var parts = [share(model.home > 0 ? min(1, row.value / model.home) : 0) + goalText(" van het verbruik in huis.", " of home use.")]
             if let cost = row.cost, cost >= 0.005 {
                 let money = cost.formatted(.currency(code: "EUR"))
                 parts.append(goalText("Dat is ongeveer \(money) tegen de inkoopprijs van dat moment.",
@@ -291,8 +291,13 @@ struct EnergyDestinationsView: View {
                 ? goalText("Met een slimme stekker zie je welk apparaat dat gebruikt.", "A smart plug shows which device uses it.")
                 : goalText("Alles wat het huis gebruikt, zonder auto en batterij.", "Everything the home uses, without the car and battery.")
         case .car:
-            return goalText("\(share(row.fromGrid)) van het net en \(solar) van de zon.",
-                            "\(share(row.fromGrid)) from the grid and \(solar) from solar.")
+            let grid = share(row.fromGrid)
+            guard row.fromBattery > 0 else {
+                return goalText("\(grid) van het net en \(solar) van de zon.", "\(grid) from the grid and \(solar) from solar.")
+            }
+            let battery = share(row.fromBattery)
+            return goalText("\(grid) van het net, \(battery) uit de batterij en \(solar) van de zon.",
+                            "\(grid) from the grid, \(battery) from the battery and \(solar) from solar.")
         case .battery:
             return goalText("\(solar) van de zon. Die stroom gebruik je later.", "\(solar) from solar. You use it later.")
         case .grid:
@@ -367,6 +372,9 @@ struct EnergyDestinationsView: View {
         case .loose:
             return goalText("De metingen van het huis en de stekkers vallen niet overal op dezelfde tijd. Overig is daarom een benadering.",
                             "The home and plug readings do not line up everywhere. Other home use is therefore approximate.")
+        case .apart:
+            return goalText("Het huis en de stekkers zijn net op een ander moment gemeten. Over een paar minuten kunnen we het huis weer splitsen.",
+                            "The home and the plugs were read at different moments. We can split the home again in a few minutes.")
         case .over:
             return goalText("De stekkers meten samen meer dan het hele huis. Daarom splitsen we het huis nu niet. Controleer de stekkers.",
                             "The plugs together measure more than the whole home, so the home is not split now. Check the plugs.")

@@ -16,7 +16,7 @@ public struct EnergyFlows: Decodable, Equatable, Sendable {
 public struct EnergyDestinations: Equatable, Sendable {
     public enum Source: String, CaseIterable, Sendable { case solar, battery, grid }
     public enum Kind: Equatable, Sendable { case device(String), more(Int), rest, home, car, battery, grid }
-    public enum Note: Equatable, Sendable { case partial, loose, over }
+    public enum Note: Equatable, Sendable { case partial, loose, over, apart }
 
     public struct Part: Equatable, Sendable {
         public let source: Source
@@ -32,9 +32,10 @@ public struct EnergyDestinations: Equatable, Sendable {
         public var atLeast = false
         public var estimated = false
         public var archived = false
-        /// Share of a car, battery or grid row that came from the sun or the grid (0...1).
+        /// Share of a car, battery or grid row that came from each source (0...1).
         public var fromSolar: Double = 0
         public var fromGrid: Double = 0
+        public var fromBattery: Double = 0
     }
 
     public let live: Bool
@@ -98,7 +99,8 @@ public struct EnergyDestinations: Equatable, Sendable {
         func sink(_ index: Int, _ id: String, _ kind: Kind) -> [Row] {
             guard sinks[index] > 0 else { return [] }
             return [Row(id: id, kind: kind, value: sinks[index],
-                        fromSolar: solar[index] / sinks[index], fromGrid: grid[index] / sinks[index])]
+                        fromSolar: solar[index] / sinks[index], fromGrid: grid[index] / sinks[index],
+                        fromBattery: battery[index] / sinks[index])]
         }
         carRows = sink(1, "car", .car)
         storedRows = sink(2, "battery", .battery) + sink(3, "grid", .grid)
@@ -107,7 +109,8 @@ public struct EnergyDestinations: Equatable, Sendable {
         deviceShare = sinks[0] > 0 && !over ? min(1, measured / sinks[0]) : 0
         silent = devices.filter { $0.value == nil && $0.archived != true }.map(\.name)
         if used.isEmpty { note = nil
-        } else if over { note = .over
+        } else if over { // "Now" reads the home and the plugs minutes apart, so a device that just started is no fault.
+            note = live ? .apart : .over
         } else if conflict { note = .loose
         } else { note = !live && used.contains(where: \.partial) ? .partial : nil }
     }

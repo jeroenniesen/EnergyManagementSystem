@@ -18,6 +18,7 @@ import { PlugIcon } from "./SmartPlugs";
 import "./energyDestinations.css";
 
 const WIDE = 720;
+const RETRY = 60_000;
 const REFRESH = { now: 60_000, day: 10 * 60_000, week: 10 * 60_000 };
 
 export const DESTINATIONS_COPY = localized({
@@ -52,7 +53,8 @@ export const DESTINATIONS_COPY = localized({
     restText: (v: string) => `${v}. Hieronder valt alles zonder eigen meting, zoals verlichting en koken.`,
     homeText: (v: string) => `${v}. Met een slimme stekker zie je welk apparaat dat gebruikt.`,
     homePlain: (v: string) => `${v}.`,
-    carText: (v: string, grid: string, solar: string) => `${v}, waarvan ${grid} van het net en ${solar} van de zon.`,
+    carText: (v: string, grid: string, solar: string, battery: string | null) =>
+      `${v}, waarvan ${grid} van het net${battery ? `, ${battery} uit de batterij` : ""} en ${solar} van de zon.`,
     batteryText: (v: string, solar: string) => `${v}, waarvan ${solar} van de zon. Die stroom gebruik je later.`,
     gridText: (v: string, solar: string) => `${v}. Dat is ${solar} van je zonnestroom.`,
     gridPlain: (v: string) => `${v}.`,
@@ -65,6 +67,7 @@ export const DESTINATIONS_COPY = localized({
     notes: {
       partial: "Sommige stekkers hebben een deel van deze periode niet gemeten. Dat deel zit in de laatste regel van het huis.",
       loose: "De metingen van het huis en de stekkers vallen niet overal op dezelfde tijd. Overig is daarom een benadering.",
+      apart: "Het huis en de stekkers zijn net op een ander moment gemeten. Over een paar minuten kunnen we het huis weer splitsen.",
       over: "De stekkers meten samen meer dan het hele huis. Daarom splitsen we het huis nu niet. Controleer de stekkers.",
     },
     add: "Stekker toevoegen",
@@ -105,7 +108,8 @@ export const DESTINATIONS_COPY = localized({
     restText: (v: string) => `${v}. This is everything without its own meter, such as lighting and cooking.`,
     homeText: (v: string) => `${v}. A smart plug shows which device uses it.`,
     homePlain: (v: string) => `${v}.`,
-    carText: (v: string, grid: string, solar: string) => `${v}, of which ${grid} from the grid and ${solar} from solar.`,
+    carText: (v: string, grid: string, solar: string, battery: string | null) =>
+      `${v}, of which ${grid} from the grid${battery ? `, ${battery} from the battery` : ""} and ${solar} from solar.`,
     batteryText: (v: string, solar: string) => `${v}, of which ${solar} from solar. You use it later.`,
     gridText: (v: string, solar: string) => `${v}. That is ${solar} of your solar energy.`,
     gridPlain: (v: string) => `${v}.`,
@@ -118,6 +122,7 @@ export const DESTINATIONS_COPY = localized({
     notes: {
       partial: "Some plugs did not measure part of this period. That part is in the last line of the home.",
       loose: "The home and plug readings do not line up everywhere. Other home use is therefore approximate.",
+      apart: "The home and the plugs were read at different moments. We can split the home again in a few minutes.",
       over: "The plugs together measure more than the whole home, so the home is not split now. Check the plugs.",
     },
     add: "Add a plug",
@@ -137,6 +142,7 @@ function useDestinations(period: DestinationPeriod) {
   useEffect(() => {
     let alive = true;
     let turn = 0;
+    let retry: number | undefined;
     let day = new Date().toDateString();
     setFailed(false);
     const json = async (url: string) => {
@@ -146,6 +152,7 @@ function useDestinations(period: DestinationPeriod) {
     };
     const load = async () => {
       const mine = ++turn;
+      window.clearTimeout(retry);
       const today = new Date().toDateString();
       // Yesterday's total must not sit under "today".
       if (today !== day) { day = today; setData(null); }
@@ -159,7 +166,10 @@ function useDestinations(period: DestinationPeriod) {
         if (!flows || (period !== "day" && flows.period !== period)) throw new Error("other period");
         if (alive && mine === turn) { setData({ period, flows, plugs }); setFailed(false); }
       } catch {
-        if (alive && mine === turn) setFailed(true);
+        if (!alive || mine !== turn) return;
+        setFailed(true);
+        // Ten minutes is too long to keep saying that something failed.
+        retry = window.setTimeout(() => { if (document.visibilityState !== "hidden") void load(); }, RETRY);
       }
     };
     const stop = pollVisible(load, REFRESH[period]);
@@ -173,6 +183,7 @@ function useDestinations(period: DestinationPeriod) {
       alive = false;
       stop();
       window.clearTimeout(atMidnight);
+      window.clearTimeout(retry);
       window.removeEventListener("ems-plugs-updated", load);
     };
   }, [period]);
@@ -212,11 +223,12 @@ function explain(d: Destination, m: DestinationsModel): string {
     percent(m.sources.find((s) => s.key === key)?.to[sink] ?? 0, d.value);
   switch (d.kind) {
     case "device":
-      return [T.device(v, percent(d.value, m.sinks.home)), d.cost != null && d.cost >= 0.005 && T.cost(eur(d.cost)),
+      return [T.device(v, percent(Math.min(d.value, m.sinks.home), m.sinks.home)), d.cost != null && d.cost >= 0.005 && T.cost(eur(d.cost)),
         d.estimated && T.estimated, d.atLeast && T.partial].filter(Boolean).join(" ");
     case "rest": return T.restText(v);
     case "home": return m.devices ? T.homePlain(v) : T.homeText(v);
-    case "car": return T.carText(v, from("grid", "car"), from("solar", "car"));
+    case "car": return T.carText(v, from("grid", "car"), from("solar", "car"),
+      m.sources.some((s) => s.key === "battery" && s.to.car > 0) ? from("battery", "car") : null);
     case "battery": return T.batteryText(v, from("solar", "battery"));
     case "grid": {
       const solar = m.sources.find((s) => s.key === "solar");
@@ -316,7 +328,7 @@ function List({ model, picked, pick, expand, open }: ViewProps) {
       <div className="ed-group">
         <h3>{T.from}</h3>
         <div className="ed-bar" aria-hidden="true">
-          {model.sources.map((s) => <i key={s.key} className={`ed-${s.key}`} style={{ flexGrow: s.value }} />)}
+          {model.sources.map((s) => <i key={s.key} className={`ed-${s.key}`} style={{ flexGrow: (s.value / model.total) * 100 }} />)}
         </div>
         <ul className="ed-legend">
           {model.sources.map((s) => (

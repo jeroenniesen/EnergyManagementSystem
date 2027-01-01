@@ -39,6 +39,12 @@ describe("destinationsModel", () => {
     expect(m.share).toBe(0);
   });
 
+  it("does not blame the plugs for a device that started after the last home sample", () => {
+    const m = destinationsModel({ has_data: true, unit: "W", grid_to_home: 300 }, plugs([plug("Droger", 2400)]))!;
+    expect(m.note).toBe("apart");
+    expect(m.destinations.map((d) => d.id)).toEqual(["home"]);
+  });
+
   it("accepts a rounding excess without inventing a negative rest", () => {
     const m = destinationsModel({ has_data: true, grid_to_home: 0.3 }, plugs([plug("Droger", 0.31)]))!;
     expect(m.destinations.map((d) => d.id)).toEqual(["device:Droger"]);
@@ -104,6 +110,17 @@ describe("DestinationsView", () => {
   it("explains the picked destination", () => {
     expect(view(false, "device:Droger")).toContain("20% van het verbruik in huis");
     expect(view(true)).toContain("92% van het net en 8% van de zon");
+  });
+
+  it("names the home battery when it fed the car, and never more than the whole home", () => {
+    const html = (flows: object, devices: PlugUse[], picked: string) => renderToStaticMarkup(createElement(DestinationsView, {
+      model: destinationsModel({ has_data: true, ...flows }, plugs(devices))!,
+      wide: false, picked, pick: () => {}, expanded: false, expand: () => {}, open: {},
+    }));
+    expect(html({ battery_to_car: 3, grid_to_car: 1 }, [], "car")).toContain("25% van het net, 75% uit de batterij en 0% van de zon");
+    expect(html({ unit: "W", grid_to_home: 40 }, [plug("Lamp", 60)], "device:Lamp")).toContain(", 100% van het verbruik");
+    // The bar fills its width below one kWh too.
+    expect(html({ grid_to_home: 0.2, battery_to_home: 0.2 }, [], "home").match(/flex-grow:50/g)).toHaveLength(2);
   });
 
   it("writes the summary for the period", () => {

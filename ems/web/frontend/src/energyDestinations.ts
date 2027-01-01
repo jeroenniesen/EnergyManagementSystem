@@ -44,8 +44,9 @@ export type DestinationsModel = {
   /** Devices without a reading, by name. */
   silent: string[];
   /** partial: some devices missed a part. loose: home and plugs do not line up in time.
-   *  over: the plugs say more than the whole home, so the home is not split. */
-  note: "partial" | "loose" | "over" | null;
+   *  over: the plugs say more than the whole home, so the home is not split.
+   *  apart: the same, but for "now", where the home and the plugs are read minutes apart. */
+  note: "partial" | "loose" | "over" | "apart" | null;
 };
 
 const SINKS: Sink[] = ["home", "car", "battery", "grid"];
@@ -110,7 +111,7 @@ export function destinationsModel(
     share: sinks.home > 0 && !over ? Math.min(1, measured / sinks.home) : 0,
     silent: linked.filter((d) => d.value == null && !d.archived).map((d) => d.name),
     note: !used.length ? null
-      : over ? "over"
+      : over ? (unit === "W" ? "apart" : "over")
       : plugs?.conflict ? "loose"
       : unit === "kWh" && used.some((d) => d.partial) ? "partial" : null,
   };
