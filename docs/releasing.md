@@ -65,9 +65,10 @@ against the relay that is live.
    (`ems-vX.Y.Z.zip` / `.tar.gz`, `SHA256SUMS`) attached. From that moment `bootstrap.sh` and
    `upgrade.sh` install it.
 
-If CI fails on the tag, nothing is published. Fix forward on `main`, then delete the tag
-(`git push --delete origin v0.1.0 && git tag -d v0.1.0`) and tag again; a tag that was never
-published as a release is safe to move.
+If CI fails on the tag, nothing is published. Retry transient failures through
+**Re-run failed jobs**. A tag reservation can be reused only for the same commit.
+Inspect any incomplete draft and its assets before retrying. Never move an
+existing tag. For code changes fix forward on main and use a new version.
 
 ## What users get
 
@@ -90,4 +91,8 @@ That catches a broken or swapped file, not a compromised GitHub account.
 A release checkout is a detached HEAD on the tag; `git describe --tags` shows the installed
 version. An install that already runs code newer than the latest release (because it followed
 `main`) is never moved backwards: `upgrade.sh` keeps its code and only rebuilds until a newer
-release exists. If no release has been published yet, both scripts fall back to `main`.
+release exists. Automatic selection requires published release metadata. If that check fails,
+the installation stops before switching. A quiet channel without an eligible
+release leaves the current installation in place. Git checkouts also verify that
+the tag belongs to the history of `origin/main`. Use `--branch main` explicitly
+for development.

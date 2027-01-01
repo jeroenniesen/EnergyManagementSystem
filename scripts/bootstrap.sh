@@ -32,7 +32,7 @@ latest_release_tag() {
   local url tag
   url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest" 2>/dev/null || true)"
   tag="${url##*/tag/}"
-  if [ "$tag" != "$url" ] && is_version_tag "$tag"; then
+  if [ "$url" = "$REPO_URL/releases/tag/$tag" ] && [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf '%s\n' "$tag"
   fi
 }
@@ -48,24 +48,36 @@ if [ -d "$TARGET" ] && { [ -d "$TARGET/.git" ] || [ -f "$TARGET/scripts/install.
   if [ -f "$TARGET/scripts/upgrade_preserve.py" ] && [ -f "$TARGET/scripts/upgrade.sh" ]; then
     exec bash "$TARGET/scripts/upgrade.sh" "$@"
   fi
-  curl -fsSL "$REPO_URL/raw/main/scripts/upgrade.sh" | bash -s -- "$@"
+  published="$(latest_release_tag)"
+  [ -n "$published" ] || { warn "Cannot verify a published upgrade script"; exit 1; }
+  script="$(mktemp "${TMPDIR:-/tmp}/ems-upgrade.XXXXXX")"
+  trap 'rm -f "$script"' EXIT
+  curl -fsSL "$REPO_URL/raw/$published/scripts/upgrade.sh" -o "$script"
+  bash "$script" "$@"
   exit $?
 fi
 
 if [ -z "$REF" ]; then
   REF="$(latest_release_tag)"
   if [ -z "$REF" ]; then
-    warn "No release has been published yet — installing the main branch instead"
-    REF="main"
+    warn "Cannot verify the latest published release"
+    exit 1
   fi
 fi
 
 if command -v git >/dev/null 2>&1; then
+  if is_version_tag "$REF"; then
+    # A tag can already be reserved while publication is still pending.
+    curl -fsSL --max-time 40 "$REPO_URL/releases/download/$REF/SHA256SUMS" -o /dev/null \
+      || { warn "Cannot verify published release assets for $REF"; exit 1; }
+  fi
   say "Cloning ${REF} into ${TARGET}…"
   git clone "$REPO_URL.git" "$TARGET"
   if is_version_tag "$REF"; then
     # Detached on the release tag; scripts/upgrade.sh moves it to newer releases later.
-    git -C "$TARGET" checkout --quiet --detach "$REF"
+    commit="$(git -C "$TARGET" rev-parse --verify "refs/tags/$REF^{commit}")"
+    git -C "$TARGET" merge-base --is-ancestor "$commit" refs/remotes/origin/main
+    git -C "$TARGET" checkout --quiet --detach "$commit"
   elif [ "$REF" != "main" ]; then
     git -C "$TARGET" checkout --quiet "$REF"
   fi

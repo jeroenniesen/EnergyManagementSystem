@@ -306,7 +306,7 @@ def test_upgrade_sh_ff_merge_with_dirty_staged_upgrade_sh(tmp_path: Path):
     # Run tip upgrade.sh from the repo under test; EMS_DIR selects the clone.
     tip_script = REPO / "scripts" / "upgrade.sh"
     proc = subprocess.run(
-        ["bash", str(tip_script), "--no-restart"],
+        ["bash", str(tip_script), "--no-restart", "--branch", "main"],
         cwd=str(install),
         env={**_UPGRADE_ENV, "EMS_DIR": str(install)},
         capture_output=True,
@@ -403,8 +403,20 @@ def _clone_install_at(tmp_path: Path, remote: Path, sha: str) -> Path:
     return install
 
 
+def _published_api(tmp_path: Path) -> str:
+    root = tmp_path / "api"
+    (root / "tags").mkdir(parents=True, exist_ok=True)
+    for tag in ("v0.1.0", "v0.2.0"):
+        data = json.dumps(dict(tag_name=tag, draft=False, prerelease=False,
+                               published_at="2024-01-01T00:00:00Z"))
+        (root / "tags" / tag).write_text(data)
+        (root / "latest").write_text(data)
+    return root.as_uri()
+
+
 def _run_upgrade(install: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {**_UPGRADE_ENV, "EMS_DIR": str(install)}
+    env = {**_UPGRADE_ENV, "EMS_DIR": str(install),
+           "EMS_RELEASES_API": _published_api(install.parent)}
     env.pop("EMS_REF", None)
     return subprocess.run(
         ["bash", str(REPO / "scripts" / "upgrade.sh"), "--no-restart", *args],
@@ -482,7 +494,8 @@ def _release_that_fails(tmp_path: Path, *, extra: str = ":") -> tuple[Path, dict
 def _upgrade(install: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(REPO / "scripts" / "upgrade.sh"), *args], cwd=str(install),
-        env={**_UPGRADE_ENV, "EMS_DIR": str(install), **env},
+        env={**_UPGRADE_ENV, "EMS_DIR": str(install),
+           "EMS_RELEASES_API": _published_api(install.parent), **env},
         capture_output=True, text=True, check=False)
 
 
@@ -675,3 +688,68 @@ def test_the_configured_database_is_copied_and_the_backup_is_private(tmp_path: P
     copy = next((install / "ems/data/upgrade-backups").glob("*/ems.sqlite"))
     assert _note(copy) == "elsewhere"
     assert copy.parent.stat().st_mode & 0o077 == 0
+
+
+def test_unpublished_reservation_is_never_an_upgrade(tmp_path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    _git(install, "tag", "v0.4.0", shas["c3"])
+    _git(install, "push", "origin", "refs/tags/v0.4.0")
+    result = _run_upgrade(install)
+    assert result.returncode == 0, result.stderr
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c2"]
+    assert _run_upgrade(install, "--ref", "v0.4.0").returncode != 0
+
+
+@pytest.mark.parametrize("data", [None, {}, {"draft": True}, {"prerelease": True}])
+def test_unverified_release_fails_before_backup(tmp_path, data):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    root = tmp_path / "missing"
+    if data is not None:
+        root.mkdir()
+        (root / "latest").write_text(json.dumps({
+            "tag_name":"v0.2.0", "draft":False, "published_at":"2020-01-01T00:00:00Z",
+            "prerelease":False, **data}))
+        if not data:
+            (root / "latest").write_text("bad metadata")
+    proc = _upgrade(install, "--channel", "direct", EMS_RELEASES_API=root.as_uri())
+    assert proc.returncode != 0
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
+    assert not (install / "ems/data/update-channel").exists()
+
+
+def test_reject_release_tag_outside_main(tmp_path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    _git(install, "checkout", "-b", "side")
+    _git(install, "commit", "--allow-empty", "-m", "unmerged")
+    _git(install, "tag", "v0.4.0")
+    _git(install, "push", "origin", "refs/tags/v0.4.0")
+    root = tmp_path / "outside"
+    root.mkdir()
+    (root / "latest").write_text(json.dumps({
+        "tag_name":"v0.4.0", "draft":False, "published_at":"2020-01-01T00:00:00Z",
+        "prerelease":False}))
+    proc = _upgrade(install, EMS_RELEASES_API=root.as_uri())
+    assert proc.returncode != 0 and "not on main" in proc.stderr
+
+
+def test_git_release_does_not_follow_lower_version_on_later_commit(tmp_path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    _git(install, "tag", "v1.0.0", shas["c1"])
+    result = _run_upgrade(install)
+    assert result.returncode == 0, result.stderr
+    assert _git(install, "rev-parse", "HEAD").stdout.strip() == shas["c1"]
+    assert not (install / "ems/data/upgrade-backups").exists()
+
+
+def test_quiet_channel_saved_even_when_no_release_is_eligible(tmp_path):
+    remote, shas = _seed_tagged_remote(tmp_path)
+    install = _clone_install_at(tmp_path, remote, shas["c1"])
+    api = _releases(tmp_path, ("v0.2.0", 1, False))
+    result = _upgrade(install, "--channel", "quiet", EMS_RELEASES_API=api)
+    assert result.returncode == 0, result.stderr
+    assert (install / "ems/data/update-channel").read_text().strip() == "quiet"
+    assert not (install / "ems/data/upgrade-backups").exists()
