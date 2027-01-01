@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.49.0] - 2027-01-01
+
 - Settings → My home → All devices shows everything EMS reads in one place:
   grid meter, solar, home battery, charger, car, appliances and smart plugs.
   Under More data you see what else a device reports, such as voltage per phase
@@ -18,11 +20,23 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   panels. A car or solar panels no longer count as an appliance.
 - Give a plug a new password or replace it and keep its history. When you
   remove a plug you choose whether its history stays.
-- EMS now also calculates every reading through the new device model and
-  compares it with the current calculation. Nothing changes in how your battery
-  is controlled. After a week without any difference an administrator can switch
-  to the new calculation and, for example, let a smart plug measure solar. Going
-  back to 0.48.0 is not safe after you choose another device there.
+- EMS checks the new device model against the existing readings in the
+  background. After seven days of matching readings with full coverage,
+  an administrator can confirm a different source for a measurement.
+  EMS shows which source is active and which is still waiting for approval.
+  Before downgrading to 0.48.0 after a source change, choose **Back to
+  the old calculation** and restart EMS to restore the original meters.
+- EMS checks the identity of a plug when you reconnect it. Past readings
+  keep their original purpose when you change what the plug measures.
+  Missing readings no longer count towards the seven-day comparison.
+- After restoring a backup, EMS keeps your preferred sources pending a
+  fresh comparison and confirmation. Check each outlet before allowing
+  manual switching again.
+- On a Mac mini you can try EMS Core in an isolated container with a
+  supervisor, staged updates, rollback and encrypted recovery. The
+  [pilot guide](https://github.com/jeroenniesen/EnergyManagementSystem/blob/v0.49.0/docs/mac-mini-pilot.md) uses sample data. Upgrading EMS
+  leaves the existing installation method and automatic update settings
+  in place.
 
 ## [0.48.0] - 2027-01-01
 
