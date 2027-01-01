@@ -137,7 +137,9 @@ export function ContractExample({ values }: { values: Values }) {
   const buy = .24 + markup + (values["grid_fees.price_includes_all_fees"] ? 0 : fee("grid_fees.import_fee_eur_per_kwh"));
   const model = values["prices.export_price_model"];
   const combined = fee("grid_fees.export_fee_eur_per_kwh");
-  const embedded = values["prices.supplier"] ? fee("prices.supplier_markup_eur_per_kwh") : 0;
+  // Tibber's all-in price holds its purchase fee, also without a supplier preset (ems/feed_in.py).
+  const tibber = !values["prices.supplier"] || values["prices.supplier"] === "tibber";
+  const embedded = tibber ? .0248 : fee("prices.supplier_markup_eur_per_kwh");
   const deduction = exportFee(values);
   const market = (.24 + markup - fee("prices.energy_tax_eur_per_kwh") - embedded) / 1.21;
   const sell = model === "net_metering" ? .24 + markup - combined

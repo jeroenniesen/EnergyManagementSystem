@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -98,5 +99,5 @@ class DayAheadPriceSource(TibberPriceSource):
         seen: dict[datetime, PriceSlot] = {}
         for s in slots:
             start = s.start.astimezone(self.tz) if self.tz is not None else s.start
-            seen.setdefault(start, PriceSlot(start=start, eur_per_kwh=s.eur_per_kwh))
+            seen.setdefault(start, replace(s, start=start))
         return [seen[k] for k in sorted(seen)]

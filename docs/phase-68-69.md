@@ -27,7 +27,8 @@ beide bronnen daadwerkelijk teruglevering hebben gemeten.
   De publieke dagvooruitbron levert de beursprijs direct.
 - Ontbreekt de uitsplitsing, dan kan EMS voor de Nederlandse voorbeeldberekening
   het afnametarief verminderen met energiebelasting en bekende inkoopopslag
-  en delen door 1,21. Een ontbrekende opslag kan de uitkomst vertekenen.
+  en delen door 1,21. Voor Tibber is dat de inkoopvergoeding van € 0,0248 inclusief
+  btw, ook zonder gekozen leveranciersprofiel. Een ontbrekende opslag kan de uitkomst vertekenen.
   De uitkomst blijft een schatting. Daarmee start geen nieuwe handel in
   teruggeleverde stroom en zo'n dag met teruglevering telt niet als bewijs.
 - Een vaste vergoeding gebruikt de afgesproken prijs min eventuele aparte

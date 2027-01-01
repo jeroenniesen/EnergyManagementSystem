@@ -1215,6 +1215,21 @@ _INTELLIGENCE_REASONS = {
 # v3 = export credited via the configurable feed-in model (B-05), not always the full spot price.
 # v6 = B-36 savings breakdown. #131 (EMS vs AUTO) is per-request only — do NOT bump for it.
 _FINANCE_CALC_VERSION = 6  # B-36 savings breakdown (solar / avoided-expensive / battery)
+
+
+def finance_version(day: str) -> int:
+    """Formula version of one local day. Days from 2027 on are valued without net metering and have
+    their own version, so a change there never recomputes settled days before it."""
+    return _FINANCE_CALC_VERSION + 2 * int(day >= saldering.SALDERING_END.isoformat())
+
+
+def _partly_purged(cached: dict | None, fresh: dict) -> bool:
+    """The retention purge already removed part of this day's samples: a recompute would replace a
+    full day's amounts by those of its remainder. Rows without a coverage figure can't be judged."""
+    before = (cached or {}).get("sample_coverage")
+    return before is not None and fresh["sample_coverage"] < before - 0.01
+
+
 _VS_AUTO_REUSE_SECONDS = 900.0  # how long replayed completed days are reused (90-day comparison)
 
 
@@ -6593,11 +6608,8 @@ def create_app(
         )
         return {"advice": advice}
 
-    def _finance_version(day: str):
-        return _FINANCE_CALC_VERSION + int(day >= saldering.SALDERING_END.isoformat())
-
     def _finance_current(day, cached, prices):
-        if not cached or cached.get("calc_v") != _finance_version(day):
+        if not cached or cached.get("calc_v") != finance_version(day):
             return False
         # A late market split can upgrade an estimate while raw data is retained.
         return not (cached.get("export_basis") == "estimate" and prices
@@ -6774,7 +6786,9 @@ def create_app(
                         window_start=cur, window_end=q_end,
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
-        f["calc_v"] = _finance_version(day_label)
+        if completed and _partly_purged(cached_data, f):
+            return _with_provisional(dict(cached_data or {}), has_rollup=True)
+        f["calc_v"] = finance_version(day_label)
         settled = completed and _finance_settled(nxt, quarters)
         if settled:
             await _persist_daily_finance(day_label, f)
@@ -6850,9 +6864,13 @@ def create_app(
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds(),
                     ).to_dict()
-                    f["calc_v"] = _finance_version(day_label)
+                    f["calc_v"] = finance_version(day_label)
                     data = f
                     needs_upsert = has_rollup = completed and _finance_settled(nxt, quarters)
+                    if completed and _partly_purged(cached_data, f):
+                        out.append((day_label, dict(cached_data or {}), False, True))
+                        cur = nxt
+                        continue
                 if day_raw:
                     vs = day_vs_auto(
                         day_raw, day_prices, day=day_label,
