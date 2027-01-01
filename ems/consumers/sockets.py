@@ -150,6 +150,9 @@ class HomeWizard:
             for serial in self.addresses
         }
 
+    def address(self, source):
+        return self.addresses.get(source, "")
+
     async def check(self, source, secret, password):
         ip = self.addresses[source]
         secret = secret or await wizard(ip, source)

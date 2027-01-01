@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { openAddDevice } from "./addDeviceFlow";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
@@ -271,7 +272,7 @@ export function AllDevices() {
   const [data, set] = useState<Overview>(),
     [failed, fail] = useState(false),
     [open, show] = useState(""),
-    [panel, go] = useState<{ plug?: string; relink?: boolean }>(),
+    [panel, go] = useState<{ plug: string; relink?: boolean }>(),
     [saved, notice] = useState(""),
     [revision, again] = useState(0);
   useEffect(() => {
@@ -303,7 +304,7 @@ export function AllDevices() {
   if (panel)
     return (
       <SmartPlugs
-        mode={panel.plug ? "manage" : "add"}
+        mode="manage"
         plug={panel.plug}
         relinking={panel.relink}
         done={(message) => {
@@ -339,14 +340,14 @@ export function AllDevices() {
                 open={open === d.id}
                 toggle={() => show(open === d.id ? "" : d.id)}
                 reload={() => again((n) => n + 1)}
-                manage={(relink) => go({ plug: d.plug, relink })}
+                manage={d.plug ? (relink) => go({ plug: d.plug!, relink }) : undefined}
               />
             ))}
           </div>
         ))}
         {data.editable && (
-          <button type="button" onClick={() => go({})}>
-            ＋ {tr("Slimme stekker toevoegen", "Add smart plug")}
+          <button type="button" className="sp-primary" onClick={() => openAddDevice()}>
+            ＋ {tr("Apparaat toevoegen", "Add device")}
           </button>
         )}
         {data.appliances_pending && (

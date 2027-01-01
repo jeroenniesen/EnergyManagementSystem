@@ -7569,14 +7569,15 @@ def create_app(
                 {"detail": "invalid settings", "errors": errors}, status_code=422
             )
         extra_key = "battery.indevolt_ips_extra"
-        if extra_key in clean:
+        if extra_key in clean and request.scope.get("ems_remote"):
+            raise HTTPException(403, "local_admin_required")
+        # Empty means one tower: another battery may not inherit the old extra towers.
+        if clean.get(extra_key):
             # Check the exact ordered set again immediately before storing it.
             # A different IP after preview must never silently join the cluster.
             main = clean.get("battery.indevolt_ip")
             extras = [ip.strip() for ip in clean[extra_key].split(",") if ip.strip()]
             addresses = [main, *extras]
-            if request.scope.get("ems_remote"):
-                raise HTTPException(403, "local_admin_required")
             if (not main or not extras or len(addresses) > 6
                     or len(set(addresses)) != len(addresses)):
                 raise HTTPException(422, "invalid_addresses")
@@ -7620,6 +7621,14 @@ def create_app(
                 subnets, browse=mdns.browse, **({"house": True} if house else {}),
                 **({"plugs": True} if plugs else {}),
             )
+            if house:
+                from ems.web.routes.house_import import linked_addresses
+
+                saved = await settings_store.all() if settings_store else {}
+                known = linked_addresses(saved, settings_cache)
+                known |= await request.app.state.plugs.addresses()
+                for device in result["devices"]:
+                    device["used"] = device["ip"] in known
             _log.info(
                 "setup discovery: %d device(s) on %s in %d ms",
                 len(result["devices"]), ",".join(subnets), result["duration_ms"],
@@ -8079,6 +8088,7 @@ def create_app(
     plugs = Plugs(ctx, lambda req: auth_store is None
                   and _effective_web_token() is not None and _authorized(req))
     app.include_router(plugs.router())
+    app.state.plugs = plugs
     if getattr(source, "roles", None) is not None:
         source.roles.plugs = lambda: roles_routes.plug_watts(plugs, _now_utc())
 

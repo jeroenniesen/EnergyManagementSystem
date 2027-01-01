@@ -1,0 +1,93 @@
+.add-device .add-steps {
+  display: flex;
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+.add-steps li {
+  flex: 1;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 4px solid var(--line);
+  color: var(--muted);
+  font-size: 0.84em;
+}
+.add-steps li:is([aria-current], [data-done="true"]) {
+  border-color: var(--accent);
+}
+.add-steps li[aria-current] {
+  color: var(--text);
+  font-weight: 650;
+}
+.add-device .sp-line > svg:first-child {
+  width: 22px;
+  height: 22px;
+}
+.add-device h3:focus {
+  outline: none;
+}
+.add-device p {
+  margin: 0;
+}
+.add-tips {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 8px;
+}
+.add-search::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 10px;
+  vertical-align: -2px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: add-spin 1s linear infinite;
+}
+.add-press {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  color: var(--accent-text);
+  border: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.add-press svg {
+  width: 44px;
+  height: 44px;
+}
+.add-proof {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.add-proof b {
+  font-size: 1.15em;
+}
+.add-choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.add-choice legend {
+  font-weight: 600;
+  padding: 0;
+}
+@keyframes add-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .add-search::before {
+    animation: none;
+  }
+}

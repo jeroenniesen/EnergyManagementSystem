@@ -476,6 +476,18 @@ def test_private_ipv4_only(tmp_path, ip_key: str, bad_ip: str):
     assert ip_key in r.json()["errors"]
 
 
+def test_one_tower_replaces_a_battery_with_extra_towers(tmp_path):
+    app, db = _app(tmp_path)
+    _seed_admin(db)
+    with TestClient(app) as c:
+        asyncio.run(SettingsStore(db).set_many({"battery.indevolt_ips_extra": "192.168.1.5"}))
+        r = c.post("/api/setup/settings", headers=_admin_headers(c), json={
+            "connection.use_live_devices": True,
+            "battery.indevolt_ip": "192.168.1.6", "battery.indevolt_ips_extra": ""})
+    assert r.status_code == 200
+    assert r.json()["values"]["battery.indevolt_ips_extra"] == ""
+
+
 def test_indevolt_ips_extra_rejects_public_ip(tmp_path):
     app, db = _app(tmp_path)
     _seed_admin(db)

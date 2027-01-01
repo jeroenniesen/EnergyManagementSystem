@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { setLangForTests } from "./i18n";
 import {
   probeErrorMessage,
   stepAfterSuccessfulTest,
@@ -49,10 +50,12 @@ describe("tokenCreateUrl", () => {
 });
 
 describe("probeErrorMessage", () => {
-  it("prefers server message", () => {
-    expect(
-      probeErrorMessage({ ok: false, message: "Home Assistant rejected the token." }),
-    ).toContain("rejected");
+  it("explains a refusal in the language of the resident", () => {
+    setLangForTests("nl");
+    expect(probeErrorMessage({ ok: false, error: "invalid_token" })).toContain("token niet");
+    setLangForTests("en");
+    expect(probeErrorMessage({ ok: false, error: "invalid_token" })).toContain("rejected");
+    setLangForTests("nl");
   });
 });
 

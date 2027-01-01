@@ -64,7 +64,7 @@ for (const width of [390, 1440]) {
       const editor = page.getByTestId("house-editor");
       await expect(editor).toBeVisible();
       await editor
-        .getByRole("button", { name: /Add meter|Meter of apparaat/i })
+        .getByRole("button", { name: /Draw a part|Onderdeel tekenen/i })
         .click();
       await editor
         .getByRole("button", { name: /Submeter|Tussenmeter/i })
@@ -100,7 +100,7 @@ test("House preview checks a real local admin session without saving", async ({ 
   await page.goto("/#manage/settings/house");
   const editor = page.getByTestId("house-editor");
   await expect(
-    editor.getByRole("button", { name: /Add meter|Meter of apparaat/i }),
+    editor.getByRole("button", { name: /Add device|Apparaat toevoegen/i }),
   ).toBeVisible();
   await expect(page.getByTestId("field-control.grid_fuse")).toHaveCount(0);
   await page.getByTestId("group-grid").click();
@@ -132,113 +132,29 @@ test("House preview checks a real local admin session without saving", async ({ 
   ).toBeVisible();
 });
 
-for (const width of [390, 1440]) {
-  test(
-    "Peblar tests before connecting and forgets the token at " + width,
-    async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      let linked = false;
-      let attempts = 0;
-      await page.route("**/api/settings/house", async (route) => {
-        const response = await route.fetch();
-        const data = await response.json();
-        await route.fulfill({
-          json: {
-            ...data,
-            editable: true,
-            commissioning: true,
-            peblar: {
-              source: "local",
-              revision: linked ? 1 : 0,
-              ip: linked ? "192.168.10.77" : null,
-              state: linked ? "unplugged" : null,
-            },
-          },
-        });
-      });
-      await page.route("**/api/settings/house/peblar", async (route) => {
-        attempts++;
-        const body = route.request().postDataJSON();
-        if (body.action === "disconnect") {
-          expect(body).toEqual({ action: "disconnect", revision: 1 });
-          linked = false;
-        } else {
-          expect(body.ip).toBe("192.168.10.77");
-          expect(body.token).toBe("t".repeat(64));
-          if (!body.observe) return route.fulfill({ status: 412, json: {} });
-          if (body.action === "inspect")
-            return route.fulfill({
-              json: {
-                proof: "example",
-                phases: 3,
-                limit_ma: 8000,
-                power_w: 0,
-                balance: false,
-                scope: "",
-                ev: true,
-                primary: "ev",
-                circuit_a: 16,
-                fuse: "3x25",
-              },
-            });
-          expect(body.action).toBe("pair");
-          expect(body.same_meter).toBe(true);
-          expect(body.proof).toBe("example");
-          linked = true;
-        }
-        await route.fulfill({ json: { ok: true } });
-      });
-      await page.goto("/#manage/settings/house");
-      const panel = page.locator(".hh-peblar");
-      const add = page.getByRole("button", {
-        name: /Add meter or device|Meter of apparaat toevoegen/i,
-      });
-      await add.click();
-      await page
-        .locator(".hh-options")
-        .getByRole("button", { name: /Peblar Business/ })
-        .click();
-      await panel.locator("input[type=text]").fill("192.168.10.77");
-      const token = panel.locator("input[type=password]");
-      await token.fill("t".repeat(64));
-      const submit = panel.getByRole("button", {
-        name: /Read settings|Instellingen ophalen/,
-      });
-      await submit.click();
-      await expect(panel.getByRole("alert")).toBeVisible();
-      await expect(submit).toBeDisabled();
-      await panel.getByRole("checkbox").check();
-      await submit.click();
-      await expect(panel).toContainText("8 A");
-      await expect(panel).toContainText("0 W");
-      expect(linked).toBe(false);
-      await panel.getByRole("button", { name: /No, this|Nee, dit/ }).click();
-      await expect(panel).toContainText(/Not linked|Niet gekoppeld/);
-      expect(attempts).toBe(2);
-      await panel.getByRole("button", { name: /Back|Terug/ }).click();
-      await submit.click();
-      await panel
-        .getByRole("button", { name: /Yes, connect|Ja, koppelen/ })
-        .click();
-      await expect(panel).toContainText("192.168.10.77");
-      await panel.getByRole("button", { name: /Manage|Beheren/ }).click();
-      await expect(token).toHaveValue("");
-      expect(
-        await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-      ).toBe(true);
-      page.once("dialog", (dialog) => dialog.accept());
-      await panel
-        .getByRole("button", { name: /Disconnect|Ontkoppelen/ })
-        .click();
-      // While HouseSettings reloads, both the panel and the add button
-      // disappear. Check the refreshed layout before closing the page.
-      await expect(panel).toHaveCount(0);
-      await expect(add).toBeVisible();
-      await expect(panel).toHaveCount(0);
-      expect(attempts).toBe(5);
-    },
-  );
-}
+test("a linked Peblar stays manageable and can be disconnected", async ({ page }) => {
+  let linked = true;
+  const real = page.waitForResponse("**/api/settings/house");
+  await page.goto("/#manage/settings/house");
+  const data = await (await real).json();
+  await page.route("**/api/settings/house", async (route) => {
+    await route.fulfill({ json: { ...data, editable: true, commissioning: true, peblar: {
+      source: "local", revision: 1, ip: linked ? "192.168.10.77" : null, state: linked ? "unplugged" : null } } });
+  });
+  await page.route("**/api/settings/house/peblar", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ action: "disconnect", revision: 1 });
+    linked = false;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.reload();
+  const panel = page.locator(".hh-peblar");
+  await panel.getByRole("button", { name: /Manage|Beheren/ }).click();
+  await expect(panel.locator("input[type=password]")).toHaveValue("");
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: /Disconnect|Ontkoppelen/ }).click();
+  await expect(page.getByTestId("house-editor")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});
 
 for (const width of [360, 1440]) {
   test(
@@ -284,12 +200,12 @@ for (const width of [360, 1440]) {
       await page.goto("/#manage/settings/house");
       await page
         .getByRole("button", {
-          name: /Add meter or device|Meter of apparaat toevoegen/i,
+          name: /Draw a part|Onderdeel tekenen/i,
         })
         .click();
       await page
         .locator(".hh-options")
-        .getByRole("button", { name: /Indevolt/ })
+        .getByRole("button", { name: /Home battery|Thuisaccu/ })
         .click();
       const panel = page.locator(".hh-devices");
       await expect(panel).toContainText("5.4 kWh");

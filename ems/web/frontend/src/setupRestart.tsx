@@ -55,7 +55,7 @@ export function WizardFormRestartExtras({
       {pollTimedOut && (
         <button
           type="button"
-          className="btn secondary"
+          className="btn-ghost"
           data-testid={reloadTestId}
           onClick={() => window.location.reload()}
         >

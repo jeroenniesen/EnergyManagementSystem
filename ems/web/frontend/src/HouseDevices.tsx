@@ -1,33 +1,8 @@
-import { SmartPlugs, PlugIcon } from "./SmartPlugs";
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./icons";
 import { apiFetch } from "./auth";
 import { tr } from "./i18n";
-import { PeblarSetup } from "./PeblarSetup";
-import { persistSetupStep } from "./setupFlow";
-import type { Snapshot } from "./HouseSettings";
 
-type Props = {
-  initial?:Found;
-  snapshot: Snapshot;
-  dirty: boolean;
-  wait: (pending: boolean) => void;
-  reload: () => void;
-  onCapacity?: (value: number) => void;
-  setup?: () => void;
-  add: (kind: string) => void;
-  close: () => void;
-  categories: { key: string; label: string; icon: IconName }[];
-};
-type Meter = { model: string; source: string; watts: number };
-export type Found = {
-  needs_local_api?:boolean;
-  ip: string;
-  kind: string;
-  brand: string;
-  model: string;
-  detail: string;
-};
 type Battery = {
   towers: {
     ip: string;
@@ -57,14 +32,7 @@ async function read<T>(body: object): Promise<T> {
   if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
-export function BatteryPreview({
-  onCapacity,
-  addresses,
-  onVerified,
-}: Pick<Props, "onCapacity"> & {
-  addresses?: string;
-  onVerified?: (addresses: string) => void;
-}) {
+function BatteryPreview({ onCapacity }: { onCapacity?: (value: number) => void }) {
   const [usable, confirm] = useState(false);
   const [battery, set] = useState<Battery>(),
     [attempt, retry] = useState(0),
@@ -72,17 +40,10 @@ export function BatteryPreview({
   useEffect(() => {
     let active = true;
     fail(false);
-    read<Battery>({
-      action: "battery_preview",
-      addresses: addresses
-        ?.split(",")
-        .map((ip) => ip.trim())
-        .filter(Boolean),
-    })
+    read<Battery>({ action: "battery_preview" })
       .then((b) => {
         if (active) {
           set(b);
-          if (addresses && b.total_kwh != null) onVerified?.(addresses);
         }
       })
       .catch(() => {
@@ -91,7 +52,7 @@ export function BatteryPreview({
     return () => {
       active = false;
     };
-  }, [attempt, addresses, onVerified]);
+  }, [attempt]);
   if (failed)
     return (
       <p role="alert">
@@ -198,7 +159,7 @@ export function BatteryPreview({
               "Use this only if the full capacity is usable. Review before saving. Power limits and reserve stay unchanged.",
             )}
           </p>
-          {!addresses && total !== ems.usable_kwh && (
+          {total !== ems.usable_kwh && (
             <>
               <label>
                 <input
@@ -226,346 +187,58 @@ export function BatteryPreview({
     </>
   );
 }
-function Submeter({
-  snapshot,
-  wait,
-  reload,
-  initial,
-}: { initial: string } & Pick<Props, "snapshot" | "wait" | "reload">) {
-  const [ip, address] = useState(initial),
-    [meter, result] = useState<Meter>(),
-    [error, fail] = useState(""),
-    [name, setName] = useState(""),
-    [parent, select] = useState("grid");
-  async function submit() {
-    wait(true);
-    fail("");
-    try {
-      const m = await read<Meter>({
-        action: meter ? "meter_pair" : "meter_preview",
-        ip: ip.trim(),
-        source: meter?.source,
-        name,
-        parent,
-        revision: snapshot.revision,
-      });
-      if (meter) reload();
-      else result(m);
-    } catch (e) {
-      result(undefined);
-      fail(
-        String(e).includes("424")
-          ? tr(
-              "Controleer of de bestaande meters bereikbaar zijn.",
-              "Check that existing meters are reachable.",
-            )
-          : String(e).includes("403")
-            ? tr("Log thuis in als beheerder.", "Sign in at home as admin.")
-            : String(e).includes("409")
-              ? tr(
-                  "Meter al in gebruik of indeling gewijzigd. Vernieuw Mijn huis.",
-                  "Meter already in use or layout changed. Refresh My home.",
-                )
-              : tr(
-                  "Controleer het adres en de lokale API van je kWh-meter.",
-                  "Check your kWh meter address and local API.",
-                ),
-      );
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <>
-      <h4>HomeWizard kWh</h4>
-      <label className="hh-line">
-        {tr("Lokaal IP-adres", "Local IP address")}
-        <input
-          type="text"
-          maxLength={15}
-          value={ip}
-          onChange={(e) => {
-            result(undefined);
-            address(e.target.value);
-          }}
-        />
-      </label>
-      {meter && (
-        <>
-          <p className="hh-note" role="status">
-            {meter.model} · {meter.watts} W
-          </p>
-          <label className="hh-line">
-            {tr("Naam", "Name")}
-            <input
-              type="text"
-              value={name}
-              maxLength={60}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label className="hh-line">
-            {tr("Aangesloten achter", "Connected behind")}
-            <select value={parent} onChange={(e) => select(e.target.value)}>
-              {snapshot.layout.nodes
-                .filter((n) => ["meter", "grid"].includes(n.kind))
-                .map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.name || n.id}
-                  </option>
-                ))}
-            </select>
-          </label>
-        </>
-      )}
-      {error && (
-        <p role="alert" className="hh-warning">
-          {error}
-        </p>
-      )}
-      <button
-        type="button"
-        className="hh-primary"
-        disabled={!ip.trim()}
-        onClick={submit}
-      >
-        {meter
-          ? tr("Aan concept toevoegen", "Add to draft")
-          : tr("Meter uitlezen", "Read meter")}
-      </button>
-    </>
-  );
-}
-export function AddDevice(props: Props) {
-  const {
-    snapshot,
-    dirty,
-    wait,
-    reload,
-    onCapacity,
-    setup,
-    close,
-    add,
-    categories,
-  } = props;
-  const selected=props.initial?.kind;
-  const [kind, pick] = useState(selected==="kwh"?"meter":selected??""),
-    [ip, setIP] = useState(props.initial?.ip??""),
-    [devices, set] = useState<Found[]>(),
-    [busy, searching] = useState(false);
-  const config = snapshot.peblar,
-    live = snapshot.commissioning ?? (config && config.source !== "demo");
+/** Draw a part of the home without linking it, such as a heat pump or another brand. */
+export function DrawDevice({ battery, taken, onCapacity, add, close, categories }: {
+  /** The battery is already in the layout: show what its towers report. */
+  battery: boolean;
+  /** Only one of these fits in a layout and it is there already. */
+  taken: string[];
+  onCapacity?: (value: number) => void;
+  add: (kind: string) => void;
+  close: () => void;
+  categories: { key: string; label: string; icon: IconName }[];
+}) {
+  const [towers, show] = useState(false);
   const hints: Record<string, string> = {
-    charger: "Peblar Business",
-    meter: "HomeWizard kWh",
-    battery: tr("Indevolt · torens", "Indevolt · towers"),
-    solar: tr("Productiemeter", "Production meter"),
+    battery: battery ? tr("Capaciteit en torens bekijken", "View capacity and towers") : "",
     heat: tr("Warmtepomp of boiler", "Heat pump or boiler"),
     load: tr("Overige verbruikers", "Other loads"),
   };
-  const [brand, plugBrand] = useState<"shelly" | "homewizard">();
-  async function discover() {
-    searching(true);
-    try {
-      const r = await apiFetch("/api/setup/discover?house=true&plugs=true", {
-        method: "POST",
-      });
-      if (!r.ok) throw Error();
-      set(
-        (await r.json()).devices.filter((d: Found) =>
-          ["charger", "kwh", "battery", "p1", "plug"].includes(d.kind),
-        ),
-      );
-    } catch {
-      set([]);
-    } finally {
-      searching(false);
-    }
-  }
-  function select(key: string, ip = "") {
-    setIP(ip);
-    if (
-      (live && ["charger", "meter", "battery"].includes(key)) ||
-      (key === "battery" &&
-        snapshot.layout.nodes.some((n) => n.kind === "battery"))
-    )
-      pick(key);
-    else add(key);
-  }
-  if (kind === "plug")
-    return <SmartPlugs mode="add" platform={brand} close={() => pick("")} />;
-  const hasCharger = snapshot.layout.nodes.some((n) => n.kind === "charger");
-  const hasBattery = snapshot.layout.nodes.some((n) => n.kind === "battery");
   return (
     <div className="hh-devices">
       <div className="hh-line">
-        {kind && (
-          <button type="button" className="hh-link" onClick={() => pick("")}>
+        {towers && (
+          <button type="button" className="hh-link" onClick={() => show(false)}>
             ‹ {tr("Terug", "Back")}
           </button>
         )}
-        <h3>
-          {categories.find((c) => c.key === kind)?.label ??
-            tr("Wat wil je toevoegen?", "What would you like to add?")}
-        </h3>
-        <button
-          type="button"
-          className="hh-link"
-          aria-label={tr("Sluiten", "Close")}
-          onClick={close}
-        >
+        <h3>{towers ? tr("Thuisaccu", "Home battery") : tr("Wat wil je tekenen?", "What do you want to draw?")}</h3>
+        <button type="button" className="hh-link" aria-label={tr("Sluiten", "Close")} onClick={close}>
           ✕
         </button>
       </div>
-      {!kind ? (
+      {towers ? (
+        <BatteryPreview onCapacity={onCapacity} />
+      ) : (
         <>
-          {live && (
-            <>
-              <button
-                type="button"
-                className="hh-link"
-                disabled={busy}
-                onClick={discover}
-              >
-                {busy
-                  ? tr("Zoeken…", "Searching…")
-                  : tr("Zoek op je netwerk", "Search your network")}
-              </button>
-              {devices?.length === 0 && (
-                <p role="status">
-                  {tr(
-                    "Geen resultaten. Kies hieronder een categorie.",
-                    "No results. Choose a category below.",
-                  )}
-                </p>
-              )}
-              {devices?.map((d) => (
-                <button
-                  type="button"
-                  className="hh-node"
-                  data-found="true"
-                  key={d.ip + d.kind} disabled={d.needs_local_api}
-                  onClick={() =>
-                    d.kind === "p1" && setup
-                      ? (persistSetupStep("p1"), setup())
-                      : d.kind === "plug"
-                        ? (plugBrand(d.brand === "Shelly" ? "shelly" : "homewizard"), pick("plug"))
-                      : select(
-                          d.kind === "kwh" || d.kind === "p1"
-                            ? "meter"
-                            : d.kind,
-                          d.kind === "p1" ? "" : d.ip,
-                        )
-                  }
-                >
-                  <Icon
-                    name={
-                      d.kind === "charger"
-                        ? "bolt"
-                        : d.kind === "battery"
-                          ? "battery-level"
-                          : "insights"
-                    }
-                  />
-                  <span>
-                    {d.brand} {d.model}
-                    <small>
-                      {d.ip} · {d.needs_local_api?tr("Zet de lokale API aan in HomeWizard","Enable Local API in HomeWizard"):d.detail}
-                    </small>
-                  </span>
-                  ›
-                </button>
-              ))}
-            </>
-          )}
+          <p>
+            {tr(
+              "Dit zet een onderdeel in je indeling, zonder het te koppelen. Wil je metingen zien? Kies dan Apparaat toevoegen.",
+              "This puts a part in your layout without linking it. To see readings, choose Add device.",
+            )}
+          </p>
           <div className="hh-options">
-            <button type="button" className="hh-node" disabled={dirty} onClick={()=>{ plugBrand(undefined); pick("plug"); }}>
-              <PlugIcon/><span>{tr("Slimme stekker", "Smart plug")}<small>Shelly · HomeWizard · Matter · Home Assistant</small></span>
-            </button>
             {categories.map((c) => (
-              <button
-                type="button"
-                key={c.key}
-                data-device={c.key}
-                className="hh-node"
-                onClick={() => select(c.key)}
-              >
+              <button type="button" key={c.key} data-device={c.key} className="hh-node" disabled={taken.includes(c.key)}
+                onClick={() => (c.key === "battery" && battery ? show(true) : add(c.key))}>
                 <Icon name={c.icon} />
                 <span>
                   {c.label}
-                  <small>{hints[c.key]}</small>
+                  <small>{taken.includes(c.key) ? tr("Staat al in je indeling", "Already in your layout") : hints[c.key]}</small>
                 </span>
               </button>
             ))}
           </div>
-        </>
-      ) : (
-        <>
-          {dirty ? (
-            <p className="hh-note">
-              {tr(
-                "Bewaar eerst je indeling als concept.",
-                "Save your layout as a draft first.",
-              )}
-            </p>
-          ) : (
-            <>
-              {kind === "charger" && config && (
-                <PeblarSetup
-                  config={config}
-                  revision={snapshot.revision}
-                  wait={wait}
-                  reload={reload}
-                  dirty={dirty}
-                  startIP={ip}
-                />
-              )}
-              {kind === "meter" && (
-                <Submeter
-                  snapshot={snapshot}
-                  wait={wait}
-                  reload={reload}
-                  initial={ip}
-                />
-              )}
-              {kind === "battery" && live && (
-                <BatteryPreview
-                  key={ip}
-                  addresses={ip || undefined}
-                  onCapacity={onCapacity}
-                />
-              )}
-              {setup && kind !== "charger" && (
-                <button
-                  type="button"
-                  className="hh-link"
-                  onClick={() => {
-                    persistSetupStep(
-                      kind === "battery" ? "house-battery" : "p1",
-                    );
-                    setup();
-                  }}
-                >
-                  {kind === "battery"
-                    ? tr("Torens koppelen via Setup", "Connect towers in Setup")
-                    : tr("P1 koppelen via Setup", "Connect P1 in Setup")}
-                </button>
-              )}
-            </>
-          )}
-          {kind === "charger" && hasCharger ? null : kind === "battery" &&
-            hasBattery ? (
-            <p>
-              {tr(
-                "Alle torens vormen samen één thuisaccu.",
-                "All towers form one home battery.",
-              )}
-            </p>
-          ) : (
-            <button type="button" className="hh-link" onClick={() => add(kind)}>
-              {tr("Alleen in de indeling toevoegen", "Add to layout only")}
-            </button>
-          )}
         </>
       )}
     </div>

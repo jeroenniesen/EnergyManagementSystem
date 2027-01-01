@@ -2,7 +2,7 @@
 
 ## Je eerste apparaat
 
-1. Open op je thuisnetwerk als beheerder **Instellingen → Mijn huis → Alle apparaten → Slimme stekker toevoegen**. Sla eventuele wijzigingen in je huis eerst op. Gebruik in de app een lokale beheerlogin. Via een gekoppelde telefoon met alleen apparaattoegang of via de relay kun je metingen bekijken.
+1. Open op je thuisnetwerk als beheerder **Instellingen → Mijn huis → Apparaat toevoegen**. Sla eventuele wijzigingen in je huis eerst op. Gebruik in de app een lokale beheerlogin. Via een gekoppelde telefoon met alleen apparaattoegang of via de relay kun je metingen bekijken.
 2. Kies één bron per stekker. Controleer of de naam en de meetwaarden passen bij het apparaat. Nul watt is een geldige meting. Een stekker die alleen de schakelstand doorgeeft, kun je niet toevoegen.
 3. Kies uit 28 apparaattypen of **Ander apparaat**, geef het een herkenbare naam en vul eventueel de ruimte en tussenmeter in. Sla op. Gebruik bij twee dezelfde apparaten verschillende namen of ruimtes.
 4. Open **Vandaag → Apparaten** voor een snelle blik of **Inzichten → Verbruik per apparaat** voor een dag, week, maand of jaar. Tik op een apparaat voor de verdeling en de waarde tegen het inkooptarief. Kies **Stekker beheren** om het aan te passen of de stekker met zijn lokale meetgeschiedenis te verwijderen.

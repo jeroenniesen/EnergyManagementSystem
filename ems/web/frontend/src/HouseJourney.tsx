@@ -2,17 +2,16 @@ import {useState} from "react";
 import {apiFetch} from "./auth";
 import {tr} from "./i18n";
 import type {Snapshot} from "./HouseSettings";
-import type {Found} from "./HouseDevices";
+import {openAddDevice} from "./addDeviceFlow";
 
 type Step="choose"|"find"|"verify"|"review"|"complete";
 export type Journey={step:Step;kinds:string[];revision:number};
-export function HouseJourney({home,dirty,open,inspect,review,reload}:{
-  home:Snapshot;dirty:boolean;inspect:(id:string)=>void;open:(choice?:Found)=>void;review:()=>void;reload:()=>Promise<Journey|null|undefined>
+export function HouseJourney({home,dirty,inspect,review,reload}:{
+  home:Snapshot;dirty:boolean;inspect:(id:string)=>void;review:()=>void;reload:()=>Promise<Journey|null|undefined>
 }){
   const [state,set]=useState<Journey>(home.journey??{step:"choose",kinds:["p1"],revision:0});
   const [active,show]=useState(false);
   const [error,warn]=useState("");
-  const [found,list]=useState<Found[]>();
   const [busy,wait]=useState(false);
   const [conflict,changed]=useState(false);
   const {step,kinds,revision}=state;
@@ -36,7 +35,7 @@ export function HouseJourney({home,dirty,open,inspect,review,reload}:{
           response.status===424?tr("Nog geen recente live netmeting. Controleer je P1-meter en vernieuw.","No recent live reading. Check your P1 meter and refresh."):
           tr("Niet bewaard. Probeer opnieuw.","Not saved. Try again."));return;
       }
-      set(await response.json());show(!close);list(undefined);
+      set(await response.json());show(!close);
     }catch{warn(tr("Verbinding weg. Probeer opnieuw.","Connection lost. Retry."))}
     finally{wait(false)}
   }
@@ -45,19 +44,9 @@ export function HouseJourney({home,dirty,open,inspect,review,reload}:{
     try{
       const latest=await reload();
       if(latest&&(conflict||latest.revision>revision)){
-        set(latest);list(undefined);changed(false);
+        set(latest);changed(false);
       }
     }catch{warn(tr("Vernieuwen mislukt. Probeer opnieuw.","Refresh failed. Retry."))}
-    finally{wait(false)}
-  }
-  async function scan(){
-    wait(true);warn("");list(undefined);
-    try{
-      const r=await apiFetch("/api/setup/discover?house=true",{method:"POST"});
-      if(!r.ok)throw Error();
-      list((await r.json()).devices.filter((d:Found)=>kinds.includes(d.kind)));
-    }catch{warn(tr("Zoeken mislukt. Meld je thuis aan als beheerder of voeg handmatig toe.",
-      "Search failed. Sign in at home as admin or add manually."))}
     finally{wait(false)}
   }
   if(!active)return <button type="button" className="hh-link" disabled={dirty}
@@ -76,21 +65,15 @@ export function HouseJourney({home,dirty,open,inspect,review,reload}:{
       <small>{tr("Ander merk? Sla het over en voeg het later toe in de indeling.","Other brand? Skip it and add it to the layout later.")}</small>
     </>}
     {step==="find"&&<>
-      <p>{tr("Zoek op het thuisnetwerk van EMS. Kies daarna per apparaat wat je wilt koppelen. Alleen vinden verandert niets.",
-        "Search on the EMS home network. Choose what to connect. Discovery changes nothing.")}</p>
-      <button type="button" onClick={scan}>{tr("Zoek apparaten","Find devices")}</button>
-      {found&&<><b>{found.length} {tr("gevonden","found")}</b>
-      {found.map(d=>d.needs_local_api?<p key={d.ip}>{labels[d.kind]} · {tr("Zet de lokale API aan in HomeWizard en zoek opnieuw.","Enable Local API in HomeWizard and retry.")}</p>:
-        <button type="button" className="hh-link" key={d.ip+d.kind} onClick={()=>open(d)}>{labels[d.kind]} · {d.ip} ›</button>)}
-      {kinds.filter(k=>!found.some(d=>d.kind===k)).map(k=><small key={k}>{labels[k]} · {tr("Niet gevonden","Not found")}</small>)}</>}
-      <button type="button" className="hh-link" onClick={()=>open()}>{tr("Handmatig toevoegen","Add manually")} ›</button>
+      <p>{tr("Voeg je apparaten één voor één toe. EMS zoekt ze zelf op.","Add your devices one by one. EMS finds them by itself.")}</p>
+      <button type="button" onClick={()=>openAddDevice("manage/settings/house")}>{tr("Apparaat toevoegen","Add device")} ›</button>
     </>}
     {step==="verify"&&<>
       <p>{tr("Open een apparaat om de uitgelezen instellingen te controleren. Bevestig de hoofdzekering apart bij je netbeheerder.",
         "Open a device to review its readings. Check the main fuse separately with your grid operator.")}</p>
       {kinds.map(k=>{
         const nodes=home.layout.nodes.filter(n=>n.kind===(k==="p1"?"grid":k==="kwh"?"meter":k));
-        if(!nodes.length)return <button type="button" key={k} className="hh-link" onClick={()=>open({kind:k,ip:"",brand:"",model:"",detail:""})}>
+        if(!nodes.length)return <button type="button" key={k} className="hh-link" onClick={()=>openAddDevice("manage/settings/house")}>
           {labels[k]} · {tr("Toevoegen","Add")} ›</button>;
         return nodes.map(n=><button type="button" key={n.id} className="hh-link" onClick={()=>inspect(n.id)}>
           {n.name||home.labels[n.source]||labels[k]} · {home.power[n.source]==null?tr("Geen meting","No reading"):home.power[n.source]+" W"} ›</button>);

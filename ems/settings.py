@@ -1176,10 +1176,7 @@ def apply_setup_private_ipv4_rules(
         elif key == "battery.indevolt_ips_extra":
             raw = str(out[key]).strip()
             if not raw:
-                try:
-                    normalize_private_ipv4("")
-                except ValueError as exc:
-                    errors[key] = str(exc)
+                out[key] = ""  # one tower
             else:
                 parts = [p.strip() for p in raw.split(",") if p.strip()]
                 normed: list[str] = []

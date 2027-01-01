@@ -41,7 +41,7 @@ def configured_key(address):
         return _identity(_read(client, ip, "/api"))
 
 
-def inspect(address, *, transport=None):
+def inspect(address, *, transport=None, kind="kwh"):
     if (
         type(address) is not str
         or str(ipaddress.IPv4Address(address)) != address
@@ -51,7 +51,7 @@ def inspect(address, *, transport=None):
     with httpx.Client(timeout=2, transport=transport, trust_env=False, follow_redirects=False) as c:
         meta = _read(c, address, "/api")
         device = classify_homewizard(address, meta)
-        if not device or device.kind != "kwh":
+        if not device or device.kind != kind:
             raise ValueError
         key = _identity(meta)
         watts = _read(c, address, "/api/v1/data").get("active_power_w")

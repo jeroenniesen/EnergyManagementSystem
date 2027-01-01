@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from ems.house_layout import BALANCE, KEY, Layout, Node, seed
+from ems.settings import PEBLAR_CONNECTION
 
 # The review is only valid on the EMS process which inspected the station.
 _key = secrets.token_bytes(32)
@@ -123,6 +124,22 @@ def review(body, saved, settings, evidence, reading, identity):
 
 def reserved(settings, ip):
     return any(ip == settings.get("meters." + role + "_ip") for role in ("p1", "solar", "car"))
+
+
+def linked_addresses(saved, settings):
+    """Addresses EMS reads from already. Discovery marks these as added."""
+    known = set()
+    if settings.get("connection.use_live_devices"):
+        known = {settings.get("meters." + role + "_ip") for role in ("p1", "solar", "car")}
+        known.add(settings.get("battery.indevolt_ip"))
+        known.update(
+            ip.strip() for ip in str(settings.get("battery.indevolt_ips_extra") or "").split(",")
+        )
+    known.update(m["ip"] for m in saved.get(KEY, {}).get("meters", {}).values())
+    charger = saved.get(PEBLAR_CONNECTION)
+    if isinstance(charger, dict):
+        known.add(charger.get("ip"))
+    return {ip for ip in known if ip}
 
 
 def meter_record(body, saved, settings, evidence, reading):

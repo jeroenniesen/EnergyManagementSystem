@@ -296,6 +296,10 @@ class Shelly:
             settings = {}  # a measurement is worth more than its settings
         return reading(status, channel, host.info, settings)
 
+    def address(self, source: str) -> str:
+        host = self._hosts.get(source.split("/")[0])
+        return host.address if host else ""
+
     async def discover(self, linked):
         await self.locate()
         result: dict[str, Found] = {}

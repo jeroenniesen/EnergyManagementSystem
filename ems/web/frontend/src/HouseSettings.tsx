@@ -8,8 +8,8 @@ import { receiveArt, type Appearance, ArtEditor, PersonalHouse, artValues, useAr
 import house from "./assets/home/day.webp";
 import "./HouseSettings.css";
 import { HouseJourney, type Journey } from "./HouseJourney";
-import { persistSetupStep } from "./setupFlow";
-import { AddDevice, type Found } from "./HouseDevices";
+import { openAddDevice } from "./addDeviceFlow";
+import { DrawDevice } from "./HouseDevices";
 import { PeblarSetup, type PeblarStatus } from "./PeblarSetup";
 
 const endpoint = "/api/settings/house";
@@ -224,7 +224,6 @@ function Household({
   savedFuse,
   canEdit,
   onBalance,
-  setup,
   onCapacity,
   reload,
   onDirty,
@@ -233,7 +232,6 @@ function Household({
   canEdit: boolean;
   savedFuse?: string;
   onBalance: (v: boolean) => void;
-  setup?: () => void;
   onCapacity?: (value: number) => void;
   reload: () => void;
   onDirty: (v: boolean) => void;
@@ -244,7 +242,6 @@ function Household({
   const [selected, select] = useState(
     s.layout.nodes.find((n) => n.kind === "charger")?.id || "grid",
   );
-  const [choice,chooseDevice]=useState<Found>();
   const [deep, show] = useState(false),
     [tab, setTab] = useState(false),
     [screen, setScreen] = useState("detail");
@@ -638,14 +635,7 @@ function Household({
             <HousePreview/>
           </div>
           <ArtEditor source={house} editable={editable && "journey" in saved}/>
-          {editable&&"journey" in saved&&<HouseJourney inspect={go} home={saved} dirty={dirty} review={()=>run("preview")} reload={refreshGuide} open={d=>{
-            if(d?.kind==="p1"){
-              if(setup){persistSetupStep("p1");setup()}
-              else go("grid");
-              return;
-            }
-            chooseDevice(saved.commissioning ? d : undefined);show(true);setScreen("add");
-          }}/>}
+          {editable&&"journey" in saved&&<HouseJourney inspect={go} home={saved} dirty={dirty} review={()=>run("preview")} reload={refreshGuide}/>}
           {editable &&
             screen !== "add" &&
             saved.peblar &&
@@ -660,15 +650,16 @@ function Household({
             )}
           <ul>{tree(get("grid")!)}</ul>
           {screen !== "add" && <SmartPlugs mode="setup" />}
+          {editable && (
+            <button type="button" className="hh-primary hh-add" disabled={dirty}
+              onClick={() => openAddDevice("manage/settings/house")}>
+              ＋ {tr("Apparaat toevoegen", "Add device")}
+            </button>
+          )}
+          {editable && dirty && note(tr("Bewaar eerst je indeling om een apparaat toe te voegen.", "Save your layout first to add a device."))}
           {editable && nodes.length < 48 && (
-            <button
-              className="hh-link hh-add"
-              onClick={() => {
-                chooseDevice(undefined);show(true);
-                setScreen("add");
-              }}
-            >
-              ＋ {tr("Meter of apparaat toevoegen", "Add meter or device")}
+            <button type="button" className="hh-link" onClick={() => { show(true); setScreen("add"); }}>
+              {tr("Onderdeel tekenen zonder koppeling", "Draw a part without linking")} ›
             </button>
           )}
           <div className="hh-compact">{actions}</div>
@@ -686,13 +677,10 @@ function Household({
           {screen === "review" ? (
             review()
           ) : screen === "add" ? (
-            <AddDevice key={String(choice?.ip)+String(choice?.kind)} initial={choice}
-              snapshot={saved}
-              dirty={dirty}
-              wait={wait}
-              reload={reload}
+            <DrawDevice
+              battery={!!saved.commissioning && nodes.some((n) => n.kind === "battery")}
+              taken={["charger", ...(saved.commissioning ? [] : ["battery"])].filter((k) => nodes.some((n) => n.kind === k))}
               onCapacity={onCapacity}
-              setup={setup}
               add={add}
               close={() => {
                 show(false);
@@ -949,7 +937,6 @@ export function HouseSettings(props: {
   canEdit: boolean;
   savedFuse?: string;
   onBalance: (v: boolean) => void;
-  setup?: () => void;
   onCapacity?: (value: number) => void;
 }) {
   const [data, set] = useState<Snapshot>(),

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { openAddDevice } from "./addDeviceFlow";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { watts } from "./power";
@@ -143,17 +144,13 @@ export function SmartPlugs({
   mode = "insights",
   initial = "day",
   anchor,
-  close,
-  platform,
   plug = "",
   relinking = false,
   done,
 }: {
-  mode?: "add" | "manage" | "setup" | "today" | "insights";
+  mode?: "manage" | "setup" | "today" | "insights";
   initial?: Period;
   anchor?: string;
-  close?: () => void;
-  platform?: Platform;
   /** The plug to manage, in mode "manage". */
   plug?: string;
   relinking?: boolean;
@@ -166,7 +163,6 @@ export function SmartPlugs({
   const [focus, show] = useState(plug),
     [edit, editing] = useState(mode === "manage");
   const { data, error } = useData(period, anchor);
-  const [add, adding] = useState(mode === "add");
   const compact = mode === "today" || mode === "setup";
   const [expanded, expand] = useState(!compact);
   const [saved, notice] = useState("");
@@ -180,7 +176,6 @@ export function SmartPlugs({
       done(msg);
       return;
     }
-    adding(false);
     editing(false);
     show("");
     notice(msg);
@@ -189,7 +184,6 @@ export function SmartPlugs({
       if (!anchor) choose("now");
       expand(true);
     }
-    if (!msg) close?.();
   }
   if (!data)
     return compact ? null : (
@@ -197,7 +191,7 @@ export function SmartPlugs({
         {error
           ? tr("Apparaten niet bereikbaar", "Appliances unavailable")
           : tr("Apparaten ophalen…", "Loading appliances…")}
-        {(close || done) && (
+        {done && (
           <button type="button" onClick={() => finish()}>
             {tr("Terug", "Back")}
           </button>
@@ -205,15 +199,14 @@ export function SmartPlugs({
       </div>
     );
   if (compact && !list.length && !(mode === "setup" && others.length)) return null;
-  if (add || edit)
+  if (edit)
     return (
       <div className="sp">
-        {data.editable && (!edit || device) ? (
+        {data.editable && device ? (
           <Wizard
-            key={device?.id ?? "new"}
+            key={device.id}
             data={data}
-            current={edit ? device : undefined}
-            first={platform}
+            current={device}
             relinking={relinking}
             finish={finish}
           />
@@ -462,17 +455,9 @@ export function SmartPlugs({
             <button
               type="button"
               className="sp-primary"
-              onClick={() => {
-                show("");
-                adding(true);
-              }}
+              onClick={() => openAddDevice()}
             >
-              ＋ {tr("Slimme stekker toevoegen", "Add smart plug")}
-            </button>
-          )}
-          {mode === "add" && (
-            <button type="button" onClick={close}>
-              {tr("Klaar", "Done")}
+              ＋ {tr("Apparaat toevoegen", "Add device")}
             </button>
           )}
         </>
@@ -498,40 +483,33 @@ function nothing(platform: Platform): string {
 function Wizard({
   data,
   current,
-  first,
   relinking = false,
   finish,
 }: {
   data: Report;
-  current?: Device;
-  first?: Platform;
+  current: Device;
   relinking?: boolean;
   finish: (msg?: string) => void;
 }) {
-  const [step, go] = useState(current && !relinking ? 4 : 0),
-    [platform, via] = useState<Platform>(current?.platform ?? first ?? "homewizard");
+  const [step, go] = useState(relinking ? 0 : 3),
+    [platform, via] = useState<Platform>(current.platform);
   const [options, set] = useState<Source[]>([]),
     [reading, read] = useState<ResponseBody>({});
   const [draft, update] = useState<Draft>({
-    id: current?.id ?? "",
-    name: current?.name ?? "",
-    room: current?.room ?? "",
-    kind: current?.kind ?? "other",
-    parent: current?.parent ?? "",
-    purpose: current?.purpose ?? "appliance",
-    switching: current?.switching ?? false,
+    id: current.id,
+    name: current.name,
+    room: current.room,
+    kind: current.kind,
+    parent: current.parent,
+    purpose: current.purpose,
+    switching: current.switching,
   });
   // Set while an existing plug gets new access or is replaced. Its name and history stay.
-  const [target, relink] = useState(relinking ? (current?.id ?? "") : "");
+  const [target, relink] = useState(relinking ? current.id : "");
   const [password, type] = useState(""),
     [removing, remove] = useState(false);
   const [busy, wait] = useState(false),
-    [error, fail] = useState(""),
-    [group, select] = useState(0);
-  const [distinct, confirmDistinct] = useState(false);
-  // With a hardware address EMS notices a double link itself. Without one, only the resident can.
-  const mixed =
-    !current && [...data.devices, ...(data.others ?? [])].some((d) => d.platform !== platform);
+    [error, fail] = useState("");
   async function send(action: string, p = platform, id = draft.id, extra = {}) {
     wait(true);
     fail("");
@@ -586,7 +564,6 @@ function Wizard({
       if (result.restart_required) window.dispatchEvent(new Event("ems:restart-needed"));
       if (action === "discover" || result.options) {
         type("");
-        confirmDistinct(false);
         set(result.options ?? []);
         go(1);
       } else if (action === "check") {
@@ -613,21 +590,17 @@ function Wizard({
   }
   const replacing = !!target;
   // A new step replaces the button that had the focus, and can start above the visible part.
-  const top = useRef<HTMLElement>(null),
-    seen = useRef(-1);
+  const top = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (seen.current !== -1 || current) top.current?.focus();
-    seen.current = step;
+    top.current?.focus();
   }, [step]);
   return (
     <fieldset disabled={busy} className="sp-form">
       <div className="sp-sum">
         <b ref={top} tabIndex={-1}>
           {replacing
-            ? tr("Opnieuw koppelen: ", "Link again: ") + current?.name
-            : current
-            ? current.name + tr(" beheren", ": manage")
-            : tr("Stap ", "Step ") + (step + 1) + " / 5"}
+            ? tr("Opnieuw koppelen: ", "Link again: ") + current.name
+            : current.name + tr(" beheren", ": manage")}
         </b>
         <button type="button" onClick={() => finish()}>
           {tr("Annuleer", "Cancel")}
@@ -783,78 +756,15 @@ function Wizard({
               <button
                 type="button"
                 className="sp-primary"
-                onClick={() => (replacing ? void send("relink") : go(3))}
+                onClick={() => void send("relink")}
               >
-                {replacing
-                  ? tr("Koppelen en geschiedenis houden", "Link and keep history")
-                  : tr("Kies het apparaat", "Choose appliance")}
+                {tr("Koppelen en geschiedenis houden", "Link and keep history")}
               </button>
             </>
           )}
         </>
       )}
       {step === 3 && (
-        <>
-          <h3>{tr("Wat is er aangesloten?", "What is plugged in?")}</h3>
-          {([
-            ["solar", tr("Zonnepanelen", "Solar panels")],
-            ["car", tr("Auto", "Car")],
-          ] as [Purpose, string][]).map(([purpose, name]) => (
-            <button
-              type="button"
-              className="sp-line"
-              key={purpose}
-              onClick={() => {
-                update({ ...draft, kind: "other", name, purpose });
-                go(4);
-              }}
-            >
-              {name}
-              <Icon name="next" />
-            </button>
-          ))}
-          <b>{tr("Of een apparaat", "Or an appliance")}</b>
-          <div className="sp-grid">
-            {[
-              tr("Keuken", "Kitchen"),
-              tr("Was & huis", "Laundry & home"),
-              tr("Wonen & werk", "Living & work"),
-              tr("Klimaat & tuin", "Climate & garden"),
-            ].map((x, i) => (
-              <button
-                type="button"
-                key={x}
-                aria-pressed={group === i}
-                onClick={() => select(i)}
-              >
-                {x}
-              </button>
-            ))}
-          </div>
-          {data.kinds
-            .filter((k, i) => Math.floor(i / 7) === group || k.id === "other")
-            .map((k) => (
-              <button
-                type="button"
-                className="sp-line"
-                key={k.id}
-                onClick={() => {
-                  update({
-                    ...draft,
-                    kind: k.id,
-                    purpose: "appliance",
-                    name: k.id === "other" ? "" : tr(k.nl, k.en),
-                  });
-                  go(4);
-                }}
-              >
-                {tr(k.nl, k.en)}
-                <Icon name="next" />
-              </button>
-            ))}
-        </>
-      )}
-      {step === 4 && (
         <>
           {(["name", "room"] as const).map((f) => (
             <label key={f}>
@@ -906,19 +816,6 @@ function Wizard({
               </select>
             </label>
           )}
-          {mixed && (
-            <label className="sp-confirm">
-              <input
-                type="checkbox"
-                checked={distinct}
-                onChange={(e) => confirmDistinct(e.target.checked)}
-              />
-              {tr(
-                "Deze stekker is niet al via een ander platform gekoppeld.",
-                "This plug isn't linked through another platform.",
-              )}
-            </label>
-          )}
           {draft.purpose !== "appliance" && (
             <small>
               {tr("Telt niet mee in Verbruik per apparaat.", "Does not count in Appliance usage.")}
@@ -927,12 +824,12 @@ function Wizard({
           <button
             className="sp-primary"
             type="button"
-            disabled={!draft.name.trim() || (mixed && !distinct)}
-            onClick={() => void send(current ? "edit" : "save")}
+            disabled={!draft.name.trim()}
+            onClick={() => void send("edit")}
           >
             {tr("Opslaan", "Save")}
           </button>
-          {current && !removing && (
+          {!removing && (
             <>
               <button
                 type="button"
@@ -948,7 +845,7 @@ function Wizard({
               </button>
             </>
           )}
-          {current && removing && (
+          {removing && (
             <div role="group" aria-label={tr("Verwijderen", "Remove")} className="sp-form">
               <b>{tr("Wat doen we met de meetgeschiedenis?", "What about the measurement history?")}</b>
               <button type="button" onClick={() => void send("remove", platform, current.id, { keep_history: true })}>
@@ -982,7 +879,7 @@ function Wizard({
                 : "")}
         </p>
       )}
-      {step > 0 && (!current || replacing) && (
+      {step > 0 && replacing && (
         <button
           type="button"
           onClick={() => {

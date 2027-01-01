@@ -263,9 +263,8 @@ test.describe("Settings section hash (#368)", () => {
 
     await page.goto("/#setup");
     await page.getByTestId("setup-btn-battery").click();
-    await expect(page.getByTestId("setup-battery-wizard")).toBeVisible();
-    await expect(page.getByTestId("setup-battery-ip")).toBeVisible();
-    await expect(page).toHaveURL(/#setup$/);
+    await expect(page).toHaveURL(/#manage\/settings\/add-device$/);
+    await expect(page.getByTestId("topic-home")).toHaveAttribute("aria-current", "page");
 
     await page.goto("/#car");
     await page.locator(".ride-settings > summary").click();

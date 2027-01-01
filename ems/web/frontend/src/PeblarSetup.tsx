@@ -72,7 +72,6 @@ type Review = {
 
 export function PeblarSetup({
   revision,
-  startIP,
   config,
   dirty,
   reload,
@@ -80,18 +79,15 @@ export function PeblarSetup({
 }: {
   config: PeblarStatus;
   revision: number;
-  startIP?: string;
   dirty: boolean;
   reload: () => void;
   wait: (busy: boolean) => void;
 }) {
-  const [open, show] = useState(
-    startIP !== undefined && config.source === "local",
-  );
+  const [open, show] = useState(false);
   const [different, reject] = useState(false);
   const [review, preview] = useState<Review>();
   const [balance, setBalance] = useState(false);
-  const [ip, address] = useState(startIP || config.ip || "");
+  const [ip, address] = useState(config.ip || "");
   const [token, secret] = useState("");
   const [error, fail] = useState(0);
   const [observe, consent] = useState(false);

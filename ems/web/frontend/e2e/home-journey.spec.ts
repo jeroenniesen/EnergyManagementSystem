@@ -5,11 +5,6 @@ test("guided setup resumes after a reload and cannot finish on a mock meter", as
   expect(auth.ok()).toBeTruthy();
   await page.context().setExtraHTTPHeaders({});
   await page.addInitScript(t=>localStorage.setItem("ems.token",t),(await auth.json()).token);
-  let scans=0;
-  await page.route("**/api/setup/discover?house=true",async r=>{
-    scans++;
-    await r.fulfill({json:{devices:[{kind:"p1",needs_local_api:true,ip:"192.0.2.1"}]}});
-  });
   const writes:string[]=[];
   page.on("request",r=>{
     if(r.method()==="POST"&&/\/api\/(settings|car|override|peblar)/.test(r.url()))
@@ -28,9 +23,7 @@ test("guided setup resumes after a reload and cannot finish on a mock meter", as
   await guide.screenshot({path:"test-results/journey-wide.png"});
   await next.click();
   await expect(guide.locator("progress")).toHaveAttribute("value","2");
-  expect(scans).toBe(0);
-  await guide.getByRole("button",{name:/Zoek apparaten|Find devices/}).click();
-  await expect(guide).toContainText(/lokale API|Local API/);
+  await expect(guide.getByRole("button",{name:/Apparaat toevoegen|Add device/})).toBeVisible();
   await guide.getByRole("button",{name:/Bewaar voor later|Save for later/}).click();
   await expect(guide).toHaveCount(0);
   await page.reload();
@@ -38,7 +31,6 @@ test("guided setup resumes after a reload and cannot finish on a mock meter", as
   await page.getByRole("button",{name:/Installatie hervatten|Resume installation/}).click();
   await expect(guide.locator("progress")).toHaveAttribute("value","2");
   await expect(guide).toContainText("Tibber");
-  expect(scans).toBe(1);
   await next.click();
   await expect(guide.locator("progress")).toHaveAttribute("value","3");
   await guide.getByRole("button",{name:/Metingen vernieuwen|Refresh readings/}).click();

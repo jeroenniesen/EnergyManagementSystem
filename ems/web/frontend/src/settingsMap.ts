@@ -4,7 +4,7 @@ import { tr } from "./i18n";
 export const topics = ["home", "storage", "vehicle", "contract", "alerts", "away", "personal", "admin"] as const;
 export type Topic = typeof topics[number];
 export const directory: Record<Topic, string[]> = {
-  home: ["grid", "charger", "meters", "site", "house", "devices", "consumers", "@setup"],
+  home: ["grid", "charger", "meters", "site", "devices", "add-device", "house", "consumers", "@setup"],
   storage: ["strategy", "battery", "planner", "house"],
   vehicle: ["ev", "@car", "charger", "grid"],
   contract: ["prices"],
@@ -40,6 +40,7 @@ export const aliases: Record<string,string> = {
   grid:"16a 16 a laadgroep groepenkast netlimiet hoofdzekering circuit fuse",
   charger:"laadpaal peblar wallbox laadvermogen load balancing joulo",
   house:"peblar koppelen toevoegen meter device homewizard indeling afbeelding illustratie kleur appearance",
+  "add-device":"apparaat toevoegen koppelen add link device p1 accu meter stekker laadpaal shelly homewizard indevolt peblar",
   devices:"alle apparaten meter accu stekker shelly homewizard matter smart plug all devices overview overzicht",
   ev:"tesla accustand soc slim laden smart charging tibber",
   prices:"tibber stroomcontract stroomprijs prijsbron leverancier leverancierstarief",

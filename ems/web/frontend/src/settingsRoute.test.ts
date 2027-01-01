@@ -74,6 +74,7 @@ describe("settings section hash (#368)", () => {
       "overview",
       "house",
       "devices",
+      "add-device",
       "diagnostics",
       "connection",
       "meters",
