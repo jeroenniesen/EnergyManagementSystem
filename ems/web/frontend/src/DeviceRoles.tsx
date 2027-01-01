@@ -30,8 +30,8 @@ export function remaining(e: NonNullable<Roles["evidence"]>): string[] {
   return [
     (!e.checks.days || !e.checks.hours) &&
       tr(`${e.min_days} dagen meelopen`, `run along for ${e.min_days} days`),
-    !e.checks.outage && tr("één meter of accutoren die even wegvalt", "one meter or battery that drops out for a moment"),
-    !e.checks.restart && tr("één herstart van EMS", "one restart of EMS"),
+    !e.checks.outage && tr("een korte storing van een meter", "a short outage of a meter"),
+    !e.checks.restart && tr("een herstart van EMS", "a restart of EMS"),
   ].filter((x): x is string => !!x);
 }
 
@@ -70,11 +70,16 @@ export function RolesView({ data, save, busy = false, note = "" }: {
     );
     if (!change || window.confirm(warning)) save({ ...next, confirm: change });
   }
+  // The choice in use. A meter that is not there has no row.
+  const used = (role: Role) => (data.options?.[role] ?? [])
+    .filter((o) => stored[role].includes(o.key)).map((o) => o.name || meter).join(" + ");
+  const unreadable = !!data.broken && !data.chosen;
+  const waiting = !!data.pending && !unreadable;
   return (
-    <section className="sp" aria-label={tr("Waarmee EMS rekent", "What EMS calculates with")} data-testid="device-roles">
+    <section className="sp sp-flat" aria-label={tr("Waarmee EMS rekent", "What EMS calculates with")} data-testid="device-roles">
       <h3>{tr("Waarmee EMS rekent", "What EMS calculates with")}</h3>
-      {data.broken && (
-        <p role="alert">
+      {unreadable && (
+        <p role="alert" className="sp-warn">
           {tr(
             "De keuze van je apparaten is niet leesbaar. De accu regelt zichzelf tot je opnieuw kiest.",
             "Your choice of devices cannot be read. The battery runs itself until you choose again.",
@@ -84,26 +89,34 @@ export function RolesView({ data, save, busy = false, note = "" }: {
       <dl className="sp-rows">
         <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("P1-meter", "P1 meter")}</dd></div>
         <div><dt>{tr("Thuisaccu", "Home battery")}</dt><dd>Indevolt</dd></div>
+        {(["solar", "ev"] as Role[]).map((role) => used(role) && (
+          <div key={role}><dt>{names[role]}</dt><dd>{used(role)}</dd></div>
+        ))}
       </dl>
-      <p>
-        {data.leading
-          ? tr("EMS gebruikt de gekozen apparaten.", "EMS uses the chosen devices.")
-          : proof.passed
-            ? tr("De nieuwe rekenwijze gaf steeds dezelfde uitkomst. Je kunt hem nu gebruiken.",
-                 "The new calculation always gave the same result. You can use it now.")
-            : tr("EMS rekent zoals je gewend bent en controleert elke meting met een nieuwe rekenwijze. Je hoeft niets te doen.",
-                 "EMS calculates as you are used to and checks every reading with a new calculation. You do not need to do anything.")}
-      </p>
-      {!data.leading && !proof.passed && (
-        <small>
-          {proof.since ? tr("Gelijk sinds ", "Equal since ") + date(proof.since) + ". " : ""}
-          {todo.length > 0 && tr("Nog nodig: ", "Still needed: ") + todo.join(", ") + "."}
-        </small>
+      {waiting ? (
+        <p role="status">
+          {tr("Je keuze is opgeslagen en geldt na een herstart van EMS.",
+              "Your choice is saved and applies after EMS restarts.")}
+        </p>
+      ) : !data.leading && proof.passed && !unreadable ? (
+        <p>{tr("De nieuwe rekenwijze gaf steeds dezelfde uitkomst. Gebruik je hem, dan kun je ook een stekker kiezen voor zon of auto.",
+               "The new calculation always gave the same result. When you use it, you can also choose a plug for solar or the car.")}</p>
+      ) : !data.leading && !unreadable && (
+        <details>
+          <summary>{tr("EMS test een nieuwe rekenwijze", "EMS is testing a new calculation")}</summary>
+          <p>{tr("De nieuwe rekenwijze draait mee en stuurt niets aan. Je hoeft niets te doen.",
+                 "The new calculation runs along and controls nothing. You do not need to do anything.")}</p>
+          <small>
+            {proof.since ? tr("Gelijk sinds ", "Equal since ") + date(proof.since) + ". " : ""}
+            {todo.length > 0 && tr("EMS wacht nog op: ", "EMS is waiting for: ") + todo.join(", ") +
+              tr(". Dat komt vanzelf.", ". That happens by itself.")}
+          </small>
+          {proof.last_difference && (
+            <small>{tr("Laatste verschil: ", "Last difference: ") + date(proof.last_difference)}</small>
+          )}
+        </details>
       )}
-      {proof.last_difference && (
-        <small>{tr("Laatste verschil: ", "Last difference: ") + date(proof.last_difference)}</small>
-      )}
-      {data.editable && (stored.leading || proof.passed || data.broken) && (
+      {data.editable && (stored.leading || proof.passed || unreadable) && (
         <fieldset className="sp-form" disabled={busy}>
           {stored.leading && (["solar", "ev"] as Role[]).map((role) => {
             const options = data.options?.[role] ?? [];
@@ -137,9 +150,10 @@ export function RolesView({ data, save, busy = false, note = "" }: {
               {tr("Keuze opslaan", "Save choice")}
             </button>
           )}
-          {stored.leading || data.broken ? (
+          {stored.leading || unreadable ? (
             <button
               type="button"
+              className={unreadable ? "sp-primary" : undefined}
               onClick={() => submit(
                 { leading: false, solar: ["meter"], ev: ["meter"] },
                 !data.chosen || !same(stored.solar, ["meter"]) || !same(stored.ev, ["meter"]),
@@ -154,12 +168,7 @@ export function RolesView({ data, save, busy = false, note = "" }: {
           )}
         </fieldset>
       )}
-      {data.pending && (
-        <p role="status">
-          {tr("Je keuze geldt na een herstart van EMS.", "Your choice applies after EMS restarts.")}
-        </p>
-      )}
-      {note && <p role="alert">{note}</p>}
+      {note && <p role="alert" className="sp-warn">{note}</p>}
     </section>
   );
 }
@@ -178,6 +187,8 @@ export function DeviceRoles() {
   }
   useEffect(() => void load(), []);
   if (!data?.available || !data.evidence) return null;
+  // Someone who cannot choose only needs to know it when something is wrong.
+  if (!data.editable && !data.broken) return null;
   return (
     <RolesView
       data={data}

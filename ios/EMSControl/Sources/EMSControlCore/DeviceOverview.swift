@@ -56,6 +56,25 @@ public struct DeviceOverview: Decodable, Sendable {
         public let accessLost: Bool?
         public var main: [Entity] { entities.filter { !$0.extra } }
         public var more: [Entity] { entities.filter(\.extra) }
+        /// What matters now. Totals have no room for their name in a list.
+        public var summary: [Entity] {
+            main.filter { ["soc", "state", "power"].contains($0.key) && !$0.isMissing }
+        }
+        /// Nil when the plug does not say whether it is on.
+        public var isOn: Bool? {
+            switch entities.first(where: { $0.key == "switch" && $0.state == "fresh" })?.text?.en {
+            case "On": true
+            case "Off": false
+            default: nil
+            }
+        }
+        /// Only the actions that change something.
+        public var offered: [Action] {
+            actions.filter {
+                $0.allowed && !(isOn == true && $0.key == "turn_on") && !(isOn == false && $0.key == "turn_off")
+            }
+        }
+        public var isSmall: Bool { kind == "plug" || kind == "appliance" }
     }
 
     public let demo, editable, appliancesPending: Bool

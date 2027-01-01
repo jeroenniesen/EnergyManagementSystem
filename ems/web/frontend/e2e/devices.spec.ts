@@ -56,6 +56,7 @@ for (const [width, scheme] of [[390, "light"], [1440, "dark"]] as const) {
     await expect(list.locator('[data-device="solar"]')).toContainText("Geen meting");
     await expect(page.getByTestId("device-roles")).toContainText("7 dagen meelopen");
     await list.locator('[data-device="plug-a"]').click();
+    await expect(list.getByText("Staat aan")).toBeVisible();
     await list.getByText("Meer gegevens").click();
     page.once("dialog", (d) => d.dismiss());
     await list.getByRole("button", { name: "Zet uit" }).click();
@@ -72,6 +73,41 @@ for (const [width, scheme] of [[390, "light"], [1440, "dark"]] as const) {
     if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/devices-${width}.png`, fullPage: true });
   });
 }
+
+test("a long value never squeezes the name on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const charger = device("charger", "charger", "Laadpaal op de oprit", [
+    entity("state", "Status", null, "", false, w("Aangesloten, wacht op de auto")), entity("power", "Vermogen", 11040)]);
+  await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, devices: [charger] } }));
+  await page.goto("/#manage/settings/devices");
+  const name = page.locator('[data-device="charger"] span').first();
+  await expect(name).toBeVisible();
+  expect((await name.boundingBox())!.width).toBeGreaterThan(80);
+});
+
+test("a plug without access is linked again from the list", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const lost = device("plug-a", "plug", "Droger", [entity("power", "Vermogen", null)],
+    { state: "missing", access_lost: true, plug: "a", purpose: "appliance" });
+  await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, devices: [lost] } }));
+  await page.route("**/api/plugs?*", (r) => r.fulfill({ json: { editable: true, others: [], house: null, other: null,
+    conflict: false, parents: [], kinds: [], devices: [{ id: "a", name: "Droger", kind: "dryer", room: "", parent: "",
+      platform: "shelly", purpose: "appliance", switching: false, value: null, watts: null, cost: null,
+      estimated: false, partial: false, offline: true, credential_error: true, series: [] }] } }));
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/settings/plugs", (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ json: { options: [] } });
+  });
+  await page.goto("/#manage/settings/devices");
+  await page.locator('[data-device="plug-a"]').click();
+  await page.getByRole("button", { name: "Opnieuw koppelen" }).click();
+  await page.getByRole("button", { name: /^Shelly/ }).click();
+  await expect(page.getByText("Zit de stekker in het stopcontact", { exact: false })).toBeVisible();
+  expect(sent[0]).toMatchObject({ action: "discover", target: "a" });
+  await page.getByRole("button", { name: "Annuleer" }).click();
+  await expect(page.locator('[data-device="plug-a"]')).toBeVisible();
+});
 
 test("a Shelly plug asks for its password and can be replaced", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
@@ -92,7 +128,7 @@ test("a Shelly plug asks for its password and can be replaced", async ({ page })
   await page.goto("/#manage/settings/house");
   await page.getByRole("button", { name: /Apparaten · 1/ }).click();
   await page.getByRole("button", { name: /Droger/ }).click();
-  await page.getByRole("button", { name: "Apparaat beheren" }).click();
+  await page.getByRole("button", { name: "Stekker beheren" }).click();
   await page.getByRole("button", { name: "Opnieuw koppelen of vervangen" }).click();
   await page.getByRole("button", { name: /^Shelly/ }).click();
   await page.getByRole("button", { name: /Plug S/ }).click();

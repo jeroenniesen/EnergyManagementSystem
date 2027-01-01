@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DeviceRow, flow, reading, type Entity, type HomeDevice } from "./AllDevices";
+import { DeviceRow, flow, reading, summary, type Entity, type HomeDevice } from "./AllDevices";
 import { RolesView, remaining, type Roles } from "./DeviceRoles";
 
 const entity = (key: string, value: number | null, more: Partial<Entity> = {}): Entity => ({
@@ -19,7 +19,7 @@ const plug: HomeDevice = {
 describe("device overview", () => {
   it("shows unknown as a dash and zero as zero", () => {
     expect(reading(entity("power", null))).toBe("—");
-    expect(reading(entity("power", 0))).toBe("0 W");
+    expect(reading(entity("power", 0))).toBe("0\u00a0W");
     expect(reading(entity("soc", 71.4, { unit: "%", estimated: true }))).toBe("≈ 71%");
   });
   it("says the direction in words", () => {
@@ -40,6 +40,21 @@ describe("device overview", () => {
     const on = { ...plug, actions: [{ ...plug.actions[0], allowed: true }] };
     expect(renderToStaticMarkup(<DeviceRow device={on} open editable />)).toContain("Zet uit");
   });
+  it("offers only the switch that changes something", () => {
+    const switched = (nl: string, en: string) => renderToStaticMarkup(<DeviceRow open editable device={{ ...plug,
+      entities: [...plug.entities, entity("switch", null, { extra: true, state: "fresh", text: { nl, en } })],
+      actions: [{ key: "turn_on", name: { nl: "Zet aan", en: "Turn on" }, confirm: false, allowed: true },
+        { ...plug.actions[0], allowed: true }] }} />);
+    expect(switched("Aan", "On")).toContain("Staat aan");
+    expect(switched("Aan", "On")).not.toContain("Zet aan");
+    expect(switched("Uit", "Off")).toContain("Zet aan");
+    expect(switched("Uit", "Off")).not.toContain("Zet uit");
+  });
+  it("leaves a total without a name out of the list", () => {
+    const today = entity("energy_today", 1.3, { unit: "kWh" });
+    expect(summary({ ...plug, entities: [entity("power", 85), today] })).toBe("85\u00a0W");
+    expect(summary({ ...plug, entities: [entity("power", null), today] })).toBe("—");
+  });
 });
 
 describe("device roles", () => {
@@ -51,13 +66,22 @@ describe("device roles", () => {
   const html = (data: Roles) => renderToStaticMarkup(<RolesView data={data} save={() => undefined} />);
 
   it("offers nothing before the proof is complete", () => {
-    expect(remaining(evidence)).toEqual(["7 dagen meelopen", "één herstart van EMS"]);
+    expect(remaining(evidence)).toEqual(["7 dagen meelopen", "een herstart van EMS"]);
     expect(html(roles)).not.toContain("<button");
   });
   it("can switch on after the proof, for an administrator", () => {
     const passed = { ...roles, evidence: { ...evidence, passed: true } };
     expect(html(passed)).toContain("Nieuwe rekenwijze gebruiken");
     expect(html({ ...passed, editable: false })).not.toContain("<button");
+    // Saved but not restarted: no second invitation.
+    const waiting = html({ ...passed, pending: true, chosen: { leading: true, solar: ["meter"], ev: ["meter"] } });
+    expect(waiting).toContain("na een herstart");
+    expect(waiting).not.toContain("steeds dezelfde uitkomst");
+  });
+  it("does not say that all is well when the choice cannot be read", () => {
+    const view = html({ ...roles, broken: true, pending: true, chosen: null });
+    expect(view).toContain("niet leesbaar");
+    expect(view).not.toContain("niets te doen");
   });
   it("lets solar come from another measured device", () => {
     const view = html({ ...roles, leading: true, chosen: { leading: true, solar: ["meter"], ev: ["meter"] },

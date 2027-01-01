@@ -55,6 +55,9 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(plug.more.first?.value)
         XCTAssertEqual(plug.more.first?.isMissing, true)
         XCTAssertEqual(plug.actions.first?.allowed, false)
+        XCTAssertTrue(plug.offered.isEmpty)
+        XCTAssertNil(plug.isOn)
+        XCTAssertEqual(plug.summary.map(\.key), ["power"])
         XCTAssertEqual(plug.accessLost, false)
     }
 

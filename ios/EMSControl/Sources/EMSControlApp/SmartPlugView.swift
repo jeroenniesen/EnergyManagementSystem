@@ -99,8 +99,7 @@ struct PlugSection: View {
             if let report, let client = store.installationReadClient, report.editable {
                 PlugWizard(client: client, report: report, editing: editing) { action in
                     message = action == "restart"
-                        ? goalText("Gekoppeld. Herstart EMS. Daarna kijkt EMS alleen mee tot je opnieuw live gaat.",
-                                   "Linked. Restart EMS. After that EMS only watches until you go live again.")
+                        ? restartNote
                         : action == "remove" ? goalText("Stekker verwijderd", "Plug removed")
                         : goalText("Opgeslagen · bekijk Apparaten in Inzichten", "Saved · see Appliances in Insights")
                     NotificationCenter.default.post(name: plugUpdated, object: nil)
@@ -113,7 +112,7 @@ struct PlugSection: View {
     private var addButton: some View {
         VStack(alignment: .leading) {
             Button { editing = nil; wizard = true } label: {
-                Label(goalText("Smart plug toevoegen", "Add smart plug"), systemImage: "powerplug")
+                Label(goalText("Slimme stekker toevoegen", "Add smart plug"), systemImage: "powerplug")
                     .frame(minHeight: 44)
             }.accessibilityIdentifier("house.addPlug")
         }
@@ -121,7 +120,7 @@ struct PlugSection: View {
 
     @ViewBuilder private func breakdown(_ data: PlugReport) -> some View {
         if data.devices.isEmpty {
-            Text(goalText("Meet je vaatwasser of droger met een smart plug.",
+            Text(goalText("Meet je vaatwasser of droger met een slimme stekker.",
                           "Use a smart plug to measure your dishwasher or dryer.")).font(.subheadline)
         } else {
             PlugBreakdown(data: data, period: $period, displayed: displayed, pickerVisible: selectedPeriod == nil) { device in
@@ -238,11 +237,67 @@ private struct PlugBreakdown: View {
                 }
                 if device.estimated { Text(goalText("Geschat uit vermogen of verdeeld over een meetgat.","Estimated from power readings or spread over a measurement gap.")) }
                 if data.editable && device.archived != true {
-                    Button(goalText("Apparaat beheren","Manage appliance")) { edit(device) }
+                    Button(goalText("Stekker beheren","Manage plug")) { edit(device) }
                 }
             }.font(.subheadline).padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
         }
     }
+}
+
+/// Opens the wizard for one plug, or for a new one, from a screen that has no plug report.
+struct PlugManager: View {
+    let client: APIClient
+    let plug: String?
+    let changed: () -> Void
+    @State private var report: PlugReport?
+    @State private var opened = false
+    @State private var busy = false
+    @State private var note = ""
+
+    var body: some View {
+        Button {
+            busy = true
+            note = ""
+            Task {
+                defer { busy = false }
+                do {
+                    let result = try await client.plugReport(.day, anchor: nil)
+                    report = result
+                    if plug == nil || device(in: result) != nil { opened = true } else {
+                        note = goalText("Deze stekker is niet meer gekoppeld.", "This plug is no longer linked.")
+                    }
+                } catch {
+                    note = goalText("Geen verbinding met EMS.", "Unable to reach EMS.")
+                }
+            }
+        } label: {
+            if plug == nil {
+                Label(goalText("Slimme stekker toevoegen", "Add smart plug"), systemImage: "plus")
+            } else {
+                Text(goalText("Stekker beheren", "Manage plug"))
+            }
+        }
+        .disabled(busy)
+        .sheet(isPresented: $opened) {
+            if let report {
+                PlugWizard(client: client, report: report, editing: device(in: report)) { action in
+                    note = action == "restart" ? restartNote : ""
+                    changed()
+                    NotificationCenter.default.post(name: plugUpdated, object: nil)
+                }
+            }
+        }
+        if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }
+    }
+
+    private func device(in report: PlugReport) -> PlugReport.Device? {
+        (report.devices + (report.others ?? [])).first { $0.id == plug }
+    }
+}
+
+private var restartNote: String {
+    goalText("Gekoppeld. Herstart EMS. Daarna kijkt EMS alleen mee tot je opnieuw live gaat.",
+             "Linked. Restart EMS. After that EMS only watches until you go live again.")
 }
 
 private struct PlugWizard: View {
@@ -297,7 +352,7 @@ private struct PlugWizard: View {
             }
             .disabled(busy)
             .interactiveDismissDisabled(busy)
-            .navigationTitle(editing?.name ?? "Smart plug")
+            .navigationTitle(editing?.name ?? goalText("Slimme stekker", "Smart plug"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -341,7 +396,10 @@ private struct PlugWizard: View {
 
     private var choices: some View {
         Section(platforms[draft.platform] ?? draft.platform) {
-            if devices.isEmpty { Text(goalText("Geen stekkers gevonden.","No plugs found.")) }
+            if devices.isEmpty {
+                Text(goalText("Geen stekkers gevonden.","No plugs found."))
+                Text(nothing).font(.footnote).foregroundStyle(.secondary)
+            }
             ForEach(devices) { device in
                 Button {
                     draft.id = device.id
@@ -357,17 +415,32 @@ private struct PlugWizard: View {
         }
     }
 
+    /// What to check when a brand gives no result.
+    private var nothing: String {
+        switch draft.platform {
+        case "shelly": goalText("Zit de stekker in het stopcontact en staat hij in de Shelly-app op je wifi? EMS moet op hetzelfde netwerk zitten.",
+                                "Is the plug powered and on your Wi-Fi in the Shelly app? EMS has to be on the same network.")
+        case "matter": goalText("Deel de stekker eerst met de Matter Server op de EMS-computer.",
+                                "First share the plug with the Matter Server on the EMS computer.")
+        case "ha": goalText("Home Assistant heeft een sensor in watt of kWh nodig die de laatste tien minuten is bijgewerkt.",
+                            "Home Assistant needs a sensor in watts or kWh that was updated in the last ten minutes.")
+        default: goalText("Zet in de HomeWizard-app de lokale API van de Energy Socket aan. EMS moet op hetzelfde netwerk zitten.",
+                          "Turn on the local API of the Energy Socket in the HomeWizard app. EMS has to be on the same network.")
+        }
+    }
+
     private func status(_ option: PlugReply.Option) -> String {
         if replacing && option.linked == draft.target { return goalText("Deze stekker","This plug") }
         if option.used { return goalText("Al gekoppeld","Already paired") }
         if !option.usable { return goalText("Geen energiemeting","No energy readings") }
         if let watts = option.watts { return measuredPlug(watts,live:true) }
         if let kwh = option.kwh { return measuredPlug(kwh,live:false) }
-        return goalText("Toegang vragen","Request access")
+        return draft.platform == "shelly" ? goalText("Wachtwoord nodig","Password needed")
+            : goalText("Toegang vragen","Request access")
     }
 
     private var check: some View {
-        Section(devices.first { $0.id == draft.id }?.name ?? "Smart plug") {
+        Section(devices.first { $0.id == draft.id }?.name ?? goalText("Slimme stekker", "Smart plug")) {
             if reading?.password == true {
                 SecureField(goalText("Wachtwoord uit de Shelly-app","Password from the Shelly app"), text: $password)
                     .textContentType(.oneTimeCode)
@@ -377,9 +450,10 @@ private struct PlugWizard: View {
                               "Press the Energy Socket button, then check again within 30 seconds."))
                 Button(goalText("Bevestiging controleren","Check approval")) { send("check") }
             } else {
+                Text(goalText("De verbinding werkt. De stekker meet nu:","The connection works. The plug now reads:"))
                 LabeledContent(goalText("Vermogen","Power"), value: measuredPlug(reading?.watts,live:true))
                 if let kwh = reading?.kwh {
-                    LabeledContent(goalText("Teller","Meter"),value:measuredPlug(kwh,live:false))
+                    LabeledContent(goalText("Meterstand","Meter reading"),value:measuredPlug(kwh,live:false))
                 } else {
                     Text(goalText("kWh wordt geschat uit vermogen.","kWh will be estimated from power."))
                 }
@@ -394,6 +468,12 @@ private struct PlugWizard: View {
 
     private var categories: some View {
         Section(goalText("Wat is er aangesloten?","What is plugged in?")) {
+            if extended {
+                Button(goalText("Zonnepanelen","Solar panels")) {
+                    choose("other", goalText("Zonnepanelen","Solar panels"), purpose: "solar")
+                }
+                Button(goalText("Auto","Car")) { choose("other", goalText("Auto","Car"), purpose: "car") }
+            }
             Picker(goalText("Categorie","Category"),selection:$group) {
                 Text(goalText("Keuken","Kitchen")).tag(0)
                 Text(goalText("Was & huis","Laundry & home")).tag(1)
@@ -403,19 +483,25 @@ private struct PlugWizard: View {
             ForEach(Array(report.kinds.enumerated()), id: \.element.id) { index, kind in
                 if index / 7 == group || kind.id == "other" {
                     Button(goalText(kind.nl,kind.en)) {
-                        draft.kind = kind.id
-                        draft.name = kind.id == "other" ? "" : goalText(kind.nl,kind.en)
-                        step = 4
+                        choose(kind.id, kind.id == "other" ? "" : goalText(kind.nl,kind.en),
+                               purpose: extended ? "appliance" : nil)
                     }
                 }
             }
         }
     }
 
+    private func choose(_ kind: String, _ name: String, purpose: String?) {
+        draft.kind = kind
+        draft.name = name
+        draft.purpose = purpose
+        step = 4
+    }
+
     private var details: some View {
         Section {
             TextField(goalText("Naam","Name"),text:$draft.name)
-            TextField(goalText("Ruimte","Room"),text:$draft.room)
+            TextField(goalText("Ruimte (mag leeg blijven)","Room (optional)"),text:$draft.room)
             if !report.parents.isEmpty {
                 Picker(goalText("Gemeten door","Measured by"),selection:$draft.parent) {
                     Text(goalText("Huis","Home")).tag("")
@@ -458,8 +544,9 @@ private struct PlugWizard: View {
                     }
             }
         } footer: {
-            Text(goalText("De meting telt één keer mee. Auto en zonnepanelen tellen niet als apparaat.",
-                          "This reading counts once. A car or solar panels do not count as an appliance."))
+            if (draft.purpose ?? "appliance") != "appliance" {
+                Text(goalText("Telt niet mee in Verbruik per apparaat.","Does not count in Appliance usage."))
+            }
         }
     }
 
@@ -486,6 +573,12 @@ private struct PlugWizard: View {
                     step = 2
                 default: saved(result.restartRequired == true ? "restart" : action); dismiss()
                 }
+            } catch APIClientError.httpStatus(422) where action == "check" && reading?.password == true {
+                self.error = goalText("Dit wachtwoord klopt niet, of de stekker meet geen energie.",
+                                      "That password is not correct, or the plug has no energy readings.")
+            } catch APIClientError.httpStatus(409) where action == "remove" || action == "edit" {
+                self.error = goalText("EMS rekent met deze stekker. Kies eerst op het web een andere bron bij Alle apparaten.",
+                                      "EMS calculates with this plug. First choose another source on the web under All devices.")
             } catch APIClientError.httpStatus(409) {
                 self.error = goalText("Deze keuze is verlopen of al gekoppeld. Zoek opnieuw.",
                                       "Expired or already paired. Search again.")

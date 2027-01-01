@@ -39,11 +39,17 @@ With roles in shadow, or leading with the original meters, 0.48.0 reads the same
 
 ## Design review
 
-Inspected by the designer on the built web version at 390 and 1440 pixels, light and dark. No residents took part and the iPhone screens were not seen on a device.
+Inspected by the designer on the built web version at 320, 390 and 1440 pixels, light and dark, with a full home and with every state of a plug and of the calculation. The iPhone screens were read in code and compile, but were not seen on a device. No residents took part.
 
 | Perspective and task | Observation and risk | Change | Retest and remaining doubt |
 |---|---|---|---|
-| Visual: what is happening now? | A minus sign means something else per device | Direction in words: importing, charging | Browser test. Long names wrap |
-| Visual: a silent meter | Could be read as 0 W | A dash and "No reading" | Browser and unit test |
-| Resident: turn off the dryer plug | One wrong tap cuts a freezer | Off by default per plug, confirmation names the device | Browser test: cancel sends nothing |
-| Resident: what is this comparison? | "Route" was jargon and looked like a task | "You do not need to do anything" and what is still needed | Wording not tested with residents |
+| Visual: what is happening now? | A minus sign means something else per device | Direction in words: importing, charging | Browser test |
+| Visual: the list on a phone | A long value squeezed the name to one letter per line. Today's use stood next to the power without a name | The name keeps its space. The list shows only what happens now, in two groups with icons | Browser test at 320 pixels |
+| Visual: a silent meter | Could be read as 0 W, and its warning looked like the brand name | A dash, and the reason in the warning colour | Browser and unit test |
+| Visual: the main button | Turned grey after a tap on a phone. "Check layout" competed with it in every step | Stays green. "Check layout" is hidden while adding | Screenshots of every step |
+| Resident: turn off the dryer plug | On and off were both offered and the position was hidden under More data | "Is on" with only the action that changes something. Off by default per plug, confirmation names the device | Browser test: cancel sends nothing |
+| Resident: the plug lost access | The text named another screen and the list had no way to get there | Link again, Manage plug and Add smart plug start from the list | Browser test on the web, iPhone not seen |
+| Resident: no plug found | A dead end | What to check, for each brand | Advice not tried with real plugs |
+| Resident: wrong password on the iPhone | "Check the connection" pointed the wrong way | Names the password | Not seen on a device |
+| Resident: panels on a plug | Had to pick a kitchen appliance first | Solar panels and Car come first | Screenshots |
+| Resident: what is this comparison? | Looked like a task, and asked for an outage. After a choice it still invited to choose | Folded away with "happens by itself". One message per state. Hidden for who cannot choose | Unit test. Wording not tested with residents |

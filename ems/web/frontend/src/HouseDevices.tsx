@@ -480,7 +480,7 @@ export function AddDevice(props: Props) {
           )}
           <div className="hh-options">
             <button type="button" className="hh-node" disabled={dirty} onClick={()=>{ plugBrand(undefined); pick("plug"); }}>
-              <PlugIcon/><span>Smart plug<small>Shelly · HomeWizard · Matter · Home Assistant</small></span>
+              <PlugIcon/><span>{tr("Slimme stekker", "Smart plug")}<small>Shelly · HomeWizard · Matter · Home Assistant</small></span>
             </button>
             {categories.map((c) => (
               <button

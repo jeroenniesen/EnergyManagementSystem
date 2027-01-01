@@ -32,11 +32,12 @@ struct DeviceOverviewView: View {
     var body: some View {
         List {
             if let overview, !store.demoSessionActive {
+                devices(overview.devices.filter { !$0.isSmall }, title: goalText("Energie in huis", "Home energy"))
+                devices(overview.devices.filter(\.isSmall),
+                        title: goalText("Stekkers en apparaten", "Plugs and appliances"))
                 Section {
-                    ForEach(overview.devices) { device in
-                        NavigationLink {
-                            DeviceDetail(id: device.id, overview: $overview, changed: { revision += 1 })
-                        } label: { row(device) }
+                    if overview.editable, let client = store.installationReadClient {
+                        PlugManager(client: client, plug: nil) { revision += 1 }
                     }
                 } footer: {
                     if failed {
@@ -78,15 +79,46 @@ struct DeviceOverviewView: View {
         .onChange(of: store.connectionRevision) { _, _ in overview = nil }
     }
 
+    @ViewBuilder private func devices(_ list: [DeviceOverview.Device], title: String) -> some View {
+        if !list.isEmpty {
+            Section(title) {
+                ForEach(list) { device in
+                    NavigationLink {
+                        DeviceDetail(id: device.id, overview: $overview, changed: { revision += 1 })
+                    } label: { row(device) }
+                }
+            }
+        }
+    }
+
     private func row(_ device: DeviceOverview.Device) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(say(device.name)).fontWeight(.medium)
-            Text([device.brand, device.room, purpose(device), status(device)]
-                .filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
-            let values = device.main.filter { !$0.isMissing }.prefix(2).map { reading($0, kind: device.kind) }
-            Text(values.isEmpty ? "—" : values.joined(separator: " · ")).font(.subheadline).monospacedDigit()
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(say(device.name)).fontWeight(.medium)
+                let about = [device.brand, device.room, purpose(device)].filter { !$0.isEmpty }
+                if !about.isEmpty {
+                    Text(about.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                }
+                let trouble = status(device)
+                if !trouble.isEmpty { Text(trouble).font(.caption.weight(.semibold)) }
+                let values = device.summary.map { reading($0, kind: device.kind) }
+                Text(values.isEmpty ? "—" : values.joined(separator: " · ")).font(.subheadline).monospacedDigit()
+            }
+        } icon: {
+            Image(systemName: symbol(device.kind)).accessibilityHidden(true)
         }.frame(minHeight: 44)
+    }
+
+    private func symbol(_ kind: String) -> String {
+        switch kind {
+        case "grid": "gauge"
+        case "solar": "sun.max"
+        case "battery": "battery.100"
+        case "charger", "car-meter": "bolt.car"
+        case "car": "car"
+        case "plug": "powerplug"
+        default: "house"
+        }
     }
 
     private func purpose(_ device: DeviceOverview.Device) -> String {
@@ -122,16 +154,27 @@ private struct DeviceDetail: View {
     var body: some View {
         List {
             if let device {
-                Section(device.model) { rows(device.main, kind: device.kind) }
+                Section { rows(device.main, kind: device.kind) } footer: {
+                    if device.accessLost == true {
+                        Text(goalText("Het wachtwoord of token klopt niet meer. Kies Stekker beheren en koppel opnieuw. Je geschiedenis blijft.",
+                                      "The password or token no longer works. Choose Manage plug and link it again. Your history stays."))
+                    }
+                }
                 ForEach(device.parts) { part in
                     Section(say(part.name)) { rows(part.entities, kind: part.kind) }
                 }
                 if overview?.editable == true, let plug = device.plug, let client = store.installationReadClient {
                     controls(device, plug: plug, client: client)
                 }
-                if !device.more.isEmpty {
+                if overview?.editable == true, let plug = device.plug, let client = store.installationReadClient {
+                    Section { PlugManager(client: client, plug: plug, changed: changed) }
+                }
+                if !device.more.isEmpty || !device.model.isEmpty {
                     Section {
                         DisclosureGroup(goalText("Meer gegevens", "More data")) {
+                            if !device.model.isEmpty {
+                                LabeledContent(goalText("Model", "Model"), value: device.model)
+                            }
                             rows(device.more, kind: device.kind)
                         }
                     } footer: {
@@ -156,6 +199,16 @@ private struct DeviceDetail: View {
                                        client: APIClient) -> some View {
         if !device.settings.isEmpty || !device.actions.isEmpty {
             Section {
+                if let on = device.isOn {
+                    Text(on ? goalText("Staat aan", "Is on") : goalText("Staat uit", "Is off")).fontWeight(.semibold)
+                }
+                ForEach(device.offered) { action in
+                    Button(say(action.name), role: action.confirm ? .destructive : nil) {
+                        if action.confirm { turningOff = action } else {
+                            send(PlugCommand(id: plug, action: action.key, confirm: false), client)
+                        }
+                    }.disabled(busy)
+                }
                 ForEach(device.settings) { setting in
                     Picker(say(setting.name), selection: Binding(
                         get: { setting.value },
@@ -171,21 +224,14 @@ private struct DeviceDetail: View {
                         ForEach(setting.options) { Text(say($0.name)).tag($0.key) }
                     }.disabled(busy || !setting.allowed)
                 }
-                ForEach(device.actions.filter(\.allowed)) { action in
-                    Button(say(action.name), role: action.confirm ? .destructive : nil) {
-                        if action.confirm { turningOff = action } else {
-                            send(PlugCommand(id: plug, action: action.key, confirm: false), client)
-                        }
-                    }.disabled(busy)
-                }
                 if busy { ProgressView() }
                 if !note.isEmpty { Text(note).foregroundStyle(.secondary) }
             } header: {
-                Text(goalText("Instellingen in het apparaat", "Settings in the device"))
+                Text(goalText("Bediening en instellingen", "Controls and settings"))
             } footer: {
-                if device.actions.contains(where: { !$0.allowed }) {
-                    Text(goalText("Schakelen staat uit. Zet het aan bij het beheren van de stekker.",
-                                  "Switching is off. Turn it on when you manage the plug."))
+                if device.actions.contains(where: { !$0.allowed }) || device.settings.contains(where: { !$0.allowed }) {
+                    Text(goalText("Schakelen staat uit. Je zet het aan bij Stekker beheren.",
+                                  "Switching is off. Turn it on under Manage plug."))
                 }
             }
             .confirmationDialog(

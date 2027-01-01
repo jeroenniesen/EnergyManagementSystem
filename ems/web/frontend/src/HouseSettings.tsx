@@ -941,7 +941,7 @@ function Household({
                 "Read only. An administrator can edit this layout.",
               ),
             )}
-          {actions}
+          {(screen !== "add" || dirty) && actions}
         </section>
       </div>
     </fieldset>
